@@ -97,12 +97,13 @@ class ShiftBudgetAllocationServiceTest {
     private void givenBudgetManageAllowed() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        // checkPermission は void。何もしない = 権限あり
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
     }
 
     private void givenBudgetViewAllowed() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
     }
 
     private ShiftBudgetAllocationEntity sampleEntity() {
@@ -322,9 +323,7 @@ class ShiftBudgetAllocationServiceTest {
             given(consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
                     eq(ALLOCATION_ID), eq(List.of(ShiftBudgetConsumptionStatus.PLANNED))))
                     .willReturn(false);
-            given(consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
-                    eq(ALLOCATION_ID), eq(List.of(ShiftBudgetConsumptionStatus.CONFIRMED))))
-                    .willReturn(false);
+            // 生存 CONFIRMED 消化の集計は 0 行（Mockito 既定の空リスト）= 確定済みなし
 
             service.deleteAllocation(ORG_ID, ALLOCATION_ID);
 
@@ -360,9 +359,9 @@ class ShiftBudgetAllocationServiceTest {
             given(consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
                     eq(ALLOCATION_ID), eq(List.of(ShiftBudgetConsumptionStatus.PLANNED))))
                     .willReturn(false);
-            given(consumptionRepository.existsByAllocationIdAndStatusInAndDeletedAtIsNull(
-                    eq(ALLOCATION_ID), eq(List.of(ShiftBudgetConsumptionStatus.CONFIRMED))))
-                    .willReturn(true);
+            // CMP-260910-1558: 削除判定は確定額表示と同じ「生存 CONFIRMED 消化の集計」で行う
+            given(consumptionRepository.aggregateLiveConfirmed(List.of(ALLOCATION_ID)))
+                    .willReturn(List.of(confirmedRow(ALLOCATION_ID, 2L, new BigDecimal("9600"))));
 
             assertThatThrownBy(() -> service.deleteAllocation(ORG_ID, ALLOCATION_ID))
                     .isInstanceOf(BusinessException.class)
@@ -513,5 +512,26 @@ class ShiftBudgetAllocationServiceTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ShiftBudgetErrorCode.PROJECT_NOT_FOUND);
         }
+    }
+
+    /** CMP-260910-1558: 生存 CONFIRMED 消化の集計行を作る。 */
+    private static ShiftBudgetConsumptionRepository.ConfirmedAggregateRow confirmedRow(
+            Long allocationId, Long count, BigDecimal amount) {
+        return new ShiftBudgetConsumptionRepository.ConfirmedAggregateRow() {
+            @Override
+            public Long getAllocationId() {
+                return allocationId;
+            }
+
+            @Override
+            public Long getConfirmedCount() {
+                return count;
+            }
+
+            @Override
+            public BigDecimal getConfirmedAmount() {
+                return amount;
+            }
+        };
     }
 }

@@ -57,11 +57,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <h2>EP 別許可主体表（本クラスが固定する契約）</h2>
  * <pre>
  * EP                               | 許可                                         | 同チーム権限不足 | 越境・不在・親削除済み
- * GET  /shifts/requests?scheduleId | SYSTEM_ADMIN / ADMIN・DEPUTY_ADMIN            | 403 COMMON_002   | 404 SHIFT_001
+ * GET  /shifts/requests?scheduleId | ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_001
  * GET  /shifts/requests/summary    | 同上                                          | 403 COMMON_002   | 404 SHIFT_001
- * POST /shifts/requests            | SYSTEM_ADMIN / 在籍メンバー（SUPPORTER 除く） | 403 COMMON_002 ※ | 404 SHIFT_001
- * PATCH・DELETE /shifts/requests/id | SYSTEM_ADMIN / 提出者本人 / ADMIN・DEPUTY     | 403 COMMON_002   | 404 SHIFT_003
- * PATCH・DELETE /shifts/positions/id| SYSTEM_ADMIN / ADMIN・DEPUTY_ADMIN            | 403 COMMON_002   | 404 SHIFT_004
+ * POST /shifts/requests            | 在籍メンバー（SUPPORTER 除く）               | 403 COMMON_002 ※ | 404 SHIFT_001
+ * PATCH・DELETE /shifts/requests/id | 提出者本人 / ADMIN・DEPUTY                   | 403 COMMON_002   | 404 SHIFT_003
+ * PATCH・DELETE /shifts/positions/id| ADMIN・DEPUTY_ADMIN                          | 403 COMMON_002   | 404 SHIFT_004
  * GET・POST /shifts/positions?teamId| 変更なし                                      | 403 COMMON_002   | 常に同一の 403 COMMON_002
  * ※ user_roles のみの ADMIN（在籍なし）は提出を許可しないが 403（404 に化けない）
  * </pre>
@@ -210,21 +210,20 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3: user_rolesのみのADMIN・DEPUTY_ADMINは200")
-        void userRolesOnly管理者は200() throws Exception {
-            for (Long actor : List.of(userRolesOnlyAdminAId, userRolesOnlyDeputyAId)) {
-                setAuth(actor);
-                mockMvc.perform(get("/api/v1/shifts/requests").param("scheduleId", scheduleAId.toString()))
-                        .andExpect(status().isOk());
-            }
+        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_rolesのみのADMIN（在籍なし）も、user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し・切替OFF）も所属者として403")
+        void userRolesOnly管理者() throws Exception {
+            setAuth(userRolesOnlyAdminAId);
+            expectError(get("/api/v1/shifts/requests").param("scheduleId", scheduleAId.toString()), 403, "COMMON_002");
+            // CMP-261125-2114: DEPUTY_ADMIN は MANAGE_SHIFTS（かつ在籍）が無ければ管理者の形で見られない。404 には化けさせない。
+            setAuth(userRolesOnlyDeputyAId);
+            expectError(get("/api/v1/shifts/requests").param("scheduleId", scheduleAId.toString()), 403, "COMMON_002");
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーのSYSTEM_ADMINは200、親が論理削除済みなら不在と同一の404")
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たないSYSTEM_ADMINは部外者と同じ404、親が論理削除済みでも不在と同一の404")
         void SYSTEM_ADMIN() throws Exception {
             setAuth(systemAdminId);
-            mockMvc.perform(get("/api/v1/shifts/requests").param("scheduleId", scheduleAId.toString()))
-                    .andExpect(status().isOk());
+            expectError(get("/api/v1/shifts/requests").param("scheduleId", scheduleAId.toString()), 404, "SHIFT_001");
             assertSameAsMissing(
                     get("/api/v1/shifts/requests").param("scheduleId", deletedScheduleId.toString()),
                     get("/api/v1/shifts/requests").param("scheduleId", String.valueOf(MISSING_ID)),
@@ -313,13 +312,19 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMIN・user_rolesのみのADMIN・SYSTEM_ADMINは200")
+        @DisplayName("正当ADMINは200、user_rolesのみのADMIN（在籍なし）は403、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
         void 許可主体は200() throws Exception {
-            for (Long actor : List.of(adminTeamAId, userRolesOnlyAdminAId, systemAdminId)) {
+            for (Long actor : List.of(adminTeamAId)) {
                 setAuth(actor);
                 mockMvc.perform(get("/api/v1/shifts/requests/summary").param("scheduleId", scheduleAId.toString()))
                         .andExpect(status().isOk());
             }
+            setAuth(userRolesOnlyAdminAId);
+            expectError(get("/api/v1/shifts/requests/summary").param("scheduleId", scheduleAId.toString()),
+                    403, "COMMON_002");
+            setAuth(systemAdminId);
+            expectError(get("/api/v1/shifts/requests/summary").param("scheduleId", scheduleAId.toString()),
+                    404, "SHIFT_001");
         }
 
         @Test
@@ -394,10 +399,10 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーのSYSTEM_ADMINは201、親が論理削除済みなら不在と同一の404")
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たないSYSTEM_ADMINは部外者と同じ404、親が論理削除済みでも不在と同一の404")
         void SYSTEM_ADMIN() throws Exception {
             setAuth(systemAdminId);
-            mockMvc.perform(submit(submitBody(scheduleAId))).andExpect(status().isCreated());
+            expectError(submit(submitBody(scheduleAId)), 404, "SHIFT_001");
             assertSameAsMissing(submit(submitBody(deletedScheduleId)), submit(submitBody(MISSING_ID)),
                     404, "SHIFT_001");
         }
@@ -475,12 +480,16 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("提出者本人・当該チームADMIN・user_rolesのみのADMIN・SYSTEM_ADMINは200")
+        @DisplayName("提出者本人・当該チームADMINは200、user_rolesのみのADMIN（在籍なし）は403、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
         void 許可主体は200() throws Exception {
-            for (Long actor : List.of(memberTeamAId, adminTeamAId, userRolesOnlyAdminAId, systemAdminId)) {
+            for (Long actor : List.of(memberTeamAId, adminTeamAId)) {
                 setAuth(actor);
                 mockMvc.perform(patchRequest(requestAId)).andExpect(status().isOk());
             }
+            setAuth(userRolesOnlyAdminAId);
+            expectError(patchRequest(requestAId), 403, "COMMON_002");
+            setAuth(systemAdminId);
+            expectError(patchRequest(requestAId), 404, "SHIFT_003");
         }
 
         @Test
@@ -577,19 +586,19 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3: user_rolesのみのDEPUTY_ADMINは204")
-        void userRolesOnlyDEPUTYは204() throws Exception {
+        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は他人の希望を削除できず所属者として403")
+        void userRolesOnlyDEPUTYは403() throws Exception {
             setAuth(userRolesOnlyDeputyAId);
-            mockMvc.perform(delete("/api/v1/shifts/requests/{id}", requestAId))
-                    .andExpect(status().isNoContent());
+            expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 403, "COMMON_002");
+            assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーのSYSTEM_ADMINは204")
-        void SYSTEM_ADMINは204() throws Exception {
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たないSYSTEM_ADMINは削除できず部外者と同じ404")
+        void SYSTEM_ADMINは404() throws Exception {
             setAuth(systemAdminId);
-            mockMvc.perform(delete("/api/v1/shifts/requests/{id}", requestAId))
-                    .andExpect(status().isNoContent());
+            expectError(delete("/api/v1/shifts/requests/{id}", requestAId), 404, "SHIFT_003");
+            assertThat(requestRepository.findById(requestAId)).isPresent();
         }
 
         @Test
@@ -730,12 +739,16 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMIN・user_rolesのみのADMIN・SYSTEM_ADMINは200")
+        @DisplayName("正当ADMINは200、user_rolesのみのADMIN（在籍なし）は403、チームロールを持たないSYSTEM_ADMINは404（CMP-261125-2114）")
         void 許可主体は200() throws Exception {
-            for (Long actor : List.of(adminTeamAId, userRolesOnlyAdminAId, systemAdminId)) {
+            for (Long actor : List.of(adminTeamAId)) {
                 setAuth(actor);
                 mockMvc.perform(patchPosition(positionAId)).andExpect(status().isOk());
             }
+            setAuth(userRolesOnlyAdminAId);
+            expectError(patchPosition(positionAId), 403, "COMMON_002");
+            setAuth(systemAdminId);
+            expectError(patchPosition(positionAId), 404, "SHIFT_004");
         }
 
         @Test
@@ -804,17 +817,18 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3/AC-5: user_rolesのみのDEPUTY_ADMIN・非メンバーのSYSTEM_ADMINは204")
-        void userRolesOnlyとSYSTEM_ADMINは204() throws Exception {
+        @DisplayName("AC-3/AC-5（CMP-261125-2114 で改訂）: user_rolesのみのDEPUTY_ADMIN（MANAGE_SHIFTS 無し）は所属者として403、"
+                + "チームロールを持たないSYSTEM_ADMINは部外者と同じ404。いずれも行は残る")
+        void userRolesOnlyとSYSTEM_ADMINは拒否() throws Exception {
             setAuth(userRolesOnlyDeputyAId);
-            mockMvc.perform(delete("/api/v1/shifts/positions/{id}", positionAId))
-                    .andExpect(status().isNoContent());
+            expectError(delete("/api/v1/shifts/positions/{id}", positionAId), 403, "COMMON_002");
             Long another = savePosition(teamAId, "別ポジション", 9);
             em.flush();
             em.clear();
             setAuth(systemAdminId);
-            mockMvc.perform(delete("/api/v1/shifts/positions/{id}", another))
-                    .andExpect(status().isNoContent());
+            expectError(delete("/api/v1/shifts/positions/{id}", another), 404, "SHIFT_004");
+            assertThat(positionRepository.findById(positionAId)).isPresent();
+            assertThat(positionRepository.findById(another)).isPresent();
         }
 
         @Test
@@ -966,25 +980,25 @@ class ShiftRequestPositionScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'WAVE6REQ', 'テスト', 'WAVE6REQ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'WAVE6REQ', 'テスト', 'WAVE6REQ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

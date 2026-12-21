@@ -329,17 +329,18 @@ class JobContractLifecycleScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("4. JobCheckInController#recordCheckIn — Worker 本人以外は 403")
+    @DisplayName("4. JobCheckInController#recordCheckIn — 非当事者は 404、Worker でない当事者は 403")
     class RecordCheckIn {
 
         @Test
-        @DisplayName("POST /api/v1/jobs/check-ins: 第三者は403（トークン検証より前に当事者判定で拒否）")
-        void 第三者のチェックインは403() throws Exception {
+        @DisplayName("POST /api/v1/jobs/check-ins: 第三者は契約不在と同一の404（ロック・トークン検証より前に閲覧ガードで拒否。CMP-260821-1027）")
+        void 第三者のチェックインは404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/jobs/check-ins")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(checkInBody()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("JOB_CONTRACT_NOT_FOUND"));
             assertNoCheckInRecorded();
         }
 
@@ -455,25 +456,25 @@ class JobContractLifecycleScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'JOBLIFE', 'テスト', 'JOBLIFE テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'JOBLIFE', 'テスト', 'JOBLIFE テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

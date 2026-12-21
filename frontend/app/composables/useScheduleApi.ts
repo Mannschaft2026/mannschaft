@@ -10,7 +10,7 @@ import { useScheduleAnalytics } from './schedule/useScheduleAnalytics'
  * - {@link useScheduleCrud}       — 共有スケジュール CRUD / カテゴリ / 招待 / カレンダー月次 / グローバル操作
  * - {@link useScheduleAttendance} — 出欠 / クロス招待 / スケジュール個別統計
  * - {@link useSchedulePersonal}   — 個人スケジュール（/me/schedules、/my/calendar）
- * - {@link useScheduleAnalytics}  — 年次計画 / パフォーマンス / 出欠統計（チーム・組織・個人）
+ * - {@link useScheduleAnalytics}  — 年次計画 / 出欠統計（チーム・組織・個人）
  *
  * 呼び出し側との互換性のため、戻り値の公開関数群は分割前と完全一致させている。
  * 新規実装では、必要なドメインのみを直接 import することも推奨する。
@@ -59,9 +59,6 @@ export function useScheduleApi() {
     // === Cross Invite ===
     createCrossInvite: attendance.createCrossInvite,
     deleteCrossInvite: attendance.deleteCrossInvite,
-    // === Performance ===
-    getSchedulePerformance: analytics.getSchedulePerformance,
-    bulkCreatePerformanceRecords: analytics.bulkCreatePerformanceRecords,
     // === Global Schedule Actions ===
     remindSchedule: crud.remindSchedule,
     getScheduleStats: attendance.getScheduleStats,

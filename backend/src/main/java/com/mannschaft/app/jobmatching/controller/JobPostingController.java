@@ -3,6 +3,7 @@ package com.mannschaft.app.jobmatching.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.jobmatching.controller.dto.CreateJobPostingRequest;
 import com.mannschaft.app.jobmatching.controller.dto.FeePreviewResponse;
@@ -15,6 +16,7 @@ import com.mannschaft.app.jobmatching.fee.FeeBreakdown;
 import com.mannschaft.app.jobmatching.fee.JobFeeCalculator;
 import com.mannschaft.app.jobmatching.mapper.JobMapper;
 import com.mannschaft.app.jobmatching.service.JobPostingService;
+import com.mannschaft.app.jobmatching.service.JobPostingViewAccessGuard;
 import com.mannschaft.app.jobmatching.service.command.CreateJobPostingCommand;
 import com.mannschaft.app.jobmatching.service.command.UpdateJobPostingCommand;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
  * および手数料プレビュー API を提供する。認可は {@link com.mannschaft.app.jobmatching.policy.JobPolicy}、
  * 状態遷移は {@code JobPostingStateMachine} に委譲する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/jobs")
 @Tag(name = "求人投稿")
@@ -53,6 +56,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class JobPostingController {
 
     private final JobPostingService jobPostingService;
+    /** 書込前の閲覧可否の門（知り得ない者には不在と同一応答。CMP-260821-1027）。 */
+    private final JobPostingViewAccessGuard postingViewGuard;
     private final JobFeeCalculator jobFeeCalculator;
     private final JobMapper jobMapper;
 
@@ -86,7 +91,8 @@ public class JobPostingController {
      * 求人詳細を取得する。
      *
      * <p>BOLA対策: id 直打ちで他チームの DRAFT/非公開求人が閲覧できないよう、
-     * 一覧（{@link #searchJobs}）と同じ F00 可視性基盤で viewer 視点の可視性を検証する。</p>
+     * 一覧（{@link #searchJobs}）と同じ F00 可視性基盤で viewer 視点の可視性を検証する。
+     * 見えない求人は不在 ID と同一の 404 {@code JOB_NOT_FOUND} で返し、実在を秘匿する（CMP-261127-1118）。</p>
      */
     @GetMapping("/{id}")
     @Operation(summary = "求人詳細取得")
@@ -176,7 +182,9 @@ public class JobPostingController {
                 req.visibilityScope(),
                 req.publishAt()
         );
-        JobPostingEntity entity = jobPostingService.update(id, cmd, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        postingViewGuard.requireVisible(id, userId);
+        JobPostingEntity entity = jobPostingService.update(id, cmd, userId);
         return ResponseEntity.ok(ApiResponse.of(jobMapper.toPostingResponse(entity)));
     }
 
@@ -191,7 +199,9 @@ public class JobPostingController {
     @Operation(summary = "求人公開")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "公開成功")
     public ResponseEntity<ApiResponse<JobPostingResponse>> publishJob(@PathVariable Long id) {
-        JobPostingEntity entity = jobPostingService.publish(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        postingViewGuard.requireVisible(id, userId);
+        JobPostingEntity entity = jobPostingService.publish(id, userId);
         return ResponseEntity.ok(ApiResponse.of(jobMapper.toPostingResponse(entity)));
     }
 
@@ -202,7 +212,9 @@ public class JobPostingController {
     @Operation(summary = "求人募集終了")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "終了成功")
     public ResponseEntity<ApiResponse<JobPostingResponse>> closeJob(@PathVariable Long id) {
-        JobPostingEntity entity = jobPostingService.close(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        postingViewGuard.requireVisible(id, userId);
+        JobPostingEntity entity = jobPostingService.close(id, userId);
         return ResponseEntity.ok(ApiResponse.of(jobMapper.toPostingResponse(entity)));
     }
 
@@ -213,7 +225,9 @@ public class JobPostingController {
     @Operation(summary = "求人キャンセル")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "キャンセル成功")
     public ResponseEntity<ApiResponse<JobPostingResponse>> cancelJob(@PathVariable Long id) {
-        JobPostingEntity entity = jobPostingService.cancel(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        postingViewGuard.requireVisible(id, userId);
+        JobPostingEntity entity = jobPostingService.cancel(id, userId);
         return ResponseEntity.ok(ApiResponse.of(jobMapper.toPostingResponse(entity)));
     }
 
@@ -224,7 +238,9 @@ public class JobPostingController {
     @Operation(summary = "求人論理削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deleteJob(@PathVariable Long id) {
-        jobPostingService.delete(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        postingViewGuard.requireVisible(id, userId);
+        jobPostingService.delete(id, userId);
         return ResponseEntity.noContent().build();
     }
 }

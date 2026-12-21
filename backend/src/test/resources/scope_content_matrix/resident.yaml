@@ -1,0 +1,59 @@
+# CMP-261124-0159 PR-W1: 居住者・居室・物件掲示板（resident）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
+package: resident
+routes:
+  - id: R-resident-1
+    method: GET
+    path: /api/v1/teams/{teamId}/dwelling-units/{unitId}
+    params: { unitId: "@unit" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-2
+    method: GET
+    path: /api/v1/teams/{teamId}/dwelling-units
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-3
+    method: GET
+    path: /api/v1/teams/{teamId}/property-listings/{listingId}
+    params: { listingId: "@listing" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-4
+    method: GET
+    path: /api/v1/teams/{teamId}/property-listings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-5
+    method: GET
+    path: /api/v1/teams/{teamId}/property-listings/{listingId}/inquiries
+    params: { listingId: "@listing" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-6
+    method: GET
+    path: /api/v1/teams/{teamId}/dwelling-units/{unitId}/residents
+    params: { unitId: "@unit" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-resident-7
+    method: GET
+    path: /api/v1/teams/{teamId}/residents/{residentId}/documents
+    params: { residentId: "@resident" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

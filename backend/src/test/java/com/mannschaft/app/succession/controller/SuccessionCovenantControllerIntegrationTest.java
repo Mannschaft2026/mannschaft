@@ -72,8 +72,9 @@ class SuccessionCovenantControllerIntegrationTest extends AbstractSuccessionInte
 
         // 1) users テーブルにテストユーザーを挿入
         //    NOT NULL かつ DEFAULT なしのカラムは明示指定が必要（CI の MySQL strict mode 対策）
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "succession_test@example.com");
         em.createNativeQuery(
-                "INSERT INTO users (id, email, password_hash, last_name, first_name,"
+                "INSERT INTO users (id, email_ciphertext, email_lookup, password_hash, last_name, first_name,"
                         + " last_name_kana, first_name_kana, display_name,"
                         + " is_searchable, status,"
                         + " handle_searchable, contact_approval_required,"
@@ -81,7 +82,7 @@ class SuccessionCovenantControllerIntegrationTest extends AbstractSuccessionInte
                         + " locale, timezone, reporting_restricted, follow_list_visibility,"
                         + " care_notification_enabled, offline_only,"
                         + " created_at, updated_at)"
-                        + " VALUES (:userId, 'succession_test@example.com', 'hash',"
+                        + " VALUES (:userId, :ciphertext, :lookup, 'hash',"
                         + " :encLastName, :encFirstName, :encLastNameKana, :encFirstNameKana,"
                         + " 'テスト太郎', 1, 'ACTIVE',"
                         + " 1, 1,"
@@ -90,6 +91,8 @@ class SuccessionCovenantControllerIntegrationTest extends AbstractSuccessionInte
                         + " 1, 0,"
                         + " NOW(), NOW())")
                 .setParameter("userId", USER_ID)
+                .setParameter("ciphertext", columns.ciphertext())
+                .setParameter("lookup", columns.lookup())
                 .setParameter("encLastName", encLastName)
                 .setParameter("encFirstName", encFirstName)
                 .setParameter("encLastNameKana", encLastNameKana)

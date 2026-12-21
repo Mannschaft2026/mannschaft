@@ -1,6 +1,7 @@
 package com.mannschaft.app.member;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -50,11 +51,85 @@ class TeamPageServiceTest {
     @Mock private MemberProfileRepository profileRepository;
     @Mock private MemberMapper memberMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
     @InjectMocks private TeamPageService service;
 
     private static final Long ORG_ID = 500L;
     private static final Long ACTOR_ID = 999L;
+
+    @Nested
+    @DisplayName("CMP-260926-0030: 組織の下書き閲覧")
+    class OrganizationDraftAuthorization {
+        private final Pageable pageable = PageRequest.of(0, 10);
+
+        private void 副管理者(boolean authorized) {
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(true);
+            given(accessControlService.hasPermission(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT"))
+                    .willReturn(authorized);
+        }
+
+        @Test
+        @DisplayName("権限なし副管理者の一覧には公開済みだけが含まれる")
+        void 副管理者_権限なし_一覧から下書き除外() {
+            副管理者(false);
+            given(pageRepository.findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            service.listPages(ACTOR_ID, null, ORG_ID, pageable);
+
+            verify(pageRepository).findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable);
+            verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
+        }
+
+        @Test
+        @DisplayName("権限あり副管理者は下書きも一覧できる")
+        void 副管理者_権限あり_一覧に下書き() {
+            副管理者(true);
+            given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            service.listPages(ACTOR_ID, null, ORG_ID, pageable);
+
+            verify(pageRepository).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
+        }
+
+        @Test
+        @DisplayName("権限なし副管理者の下書き詳細は不在と同じ応答")
+        void 副管理者_権限なし_詳細404() {
+            副管理者(false);
+            TeamPageEntity entity = TeamPageEntity.builder().organizationId(ORG_ID)
+                    .title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
+            given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
+            verify(sectionRepository, never()).findByTeamPageIdOrderBySortOrder(anyLong());
+            verify(profileRepository, never()).findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(anyLong());
+        }
+
+        @Test
+        @DisplayName("権限あり副管理者は下書き詳細を閲覧できる")
+        void 副管理者_権限あり_詳細閲覧可() {
+            副管理者(true);
+            TeamPageEntity entity = TeamPageEntity.builder().organizationId(ORG_ID)
+                    .title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
+            given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
+            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
+            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
+            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
+            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
+            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
+                    new TeamPageResponse(1L, null, ORG_ID, "下書き", "draft-page", "YEARLY", null,
+                            null, null, "MEMBERS_ONLY", "DRAFT", false, 0, null, null, null, null, null));
+
+            assertThat(service.getPage(ACTOR_ID, 1L).getSlug()).isEqualTo("draft-page");
+        }
+    }
 
     @Nested
     @DisplayName("createPage")
@@ -163,6 +238,7 @@ class TeamPageServiceTest {
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -318,7 +394,7 @@ class TeamPageServiceTest {
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -334,25 +410,17 @@ class TeamPageServiceTest {
         }
 
         @Test
-        @DisplayName("検分修正(3巡目・P2): 所属のないSYSTEM_ADMINは下書きページも閲覧できる"
-                + "（assertViewableのSYSTEM_ADMINバイパスと揃える。設計書F06.6 §9.1）")
-        void 下書き_SYSTEM_ADMIN_閲覧可() {
+        @DisplayName("所属のない SYSTEM_ADMIN は年度下書き詳細を閲覧できない")
+        void 年度下書き_SYSTEM_ADMIN_404() {
             TeamPageEntity entity = TeamPageEntity.builder()
-                    .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY)
-                    .build(); // status デフォルト DRAFT
+                    .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
-            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
-            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
-            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
-            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
-            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
-                    new TeamPageResponse(1L, null, ORG_ID, "下書き", "draft-page",
-                            "YEARLY", null, null, null, "MEMBERS_ONLY", "DRAFT", false, 0, null, null, null, null, null));
 
-            TeamPageResponse result = service.getPage(ACTOR_ID, 1L);
-            assertThat(result.getSlug()).isEqualTo("draft-page");
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
         }
 
         @Test
@@ -439,6 +507,7 @@ class TeamPageServiceTest {
         void 組織_管理者_下書き含む全件() {
             Pageable pageable = PageRequest.of(0, 10);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             Page<TeamPageEntity> emptyPage = new PageImpl<>(List.of());
             given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable)).willReturn(emptyPage);
 
@@ -450,23 +519,19 @@ class TeamPageServiceTest {
         }
 
         @Test
-        @DisplayName("検分修正(3巡目・P2): 組織スコープ・所属のないSYSTEM_ADMINも下書き含む全ページを取得"
-                + "（assertViewableのSYSTEM_ADMINバイパスと揃える。設計書F06.6 §9.1）")
-        void 組織_SYSTEM_ADMIN_下書き含む全件() {
+        @DisplayName("所属のない SYSTEM_ADMIN の一覧は年度下書きを除外")
+        void 組織_SYSTEM_ADMIN_年度下書き除外() {
             Pageable pageable = PageRequest.of(0, 10);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
-            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            Page<TeamPageEntity> emptyPage = new PageImpl<>(List.of());
-            given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable)).willReturn(emptyPage);
+            given(pageRepository.findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable))
+                    .willReturn(new PageImpl<>(List.of()));
 
             service.listPages(ACTOR_ID, null, ORG_ID, pageable);
 
-            verify(pageRepository).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
-            verify(pageRepository, never())
-                    .findByOrganizationIdAndStatusOrderBySortOrder(anyLong(), any(), any());
-            verify(pageRepository, never())
-                    .findByOrganizationIdAndStatusAndVisibilityOrderBySortOrder(anyLong(), any(), any(), any());
+            verify(pageRepository).findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable);
+            verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
         }
+
     }
 
     @Nested
@@ -494,7 +559,7 @@ class TeamPageServiceTest {
                     .build(); // DRAFT・MEMBERS_ONLY
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
 
             assertThat(service.getPage(ACTOR_ID, 1L)).isNotNull();
             org.mockito.Mockito.verifyNoInteractions(memberSubtabVisibilityService);
@@ -508,7 +573,7 @@ class TeamPageServiceTest {
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.MEMBERS_ONLY).build();
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, 1L, "TEAM", "MEMBER")).willReturn(false);
 
             assertThat(service.getPage(ACTOR_ID, 1L)).isNotNull();
@@ -523,7 +588,7 @@ class TeamPageServiceTest {
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.PUBLIC).build();
             stubDetail(entity);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
                     .isInstanceOf(BusinessException.class)
@@ -541,7 +606,7 @@ class TeamPageServiceTest {
             stubDetail(entity);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
                     .isInstanceOf(BusinessException.class)
@@ -601,6 +666,61 @@ class TeamPageServiceTest {
 
             // Then
             verify(pageRepository).save(any(TeamPageEntity.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("CMP-261124-0159 PR-W3: チームの親チーム上限（非公開チーム）")
+    class MembersOnlyTeamCap {
+
+        private TeamPageEntity teamPage() {
+            return TeamPageEntity.builder().teamId(1L).title("紹介").slug("intro").pageType(PageType.MAIN)
+                    .status(PageStatus.PUBLISHED).visibility(PageVisibility.PUBLIC).build();
+        }
+
+        @Test
+        @DisplayName("管理者の高速パスにも上限を AND する: 在籍なしのロール残存の元管理者は V1 404(MEMBER_001)")
+        void 在籍なしのロール残存管理者は404() {
+            given(pageRepository.findById(1L)).willReturn(Optional.of(teamPage()));
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
+            verify(sectionRepository, never()).findByTeamPageIdOrderBySortOrder(any());
+        }
+
+        @Test
+        @DisplayName("上限を越えない管理者（公開チーム・非公開チームの正式メンバー）は従来どおり読める")
+        void 上限内の管理者は読める() {
+            given(pageRepository.findById(1L)).willReturn(Optional.of(teamPage()));
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 1L, "TEAM")).willReturn(false);
+            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
+            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
+            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
+            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
+            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
+                    new TeamPageResponse(1L, 1L, null, "紹介", "intro",
+                            "MAIN", null, null, null, "PUBLIC", "PUBLISHED", false, 0, null, null, null, null, null));
+
+            assertThat(service.getPage(ACTOR_ID, 1L).getSlug()).isEqualTo("intro");
+        }
+
+        @Test
+        @DisplayName("チームのページ一覧は門を通り、上限を越える者は本文を引かずに COMMON_002 で拒否される")
+        void 一覧は門で拒否される() {
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(scopeContentAccessGate).checkScopeContentAccess(ACTOR_ID, 1L, "TEAM");
+
+            assertThatThrownBy(() -> service.listPages(ACTOR_ID, 1L, null, PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(pageRepository, never()).findByTeamIdOrderBySortOrder(any(), any());
         }
     }
 }

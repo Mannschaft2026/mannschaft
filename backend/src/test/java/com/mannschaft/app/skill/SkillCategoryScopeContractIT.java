@@ -35,12 +35,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * skill（スキルカテゴリ管理）ドメイン scope 突合 API 契約テスト。
  *
  * <p>正本: {@code SkillCategoryService} の updateCategory/deleteCategory は「不在」（SKILL_001・404）
- * と「越境（所有スコープ不一致）」（SKILL_003）の応答が割れており、存在オラクルになっていた。
- * 本テストは越境も404に揃った（SKILL_003 が404に是正された）ことを契約として固定する。
+ * と「越境（所有スコープ不一致）」の応答本文が割れており、存在オラクルになっていた。
+ * 本テストは越境も SKILL_001 に揃うことを契約として固定する。
  * SkillCategoryController の updateCategory/deleteCategory はいずれも
  * {@code accessControlService.checkAdminOrAbove(userId, teamId, "TEAM")} で path teamId に対する
  * ADMIN 権限を確認するため、そこは通過するが対象カテゴリの所有スコープ（category.scopeType/scopeId）
- * が path teamId と一致しない場合に SKILL_003 を投げる（{@code SkillCategoryService} 内部）。</p>
+ * が path teamId と一致しない場合に SKILL_001 を投げる（{@code SkillCategoryService} 内部）。</p>
  *
  * <p>金型: {@code MemberSkillScopeContractIT}（{@code @AutoConfigureMockMvc(addFilters=false)} +
  * 実 MySQL + 手動 SecurityContext + {@code MembershipTestHelper}）。</p>
@@ -222,25 +222,25 @@ class SkillCategoryScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'SKILLCATAUTHZ', 'テスト', 'SKILLCATAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'SKILLCATAUTHZ', 'テスト', 'SKILLCATAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

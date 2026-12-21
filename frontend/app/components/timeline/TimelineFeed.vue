@@ -5,6 +5,7 @@ import type {
   TimelineMute,
   TimelineMutedType,
 } from '~/types/timeline'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 const props = defineProps<{
   /**
@@ -26,6 +27,10 @@ const props = defineProps<{
    * 指定時は追加ロードを無効化し、一覧ページ側へ委譲する。
    */
   limit?: number
+}>()
+
+const emit = defineEmits<{
+  'read-access': [allowed: boolean, scopeType: TimelineScopeType | undefined, scopeId: string | number | undefined]
 }>()
 
 // 投稿カード本体クリックは各カード内の返信アコーディオン開閉に統一済み。
@@ -79,24 +84,48 @@ const loadMoreTarget = ref<HTMLElement | null>(null)
 const loadMoreFailed = ref(false)
 const intersectionObserverAvailable = ref(true)
 let loadMoreObserver: IntersectionObserver | null = null
+const accessError = shallowRef<unknown>()
+// 後続の拒否を古い成功が取り消さないよう、全取得経路で共通の世代を使う。
+let feedRequestSeq = 0
 
 // --- リポスト確認 ---
 const repostTargetId = ref<number | null>(null)
 const repostSubmitting = ref(false)
 
-async function loadFeed(cursor?: number) {
+/**
+ * BE は走査上限（1000 行）に達すると「空ページ＋hasNext=true＋継続位置トークン（負の数）」を返す
+ * （F06.4.1 API §6）。見える投稿が 0 件のページが続く間は利用者の操作なしで続きを読むが、
+ * 無限ループを避けるため連続 MAX_EMPTY_PAGE_RUN ページで止め、「もっと読む」ボタンに委ねる。
+ * cursor は不透明値として次の要求へそのまま渡すだけで、数値としての大小・符号は解釈しない。
+ */
+const MAX_EMPTY_PAGE_RUN = 5
+/** 空ページが上限まで続いて自動継続を止めた状態（ボタンで続きを読む）。 */
+const emptyRunStalled = ref(false)
+
+async function loadFeed(cursor?: number, emptyRun = 0) {
+  const requestSeq = ++feedRequestSeq
+  const scopeType = props.scopeType
+  const scopeId = props.scopeId
+  const myFeed = props.myFeed
+  const isCurrentRequest = () => requestSeq === feedRequestSeq
+    && scopeType === props.scopeType && scopeId === props.scopeId && myFeed === props.myFeed
   loading.value = true
   loadMoreFailed.value = false
+  emptyRunStalled.value = false
+  let continueFrom: number | null = null
   try {
     // myFeed モード: 所属 TEAM/ORGANIZATION/VILLAGE 横断の個人集約タイムライン（pinned は常に空）。
     // 単一スコープモード: 従来通り scopeType/scopeId でフィード取得。
     const res = props.myFeed
-      ? await getMyTimeline(cursor)
+      ? await getMyTimeline(cursor, props.limit)
       : await getFeed({
           scopeType: props.scopeType ?? 'PUBLIC',
           scopeId: props.scopeId,
           cursor,
+          ...(props.limit != null ? { limit: props.limit } : {}),
         })
+    if (!isCurrentRequest()) return
+    accessError.value = undefined
     if (!cursor) {
       pinnedPosts.value = res.data.pinned
       posts.value = res.data.posts
@@ -106,12 +135,30 @@ async function loadFeed(cursor?: number) {
     nextCursor.value = res.meta.nextCursor
     hasNext.value = res.meta.hasNext
     initialLoaded.value = true
-  } catch {
+    emit('read-access', true, scopeType, scopeId)
+    if (res.data.posts.length === 0 && res.meta.hasNext && res.meta.nextCursor != null) {
+      if (emptyRun + 1 < MAX_EMPTY_PAGE_RUN) continueFrom = res.meta.nextCursor
+      else emptyRunStalled.value = true
+    }
+  } catch (error) {
+    if (!isCurrentRequest()) return
+    const status = getLoadErrorHttpStatus(error)
+    if (status === 403 || status === 404) {
+      accessError.value = error
+      pinnedPosts.value = []
+      posts.value = []
+      nextCursor.value = null
+      hasNext.value = false
+      initialLoaded.value = false
+      emit('read-access', false, scopeType, scopeId)
+      return
+    }
     showError('タイムラインの取得に失敗しました')
     if (cursor != null) loadMoreFailed.value = true
   } finally {
-    loading.value = false
+    if (isCurrentRequest()) loading.value = false
   }
+  if (continueFrom !== null && requestSeq === feedRequestSeq) await loadFeed(continueFrom, emptyRun + 1)
 }
 
 function loadMore() {
@@ -120,13 +167,18 @@ function loadMore() {
   }
 }
 
+/** 空ページで自動継続を止めたときの「もっと読む」。上限は利用者の操作ごとに数え直す。 */
+function loadMoreAfterStall() {
+  if (nextCursor.value != null && !loading.value) void loadFeed(nextCursor.value)
+}
+
 watch(loadMoreTarget, (target) => {
   loadMoreObserver?.disconnect()
   loadMoreObserver = null
   if (!target || typeof IntersectionObserver === 'undefined') return
   loadMoreObserver = new IntersectionObserver(
     (entries) => {
-      if (!loadMoreFailed.value && entries.some((entry) => entry.isIntersecting)) loadMore()
+      if (!loadMoreFailed.value && !emptyRunStalled.value && entries.some((entry) => entry.isIntersecting)) loadMore()
     },
     { rootMargin: '200px' },
   )
@@ -272,6 +324,12 @@ function openMutedList() {
   mutedListVisible.value = true
 }
 
+/** 手動更新だけを抑止し、投稿後など既存の内部更新要求は維持する。 */
+function refreshManually() {
+  if (loading.value) return
+  refresh()
+}
+
 function refresh() {
   loadFeed()
 }
@@ -284,6 +342,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  feedRequestSeq++
   loadMoreObserver?.disconnect()
 })
 
@@ -291,10 +350,24 @@ defineExpose({ refresh })
 </script>
 
 <template>
-  <div class="flex flex-col gap-3" data-testid="timeline-feed" :data-loaded="initialLoaded">
-    <!-- 非表示中チップ（個人集約フィードのみ・0件のときは出さない） -->
-    <div v-if="showMutedChip" class="flex justify-end">
+  <DashboardErrorState v-if="accessError" :error="accessError" testid="timeline-access-error" />
+  <div v-else class="flex flex-col gap-3" data-testid="timeline-feed" :data-loaded="initialLoaded">
+    <!-- フィードだけを更新。非表示中チップは個人集約フィードのミュートがあるときだけ表示。 -->
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        type="button"
+        :label="t('timeline.refresh')"
+        icon="pi pi-refresh"
+        severity="secondary"
+        text
+        class="min-h-11 min-w-11"
+        :loading="loading"
+        :disabled="loading"
+        data-testid="timeline-refresh"
+        @click="refreshManually"
+      />
       <button
+        v-if="showMutedChip"
         type="button"
         class="inline-flex min-h-11 items-center gap-1 rounded-full bg-surface-100 px-3 text-xs font-medium text-surface-600 hover:bg-surface-200 dark:bg-surface-700 dark:text-surface-200"
         data-testid="timeline-muted-chip"
@@ -318,6 +391,7 @@ defineExpose({ refresh })
       @bookmark="onBookmark"
       @pin="onPin"
       @delete="onDelete"
+      @edited="loadFeed()"
       @repost="onRepost"
       @mute="onMute"
     />
@@ -335,13 +409,14 @@ defineExpose({ refresh })
       @bookmark="onBookmark"
       @pin="onPin"
       @delete="onDelete"
+      @edited="loadFeed()"
       @repost="onRepost"
       @mute="onMute"
     />
 
     <!-- 空状態 -->
     <div
-      v-if="initialLoaded && posts.length === 0 && pinnedPosts.length === 0"
+      v-if="initialLoaded && !hasNext && posts.length === 0 && pinnedPosts.length === 0"
       class="py-12 text-center"
     >
       <i class="pi pi-comments mb-3 text-4xl text-surface-300" />
@@ -356,13 +431,45 @@ defineExpose({ refresh })
       data-testid="timeline-load-more-target"
     >
       <Button
-        v-if="loadMoreFailed || !intersectionObserverAvailable"
+        v-if="loadMoreFailed || emptyRunStalled || !intersectionObserverAvailable"
         label="もっと読む"
         text
         :loading="loading"
-        @click="loadMore"
+        data-testid="timeline-load-more-button"
+        @click="loadMoreAfterStall"
       />
       <LoadingBounce v-else-if="loading" />
+    </div>
+
+    <!--
+      表示上限つき（ダッシュボード等）は追加ロードを持たないため、空ページの自動継続が上限で止まったり
+      続きの取得が失敗したりすると、hasNext のまま空状態も出ず空白になる。中断を示し、再試行と一覧への導線を出す。
+    -->
+    <div
+      v-if="limit != null && hasNext && !loading && (loadMoreFailed || emptyRunStalled) && displayPosts.length === 0 && pinnedPosts.length === 0"
+      class="flex flex-col items-center gap-2 py-6 text-center"
+      role="alert"
+      data-testid="timeline-limited-interrupted"
+    >
+      <p class="text-sm text-surface-500 dark:text-surface-300">{{ t('timeline.feedInterrupted') }}</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <Button
+          :label="t('timeline.feedRetry')"
+          icon="pi pi-refresh"
+          outlined
+          class="min-h-11"
+          data-testid="timeline-limited-retry"
+          @click="loadMoreAfterStall"
+        />
+        <NuxtLink
+          v-if="myFeed"
+          to="/timeline"
+          class="inline-flex min-h-11 items-center text-sm text-primary underline"
+          data-testid="timeline-limited-open-all"
+        >
+          {{ t('timeline.feedOpenAll') }}
+        </NuxtLink>
+      </div>
     </div>
 
     <!-- ローディング -->

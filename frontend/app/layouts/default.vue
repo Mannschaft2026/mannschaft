@@ -10,6 +10,16 @@ const { t } = useI18n()
 const iosInstallModalVisible = ref(false)
 const quickMemoModalVisible = ref(false)
 const feedbackModalVisible = ref(false)
+// 初回の操作で読み込み、閉じた後も既存のフォーム状態を保持する。
+const mountedDialogs = reactive({ iosInstall: false, quickMemo: false, feedback: false })
+watch(
+  [iosInstallModalVisible, quickMemoModalVisible, feedbackModalVisible],
+  ([iosInstall, quickMemo, feedback]) => {
+    mountedDialogs.iosInstall ||= iosInstall
+    mountedDialogs.quickMemo ||= quickMemo
+    mountedDialogs.feedback ||= feedback
+  },
+)
 
 const inboxStore = useInboxStore()
 
@@ -65,9 +75,11 @@ onUnmounted(() => {
 // （レイアウト自体は unmount せずに済むセッション途中の状態変化にも対応）。
 // これが無いと、ログイン後にレイアウトが再マウントされない限りバッジが永久に更新されない。
 watch(
-  () => authStore.isAuthenticated,
-  (authenticated) => {
-    if (authenticated) {
+  () => authStore.user?.id ?? null,
+  (userId) => {
+    stopInboxPolling()
+    userNotificationSocket.stop()
+    if (userId !== null) {
       startInboxPolling()
       userNotificationSocket.start()
     } else {
@@ -75,6 +87,7 @@ watch(
       userNotificationSocket.stop()
     }
   },
+  { flush: 'sync' },
 )
 
 const guardianshipSwitchStore = useGuardianshipSwitchStore()
@@ -103,7 +116,11 @@ async function handleEndSwitch() {
     <LoadingBounce />
   </div>
 
-  <div v-else class="min-h-screen dark:bg-surface-ground" style="background-color: var(--bg-color, #f3efe0)">
+  <div
+    v-else
+    class="min-h-screen dark:bg-surface-ground"
+    style="background-color: var(--bg-color, #f3efe0)"
+  >
     <AppShell
       @open-quick-memo="quickMemoModalVisible = true"
       @open-feedback="feedbackModalVisible = true"
@@ -120,7 +137,11 @@ async function handleEndSwitch() {
             v-if="guardianshipSwitchStore.isActingAs"
             class="bg-orange-100 border-b border-orange-300 text-orange-800 text-sm py-1 px-4 flex items-center justify-between dark:bg-orange-900/30 dark:border-orange-700 dark:text-orange-300"
           >
-            <span>{{ $t('proxy.guardianship.switch.actingAs', { name: guardianshipSwitchStore.activeChild?.displayName ?? '' }) }}</span>
+            <span>{{
+              $t('proxy.guardianship.switch.actingAs', {
+                name: guardianshipSwitchStore.activeChild?.displayName ?? '',
+              })
+            }}</span>
             <button class="text-xs underline hover:no-underline" @click="handleEndSwitch">
               {{ $t('proxy.guardianship.switch.end') }}
             </button>
@@ -132,12 +153,22 @@ async function handleEndSwitch() {
 
     <!-- モーダル群・バナー群は AppShell の外（単一インスタンス） -->
     <ClientOnly>
-      <ErrorReportDialog />
-      <IosInstallGuideModal v-model:visible="iosInstallModalVisible" />
-      <QuickMemoCaptureModal v-model:visible="quickMemoModalVisible" />
-      <FeedbackSubmitModal v-model:visible="feedbackModalVisible" />
+      <LazyIosInstallGuideModal
+        v-if="mountedDialogs.iosInstall"
+        v-model:visible="iosInstallModalVisible"
+      />
+      <LazyQuickMemoCaptureModal
+        v-if="mountedDialogs.quickMemo"
+        v-model:visible="quickMemoModalVisible"
+      />
+      <LazyFeedbackSubmitModal
+        v-if="mountedDialogs.feedback"
+        v-model:visible="feedbackModalVisible"
+      />
       <!-- F10.1: 管理者変身中バナー -->
       <AdminImpersonationBanner />
+      <!-- CMP-261107-1833: 招待付き新規登録で保留された招待の参加確認 -->
+      <PendingInviteDialog />
     </ClientOnly>
   </div>
 </template>

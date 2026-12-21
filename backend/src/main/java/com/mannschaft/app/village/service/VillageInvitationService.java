@@ -16,17 +16,20 @@ import com.mannschaft.app.village.entity.enums.VillageRole;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
 import com.mannschaft.app.village.repository.VillageInvitationRepository;
 import com.mannschaft.app.village.repository.VillageMembershipRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * 村招待サービス。非公開(UNLISTED)村の<b>存在秘匿を破らない入村導線</b>を提供する。
@@ -54,11 +57,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class VillageInvitationService {
 
-    /** 1 ユーザーが参加できる村数のハード上限（{@code VillageMembershipService} と同値）。 */
-    private static final int PARTICIPATION_HARD_LIMIT = 100;
-
     private final VillageInvitationRepository invitationRepository;
     private final VillageMembershipRepository membershipRepository;
+    private final VillageMembershipSlotService slotService;
+    private final EntityManager entityManager;
     private final VillageAccessGate villageAccessGate;
 
     /**
@@ -71,6 +73,7 @@ public class VillageInvitationService {
 
     /** 期限判定の基準時刻。テストで固定できるよう注入する（内部で now() を呼ばない）。 */
     private final java.time.Clock clock;
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
 
     // ======================================================================
     // 発行 / 一覧 / 失効（村長・長老のみ）
@@ -83,6 +86,11 @@ public class VillageInvitationService {
         // 非公開村に非メンバーが触れた場合、ゲートが 404 に畳む（403 を返すと存在が漏れる）。
         villageAccessGate.loadActiveVillage(villageId, actorUserId);
         VillageMembershipEntity actor = requireHeadmanOrElder(villageId, actorUserId);
+        // 運営アカウント（SYSTEM_ADMIN）宛ての招待は発行時点で拒否する（戦役 Z-A PR2）。宛先の判定は村長・長老の
+        // 認可の後に置く（運営アカウントの実在を村人以外へ漏らさない）。宛先なしの共有招待は受諾時に拒否する。
+        if (request.targetUserId() != null) {
+            platformAccountAffiliationPolicy.assertAffiliatable(request.targetUserId());
+        }
 
         IssuedToken issued = secretTokenVault.issueBase64Url();
         VillageInvitationEntity invitation = new VillageInvitationEntity();
@@ -128,10 +136,14 @@ public class VillageInvitationService {
         villageAccessGate.loadActiveVillage(villageId, actorUserId);
         requireHeadmanOrElder(villageId, actorUserId);
 
-        VillageInvitationEntity invitation = invitationRepository.findById(invitationId)
+        VillageInvitationEntity invitation = invitationRepository.findByIdForUpdate(invitationId)
                 .filter(inv -> villageId.equals(inv.getVillageId()))
                 .orElseThrow(VillageInvitationService::foldToAbsent);
 
+        entityManager.refresh(invitation, LockModeType.PESSIMISTIC_WRITE);
+        if (!villageId.equals(invitation.getVillageId())) {
+            throw foldToAbsent();
+        }
         if (invitation.getRevokedAt() != null) {
             // 冪等: 既に失効済みなら何もしない。上書きすると「いつ失効したか」の履歴が壊れる。
             return;
@@ -154,37 +166,34 @@ public class VillageInvitationService {
      * 行は {@code findByTokenHashForUpdate} の悲観ロックで直列化するため、
      * 同時受諾で {@code max_uses} を超えることはない。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VillageInvitationAcceptResponse accept(String token, Long actorUserId) {
+        if (token == null || token.isBlank()) {
+            throw foldToAbsent();
+        }
+        // 運営アカウント（SYSTEM_ADMIN）は村に所属できない（戦役 Z-A PR2）。招待の使用回数・入村ロックの前に拒否する。
+        // 判定は VillageInvitationController が村の取引の外で済ませる（村の取引を role へ越境させない。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(actorUserId);
+        if (!slotService.lockUser(actorUserId)) {
+            throw foldToAbsent();
+        }
         VillageInvitationEntity invitation = resolveUsableInvitation(token, actorUserId);
         VillageEntity village = villageAccessGate.findVillageByCapability(invitation.getVillageId())
                 .orElseThrow(VillageInvitationService::foldToAbsent);
 
         // ここから先は「既に村と関係を持つ者」への応答であり、存在は秘密ではない。従来の契約どおり返す。
-        Optional<VillageMembershipEntity> existing = membershipRepository
-                .findByVillageIdAndSubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        village.getId(), VillageSubjectType.USER, actorUserId);
-        if (existing.isPresent()) {
-            if (existing.get().getBannedAt() != null) {
-                throw new BusinessException(VillageErrorCode.MEMBER_BANNED);
-            }
-            throw new BusinessException(VillageErrorCode.ALREADY_MEMBER);
-        }
-        int activeCount = membershipRepository
-                .findBySubjectTypeAndSubjectIdAndLeftAtIsNull(VillageSubjectType.USER, actorUserId)
-                .size();
-        if (activeCount >= PARTICIPATION_HARD_LIMIT) {
-            throw new BusinessException(VillageErrorCode.PARTICIPATION_LIMIT_EXCEEDED);
-        }
+        slotService.ensureNotCurrentMember(village.getId(), VillageSubjectType.USER, actorUserId);
+        Short userSlot = slotService.allocate(actorUserId).slot();
 
         invitation.setUsedCount(invitation.getUsedCount() + 1);
         invitationRepository.save(invitation);
 
-        VillageMembershipEntity created = membershipRepository.save(
+        VillageMembershipEntity created = slotService.admit(
                 VillageMembershipEntity.builder()
                         .villageId(village.getId())
                         .subjectType(VillageSubjectType.USER)
                         .subjectId(actorUserId)
+                        .userSlot(userSlot)
                         .role(VillageRole.VILLAGER)
                         .joinedAt(LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE))
                         // 「入村のきっかけとなった村人」。招待では発行者、参加申請では承認者が入る（両義）。
@@ -215,6 +224,7 @@ public class VillageInvitationService {
         VillageInvitationEntity invitation =
                 invitationRepository.findByTokenHashForUpdate(secretTokenVault.hash(token))
                         .orElseThrow(VillageInvitationService::foldToAbsent);
+        entityManager.refresh(invitation, LockModeType.PESSIMISTIC_WRITE);
         if (!invitation.isUsable(clock.instant())) {
             throw foldToAbsent();
         }

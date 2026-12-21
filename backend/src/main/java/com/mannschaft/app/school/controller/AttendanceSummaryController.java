@@ -2,11 +2,12 @@ package com.mannschaft.app.school.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.school.dto.ClassSummaryListResponse;
 import com.mannschaft.app.school.dto.RecalculateSummaryRequest;
 import com.mannschaft.app.school.dto.RecalculateSummaryResponse;
 import com.mannschaft.app.school.dto.StudentSummaryResponse;
-import com.mannschaft.app.school.service.AttendanceSummaryService;
+import com.mannschaft.app.school.service.AttendanceSummaryFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -22,13 +23,14 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** F03.13 学校出欠 Phase 11: 出席集計エンドポイント。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "学校出欠管理")
 @RequiredArgsConstructor
 public class AttendanceSummaryController {
 
-    private final AttendanceSummaryService summaryService;
+    private final AttendanceSummaryFacade summaryFacade;
 
     /**
      * 生徒の出席集計を取得する。
@@ -51,7 +53,7 @@ public class AttendanceSummaryController {
             @RequestParam(required = false) Long termId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         return ApiResponse.of(
-                summaryService.getStudentSummary(studentId, teamId, academicYear, termId, currentUserId));
+                summaryFacade.getStudentSummary(studentId, teamId, academicYear, termId, currentUserId));
     }
 
     /**
@@ -72,7 +74,7 @@ public class AttendanceSummaryController {
             @RequestParam short academicYear,
             @RequestParam(required = false) Long termId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(summaryService.getClassSummaries(teamId, academicYear, termId, currentUserId));
+        return ApiResponse.of(summaryFacade.getClassSummaries(teamId, academicYear, termId, currentUserId));
     }
 
     /**
@@ -92,6 +94,6 @@ public class AttendanceSummaryController {
             @PathVariable Long studentId,
             @RequestBody @Valid RecalculateSummaryRequest req) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(summaryService.recalculate(studentId, req, currentUserId));
+        return ApiResponse.of(summaryFacade.recalculate(studentId, req, currentUserId));
     }
 }

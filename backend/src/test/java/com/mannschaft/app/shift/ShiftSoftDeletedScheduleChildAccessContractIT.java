@@ -236,9 +236,19 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMINは親が生存していれば200（退行なし）")
-        void SYSTEM_ADMINは親が生存していれば200() throws Exception {
+        @DisplayName("SYSTEM_ADMINは親が生存していてもチームロールが無ければ部外者と同じ404（CMP-261125-2114: 短絡しない）")
+        void SYSTEM_ADMINは親が生存していてもチームロールが無ければ404() throws Exception {
             setAuth(systemAdminId);
+            mockMvc.perform(patch("/api/v1/shifts/slots/{id}", liveSlotId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("note", "生存枠編集"))))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("ADMINは親が生存していれば200（退行なし）")
+        void ADMINは親が生存していれば200() throws Exception {
+            setAuth(adminId);
             mockMvc.perform(patch("/api/v1/shifts/slots/{id}", liveSlotId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("note", "生存枠編集"))))
@@ -845,25 +855,25 @@ class ShiftSoftDeletedScheduleChildAccessContractIT extends AbstractMySqlIntegra
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CMP260917', 'テスト', 'CMP260917 テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CMP260917', 'テスト', 'CMP260917 テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

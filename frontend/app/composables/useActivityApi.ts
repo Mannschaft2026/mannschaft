@@ -1,11 +1,17 @@
 import type {
+  ActivityAttachment,
+  ActivityAttachmentDownloadUrl,
   ActivityRecordResponse,
+  ActivityDetailResponse,
   ActivityTemplate,
   ActivityComment,
   ActivityStats,
+  ActivityStatsQuery,
+  ActivityStatsSettings,
   CreateActivityRequestBody,
   PublicActivityResponse,
   PublicActivitySummaryResponse,
+  UpdateActivityRequestBody,
 } from '~/types/activity'
 
 /**
@@ -20,7 +26,7 @@ export interface CreateDraftActivityRequestBody {
   activityTimeStart?: string
   activityTimeEnd?: string
   visibility?: string
-  fieldValues?: Record<string, Record<string, never>>
+  fieldValues?: Record<string, string | number | boolean>
 }
 
 export function useActivityApi() {
@@ -38,20 +44,33 @@ export function useActivityApi() {
    * 活動記録一覧を取得する。
    *
    * BE {@code GET /api/v1/activities} はオフセットページング（{@code page}（0始まり・既定 0）/
-   * {@code limit}）。以前の型は {@code meta: { nextCursor, hasNext } } を宣言していたが、
-   * BE はそのようなフィールドを返しておらず（{@code ApiResponse} は {@code data} のみ）、
-   * 実体の無い「幻の型」だった（本コードベースを検索した結果、この meta を読んでいる箇所は
-   * 存在しなかった）。実態に合わせて {@code data} のみへ是正した。
+   * {@code limit}）。認可後の件数とページ情報は {@code meta} に返る。
    */
   async function getActivities(params: Record<string, unknown>) {
     const qs = buildQuery(params)
     return api<{
       data: ActivityRecordResponse[]
+      meta: { total: number; page: number; size: number; totalPages: number }
     }>(`/api/v1/activities?${qs}`)
   }
 
   async function getActivity(id: number) {
-    return api<{ data: ActivityRecordResponse }>(`/api/v1/activities/${id}`)
+    return api<{ data: ActivityDetailResponse }>(`/api/v1/activities/${id}`)
+  }
+
+  /**
+   * 活動記録の添付のメタを保存順で一括取得する（A4-5 T7。添付が何件でも 1 本）。
+   * 見られない添付は `available: false`（名前なし）で返る。汎用のファイル共有 API は使わない。
+   */
+  async function getActivityAttachments(activityId: number) {
+    return api<{ data: ActivityAttachment[] }>(`/api/v1/activities/${activityId}/attachments`)
+  }
+
+  /** 活動記録の添付の DL 用署名 URL（記録の添付に無い fileId は 404。DL のたびに再認可される）。 */
+  async function getActivityAttachmentDownloadUrl(activityId: number, fileId: number) {
+    return api<{ data: ActivityAttachmentDownloadUrl }>(
+      `/api/v1/activities/${activityId}/attachments/${fileId}/download-url`,
+    )
   }
 
   /**
@@ -73,7 +92,7 @@ export function useActivityApi() {
     })
   }
 
-  async function updateActivity(id: number, body: Record<string, unknown>) {
+  async function updateActivity(id: number, body: UpdateActivityRequestBody) {
     return api<{ data: ActivityRecordResponse }>(`/api/v1/activities/${id}`, {
       method: 'PUT',
       body,
@@ -104,9 +123,10 @@ export function useActivityApi() {
    *
    * BE {@code POST /api/v1/activities/{id}/publish} に対応。リクエストボディは不要。
    */
-  async function publishActivity(id: number) {
+  async function publishActivity(id: number, version?: number) {
     return api<{ data: ActivityRecordResponse }>(`/api/v1/activities/${id}/publish`, {
       method: 'POST',
+      body: version === undefined ? undefined : { version },
     })
   }
 
@@ -115,14 +135,24 @@ export function useActivityApi() {
   }
 
   // === Activity Templates ===
-  async function getTemplates(scopeType: string, scopeId: string) {
+  /** scopeId は数値 DB id（slug は useActivityScopeId で解決してから渡す） */
+  async function getTemplates(scopeType: string, scopeId: number) {
     return api<{ data: ActivityTemplate[] }>(
       `/api/v1/activity-templates?scope_type=${scopeType}&scope_id=${scopeId}`,
     )
   }
 
-  async function createTemplate(body: Record<string, unknown>) {
-    return api<{ data: ActivityTemplate }>('/api/v1/activity-templates', { method: 'POST', body })
+  /** scope_type / scope_id はクエリで送る（BE の @RequestParam）。scopeId は数値 DB id。 */
+  async function createTemplate(
+    scopeType: 'TEAM' | 'ORGANIZATION',
+    scopeId: number,
+    body: Record<string, unknown>,
+  ) {
+    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    return api<{ data: ActivityTemplate }>(`/api/v1/activity-templates?${qs}`, {
+      method: 'POST',
+      body,
+    })
   }
 
   async function getTemplate(id: number) {
@@ -140,9 +170,14 @@ export function useActivityApi() {
     return api(`/api/v1/activity-templates/${id}`, { method: 'DELETE' })
   }
 
-  async function duplicateTemplate(id: number) {
+  /** 複製先のスコープを本文で送る（BE の DuplicateTemplateRequest）。 */
+  async function duplicateTemplate(
+    id: number,
+    body: { targetScopeType: 'TEAM' | 'ORGANIZATION'; targetScopeId: number },
+  ) {
     return api<{ data: ActivityTemplate }>(`/api/v1/activity-templates/${id}/duplicate`, {
       method: 'POST',
+      body,
     })
   }
 
@@ -205,16 +240,47 @@ export function useActivityApi() {
     return api<{ data: PublicActivityResponse }>(`/api/v1/public/teams/${teamId}/activities/${id}`)
   }
 
-  async function getStats(scopeType: string, scopeId: string) {
-    return api<{ data: ActivityStats }>(
-      `/api/v1/activities/stats?scope_type=${scopeType}&scope_id=${scopeId}`,
-    )
+  /**
+   * 活動統計（F06.4 §15.2）。scopeId は数値 ID（チームは詳細応答の numericId。slug は不可）。
+   * query で省略した項目は送らない（BE が既定の期間・集計単位を補う）。
+   */
+  async function getStats(scopeType: string, scopeId: number, query: ActivityStatsQuery = {}) {
+    const qs = buildQuery({
+      scope_type: scopeType,
+      scope_id: scopeId,
+      template_id: query.templateId,
+      date_from: query.dateFrom,
+      date_to: query.dateTo,
+      granularity: query.granularity,
+    })
+    return api<{ data: ActivityStats }>(`/api/v1/activities/stats?${qs}`)
+  }
+
+  /** 上位参加者の公開設定の取得（管理者のみ。F06.4 §15.3） */
+  async function getStatsSettings(scopeType: string, scopeId: number) {
+    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    return api<{ data: ActivityStatsSettings }>(`/api/v1/activities/stats/settings?${qs}`)
+  }
+
+  /** 上位参加者の公開設定の更新（管理者のみ。初回は version=null。版の不一致は 409） */
+  async function updateStatsSettings(
+    scopeType: string,
+    scopeId: number,
+    body: { topParticipantsVisibleToMembers: boolean; version: number | null },
+  ) {
+    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    return api<{ data: ActivityStatsSettings }>(`/api/v1/activities/stats/settings?${qs}`, {
+      method: 'PUT',
+      body,
+    })
   }
 
   // === Export ===
-  async function exportActivities(params: Record<string, unknown>) {
+  /** 活動記録の CSV 出力（管理者のみ。F06.4 §15.5）。CSV 本文を Blob で受け取る */
+  async function exportActivities(params: Record<string, unknown>): Promise<Blob> {
     const qs = buildQuery(params)
-    return api<Blob>(`/api/v1/activities/export?${qs}`)
+    // 型引数 <Blob> を付けると ResponseType が 'json' に固定されるため、型引数なし + as const で Blob を推論させる
+    return api(`/api/v1/activities/export?${qs}`, { responseType: 'blob' as const })
   }
 
   // === Stats Fields ===
@@ -242,6 +308,8 @@ export function useActivityApi() {
 
   return {
     getActivities,
+    getActivityAttachments,
+    getActivityAttachmentDownloadUrl,
     getActivity,
     createActivity,
     createDraftActivity,
@@ -252,6 +320,8 @@ export function useActivityApi() {
     getComments,
     addComment,
     getStats,
+    getStatsSettings,
+    updateStatsSettings,
     exportActivities,
     getStatsFields,
     duplicateActivity,

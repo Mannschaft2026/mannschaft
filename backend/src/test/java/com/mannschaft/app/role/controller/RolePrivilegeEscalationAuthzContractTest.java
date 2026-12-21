@@ -44,8 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>ロール変更（changeRole）・メンバー除名（removeMember）・権限グループの更新/削除は、
  * 認可チェックが皆無で「非 ADMIN メンバーが自身を ADMIN に昇格」「別スコープの ADMIN が
  * 他スコープの権限グループを改変（BOLA）」できる欠陥があった。本テストは入口 Controller ＋
- * Service 層の二重防御が効き、非 ADMIN / 別スコープ ADMIN が叩くと 403（COMMON_002）に
- * なることを実 MySQL に対して検証する。既存 ROLE_004（最後の ADMIN 除名不可）も維持する。</p>
+ * Service 層の二重防御が効き、非 ADMIN は 403（COMMON_002）、別スコープ ADMIN による権限グループの更新/削除は
+ * 不在 ID と同一の 404（ROLE_006。存在秘匿）になることを実 MySQL に対して検証する。既存 ROLE_004（最後の ADMIN 除名不可）も維持する。</p>
  *
  * <h2>攻撃者と被害者スコープは別 ID（userID==teamID すり抜けの排除）</h2>
  * <ul>
@@ -187,22 +187,24 @@ class RolePrivilegeEscalationAuthzContractTest extends AbstractMySqlIntegrationT
      * 共有 Testcontainer には残らない。</p>
      */
     private void insertActiveUser(Long id, String emailPrefix) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, emailPrefix + "-" + SLUG_SEQ.incrementAndGet() + "@example.com");
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:id, :email, '権限', '昇格', '権限昇格', 'ACTIVE', "
+                                + "VALUES (:id, :ciphertext, :lookup, '権限', '昇格', '権限昇格', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
                 .setParameter("id", id)
-                .setParameter("email", emailPrefix + "-" + SLUG_SEQ.incrementAndGet() + "@example.com")
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .executeUpdate();
     }
 
@@ -301,22 +303,22 @@ class RolePrivilegeEscalationAuthzContractTest extends AbstractMySqlIntegrationT
 
     @Test
     @WithMockUser(username = "2004")
-    @DisplayName("AC-1-2a: 別スコープADMINが他スコープの権限グループを更新 → 403")
-    void permissionGroupUpdate_byCrossScopeAdmin_forbidden() throws Exception {
+    @DisplayName("AC-1-2a: 別スコープADMINが他スコープの権限グループを更新 → 404 ROLE_006（存在秘匿。docs/security/01 §3.3.2）")
+    void permissionGroupUpdate_byCrossScopeAdmin_concealed() throws Exception {
         mockMvc.perform(put("/api/v1/admin/permission-groups/" + pgAId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(permissionGroupBody()))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ROLE_006"));
     }
 
     @Test
     @WithMockUser(username = "2004")
-    @DisplayName("AC-1-2b: 別スコープADMINが他スコープの権限グループを削除 → 403")
-    void permissionGroupDelete_byCrossScopeAdmin_forbidden() throws Exception {
+    @DisplayName("AC-1-2b: 別スコープADMINが他スコープの権限グループを削除 → 404 ROLE_006（存在秘匿）")
+    void permissionGroupDelete_byCrossScopeAdmin_concealed() throws Exception {
         mockMvc.perform(delete("/api/v1/admin/permission-groups/" + pgAId))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ROLE_006"));
     }
 
     @Test

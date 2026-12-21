@@ -98,7 +98,7 @@ function updateField<K extends keyof AdMessagingCampaignChannelRequest>(
           class="w-full"
           maxlength="500"
           placeholder="https://..."
-          @update:model-value="(v) => updateField('ctaUrl', String(v ?? '') || null)"
+          @update:model-value="(v: string | undefined) => updateField('ctaUrl', String(v ?? '') || null)"
         />
       </div>
     </div>

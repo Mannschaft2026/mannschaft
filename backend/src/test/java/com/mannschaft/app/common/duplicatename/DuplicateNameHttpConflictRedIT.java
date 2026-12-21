@@ -3,6 +3,8 @@ package com.mannschaft.app.common.duplicatename;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -140,33 +142,28 @@ class DuplicateNameHttpConflictRedIT extends AbstractMySqlIntegrationTest {
     }
 
     private void ensureRole(String roleName) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM roles WHERE name = ?", Long.class, roleName);
-        if (count == null || count == 0) {
-            jdbcTemplate.update(
-                    "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                            + "VALUES (?, ?, 99, 0, NOW(), NOW())",
-                    roleName, roleName);
-        }
+        RoleSeedSupport.ensureCanonical(jdbcTemplate, roleName);
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbcTemplate, email);
         jdbcTemplate.update(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (?, 'DUPNAME', 'テスト', 'DUPNAME テスト', 'ACTIVE', "
+                        + "VALUES (?, ?, 'DUPNAME', 'テスト', 'DUPNAME テスト', 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())",
-                email);
-        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                emailColumns.ciphertext(), emailColumns.lookup());
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
     }
 
     private long countOrganizationsByName(String name) {

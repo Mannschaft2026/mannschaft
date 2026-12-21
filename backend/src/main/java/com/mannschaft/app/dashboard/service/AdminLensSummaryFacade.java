@@ -6,6 +6,8 @@ import com.mannschaft.app.chat.service.InquiryAlertQueryService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.dashboard.dto.AdminBudgetSummaryResponse;
 import com.mannschaft.app.dashboard.dto.AdminBusinessAlertScopeResponse;
 import com.mannschaft.app.dashboard.dto.AdminMemberStatsResponse;
@@ -56,6 +58,8 @@ public class AdminLensSummaryFacade {
     private final UserActiveCountQueryService userActiveCountQueryService;
     private final ReservationAdminQueryService reservationAdminQueryService;
     private final BudgetAdminSummaryQueryService budgetAdminSummaryQueryService;
+    /** 範囲外（支払・予約・予算・通報）の開閉。先行リリース（戦役 CMP-261201-2347 陣 A3-3）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /** TEAM スコープ予算閲覧権限名（V115.001 で seed・DEPUTY が保有しうる）。 */
     private static final String TEAM_BUDGET_VIEW_PERMISSION = "TEAM_BUDGET_VIEW";
@@ -69,6 +73,7 @@ public class AdminLensSummaryFacade {
      * @param orgId  組織 ID（slug 解決済み内部 ID）
      */
     public AdminPaymentSummaryResponse getOrgPaymentSummary(Long userId, Long orgId) {
+        requireExtendedScopeOpen();
         accessControlService.checkAdminOrAbove(userId, orgId, "ORGANIZATION");
         PaymentAdminQueryService.OrgPaymentSummary summary = paymentAdminQueryService.summaryForOrg(orgId);
         return AdminPaymentSummaryResponse.builder()
@@ -85,7 +90,10 @@ public class AdminLensSummaryFacade {
      */
     public AdminBusinessAlertScopeResponse getTeamBusinessAlert(Long userId, Long teamId) {
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        long newReservations = reservationAdminAlertQueryService.newReservationsForTeam(teamId);
+        // 予約は範囲外の機能。閉鎖中は数えず、項目ごと応答から外す（0 埋めにしない。陣 A3-3）
+        Long newReservations = extendedScopeGate.isOpen()
+                ? reservationAdminAlertQueryService.newReservationsForTeam(teamId)
+                : null;
         long unreadInquiries = inquiryAlertQueryService.unreadInquiriesForTeam(userId, teamId);
         return AdminBusinessAlertScopeResponse.builder()
                 .newReservations(newReservations)
@@ -106,7 +114,8 @@ public class AdminLensSummaryFacade {
         accessControlService.checkAdminOrAbove(userId, orgId, "ORGANIZATION");
         long unreadInquiries = inquiryAlertQueryService.unreadInquiriesForOrg(userId, orgId);
         return AdminBusinessAlertScopeResponse.builder()
-                .newReservations(0L)
+                // 組織は予約 API が無く常に 0。範囲外（予約）が閉じている間は項目ごと外す（陣 A3-3）
+                .newReservations(extendedScopeGate.isOpen() ? 0L : null)
                 .unreadInquiries(unreadInquiries)
                 .build();
     }
@@ -119,6 +128,7 @@ public class AdminLensSummaryFacade {
      * @param scopeId   スコープ ID（slug 解決済み内部 ID）
      */
     public AdminReportStatsResponse getReportStats(Long userId, String scopeType, Long scopeId) {
+        requireExtendedScopeOpen();
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
         ReportScopeStatsQueryService.ScopeReportStats stats =
                 reportScopeStatsQueryService.scopeStats(scopeType, scopeId);
@@ -173,6 +183,7 @@ public class AdminLensSummaryFacade {
      * @param teamId チーム ID（slug 解決済み内部 ID）
      */
     public AdminReservationSummaryResponse getTeamReservationSummary(Long userId, Long teamId) {
+        requireExtendedScopeOpen();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
         ReservationAdminQueryService.TeamReservationSummary summary =
                 reservationAdminQueryService.summaryForTeam(teamId);
@@ -196,6 +207,7 @@ public class AdminLensSummaryFacade {
      * @param teamId チーム ID（slug 解決済み内部 ID）
      */
     public AdminBudgetSummaryResponse getTeamBudgetSummary(Long userId, Long teamId) {
+        requireExtendedScopeOpen();
         boolean allowed = accessControlService.isAdmin(userId, teamId, "TEAM")
                 || accessControlService.hasPermission(userId, teamId, "TEAM", TEAM_BUDGET_VIEW_PERMISSION);
         if (!allowed) {
@@ -214,6 +226,7 @@ public class AdminLensSummaryFacade {
      * @param orgId  組織 ID（slug 解決済み内部 ID）
      */
     public AdminBudgetSummaryResponse getOrgBudgetSummary(Long userId, Long orgId) {
+        requireExtendedScopeOpen();
         accessControlService.checkAdminOrHasPermission(userId, orgId, "ORGANIZATION", ORG_BUDGET_VIEW_PERMISSION);
         return toResponse(budgetAdminSummaryQueryService.summaryForScope("ORGANIZATION", orgId));
     }
@@ -231,5 +244,16 @@ public class AdminLensSummaryFacade {
                 .remaining(summary.remaining())
                 .overBudgetCategoryCount(summary.overBudgetCategoryCount())
                 .build();
+    }
+
+    /**
+     * 範囲外の機能（支払・予約・予算・通報）だけを返す項目の入口で、閉鎖中なら {@code FEATURE_GATE_001}（403）にする。
+     * 範囲外 Controller の閉鎖（{@code FeatureGateAspect}）と同じく、認可より先に評価して権限の有無を漏らさない。
+     * 閉鎖中は範囲外の Query Service を呼ばない（先行リリース 陣 A3-3）。
+     */
+    private void requireExtendedScopeOpen() {
+        if (extendedScopeGate.isClosed()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
     }
 }

@@ -9,6 +9,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +27,8 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -58,7 +62,6 @@ class BillingContractServicePaymentTest {
     @Mock private PlanRepository planRepository;
     @Mock private PlanFeatureRepository planFeatureRepository;
     @Mock private FeatureCatalogRepository featureCatalogRepository;
-    @Mock private PlanPriceBandRepository planPriceBandRepository;
     @Mock private ScopeMemberCountService scopeMemberCountService;
     @Mock private EntitlementCacheEvictor cacheEvictor;
     @Mock private BillingPaymentGateway billingPaymentGateway;
@@ -66,6 +69,7 @@ class BillingContractServicePaymentTest {
     @Mock private BillingOperationAuthorizer billingOperationAuthorizer;
     /** PR6a: 旧経路の pointer ガード（AC-20/21）・D3 の検疫貫通で新たに必要になった協調相手。 */
     @Mock private BillingContractOperationSagaService billingContractOperationSagaService;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private BillingContractService service;
 
@@ -76,10 +80,10 @@ class BillingContractServicePaymentTest {
                 new EntitlementIssuanceService(entitlementRepository, FIXED_CLOCK);
         service = new BillingContractService(
                 billingContractRepository, activeContractPointerRepository, entitlementRepository,
-                planRepository, planFeatureRepository, featureCatalogRepository, planPriceBandRepository,
+                planRepository, planFeatureRepository, featureCatalogRepository,
                 scopeMemberCountService, cacheEvictor, FIXED_CLOCK, billingPaymentGateway,
                 billingPriceResolver, issuanceService, billingOperationAuthorizer,
-                billingContractOperationSagaService);
+                billingContractOperationSagaService, transactionManager);
     }
 
     // ============================================================
@@ -133,7 +137,9 @@ class BillingContractServicePaymentTest {
     @DisplayName("AC-32: createPendingPaidContract は PENDING＋価格焼付＋pointer 確保・entitlements を発行しない")
     void ac32_createPendingPaidContract_pendingWithoutEntitlements() {
         stubSaveAssignsId();
-        given(planRepository.findById("FULL")).willReturn(Optional.of(plan("FULL")));
+        given(planRepository.findAllById(List.of("FULL"))).willReturn(List.of(plan("FULL")));
+        given(billingPriceResolver.resolvePlanPrice(any(PlanEntity.class), eq(EntitlementScopeKind.USER), eq(9L)))
+                .willReturn(new BillingPriceResolver.ResolvedPlanPrice(2000, null, null));
         given(planFeatureRepository.findByPlanKey("FULL")).willReturn(List.of(pf("FULL", "ads.hide")));
 
         BillingContractService.ContractResult result = service.createPendingPaidContract(
@@ -161,7 +167,9 @@ class BillingContractServicePaymentTest {
     @DisplayName("AC-32: PENDING スロット占有中の再契約は ENTITLEMENT_016（CONTRACT_PENDING_PAYMENT・409）")
     void ac32_pendingSlotConflict_throws016() {
         stubSaveAssignsId();
-        given(planRepository.findById("FULL")).willReturn(Optional.of(plan("FULL")));
+        given(planRepository.findAllById(List.of("FULL"))).willReturn(List.of(plan("FULL")));
+        given(billingPriceResolver.resolvePlanPrice(any(PlanEntity.class), eq(EntitlementScopeKind.USER), eq(9L)))
+                .willReturn(new BillingPriceResolver.ResolvedPlanPrice(2000, null, null));
         given(planFeatureRepository.findByPlanKey("FULL")).willReturn(List.of(pf("FULL", "ads.hide")));
         given(activeContractPointerRepository.saveAndFlush(any()))
                 .willThrow(new DataIntegrityViolationException("uk_acp_slot"));
@@ -188,7 +196,9 @@ class BillingContractServicePaymentTest {
     @DisplayName("AC-32: ACTIVE スロット占有中の再契約は従来どおり ENTITLEMENT_006（CONTRACT_ALREADY_ACTIVE・409）")
     void ac32_activeSlotConflict_throws006() {
         stubSaveAssignsId();
-        given(planRepository.findById("FULL")).willReturn(Optional.of(plan("FULL")));
+        given(planRepository.findAllById(List.of("FULL"))).willReturn(List.of(plan("FULL")));
+        given(billingPriceResolver.resolvePlanPrice(any(PlanEntity.class), eq(EntitlementScopeKind.USER), eq(9L)))
+                .willReturn(new BillingPriceResolver.ResolvedPlanPrice(2000, null, null));
         given(planFeatureRepository.findByPlanKey("FULL")).willReturn(List.of(pf("FULL", "ads.hide")));
         given(activeContractPointerRepository.saveAndFlush(any()))
                 .willThrow(new DataIntegrityViolationException("uk_acp_slot"));
@@ -306,7 +316,15 @@ class BillingContractServicePaymentTest {
         // PR6a（AC-15 陽性対照）: 旧経路の有償期末解約も operation Saga に載る。期待は緩めず、
         // 新しい協調相手の振る舞い（予約 → 反映処理をそのまま実行）だけをモックで与える。
         UUID operationId = UUID.randomUUID();
-        given(billingContractOperationSagaService.reserve(any()))
+        var preflight = new SimpleTransactionStatus();
+        var cancellation = new SimpleTransactionStatus();
+        given(transactionManager.getTransaction(any())).willReturn(preflight, cancellation);
+        var snapshot = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
+        var customerLink = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
+        given(billingContractOperationSagaService.captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef())).willReturn(snapshot);
+        given(billingContractOperationSagaService.prepareCustomerLink(snapshot)).willReturn(customerLink);
+        given(billingContractOperationSagaService.reserve(any(), eq(customerLink)))
                 .willReturn(new BillingContractOperationSagaService.OperationReservation(
                         operationId, id, BillingOperationKind.CANCEL,
                         BillingOperationStatus.CREATED, BillingOperationStep.RECEIVED, 0L));
@@ -323,6 +341,16 @@ class BillingContractServicePaymentTest {
 
         BillingContractService.ContractResult result =
                 service.cancelContract(EntitlementScopeKind.USER, 9L, id, 9L);
+
+        var order = inOrder(transactionManager, billingOperationAuthorizer, billingContractOperationSagaService);
+        order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);
+        order.verify(billingContractOperationSagaService).captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef());
+        order.verify(transactionManager).commit(preflight);
+        order.verify(billingContractOperationSagaService).prepareCustomerLink(snapshot);
+        order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);
+        order.verify(billingContractOperationSagaService).reserve(any(), eq(customerLink));
+        order.verify(transactionManager).commit(cancellation);
 
         // 契約は ACTIVE のまま（EXPIRED 化は subscription.deleted webhook）・cancelled_at セット・期末を応答。
         assertThat(result.status()).isEqualTo(ContractStatus.ACTIVE);
@@ -512,8 +540,9 @@ class BillingContractServicePaymentTest {
         UUID id = UUID.randomUUID();
         BillingContractEntity free = contract(id, ContractStatus.ACTIVE, null, null);
         given(billingContractRepository.findByIdAndDeletedAtIsNull(id)).willReturn(Optional.of(free));
-        given(billingPriceResolver.resolveMonthlyPriceJpy(
-                EntitlementScopeKind.USER, 9L, ContractKind.PLAN, "PREMIUM", null)).willReturn(3000);
+        given(planRepository.findAllById(List.of("PREMIUM"))).willReturn(List.of(plan("PREMIUM")));
+        given(billingPriceResolver.resolvePlanPrice(any(PlanEntity.class), eq(EntitlementScopeKind.USER), eq(9L)))
+                .willReturn(new BillingPriceResolver.ResolvedPlanPrice(3000, null, null));
 
         assertThatThrownBy(() -> service.changePlan(EntitlementScopeKind.USER, 9L, id, "PREMIUM", 9L))
                 .isInstanceOf(BusinessException.class)
@@ -530,9 +559,9 @@ class BillingContractServicePaymentTest {
         UUID oldId = UUID.randomUUID();
         BillingContractEntity free = contract(oldId, ContractStatus.ACTIVE, null, null); // plan FULL
         given(billingContractRepository.findByIdAndDeletedAtIsNull(oldId)).willReturn(Optional.of(free));
-        given(billingPriceResolver.resolveMonthlyPriceJpy(
-                EntitlementScopeKind.USER, 9L, ContractKind.PLAN, "BASIC", null)).willReturn(null);
-        given(planRepository.findById("BASIC")).willReturn(Optional.of(plan("BASIC")));
+        given(billingPriceResolver.resolvePlanPrice(any(PlanEntity.class), eq(EntitlementScopeKind.USER), eq(9L)))
+                .willReturn(new BillingPriceResolver.ResolvedPlanPrice(0, null, null));
+        given(planRepository.findAllById(List.of("BASIC"))).willReturn(List.of(plan("BASIC")));
         given(planFeatureRepository.findByPlanKey("BASIC")).willReturn(List.of(pf("BASIC", "ads.hide")));
         given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
                 EntitlementSourceKind.PLAN, oldId)).willReturn(List.of(ent("old.feature")));

@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-2355",
+  "scope": "app",
+  "implementation": {
+    "pr": 6076,
+    "sha": "73cb0b5493dc721a7a42c75eda0025fd28de86ae"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "旧版の通常継続請求を保存済み価格帯に紐づけ、金額・税・価格の識別を照合する。",
+      "tests": [
+        {
+          "name": "遅着、再送、0円・欠損、割引や日割りとの境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/invoice/BillingInvoiceProjectionServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "食い違いが確定した契約を保護し、担当チーム・組織管理者に確認手順を表示する。Stripeと一致したときに解除する。",
+      "tests": [
+        {
+          "name": "新規販売と金額変更の停止、並行更新、実MySQL",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingContractPriceHoldConcurrencyIT.java"
+        },
+        {
+          "name": "TEAMとORGの実MySQL一覧分離",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingScopedPriceHoldQueryIT.java"
+        },
+        {
+          "name": "料金確認の表示と再照合",
+          "evidence": "frontend/tests/unit/components/BillingPriceReconcileTodo.spec.ts"
+        },
+        {
+          "name": "Stripeテスト環境とチーム課金画面の実機",
+          "evidence": "docs/evidence/CMP-260930-2355-verification.md"
+        },
+        {
+          "name": "署名付き契約更新の所有確認・受付と照合への連携",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/invoice/BillingWebhookDispatcherContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "価格準備の進捗時刻、登録世代、API予約を照合し、止まった処理を安全に引き継ぐ。",
+      "tests": [
+        {
+          "name": "旧行の境界、並行回収、失権した作業の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPriceProvisionHeartbeatIT.java"
+        },
+        {
+          "name": "API予約と価格版の短い開始・終局トランザクション",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionProvisionTransactionIT.java"
+        },
+        {
+          "name": "開始前、Stripe操作中、終局時の所有確認",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionProvisionOwnershipTest.java"
+        },
+        {
+          "name": "回収対象の上限と機能設定の切替",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPriceProvisionRecoveryBatchTest.java"
+        },
+        {
+          "name": "準備済みへの回収と価格未発見時のToDo",
+          "evidence": "docs/evidence/CMP-260930-2355-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "価格改定専用のStripe通信に接続・読み取り制限と再試行上限を適用する。",
+      "tests": [
+        {
+          "name": "Stripe SDKの通信・冪等条件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/StripePriceRevisionTransportTest.java"
+        },
+        {
+          "name": "ローカルソケットで読み取りタイムアウトと再試行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/StripePriceRevisionSocketTimeoutTest.java"
+        },
+        {
+          "name": "先行PRの実機とCI",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6051"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "確定と予約の自動適用の呼出境界を固定し、即時確定と予約確定の契約を保つ。",
+      "tests": [
+        {
+          "name": "確定から予約の自動適用を呼ばない構造",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionActivationPromotionArchTest.java"
+        },
+        {
+          "name": "即時適用、予約適用、競合のサービス試練",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionActivationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "同じ価格版・世代への同時確定が実MySQLで一度だけ反映される。",
+      "tests": [
+        {
+          "name": "独立した接続で確定を競合させ、確定状態と価格期間を照合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionActivationConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "権限外のアクセスを拒否し、外部通信をDBのロック区間から外し、確認対象の取得を有界にする。",
+      "tests": [
+        {
+          "name": "本人と担当範囲の認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingScopePriceReconcileControllerTest.java"
+        },
+        {
+          "name": "運営用エンドポイントの認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPriceReconcileAdminControllerTest.java"
+        },
+        {
+          "name": "ロックと販売・変更の判定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingContractPriceHoldConcurrencyIT.java"
+        },
+        {
+          "name": "自動回収のページ上限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPriceProvisionRecoveryBatchTest.java"
+        },
+        {
+          "name": "料金確認通知から対象課金設定を開く",
+          "evidence": "frontend/tests/unit/components/notification/NotificationList.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50734970091
+    },
+    {
+      "runId": 50734970153
+    },
+    {
+      "runId": 50734970171
+    },
+    {
+      "runId": 50734970088
+    },
+    {
+      "runId": 50734970112
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2355-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2355-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-2355-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧価格の継続請求に価格帯の参照が残らなかった。",
+      "test": "保存済み旧価格帯への投影",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/6dd89d6f48",
+      "greenEvidence": "docs/evidence/CMP-260930-2355-verification.md"
+    },
+    {
+      "description": "古い契約をメモリに保持する金額変更が並行して確定した料金停止を見落とした。",
+      "test": "金額変更がロック下の契約状態を再取得する実MySQL試験",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/69412eca92",
+      "greenEvidence": "docs/evidence/CMP-260930-2355-verification.md"
+    },
+    {
+      "description": "料金確認通知を押すと対象画面が開きかけたあと通知一覧に戻った。",
+      "test": "通知から通常の課金画面を開き、照合結果を表示する実機試験",
+      "redEvidence": "docs/evidence/CMP-260930-2355-verification.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/74b3c46aa65e6fa1dcf4afea830fd701c60b2d5b"
+    },
+    {
+      "description": "署名付きの契約更新からStripeの顧客参照を引き継がず、正しい契約でも照合依頼が拒否された。",
+      "test": "Webhook dispatcherの所有一致・不一致の実MySQL試験",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50724937445/job/156528362197",
+      "greenEvidence": "docs/evidence/CMP-260930-2355-verification.md"
+    }
+  ]
+}

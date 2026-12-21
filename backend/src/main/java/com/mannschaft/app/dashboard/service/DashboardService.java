@@ -4,8 +4,7 @@ import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.admin.entity.PlatformAnnouncementEntity;
 import com.mannschaft.app.admin.repository.PlatformAnnouncementRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
-import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
-import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
+import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.NameResolverService;
@@ -35,6 +34,7 @@ import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
 import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
+import com.mannschaft.app.social.announcement.audience.AnnouncementAudienceMatcher;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.AnnouncementVisibility;
 import com.mannschaft.app.payment.constant.ContentGateType;
@@ -49,7 +49,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import java.time.LocalDate;
@@ -67,9 +66,18 @@ import java.util.concurrent.CompletableFuture;
  * 個人・チーム・組織ダッシュボードの一括取得を担当する。
  * 各ウィジェットのデータは将来的にCompletableFuture（Virtual Threads）で並行取得するが、
  * 現時点では各リポジトリから実データを取得する。他機能のServiceが実装され次第、段階的に連携する。
+ *
+ * <p><b>トランザクションを持たない</b>（クラス・メソッドとも {@code @Transactional} を付けない）。
+ * 本クラスは多数のドメイン（通知・予定・TODO・タイムライン・掲示板・チャット・告知・課金・チーム・組織）を
+ * 読み集めるだけの集約であり、1 本の読み取り tx にそれらを束ねる理由が無い（原則 #5: tx はドメイン内に閉じる）。
+ * 各読み取りは呼び出し先（各ドメインの Service / Spring Data Repository）が自分の tx で行う。
+ * open-in-view=false のため、ここで受け取る Entity は呼び出しから戻った時点で切り離されている。
+ * 受け取る Entity（Notification / Schedule / Todo / PlatformAnnouncement / TimelinePost / BulletinThread /
+ * ChatChannelMember / AnnouncementFeed）はいずれも関連（{@code @ManyToOne} 等）を持たず、
+ * 本クラスは列の値しか読まないため遅延ロードは起きない。関連を持つ Entity をここで受け取る場合は、
+ * 呼び出し先で DTO / ID に変換してから返すこと。</p>
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class DashboardService {
@@ -84,15 +92,23 @@ public class DashboardService {
     private final ScheduleRepository scheduleRepository;
     private final TodoRepository todoRepository;
     private final TimelinePostRepository timelinePostRepository;
-    private final BulletinThreadRepository bulletinThreadRepository;
+    private final BulletinUnreadQueryService bulletinUnreadQueryService;
     private final BulletinReadStatusRepository bulletinReadStatusRepository;
+    /**
+     * 未使用（CMP-261124-0159 でチャットの未読件数を chat ドメインの照会 Service 経由の集計へ移した）。ただしコンストラクタの
+     * 引数並びが凍結ストア（D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が新規違反として再計上されるため
+     * 残している（{@code ChatChannelService#accessControlService} と同じ扱い）。凍結ストアの棚卸しで外すこと。
+     */
+    @SuppressWarnings("unused")
     private final ChatChannelMemberRepository chatChannelMemberRepository;
     private final PlatformAnnouncementRepository platformAnnouncementRepository;
     private final UserRoleRepository userRoleRepository;
     private final MembershipScopeQueryService membershipScopeQueryService;
     private final AnnouncementFeedQueryRepository announcementFeedQueryRepository;
+    private final AnnouncementAudienceMatcher announcementAudienceMatcher;
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final PaymentGateService paymentGateService;
+    private final com.mannschaft.app.social.announcement.AnnouncementReadService announcementReadService;
 
     // F22.1 第二波: 厳選ウィジェットサマリ + 統合「要対応」集計 + SWIPE 可視性
     private final ScopeWidgetSummaryService scopeWidgetSummaryService;
@@ -176,11 +192,7 @@ public class DashboardService {
         long overdueCount = incompleteTodos.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
                 .count();
-        List<Map<String, Object>> todoItems = incompleteTodos.stream()
-                .limit(DASHBOARD_ITEM_LIMIT)
-                .map(this::toTodoMap)
-                .toList();
-        builder.personalTodo(Map.of("items", todoItems, "overdue_count", overdueCount, "total_incomplete", (long) incompleteTodos.size()));
+        builder.personalTodo(personalTodoSummary(userId, incompleteTodos, overdueCount));
 
         // platform_announcements 連携: 有効な告知を取得
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -236,9 +248,18 @@ public class DashboardService {
      * 第2段階: 自分の最新投稿（直近 {@value #DASHBOARD_ITEM_LIMIT} 件）を Map リストで取得する。
      */
     private List<Map<String, Object>> loadMyPosts(Long userId) {
-        List<TimelinePostEntity> myPosts = timelinePostRepository
-                .findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
-        return myPosts.stream().map(this::toTimelinePostMap).toList();
+        // CMP-261124-0159（AC-0159-23）: 閲覧できなくなったチーム（非公開チームから外された・正式メンバー以上でない）への
+        // 自分の投稿は、件数の制限より前に除く（timeline ドメインの照会 Service。除外分で表示枠を欠けさせない）。
+        return scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(userId, DASHBOARD_ITEM_LIMIT).stream()
+                .map(post -> {
+                    // 一括取得の自分の投稿は従来どおり id / content / created_at だけを返す
+                    Map<String, Object> map = new HashMap<>();
+                    map.put("id", post.get("id"));
+                    map.put("content", post.get("content"));
+                    map.put("created_at", post.get("created_at"));
+                    return map;
+                })
+                .toList();
     }
 
     /**
@@ -252,8 +273,10 @@ public class DashboardService {
     private Map<String, Object> loadUnreadThreads(Long userId, List<Long> teamIds) {
         long totalUnreadBulletin = 0;
         if (!teamIds.isEmpty()) {
-            List<Long> threadIds = bulletinThreadRepository.findIdsByScopeTypeAndScopeIdIn(
-                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds);
+            // CMP-261126-2258: 親アンケートが下書きの間、非著者の未読集計から専用スレッドを除く
+            // （bulletin の Repository と下書きの判定は bulletin ドメインの照会 Service が扱う。番人 D-5）
+            List<Long> threadIds = bulletinUnreadQueryService.findVisibleThreadIds(
+                    com.mannschaft.app.bulletin.ScopeType.TEAM, teamIds, userId);
             if (!threadIds.isEmpty()) {
                 Set<Long> readThreadIds = new java.util.HashSet<>(
                         bulletinReadStatusRepository.findReadThreadIds(threadIds, userId));
@@ -265,16 +288,26 @@ public class DashboardService {
             }
         }
         // チャット: ユーザーが参加しているチャンネルの未読数合計。
-        List<ChatChannelMemberEntity> chatMemberships = chatChannelMemberRepository.findByUserId(userId);
-        long totalUnreadChat = chatMemberships.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネルの未読は件数バッジに含めない
+        //（chat ドメインの照会 Service で一括判定。チャンネル数・チーム数に比例しない）。
+        long totalUnreadChat = countUnreadChatExcludingBeyondTeamContentCap(userId);
         return Map.of(
                 "bulletin_threads", List.of(),
                 "chat_channels", List.of(),
                 "total_unread_bulletin", totalUnreadBulletin,
                 "total_unread_chat", totalUnreadChat
         );
+    }
+
+    /**
+     * 参加チャンネルの未読数の合計（件数バッジ）。親チーム上限を越えるチーム系チャンネルの未読は含めない
+     * （CMP-261124-0159・AC-0159-23。個人ダッシュボードの一括取得と {@code GET /dashboard/unread-threads} が共有する）。
+     *
+     * @param userId 閲覧者
+     * @return 未読数の合計
+     */
+    public long countUnreadChatExcludingBeyondTeamContentCap(Long userId) {
+        return scopeWidgetSummaryService.sumUnreadChatCount(userId);
     }
 
     /**
@@ -372,11 +405,46 @@ public class DashboardService {
         long overdueCount = incompleteTodos.stream()
                 .filter(t -> t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now(TimezoneContextHolder.get())))
                 .count();
-        List<Map<String, Object>> todoItems = incompleteTodos.stream()
-                .limit(DASHBOARD_ITEM_LIMIT)
-                .map(this::toTodoMap)
+        return personalTodoSummary(userId, incompleteTodos, overdueCount);
+    }
+
+    /**
+     * 未完了 TODO の表示用サマリ（items / overdue_count / total_incomplete）。
+     *
+     * <p>CMP-261124-0159（AC-0159-23）: 非公開チームから外された利用者に担当行が残っていても、そのチームの TODO を
+     * 表示・件数に含めない。表示候補として取得した行の ID をそのまま todo ドメインの照会 Service に渡し、同じ行の所属チームで
+     * 1 回だけ判定する（チーム数・件数に比例しない。状態で引き直さないため、取得の後に完了へ変わった TODO も除外から漏れない）。
+     * 一覧・期限超過・未完了件数は、除外後の同じ集合から計算する。</p>
+     *
+     * @param overdueCount 表示候補全体の期限超過件数（除くものが無いときはそのまま使う）
+     */
+    private Map<String, Object> personalTodoSummary(Long userId, List<?> incompleteTodos, long overdueCount) {
+        @SuppressWarnings("unchecked")
+        List<TodoEntity> todos = (List<TodoEntity>) incompleteTodos;
+        List<Map<String, Object>> candidates = todos.stream().map(this::toTodoMap).toList();
+        List<Long> candidateIds = candidates.stream()
+                .map(todo -> (Long) todo.get("id"))
+                .filter(java.util.Objects::nonNull)
                 .toList();
-        return Map.of("items", todoItems, "overdue_count", overdueCount, "total_incomplete", (long) incompleteTodos.size());
+        Set<Long> excluded = candidateIds.isEmpty()
+                ? Set.of()
+                : java.util.Objects.requireNonNullElse(
+                        scopeActionRequiredFacade.findTodoIdsBeyondTeamContentCap(userId, candidateIds), Set.of());
+        if (excluded.isEmpty()) {
+            return Map.of("items", candidates.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
+                    "overdue_count", overdueCount,
+                    "total_incomplete", (long) candidates.size());
+        }
+        List<Map<String, Object>> visible = candidates.stream()
+                .filter(todo -> !excluded.contains((Long) todo.get("id")))
+                .toList();
+        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        long visibleOverdue = visible.stream()
+                .filter(todo -> todo.get("due_date") instanceof LocalDate dueDate && dueDate.isBefore(today))
+                .count();
+        return Map.of("items", visible.stream().limit(DASHBOARD_ITEM_LIMIT).toList(),
+                "overdue_count", visibleOverdue,
+                "total_incomplete", (long) visible.size());
     }
 
     /**
@@ -387,7 +455,9 @@ public class DashboardService {
      * @param statsPeriod 統計期間（TODAY / WEEK / MONTH）
      */
     public TeamDashboardResponse getTeamDashboard(Long userId, Long teamId, String statsPeriod) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        // CMP-261124-0159（AC-0159-23）: チームダッシュボードはチームの中身。非公開チームでは正式メンバー以上だけが読める
+        //（共通の門。拒否は checkMembership の部外者拒否と同一の 403 COMMON_002）。
+        scopeActionRequiredFacade.checkScopeContentAccess(userId, teamId, "TEAM");
         boolean isAdmin = accessControlService.isAdminOrAbove(userId, teamId, "TEAM");
 
         // F02.2.1: 閲覧者ロール解決と可視性マップ取得（管理者バイパスにも対応）
@@ -456,33 +526,34 @@ public class DashboardService {
                 .findFeedByScopeType(PostScopeType.TEAM, teamId, PageRequest.of(0, DASHBOARD_ITEM_LIMIT));
 
         // チーム未読スレッド
-        Page<com.mannschaft.app.bulletin.entity.BulletinThreadEntity> teamThreads =
-                bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                        com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, PageRequest.of(0, 100));
+        // CMP-261126-2258: 親アンケートが下書きの間、非著者の一覧・集計から専用スレッドを除く（番人 D-5 のため
+        // bulletin ドメインの照会 Service 経由）
+        List<BulletinUnreadQueryService.ThreadSummary> teamThreads = bulletinUnreadQueryService
+                .findVisibleRecentThreads(com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, userId, 100);
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と
         // 同一ループで構築する（各スレッドの is_read は existsByThreadIdAndUserId で判定）。
         List<Map<String, Object>> teamBulletinThreads = new ArrayList<>();
-        for (var thread : teamThreads.getContent()) {
-            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.getId(), userId);
+        for (BulletinUnreadQueryService.ThreadSummary thread : teamThreads) {
+            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.id(), userId);
             if (!read) {
                 unreadBulletinCount++;
             }
             if (teamBulletinThreads.size() < DASHBOARD_ITEM_LIMIT_THREADS) {
                 Map<String, Object> threadMap = new HashMap<>();
-                threadMap.put("id", thread.getId());
-                threadMap.put("title", thread.getTitle());
-                threadMap.put("updated_at", thread.getUpdatedAt());
+                threadMap.put("id", thread.id());
+                threadMap.put("title", thread.title());
+                threadMap.put("updated_at", thread.updatedAt() == null ? null
+                        : java.time.LocalDateTime.ofInstant(thread.updatedAt(),
+                                com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE));
                 threadMap.put("is_read", read);
                 teamBulletinThreads.add(threadMap);
             }
         }
 
-        // チャットチャンネル未読(チーム内)
-        List<ChatChannelMemberEntity> chatMembers = chatChannelMemberRepository.findByUserId(userId);
-        long unreadChatCount = chatMembers.stream()
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        // チャットチャンネル未読（閲覧者の参加チャンネル全体の件数バッジ）。CMP-261124-0159（AC-0159-23）: 親チーム上限を越える
+        // チーム系チャンネル（他の非公開チームのものを含む）の未読は含めない（個人ダッシュボードと同じ集計）。
+        long unreadChatCount = countUnreadChatExcludingBeyondTeamContentCap(userId);
 
         // platform_announcements
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -493,19 +564,24 @@ public class DashboardService {
                 .toList();
 
         // F02.8: チームスコープの告知フィードを取得
-        Set<String> allowedVisibilities = resolveVisibilityParam(viewerRole);
+        // 告知の可視性に使う役割はキャッシュ（60 秒）を使わない。降格・離脱の直後に会員限定の告知の title_cache・excerpt_cache・
+        // source_id などが見え続けるのを防ぐ（ALIC-1 §2.6）。ウィジェットの表示可否（viewerRole）はキャッシュのまま。
+        ViewerRole announcementRole = roleResolver.resolveViewerRoleForPreview(userId, "TEAM", teamId);
+        Set<String> allowedVisibilities = resolveVisibilityParam(announcementRole);
         List<AnnouncementFeedEntity> teamAnnouncementFeeds = announcementFeedQueryRepository
                 .findByScope(AnnouncementScopeType.TEAM, teamId, allowedVisibilities, null, 10);
 
-        // F02.8: 親組織の告知フィードを取得（target_team_ids フィルタ付き）
-        // CMP-027: user_roles ∪ memberships の在籍組織 ID（素メンバー/応援者を取りこぼさない）
-        List<Long> feedOrgIds = membershipScopeQueryService.findActiveOrganizationIds(userId);
-        // 多重 org ロール行に対する防御的な feedId 重複排除（findOrganizationIdsByUserId は既に DISTINCT だが
-        // インボックス（AnnouncementInboxAdapter の feedById.putIfAbsent）と同等に feedId で先勝ち dedup する）。
-        List<AnnouncementFeedEntity> orgAnnouncementFeeds = new ArrayList<>(feedOrgIds.stream()
-                .flatMap(orgId -> announcementFeedQueryRepository
-                        .findByOrgScopeForTeamDashboard(orgId, allowedVisibilities, 20).stream())
-                .filter(feed -> isTargetedToTeam(feed, teamId))
+        // F02.8: 親組織の告知フィードを取得（宛先の判定付き）
+        // 対象はチームが ACTIVE で加盟している組織（組織ロールを持たないチームメンバーにも出す。F01.2.1 AC-E01）。
+        // 閲覧者本人の在籍組織（CMP-027）でもチームが加盟していなければ宛先の判定で必ず落ちるため、起点にしない。
+        // 宛先の判定（加盟・チーム指定・グループ・スナップショット）は AnnouncementAudienceMatcher が行い、
+        // 組織あたり 20 件の上限は判定を通った後に掛かる（上位 20 件を取ってから判定すると、他グループ宛ての
+        // 新しい告知の後ろにある自チーム宛ての告知を取りこぼすため）。
+        List<AnnouncementFeedEntity> orgVisibleFeeds =
+                announcementAudienceMatcher.findVisibleOrgFeeds(teamId, allowedVisibilities, 20);
+        // 防御的な feedId 重複排除（インボックス（AnnouncementInboxAdapter の feedById.putIfAbsent）と同等に
+        // feedId で先勝ち dedup する）。
+        List<AnnouncementFeedEntity> orgAnnouncementFeeds = new ArrayList<>(orgVisibleFeeds.stream()
                 .collect(java.util.stream.Collectors.toMap(
                         AnnouncementFeedEntity::getId,
                         feed -> feed,
@@ -513,15 +589,21 @@ public class DashboardService {
                         java.util.LinkedHashMap::new))
                 .values());
 
+        // 課金ゲートの ADMIN 素通しは、告知の所有スコープでの役割で決める。チーム告知はチームの役割、組織告知は組織での役割
+        // （キャッシュなし）。チームの ADMIN でも組織告知の課金は素通ししない（M2）。
+        Map<Long, ViewerRole> orgRolesOfFeeds = resolveOrgRolesFresh(userId, orgAnnouncementFeeds);
+
         // 結合して createdAt 降順で上位5件
-        List<Map<String, Object>> teamNoticeItems = java.util.stream.Stream.concat(
-                        filterAnnouncementGated(teamAnnouncementFeeds, userId, viewerRole).stream(),
-                        filterAnnouncementGated(orgAnnouncementFeeds, userId, viewerRole).stream())
+        List<GatedAnnouncement> teamNoticeFeeds = java.util.stream.Stream.concat(
+                        filterAnnouncementGated(teamAnnouncementFeeds, userId, feed -> announcementRole).stream(),
+                        filterAnnouncementGated(orgAnnouncementFeeds, userId,
+                                feed -> orgRolesOfFeeds.getOrDefault(feed.getScopeId(), ViewerRole.PUBLIC)).stream())
                 .sorted(java.util.Comparator.comparing(item -> item.feed().getCreatedAt(),
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
                 .limit(DASHBOARD_ITEM_LIMIT)
-                .map(item -> toAnnouncementFeedMap(item.feed(), item.locked()))
                 .toList();
+        // チームのダッシュボードには組織のグループ構成（宛先の記録）を出さない（チーム告知一覧の API と同じ）
+        List<Map<String, Object>> teamNoticeItems = toAnnouncementFeedMaps(teamNoticeFeeds, userId, false);
 
         // F02.2.1: 各ウィジェットを viewerRole.isAtLeast(min_role) で判定し、不可視は null にする
         // 管理者（DEPUTY_ADMIN/ADMIN/SYSTEM_ADMIN）は全ウィジェットをバイパスして閲覧可
@@ -601,7 +683,8 @@ public class DashboardService {
      * @param statsPeriod 統計期間（TODAY / WEEK / MONTH）
      */
     public OrgDashboardResponse getOrgDashboard(Long userId, Long orgId, String statsPeriod) {
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        // CMP-261124-0159: 組織スコープの門は checkMembership と同一の判定（挙動不変。直呼びを門の名前へ書き分ける）
+        scopeActionRequiredFacade.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
         boolean isAdmin = accessControlService.isAdminOrAbove(userId, orgId, "ORGANIZATION");
 
         // F02.2.1: 閲覧者ロール解決と可視性マップ取得
@@ -629,13 +712,18 @@ public class DashboardService {
 
         // F02.8: 組織スコープの告知フィードを取得してお知らせウィジェットに連携
         LocalDateTime now = LocalDateTime.now();
-        Set<String> orgAllowedVisibilities = resolveVisibilityParam(viewerRole);
+        // 告知の可視性に使う役割はキャッシュなし（降格・離脱の直後に会員限定の項目が見え続けない。ALIC-1 §2.6）
+        ViewerRole orgAnnouncementRole = roleResolver.resolveViewerRoleForPreview(userId, "ORGANIZATION", orgId);
+        Set<String> orgAllowedVisibilities = resolveVisibilityParam(orgAnnouncementRole);
         List<AnnouncementFeedEntity> orgAnnouncementFeeds = announcementFeedQueryRepository
                 .findByScope(AnnouncementScopeType.ORGANIZATION, orgId, orgAllowedVisibilities, null, 10);
-        List<Map<String, Object>> orgNoticeItems = filterAnnouncementGated(orgAnnouncementFeeds, userId, viewerRole).stream()
+        List<GatedAnnouncement> orgNoticeFeeds = filterAnnouncementGated(orgAnnouncementFeeds, userId,
+                        feed -> orgAnnouncementRole).stream()
                 .limit(DASHBOARD_ITEM_LIMIT)
-                .map(item -> toAnnouncementFeedMap(item.feed(), item.locked()))
                 .toList();
+        // F01.2.1 AC-H17: 送信時の宛先の記録（「宛先: …（送信時 N チーム）」）を組織お知らせ一覧と同じ判定で載せる
+        List<Map<String, Object>> orgNoticeItems = toAnnouncementFeedMaps(
+                orgNoticeFeeds, userId, canViewTargetAudience(userId, orgId));
 
         // platform_announcements
         List<PlatformAnnouncementEntity> announcements = platformAnnouncementRepository
@@ -943,32 +1031,25 @@ public class DashboardService {
     }
 
     /**
-     * F02.8: 組織告知フィードがチームに向けられているか判定する。
-     *
-     * <p>target_team_ids IS NULL（全チーム対象）または teamId を含む場合に true を返す。</p>
-     */
-    private boolean isTargetedToTeam(AnnouncementFeedEntity feed, Long teamId) {
-        String targetTeamIds = feed.getTargetTeamIds();
-        if (targetTeamIds == null || targetTeamIds.isBlank() || "null".equals(targetTeamIds)) {
-            return true; // 全チーム対象
-        }
-        // JSON 配列文字列から teamId が含まれるか判定
-        // "[3,5,12]" から "3" を探す（前後の区切り文字を考慮）
-        String needle = teamId.toString();
-        return targetTeamIds.contains("\"" + needle + "\"")
-                || targetTeamIds.matches(".*[\\[,]" + needle + "[,\\]].*");
-    }
-
-    /**
      * F02.8: AnnouncementFeedEntity をダッシュボード表示用 Map に変換する。
      */
     private Map<String, Object> toAnnouncementFeedMap(AnnouncementFeedEntity feed) {
-        return toAnnouncementFeedMap(feed, false);
+        return toAnnouncementFeedMap(feed, false, false);
     }
 
-    private Map<String, Object> toAnnouncementFeedMap(AnnouncementFeedEntity feed, boolean locked) {
+    /**
+     * @param locked                課金ゲートで本文を見られない告知か（宛先の記録・要約などを伏せる）
+     * @param includeTargetAudience 送信時の宛先の記録（{@code target_audience}）を載せるか。
+     *                              呼び出し側が閲覧者ごとに判定する（{@link #canViewTargetAudience}）
+     */
+    private Map<String, Object> toAnnouncementFeedMap(
+            AnnouncementFeedEntity feed, boolean locked, boolean includeTargetAudience) {
         Map<String, Object> map = new HashMap<>();
         map.put("id", feed.getId());
+        map.put("scope_type", feed.getScopeType().name());
+        map.put("scope_id", feed.getScopeId());
+        map.put("content_preview_available", feed.getSourceType() == com.mannschaft.app.social.announcement.AnnouncementSourceType.BLOG_POST
+                || feed.getSourceType() == com.mannschaft.app.social.announcement.AnnouncementSourceType.BULLETIN_THREAD);
         map.put("title_cache", feed.getTitleCache());
         map.put("priority", feed.getPriority());
         map.put("is_pinned", feed.getIsPinned());
@@ -977,15 +1058,47 @@ public class DashboardService {
         map.put("access_state", locked ? "LOCKED" : "FULL");
         if (!locked) {
             map.put("source_type", feed.getSourceType() != null ? feed.getSourceType().name() : null);
+            map.put("source_id", feed.getSourceId());
             map.put("excerpt_cache", feed.getExcerptCache());
-            map.put("target_team_ids", feed.getTargetTeamIds());
+            // 値は告知 API（AnnouncementFeedItemDto#targetAudience）と同じ型・同じ読み方
+            map.put("target_audience", includeTargetAudience
+                    ? com.mannschaft.app.social.announcement.audience.TargetAudience.fromJson(feed.getTargetAudience())
+                    : null);
         }
         return map;
     }
 
+    /**
+     * 閲覧者が、組織のお知らせの宛先の記録（チームグループ名・チーム数）を見てよいか。
+     *
+     * <p>組織お知らせ一覧（{@code AnnouncementFeedOrgController#canViewTargetAudience}）・チームグループの閲覧 API と
+     * 同じ判定: 組織の MEMBER 以上または SYSTEM_ADMIN（F01.2.1 §3.1・§10.1）。ダッシュボードの組織タブだけ
+     * 宛先が出ない食い違い（実機E2E #4009 D-2）を起こさないため、判定もそろえる。</p>
+     */
+    private boolean canViewTargetAudience(Long userId, Long orgId) {
+        if (userId == null) {
+            return false;
+        }
+        return accessControlService.isSystemAdmin(userId)
+                || accessControlService.hasRoleOrAbove(userId, orgId, "ORGANIZATION", "MEMBER");
+    }
+
+    private List<Map<String, Object>> toAnnouncementFeedMaps(
+            List<GatedAnnouncement> feeds, Long userId, boolean includeTargetAudience) {
+        if (feeds.isEmpty()) return List.of();
+        Set<Long> readIds = announcementReadService.fetchReadFeedIds(userId,
+                feeds.stream().map(item -> item.feed().getId()).toList());
+        return feeds.stream().map(item -> {
+            Map<String, Object> map = toAnnouncementFeedMap(item.feed(), item.locked(), includeTargetAudience);
+            map.put("is_read", readIds.contains(item.feed().getId()));
+            return map;
+        }).toList();
+    }
+
     /** Dashboardの告知にも一覧と同じ課金軸を適用する（ゲート判定は1回のバッチ）。 */
     private List<GatedAnnouncement> filterAnnouncementGated(
-            List<AnnouncementFeedEntity> feeds, Long userId, ViewerRole viewerRole) {
+            List<AnnouncementFeedEntity> feeds, Long userId,
+            java.util.function.Function<AnnouncementFeedEntity, ViewerRole> ownerRoleOf) {
         if (feeds.isEmpty()) {
             return List.of();
         }
@@ -1001,16 +1114,37 @@ public class DashboardService {
         if (gates == null) {
             return List.of();
         }
-        if (viewerRole == ViewerRole.ADMIN || viewerRole == ViewerRole.SYSTEM_ADMIN) {
-            return feeds.stream().filter(feed -> {
-                GateCheckResponse gate = gates.get(feed.getId());
-                return gate != null && !gate.isTitleHidden();
-            }).map(feed -> new GatedAnnouncement(feed, false)).toList();
-        }
         return feeds.stream().filter(feed -> {
             GateCheckResponse gate = gates.get(feed.getId());
             return gate != null && !gate.isTitleHidden();
-        }).map(feed -> new GatedAnnouncement(feed, isAnnouncementLocked(gates.get(feed.getId())))).toList();
+        }).map(feed -> {
+            ViewerRole ownerRole = ownerRoleOf.apply(feed);
+            boolean adminBypass = ownerRole == ViewerRole.ADMIN || ownerRole == ViewerRole.SYSTEM_ADMIN;
+            return new GatedAnnouncement(feed, !adminBypass && isAnnouncementLocked(gates.get(feed.getId())));
+        }).toList();
+    }
+
+    /**
+     * 組織告知の所有組織での閲覧者の役割を、キャッシュなしで組織ごとに 1 回（SQL 定数本）まとめて解決する。
+     * 課金ゲートの ADMIN 素通しを組織での役割で決めるために使う（チームの役割は使わない）。
+     */
+    private Map<Long, ViewerRole> resolveOrgRolesFresh(Long userId, List<AnnouncementFeedEntity> orgFeeds) {
+        Set<com.mannschaft.app.common.visibility.ScopeKey> scopes = new java.util.LinkedHashSet<>();
+        for (AnnouncementFeedEntity feed : orgFeeds) {
+            if (feed.getScopeType() == AnnouncementScopeType.ORGANIZATION && feed.getScopeId() != null) {
+                scopes.add(new com.mannschaft.app.common.visibility.ScopeKey("ORGANIZATION", feed.getScopeId()));
+            }
+        }
+        if (scopes.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ViewerRole> roles = new HashMap<>();
+        Map<com.mannschaft.app.common.visibility.ScopeKey, ViewerRole> resolved =
+                roleResolver.resolveViewerRolesFresh(userId, scopes);
+        if (resolved != null) {
+            resolved.forEach((scope, role) -> roles.put(scope.scopeId(), role));
+        }
+        return roles;
     }
 
     private boolean isAnnouncementLocked(GateCheckResponse gate) {

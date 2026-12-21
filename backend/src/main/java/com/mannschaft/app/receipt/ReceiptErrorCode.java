@@ -120,7 +120,10 @@ public enum ReceiptErrorCode implements ErrorCode {
     ARCHIVE_WRITE_FAILED("RECEIPT_033", "領収書原本の保存に失敗しました", Severity.ERROR),
 
     /** 読み出した PDF 原本のハッシュが一致しない（改ざんの疑い） */
-    ARCHIVE_INTEGRITY_MISMATCH("RECEIPT_034", "領収書原本のハッシュが一致しません（改ざんの疑い）", Severity.ERROR);
+    ARCHIVE_INTEGRITY_MISMATCH("RECEIPT_034", "領収書原本のハッシュが一致しません（改ざんの疑い）", Severity.ERROR),
+
+    /** 受領者名検索の候補上限超過 */
+    SEARCH_CANDIDATE_LIMIT("RECEIPT_035", "検索対象が多すぎます。日付や金額で絞り込んでください", Severity.WARN);
 
     private final String code;
     private final String message;

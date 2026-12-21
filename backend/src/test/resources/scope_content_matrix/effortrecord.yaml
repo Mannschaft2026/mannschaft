@@ -1,0 +1,35 @@
+# CMP-261124-0159 PR-D4 頑張り記録のチーム共有投影（F06.4.1）。権限あり=既存の認可どおり、権限なし=部外者と同一応答（403 COMMON_002）。
+# 共有詳細・指標設定は不在 ID で引く（権限ありは既存どおり不在の応答。ALLOW 側の中身は EffortTeamShareContractIT が固定）。
+# 指標設定はテンプレート管理者（ADMIN / DEPUTY_ADMIN）専用のため MEMBER は既存の追加認可どおり 403。
+package: effortrecord
+routes:
+  - id: R-effortrecord-1
+    method: GET
+    path: /api/v1/teams/{teamId}/effort-records/template-settings/{templateId}
+    params: { templateId: "987654321" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:403
+  - id: R-effortrecord-2
+    method: GET
+    path: /api/v1/teams/{teamId}/effort-records/definitions
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-effortrecord-3
+    method: GET
+    path: /api/v1/teams/{teamId}/effort-records/{shareId}
+    params: { shareId: "0190a6a0-0000-7000-8000-000000000000" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404
+  - id: R-effortrecord-4
+    method: GET
+    path: /api/v1/teams/{teamId}/effort-records
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

@@ -8,6 +8,7 @@ import com.mannschaft.app.schedule.dto.AttendanceResponse;
 import com.mannschaft.app.schedule.dto.AttendanceTeamBreakdownResponse;
 import com.mannschaft.app.schedule.CalendarSyncScopeType;
 import com.mannschaft.app.schedule.dto.CreateScheduleRequest;
+import com.mannschaft.app.schedule.dto.ScheduleDetailResponse;
 import com.mannschaft.app.schedule.dto.ScheduleResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
@@ -55,6 +56,7 @@ public class OrgScheduleController {
     private final ScheduleScheduledTaskService scheduledTaskService;
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
+    private final com.mannschaft.app.common.activityschedule.ActivityScheduleFacade activitySchedules;
 
 
     /**
@@ -97,7 +99,7 @@ public class OrgScheduleController {
     @GetMapping("/{scheduleId}")
     @Operation(summary = "組織スケジュール詳細")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<ScheduleResponse>> getSchedule(
+    public ResponseEntity<ApiResponse<ScheduleDetailResponse>> getSchedule(
             @PathVariable OrgScopeId orgPublicId,
             @PathVariable Long scheduleId) {
         Long orgId = orgPublicId.value();
@@ -110,8 +112,13 @@ public class OrgScheduleController {
                 .orElse(null);
         var targetResponse = scheduleService.targetResponseForViewer(
                 entity, SecurityUtils.getCurrentUserId());
-        ScheduleResponse response = ScheduleResponse.builder()
+        ScheduleDetailResponse response = ScheduleDetailResponse.builder()
                 .id(entity.getId())
+                .detail(new ScheduleDetailResponse.ScheduleDetailContentDto(
+                        entity.getDescription(), entity.getVisibility().name(), entity.getColor(),
+                        entity.getCommentOption() != null ? entity.getCommentOption().name() : null))
+                .allowProxyAttendance(entity.getAllowProxyAttendance())
+                .isProxyAutoAccept(entity.getIsProxyAutoAccept())
                 .content(new ScheduleResponse.ScheduleContentDto(
                         entity.getTitle(),
                         entity.getStatus().name(),
@@ -168,9 +175,24 @@ public class OrgScheduleController {
             @PathVariable Long scheduleId,
             @Valid @RequestBody UpdateScheduleRequest request,
             @RequestParam(defaultValue = "THIS_ONLY") String updateScope) {
-        ScheduleResponse response = scheduleService.updateSchedule(
-                scheduleId, request, updateScope, SecurityUtils.getCurrentUserId());
+        ScheduleResponse response = activitySchedules.update(
+                scheduleId, "ORGANIZATION", orgPublicId.value(), SecurityUtils.getCurrentUserId(), request, updateScope);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    @GetMapping("/{scheduleId}/activities")
+    @Operation(summary = "予定に関連する閲覧可能な活動記録")
+    public ResponseEntity<ApiResponse<List<com.mannschaft.app.activity.dto.ActivityRecordResponse>>> linkedActivities(
+            @PathVariable OrgScopeId orgPublicId, @PathVariable Long scheduleId) {
+        return ResponseEntity.ok(ApiResponse.of(activitySchedules.linked(scheduleId, "ORGANIZATION", orgPublicId.value(), SecurityUtils.getCurrentUserId())));
+    }
+
+    @PostMapping("/{scheduleId}/activity-sync-preview")
+    @Operation(summary = "予定編集時の活動記録同期確認")
+    public ResponseEntity<ApiResponse<com.mannschaft.app.activity.dto.ActivitySyncPreviewResponse>> activitySyncPreview(
+            @PathVariable OrgScopeId orgPublicId, @PathVariable Long scheduleId,
+            @Valid @RequestBody com.mannschaft.app.activity.dto.ActivitySyncPreviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(activitySchedules.preview(scheduleId, "ORGANIZATION", orgPublicId.value(), SecurityUtils.getCurrentUserId(), request)));
     }
 
     /**

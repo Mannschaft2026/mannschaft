@@ -10,6 +10,9 @@ const teamId = computed(() => {
 })
 
 const scopeId = computed(() => teamId.value ?? '')
+const schoolTeam = provideSchoolTeamContext(scopeId)
+onMounted(schoolTeam.load)
+watch(scopeId, schoolTeam.load)
 const { roleName, loadPermissions } = useRoleAccess('team', scopeId)
 const canShowSidebar = computed(() =>
   roleName.value !== null
@@ -44,11 +47,13 @@ watch(() => route.path, () => {
         <template #header>
           <span class="font-semibold">メニュー</span>
         </template>
-        <TeamSidebar v-if="teamId" :team-id="teamId" />
+        <DashboardErrorState v-if="schoolTeam.error.value" :error="schoolTeam.error.value" @retry="schoolTeam.load" />
+        <PageLoading v-else-if="schoolTeam.loading.value" />
+        <TeamSidebar v-if="teamId" :team-id="teamId" :team-template="schoolTeam.template.value" :team-numeric-id="schoolTeam.teamId.value" />
       </Drawer>
 
       <!-- メインコンテンツ -->
-      <main class="flex-1 min-w-0">
+      <div class="flex-1 min-w-0">
         <!-- サイドバー開閉ボタン（全画面サイズで表示） -->
         <div v-if="canShowSidebar" class="px-4 pt-3">
           <Button
@@ -56,13 +61,13 @@ watch(() => route.path, () => {
             class="min-h-11 min-w-11"
             text
             size="small"
-            :aria-label="$t('common.menu')"
+            :aria-label="$t('common.openNavigation')"
             data-testid="scope-sidebar-toggle"
             @click="showSidebar = true"
           />
         </div>
         <slot />
-      </main>
+      </div>
     </div>
   </NuxtLayout>
 </template>

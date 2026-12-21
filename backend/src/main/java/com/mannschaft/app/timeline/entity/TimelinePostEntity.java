@@ -88,6 +88,25 @@ public class TimelinePostEntity extends BaseEntity {
     @Column(name = "source_event_uuid", columnDefinition = "BINARY(16)")
     private UUID sourceEventUuid;
 
+    /** rollout後native生成だけ既知。過去記事から資格を推測しない。 */
+    @Column(name="is_ranch_origin_known",nullable=false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    private boolean ranchOriginKnown;
+    @Column(name="ranch_qualified_at",columnDefinition="DATETIME(6)")
+    private java.time.Instant ranchQualifiedAt;
+    @Column(name="ranch_qualified_user_id",columnDefinition="BIGINT UNSIGNED")
+    private Long ranchQualifiedUserId;
+    @jakarta.persistence.PrePersist
+    private void recordRanchNativeOrigin() { ranchOriginKnown=true; }
+    /** 新規保存前の本人通常投稿だけに時点証拠を固定する。資格認可は外側authが行う。 */
+    public void freezeRanchOriginalMetadata(java.time.Instant at,Long actor) {
+        if(getId()!=null || at==null || actor==null || !actor.equals(userId)
+                || status!=PostStatus.PUBLISHED || parentId!=null || repostOfId!=null
+                || postedAsType!=PostedAsType.USER || systemPostType!=null)
+            throw new IllegalStateException("通常新規投稿の時点証拠を固定できません");
+        ranchOriginKnown=true;ranchQualifiedAt=at;ranchQualifiedUserId=actor;
+    }
+
     private Long socialProfileId;
 
     @Enumerated(EnumType.STRING)
@@ -163,8 +182,13 @@ public class TimelinePostEntity extends BaseEntity {
      * F19.1 Phase 2: 投稿時の本名スナップショット。
      * 投稿者が属するチーム/組織の supporter_name_disclosure = REAL_NAME の場合のみ格納する。
      * DISPLAY_NAME モード時は NULL。
+     *
+     * <p>{@code updatable = false}（CMP-261217-1530 検分 P1）: 退会30日後の匿名化はネイティブ UPDATE で
+     * 「退会済みユーザー」に上書きし version を進めない。通常の更新（全列 UPDATE）にこの列を含めると、匿名化の前に
+     * 読んだエンティティを保存したときに古い本名を書き戻す（楽観ロックでも検出されない）。作成後に本名を正規に
+     * 書き換える経路は無いため、通常の更新から外して匿名化の後に本名が復活しないようにする。</p>
      */
-    @Column(name = "author_real_name_snapshot", length = 100)
+    @Column(name = "author_real_name_snapshot", length = 100, updatable = false)
     private String authorRealNameSnapshot;
 
     /**

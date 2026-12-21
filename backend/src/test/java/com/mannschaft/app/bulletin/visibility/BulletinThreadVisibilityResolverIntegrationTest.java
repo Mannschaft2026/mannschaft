@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.visibility;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -80,29 +81,28 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {
@@ -217,13 +217,13 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
     }
 
     @Test
-    @DisplayName("TEAM スコープのスレッドは SystemAdmin にも閲覧可（§15 D-13）")
-    void team_thread_visible_to_system_admin() {
+    @DisplayName("TEAM スコープのスレッドは所属の無い SYSTEM_ADMIN には不可視（docs/security/03 §3.6。旧 §15 D-13 の素通しは戦役 Z-A PR4 で撤去）")
+    void team_thread_invisible_to_unaffiliated_system_admin() {
         Long threadId = insertThread("bul-team-thread-sysadmin", memberUserId, "TEAM", teamId);
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -254,13 +254,13 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
     }
 
     @Test
-    @DisplayName("PERSONAL スコープでも SystemAdmin には可視（§15 D-13）")
-    void personal_scope_visible_to_system_admin() {
+    @DisplayName("PERSONAL スコープは所属の無い SYSTEM_ADMIN にも fail-closed で不可視（docs/security/03 §3.6。旧 §15 D-13 の素通しは戦役 Z-A PR4 で撤去）")
+    void personal_scope_invisible_to_system_admin() {
         Long threadId = insertThread("bul-personal-thread-sysadmin", memberUserId, "PERSONAL", memberUserId);
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.BULLETIN_THREAD, threadId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -289,7 +289,8 @@ class BulletinThreadVisibilityResolverIntegrationTest extends AbstractMySqlInteg
 
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.BULLETIN_THREAD, List.of(t1, t2, t3), sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(t1, t2, t3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（何も見えない）。
+        assertThat(sysAdmin).isEmpty();
     }
 
     @Test

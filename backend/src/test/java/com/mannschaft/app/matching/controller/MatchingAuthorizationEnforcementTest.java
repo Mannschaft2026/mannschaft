@@ -25,6 +25,8 @@ import com.mannschaft.app.matching.dto.TemplateCreateResponse;
 import com.mannschaft.app.matching.dto.TemplateResponse;
 import com.mannschaft.app.matching.service.MatchNotificationService;
 import com.mannschaft.app.matching.service.MatchProposalService;
+import com.mannschaft.app.matching.service.MatchProposalViewAccessGuard;
+import com.mannschaft.app.matching.service.MatchRequestViewAccessGuard;
 import com.mannschaft.app.matching.service.MatchRequestService;
 import com.mannschaft.app.matching.service.MatchReviewService;
 import com.mannschaft.app.matching.service.MatchTemplateService;
@@ -160,8 +162,16 @@ class MatchingAuthorizationEnforcementTest {
 
         /** SpEL {@code @accessGuard.isScopeAdmin(...)} / {@code isScopeMember(...)} 解決用の実 AccessGuard（判定は mock へ委譲）。 */
         @Bean
-        AccessGuard accessGuard(AccessControlService accessControlService) {
-            return new AccessGuard(accessControlService);
+        AccessGuard accessGuard(AccessControlService accessControlService,
+                                com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate) {
+            return new AccessGuard(accessControlService, scopeContentAccessGate);
+        }
+
+        /** 親チーム上限の共通の門。コントローラ（MatchReviewController）と AccessGuard の双方へ注入する（非公開チームなし＝上限なしの mock）。 */
+        @Bean
+        com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate(AccessControlService accessControlService) {
+            return new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService,
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class));
         }
 
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（ReservationAuthorizationEnforcementTest と同一） ──
@@ -267,6 +277,13 @@ class MatchingAuthorizationEnforcementTest {
 
     @MockitoBean
     private MatchProposalService matchProposalService;
+
+    /** 書込前の閲覧ガード（CMP-260821-1027）。本テストは認可ゲートの発火を見るため素通しの mock とする。 */
+    @MockitoBean
+    private MatchRequestViewAccessGuard matchRequestViewAccessGuard;
+
+    @MockitoBean
+    private MatchProposalViewAccessGuard matchProposalViewAccessGuard;
 
     @MockitoBean
     private NgTeamService ngTeamService;

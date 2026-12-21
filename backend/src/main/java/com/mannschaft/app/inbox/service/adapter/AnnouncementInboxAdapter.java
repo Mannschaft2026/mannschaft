@@ -16,17 +16,20 @@ import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
 import com.mannschaft.app.social.announcement.AnnouncementReadStatusRepository;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
+import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.social.announcement.AnnouncementVisibility;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -41,15 +44,17 @@ import java.util.stream.Collectors;
  * priority は {@code titleCache} の元コンテンツ優先度（URGENT/IMPORTANT/NORMAL）を写像する。
  * 設計書: 03_business_logic.md §2・01_data_model.md §3.2・04_security_operations.md §1.2。</p>
  *
- * <p><b>スコープ解決の踏襲元</b>: {@code DashboardService} は
- * {@code userRoleRepository.findByUserIdAndTeamIdIsNotNull}（チーム）/{@code findByUserIdAndOrganizationIdIsNotNull}
- * （組織）で所属を列挙し、{@code RoleResolver.resolveViewerRole} で閲覧者ロールを解決している。
- * 本アダプタはこれを踏襲し、閲覧者ロール → 可視 visibility 集合の変換は
+ * <p><b>スコープ解決</b>: 本人のACTIVEな所属スコープの列挙を踏襲し、Inboxでは
+ * {@code RoleResolver.resolveViewerRolesFresh} で最新ロールを一括解決する。
+ * Dashboardの単件ロール解決と60秒キャッシュは維持する。閲覧者ロール → 可視 visibility 集合の変換は
  * {@link AnnouncementVisibility} の正準マッピングに委譲する（写経複製を排除し漏洩を根治）。</p>
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class AnnouncementInboxAdapter implements InboxSourceAdapter {
+
+    private static final int CANDIDATE_BATCH_SIZE = 1000;
 
     private final MembershipScopeQueryService membershipScopeQueryService;
     private final RoleResolver roleResolver;
@@ -59,6 +64,7 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
     private final InboxPriorityNormalizer priorityNormalizer;
     private final InboxDedupeKeyResolver dedupeKeyResolver;
     private final PaymentGateService paymentGateService;
+    private final AnnouncementSourcePublicationGuard sourcePublication;
 
     @Override
     public InboxSourceType sourceType() {
@@ -70,11 +76,13 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
         if (window <= 0) {
             return List.of();
         }
-        // 1. 本人の所属スコープを列挙し、各スコープでの閲覧者ロール名を解決する（DashboardService 踏襲）。
+        // 1. 本人の所属スコープを列挙し、最新の閲覧者ロールを一括解決する。
         Map<ScopeKey, String> scopeRole = resolveAccessibleScopes(userId);
         if (scopeRole.isEmpty()) {
             return List.of();
         }
+
+        Set<ScopeKey> candidates = findCandidateScopes(scopeRole.keySet());
 
         // 2. 各スコープのお知らせフィードを findByScope で取得する（重複 feed.id は除外）。
         // Phase3 ③：各スコープを window 件まで（無制限 fetch を根絶）。複数スコープの和集合から
@@ -82,6 +90,9 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
         Map<Long, AnnouncementFeedEntity> feedById = new LinkedHashMap<>();
         for (Map.Entry<ScopeKey, String> e : scopeRole.entrySet()) {
             ScopeKey scope = e.getKey();
+            if (!candidates.contains(scope)) {
+                continue;
+            }
             // 閲覧者ロール → 閲覧できる visibility 集合（正準）。
             List<AnnouncementFeedEntity> feeds = announcementFeedQueryRepository.findByScope(
                     scope.scopeType(), scope.scopeId(),
@@ -136,6 +147,10 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
         if (feed.getExpiresAt() != null && !feed.getExpiresAt().isAfter(LocalDateTime.now())) {
             return false;
         }
+        // 元のブログ・タイムライン投稿が公開済みでない（下書き・論理削除・不在）なら不可視（N9。一覧クエリと同じ定義）。
+        if (!sourcePublication.isPublished(feed.getSourceType(), feed.getSourceId())) {
+            return false;
+        }
         // 当該 feed のスコープがユーザーの所属スコープに含まれ、かつ role の visibility 範囲に収まるか。
         Map<ScopeKey, String> scopeRole = resolveAccessibleScopes(userId);
         ScopeKey key = new ScopeKey(feed.getScopeType(), feed.getScopeId());
@@ -166,8 +181,8 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
      * 可視性集合への変換は {@link AnnouncementVisibility#allowedFor(String)} に集約しているため、
      * 本メソッドは「どのスコープを、どのロールで見ているか」だけを返す（写経複製の排除）。</p>
      *
-     * <p>{@code RoleResolver.resolveViewerRole} の引数 scopeType は {@code "TEAM"}/{@code "ORGANIZATION"}
-     * 文字列を取り、{@link AnnouncementScopeType} とは別物である点に注意。</p>
+     * <p>batch入口のスコープ種別は {@code "TEAM"}/{@code "ORGANIZATION"} 文字列であり、
+     * {@link AnnouncementScopeType} から境界で変換する。</p>
      */
     private static ContentGateTarget targetOf(AnnouncementFeedEntity feed) {
         if (feed == null || feed.getId() == null || feed.getScopeType() == null || feed.getScopeId() == null) {
@@ -179,6 +194,24 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
                     ? new ContentGateTarget(feed.getId(), null, feed.getScopeId()) : null;
     }
 
+    private Set<ScopeKey> findCandidateScopes(Set<ScopeKey> all) {
+        Set<ScopeKey> result = new LinkedHashSet<>();
+        try {
+            for (AnnouncementScopeType type : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
+                List<Long> ids = all.stream().filter(scope -> type == scope.scopeType()).map(ScopeKey::scopeId).toList();
+                for (int offset = 0; offset < ids.size(); offset += CANDIDATE_BATCH_SIZE) {
+                    List<Long> chunk = ids.subList(offset, Math.min(offset + CANDIDATE_BATCH_SIZE, ids.size()));
+                    announcementFeedQueryRepository.findScopeIdsWithHistory(type, chunk)
+                            .forEach(id -> result.add(new ScopeKey(type, id)));
+                }
+            }
+            return result;
+        } catch (RuntimeException ex) {
+            log.warn("AnnouncementInboxAdapter: 候補取得に失敗。元の全所属で取得します。", ex);
+            return all;
+        }
+    }
+
     private Map<ScopeKey, String> resolveAccessibleScopes(Long userId) {
         Map<ScopeKey, String> result = new LinkedHashMap<>();
 
@@ -188,8 +221,7 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
             if (result.containsKey(key)) {
                 continue;
             }
-            ViewerRole viewerRole = roleResolver.resolveViewerRole(userId, "TEAM", teamId);
-            result.put(key, viewerRole == null ? null : viewerRole.name());
+            result.put(key, null);
         }
 
         // 組織スコープ（CMP-027: user_roles ∪ memberships の在籍組織）
@@ -198,8 +230,19 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
             if (result.containsKey(key)) {
                 continue;
             }
-            ViewerRole viewerRole = roleResolver.resolveViewerRole(userId, "ORGANIZATION", orgId);
-            result.put(key, viewerRole == null ? null : viewerRole.name());
+            result.put(key, null);
+        }
+        if (!result.isEmpty()) {
+            var viewerScopes = result.keySet().stream()
+                    .map(scope -> new com.mannschaft.app.common.visibility.ScopeKey(
+                            scope.scopeType().name(), scope.scopeId()))
+                    .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+            var viewerRoles = roleResolver.resolveViewerRolesFresh(userId, viewerScopes);
+            result.replaceAll((scope, ignored) -> {
+                ViewerRole role = viewerRoles.get(new com.mannschaft.app.common.visibility.ScopeKey(
+                        scope.scopeType().name(), scope.scopeId()));
+                return role == null ? null : role.name();
+            });
         }
         return result;
     }

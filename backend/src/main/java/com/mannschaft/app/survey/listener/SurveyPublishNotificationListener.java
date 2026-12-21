@@ -1,5 +1,6 @@
 package com.mannschaft.app.survey.listener;
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.NotificationPriority;
@@ -9,6 +10,7 @@ import com.mannschaft.app.notification.fanout.NotificationFanoutJobService;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.role.fanout.OrgFanoutRecipientSource;
 import com.mannschaft.app.survey.DistributionMode;
+import com.mannschaft.app.survey.SurveyNotificationLinks;
 import com.mannschaft.app.survey.SurveyNotificationType;
 import com.mannschaft.app.survey.entity.SurveyTargetEntity;
 import com.mannschaft.app.survey.event.SurveyPublishedEvent;
@@ -62,6 +64,8 @@ public class SurveyPublishNotificationListener {
     private final NotificationHelper notificationHelper;
     private final NotificationFanoutJobService fanoutJobService;
     private final MessageSource messageSource;
+    /** 通知の遷移先に載せるスコープ slug の解決（CMP-261206-0224）。 */
+    private final NameResolverService nameResolverService;
 
     /**
      * アンケート公開イベントを受信して配信母集団へ公開通知を送信する。
@@ -74,6 +78,13 @@ public class SurveyPublishNotificationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onSurveyPublished(SurveyPublishedEvent event) {
         try {
+            // F01.2.1 §8.5.3: 宛先を絞った告知（チームを選ぶ・チームグループで選ぶ）の push は
+            // 告知ウィザードが同一トランザクションで1件に一本化して enqueue する。リスナーは何もしない
+            // （送信者に push 権限が無い場合も印は載り、push は出ない）。
+            if (event.isAudienceControlledByBroadcast()) {
+                log.debug("アンケート公開通知を告知ウィザードに委ねるためスキップ: surveyId={}", event.getSurveyId());
+                return;
+            }
             if (event.getDistributionMode() == DistributionMode.ALL
                     && "ORGANIZATION".equals(event.getScopeType())) {
                 // 組織スコープ×ALL: 受信者を展開せず耐久 fan-out ジョブを 1 件 enqueue（O(1)）。
@@ -93,7 +104,7 @@ public class SurveyPublishNotificationListener {
                         new String[]{event.getTitle()},    // 利用者が書いたアンケート名（翻訳しない）
                         NotificationPriority.NORMAL,
                         "SURVEY", event.getSurveyId(),
-                        "/surveys/" + event.getSurveyId(),
+                        SurveyNotificationLinks.detail(nameResolverService, event.getSurveyId(), event.getScopeType(), event.getScopeId()),
                         event.getActorId(),
                         event.isIncludeSupporters());                      // 応援者トグルをジョブへ運搬
                 log.info("アンケート公開通知を enqueue: surveyId={} orgId={} includeSupporters={}（受信者展開はワーカーへ移譲）",
@@ -120,7 +131,7 @@ public class SurveyPublishNotificationListener {
                     event.getSurveyId(),
                     notifScope,
                     event.getScopeId(),
-                    "/surveys/" + event.getSurveyId(),
+                    SurveyNotificationLinks.detail(nameResolverService, event.getSurveyId(), event.getScopeType(), event.getScopeId()),
                     event.getActorId(),
                     (userId, locale) -> new NotificationHelper.LocalizedMessage(
                             messageSource.getMessage(

@@ -83,7 +83,6 @@ class AnnouncementReadUnreadOnlyBulkIT extends AbstractMySqlIntegrationTest {
     private Long supporterId;
     private Long outsiderId;
 
-    private long sourceIdSeq = 700_000L;
 
     @BeforeEach
     void setUp() {
@@ -506,12 +505,14 @@ class AnnouncementReadUnreadOnlyBulkIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long saveFeed(String visibility, LocalDateTime sourceDeletedAt, LocalDateTime expiresAt) {
+        long sourceId = AnnouncementSourceFixtures.publishedTeamBlog(em, teamId, null);
         AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder()
                 .scopeType(AnnouncementScopeType.TEAM)
                 .scopeId(teamId)
                 .sourceType(AnnouncementSourceType.BLOG_POST)
-                .sourceId(++sourceIdSeq)
-                .titleCache("BULK お知らせ " + sourceIdSeq)
+                // 元は公開済みの実在記事（元が公開済みでないお知らせは一覧・既読の対象外。N9）
+                .sourceId(sourceId)
+                .titleCache("BULK お知らせ " + sourceId)
                 .visibility(visibility)
                 .sourceDeletedAt(sourceDeletedAt)
                 .expiresAt(expiresAt)
@@ -546,25 +547,25 @@ class AnnouncementReadUnreadOnlyBulkIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'BULK', 'テスト', 'BULK テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'BULK', 'テスト', 'BULK テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

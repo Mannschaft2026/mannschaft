@@ -1,6 +1,10 @@
 package com.mannschaft.app.payment.stripe;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Map;
 
 /**
@@ -75,6 +79,9 @@ public interface StripePaymentProvider {
      */
     String createCustomer(String email, Long userId);
 
+    /** 通知クレジット専用の組織 Customer を冪等に作成する。 */
+    String createNotificationCreditCustomer(Long organizationId, String idempotencyKey);
+
     /**
      * Stripe Checkout Session を作成する（一回払い）。
      *
@@ -88,21 +95,11 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
-    /**
-     * 通知クレジット購入用 Stripe Checkout Session を作成する（一回払い）。
-     *
-     * <p>F09.13: メタデータに {@code notificationCreditPurchaseId} を含める。</p>
-     *
-     * @param stripePriceId                  Stripe Price ID
-     * @param stripeCustomerId               Stripe Customer ID
-     * @param notificationCreditPurchaseId   通知クレジット購入ID（metadata 用）
-     * @param successUrl                     決済成功後の遷移先 URL
-     * @param cancelUrl                      決済キャンセル時の遷移先 URL
-     * @return Checkout Session 情報
-     */
-    CheckoutSessionInfo createNotificationCreditCheckoutSession(String stripePriceId, String stripeCustomerId,
+    /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
+    CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,
-                                                                String successUrl, String cancelUrl);
+                                                                String successUrl, String cancelUrl,
+                                                                String idempotencyKey);
 
     /**
      * Stripe Refund（全額返金）を実行する。
@@ -424,6 +421,21 @@ public interface StripePaymentProvider {
     void reverseTransfer(String transferId, long amountMinor, String idempotencyKey);
 
     // ========================================
+    /** 決済に使わず、完了時にも Customer へ自動保存しない通知カード登録を開始する。 */
+    SetupIntentInfo createNotificationCardSetup(String registrationId);
+
+    NotificationCardSetup getNotificationCardSetup(String setupId);
+
+    NotificationCardMethod getNotificationCardMethod(String paymentMethodId);
+
+    /** 確認済み SetupIntent から得たカードを、通知専用 Customer にだけ紐付ける。 */
+    void attachNotificationCardMethod(String paymentMethodId, String customerId, String registrationId);
+
+    record NotificationCardSetup(String registrationId, String customerId, String status, String paymentMethodId) {}
+
+    /** 保存や監査には利用せず、カードの照合と画面上の末尾表示だけに使う。 */
+    record NotificationCardMethod(String customerId, String type, String brand, String last4) {}
+
     // F08.9 P5 継続課金（SetupIntent 基盤＋Subscription・設計書 02 §4.1。既存メソッドは破壊しない追加）
     // ========================================
 
@@ -616,7 +628,12 @@ public interface StripePaymentProvider {
      *
      * <p>{@code clientSecret} は払い手本人のみへ返す（他人へ漏らさない・03 §1）。</p>
      */
-    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {}
+    record SetupIntentInfo(String setupIntentId, String clientSecret, String status) {
+        @Override
+        public String toString() {
+            return "SetupIntentInfo[setupIntentId=" + setupIntentId + ", clientSecret=redacted, status=" + status + "]";
+        }
+    }
 
     /**
      * Stripe Subscription 情報（設計書 F08.9 02 §4.1）。
@@ -734,7 +751,30 @@ public interface StripePaymentProvider {
                             String memberPaymentId, String subscriptionId,
                             BigDecimal amountReceived, String receiptUrl, String refundId,
                             BigDecimal refundAmount, BigDecimal paymentIntentAmount,
-                            Long notificationCreditPurchaseId) {}
+                            Long notificationCreditPurchaseId, WebhookPaymentDetails paymentDetails) {
+        public WebhookEventInfo(String type, String sessionId, String paymentIntentId,
+                                String memberPaymentId, String subscriptionId,
+                                BigDecimal amountReceived, String receiptUrl, String refundId,
+                                BigDecimal refundAmount, BigDecimal paymentIntentAmount,
+                                Long notificationCreditPurchaseId) {
+            this(type, sessionId, paymentIntentId, memberPaymentId, subscriptionId, amountReceived,
+                    receiptUrl, refundId, refundAmount, paymentIntentAmount, notificationCreditPurchaseId, null);
+        }
+    }
+
+    /** Stripe の署名済み Session または PaymentIntent から取得する通知購入の照合項目。 */
+    record WebhookPaymentDetails(String customerId, String currency, Long amount,
+                                 String status, String checkoutMode, String checkoutReference) {}
+
+    /** Session の保存前に到着したイベントを、同じ購入予約に限って復旧するための照合参照。 */
+    static String notificationCreditCheckoutReference(String reservationKey) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(reservationKey.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     // ========================================
     // F20.1 実決済（自社受取×月額サブスク・D-1〜D-4・2026-07-10 御裁可。既存メソッドは破壊しない追加）
@@ -793,9 +833,9 @@ public interface StripePaymentProvider {
      * F20.1 実決済 Webhook イベント情報（設計書 02）。
      *
      * <p>{@code eventId} は冪等キー（{@code evt_xxx}）。{@code checkout.session.*} では {@code sessionId}/
-     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を、{@code invoice.*} /
-     * {@code customer.subscription.deleted} では {@code subscriptionId}/{@code currentPeriodEndEpochSec} を格納する
-     * （非該当フィールドは null）。</p>
+     * {@code billingContractId}（metadata）/{@code subscriptionId}/{@code customerId} を格納する。
+     * {@code invoice.*} と {@code customer.subscription.*} には {@code subscriptionId}/{@code currentPeriodEndEpochSec} を、
+     * {@code customer.subscription.*} には契約の所有確認用の {@code customerId} も格納する（非該当フィールドは null）。</p>
      *
      * @param eventId                  Stripe イベント ID（{@code evt_xxx}・冪等キー）
      * @param type                     イベント種別
@@ -867,6 +907,13 @@ public interface StripePaymentProvider {
      * @return Subscription 実物のスナップショット
      */
     SubscriptionDetail retrieveSubscriptionDetail(String subscriptionId);
+
+    /** Read-only price observation. Incomplete responses must not be treated as a match. */
+    PriceObservation observeSubscriptionPrice(String subscriptionId);
+    record PriceObservationItem(String priceRef, java.math.BigDecimal unitAmountDecimal, String currency) {}
+    record PriceObservation(String subscriptionRef, String customerRef, java.util.List<PriceObservationItem> items,
+                            boolean itemsComplete, String pendingChange) {}
+
 
     /**
      * Customer に紐づく Subscription を<b>全ページ走査</b>して列挙する（設計書 §3.2・R4-P1-1・AC-33）。
@@ -996,6 +1043,35 @@ public interface StripePaymentProvider {
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
 
+    /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
+    PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
+
+    /** 照合済みの差額請求書だけを永続 operation 由来のキーで void する。 */
+    PlanChangeInvoiceSnapshot voidPlanChangeInvoice(String subscriptionId, String invoiceId,
+                                                  String customerId, String idempotencyKey);
+
+    /** Stripe の生 payload や決済秘密を持たない、照合に必要な値だけのスナップショット。 */
+    record PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                    String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                    boolean userVoidConfirmed, String billingReason,
+                                    java.util.List<String> priceRefs, boolean pendingUpdatePresent,
+                                    String paymentIntentStatus) {
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed, String billingReason,
+                                        java.util.List<String> priceRefs) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, billingReason, priceRefs, false, null);
+        }
+
+        public PlanChangeInvoiceSnapshot(String invoiceRef, String subscriptionRef, String customerRef,
+                                        String subscriptionCustomerRef, String latestInvoiceRef, String status,
+                                        boolean userVoidConfirmed) {
+            this(invoiceRef, subscriptionRef, customerRef, subscriptionCustomerRef, latestInvoiceRef, status,
+                    userVoidConfirmed, null, java.util.List.of());
+        }
+    }
+
     /**
      * Billing Center PR6b-1（AC-2）: 見積り請求書から読み取った値。
      *
@@ -1124,6 +1200,17 @@ public interface StripePaymentProvider {
     ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
             Map<String, String> metadata, String taxCode, String idempotencyKey);
 
+    /** 価格準備セッション用。通信ごとの所有確認に対応しない実装は操作全体の前後で確認する。 */
+    default ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
+            Map<String, String> metadata, String taxCode, String idempotencyKey, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return resolveOrCreateProduct(deterministicProductId, productName, metadata, taxCode, idempotencyKey);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
+
     /**
      * 価格改定戦役 E群・F群: band snapshot から Stripe Price を作成する。
      *
@@ -1141,6 +1228,19 @@ public interface StripePaymentProvider {
             String recurringInterval, int recurringIntervalCount, String taxBehavior,
             Map<String, String> metadata, String idempotencyKey);
 
+    /** 既存callerの引数とSDK再試行設定を維持し、実行所有者だけを追加する。 */
+    default String createPriceForRevision(String stripeProductId, long unitAmount, String currency,
+            String recurringInterval, int recurringIntervalCount, String taxBehavior,
+            Map<String, String> metadata, String idempotencyKey, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return createPriceForRevision(stripeProductId, unitAmount, currency, recurringInterval,
+                    recurringIntervalCount, taxBehavior, metadata, idempotencyKey);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
+
     /**
      * 価格改定戦役 F群: {@code revisionId}/{@code bandId} の metadata で既存 Stripe Price を検索する。
      *
@@ -1152,6 +1252,17 @@ public interface StripePaymentProvider {
      * @return 見つかった Price の snapshot（無ければ empty）
      */
     java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(String revisionId, String bandId);
+
+    /** 検索後のProduct取得にも所有確認を引き継ぐための価格準備専用overload。 */
+    default java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
+            String revisionId, String bandId, Runnable ownershipCheck) {
+        ownershipCheck.run();
+        try {
+            return findPriceByRevisionAndBandMetadata(revisionId, bandId);
+        } finally {
+            ownershipCheck.run();
+        }
+    }
 
     /**
      * 価格改定戦役: 決定的 Product ID の解決結果。

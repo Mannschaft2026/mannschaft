@@ -38,9 +38,18 @@ feature:
     retry-batch-enabled: false
 
 mannschaft:
+  # bootRun の test profile は JUnit 側設定と異なり、従来の HMAC 鍵を環境から受け取る。
+  # 明示された専用鍵が無ければ test profile に限り従来の実効鍵を使う。
+  user-email:
+    lookup-key-id: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY_ID:legacy-shared}
+    lookup-key: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY:${mannschaft.encryption.hmac-key}}
   # F09.18: テスト環境では実 SES を叩かない（simulate=true でログのみ送信）
   email:
     simulate: true
+  # CMP-261012-0910: メール方式 2FA（永続 enum EMAIL の書込み）を試験では解禁する（本番・既定は false）
+  auth:
+    mfa:
+      email-method-enabled: true
   # F09.4 §6 — テスト環境では LINE Webhook 署名検証を無効化（実署名を持たないため）
   line:
     signature-verify:

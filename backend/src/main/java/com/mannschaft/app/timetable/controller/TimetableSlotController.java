@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.WeekPattern;
 import com.mannschaft.app.timetable.dto.BulkSlotUpdateRequest;
 import com.mannschaft.app.timetable.dto.BulkSlotUpdateResponse;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.SecurityUtils;
 
 import java.util.List;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/timetables/{timetableId}")
 @Tag(name = "時間割スロット管理", description = "F03.9 コマ（スロット）のCRUD")

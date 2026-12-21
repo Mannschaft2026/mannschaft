@@ -1,6 +1,9 @@
 package com.mannschaft.app.social;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import static com.mannschaft.app.support.JsonLongIdMatchers.hasLongId;
+import static com.mannschaft.app.support.JsonLongIdMatchers.longId;
 import com.mannschaft.app.social.entity.FollowEntity;
 import com.mannschaft.app.social.entity.UserSocialProfileEntity;
 import com.mannschaft.app.social.repository.FollowRepository;
@@ -175,7 +178,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("followedType", "USER", "followedId", privateTargetId))))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.data.followerId").value(userBId.intValue()));
+                    .andExpect(jsonPath("$.data.followerId").value(longId(userBId)));
 
             assertThat(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.USER, userBId, FollowerType.USER, privateTargetId)).isTrue();
@@ -251,7 +254,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userBId);
             mockMvc.perform(get("/api/v1/social/follows/following"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", not(hasItem(userAToPublicFollowId.intValue()))));
+                    .andExpect(jsonPath("$.data[*].id", not(hasLongId(userAToPublicFollowId))));
         }
 
         @Test
@@ -260,7 +263,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userAId);
             mockMvc.perform(get("/api/v1/social/follows/following"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", hasItem(userAToPublicFollowId.intValue())));
+                    .andExpect(jsonPath("$.data[*].id", hasLongId(userAToPublicFollowId)));
         }
     }
 
@@ -286,7 +289,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userBId);
             mockMvc.perform(get("/api/v1/social/follows/followers"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", not(hasItem(userAToPublicFollowId.intValue()))));
+                    .andExpect(jsonPath("$.data[*].id", not(hasLongId(userAToPublicFollowId))));
         }
 
         @Test
@@ -295,7 +298,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(publicTargetId);
             mockMvc.perform(get("/api/v1/social/follows/followers"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", hasItem(userAToPublicFollowId.intValue())));
+                    .andExpect(jsonPath("$.data[*].id", hasLongId(userAToPublicFollowId)));
         }
     }
 
@@ -363,7 +366,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("handle", handle))))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.data.userId").value(userAId.intValue()));
+                    .andExpect(jsonPath("$.data.userId").value(longId(userAId)));
 
             assertThat(profileRepository.findByUserId(userAId)).isPresent();
         }
@@ -391,7 +394,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(activeProfileUserId);
             mockMvc.perform(get("/api/v1/social/profiles/me"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.userId").value(activeProfileUserId.intValue()));
+                    .andExpect(jsonPath("$.data.userId").value(longId(activeProfileUserId)));
 
             setAuth(userAId);
             mockMvc.perform(get("/api/v1/social/profiles/me"))
@@ -464,7 +467,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userAId);
             mockMvc.perform(get("/api/v1/social/profiles/handle/{handle}", activeProfileHandle))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.userId").value(activeProfileUserId.intValue()));
+                    .andExpect(jsonPath("$.data.userId").value(longId(activeProfileUserId)));
         }
     }
 
@@ -500,7 +503,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userAId);
             mockMvc.perform(get("/api/v1/social/profiles/users/{userId}", activeProfileUserId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.userId").value(activeProfileUserId.intValue()));
+                    .andExpect(jsonPath("$.data.userId").value(longId(activeProfileUserId)));
         }
     }
 
@@ -563,7 +566,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userBId);
             mockMvc.perform(get("/api/v1/users/{userId}/following", userAId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", hasItem(userAToPublicFollowId.intValue())));
+                    .andExpect(jsonPath("$.data[*].id", hasLongId(userAToPublicFollowId)));
         }
 
         @Test
@@ -607,7 +610,7 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(userBId);
             mockMvc.perform(get("/api/v1/users/{userId}/followers", publicTargetId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[*].id", hasItem(userAToPublicFollowId.intValue())));
+                    .andExpect(jsonPath("$.data[*].id", hasLongId(userAToPublicFollowId)));
         }
     }
 
@@ -761,25 +764,25 @@ class SocialAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email, String followListVisibility) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'SOCIALAUTHZ', 'テスト', 'SOCIALAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'SOCIALAUTHZ', 'テスト', 'SOCIALAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, :followListVisibility, "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("followListVisibility", followListVisibility)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

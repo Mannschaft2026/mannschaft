@@ -8,6 +8,7 @@ import com.mannschaft.app.schedule.dto.CreateScheduleRequest;
 import com.mannschaft.app.schedule.dto.CrossInviteRequest;
 import com.mannschaft.app.schedule.CalendarSyncScopeType;
 import com.mannschaft.app.schedule.dto.CrossRefResponse;
+import com.mannschaft.app.schedule.dto.ScheduleDetailResponse;
 import com.mannschaft.app.schedule.dto.ScheduleResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
@@ -57,6 +58,7 @@ public class TeamScheduleController {
     private final ScheduleReminderService reminderService;
     private final ScheduleScheduledTaskService scheduledTaskService;
     private final NameResolverService nameResolverService;
+    private final com.mannschaft.app.common.activityschedule.ActivityScheduleFacade activitySchedules;
 
 
     /**
@@ -99,7 +101,7 @@ public class TeamScheduleController {
     @GetMapping("/{scheduleId}")
     @Operation(summary = "チームスケジュール詳細")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<ApiResponse<ScheduleResponse>> getSchedule(
+    public ResponseEntity<ApiResponse<ScheduleDetailResponse>> getSchedule(
             @PathVariable TeamScopeId teamPublicId,
             @PathVariable Long scheduleId) {
         Long teamId = teamPublicId.value();
@@ -112,8 +114,13 @@ public class TeamScheduleController {
                 .orElse(null);
         var targetResponse = scheduleService.targetResponseForViewer(
                 entity, SecurityUtils.getCurrentUserId());
-        ScheduleResponse response = ScheduleResponse.builder()
+        ScheduleDetailResponse response = ScheduleDetailResponse.builder()
                 .id(entity.getId())
+                .detail(new ScheduleDetailResponse.ScheduleDetailContentDto(
+                        entity.getDescription(), entity.getVisibility().name(), entity.getColor(),
+                        entity.getCommentOption() != null ? entity.getCommentOption().name() : null))
+                .allowProxyAttendance(entity.getAllowProxyAttendance())
+                .isProxyAutoAccept(entity.getIsProxyAutoAccept())
                 .content(new ScheduleResponse.ScheduleContentDto(
                         entity.getTitle(),
                         entity.getStatus().name(),
@@ -170,9 +177,24 @@ public class TeamScheduleController {
             @PathVariable Long scheduleId,
             @Valid @RequestBody UpdateScheduleRequest request,
             @RequestParam(defaultValue = "THIS_ONLY") String updateScope) {
-        ScheduleResponse response = scheduleService.updateSchedule(
-                scheduleId, request, updateScope, SecurityUtils.getCurrentUserId());
+        ScheduleResponse response = activitySchedules.update(
+                scheduleId, "TEAM", teamPublicId.value(), SecurityUtils.getCurrentUserId(), request, updateScope);
         return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    @GetMapping("/{scheduleId}/activities")
+    @Operation(summary = "予定に関連する閲覧可能な活動記録")
+    public ResponseEntity<ApiResponse<List<com.mannschaft.app.activity.dto.ActivityRecordResponse>>> linkedActivities(
+            @PathVariable TeamScopeId teamPublicId, @PathVariable Long scheduleId) {
+        return ResponseEntity.ok(ApiResponse.of(activitySchedules.linked(scheduleId, "TEAM", teamPublicId.value(), SecurityUtils.getCurrentUserId())));
+    }
+
+    @PostMapping("/{scheduleId}/activity-sync-preview")
+    @Operation(summary = "予定編集時の活動記録同期確認")
+    public ResponseEntity<ApiResponse<com.mannschaft.app.activity.dto.ActivitySyncPreviewResponse>> activitySyncPreview(
+            @PathVariable TeamScopeId teamPublicId, @PathVariable Long scheduleId,
+            @Valid @RequestBody com.mannschaft.app.activity.dto.ActivitySyncPreviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(activitySchedules.preview(scheduleId, "TEAM", teamPublicId.value(), SecurityUtils.getCurrentUserId(), request)));
     }
 
     /**

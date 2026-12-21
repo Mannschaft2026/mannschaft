@@ -1,12 +1,15 @@
-import type { GalleryAlbum, GalleryPhoto } from '~/types/gallery'
+import type { GalleryAlbum, GalleryAlbumPage, GalleryPhoto } from '~/types/gallery'
 
 export function useGalleryApi() {
   const api = useApi()
 
-  async function getAlbums(scopeType: string, scopeId: string) {
-    return api<{ data: GalleryAlbum[] }>(
-      `/api/v1/gallery/albums?scope_type=${scopeType}&scope_id=${scopeId}`,
-    )
+  /**
+   * アルバム一覧。BE の契約は `teamId` か `organizationId` の**どちらか一方**（両方指定は 400）。
+   * 数値の内部 ID だけを送る（slug は呼び出し側で `useScopeNumericId` で解決する）。
+   */
+  async function getAlbums(scopeType: 'TEAM' | 'ORGANIZATION', scopeId: number) {
+    const query = scopeType === 'TEAM' ? { teamId: scopeId } : { organizationId: scopeId }
+    return api<GalleryAlbumPage>('/api/v1/gallery/albums', { query })
   }
 
   async function getAlbum(albumId: number) {

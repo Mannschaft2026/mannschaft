@@ -4,12 +4,9 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
-import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.market.MarketErrorCode;
-import com.mannschaft.app.notification.NotificationScopeType;
-import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.recruitment.RecruitmentDistributionTargetType;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
@@ -29,7 +26,6 @@ import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest.AudienceScopeRequest;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest.RecruitmentAudienceScopeType;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingAudienceScopeEntity;
-import com.mannschaft.app.recruitment.entity.RecruitmentCancellationPolicyEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentDistributionTargetEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
 import com.mannschaft.app.recruitment.entity.RecruitmentParticipantEntity;
@@ -39,6 +35,7 @@ import com.mannschaft.app.recruitment.entity.RecruitmentTemplateEntity;
 import com.mannschaft.app.recruitment.event.RecruitmentParticipantConfirmedEvent;
 import com.mannschaft.app.recruitment.event.RecruitmentCancelledEvent;
 import com.mannschaft.app.recruitment.event.RecruitmentCancelledNotificationEvent;
+import com.mannschaft.app.recruitment.event.RecruitmentNotificationEvent;
 import com.mannschaft.app.recruitment.repository.RecruitmentCategoryRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentDistributionTargetRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
@@ -48,24 +45,25 @@ import com.mannschaft.app.recruitment.repository.RecruitmentReminderRepository;
 import com.mannschaft.app.recruitment.repository.RecruitmentTemplateRepository;
 import com.mannschaft.app.recruitment.util.LikeEscapeUtil;
 import com.mannschaft.app.common.MembershipScopeQueryService;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.RoleService;
 import com.mannschaft.app.social.FollowerType;
-import com.mannschaft.app.social.repository.FollowRepository;
+import com.mannschaft.app.social.service.FollowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.context.MessageSource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -91,6 +89,8 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class RecruitmentListingService {
 
+    private static final int MAX_FOLLOWER_RECIPIENTS = 10_000;
+
     private final RecruitmentListingRepository listingRepository;
     private final RecruitmentCategoryRepository categoryRepository;
     private final RecruitmentDistributionTargetRepository distributionTargetRepository;
@@ -99,16 +99,14 @@ public class RecruitmentListingService {
     private final RecruitmentParticipantHistoryRepository participantHistoryRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final MembershipScopeQueryService membershipScopeQueryService;
-    private final UserRoleRepository userRoleRepository;
-    private final FollowRepository followRepository;
-    private final NotificationHelper notificationHelper;
+    private final RoleService roleService;
+    private final FollowService followService;
     private final AccessControlService accessControlService;
-    // Issue #2715 ロットA: 通知本文の i18n 化。auth の UserRepository を直接呼ばず、
-    // common.i18n 配下の共有サービス経由で受信者 locale を解決する（ArchUnit D-5 対応）。
-    private final UserLocaleCache userLocaleCache;
-    private final MessageSource messageSource;
+
+    /** 募集作成に必要な権限名（V183 で登録。ADMIN 自動付与・DEPUTY_ADMIN 手動付与）。 */
+    private static final String MANAGE_RECRUITMENTS_PERMISSION = "MANAGE_RECRUITMENTS";
     private final RecruitmentMapper mapper;
-    private final RecruitmentTemplateService templateService;
+    private final RecruitmentCancellationPolicyService policyService;
     private final RecruitmentTemplateRepository templateRepository;
     // #2497: 募集枠の論理削除に伴う「未解決の異議」自動取下げ（同一 recruitment ドメイン内の委譲）
     private final RecruitmentNoShowService noShowService;
@@ -128,10 +126,17 @@ public class RecruitmentListingService {
     // 取得系
     // ===========================================
 
+    /**
+     * スコープの募集枠一覧を返す。
+     *
+     * <p><b>認可は呼び出し側（Controller）の責務</b>（CMP-261124-0159 PR-W9）。閲覧には共通の門
+     * {@code ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）を
+     * 通すが、本クラスはコンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存を増やせず、
+     * 門は {@code TeamRecruitmentListingController} / {@code OrganizationRecruitmentListingController} が呼ぶ。
+     * 認可の入力だった {@code userId} 引数は死んだ引数になるため削除した。</p>
+     */
     public Page<RecruitmentListingSummaryResponse> listByScope(
-            RecruitmentScopeType scopeType, Long scopeId, String status, Long userId, Pageable pageable) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
-
+            RecruitmentScopeType scopeType, Long scopeId, String status, Pageable pageable) {
         Page<RecruitmentListingEntity> page;
         if (status != null) {
             RecruitmentListingStatus parsed = RecruitmentListingStatus.valueOf(status);
@@ -248,12 +253,20 @@ public class RecruitmentListingService {
     // 書込系 (§5.1, §5.7, §9.1)
     // ===========================================
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentListingRequest request) {
         validatePersonalCreate(scopeType, userId, request);
-        checkListingManagementAccess(scopeType, scopeId, userId, null);
+        // 募集の作成権限（CMP-261005-2105 ⑧・マスター裁可 2026-12-17）。仕様（F03.11 §13・F22.1 04_security §1.1）どおり
+        // TEAM / ORGANIZATION は「ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN」だけ。非所属者・他スコープの ADMIN・
+        // SYSTEM_ADMIN は 403 COMMON_002。更新・取り下げ等は従来どおり checkListingManagementAccess（今回は変えない）。
+        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
+            accessControlService.checkAdminOrHasPermissionInScope(
+                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
+        } else {
+            checkListingManagementAccess(scopeType, scopeId, userId, null);
+        }
 
         // §5.1 必須カテゴリ + 存在チェック
         if (request.getCategoryId() == null) {
@@ -303,6 +316,11 @@ public class RecruitmentListingService {
                 scopeType, scopeId, isFriendOnly,
                 request.getFriendTargets(), request.getDistributionTargets());
 
+        Long policyId = request.getCancellationPolicyId();
+        if (policyId != null) {
+            policyService.validateListingPolicyAssignment(policyId, null, scopeType, scopeId);
+        }
+
         RecruitmentListingEntity entity = RecruitmentListingEntity.builder()
                 .scopeType(scopeType)
                 .scopeId(scopeId)
@@ -329,7 +347,7 @@ public class RecruitmentListingService {
                 .cityCode(representative.cityCode())
                 .reservationLineId(request.getReservationLineId())
                 .imageUrl(request.getImageUrl())
-                .cancellationPolicyId(request.getCancellationPolicyId())
+                .cancellationPolicyId(policyId)
                 .createdBy(userId)
                 .build();
 
@@ -354,23 +372,22 @@ public class RecruitmentListingService {
      * §5.1.2 テンプレートから募集枠を作成する。
      * テンプレートの default_* フィールドをベースに、リクエストの値で上書きする。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse createFromTemplate(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateFromTemplateRequest request) {
         Long templateId = request.getTemplateId();
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
-
-        RecruitmentTemplateEntity template = templateRepository.findActiveById(templateId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
-
-        // テンプレートのスコープと一致することを確認。
-        // 他スコープの実在テンプレートは、不在（TEMPLATE_NOT_FOUND）と同じコード・メッセージで 404 にする。
-        // 別コードを返すと、ステータスが揃っていても templateId の列挙で他スコープのテンプレートの実在が
-        // 判別できる（存在オラクル。CMP-260923-0954 W5 C3）。
-        if (template.getScopeType() != scopeType || !template.getScopeId().equals(scopeId)) {
-            throw new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND);
+        // 作成権限は create と同じ（MANAGE_RECRUITMENTS。CMP-261005-2105 ⑧）
+        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
+            accessControlService.checkAdminOrHasPermissionInScope(
+                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
+        } else {
+            accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
         }
+
+        // スコープ外のテンプレートも未登録と同じ 404 にする（CMP-260923-0954 W5 C3）。
+        RecruitmentTemplateEntity template = templateRepository.findActiveByScopeForUpdate(templateId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.TEMPLATE_NOT_FOUND));
         String location = template.getDefaultLocation();
         if (location == null || location.isBlank()) {
             throw new BusinessException(CommonErrorCode.COMMON_001, List.of(
@@ -378,10 +395,8 @@ public class RecruitmentListingService {
                             "location", "location must not be blank")));
         }
 
-        // キャンセルポリシーが設定されていれば DEEP COPY
-        RecruitmentCancellationPolicyEntity copiedPolicy =
-                templateService.deepCopyPolicyIfNeeded(template, userId);
-        Long policyId = copiedPolicy != null ? copiedPolicy.getId() : null;
+        Long policyId = policyService.snapshotTemplatePolicy(
+                template.getDefaultCancellationPolicyId(), scopeType, scopeId, userId);
 
         // テンプレートのデフォルト値とリクエストの値をマージ
         LocalDateTime startAt = request.getStartAt();
@@ -433,12 +448,12 @@ public class RecruitmentListingService {
         );
 
         RecruitmentListingResponse response = create(scopeType, scopeId, userId, createReq);
+        findOrThrow(response.getId()).assignTemplate(templateId);
 
-        // templateId をセット（create()後にエンティティを更新）
-        listingRepository.findByIdForUpdate(response.getId()).ifPresent(entity -> {
-            entity.assignTemplate(templateId);
-            listingRepository.save(entity);
-        });
+        // 通常作成画面と同じ配信先を、PUBLIC を選択したテンプレートだけに設定する。
+        if (template.getDefaultVisibility() == RecruitmentVisibility.PUBLIC) {
+            replaceDistributionTargets(response.getId(), List.of(RecruitmentDistributionTargetType.PUBLIC_FEED));
+        }
 
         log.info("F03.11 テンプレートから募集枠作成: templateId={}, listingId={}", templateId, response.getId());
         return response;
@@ -451,12 +466,12 @@ public class RecruitmentListingService {
      * FOR UPDATE で読み直し（論理削除済みなら {@code LISTING_NOT_FOUND}(404)・DB 不変）、状態の判定もここで行う。
      * 募集のスコープ列は不変という前提。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse update(Long listingId, Long userId, UpdateRecruitmentListingRequest request) {
         return updateInternal(listingId, userId, request, false);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RecruitmentListingResponse updatePersonalDraft(Long listingId, Long userId,
             UpdateRecruitmentListingRequest request) {
         // 個人札の本人判定は updateInternal の外（本メソッド）で行う。updateInternal は認可を持たない tx 本体のため。
@@ -509,6 +524,11 @@ public class RecruitmentListingService {
                 Boolean.TRUE.equals(effectivePaymentEnabled),
                 effectivePayeeKind, effectivePayeeUserId);
 
+        Long policyId = request.getCancellationPolicyId();
+        if (policyId != null) {
+            policyService.validateListingPolicyAssignment(policyId, entity.getCancellationPolicyId(),
+                    entity.getScopeType(), entity.getScopeId());
+        }
         try {
             entity.updateForEdit(
                     request.getTitle(),
@@ -526,7 +546,7 @@ public class RecruitmentListingService {
                     request.getLocation(),
                     request.getReservationLineId(),
                     request.getImageUrl(),
-                    request.getCancellationPolicyId(),
+                    policyId,
                     request.getPayeeKind(),
                     request.getPayeeUserId()
             );
@@ -583,8 +603,17 @@ public class RecruitmentListingService {
                 throw new BusinessException(RecruitmentErrorCode.INVALID_STATE_TRANSITION);
             }
             RecruitmentListingEntity saved = listingRepository.save(entity);
-            // フレンドチーム管理者へ「届いた札」配信（§7）。
-            marketFriendTargetService.distributeFriendListing(saved);
+            // フレンドチーム管理者へ「届いた札」配信（§7）。Issue #2997: 業務TXは受信者を確定して
+            // publishEvent するのみ。通知の作成・配送は AFTER_COMMIT の RecruitmentNotificationListener が行う。
+            // （フレンド宛は TEAM スコープの札のみ成立する）
+            if (saved.getScopeType() == RecruitmentScopeType.TEAM) {
+                Set<Long> friendRecipients = marketFriendTargetService
+                        .resolveFriendListingRecipientUserIds(saved.getScopeId(), saved.getId());
+                if (!friendRecipients.isEmpty()) {
+                    eventPublisher.publishEvent(RecruitmentNotificationEvent.friendListing(
+                            saved.getId(), new ArrayList<>(friendRecipients)));
+                }
+            }
             log.info("F22.1 市: フレンド宛非公開札を公開: id={} → OPEN", listingId);
             return marketResponseEnricher.enrich(mapper.toListingResponse(saved), saved);
         }
@@ -607,8 +636,15 @@ public class RecruitmentListingService {
 
         RecruitmentListingEntity saved = listingRepository.save(entity);
 
-        // Phase 2: RECRUITMENT_PUBLISHED 通知送信
-        sendPublishedNotifications(saved, targets);
+        // Phase 2: RECRUITMENT_PUBLISHED 通知。Issue #2997: 業務TXは受信者を確定して publishEvent するのみ。
+        // 通知の作成・配送は AFTER_COMMIT の RecruitmentNotificationListener が行う。
+        List<Long> publishedRecipients = resolvePublishedRecipients(saved, targets);
+        if (!publishedRecipients.isEmpty()) {
+            eventPublisher.publishEvent(
+                    RecruitmentNotificationEvent.published(saved.getId(), publishedRecipients));
+        }
+        log.info("F03.11 RECRUITMENT_PUBLISHED 通知対象: listingId={}, targetUsers={}",
+                saved.getId(), publishedRecipients.size());
 
         log.info("F03.11 募集枠公開: id={} → OPEN, targets={}", listingId, targetCount);
         return marketResponseEnricher.enrich(mapper.toListingResponse(saved), saved);
@@ -752,28 +788,11 @@ public class RecruitmentListingService {
                     .build());
         }
 
-        // RECRUITMENT_CONFIRMED 通知送信
+        // RECRUITMENT_CONFIRMED 通知。Issue #2997: 業務TXは publishEvent のみ。
+        // 文面組み立て・配送は AFTER_COMMIT の RecruitmentNotificationListener が行う。
         if (participant.getUserId() != null) {
-            NotificationScopeType scopeType = listing.getScopeType() == RecruitmentScopeType.TEAM
-                    ? NotificationScopeType.TEAM : NotificationScopeType.ORGANIZATION;
-            Locale locale = Locale.forLanguageTag(userLocaleCache.getLocale(participant.getUserId()));
-            String title = messageSource.getMessage(
-                    "notification.recruitment.confirmed.title", null, "参加が確定しました", locale);
-            String body = messageSource.getMessage(
-                    "notification.recruitment.confirmed.body", new Object[]{listing.getTitle()},
-                    listing.getTitle() + " の参加が確定しました。", locale);
-            notificationHelper.notify(
-                    participant.getUserId(),
-                    "RECRUITMENT_CONFIRMED",
-                    title,
-                    body,
-                    "RECRUITMENT_LISTING",
-                    listing.getId(),
-                    scopeType,
-                    listing.getScopeId(),
-                    "/recruitment-listings/" + listing.getId(),
-                    adminId
-            );
+            eventPublisher.publishEvent(RecruitmentNotificationEvent.confirmed(
+                    listing.getId(), participant.getUserId(), adminId));
         }
 
         log.info("F03.11 申込確定: participantId={}, listingId={}", participantId, listing.getId());
@@ -799,10 +818,8 @@ public class RecruitmentListingService {
      */
     public List<RecruitmentFeedItemResponse> getMyFeed(Long userId) {
         // フォロー先チーム・組織の scopeId を収集
-        List<Long> followedTeamIds = followRepository.findFollowedIdsByFollowerAndType(
-                FollowerType.USER, userId, FollowerType.TEAM);
-        List<Long> followedOrgIds = followRepository.findFollowedIdsByFollowerAndType(
-                FollowerType.USER, userId, FollowerType.ORGANIZATION);
+        List<Long> followedTeamIds = followService.listFollowedIds(userId, FollowerType.TEAM);
+        List<Long> followedOrgIds = followService.listFollowedIds(userId, FollowerType.ORGANIZATION);
 
         // サポーター所属スコープの scopeId を収集 (user_roles から直接取得)
         Set<Long> allScopeIds = new java.util.LinkedHashSet<>();
@@ -951,10 +968,10 @@ public class RecruitmentListingService {
     // ===========================================
 
     /**
-     * 募集の配信対象を設定する (再設定は全削除→再INSERT)。
+     * 募集の配信対象を設定する。残す配信対象は同じ行を維持する。
      *
      * <p><b>tx 本体</b>。認可は {@link RecruitmentListingFacade#setDistributionTargets} が tx の外で済ませる。
-     * 認可の後に募集を読み直し（論理削除済みなら 404・DB 不変）、公開範囲の判定もここで行う。</p>
+     * 認可の後に募集を行ロック付きで読み直し（論理削除済みなら 404・DB 不変）、公開処理と直列化する。</p>
      *
      * @param listingId   募集ID
      * @param targetTypes 配信対象種別リスト
@@ -964,25 +981,35 @@ public class RecruitmentListingService {
     public List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> setDistributionTargets(
             Long listingId,
             List<RecruitmentDistributionTargetType> targetTypes) {
-        RecruitmentListingEntity entity = findOrThrow(listingId);
+        RecruitmentListingEntity entity = listingRepository.findByIdForUpdate(listingId)
+                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
         RecruitmentOperationalScopeGuard.requireVisibilityConfigurable(entity);
+        return replaceDistributionTargets(listingId, targetTypes);
+    }
 
-        // 全削除→再INSERT
-        distributionTargetRepository.deleteByListingId(listingId);
-        List<RecruitmentDistributionTargetEntity> saved = targetTypes.stream()
-                .distinct()
-                .map(type -> distributionTargetRepository.save(
+    private List<com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse> replaceDistributionTargets(
+            Long listingId, List<RecruitmentDistributionTargetType> targetTypes) {
+        Set<RecruitmentDistributionTargetType> desired = new LinkedHashSet<>(targetTypes);
+        Map<RecruitmentDistributionTargetType, RecruitmentDistributionTargetEntity> retained =
+                new EnumMap<>(RecruitmentDistributionTargetType.class);
+        for (RecruitmentDistributionTargetEntity target : distributionTargetRepository.findByListingId(listingId)) {
+            if (desired.contains(target.getTargetType())) {
+                retained.put(target.getTargetType(), target);
+            } else {
+                distributionTargetRepository.delete(target);
+            }
+        }
+
+        log.info("F03.11 配信対象設定: listingId={}, types={}", listingId, desired);
+        return desired.stream()
+                .map(type -> retained.computeIfAbsent(type, key -> distributionTargetRepository.save(
                         RecruitmentDistributionTargetEntity.builder()
                                 .listingId(listingId)
-                                .targetType(type)
-                                .build()))
-                .collect(Collectors.toList());
-
-        log.info("F03.11 配信対象設定: listingId={}, types={}", listingId, targetTypes);
-        return saved.stream()
+                                .targetType(key)
+                                .build())))
                 .map(t -> new com.mannschaft.app.recruitment.dto.RecruitmentDistributionTargetResponse(
                         t.getId(), t.getListingId(), t.getTargetType().name(), t.getCreatedAt()))
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /**
@@ -1033,34 +1060,24 @@ public class RecruitmentListingService {
     }
 
     /**
-     * RECRUITMENT_PUBLISHED 通知を配信対象ユーザーに送信する。
+     * RECRUITMENT_PUBLISHED の受信者（配信対象ユーザー）を解決する。通知は作らない（Issue #2997）。
      */
-    private void sendPublishedNotifications(
+    private List<Long> resolvePublishedRecipients(
             RecruitmentListingEntity listing,
             List<RecruitmentDistributionTargetEntity> targets) {
-        NotificationScopeType scopeType = listing.getScopeType() == RecruitmentScopeType.TEAM
-                ? NotificationScopeType.TEAM : NotificationScopeType.ORGANIZATION;
         String scopeTypeName = listing.getScopeType().name();
         Long scopeId = listing.getScopeId();
 
-        Set<Long> notifiedUserIds = new java.util.LinkedHashSet<>();
+        Set<Long> notifiedUserIds = new LinkedHashSet<>();
 
         for (RecruitmentDistributionTargetEntity target : targets) {
             List<Long> userIds;
             switch (target.getTargetType()) {
-                case MEMBERS -> userIds = userRoleRepository.findUserIdsByScope(scopeTypeName, scopeId);
-                case SUPPORTERS -> userIds = userRoleRepository.findUserIdsByScope(scopeTypeName, scopeId);
+                case MEMBERS, SUPPORTERS -> userIds = roleService.listScopeRoleHolderIds(scopeTypeName, scopeId);
                 case FOLLOWERS -> {
                     FollowerType followedType = listing.getScopeType() == RecruitmentScopeType.TEAM
                             ? FollowerType.TEAM : FollowerType.ORGANIZATION;
-                    // フォロワー全員のuserIdを取得 (FollowEntity の followerId)
-                    userIds = followRepository.findByFollowedTypeAndFollowedIdOrderByCreatedAtDesc(
-                                    followedType, scopeId,
-                                    org.springframework.data.domain.PageRequest.of(0, 10000))
-                            .stream()
-                            .filter(f -> f.getFollowerType() == FollowerType.USER)
-                            .map(com.mannschaft.app.social.entity.FollowEntity::getFollowerId)
-                            .collect(Collectors.toList());
+                    userIds = followService.listUserFollowerIds(followedType, scopeId, MAX_FOLLOWER_RECIPIENTS);
                 }
                 case PUBLIC_FEED -> {
                     // PUBLIC_FEED は通知ではなく公開フィード掲載のため個別通知はしない
@@ -1070,36 +1087,9 @@ public class RecruitmentListingService {
             }
             notifiedUserIds.addAll(userIds);
         }
-
-        String actionUrl = "/recruitment-listings/" + listing.getId();
-
-        // Issue #2715 ロットA / 検分是正(PR #2764): 受信者ごとに locale を解決して本文を組み立てる必要が
-        // あるため、単一文面固定の notifyAll ではなく NotificationHelper#notifyAllLocalized を用いる。
-        // 訂正(2026-08-14): 当初「notify を受信者数分ループで直呼びすると可視性フィルタを迂回し
-        // 情報漏洩する」としていたが、これは誤り。NotificationService#createNotification は単発経路
-        // でも canView による可視性ガードを既に担保しており、notify 直呼びループでも漏洩は無かった。
-        // notifyAllLocalized を使う本当の理由は (1) 一括経路でも受信者別 locale の本文を組み立てられる
-        // ようにすること、(2) locale をまとめて解決し N+1 を避けること、(3) 前段の
-        // filterAccessibleRecipients で閲覧不可ユーザーを先に除外し、どのみち createNotification 側の
-        // 可視性ガードで捨てられる分の本文組み立て・notify 呼び出しを無駄に行わないこと、の 3 点。
-        // ロットB・C の同種要求にも同じ経路を使う。
-        notificationHelper.notifyAllLocalized(
-                new ArrayList<>(notifiedUserIds),
-                "RECRUITMENT_PUBLISHED",
-                "RECRUITMENT_LISTING", listing.getId(),
-                scopeType, scopeId,
-                actionUrl, listing.getCreatedBy(),
-                (userId, locale) -> {
-                    String title = messageSource.getMessage(
-                            "notification.recruitment.published.title", new Object[]{listing.getTitle()},
-                            "新着募集: " + listing.getTitle(), locale);
-                    String body = messageSource.getMessage(
-                            "notification.recruitment.published.body", new Object[]{listing.getTitle()},
-                            listing.getTitle() + " の募集が公開されました。", locale);
-                    return new NotificationHelper.LocalizedMessage(title, body);
-                });
-        log.info("F03.11 RECRUITMENT_PUBLISHED 通知送信: listingId={}, targetUsers={}",
-                listing.getId(), notifiedUserIds.size());
+        // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームの募集は、メンバー・サポーター・フォロワーのどの配信対象でも
+        // 正式メンバー以上にだけ知らせる（サポーター宛ては空集合になる）。公開側・組織は従来どおり。
+        return new ArrayList<>(roleService.restrictToTeamContentAudience(scopeTypeName, scopeId, notifiedUserIds));
     }
 
     // ===========================================

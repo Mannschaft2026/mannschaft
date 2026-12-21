@@ -88,6 +88,16 @@ public class BlogBodyMediaResolver {
      * @return 署名 URL へ置換済みの本文。body が null なら null
      */
     public String resolveBody(String body, StorageScopeType scopeType, Long scopeId, Long postId) {
+        return resolveBody(body, scopeType, scopeId, postId, false);
+    }
+
+    /** preview は内部取得・署名の失敗を正常な本文として扱わない。未登録/ACL不一致の省略は維持する。 */
+    public String resolveBodyForPreview(String body, StorageScopeType scopeType, Long scopeId, Long postId) {
+        return resolveBody(body, scopeType, scopeId, postId, true);
+    }
+
+    private String resolveBody(String body, StorageScopeType scopeType, Long scopeId, Long postId,
+                               boolean propagateReadFailure) {
         if (body == null || body.isEmpty()) {
             return body;
         }
@@ -123,6 +133,7 @@ public class BlogBodyMediaResolver {
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
         } catch (Exception e) {
+            if (propagateReadFailure) throw new IllegalStateException("preview 本文メディア台帳照合に失敗しました", e);
             // 検証できない以上 presign しない。本文は失わずそのまま返す（記事全体は 500 にしない）。
             log.warn("本文メディア: 台帳照合に失敗したため presign を見送る（fail-closed）: scope={}/{}",
                     scopeType, scopeId, e);
@@ -158,6 +169,10 @@ public class BlogBodyMediaResolver {
                 }).toList();
         Map<String, String> resolvedUrls = storageAccessService.generateDownloadUrlsForList(
                 requests, java.time.Duration.ofMinutes(10));
+        if (propagateReadFailure && (resolvedUrls == null
+                || resolvedUrls.values().stream().anyMatch(url -> url == null || url.isBlank()))) {
+            throw new IllegalStateException("preview 本文メディア署名結果が不正です");
+        }
         if (resolvedUrls == null || resolvedUrls.isEmpty()) {
             log.warn("本文メディア: 署名URLが 1 件も解決できなかった: scope={}/{}, 対象={}件",
                     scopeType, scopeId, verifiedKeys.size());
@@ -170,6 +185,46 @@ public class BlogBodyMediaResolver {
         }
 
         return replaceKeys(body, resolvedUrls);
+    }
+
+    /**
+     * カバー画像の R2 キーを署名付き表示 URL へ解決する（CMP-261207-0834 AC-79。本文と同じ二段の関門と ACL 照合）。
+     *
+     * <p>投稿自身のスコープに属し、台帳でその記事に紐づき、CLAIMED の ACL がある {@code blog/} キーだけを署名する。
+     * それ以外（外部 URL・他スコープ・台帳に無い・照会の失敗）は元の値をそのまま返す（fail-closed。署名しない）。</p>
+     *
+     * @param cover     記事のカバー画像（null 可）
+     * @param scopeType 投稿のスコープ種別
+     * @param scopeId   投稿のスコープ ID
+     * @param postId    投稿 ID
+     * @return 署名 URL、または元の値
+     */
+    public String resolveCoverImage(String cover, StorageScopeType scopeType, Long scopeId, Long postId) {
+        if (cover == null || postId == null || !belongsToScope(cover, scopeType, scopeId)) {
+            return cover;
+        }
+        BlogMediaUploadEntity media;
+        try {
+            media = blogMediaUploadRepository.findByS3KeyIn(List.of(cover)).stream()
+                    // 大文字小文字違いの他人のキーを拾わないよう Java 側で厳密に一致させる（resolveBody と同じ防壁）
+                    .filter(entry -> cover.equals(entry.getS3Key()))
+                    .filter(entry -> postId.equals(entry.getBlogPostId()))
+                    .filter(entry -> scopeType.name().equals(entry.getScopeType())
+                            && scopeId.equals(entry.getScopeId()) && entry.getId() != null)
+                    .findFirst().orElse(null);
+        } catch (Exception e) {
+            log.warn("カバー画像: 台帳照合に失敗したため presign を見送る（fail-closed）: scope={}/{}", scopeType, scopeId, e);
+            return cover;
+        }
+        if (media == null) {
+            return cover;
+        }
+        var target = BlogMediaAclTarget.from(media);
+        Map<String, String> urls = storageAccessService.generateDownloadUrlsForList(List.of(
+                new StorageAclDownloadRequest(cover, target.scope(), target.parent(), target.binding())),
+                java.time.Duration.ofMinutes(10));
+        String url = urls == null ? null : urls.get(cover);
+        return url == null || url.isBlank() ? cover : url;
     }
 
     /**

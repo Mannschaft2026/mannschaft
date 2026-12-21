@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import type { SpotlightItem } from '~/composables/useSpotlightApi'
 
+withDefaults(defineProps<{ active?: boolean }>(), { active: true })
+
 const authStore = useAuthStore()
 const teamStore = useTeamStore()
 const orgStore = useOrganizationStore()
+const stopInitialActionSharing = provideInitialPersonalActionRequired()
 const greeting = useGreeting()
 const timedMessage = useTimedMessage()
 const hasFamilyTeam = computed(() => teamStore.myTeams.some((team) => team.template === 'FAMILY'))
@@ -16,16 +19,29 @@ const hasAdminOrDeputyRole = computed(() =>
 const showTeamCreateDialog = ref(false)
 const showOrgCreateDialog = ref(false)
 const showConfig = ref(false)
+const mountedDialogs = reactive({ team: false, organization: false, config: false })
+watch([showTeamCreateDialog, showOrgCreateDialog, showConfig], ([team, organization, config]) => {
+  mountedDialogs.team ||= team
+  mountedDialogs.organization ||= organization
+  mountedDialogs.config ||= config
+  if (config) stopInitialActionSharing?.()
+})
 const collapsedKeys = ref<Set<string>>(new Set())
 const { sortedWidgets, visibleWidgets, isVisible, toggleWidget, reorder, ready } =
   useDashboardWidgets('personal')
 
 const spotlightApi = useSpotlightApi()
+// 広告枠は範囲外（先行リリース A4-5 T2）。閉鎖・未取得・取得失敗では描かず、取得もしない（fail-closed）。
+const scopeOpen = useExtendedScopeOpen()
 const spotlightItems = ref<SpotlightItem[]>([])
 const spotlightPrimary = computed(() => spotlightItems.value[0])
 const spotlightSecondary = computed(() => spotlightItems.value[1])
 
 async function loadSpotlight() {
+  if (!scopeOpen.value) {
+    spotlightItems.value = []
+    return
+  }
   spotlightItems.value = await spotlightApi.fetchContent('DASHBOARD_TILE', 2, {
     scopeType: 'PERSONAL',
   })
@@ -45,6 +61,11 @@ function onOrgCreated() {
   orgStore.fetchMyOrganizations()
 }
 
+// 閉鎖状態が後から確定したとき（未取得→開／開→閉）に追従する
+watch(scopeOpen, () => {
+  void loadSpotlight()
+})
+
 onMounted(() => {
   void loadSpotlight()
   nextTick(() => {
@@ -59,14 +80,22 @@ onMounted(() => {
     <div class="mb-6 flex items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">
-          {{ greeting }}、{{ authStore.currentUser?.fullName ?? 'ユーザー' }}さん
+          {{ $t('dashboardPersonal.greetingNamed', { greeting, name: authStore.currentUser?.fullName ?? $t('dashboardPersonal.defaultUserName') }) }}
         </h1>
         <p class="mt-1 text-sm text-surface-500">{{ timedMessage }}</p>
       </div>
     </div>
-    <div class="mb-2 flex justify-end">
+    <div class="mb-2 flex flex-wrap items-center justify-end gap-2">
+      <NuxtLink
+        to="/settings/contact-invite-tokens"
+        class="mr-auto inline-flex min-h-11 min-w-11 max-w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium leading-normal text-primary hover:bg-primary-50 dark:hover:bg-primary-950"
+      >
+        <i class="pi pi-qrcode shrink-0" aria-hidden="true" />
+        <span class="min-w-0 break-words">{{ $t('contact_invite.my_qr') }}</span>
+      </NuxtLink>
       <Button
         :label="$t('dashboard.widget_settings.config_button')"
+        class="!min-h-11 !min-w-11 shrink-0"
         icon="pi pi-cog"
         text
         size="small"
@@ -83,6 +112,7 @@ onMounted(() => {
     <template v-else>
       <DashboardPersonalAccordion
         :widgets="visibleWidgets"
+        :active="active"
         :collapsed-keys="collapsedKeys"
         class="mb-8"
         @toggle-collapse="toggleCollapse"
@@ -91,8 +121,8 @@ onMounted(() => {
     </template>
 
     <div v-if="hasAdminOrDeputyRole" class="mb-4"><WidgetAdminBusinessAlert /></div>
-    <WidgetSpotlightPrimary v-if="spotlightPrimary" class="mb-4" :item="spotlightPrimary" />
-    <WidgetSpotlightSecondary v-if="spotlightSecondary" class="mb-4" :item="spotlightSecondary" />
+    <WidgetSpotlightPrimary v-if="scopeOpen && spotlightPrimary" class="mb-4" :item="spotlightPrimary" />
+    <WidgetSpotlightSecondary v-if="scopeOpen && spotlightSecondary" class="mb-4" :item="spotlightSecondary" />
 
     <div class="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
       <div
@@ -145,19 +175,22 @@ onMounted(() => {
       </div>
     </div>
 
-    <EntityCreateDialog
+    <LazyEntityCreateDialog
+      v-if="mountedDialogs.team"
       entity-type="team"
       :visible="showTeamCreateDialog"
       @update:visible="showTeamCreateDialog = $event"
       @created="onTeamCreated"
     />
-    <EntityCreateDialog
+    <LazyEntityCreateDialog
+      v-if="mountedDialogs.organization"
       entity-type="organization"
       :visible="showOrgCreateDialog"
       @update:visible="showOrgCreateDialog = $event"
       @created="onOrgCreated"
     />
-    <DashboardConfigDialog
+    <LazyDashboardConfigDialog
+      v-if="mountedDialogs.config"
       v-model:visible="showConfig"
       :widgets="sortedWidgets"
       :is-visible="isVisible"

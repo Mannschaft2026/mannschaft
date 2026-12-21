@@ -9,14 +9,19 @@ import type {
   TimetableVisibility,
   ChangeType,
 } from '~/types/timetable'
+import { parseApiError } from '~/utils/apiError'
+import { EFFECTIVE_DATE_OUT_OF_TERM_CODE, TERM_NOT_FOUND_CODE } from '~/utils/timetableTermError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const timetableApi = useTimetableApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
+const { confirmAction } = useConfirmDialog()
 const { isAdmin, can, loadPermissions } = useRoleAccess('team', teamSlug)
 
 const canManage = computed(() => isAdmin.value || can('MANAGE_TIMETABLE'))
@@ -34,6 +39,8 @@ const currentWeekOf = ref<string | undefined>(undefined)
 
 // 時間割作成ダイアログ
 const showCreateDialog = ref(false)
+const createFieldErrors = ref<Record<string, string>>({})
+const createFormError = ref('')
 const createSubmitting = ref(false)
 
 // 臨時変更ダイアログ
@@ -90,6 +97,29 @@ function statusSeverity(s: TimetableStatus | string) {
     | 'info'
 }
 
+/**
+ * 学期一覧の取得状態。取得失敗を「学期がありません」の空状態と区別するために持つ
+ * （FRONTEND_CODING_CONVENTION の「取得失敗を空状態へフォールバックさせてはならない」）。
+ */
+const termsLoadState = ref<'loading' | 'error' | 'loaded'>('loading')
+
+/**
+ * チーム固有の学期を取り直す。学期タブの初回表示・再試行・作成ダイアログを開くときの共通の取得処理。
+ * 失敗は握りつぶさず通知し、学期タブには再試行できるエラー表示を出す。呼び出し側へ成否を返す。
+ */
+async function loadTerms(): Promise<boolean> {
+  termsLoadState.value = 'loading'
+  try {
+    terms.value = await timetableApi.listTerms('team', teamSlug.value)
+    termsLoadState.value = 'loaded'
+    return true
+  } catch {
+    termsLoadState.value = 'error'
+    notification.error(t('timetable.term_load_error'))
+    return false
+  }
+}
+
 async function loadData() {
   loading.value = true
   try {
@@ -97,7 +127,9 @@ async function loadData() {
     timetables.value = await timetableApi.list(teamSlug.value)
     const active = timetables.value.find((tt) => tt.status === 'ACTIVE')
     if (active) await selectTimetable(active)
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     notification.error(t('timetable.load_error'))
   } finally {
     loading.value = false
@@ -200,23 +232,53 @@ async function handleExportPdf() {
 }
 
 async function openCreateDialog() {
-  try {
-    terms.value = await timetableApi.listTerms('team', teamSlug.value)
-  } catch {
-    // サイレント失敗
-  }
+  // 学期が取れないまま開くと「学期を選べない」理由が利用者に分からないため、失敗時は開かずに通知する。
+  if (!(await loadTerms())) return
+  createFieldErrors.value = {}
+  createFormError.value = ''
   showCreateDialog.value = true
+}
+
+function handleDelete(id: number) {
+  const target = timetables.value.find((tt) => tt.id === id)
+  confirmAction({
+    header: t('dialog.confirm_title'),
+    message: t('timetable.delete_timetable_confirm', { name: target?.name ?? '' }),
+    onAccept: async () => {
+      try {
+        await timetableApi.remove(teamSlug.value, id)
+        notification.success(t('timetable.delete_timetable_success'))
+        if (selectedTimetable.value?.id === id) {
+          selectedTimetable.value = null
+          weeklyView.value = null
+        }
+        await loadData()
+      } catch {
+        notification.error(t('timetable.delete_timetable_error'))
+      }
+    },
+  })
 }
 
 async function submitCreate(payload: CreatePayload) {
   createSubmitting.value = true
+  createFieldErrors.value = {}
+  createFormError.value = ''
   try {
     await timetableApi.create(teamSlug.value, payload)
     notification.success(t('timetable.create_success'))
     showCreateDialog.value = false
     await loadData()
-  } catch {
-    notification.error(t('timetable.create_error'))
+  } catch (error) {
+    // BE が返した理由（fieldErrors / errorCode）を画面に出す。汎用文言は理由が分からないときだけ。
+    const parsed = parseApiError(error)
+    createFieldErrors.value = parsed.fieldErrors
+    if (parsed.code === EFFECTIVE_DATE_OUT_OF_TERM_CODE) {
+      createFormError.value = t('timetable.create_error_out_of_term')
+    } else if (parsed.code === TERM_NOT_FOUND_CODE) {
+      createFormError.value = t('timetable.create_error_term_not_found')
+    }
+    notification.error(createFormError.value || Object.values(parsed.fieldErrors)[0] || t('timetable.create_error'))
   } finally {
     createSubmitting.value = false
   }
@@ -256,103 +318,132 @@ async function handleDeleteChange(changeId: number) {
   }
 }
 
-onMounted(loadData)
+onGateOk(loadData)
 
 watch(activeTab, (tab) => {
   if (tab === '2') loadChanges()
+  if (tab === '3') loadTerms()
 })
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl">
-    <div class="mb-6 flex items-center justify-between">
-      <PageHeader :title="$t('timetable.title')" />
-      <div class="flex gap-2">
-        <Button
-          v-if="canManage"
-          :label="$t('timetable.create_timetable')"
-          icon="pi pi-plus"
-          size="small"
-          @click="openCreateDialog"
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div class="mx-auto max-w-6xl">
+        <div class="mb-6 flex items-center justify-between">
+          <PageHeader :title="$t('timetable.title')" />
+          <div class="flex gap-2">
+            <Button
+              v-if="canManage"
+              :label="$t('timetable.create_timetable')"
+              icon="pi pi-plus"
+              size="small"
+              data-testid="timetable-create-button"
+              @click="openCreateDialog"
+            />
+            <Button
+              v-if="selectedTimetable"
+              :label="$t('timetable.export_pdf')"
+              icon="pi pi-file-pdf"
+              severity="secondary"
+              size="small"
+              @click="handleExportPdf"
+            />
+          </div>
+        </div>
+
+        <PageLoading v-if="loading" />
+
+        <template v-else>
+          <Tabs v-model:value="activeTab">
+            <TabList>
+              <Tab value="0">{{ $t('timetable.tab_weekly') }}</Tab>
+              <Tab value="1" data-testid="timetable-tab-list">{{ $t('timetable.tab_list') }}</Tab>
+              <Tab value="2" :disabled="!selectedTimetable">{{ $t('timetable.tab_changes') }}</Tab>
+              <Tab value="3" data-testid="timetable-tab-term">{{ $t('timetable.term') }}</Tab>
+            </TabList>
+            <TabPanels>
+              <!-- 週間ビュー -->
+              <TabPanel value="0">
+                <TimetableWeeklyView
+                  :timetables="timetables"
+                  :selected-timetable="selectedTimetable"
+                  :weekly-view="weeklyView"
+                  :can-manage="canManage"
+                  :day-keys="DAY_KEYS"
+                  :day-labels="dayLabels"
+                  @select="selectTimetable"
+                  @navigate="navigateWeek"
+                  @open-change-dialog="showChangeDialog = true"
+                />
+              </TabPanel>
+
+              <!-- 時間割一覧 -->
+              <TabPanel value="1">
+                <TimetableList
+                  :timetables="timetables"
+                  :can-manage="canManage"
+                  :status-label="statusLabel"
+                  :status-severity="statusSeverity"
+                  @select="selectTimetable"
+                  @activate="handleActivate"
+                  @archive="handleArchive"
+                  @revert-to-draft="handleRevertToDraft"
+                  @duplicate="handleDuplicate"
+                  @delete="handleDelete"
+                />
+              </TabPanel>
+
+              <!-- 臨時変更一覧 -->
+              <TabPanel value="2">
+                <TimetableChangeList
+                  :selected-timetable="selectedTimetable"
+                  :changes="changes"
+                  :can-manage="canManage"
+                  @open-change-dialog="showChangeDialog = true"
+                  @delete-change="handleDeleteChange"
+                />
+              </TabPanel>
+
+              <!-- 学期（チーム固有）。チームが自分で学期を作り、時間割の作成で選ぶ -->
+              <TabPanel value="3">
+                <TimetableTermManager
+                  scope-type="team"
+                  :scope-slug="teamSlug"
+                  :terms="terms"
+                  :can-manage="canManage"
+                  :hint="$t('timetable.team_term_hint')"
+                  :load-state="termsLoadState"
+                  @changed="loadTerms"
+                  @retry="loadTerms"
+                />
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
+        </template>
+
+        <!-- 時間割作成ダイアログ -->
+        <TimetableCreateDialog
+          v-model:visible="showCreateDialog"
+          :terms="terms"
+          :submitting="createSubmitting"
+          :field-errors="createFieldErrors"
+          :form-error="createFormError"
+          @submit="submitCreate"
         />
-        <Button
-          v-if="selectedTimetable"
-          :label="$t('timetable.export_pdf')"
-          icon="pi pi-file-pdf"
-          severity="secondary"
-          size="small"
-          @click="handleExportPdf"
+
+        <!-- 臨時変更登録ダイアログ -->
+        <TimetableChangeDialog
+          v-model:visible="showChangeDialog"
+          :submitting="changeSubmitting"
+          @submit="submitChange"
         />
       </div>
-    </div>
-
-    <PageLoading v-if="loading" />
-
-    <template v-else>
-      <Tabs v-model:value="activeTab">
-        <TabList>
-          <Tab value="0">{{ $t('timetable.tab_weekly') }}</Tab>
-          <Tab value="1">{{ $t('timetable.tab_list') }}</Tab>
-          <Tab value="2" :disabled="!selectedTimetable">{{ $t('timetable.tab_changes') }}</Tab>
-        </TabList>
-        <TabPanels>
-          <!-- 週間ビュー -->
-          <TabPanel value="0">
-            <TimetableWeeklyView
-              :timetables="timetables"
-              :selected-timetable="selectedTimetable"
-              :weekly-view="weeklyView"
-              :can-manage="canManage"
-              :day-keys="DAY_KEYS"
-              :day-labels="dayLabels"
-              @select="selectTimetable"
-              @navigate="navigateWeek"
-              @open-change-dialog="showChangeDialog = true"
-            />
-          </TabPanel>
-
-          <!-- 時間割一覧 -->
-          <TabPanel value="1">
-            <TimetableList
-              :timetables="timetables"
-              :can-manage="canManage"
-              :status-label="statusLabel"
-              :status-severity="statusSeverity"
-              @select="selectTimetable"
-              @activate="handleActivate"
-              @archive="handleArchive"
-              @revert-to-draft="handleRevertToDraft"
-              @duplicate="handleDuplicate"
-            />
-          </TabPanel>
-
-          <!-- 臨時変更一覧 -->
-          <TabPanel value="2">
-            <TimetableChangeList
-              :selected-timetable="selectedTimetable"
-              :changes="changes"
-              :can-manage="canManage"
-              @open-change-dialog="showChangeDialog = true"
-              @delete-change="handleDeleteChange"
-            />
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
     </template>
-
-    <!-- 時間割作成ダイアログ -->
-    <TimetableCreateDialog
-      v-model:visible="showCreateDialog"
-      :terms="terms"
-      :submitting="createSubmitting"
-      @submit="submitCreate"
-    />
-
-    <!-- 臨時変更登録ダイアログ -->
-    <TimetableChangeDialog
-      v-model:visible="showChangeDialog"
-      :submitting="changeSubmitting"
-      @submit="submitChange"
-    />
   </div>
 </template>

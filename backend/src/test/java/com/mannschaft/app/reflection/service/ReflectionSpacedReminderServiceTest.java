@@ -233,4 +233,250 @@ class ReflectionSpacedReminderServiceTest {
                 any(), anyLong(), any(), any());
         verify(reminderRepository).save(r);
     }
+
+    // ─── Issue #2997 G8: 送信済み状態の契約（共通AC-D） ───────────────────────────
+
+    private ReflectionSpacedReminderEntity dueReminder(ReflectionEntryEntity e, Long userId) {
+        ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
+                .entryId(e.getId()).userId(userId)
+                .remindAt(LocalDateTime.now().minusMinutes(1))
+                .intervalDays(1).kind(ReflectionReminderKind.SPACED)
+                .status(ReflectionReminderStatus.PENDING).build();
+        setId(r, UUID.randomUUID());
+        return r;
+    }
+
+    private void givenParents(ReflectionEntryEntity e) {
+        given(entryRepository.findById(e.getId())).willReturn(Optional.of(e));
+        given(themeRepository.findById(e.getThemeId())).willReturn(Optional.of(theme("1,3,7,14", null)));
+    }
+
+    @Test
+    @DisplayName("AC-D-1: 通知が例外で失敗した項目は SENT にならず PENDING のまま残り、他の項目の送信・SENT 遷移は止まらない")
+    void processDueReminders_notifyFailure_staysPendingAndOthersContinue() {
+        ReflectionEntryEntity e1 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionEntryEntity e2 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity failing = dueReminder(e1, 101L);
+        ReflectionSpacedReminderEntity ok = dueReminder(e2, 102L);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(eq(ReflectionReminderStatus.PENDING), any()))
+                .willReturn(List.of(failing, ok));
+        givenParents(e1);
+        givenParents(e2);
+        // strict stubs は「同じメソッドを別引数で呼ぶ」ことを PotentialStubbingProblem にするため lenient で仕込む。
+        org.mockito.Mockito.lenient().doThrow(new RuntimeException("通知の永続化失敗（模擬）"))
+                .when(notificationHelper).notify(eq(101L), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any());
+
+        service.processDueReminders();
+
+        assertThat(failing.getStatus()).as("通知に失敗した項目は送信済みにしない").isEqualTo(ReflectionReminderStatus.PENDING);
+        assertThat(ok.getStatus()).as("他の項目は送信済みになる").isEqualTo(ReflectionReminderStatus.SENT);
+        verify(reminderRepository, never()).save(failing);
+        verify(reminderRepository).save(ok);
+    }
+
+    @Test
+    @DisplayName("AC-D-2: visibility deny（通知は作られず例外も出ない）の項目は SENT にする（現行どおり。毎分の再送ループを避ける）")
+    void processDueReminders_visibilityDeny_isMarkedSent() {
+        ReflectionEntryEntity e = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity r = dueReminder(e, USER_ID);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(eq(ReflectionReminderStatus.PENDING), any()))
+                .willReturn(List.of(r));
+        givenParents(e);
+        // NotificationHelper#notify は deny のとき何もせず void で復帰する（モックの既定動作と同じ）。
+
+        service.processDueReminders();
+
+        assertThat(r.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+        verify(reminderRepository).save(r);
+    }
+
+    @Test
+    @DisplayName("AC-D-3: 通知は成功したが SENT の保存に失敗した項目は、永続状態が PENDING のまま残り、次回の実行で再送される。他の項目は止まらない")
+    void processDueReminders_sentSaveFailure_staysPersistedPending_andIsResentNextRun() {
+        // 状態を持つ偽の Repository: 永続状態は id -> status の Map。due 走査は永続状態から detached な複製を返し、
+        // save が成功したときだけ永続状態を更新する（エンティティのメモリ上の status 変更は永続化とみなさない）。
+        // 是正前（全体が 1 つの @Transactional）は due 行が managed で、markAsSent のメモリ変更がコミット時に
+        // flush されるため、save が失敗しても SENT が永続化されてしまう。本テストの「永続状態は PENDING のまま」は
+        // その実装では成り立たない（実DBでの裏付けは ReflectionDueReminderSentStateIT）。
+        ReflectionEntryEntity e1 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionEntryEntity e2 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity saveFails = dueReminder(e1, 101L);
+        ReflectionSpacedReminderEntity ok = dueReminder(e2, 102L);
+        java.util.Map<UUID, ReflectionSpacedReminderEntity> persisted = new java.util.LinkedHashMap<>();
+        persisted.put(saveFails.getId(), saveFails);
+        persisted.put(ok.getId(), ok);
+        java.util.Map<UUID, ReflectionReminderStatus> persistedStatus = new java.util.HashMap<>();
+        persisted.keySet().forEach(id -> persistedStatus.put(id, ReflectionReminderStatus.PENDING));
+        java.util.concurrent.atomic.AtomicBoolean failSentSave = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(eq(ReflectionReminderStatus.PENDING), any()))
+                .willAnswer(inv -> persisted.values().stream()
+                        .filter(r -> persistedStatus.get(r.getId()) == ReflectionReminderStatus.PENDING)
+                        .map(r -> {
+                            ReflectionSpacedReminderEntity copy = ReflectionSpacedReminderEntity.builder()
+                                    .entryId(r.getEntryId()).userId(r.getUserId()).remindAt(r.getRemindAt())
+                                    .intervalDays(r.getIntervalDays()).kind(r.getKind())
+                                    .status(ReflectionReminderStatus.PENDING).build();
+                            setId(copy, r.getId());
+                            return copy;
+                        }).toList());
+        org.mockito.Mockito.lenient().when(reminderRepository.save(any(ReflectionSpacedReminderEntity.class)))
+                .thenAnswer(inv -> {
+                    ReflectionSpacedReminderEntity arg = inv.getArgument(0);
+                    if (failSentSave.get() && arg.getId().equals(saveFails.getId())
+                            && arg.getStatus() == ReflectionReminderStatus.SENT) {
+                        throw new RuntimeException("SENT の保存失敗（模擬）");
+                    }
+                    persistedStatus.put(arg.getId(), arg.getStatus());
+                    return arg;
+                });
+        givenParents(e1);
+        givenParents(e2);
+
+        service.processDueReminders();
+
+        assertThat(persistedStatus.get(saveFails.getId())).as("保存失敗: 永続状態は PENDING のまま")
+                .isEqualTo(ReflectionReminderStatus.PENDING);
+        assertThat(persistedStatus.get(ok.getId())).as("他の項目は止まらず SENT").isEqualTo(ReflectionReminderStatus.SENT);
+        verify(notificationHelper, org.mockito.Mockito.times(1)).notify(eq(101L), any(), any(), any(), any(), any(),
+                any(), any(), any(), any());
+
+        // 2 回目: 保存が通る。PENDING が残っていた 101 だけが再送され（二重送信を許容する契約）、SENT 済みの 102 には再送しない。
+        failSentSave.set(false);
+        service.processDueReminders();
+
+        verify(notificationHelper, org.mockito.Mockito.times(2)).notify(eq(101L), any(), any(), any(), any(), any(),
+                any(), any(), any(), any());
+        verify(notificationHelper, org.mockito.Mockito.times(1)).notify(eq(102L), any(), any(), any(), any(), any(),
+                any(), any(), any(), any());
+        assertThat(persistedStatus.get(saveFails.getId())).isEqualTo(ReflectionReminderStatus.SENT);
+    }
+
+    @Test
+    @DisplayName("AC-D-4: 部分成功の後で再実行しても、SENT 済みの項目には再送しない（PENDING だけが対象）")
+    void processDueReminders_rerunAfterPartialSuccess_doesNotResendSent() {
+        ReflectionEntryEntity e1 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionEntryEntity e2 = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity first = dueReminder(e1, 101L);
+        ReflectionSpacedReminderEntity second = dueReminder(e2, 102L);
+        List<ReflectionSpacedReminderEntity> all = List.of(first, second);
+        // 実リポジトリと同じく PENDING の行だけを返す。
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(eq(ReflectionReminderStatus.PENDING), any()))
+                .willAnswer(inv -> all.stream()
+                        .filter(r -> r.getStatus() == ReflectionReminderStatus.PENDING).toList());
+        givenParents(e1);
+        givenParents(e2);
+        // 1 回目: second の通知だけ失敗する。
+        org.mockito.Mockito.lenient().doThrow(new RuntimeException("通知の永続化失敗（模擬）"))
+                .doNothing()
+                .when(notificationHelper).notify(eq(102L), any(), any(), any(), any(), any(),
+                        any(), any(), any(), any());
+
+        service.processDueReminders();
+        assertThat(first.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+        assertThat(second.getStatus()).isEqualTo(ReflectionReminderStatus.PENDING);
+
+        // 2 回目: second だけが再送され、first には再送されない。
+        service.processDueReminders();
+
+        verify(notificationHelper, org.mockito.Mockito.times(1)).notify(eq(101L), any(), any(), any(), any(),
+                any(), any(), any(), any(), any());
+        verify(notificationHelper, org.mockito.Mockito.times(2)).notify(eq(102L), any(), any(), any(), any(),
+                any(), any(), any(), any(), any());
+        assertThat(second.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+    }
+
+    // ─── 陣 A2b（再開時の下限）AC7: 下限より古い PENDING は送らず CANCELLED ─────────────
+
+    /** 判定基準時刻（JST の壁時計。保存列 remind_at と同じ軸）。 */
+    private static final LocalDateTime A2B_NOW = LocalDateTime.of(2026, 6, 10, 9, 0);
+
+    private ReflectionSpacedReminderEntity spacedDueAt(ReflectionEntryEntity e, LocalDateTime remindAt) {
+        ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
+                .entryId(e.getId()).userId(USER_ID).remindAt(remindAt)
+                .intervalDays(1).kind(ReflectionReminderKind.SPACED)
+                .status(ReflectionReminderStatus.PENDING).build();
+        setId(r, UUID.randomUUID());
+        return r;
+    }
+
+    private ReflectionSpacedReminderEntity preExamDue(ReflectionThemeEntity t) {
+        ReflectionSpacedReminderEntity r = ReflectionSpacedReminderEntity.builder()
+                .themeId(t.getId()).userId(USER_ID).remindAt(A2B_NOW.minusMinutes(1))
+                .intervalDays(1).kind(ReflectionReminderKind.PRE_EXAM)
+                .status(ReflectionReminderStatus.PENDING).build();
+        setId(r, UUID.randomUUID());
+        return r;
+    }
+
+    @Test
+    @DisplayName("AC7: remind_at が now−25h の SPACED は送らず CANCELLED にする")
+    void 間隔反復_25時間前_送らずCANCELLED() {
+        ReflectionEntryEntity e = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity stale = spacedDueAt(e, A2B_NOW.minusHours(25));
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(stale));
+        given(entryRepository.findById(e.getId())).willReturn(Optional.of(e));
+        given(themeRepository.findById(e.getThemeId())).willReturn(Optional.of(theme("1,3,7,14", null)));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(stale.getStatus()).isEqualTo(ReflectionReminderStatus.CANCELLED);
+        verify(reminderRepository).save(stale);
+        verify(notificationHelper, never()).notify(anyLong(), any(), any(), any(), any(), any(),
+                any(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AC7: remind_at が now−1h の SPACED は従来どおり送って SENT")
+    void 間隔反復_1時間前_送ってSENT() {
+        ReflectionEntryEntity e = entry(LocalDate.of(2026, 6, 1));
+        ReflectionSpacedReminderEntity fresh = spacedDueAt(e, A2B_NOW.minusHours(1));
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(fresh));
+        given(entryRepository.findById(e.getId())).willReturn(Optional.of(e));
+        given(themeRepository.findById(e.getThemeId())).willReturn(Optional.of(theme("1,3,7,14", null)));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(fresh.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+        verify(notificationHelper).notify(eq(USER_ID), eq("REFLECTION_RECALL_REMINDER"),
+                any(), any(), eq("REFLECTION"), eq(null),
+                eq(NotificationScopeType.PERSONAL), eq(USER_ID), any(), eq(null));
+    }
+
+    @Test
+    @DisplayName("AC7: exam_date が利用者 TZ の昨日の PRE_EXAM は送らず CANCELLED にする")
+    void 考査前_考査日が昨日_送らずCANCELLED() {
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("Asia/Tokyo");
+        ReflectionThemeEntity t = theme("1,3,7,14", A2B_NOW.toLocalDate().minusDays(1));
+        ReflectionSpacedReminderEntity stale = preExamDue(t);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(stale));
+        given(themeRepository.findById(t.getId())).willReturn(Optional.of(t));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(stale.getStatus()).isEqualTo(ReflectionReminderStatus.CANCELLED);
+        verify(reminderRepository).save(stale);
+        verify(notificationHelper, never()).notify(anyLong(), any(), any(), any(), any(), any(),
+                any(), anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AC7: exam_date の「今日」は利用者 TZ で判定する（JST では昨日でも New York では今日なら送る）")
+    void 考査前_利用者TZで今日なら送る() {
+        // A2B_NOW = 2026-06-10 09:00 JST = 2026-06-09 20:00 New York。
+        given(userTimezoneCache.getTimezone(USER_ID)).willReturn("America/New_York");
+        ReflectionThemeEntity t = theme("1,3,7,14", LocalDate.of(2026, 6, 9));
+        ReflectionSpacedReminderEntity r = preExamDue(t);
+        given(reminderRepository.findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, A2B_NOW))
+                .willReturn(List.of(r));
+        given(themeRepository.findById(t.getId())).willReturn(Optional.of(t));
+
+        service.processDueReminders(A2B_NOW);
+
+        assertThat(r.getStatus()).isEqualTo(ReflectionReminderStatus.SENT);
+    }
 }

@@ -1,0 +1,4 @@
+# CMP-261124-0159 未移行リスト（共通の門の番人 ScopeContentAccessGateCoverageTest のラチェット台帳）
+# 締め PR-Z で空にした（全パッケージの直呼びを門・書き込み用の別名へ書き分けるか、対象外 exempt_direct_calls.txt へ理由付きで分類した）。
+# 以後は行も「## <package>」見出しも足してはならない（足すと赤）。新規の直呼びは共通の門 ScopeContentAccessGate の
+# checkScopeContentAccess 系か checkMembershipForWrite に書き分ける。

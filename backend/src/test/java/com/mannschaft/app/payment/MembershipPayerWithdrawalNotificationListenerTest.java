@@ -84,6 +84,8 @@ class MembershipPayerWithdrawalNotificationListenerTest {
         assertThat(request.scopeType()).isEqualTo(NotificationScopeType.TEAM);
         assertThat(request.actorId()).isEqualTo(PAYER);
         assertThat(request.body()).contains("2026-10-31");
+        // S1: 受け取るのは払い手でない受益者。継続課金一覧は払い手の契約だけなので通知一覧へ。
+        assertThat(request.actionUrl()).isEqualTo("/notifications");
     }
 
     @Test

@@ -3,10 +3,8 @@ package com.mannschaft.app.school.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
-import com.mannschaft.app.family.repository.UserCareLinkRepository;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
@@ -46,8 +44,6 @@ public class FamilyAttendanceNoticeService {
     private static final Duration DOWNLOAD_URL_TTL = Duration.ofHours(1);
 
     private final FamilyAttendanceNoticeRepository noticeRepository;
-    private final UserCareLinkRepository userCareLinkRepository;
-    private final AccessControlService accessControlService;
     private final StorageService storageService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
@@ -59,15 +55,14 @@ public class FamilyAttendanceNoticeService {
     /**
      * 保護者が欠席・遅刻連絡を送信する。
      *
-     * <p>送信者が対象生徒への ACTIVE なケアリンクを持つか検証してから保存する。</p>
+     * <p>ACTIVE なケアリンクと送信先への在籍は {@link GuardianSchoolAttendanceFacade} が
+     * 業務トランザクションの外で検証する。</p>
      *
      * @param submitterUserId 送信者（保護者）のユーザーID
      * @param req             連絡送信リクエスト
      * @return 保存された連絡レスポンス
      */
-    public FamilyAttendanceNoticeResponse submitNotice(Long submitterUserId, FamilyAttendanceNoticeRequest req) {
-        accessControlService.checkCareLink(submitterUserId, req.getStudentUserId());
-
+    FamilyAttendanceNoticeResponse saveAuthorizedNotice(Long submitterUserId, FamilyAttendanceNoticeRequest req) {
         FamilyAttendanceNoticeEntity entity = FamilyAttendanceNoticeEntity.builder()
                 .teamId(req.getTeamId())
                 .studentUserId(req.getStudentUserId())
@@ -108,7 +103,7 @@ public class FamilyAttendanceNoticeService {
      * 「学校チーム（クラス）の ADMIN/DEPUTY_ADMIN ＝教員相当」として per-scope 認可する。</p>
      *
      * <p><b>保護者経路を設けない理由</b>: 本 EP は担任が連絡を受理する教職員側の操作であり、
-     * 保護者は送信（{@link #submitNotice}）と自分の履歴（{@link #getMyNotices}）で完結する。
+     * 保護者は送信（{@link GuardianSchoolAttendanceFacade#submitNotice}）と自分の履歴（{@link #getMyNotices}）で完結する。
      * PR #2242 の二経路（教職員＋保護者）は「生徒個人のデータを保護者も閲覧する」read に適用される型で、
      * 本 EP には該当しない。</p>
      *
@@ -119,8 +114,8 @@ public class FamilyAttendanceNoticeService {
      */
     public FamilyAttendanceNoticeResponse acknowledgeNotice(Long teamId, Long noticeId, Long acknowledgerUserId) {
         FamilyAttendanceNoticeEntity entity = findNoticeInTeamOrHide(teamId, noticeId);
-        // 認可: entity 由来 scope（= path と一致確認済みの teamId）の ADMIN／DEPUTY_ADMIN のみ。
-        accessControlService.checkAdminOrAbove(acknowledgerUserId, entity.getTeamId(), "TEAM");
+        // 認可（AC-14: entity 由来 scope の日次登録権 R）は FamilyAttendanceNoticeFacade が
+        // 本メソッドより前に、トランザクションの外で済ませている。
 
         // toBuilder().build() で作り直すと BaseEntity.id が引き継がれず INSERT 化する（行重複）。
         // managed entity を直接ミューテートし JPA dirty checking で UPDATE する。
@@ -136,7 +131,7 @@ public class FamilyAttendanceNoticeService {
      * 担任が保護者連絡を出欠レコードに反映する。
      *
      * <p>認可は {@link #acknowledgeNotice} と同一（entity 由来 teamId 突合 → 404 秘匿 →
-     * 当該チームの ADMIN/DEPUTY_ADMIN＝教員相当のみ許可）。</p>
+     * 当該チームの日次登録権 R のみ許可）。</p>
      *
      * @param teamId          path のクラスチームID（entity 由来 teamId との突合に使用）
      * @param noticeId        連絡 ID
@@ -145,8 +140,8 @@ public class FamilyAttendanceNoticeService {
      */
     public FamilyAttendanceNoticeResponse applyToAttendanceRecord(Long teamId, Long noticeId, Long operatorUserId) {
         FamilyAttendanceNoticeEntity entity = findNoticeInTeamOrHide(teamId, noticeId);
-        // 認可: entity 由来 scope（= path と一致確認済みの teamId）の ADMIN／DEPUTY_ADMIN のみ。
-        accessControlService.checkAdminOrAbove(operatorUserId, entity.getTeamId(), "TEAM");
+        // 認可（AC-14: entity 由来 scope の日次登録権 R）は FamilyAttendanceNoticeFacade が
+        // 本メソッドより前に、トランザクションの外で済ませている。
 
         if (Boolean.TRUE.equals(entity.getAppliedToRecord())) {
             throw new BusinessException(SchoolErrorCode.FAMILY_NOTICE_ALREADY_APPLIED);
@@ -166,21 +161,18 @@ public class FamilyAttendanceNoticeService {
     /**
      * 担任が当日の保護者連絡一覧を取得する。
      *
-     * <p><b>認可</b>: クラス全児童の連絡（欠席理由・体調・添付）を横断で返す大量 PII 参照のため、
-     * 対象チームの ADMIN/DEPUTY_ADMIN（＝教員相当。マスター裁可 A-1・
-     * {@code docs/security/03_role_authority_model.md} §7.1）のみに限定する。
+     * <p><b>認可（AC-14）</b>: クラス全児童の連絡（欠席理由・体調・添付）を横断で返す大量 PII 参照のため、
+     * 閲覧権（V: 管理者・現役の担任／副担任・VIEW_ATTENDANCE 委任者）のみに限定する。
      * スコープは URL パスで明示宣言されており entity 側に別スコープは存在しないため、
      * 宣言スコープをそのまま認可対象とする（越境は当該チームの権限が無い＝403 に収束する）。</p>
      *
      * @param teamId        クラスチームID
      * @param date          対象日
-     * @param actorUserId   操作者（担任）のユーザーID
      * @return 保護者連絡一覧レスポンス
      */
     @Transactional(readOnly = true)
-    public FamilyNoticeListResponse getTeamNotices(Long teamId, LocalDate date, Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
-
+    public FamilyNoticeListResponse getTeamNotices(Long teamId, LocalDate date) {
+        // 認可（V）は FamilyAttendanceNoticeFacade が済ませてから呼ばれる。
         List<FamilyAttendanceNoticeEntity> records =
                 noticeRepository.findByTeamIdAndAttendanceDateOrderByCreatedAtDesc(teamId, date);
 
@@ -225,6 +217,17 @@ public class FamilyAttendanceNoticeService {
     // ========================================
     // プライベートヘルパー
     // ========================================
+
+    /**
+     * 連絡が path の teamId 配下にあることを確認する（認可の前段。トランザクションの外の Facade から呼ぶ）。
+     *
+     * <p>存在しない連絡、または path の teamId 配下でない連絡は、存在秘匿のため同じ 404
+     * （{@code FAMILY_NOTICE_NOT_FOUND}）を返す。認可は、この確認を通った teamId（= entity 由来 scope）で行う。</p>
+     */
+    @Transactional(readOnly = true)
+    public void requireNoticeInTeam(Long teamId, Long noticeId) {
+        findNoticeInTeamOrHide(teamId, noticeId);
+    }
 
     /**
      * 連絡を取得し、path の {@code teamId} 配下であることを検証する（BOLA 封鎖・存在秘匿）。

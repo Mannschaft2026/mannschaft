@@ -1,9 +1,11 @@
 package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.AddCardRequest;
 import com.mannschaft.app.repairplan.dto.CreateKanbanRequest;
@@ -54,6 +56,7 @@ import java.util.UUID;
  * </ul>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan")
 @Tag(name = "相見積もりカンバン", description = "F08.8 Phase 4 — 業者見積管理カンバン")
@@ -62,6 +65,8 @@ public class RepairPlanQuoteKanbanController {
 
     private final RepairPlanQuoteKanbanService service;
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * カンバン一覧を取得する（メンバーシップ必須・visibility フィルタ適用）。
@@ -113,6 +118,8 @@ public class RepairPlanQuoteKanbanController {
         Long userId = SecurityUtils.getCurrentUserId();
         String normalizedScope = normalizeScope(scopeType);
         checkReadAccess(userId, scopeId, normalizedScope);
+        // 同じカンバンを 2 回引く（照合用と DTO 生成用）。getKanban の凍結署名を変えず、新しい D-3T 違反を作らないための許容
+        service.requireKanbanInScope(kanbanId, organizationId, normalizedScope, scopeId);
         QuoteKanbanDto dto = service.getKanban(kanbanId, organizationId, userId);
         return ResponseEntity.ok(ApiResponse.of(dto));
     }
@@ -180,7 +187,7 @@ public class RepairPlanQuoteKanbanController {
         if (accessControlService.isSystemAdmin(userId)) {
             return;
         }
-        accessControlService.checkMembership(userId, scopeId, normalizedScope);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, normalizedScope);
     }
 
     /**

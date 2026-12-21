@@ -12,9 +12,12 @@ const { t } = useI18n()
 // 週ビューの「今日」判定はユーザー設定タイムゾーンで行う（Codex 検分 [3]）。
 const { userTimezone } = useDatetime()
 const router = useRouter()
+const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
 const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
+const errorReport = useErrorReport()
 
 type CalendarTab = 'calendar' | 'gantt'
 const route = useRoute()
@@ -137,14 +140,16 @@ const ganttTodos = ref<GanttTodo[]>([])
 const ganttFromDate = ref('')
 const ganttToDate = ref('')
 const ganttLoading = ref(false)
+/** 取得失敗は「TODO なし」ではない。空のガントに化けさせずエラー状態を出す。 */
+const ganttLoadFailed = ref(false)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
 const {
-  currentYear, currentMonth, loading, calendarLoading, loadEvents, refresh,
+  currentYear, currentMonth, loading, calendarLoading, loadError, refresh,
   onPrevMonth: calPrevMonth, onNextMonth: calNextMonth, goToToday, navigateTo,
   extendedEvents, todosFailed, layersFailed, layers, availableScopes, allScopeOptions, selectedScopes,
-  filteredEvents, toggleScope, initStorage, view,
+  filteredEvents, toggleScope, setSelectedScopes, initialize, view,
   setLayerColor, resetLayerColor,
 } = useMyCalendarData()
 
@@ -184,6 +189,8 @@ async function onToday() {
 const dayEvents = computed(() => {
   if (!selectedDay.value) return []
   return extendedEvents.value.filter((e) => {
+    // 振り返りは範囲外。閉鎖中・未取得は出さない（A4-2）
+    if (e.isReflection && !extendedScopeOpen.value) return false
     const start = e.startAt.slice(0, 10)
     const end = e.endAt.slice(0, 10)
     return selectedDay.value! >= start && selectedDay.value! <= end
@@ -215,13 +222,18 @@ function onRangeSelect(startAt: string, endAt: string) {
  * - それ以外（REFLECTION_ENTRY 等）: エントリ詳細へ遷移。
  */
 async function onReflectionClick(referenceUuid: string, referenceKind: string) {
+  // 遷移先（振り返り）は範囲外。閉鎖中は遷移しない（A4-2）
   if (referenceKind === 'REFLECTION_RECALL') {
-    await router.push(`/reflections/recall?entry=${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/recall?entry=${referenceUuid}`)) {
+      await router.push(`/reflections/recall?entry=${referenceUuid}`)
+    }
   }
   else if (referenceKind === 'REFLECTION_PRE_EXAM') {
-    await router.push(`/reflections/themes/${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/themes/${referenceUuid}`)) {
+      await router.push(`/reflections/themes/${referenceUuid}`)
+    }
   }
-  else {
+  else if (isRouteAvailable(`/reflections/entries/${referenceUuid}`)) {
     await router.push(`/reflections/entries/${referenceUuid}`)
   }
 }
@@ -302,7 +314,7 @@ function onEditEvent() {
 }
 
 async function onDeleteEvent() {
-  if (!selectedEventId.value || !confirm('この予定を削除しますか？')) return
+  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
   try {
     if (selectedEventIsPersonal.value) {
       await scheduleApi.deletePersonalSchedule(selectedEventId.value)
@@ -341,7 +353,7 @@ interface CreateScope {
 }
 
 const createScopeOptions = computed<CreateScope[]>(() => [
-  { label: '個人の予定', value: PERSONAL_SCOPE_KEY, isPersonal: true, scopeType: 'team', scopeId: '' },
+  { label: t('schedule.form.personalScope'), value: PERSONAL_SCOPE_KEY, isPersonal: true, scopeType: 'team', scopeId: '' },
   ...availableScopes.value.map(sc => ({
     label: sc.label,
     value: sc.value,
@@ -449,7 +461,8 @@ function onShowHiddenLayer() {
   const scopeKey = hiddenLayerNoticeScopeKey.value
   if (!scopeKey) return
   if (!selectedScopes.value.includes(scopeKey)) {
-    selectedScopes.value = [...selectedScopes.value, scopeKey]
+    // チップ操作と同じ入口を通し、表示にしたことをサーバーの hidden へも保存する（CMP-260901-1247）。
+    setSelectedScopes([...selectedScopes.value, scopeKey])
   }
   hiddenLayerNoticeScopeKey.value = null
 }
@@ -524,6 +537,7 @@ async function loadGantt() {
   const { from, to } = getMonthRange(year, month)
   ganttFromDate.value = from
   ganttToDate.value = to
+  ganttLoadFailed.value = false
 
   if (ganttCache.has(ganttCacheKey(year, month))) {
     // キャッシュヒット: ローディングなしで即表示
@@ -532,8 +546,10 @@ async function loadGantt() {
     ganttLoading.value = true
     try {
       ganttTodos.value = await fetchGanttMonth(year, month)
-    } catch {
+    } catch (error) {
       ganttTodos.value = []
+      ganttLoadFailed.value = true
+      errorReport.captureQuiet(error, { context: 'calendar.loadGantt' })
     } finally {
       ganttLoading.value = false
     }
@@ -544,7 +560,8 @@ async function loadGantt() {
 }
 
 // レイヤーチップでの表示絞り込みは filteredEvents（手元データのみ）で完結し、再取得を伴わない
-// （AC-12c: 全画面スピナーを一度も出さない・ネットワークリクエストも発生しない）。
+// （AC-12c: 全画面スピナーを一度も出さない・予定の再取得も発生しない）。表示/非表示の保存
+// （PATCH /me/calendar-layers の hidden・CMP-260901-1247）は裏で送り、画面の切替は待たせない。
 // 疑似的な calendarLoading 演出（旧 withScopeLoading）は撤去した。calendarLoading 自体は
 // 月移動（本物の通信）のためだけに使う。
 function onToggleScope(value: string) {
@@ -552,7 +569,22 @@ function onToggleScope(value: string) {
 }
 
 function onMultiSelectChange(vals: string[]) {
-  selectedScopes.value = vals
+  setSelectedScopes(vals)
+}
+
+/**
+ * 非表示（選択されていない）レイヤーの件数（CMP-260901-1247）。
+ * 非表示はサーバー保存で端末間共有されるため、PC で隠したレイヤーはスマホでも隠れたまま
+ * 一覧から除かれる。モバイルの一覧は空でも「予定が無い」のか「隠している」のかを区別できるよう、
+ * この件数で注記を出す。
+ */
+const hiddenLayerCount = computed(() =>
+  allScopeOptions.value.filter(o => !selectedScopes.value.includes(o.value)).length,
+)
+
+/** 「すべて表示」: チップ操作と同じ入口を通し、表示に戻したことをサーバーの hidden へも保存する。 */
+function onShowAllLayers() {
+  setSelectedScopes(allScopeOptions.value.map(o => o.value))
 }
 
 /**
@@ -719,11 +751,10 @@ onMounted(async () => {
       return false
     }
   })()
-  await initStorage()
+  if (!await initialize()) return
   if (!hadPersistedViewState && typeof window !== 'undefined' && window.matchMedia(MOBILE_MEDIA_QUERY).matches) {
     view.value = 'agenda'
   }
-  await loadEvents()
   // クエリパラメータ ?tab=gantt で直接ガントタブを開いた場合は初期読み込みを行う
   if (activeTab.value === 'gantt') {
     loadGantt()
@@ -735,17 +766,22 @@ onMounted(async () => {
 <template>
   <PageLoading v-if="loading" />
   <div v-else>
-    <PageHeader :title="t('schedule.calendar_guide.page_title')" help @help="showGuide = true">
+    <PageHeader
+      :title="t('schedule.calendar_guide.page_title')"
+      help
+      class="flex-col items-stretch sm:flex-row sm:flex-wrap sm:items-end [&>div:last-child]:ml-0 [&>div:last-child]:w-full [&>div:last-child]:flex-wrap [&>div:last-child]:max-w-full sm:[&>div:last-child]:ml-auto sm:[&>div:last-child]:w-auto [&_button]:min-h-11 [&_button]:min-w-11"
+      @help="showGuide = true"
+    >
       <!-- #52: スコープ選択 + 予定を追加 -->
       <template #actions>
-        <div class="flex items-center gap-2">
+        <div class="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           <Select
             v-if="createScopeOptions.length > 1"
             v-model="createScopeKey"
             :options="createScopeOptions"
             option-label="label"
             option-value="value"
-            class="text-sm"
+            class="min-h-11 max-w-full text-sm"
             style="min-width: 120px"
           />
           <Button :label="t('schedule.event_add')" icon="pi pi-plus" @click="openCreateDialog()" />
@@ -778,17 +814,17 @@ onMounted(async () => {
     <div class="mb-4 flex gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 dark:border-surface-600 dark:bg-surface-700 w-fit">
       <button
         type="button"
-        class="rounded-md px-4 py-1.5 text-sm font-medium transition-colors"
+        class="min-h-11 rounded-md px-4 py-1.5 text-sm font-medium transition-colors md:min-h-0"
         :class="activeTab === 'calendar'
           ? 'bg-surface-0 text-primary shadow-sm dark:bg-surface-800'
           : 'text-surface-500 hover:text-surface-700 dark:text-surface-400'"
         @click="onTabChange('calendar')"
       >
-        <i class="pi pi-calendar mr-1.5" />カレンダー
+        <i class="pi pi-calendar mr-1.5" />{{ t('nav.calendar') }}
       </button>
       <button
         type="button"
-        class="rounded-md px-4 py-1.5 text-sm font-medium transition-colors"
+        class="min-h-11 rounded-md px-4 py-1.5 text-sm font-medium transition-colors md:min-h-0"
         :class="activeTab === 'gantt'
           ? 'bg-surface-0 text-primary shadow-sm dark:bg-surface-800'
           : 'text-surface-500 hover:text-surface-700 dark:text-surface-400'"
@@ -799,12 +835,62 @@ onMounted(async () => {
     </div>
 
     <!-- カレンダービュー -->
-    <div v-show="activeTab === 'calendar'">
+    <!-- 予定の取得失敗は「予定なし」ではない。空のカレンダーに見せず、再試行を出す -->
+    <div
+      v-if="activeTab === 'calendar' && loadError && !loading && calendarLoading"
+      class="space-y-3"
+      data-testid="calendar-retrying"
+    >
+      <Skeleton v-for="i in 5" :key="i" height="2rem" />
+    </div>
+    <DashboardErrorState
+      v-else-if="activeTab === 'calendar' && loadError && !loading"
+      testid="calendar-load-error-state"
+      @retry="refresh"
+    />
+
+    <div v-show="activeTab === 'calendar' && !loadError" data-testid="calendar-body">
       <!-- ===== モバイル（<768px）: リストビュー（F03.19 §6.8・Wave 3-c） =====
            狭幅では月グリッドが読めないため、共通コンポーネント ScheduleMobileListView を使う。
            週／アジェンダビュー本体（CalendarWeekGrid・CalendarAgendaList）は別戦役（W3-a/W3-b）の
            担当でまだ存在しないため、モバイルの表示はここでは常にこのリストで代替する。 -->
       <div class="md:hidden">
+        <!-- レイヤーの表示切替（F03.19 §6.4・§6.8／CMP-260901-1247）。非表示はサーバー保存で端末間共有
+             されるため、モバイルにも確認・切替の手段と「隠しているレイヤーがある」注記が要る。
+             タップ対象は 44px 以上（touch）。 -->
+        <div
+          v-if="allScopeOptions.length > 0"
+          class="mb-3 space-y-2"
+          data-testid="calendar-mobile-layers"
+        >
+          <div
+            v-if="hiddenLayerCount > 0"
+            class="flex items-center justify-between gap-2 rounded-lg border border-surface-300 bg-surface-50 px-3 py-1 text-sm text-surface-600 dark:border-surface-600 dark:bg-surface-800 dark:text-surface-300"
+            role="status"
+            data-testid="mobile-hidden-layers-hint"
+          >
+            <span>
+              <i class="pi pi-eye-slash mr-1.5" aria-hidden="true" />{{ t('schedule.calendar.layer.hiddenCount', { count: hiddenLayerCount }) }}
+            </span>
+            <button
+              type="button"
+              class="min-h-11 shrink-0 rounded-md px-3 text-sm font-medium text-primary"
+              data-testid="mobile-show-all-layers"
+              @click="onShowAllLayers"
+            >
+              {{ t('schedule.calendar.layer.showAll') }}
+            </button>
+          </div>
+          <CalendarLayerChips
+            :options="allScopeOptions"
+            :selected="selectedScopes"
+            touch
+            @toggle="onToggleScope"
+            @update:selected="onMultiSelectChange"
+            @color="onChangeLayerColor"
+            @reset-color="onResetLayerColor"
+          />
+        </div>
         <ScheduleMobileListView
           :year="currentYear"
           :month="currentMonth"
@@ -943,7 +1029,7 @@ onMounted(async () => {
           </div>
 
           <!-- レイヤー凡例・フィルタ（F03.19 §6.4） -->
-          <div class="mt-4 text-xs text-surface-500">
+          <div class="mt-4 text-xs text-surface-500" data-testid="calendar-desktop-layers">
             <CalendarLayerChips
               v-if="allScopeOptions.length > 0"
               :options="allScopeOptions"
@@ -1027,7 +1113,7 @@ onMounted(async () => {
 
           <!-- 空状態 -->
           <SectionCard v-else>
-            <DashboardEmptyState icon="pi pi-calendar" message="日付またはイベントを選択してください" />
+            <DashboardEmptyState icon="pi pi-calendar" :message="t('schedule.selectDateOrEvent')" />
           </SectionCard>
         </div>
       </div>
@@ -1039,6 +1125,11 @@ onMounted(async () => {
         <div v-if="ganttLoading" class="space-y-3">
           <Skeleton v-for="i in 5" :key="i" height="2rem" />
         </div>
+        <DashboardErrorState
+          v-else-if="ganttLoadFailed"
+          testid="calendar-gantt-error-state"
+          @retry="loadGantt"
+        />
         <Transition v-else name="fade">
           <TodoGanttView
             :key="ganttKey"

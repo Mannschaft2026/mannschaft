@@ -3,6 +3,7 @@ package com.mannschaft.app.reflection.controller;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reflection.dto.CreateRecallAttemptRequest;
 import com.mannschaft.app.reflection.dto.ExportToBlogRequest;
 import com.mannschaft.app.reflection.dto.RecallAttemptResponse;
@@ -34,6 +35,7 @@ import java.util.UUID;
  *
  * <p>認可は全エンドポイント「認証必須＋本人所有のみ」。マスク適用はサービス／Mapper 側（§3.2）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections")
 @Tag(name = "振り返りエントリ", description = "F06.5 アクティブリコール学習機能 — 振り返り・想起テスト")
@@ -103,7 +105,14 @@ public class ReflectionEntryController {
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
-    /** ブログ輸出（§7 #13・元エントリ残存）。 */
+    /**
+     * ブログ輸出（§7 #13・元エントリ残存）。
+     *
+     * <p>応答の {@code scope.teamSlug} / {@code organizationSlug} は cms の {@code BlogPostScopeSlugResolver} を
+     * 通さないが、輸出先は常に個人ブログ（{@code ReflectionEntryService#exportToBlog} が teamId・organizationId を
+     * null で作成する）なので、両 slug が常に null であることが正しい。チーム・組織への輸出を足すときは
+     * slug の付与も併せて行うこと。</p>
+     */
     @PostMapping("/entries/{entryId}/export-to-blog")
     @Operation(summary = "ブログ輸出（元エントリ残存）")
     public ResponseEntity<ApiResponse<BlogPostResponse>> exportToBlog(

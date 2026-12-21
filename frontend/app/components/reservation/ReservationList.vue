@@ -11,7 +11,9 @@ const props = withDefaults(defineProps<{
    * - 'mine' … ログインユーザー自身の予約のみ（非管理者向け・他人の情報を一切表示しない）
    */
   mode?: 'team' | 'mine'
-}>(), { mode: 'team' })
+  /** シェル配下の予約タブからだけ true。team モードの一覧取得（主取得）が 403/404 なら共通の「見つかりません」へ（CMP-261125-1108） */
+  scopeNotFoundOnDenied?: boolean
+}>(), { mode: 'team', scopeNotFoundOnDenied: false })
 
 /**
  * 一覧操作（承認/却下/キャンセル）成功時に emit する。#2179 で結線した「予約→枠表示」の
@@ -25,6 +27,7 @@ const reservationApi = useReservationApi()
 const notification = useNotification()
 const confirm = useConfirm()
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 
 const reservations = ref<ReservationResponse[]>([])
 const totalRecords = ref(0)
@@ -74,11 +77,13 @@ async function loadReservations() {
       totalRecords.value = res.meta.total
     }
   }
-  catch {
+  catch (error) {
     // 取得失敗は症状を隠さずユーザーへ通知する（catch での握り潰し＝対処療法を避ける）。
     // 表示は空へフォールバックしつつ、失敗した事実は隠さない。
     reservations.value = []
     totalRecords.value = 0
+    // チーム一覧（mine はチームスコープ外の自分の予約）が 403/404 なら共通の「見つかりません」。トーストは出さない
+    if (props.mode === 'team' && props.scopeNotFoundOnDenied && markIfDenied(error)) return
     notification.error(t('reservation.message.my_load_failed'))
   }
   finally { loading.value = false }
@@ -300,13 +305,26 @@ watch(statusFilter, () => {
 })
 onMounted(loadReservations)
 
+/**
+ * 終了時刻の表示。単枠で endDate が slotDate と異なる日跨ぎ枠は「翌 HH:mm:ss」表記にする
+ * （SlotMatrixPicker / WeeklyScheduleManager と同じ reservation.template.next_day_time を再利用）。
+ * グループ予約は groupEndTime が時刻のみで終了日を持たないため従来どおり。
+ */
+function endTimeLabel(data: { group?: { groupEndTime?: string | null } | null, slot?: { slotDate?: string, endDate?: string, endTime?: string } | null }): string {
+  const time = data.group ? data.group.groupEndTime : data.slot?.endTime
+  if (!time) return t('reservation.history.time_unavailable')
+  const slot = data.slot
+  const endsNextDay = !data.group && !!slot?.endDate && !!slot.slotDate && slot.endDate !== slot.slotDate
+  return endsNextDay ? t('reservation.template.next_day_time', { time }) : time
+}
+
 // 予約直後に親（TeamReservationsPanel）から一覧を再読込させるための公開メソッド。
 // 既存の MatchRequestList 等と同一パターン（defineExpose({ refresh })＋親は ref 経由で呼ぶ）。
 defineExpose({ refresh: loadReservations })
 </script>
 
 <template>
-  <div>
+  <div data-testid="reservation-list">
     <div class="mb-4">
       <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" class="w-40" />
     </div>
@@ -314,9 +332,9 @@ defineExpose({ refresh: loadReservations })
       <Column :header="t('reservation.column.datetime')" style="width: 200px">
         <template #body="{ data }">
           <div class="text-sm">
-            <p class="font-medium">{{ data.slot?.slotDate }}</p>
+            <p class="font-medium">{{ data.slot?.slotDate || t('reservation.history.date_unavailable') }}</p>
             <p class="text-surface-500">
-              {{ data.slot?.startTime }} - {{ data.group?.groupEndTime ?? data.slot?.endTime }}
+              {{ data.slot?.startTime || t('reservation.history.time_unavailable') }} - {{ endTimeLabel(data) }}
             </p>
             <!-- F03.4.3 §5.6#10: グループ予約はメニュー名・枠数を併記（単枠は group=null） -->
             <p v-if="data.group" class="mt-0.5 text-xs text-primary">
@@ -336,7 +354,7 @@ defineExpose({ refresh: loadReservations })
         </template>
       </Column>
       <Column :header="t('reservation.column.line')" style="width: 120px">
-        <template #body="{ data }">{{ data.slot?.lineName }}</template>
+        <template #body="{ data }">{{ data.slot?.lineName || t('reservation.history.line_unavailable') }}</template>
       </Column>
       <Column v-if="mode === 'team'" :header="t('reservation.column.reserver')" style="width: 140px">
         <template #body="{ data }">{{ data.identifier?.userName }}</template>
@@ -358,7 +376,7 @@ defineExpose({ refresh: loadReservations })
               <!-- series 一括承認（scope=SERIES・§6.2 W2-5-FE・定期予約所属の PENDING のみ表示） -->
               <Button
                 v-if="data.recurringSeriesId"
-                icon="pi pi-check-double"
+                icon="pi pi-check-circle"
                 severity="success"
                 outlined
                 rounded

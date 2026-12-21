@@ -1,6 +1,8 @@
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 // 隔離 worktree の実機 E2E は E2E_DB_NAME/USER/PASSWORD で専用 DB を指定する。
 // 未指定なら従来どおり本陣ローカル DB を使用する。
@@ -27,6 +29,24 @@ function generateSlug(name) {
 // 鍵は application-local.yml の `mannschaft.encryption.key`
 // （Base64 エンコードされた 32 バイト鍵）と同じ値を使用する。
 // ============================================================
+// ============================================================
+// F17 村の参加枠（CMP-260827-1808）
+// JS は Java の定数を読めないため、ここに1か所だけ名前付きで置く。値は
+// VillageParticipationLimits（DEFAULT_HARD_LIMIT / DB_SLOT_CEILING）と一致させ、
+// VillageParticipationLimitsMigrationConsistencyTest が照合する。
+// 現在の上限は BE の設定値 mannschaft.village.participation-hard-limit と同じ環境変数から読む。
+// ============================================================
+const VILLAGE_DEFAULT_PARTICIPATION_HARD_LIMIT = 100;
+const VILLAGE_DB_SLOT_CEILING = 1000;
+const VILLAGE_PARTICIPATION_HARD_LIMIT = (() => {
+  const raw = process.env.MANNSCHAFT_VILLAGE_PARTICIPATION_HARD_LIMIT;
+  const value = raw === undefined || raw === '' ? VILLAGE_DEFAULT_PARTICIPATION_HARD_LIMIT : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > VILLAGE_DB_SLOT_CEILING) {
+    throw new Error(`MANNSCHAFT_VILLAGE_PARTICIPATION_HARD_LIMIT は 1 以上 ${VILLAGE_DB_SLOT_CEILING} 以下: ${raw}`);
+  }
+  return value;
+})();
+
 const F18_ENCRYPTION_KEY_BASE64 = 'pE8ozQmki8gdQ1nCFC86zcK1SSNJuVRLd7uhdpO4ihc=';
 const F18_KEY_BYTES = Buffer.from(F18_ENCRYPTION_KEY_BASE64, 'base64');
 if (F18_KEY_BYTES.length !== 32) {
@@ -46,6 +66,8 @@ function encryptForTest(plain) {
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, enc, tag]).toString('base64');
 }
+
+const { emailLookupForTest } = require('./e2e-email-lookup');
 
 (async () => {
   const conn = await mysql.createConnection({
@@ -70,52 +92,72 @@ function encryptForTest(plain) {
 
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-user@test.mannschaft.local', e2eUserHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-user@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-user@test.mannschaft.local'), e2eUserHash,
      encryptForTest('E2Eユーザー'), encryptForTest('一般'), 'E2E一般ユーザー',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eUserRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-user@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-user@test.mannschaft.local')]
   );
   const E2E_USER = Number(e2eUserRow.id);
 
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-admin@test.mannschaft.local', e2eAdminHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-admin@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-admin@test.mannschaft.local'), e2eAdminHash,
      encryptForTest('E2E管理者'), encryptForTest('管理'), 'E2E管理者',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eAdminRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-admin@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-admin@test.mannschaft.local')]
   );
   const E2E_ADMIN = Number(e2eAdminRow.id);
+
+  // 戦役 Z-A PR2: 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない（マスター決定 2026-11-26）。
+  // そのため E2E も「運営専用アカウント（e2e-operator: SYSTEM_ADMIN のみ・どこにも所属しない）」と
+  // 「個人アカウント（e2e-admin: チーム・組織の ADMIN。SYSTEM_ADMIN は持たない）」に分ける。
+  const e2eOperatorHash = hashStrength8('TestPass2026!');
+  await conn.execute(
+    `INSERT IGNORE INTO users
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
+       is_searchable, encryption_key_version, locale, timezone,
+       status, reporting_restricted, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-operator@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-operator@test.mannschaft.local'), e2eOperatorHash,
+     encryptForTest('E2E運営'), encryptForTest('運営'), 'E2E運営アカウント',
+     'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
+  );
+  const [[e2eOperatorRow]] = await conn.execute(
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-operator@test.mannschaft.local')]
+  );
+  const E2E_OPERATOR = Number(e2eOperatorRow.id);
 
   // F03.4 予約E2E: SUPPORTER ロールのテストアカウント。
   // 「SUPPORTER でも予約できるか」を実機検証するために fc-u-18 の SUPPORTER として用意する。
   const e2eSupporterHash = hashStrength8('TestPass2026!');
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-supporter@test.mannschaft.local', e2eSupporterHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-supporter@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-supporter@test.mannschaft.local'), e2eSupporterHash,
      encryptForTest('E2Eサポーター'), encryptForTest('応援'), 'E2Eサポーター 応援',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eSupporterRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-supporter@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-supporter@test.mannschaft.local')]
   );
   const E2E_SUPPORTER = Number(e2eSupporterRow.id);
 
@@ -126,21 +168,21 @@ function encryptForTest(plain) {
   const e2eOutsiderHash = hashStrength8('TestPass2026!');
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-outsider@test.mannschaft.local', e2eOutsiderHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-outsider@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-outsider@test.mannschaft.local'), e2eOutsiderHash,
      encryptForTest('E2E部外者'), encryptForTest('非会員'), 'E2E部外者（非会員）',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eOutsiderRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-outsider@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-outsider@test.mannschaft.local')]
   );
   const E2E_OUTSIDER = Number(e2eOutsiderRow.id);
 
-  console.log(`E2E users: E2E_USER id=${E2E_USER}, E2E_ADMIN id=${E2E_ADMIN}, E2E_SUPPORTER id=${E2E_SUPPORTER}, E2E_OUTSIDER id=${E2E_OUTSIDER}（どのteam/orgにも非所属）`);
+  console.log(`E2E users: E2E_USER id=${E2E_USER}, E2E_ADMIN id=${E2E_ADMIN}（個人・チーム ADMIN）, E2E_OPERATOR id=${E2E_OPERATOR}（運営専用・どこにも所属しない）, E2E_SUPPORTER id=${E2E_SUPPORTER}, E2E_OUTSIDER id=${E2E_OUTSIDER}（どのteam/orgにも非所属）`);
 
   // ============================================================
   // 1. ダミーユーザー 20人
@@ -162,13 +204,13 @@ function encryptForTest(plain) {
     const email = `e2e-dummy-${i + 1}@test.mannschaft.local`;
     await conn.execute(
       `INSERT IGNORE INTO users
-        (email, password_hash, last_name, first_name, display_name,
+        (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
          is_searchable, encryption_key_version, locale, timezone,
          status, reporting_restricted, created_at, updated_at)
-       VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-      [email, hash, encryptForTest(last), encryptForTest(first), display, 'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
+       VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+      [encryptForTest(email), await emailLookupForTest(conn, email), hash, encryptForTest(last), encryptForTest(first), display, 'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
     );
-    const [[r]] = await conn.execute('SELECT id FROM users WHERE email = ?', [email]);
+    const [[r]] = await conn.execute('SELECT id FROM users WHERE email_lookup = ?', [await emailLookupForTest(conn, email)]);
     userIds.push(Number(r.id));
   }
   console.log(`Users created/found: ${userIds.length} (id ${userIds[0]}-${userIds[userIds.length - 1]})`);
@@ -334,9 +376,22 @@ function encryptForTest(plain) {
     }
   }
 
-  // E2E admin: SYSTEM_ADMIN（プラットフォーム全体） + JFA ADMIN + FC東京U-18 ADMIN
+  // E2E operator: 運営専用アカウント。SYSTEM_ADMIN（プラットフォーム全体）のみ・テナントに所属しない（戦役 Z-A PR2）。
   // role_id=1 は SYSTEM_ADMIN（V2.014__seed_roles.sql で投入済み）
-  await assignRole(E2E_ADMIN, 1, null, null);
+  await assignRole(E2E_OPERATOR, 1, null, null);
+  // 運営アカウントの所属行は残さない（過去のシードで付いた所属・以前の SYSTEM_ADMIN 混在の掃除を兼ねる）
+  await conn.execute(
+    'DELETE FROM user_roles WHERE user_id = ? AND (team_id IS NOT NULL OR organization_id IS NOT NULL)',
+    [E2E_OPERATOR]
+  );
+  await conn.execute('DELETE FROM memberships WHERE user_id = ?', [E2E_OPERATOR]);
+
+  // E2E admin: 個人アカウント。JFA ADMIN + FC東京U-18 ADMIN。SYSTEM_ADMIN は持たない（運営は e2e-operator に分離）。
+  // 既存 DB で過去に付いた SYSTEM_ADMIN（role_id=1・スコープ無し）を外す（再投入で是正する）。
+  await conn.execute(
+    'DELETE FROM user_roles WHERE user_id = ? AND role_id = 1 AND team_id IS NULL AND organization_id IS NULL',
+    [E2E_ADMIN]
+  );
   await assignRole(E2E_ADMIN, 2, null, orgs.jfa);
   await assignRole(E2E_ADMIN, 2, teams.fcTokyoU18, null);
 
@@ -840,35 +895,79 @@ function encryptForTest(plain) {
   // E2E_USER を COMMUNITY 村に VILLAGER として参加させる
   // 冪等性: E2E_USER × その村の既存メンバーシップを全削除
   const communityIdText = villageIds['e2e-test-community-village'];
-  await conn.execute(
-    `DELETE FROM village_memberships
-       WHERE village_id = UUID_TO_BIN(?)
-         AND subject_type = 'USER'
-         AND subject_id = ?`,
-    [communityIdText, E2E_USER]
-  );
-  await conn.execute(
-    `INSERT INTO village_memberships
-       (id, village_id, subject_type, subject_id, role, joined_at,
-        created_at, updated_at, version)
-     VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(?), 'USER', ?, 'VILLAGER', ?, ?, ?, 0)`,
-    [communityIdText, E2E_USER, now, now, now]
-  );
-
-  // member_count_cache を再計算
-  for (const slug of Object.keys(villageIds)) {
-    const idText = villageIds[slug];
-    await conn.execute(
-      `UPDATE villages
-          SET member_count_cache = (
-            SELECT COUNT(*) FROM village_memberships
-             WHERE village_id = UUID_TO_BIN(?)
-               AND left_at IS NULL
-               AND banned_at IS NULL
-          )
-        WHERE id = UUID_TO_BIN(?)`,
-      [idText, idText]
+  // 業務writerと同じUSER行を根に、対象置換と全村slot割当を同一TXで確定する。
+  await conn.beginTransaction();
+  try {
+    const [[slotUser]] = await conn.execute(
+      'SELECT id, status, deleted_at FROM users WHERE id = ? FOR UPDATE',
+      [E2E_USER]
     );
+    if (!slotUser || slotUser.status !== 'ACTIVE' || slotUser.deleted_at !== null) {
+      throw new Error('F17 seed: 対象USERが現役ではない');
+    }
+    await conn.execute(
+      `DELETE FROM village_memberships
+         WHERE village_id = UUID_TO_BIN(?)
+           AND subject_type = 'USER'
+           AND subject_id = ?`,
+      [communityIdText, E2E_USER]
+    );
+    // BANも占有に含め、退村履歴だけを除く。通常RR snapshotで枠を数えない。
+    const [slotRows] = await conn.execute(
+      `SELECT user_slot FROM village_memberships
+         WHERE subject_type = 'USER' AND subject_id = ? AND left_at IS NULL
+         ORDER BY user_slot FOR UPDATE`,
+      [E2E_USER]
+    );
+    const occupiedSlots = new Set();
+    for (const { user_slot: slot } of slotRows) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > VILLAGE_DB_SLOT_CEILING || occupiedSlots.has(slot)) {
+        throw new Error('F17 seed: 在籍USERのslotがNULL・範囲外・重複');
+      }
+      occupiedSlots.add(slot);
+    }
+    if (occupiedSlots.size >= VILLAGE_PARTICIPATION_HARD_LIMIT) {
+      throw new Error(`F17 seed: USERの現役所属が上限 ${VILLAGE_PARTICIPATION_HARD_LIMIT} に達している`);
+    }
+    let userSlot = 1;
+    while (userSlot <= VILLAGE_DB_SLOT_CEILING && occupiedSlots.has(userSlot)) {
+      userSlot++;
+    }
+    if (userSlot > VILLAGE_DB_SLOT_CEILING) {
+      throw new Error('F17 seed: USERの枠番号が天井まで占有済み');
+    }
+    await conn.execute(
+      `INSERT INTO village_memberships
+         (id, village_id, subject_type, subject_id, role, joined_at,
+          created_at, updated_at, version, user_slot)
+       VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(?), 'USER', ?, 'VILLAGER', ?, ?, ?, 0, ?)`,
+      [communityIdText, E2E_USER, now, now, now, userSlot]
+    );
+
+    // member_count_cache を再計算
+    for (const slug of Object.keys(villageIds)) {
+      const idText = villageIds[slug];
+      await conn.execute(
+        `UPDATE villages
+            SET member_count_cache = (
+              SELECT COUNT(*) FROM village_memberships
+               WHERE village_id = UUID_TO_BIN(?)
+                 AND left_at IS NULL
+                 AND banned_at IS NULL
+            )
+          WHERE id = UUID_TO_BIN(?)`,
+        [idText, idText]
+      );
+    }
+    await conn.commit();
+  } catch (error) {
+    try {
+      await conn.rollback();
+    } catch (rollbackError) {
+      // rollbackの二次障害を記録し、FATALへ伝える元の障害を保持する。
+      console.error('F17 seed: rollbackに失敗:', rollbackError.message);
+    }
+    throw error;
   }
 
   console.log(`F17 villages inserted: 2 (OFFICIAL=${villageIds['e2e-test-official-village']}, COMMUNITY=${villageIds['e2e-test-community-village']})`);
@@ -1028,13 +1127,33 @@ function encryptForTest(plain) {
   console.log(`F09.15 succession rows: covenant x1, pre_registration x1, unseal_request x1, delinquency_escalation x1, legal_filing x1`);
 
   // ============================================================
+  // F20.1 PLAN の仮価格帯（開発・検証専用。CMP-260919-0213）
+  // ------------------------------------------------------------
+  // billing_price_band_versions に PLAN の行が無いと、契約投影の changeablePlanKeys が常に空になり
+  // プラン変更 UI に変更先が出ない。BASIC/FULL × USER/TEAM/ORG の「仮の」価格帯を入れる。
+  // 本番の価格は本番構築の際に価格改定 API で決める。SQL の正本は seed/dev-plan-price-bands.sql
+  // （統合テスト DevPlanPriceBandSeedIT / DevPlanPriceBandSeedFlywayIT が同じファイルを流して固定する）。
+  // 既に revision がある商品・スコープには入れないので、再実行・運営者登録済みの環境でも安全。
+  // ============================================================
+  const planPriceBandSql = fs.readFileSync(path.join(__dirname, 'seed', 'dev-plan-price-bands.sql'), 'utf8')
+    .split('\n').filter((line) => !/^\s*--/.test(line)).join('\n');
+  for (const statement of planPriceBandSql.split(/;\s*$/m).map((s) => s.trim()).filter(Boolean)) {
+    await conn.query(statement);
+  }
+  const [[planBandCount]] = await conn.query(
+    "SELECT COUNT(*) AS c FROM billing_price_band_versions WHERE product_kind = 'PLAN' AND status = 'ACTIVE'"
+  );
+  console.log(`F20.1 PLAN price bands (tentative): ACTIVE PLAN bands = ${planBandCount.c}`);
+
+  // ============================================================
   // サマリー
   // ============================================================
   console.log('\n========================================');
   console.log('  E2E SEED DATA - COMPLETE');
   console.log('========================================');
   console.log(`E2E_USER id:    ${E2E_USER}  (e2e-user@test.mannschaft.local)`);
-  console.log(`E2E_ADMIN id:   ${E2E_ADMIN}  (e2e-admin@test.mannschaft.local)`);
+  console.log(`E2E_ADMIN id:   ${E2E_ADMIN}  (e2e-admin@test.mannschaft.local / 個人・チーム ADMIN)`);
+  console.log(`E2E_OPERATOR id: ${E2E_OPERATOR}  (e2e-operator@test.mannschaft.local / SYSTEM_ADMIN 専用・どこにも所属しない)`);
   console.log(`E2E_OUTSIDER id: ${E2E_OUTSIDER}  (e2e-outsider@test.mannschaft.local / 非メンバー・認可スモーク専用)`);
   console.log(`Users:         20 dummy (id ${userIds[0]}-${userIds[19]})`);
   console.log(`Organizations: 10`);
@@ -1060,6 +1179,7 @@ function encryptForTest(plain) {
   console.log(`F02.9 favorites:   E2E_USER に TEAM x2 + ORGANIZATION x1 = 3 件を投入`);
   console.log(`F17 villages:      OFFICIAL x1 + COMMUNITY x1 を投入。E2E_USER は COMMUNITY 村に参加`);
   console.log(`F09.15 succession: apartment org + dwelling + resident + 5 succession records を投入`);
+  console.log(`F20.1 PLAN bands:  BASIC/FULL × USER/TEAM/ORG の仮価格帯（DEV-SEED-TENTATIVE）を投入`);
   console.log('========================================');
 
   await conn.end();

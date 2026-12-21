@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useScheduleDelegationSummary } from '~/composables/schedule/useScheduleDelegationSummary'
 import type { MatchOrgOption } from '~/composables/match/useMatchOrgContext'
 
 const props = defineProps<{
@@ -62,7 +63,11 @@ const { resolveContext } = useMatchOrgContext()
 const { resolveMatchBySchedule, createMatch } = useMatchApi()
 // TEAM スコープ予定のみ記録ボタンを出す（teamId 文脈が要るため・organization/personal では非表示）。
 // Bug B 修正: scopeId が空の場合（個人予定）はボタンを非表示にする。
-const canRecordMatch = computed(() => props.scopeType === 'team' && !!props.scopeId)
+// 試合は範囲外（先行リリース A4-5 T6）。閉鎖・未取得・取得失敗（fail-closed）では記録ボタン・組織選択・補足を描かず、
+// 組織解決（/me/teams）・既存試合の照会（by-schedule）・作成（POST matches）の要求も出さない。開放が確定したら取り直す。
+const scopeOpen = useExtendedScopeOpen()
+const { isRouteAvailable } = useRouteAvailability()
+const canRecordMatch = computed(() => scopeOpen.value && props.scopeType === 'team' && !!props.scopeId)
 const recordingMatch = ref(false)
 
 // 試合を作る組織: 予定が組織に属していればその組織。属していなければ、チームの親組織が複数のとき
@@ -93,6 +98,8 @@ async function loadMatchOrganizations(): Promise<void> {
   if (!canRecordMatch.value) return
   try {
     const ctx = await resolveContext(props.scopeId, { orgId: selectedOrgId.value })
+    // 解決中に閉鎖へ変わったら、旧結果を出さない
+    if (!scopeOpen.value) return
     matchOrganizations.value = ctx?.organizations ?? []
     // 選択が必要なうちは既定（代表親組織）を見せない（セレクタは未選択の表示になる）
     matchOrgId.value = needsOrgChoice.value ? null : (ctx?.orgId ?? null)
@@ -112,6 +119,20 @@ watch(() => props.scopeId, () => {
   matchOrgsLoaded.value = false
   void loadMatchOrganizations()
 })
+// 閉鎖状態が後から確定したとき: 開放→組織解決を取り直す、閉鎖→旧状態（組織の選択肢・選択）を捨てる
+watch(scopeOpen, (open) => {
+  selectedOrgId.value = null
+  matchOrgsLoaded.value = false
+  matchOrganizations.value = []
+  matchOrgId.value = null
+  if (open) void loadMatchOrganizations()
+})
+
+/** 試合の live 画面へ移る。遷移先が閉鎖中・未取得なら移らない（共通の判定 isRouteAvailable を通す）。 */
+async function openLive(matchId: string | number, orgQuery: { org: string }): Promise<void> {
+  if (!isRouteAvailable(`/teams/${props.scopeId}/matches/${matchId}/live`)) return
+  await navigateTo({ path: `/teams/${props.scopeId}/matches/${matchId}/live`, query: orgQuery })
+}
 
 async function recordMatch(): Promise<void> {
   if (!canRecordMatch.value || recordingMatch.value || recordBlocked.value) return
@@ -121,6 +142,8 @@ async function recordMatch(): Promise<void> {
     const ctx = await resolveContext(props.scopeId, {
       orgId: props.event.organizationId ?? selectedOrgId.value,
     })
+    // 解決中に閉鎖へ変わったら、以降の照会・作成へ進まない
+    if (!scopeOpen.value) return
     if (!ctx) {
       // Bug C 修正: ctx が null の場合（チームが組織に所属していない等）はユーザーへ通知する。
       // 以前のコメント「composable 内で通知済み」は誤記で、実際には通知されていなかった。
@@ -147,8 +170,9 @@ async function recordMatch(): Promise<void> {
 
     // 1) この予定に紐づく既存 match があれば live を開く
     const existing = await resolveMatchBySchedule(ctx.orgId, ctx.teamId, props.event.id)
+    if (!scopeOpen.value) return
     if (existing?.id) {
-      await navigateTo({ path: `/teams/${props.scopeId}/matches/${existing.id}/live`, query: orgQuery })
+      await openLive(existing.id, orgQuery)
       return
     }
 
@@ -164,7 +188,7 @@ async function recordMatch(): Promise<void> {
       venue: props.event.location ?? undefined,
     })
     if (created.id) {
-      await navigateTo({ path: `/teams/${props.scopeId}/matches/${created.id}/live`, query: orgQuery })
+      await openLive(created.id, orgQuery)
     }
   } catch {
     // エラーは composable 内で通知済み（症状は隠さない）
@@ -188,17 +212,17 @@ interface ScheduledTaskView {
 const scheduledTasks = ref<ScheduledTaskView[]>([])
 const cancellingTaskId = ref<string | null>(null)
 
-const taskTypeLabel: Record<string, string> = {
+const taskTypeLabel = computed<Record<string, string>>(() => ({
   SURVEY: t('schedule.scheduled_task.type_survey'),
   ATTENDANCE: t('schedule.scheduled_task.type_attendance'),
-}
+}))
 
-const taskStatusConfig: Record<string, { label: string; severity: string }> = {
+const taskStatusConfig = computed<Record<string, { label: string; severity: string }>>(() => ({
   PENDING: { label: t('schedule.scheduled_task.status_pending'), severity: 'info' },
   CREATED: { label: t('schedule.scheduled_task.status_created'), severity: 'success' },
   CANCELLED: { label: t('schedule.scheduled_task.status_cancelled'), severity: 'secondary' },
   FAILED: { label: t('schedule.scheduled_task.status_failed'), severity: 'danger' },
-}
+}))
 
 async function loadScheduledTasks() {
   try {
@@ -225,26 +249,24 @@ async function cancelTask(taskId: string) {
   }
 }
 
-const statusConfig: Record<string, { label: string; severity: string }> = {
-  DRAFT: { label: '下書き', severity: 'secondary' },
-  PUBLISHED: { label: '公開中', severity: 'success' },
-  CANCELLED: { label: 'キャンセル', severity: 'danger' },
-}
+const statusConfig = computed<Record<string, { label: string; severity: string }>>(() => ({
+  DRAFT: { label: t('schedule.status.draft'), severity: 'secondary' },
+  PUBLISHED: { label: t('schedule.status.published'), severity: 'success' },
+  SCHEDULED: { label: t('schedule.status.scheduled'), severity: 'success' },
+  CANCELLED: { label: t('schedule.status.cancelled'), severity: 'danger' },
+  COMPLETED: { label: t('schedule.status.completed'), severity: 'secondary' },
+}))
 
-// F03.10 第四陣 Wave2-B 代理出席件数バッジ
-const { fetchDelegations } = useEventDelegationApi()
-const delegationCount = ref(0)
+const { count: delegationCount, error: delegationError, reload: reloadDelegations } =
+  useScheduleDelegationSummary(() => ({
+    scheduleId: props.event.id,
+    scopeType: props.scopeType,
+    scopeId: props.scopeId,
+    canEdit: props.canEdit,
+    skip: props.skipDelegations ?? false,
+  }))
 
 onMounted(async () => {
-  if (props.canEdit && !props.skipDelegations) {
-    try {
-      const res = await fetchDelegations(props.event.id, 1, 1)
-      delegationCount.value = res.total ?? 0
-    } catch {
-      // サイドパネルの補助情報なので失敗しても 0 件扱いで継続
-      delegationCount.value = 0
-    }
-  }
   // 機能55: 予約タスクは編集権限者かつチーム/組織スコープにのみ表示・取消可能
   // 個人予定（scopeId が空）の場合は GET /teams//schedules/{id} の二重スラッシュを避けるためスキップ
   if (props.canEdit && props.scopeId) {
@@ -275,8 +297,8 @@ onMounted(async () => {
         />
       </div>
       <div v-if="canEdit || canManageSchedule" class="flex gap-1">
-        <Button icon="pi pi-pencil" text rounded size="small" @click="emit('edit')" />
-        <Button icon="pi pi-trash" text rounded size="small" severity="danger" @click="emit('delete')" />
+        <Button icon="pi pi-pencil" text rounded size="small" class="min-h-11 min-w-11" :aria-label="t('button.edit')" data-testid="schedule-edit" @click="emit('edit')" />
+        <Button icon="pi pi-trash" text rounded size="small" severity="danger" class="min-h-11 min-w-11" :aria-label="t('button.delete')" @click="emit('delete')" />
       </div>
     </div>
 
@@ -299,7 +321,7 @@ onMounted(async () => {
       </div>
       <div v-if="event.createdBy" class="flex items-center gap-2">
         <i class="pi pi-user text-surface-400" />
-        <span>作成: {{ event.createdBy.displayName }}</span>
+        <span>{{ t('schedule.created_by', { name: event.createdBy.displayName }) }}</span>
       </div>
       <div v-if="showAudience !== false" class="flex items-start gap-2">
         <i class="pi pi-users mt-0.5 text-surface-400" aria-hidden="true" />
@@ -316,7 +338,7 @@ onMounted(async () => {
     </div>
 
     <!-- F08.10 入口④: TEAM スコープ予定のみ「この試合を記録」ボタンを出す -->
-    <div v-if="canRecordMatch">
+    <div v-if="canRecordMatch" data-testid="match-record-section">
       <MatchOrgSelect
         v-if="showOrgSelect"
         :organizations="matchOrganizations"
@@ -329,7 +351,7 @@ onMounted(async () => {
         icon="pi pi-play"
         outlined
         size="small"
-        class="w-full"
+        class="w-full min-h-11 min-w-11"
         :loading="recordingMatch"
         :disabled="recordBlocked"
         @click="recordMatch"
@@ -343,6 +365,8 @@ onMounted(async () => {
     </div>
 
     <!-- 出欠パネル -->
+    <ActivitySchedulePanel v-if="scopeId && event.scheduleId != null" :key="`${scopeType}-${scopeId}-${event.scheduleId}`" :scope-type="scopeType" :scope-id="scopeId" :schedule-id="event.scheduleId" />
+
     <AttendancePanel
       v-if="event.attendanceRequired"
       :scope-type="scopeType"
@@ -398,8 +422,17 @@ onMounted(async () => {
     </div>
 
     <!-- F03.10 第四陣 Wave2-B 代理出席件数バッジ（管理者 + 1件以上の場合のみ表示） -->
+    <DashboardErrorState
+      v-if="delegationError"
+      :error="delegationError"
+      :title="$t('schedule.detail.delegationError')"
+      :show-retry="true"
+      testid="schedule-delegation-error"
+      @retry="reloadDelegations"
+    />
     <div
-      v-if="canEdit && delegationCount > 0"
+      v-else-if="canEdit && delegationCount !== null && delegationCount > 0"
+      data-testid="schedule-delegation-count"
       class="mt-3 rounded border border-yellow-200 bg-yellow-50 p-2 text-sm dark:border-yellow-800 dark:bg-yellow-900/20"
     >
       <span class="font-medium text-yellow-800 dark:text-yellow-200">{{ $t('proxy.delegation.admin.tab') }}: </span>

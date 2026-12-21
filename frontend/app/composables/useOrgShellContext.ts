@@ -46,8 +46,13 @@ export interface OrgShellContext {
   displayName: ComputedRef<string>
   /** 自分の実効ロール名（取得失敗/未所属時は null）。 */
   roleName: Ref<string | null>
+  roleResolved: Ref<boolean>
+  roleLoadFailed: Ref<boolean>
   /** 管理権限（ADMIN / SYSTEM_ADMIN）を持つか。 */
   isAdmin: ComputedRef<boolean>
+  /** 対象組織の ADMIN 割当があるか（SYSTEM_ADMIN のみは false。兼任者は true）。組織 ADMIN 専用の操作の出し分け用。 */
+  isScopeAdmin: ComputedRef<boolean>
+  canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
   /** ScopeDashboard に渡す実効 viewerRole（レンズ OFF 時は MEMBER）。 */
@@ -58,6 +63,10 @@ export interface OrgShellContext {
   widgetVisibilitySettings: Ref<WidgetVisibilitySetting[]>
   /** 所属チーム一覧（所属チームタブ用）。 */
   orgTeams: Ref<OrgTeam[]>
+  /** 所属チーム一覧の直近の取得が失敗した（「該当チームなし」と区別するため。直前の一覧は残る）。 */
+  orgTeamsError: Ref<boolean>
+  /** 所属チーム一覧を取得中か（最新の要求が終わるまで true）。 */
+  orgTeamsLoading: Ref<boolean>
   /** 祖先組織（パンくず・基本情報タブ用）。 */
   ancestors: Ref<AncestorOrganization[]>
   /** 直近の子組織（下位組織タブ用）。 */
@@ -74,6 +83,8 @@ export interface OrgShellContext {
   showChildrenTab: ComputedRef<boolean>
   /** 組織内チーム検索ページへの導線を表示するか。 */
   showTeamSearchLink: ComputedRef<boolean>
+  /** 所属チーム一覧の再取得（承認で加盟チームが増えたときなど）。 */
+  refreshOrgTeams: () => Promise<void>
   /** 組織再取得（状態同期用）。 */
   refresh: () => Promise<void>
   /** 親 org ref を部分更新するミューテータ群。 */

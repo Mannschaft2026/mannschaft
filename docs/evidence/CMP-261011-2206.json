@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261011-2206",
+  "scope": "app",
+  "implementation": {
+    "pr": 5790,
+    "sha": "d85c95232d0fc2ca7ecfc6aca2dcba7bd9c3584a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現行OPTIONAL 42機能の名前と説明が表示言語に合い、チームと組織の設定・ガイドでカタログ全件を表示する。",
+      "tests": [
+        {
+          "name": "TEAM/ORGANIZATION × settings/guide × de/en/es/ja/ko/zh の24ケースで各42件表示",
+          "evidence": "docs/evidence/CMP-261011-2206-verification.md"
+        },
+        {
+          "name": "チーム・組織の設定画面で同一カタログを表示言語に切り替える",
+          "evidence": "frontend/app/components/ModuleSettingsPanel.catalog.spec.ts"
+        },
+        {
+          "name": "チーム・組織のガイドで同一カタログを表示言語に切り替える",
+          "evidence": "frontend/app/components/ScopeGuideContent.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "日本語と未登録の訳はAPIの原文を保ち、既存の操作IDと権限を維持する。成功通知の機能名は表示言語に追従する。",
+      "tests": [
+        {
+          "name": "設定・ガイドで未知slugの原文を維持する",
+          "evidence": "frontend/app/components/ModuleSettingsPanel.catalog.spec.ts"
+        },
+        {
+          "name": "ガイドの言語切替でも未知slugの原文を維持する",
+          "evidence": "frontend/app/components/ScopeGuideContent.spec.ts"
+        },
+        {
+          "name": "日本語のAPI原文、翻訳の片側欠落、TEAM/ORGの切替送信IDと翻訳済みの通知を検証",
+          "evidence": "frontend/app/components/ModuleSettingsPanel.catalog.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49203760141
+    },
+    {
+      "runId": 49203760178
+    },
+    {
+      "runId": 49203760129
+    },
+    {
+      "runId": 49203760152
+    },
+    {
+      "runId": 49203760204
+    },
+    {
+      "runId": 49203760246
+    },
+    {
+      "runId": 49203760151
+    },
+    {
+      "runId": 49207912698
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-2206-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-2206-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-2206-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "機能カタログの翻訳キーが適用されず、日本語seed原文が設定画面・ガイドに残る。de/esを含む現在のOPTIONAL 42件の翻訳を追加し、カタログslugと言語に応じて表示値を解決する。未知slugはAPI原文を維持する。",
+      "test": "チームと組織の設定・ガイドでカタログ名と説明を表示言語に合わせる / 未知slugの原文を維持する",
+      "redEvidence": "docs/evidence/CMP-261011-2206-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261011-2206-verification.md"
+    }
+  ]
+}

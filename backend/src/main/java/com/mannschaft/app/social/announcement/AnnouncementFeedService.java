@@ -3,6 +3,8 @@ package com.mannschaft.app.social.announcement;
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.RecentMembershipScopeQueryService;
@@ -82,6 +84,9 @@ public class AnnouncementFeedService {
 
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
     private final CommitteeMemberRepository committeeMemberRepository;
+
+    /** 先行リリース（戦役 CMP-261201-2347）で範囲外（委員会）が閉じているかの判定（陣 A3-1）。 */
+    private final ExtendedScopeGate extendedScopeGate;
     private final RecentMembershipScopeQueryService recentMembershipScopeQueryService;
     private final TeamService teamService;
     private final OrganizationService organizationService;
@@ -298,6 +303,18 @@ public class AnnouncementFeedService {
                 priority, expiresAt, targetTeamIds, titleCache, visibility);
     }
 
+    /**
+     * 告知ウィザードで作ったフィードに宛先の記録を書き込む（F01.2.1 §5.6・§8.2。{@link AnnouncementCreationService} へ委譲）。
+     *
+     * @see AnnouncementCreationService#recordBroadcastAudience
+     */
+    @Transactional
+    public void recordBroadcastAudience(Long feedId, String targetGroupIds, boolean includeUnassigned,
+                                        String targetAudience,
+                                        java.util.Map<java.util.UUID, List<Long>> groupTeams) {
+        creationService.recordBroadcastAudience(feedId, targetGroupIds, includeUnassigned, targetAudience, groupTeams);
+    }
+
     // ═════════════════════════════════════════════════════════════
     // 委譲: 既読管理（AnnouncementReadService へ委譲）
     // ═════════════════════════════════════════════════════════════
@@ -305,41 +322,16 @@ public class AnnouncementFeedService {
     /**
      * お知らせを既読にする（冪等）。
      *
-     * <p>スコープ（URL のパス変数由来）を下流へ通し、スコープ帰属検証と可視性検証を
-     * {@link AnnouncementReadService} に行わせる（規則は「見える＝既読にできる」）。</p>
+     * <p>スコープ（URL のパス変数由来）を下流へ通す。可視性・宛先・課金の判定は呼び出し元の
+     * {@link AnnouncementReadCommandService}（トランザクションなし）が済ませており（規則は「見える＝既読にできる」）、
+     * 下流の {@link AnnouncementReadService} は social 内で閉じる確認（帰属・未削除・期限内）と書き込みだけを行う。
+     * 一括既読（read-all）の入口はこのクラスに持たない（判定を tx の外へ出すため {@link AnnouncementReadCommandService} に移した）。</p>
      *
      * @see AnnouncementReadService#markAsRead
      */
     @Transactional
     public void markAsRead(AnnouncementScopeType scopeType, Long scopeId, Long announcementId, Long userId) {
         readService.markAsRead(scopeType, scopeId, announcementId, userId);
-    }
-
-    /**
-     * スコープ内の全お知らせを既読にする。
-     *
-     * <p>下流は「可視かつ未読」を DB 側で絞り、{@link AnnouncementReadService#MARK_ALL_BATCH_SIZE}
-     * 件ずつのチャンクで処理する（#2494）。実行コストは<b>未読件数</b>にのみ比例し、
-     * カーソル（{@code lastSeenId}）により総インデックスプローブ数も線形である（#2530 ②）。</p>
-     *
-     * <p><b>応答契約（#2530 ① で決着）</b>: 下流の結果をそのまま返し、Controller は
-     * {@code markedCount}（実際に既読化した件数）と {@code hasMoreUnread}
-     * （防御上限で打ち切り、未読が残っているか）を応答する。キー名は
-     * <b>camelCase</b> を正とし（他 EP の応答および {@code @RequestBody} と揃える）、
-     * 設計書 F02.6 §4 の {@code marked_count} 表記を実装側に合わせて改めた。
-     * 応答型を {@code Map<String, Object>} から DTO に変えたので、以後キー名の食い違いは
-     * OpenAPI スキーマ（{@code docs/openapi.json}）と生成型に現れる。</p>
-     *
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープ ID
-     * @param userId    ユーザー ID
-     * @return 既読化件数と残余の有無
-     * @see AnnouncementReadService#markAllAsRead
-     */
-    @Transactional
-    public AnnouncementReadService.MarkAllReadOutcome markAllAsRead(
-            AnnouncementScopeType scopeType, Long scopeId, Long userId) {
-        return readService.markAllAsRead(scopeType, scopeId, userId);
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -373,6 +365,7 @@ public class AnnouncementFeedService {
             Long cursor,
             int limit) {
 
+        requireCommitteeOpen(scopeType);
         int effectiveLimit = Math.max(1, Math.min(limit <= 0 ? DEFAULT_LIMIT : limit, MAX_LIMIT));
 
         // 閲覧者ロール → 閲覧できる visibility 集合（正準）。
@@ -414,7 +407,8 @@ public class AnnouncementFeedService {
             }
             uniqueRows.stream().filter(feed -> {
                 GateCheckResponse gate = gates.get(feed.getId());
-                return gate != null && (adminBypass || !gate.isTitleHidden());
+                // HIDDEN は管理者でも一覧から除外する（ダッシュボード・既読と統一）。adminBypass は LOCKED 判定にだけ効く。
+                return gate != null && !gate.isTitleHidden();
             }).forEach(gatedRows::add);
             Long lastId = rows.get(rows.size() - 1).getId();
             if (!sourceHasNext || lastId == null || lastId.equals(fetchCursor)) {
@@ -461,6 +455,8 @@ public class AnnouncementFeedService {
         AnnouncementFeedEntity entity = feedRepository.findById(announcementId)
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
 
+        requireCommitteeOpen(entity.getScopeType());
+
         // 著者本人または ADMIN+（COMMITTEE スコープはメンバーチェック） のみ削除可
         boolean isAuthor = requestUserId.equals(entity.getAuthorId());
         boolean isAdmin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
@@ -496,6 +492,8 @@ public class AnnouncementFeedService {
         AnnouncementFeedEntity entity = feedRepository.findById(announcementId)
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
 
+        requireCommitteeOpen(entity.getScopeType());
+
         // ADMIN+（COMMITTEE スコープはメンバーチェック） のみピン留め操作可能
         boolean canPin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
@@ -522,6 +520,16 @@ public class AnnouncementFeedService {
         }
 
         return feedRepository.save(entity);
+    }
+
+    /**
+     * 委員会スコープの告知は範囲外。閉鎖中は委員会側（メンバー照会）へ届く前に 403 {@code FEATURE_GATE_001} で止める（陣 A3-1）。
+     * 個人横断フィード（{@link #getPersonalFeed}）はチーム・組織の所属スコープだけを引くため委員会を含まない。
+     */
+    private void requireCommitteeOpen(AnnouncementScopeType scopeType) {
+        if (AnnouncementScopeType.COMMITTEE.equals(scopeType) && extendedScopeGate.isClosed()) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261221-0954",
+  "scope": "app",
+  "implementation": { "pr": 6075, "sha": "7825512a5fcf7ccc944f836f530d39abb7410575" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "開発環境でチーム請求設定を直接開き、一般メンバーには契約と閲覧のみの案内が、非所属ユーザーには契約情報を含まない「見つかりません」が表示される。再読み込みでも表示に到達できる。",
+      "tests": [
+        { "name": "Nitro の初回クライアント描画と Vite の Stripe JS 事前最適化", "evidence": "frontend/tests/unit/server/teamBillingDocument.spec.ts" },
+        { "name": "Chromium と実 API で一般メンバー・非所属の直アクセスと再読み込み", "evidence": "docs/evidence/CMP-261221-0954-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者は請求設定の管理操作を確認でき、未ログインなら元の URL を保持してログイン画面へ進む。",
+      "tests": [
+        { "name": "Chromium で管理者の直アクセス・再読み込みと未ログイン時の誘導", "evidence": "docs/evidence/CMP-261221-0954-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "旧 slug の HTTP 301、機能閉鎖中の HTTP 404、公開ログイン画面の SSR を維持する。",
+      "tests": [
+        { "name": "Nitro の HTTP 301・閉鎖優先 404・対象外の SSR", "evidence": "frontend/tests/unit/server/teamBillingDocument.spec.ts" },
+        { "name": "実環境で旧 slug と機能閉鎖の応答、およびログイン SSR を確認", "evidence": "docs/evidence/CMP-261221-0954-verification.md" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 50705729733 }, { "runId": 50705729723 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261221-0954-verification.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261221-0954-verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261221-0954-verification.md" }
+  },
+  "regressions": [
+    {
+      "description": "旧版の開発環境では初回 SSR が文書応答を止め、Stripe JS の後からの最適化でブラウザが再読み込みした。",
+      "test": "チーム請求設定の Nitro 文書ルーティングと Stripe JS の Vite 事前最適化",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6075",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50705729733"
+    }
+  ]
+}

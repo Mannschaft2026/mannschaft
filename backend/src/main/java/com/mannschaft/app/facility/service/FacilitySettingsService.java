@@ -23,12 +23,13 @@ public class FacilitySettingsService {
     private final FacilityMapper facilityMapper;
 
     /**
-     * 設定を取得する。存在しない場合はデフォルト設定を作成して返す。
+     * 設定を取得する。存在しない場合は既定値を返すだけで、行は作成しない（読み取り専用トランザクションでの
+     * INSERT は拒否されて 500 になるため。行の作成は更新で行う）。
      */
     public FacilitySettingsResponse getSettings(String scopeType, Long scopeId) {
         FacilitySettingsEntity entity = settingsRepository
                 .findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElseGet(() -> createDefaultSettings(scopeType, scopeId));
+                .orElseGet(() -> FacilitySettingsEntity.builder().scopeType(scopeType).scopeId(scopeId).build());
         return facilityMapper.toSettingsResponse(entity);
     }
 

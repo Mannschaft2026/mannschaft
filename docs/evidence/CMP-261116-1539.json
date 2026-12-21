@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261116-1539",
+  "scope": "app",
+  "implementation": {
+    "pr": 4222,
+    "sha": "31d77e9f3e14f19d4d002e8750ff675cc06511be"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "承認待ち0件時に予約・シフト・マッチング・組織未収請求のプレビューを取得しない",
+      "tests": [
+        {
+          "name": "予約0件・正数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationAdminQueryServiceTest.java"
+        },
+        {
+          "name": "変更と交代の両0件・片方の正数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftRequestAdminQueryServiceTest.java"
+        },
+        {
+          "name": "マッチング0件・正数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/matching/service/MatchingAdminQueryServiceTest.java"
+        },
+        {
+          "name": "組織未収請求0件・正数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/PaymentAdminQueryServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "空スコープの実SQL本数と、採用差分の独立検分を確認する",
+      "tests": [
+        {
+          "name": "空スコープの実SQL本数4ケース",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/AdminActionRequiredEmptyQueryCountIT.java"
+        },
+        {
+          "name": "採用済みheadと個別CI43ケースの事後照合",
+          "evidence": "docs/evidence/CMP-261116-1539-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "隔離環境で承認待ちの表示、認可、管理ハブ導線を確認する",
+      "tests": [
+        {
+          "name": "実ブラウザ・実HTTP",
+          "evidence": "docs/evidence/CMP-261116-1539-real.md"
+        },
+        {
+          "name": "独立3住民の探索",
+          "evidence": "docs/evidence/CMP-261116-1539-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44784986375
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261116-1539-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261116-1539-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261116-1539-exploratory.md"
+    }
+  },
+  "regressions": []
+}

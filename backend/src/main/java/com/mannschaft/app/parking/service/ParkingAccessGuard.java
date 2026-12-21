@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,8 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <h3>粒度</h3>
  * <ul>
  *   <li>read（一覧/詳細/空き状況/決済参照）＝ {@link #requireScopeMember}（非メンバー 403）。</li>
- *   <li>write/manage（承認/却下/抽選/譲渡確定/サブリース更新・削除・承認・終了/来場者承認・チェックイン・完了）＝
- *       {@link #requireScopeAdmin}（非 ADMIN 403）。</li>
+ *   <li>write/manage（譲渡確定 等）＝
+ *       {@link #requireScopeAdmin}（非 ADMIN 403）。申請の承認/却下/抽選、来場者予約の承認・却下・チェックイン・完了・他人の予約の取消、
+ *       サブリースの更新・削除・承認・終了、駐車場設定の更新は {@code MANAGE_PARKING} で判定するため、
+ *       {@link ParkingApplicationAccessPolicy} を使う（CMP-260930-0233 / CMP-261209-0439 / CMP-261209-0503）。</li>
  *   <li>自己申請・自己保有系（区画申請・譲渡/サブリース申込・来場者予約作成・ウォッチリスト・定期テンプレート・
  *       自分の申請/予約の取消）＝ {@link #requireScopeMember}。本人性の最終判定は各 Service の
  *       {@code checkOwnerOrAdmin} / {@code listedBy} 一致 / {@code findByIdAndUserId...} が担う
@@ -50,8 +53,13 @@ public class ParkingAccessGuard {
 
     private final AccessControlService accessControlService;
 
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
+    private final RegisteredVehicleService vehicleService;
+
     /**
-     * 指定スコープ（organizationId / teamId）のメンバーであることを要求する（read・自己申請系の入口）。
+     * 指定スコープ（organizationId / teamId）のメンバーであることを要求する（read の入口）。非公開チーム（MEMBERS_AND_ABOVE）では
+     * 正式メンバー以上に限る（共通の門 {@code checkScopeContentAccess}。CMP-261124-0159）。
      * 非メンバーは 403（COMMON_002）。
      *
      * @param scopeType {@code "ORGANIZATION"} または {@code "TEAM"}
@@ -59,7 +67,15 @@ public class ParkingAccessGuard {
      * @param userId    操作ユーザー ID
      */
     public void requireScopeMember(String scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 指定スコープのメンバーであることを要求する（中身を返さない書き込み・自己申請系の入口。CMP-261124-0159）。
+     * 判定は従来の在籍確認と同一（共通の門の {@code checkMembershipForWrite}）。
+     */
+    public void requireScopeMemberForWrite(String scopeType, Long scopeId, Long userId) {
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType);
     }
 
     /**
@@ -72,5 +88,12 @@ public class ParkingAccessGuard {
      */
     public void requireScopeAdmin(String scopeType, Long scopeId, Long userId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 申請に使う車両が申請者本人の所有であることを要求する。他人/不存在は 404（PARKING_002）。
+     */
+    public void requireOwnedVehicle(Long applicantUserId, Long vehicleId) {
+        vehicleService.requireOwnedVehicle(applicantUserId, vehicleId);
     }
 }

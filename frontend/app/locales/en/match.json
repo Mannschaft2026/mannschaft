@@ -252,7 +252,9 @@
           "connecting": "Connecting…",
           "reconnecting": "Reconnecting…",
           "offline": "Offline",
-          "denied": "Cannot spectate"
+          "closed": "Not available",
+          "denied": "Cannot spectate",
+          "unauthenticated": "Login required"
         },
         "status": {
           "SCHEDULED": "Not started",
@@ -261,10 +263,15 @@
           "POSTPONED": "Postponed",
           "CANCELLED": "Cancelled"
         },
+        "closed": {
+          "title": "This feature is not currently available",
+          "detail": "Live streaming is not available at the moment."
+        },
         "denied": {
           "title": "This match cannot be spectated",
           "detail": "The live feed is not available because it is outside the visibility scope."
-        }
+        },
+        "unauthenticated_banner": "Log in to receive live updates."
       }
     },
     "analytics": {
@@ -274,7 +281,6 @@
       "member_subtitle": "This member's team statistics",
       "team_context": "Target team",
       "unknown_kind": "Other",
-      "forbidden": "You do not have permission to view these statistics",
       "metric": {
         "total_matches": "Matches",
         "total_minutes": "Total minutes",

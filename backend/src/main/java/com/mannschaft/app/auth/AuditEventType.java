@@ -14,6 +14,10 @@ public enum AuditEventType {
     WEBAUTHN_LOGIN_FAILED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REGISTERED(AuditEventCategory.AUTH),
     WEBAUTHN_CREDENTIAL_REMOVED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: パスキー登録・削除／F18 提示モード前の再認証の成功。 */
+    REAUTH_SUCCEEDED(AuditEventCategory.AUTH),
+    /** CMP-261021-1338 B7: 同・失敗（失敗 TX のロールバックでも残る）。 */
+    REAUTH_FAILED(AuditEventCategory.AUTH),
     LOGOUT(AuditEventCategory.AUTH),
     LOGOUT_SESSION(AuditEventCategory.AUTH),
     LOGOUT_ALL_SESSIONS(AuditEventCategory.AUTH),
@@ -62,11 +66,20 @@ public enum AuditEventType {
     MFA_BACKUP_CODES_REGENERATED(AuditEventCategory.MFA),
     MFA_RECOVERY_REQUESTED(AuditEventCategory.MFA),
     MFA_RECOVERY_COMPLETED(AuditEventCategory.MFA),
+    /** CMP-261012-0910: ログイン時にバックアップコードを 1 件消費した（AC-12）。 */
+    MFA_BACKUP_CODE_USED(AuditEventCategory.MFA),
+    /**
+     * CMP-261012-0910: 2FA 検証に失敗した（ログイン時の TOTP / バックアップコード / メールOTP 不一致）。
+     * 失敗応答の TX ロールバックで消えないよう、記録経路は失敗 TX から独立させる（AC-49）。
+     */
+    MFA_FAILED(AuditEventCategory.MFA),
 
     // ─── ADMIN_ACTION ────────────────────────────────────────
     USER_FROZEN(AuditEventCategory.ADMIN_ACTION),
     USER_UNFROZEN(AuditEventCategory.ADMIN_ACTION),
     ACCOUNT_UNLOCKED(AuditEventCategory.ADMIN_ACTION),
+    /** SYSTEM_ADMINによる牧場規則公開と運営制御の適用。最小metadataのみ。 */
+    RANCH_ADMIN_ACTION_APPLIED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── LIFECYCLE ───────────────────────────────────────────
     USER_ARCHIVED(AuditEventCategory.LIFECYCLE),
@@ -83,6 +96,7 @@ public enum AuditEventType {
     TEAM_MEMBER_REMOVED(AuditEventCategory.TEAM),
     TEAM_CREATED(AuditEventCategory.TEAM),
     TEAM_DELETED(AuditEventCategory.TEAM),
+    TEAM_RESTORED(AuditEventCategory.TEAM),
     TEAM_MEMBER_BLOCKED(AuditEventCategory.TEAM),
     TEAM_MEMBER_UNBLOCKED(AuditEventCategory.TEAM),
     TEAM_INVITE_TOKEN_CREATED(AuditEventCategory.TEAM),
@@ -95,10 +109,16 @@ public enum AuditEventType {
     TEAM_MEMBERSHIP_INVITE_DECLINED(AuditEventCategory.TEAM),
     TEAM_MEMBERSHIP_INVITE_CANCELLED(AuditEventCategory.TEAM),
     TEAM_MEMBERSHIP_INVITE_COMPENSATED(AuditEventCategory.TEAM),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼に応じて新しい招待を発行した（metadata: pending_id・token_id）。 */
+    TEAM_INVITE_REISSUED(AuditEventCategory.TEAM),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼を見送った（metadata: pending_id）。 */
+    TEAM_INVITE_REISSUE_DECLINED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: チームの加盟操作者が組織へ加盟を申請した（metadata: 組織・加盟 ID・希望グループ）。 */
     TEAM_ORG_APPLICATION_SUBMITTED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: チームの加盟操作者が加盟申請を取り下げた（metadata: 組織・加盟 ID）。 */
     TEAM_ORG_APPLICATION_WITHDRAWN(AuditEventCategory.TEAM),
+    /** F01.2.1 §4.1: 組織 ADMIN が加盟申請を拒否した（metadata: 組織・加盟 ID・理由・block）。 */
+    TEAM_ORG_APPLICATION_REJECTED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: 組織 ADMIN がチームを加盟に招待した（metadata: チーム・加盟 ID・指定グループ）。 */
     TEAM_ORG_INVITE_SENT(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: チームの加盟操作者が組織からの招待を辞退した（metadata: 組織・加盟 ID・block）。 */
@@ -109,6 +129,16 @@ public enum AuditEventType {
     TEAM_ORG_MEMBERSHIP_CREATED(AuditEventCategory.TEAM),
     /** F01.2.1 §4.1: 組織 ADMIN が加盟チームのグループ割当を変更した（単体・一括。1チームにつき1行。metadata: from・to のグループ ID）。 */
     TEAM_ORG_GROUP_CHANGED(AuditEventCategory.TEAM),
+    /**
+     * F01.2.1 §6.6（F01.2 ⑤⑥）: ACTIVE の加盟が消えた（metadata.reason: TEAM_LEFT＝チームの離脱 / ORG_REMOVED＝組織の除名・
+     * 加盟 ID・group_id）。
+     */
+    TEAM_ORG_MEMBERSHIP_REMOVED(AuditEventCategory.TEAM),
+    /**
+     * F01.2.1 §4.1・§6.8（7-A）: 応答の無いまま期限（既定60日）を過ぎた PENDING（申請・招待）を夜間バッチが消した
+     * （操作者なし。metadata: 加盟 ID・組織・チーム・direction・group_id）。
+     */
+    TEAM_ORG_PENDING_EXPIRED(AuditEventCategory.TEAM),
 
     // ─── ORGANIZATION (Phase 2+) ──────────────────────────────
     ORGANIZATION_CREATED(AuditEventCategory.ORGANIZATION),
@@ -128,6 +158,10 @@ public enum AuditEventType {
     ORGANIZATION_MEMBERSHIP_INVITE_DECLINED(AuditEventCategory.ORGANIZATION),
     ORGANIZATION_MEMBERSHIP_INVITE_CANCELLED(AuditEventCategory.ORGANIZATION),
     ORGANIZATION_MEMBERSHIP_INVITE_COMPENSATED(AuditEventCategory.ORGANIZATION),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼に応じて新しい招待を発行した（metadata: pending_id・token_id）。 */
+    ORGANIZATION_INVITE_REISSUED(AuditEventCategory.ORGANIZATION),
+    /** CMP-261107-1833 PR3: 招待権限者が再招待の依頼を見送った（metadata: pending_id）。 */
+    ORGANIZATION_INVITE_REISSUE_DECLINED(AuditEventCategory.ORGANIZATION),
 
     // ─── PAYMENT (Phase 3+) ───────────────────────────────────
     PAYMENT_COMPLETED(AuditEventCategory.PAYMENT),
@@ -371,6 +405,12 @@ public enum AuditEventType {
     // ─── SHIFT (F03.5 シフト管理) ──────────────────────────────
     /** 管理者がシフト希望未提出者に手動でリマインドを送信した。 */
     SHIFT_MANUAL_REMINDER_SENT(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を新規入力した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_CREATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を変更した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_UPDATED(AuditEventCategory.SHIFT),
+    /** シフト管理者がメンバーのシフト希望を削除した（CMP-261204-2259）。 */
+    SHIFT_REQUEST_ADMIN_DELETED(AuditEventCategory.SHIFT),
 
     // ─── SECURITY_RATE_LIMIT (F15.4 組織内チーム検索) ───────────
     /** 組織内チーム検索 API がレート制限に到達した（429 応答）。 */
@@ -466,6 +506,9 @@ public enum AuditEventType {
      * 免除は金銭債権を消す操作であり、誰がいつ何円を消したかを後から追える記録が唯一の手がかりになる。
      */
     RECRUITMENT_CANCELLATION_FEE_WAIVED(AuditEventCategory.ADMIN_ACTION),
+
+    /** F03.11の欠席免除。確定原本の操作参照を中央監査に残す。 */
+    RECRUITMENT_NO_SHOW_WAIVED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── GUARDIANSHIP_SWITCH (F08.9 P3c 後見切替セッション) ─────────────
     /**
@@ -615,6 +658,10 @@ public enum AuditEventType {
      * <b>例外メッセージ本文は含めない</b>（AC-139）。
      */
     BILLING_PLAN_CHANGE_FAILED(AuditEventCategory.BILLING),
+    /** 未確定アップグレードの取消受付（変更開始者と取消担当者を区別）。 */
+    BILLING_PLAN_CHANGE_CANCEL_REQUESTED(AuditEventCategory.BILLING),
+    /** 取消の決着。利用者 void・自然失効・支払い成立は metadata の理由で区別。 */
+    BILLING_PLAN_CHANGE_CANCEL_SETTLED(AuditEventCategory.BILLING),
 
     // ─── BILLING (価格改定 price-revisions・L群) ──────────────────────────────
     /**
@@ -655,7 +702,26 @@ public enum AuditEventType {
      * 価格改定を取り消した（DRAFT/READY/PROVISION_FAILED → CANCELLED。2026-09-24 御裁可）。
      * metadata に revisionId・status を含める。Stripe Price/Product ID は含めない（AC-168）。
      */
-    PRICE_REVISION_CANCELLED(AuditEventCategory.BILLING);
+    PRICE_REVISION_CANCELLED(AuditEventCategory.BILLING),
+
+    // ─── EFFORT ─────────────────────────────────────────────
+    /**
+     * F06.4.1 本人が頑張り記録の原本を削除した。metadata は recordId・version のみ
+     * （体重・科目・メモ・snapshot は含めない。AC-61）。
+     */
+    EFFORT_RECORD_DELETED(AuditEventCategory.EFFORT),
+
+    /**
+     * F06.4.1 本人がチーム共有を取り消した（原本削除に伴う取消を含まない）。metadata は recordId・shareId・teamId・
+     * shareVersion のみ（値・note・token は含めない。AC-61）。
+     */
+    EFFORT_SHARE_REVOKED(AuditEventCategory.EFFORT),
+
+    /**
+     * F06.4.1 チーム管理者（ADMIN・委任 DEPUTY_ADMIN）が共有を非表示（MODERATED）にした。
+     * metadata は shareId・teamId・version のみ（値・note は含めない。AC-61）。
+     */
+    EFFORT_SHARE_MODERATED(AuditEventCategory.EFFORT);
 
     private final AuditEventCategory category;
 }

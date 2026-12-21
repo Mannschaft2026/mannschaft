@@ -13,7 +13,11 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { listScopedCirculations } = useCirculationApi()
+const { listScopedCirculations, cancelScopedCirculation, deleteScopedCirculation } = useCirculationApi()
+const confirm = useConfirm()
+const { success } = useNotification()
+const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 const { relativeTime } = useRelativeTime()
 
 const items = ref<CirculationDocumentListItem[]>([])
@@ -41,12 +45,54 @@ async function loadItems() {
       { status: statusFilter.value },
     )
     items.value = res.data
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）
+    if (markIfDenied(e)) return
     // 失敗はインラインのエラー面（＋再試行）で可視化する。トーストは重複通知になるため出さない。
     error.value = true
   } finally {
     loading.value = false
   }
+}
+
+/** 取消できる状態（BE 設計: DRAFT / ACTIVE → CANCELLED）。 */
+function canCancel(item: CirculationDocumentListItem): boolean {
+  return !!props.canManage && (item.status === 'DRAFT' || item.status === 'ACTIVE')
+}
+
+/** 削除できる状態（BE 設計: DRAFT / CANCELLED のみ）。 */
+function canDelete(item: CirculationDocumentListItem): boolean {
+  return !!props.canManage && (item.status === 'DRAFT' || item.status === 'CANCELLED')
+}
+
+const apiScope = computed(() => (props.scopeType === 'TEAM' ? 'team' : 'organization'))
+
+/** 確認ダイアログ → API → 一覧再取得。失敗は握りつぶさず利用者へ表示する。 */
+function confirmAndRun(
+  item: CirculationDocumentListItem,
+  kind: 'cancel' | 'delete',
+) {
+  confirm.require({
+    header: t(`circulation.list.${kind}.confirm_title`),
+    message: t(`circulation.list.${kind}.confirm_message`, { title: item.title }),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t(`circulation.list.${kind}.accept`),
+    rejectLabel: t('circulation.list.back'),
+    acceptProps: { severity: 'danger' },
+    accept: async () => {
+      try {
+        // 詳細 EP と同様、パス変数は数値 ID（item.scopeId）。props.scopeId は slug。
+        const scopeId = String(item.scopeId)
+        if (kind === 'cancel') await cancelScopedCirculation(apiScope.value, scopeId, item.id)
+        else await deleteScopedCirculation(apiScope.value, scopeId, item.id)
+      } catch (err) {
+        handleApiError(err, t(`circulation.list.${kind}.failed`))
+        return
+      }
+      success(t(`circulation.list.${kind}.success`))
+      await loadItems()
+    },
+  })
 }
 
 function getStatusClass(status: string): string {
@@ -96,30 +142,60 @@ defineExpose({ refresh: loadItems })
     </div>
 
     <div v-else class="flex flex-col gap-2">
-      <button
+      <div
         v-for="item in items"
         :key="item.id"
-        class="flex items-center gap-4 rounded-xl border border-surface-300 bg-surface-0 p-4 text-left transition-shadow hover:shadow-sm"
+        :data-testid="`circulation-item-${item.id}`"
+        class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 transition-shadow hover:shadow-sm sm:flex-row sm:items-center sm:gap-2"
+      >
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 flex-col gap-2 p-4 text-left sm:flex-row sm:items-center sm:gap-4"
         @click="emit('select', item)"
       >
         <div class="min-w-0 flex-1">
-          <div class="mb-1 flex items-center gap-2">
-            <span :class="getStatusClass(item.status)" class="rounded px-2 py-0.5 text-xs font-medium">
+          <div class="mb-1 flex items-start gap-2">
+            <span :class="getStatusClass(item.status)" class="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium">
               {{ getStatusLabel(item.status) }}
             </span>
-            <h3 class="truncate text-sm font-semibold">{{ item.title }}</h3>
+            <h3 class="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold [overflow-wrap:anywhere]">{{ item.title }}</h3>
           </div>
-          <div class="flex items-center gap-3 text-xs text-surface-400">
+          <div data-testid="circulation-meta" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400 [&>span]:whitespace-nowrap">
             <span v-if="item.createdByName">{{ item.createdByName }}</span>
             <span>{{ relativeTime(item.createdAt) }}</span>
             <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ item.dueDate }}</span>
           </div>
         </div>
-        <div class="text-right text-sm">
+        <div data-testid="circulation-stamp" class="flex shrink-0 items-baseline gap-1 whitespace-nowrap text-sm sm:block sm:text-right">
           <div class="font-medium">{{ item.stampedCount }}/{{ item.totalRecipientCount }}</div>
           <div class="text-xs text-surface-400">押印済み</div>
         </div>
       </button>
+        <div v-if="canCancel(item) || canDelete(item)" class="flex shrink-0 flex-wrap gap-2 px-4 pb-4 sm:gap-1 sm:px-0 sm:pb-0 sm:pr-3">
+          <Button
+            v-if="canCancel(item)"
+            :data-testid="`circulation-cancel-${item.id}`"
+            :label="t('circulation.list.cancel.button')"
+            icon="pi pi-ban"
+            class="min-h-11 whitespace-nowrap sm:min-h-0"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="confirmAndRun(item, 'cancel')"
+          />
+          <Button
+            v-if="canDelete(item)"
+            :data-testid="`circulation-delete-${item.id}`"
+            :label="t('circulation.list.delete.button')"
+            icon="pi pi-trash"
+            class="min-h-11 whitespace-nowrap sm:min-h-0"
+            size="small"
+            severity="danger"
+            outlined
+            @click="confirmAndRun(item, 'delete')"
+          />
+        </div>
+      </div>
 
       <div v-if="items.length === 0" class="py-12 text-center">
         <i class="pi pi-file mb-3 text-4xl text-surface-300" />

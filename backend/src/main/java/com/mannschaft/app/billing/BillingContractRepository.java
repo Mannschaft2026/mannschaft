@@ -26,6 +26,25 @@ import java.util.UUID;
 public interface BillingContractRepository
         extends AbstractTenantAwareRepository<BillingContractEntity, UUID> {
 
+    /** scope UNIQUE行を販売と停止反映の固定アンカーにする。論理削除行も占有する。 */
+    @Query(value = "SELECT version FROM billing_customers "
+            + "WHERE scope_kind = :scopeKind AND scope_id = :scopeId FOR UPDATE", nativeQuery = true)
+    java.util.Optional<Long> lockPriceReconcileScope(
+            @Param("scopeKind") String scopeKind, @Param("scopeId") Long scopeId);
+
+    /** 既存のcontract→customer FKロックと循環待ちにせず、競合した再照合は即時に返す。 */
+    @Query(value = "SELECT * FROM billing_contracts WHERE id = :id AND deleted_at IS NULL "
+            + "FOR UPDATE NOWAIT", nativeQuery = true)
+    java.util.Optional<BillingContractEntity> findByIdForPriceReconcileNowait(@Param("id") UUID id);
+
+    /** RRの古いread viewを使わず、照合対象の進行中契約の停止だけを確認する。 */
+    @Query(value = "SELECT * FROM billing_contracts FORCE INDEX (idx_bc_scope) "
+            + "WHERE scope_kind = :scopeKind AND scope_id = :scopeId "
+            + "AND deleted_at IS NULL AND status IN ('ACTIVE', 'PAST_DUE') "
+            + "AND price_reconcile_reason IS NOT NULL ORDER BY id LIMIT 1 FOR UPDATE NOWAIT", nativeQuery = true)
+    java.util.Optional<BillingContractEntity> findPriceReconcileHoldForUpdate(
+            @Param("scopeKind") String scopeKind, @Param("scopeId") Long scopeId);
+
     /** スコープ×状態で契約一覧を取得する（アクティブ契約の存在確認・履歴照会に使用）。 */
     List<BillingContractEntity> findByScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
             EntitlementScopeKind scopeKind, Long scopeId, ContractStatus status);

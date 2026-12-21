@@ -13,12 +13,15 @@ definePageMeta({
 })
 
 const route = useRoute()
+const auth = useAuthStore()
 const orgSlug = computed(() => String(route.params.slug))
 
 const {
   org,
   displayName,
   effectiveViewerRole,
+  roleResolved,
+  roleLoadFailed,
   adminLens,
   isAdminOrDeputy,
   widgetVisibilitySettings,
@@ -34,13 +37,14 @@ const orgScopeNumericId = computed(() =>
 <template>
   <div class="mt-4">
     <ScopeDashboard
-      :key="orgSlug"
+      :key="[orgSlug, auth.user?.id].join(':')"
       scope-type="organization"
       :scope-id="orgSlug"
       :scope-numeric-id="orgScopeNumericId"
       :scope-name="displayName"
       :scope-template="org?.hierarchy?.orgType"
       :viewer-role="effectiveViewerRole"
+      :public-scope="org?.visibility?.visibility === 'PUBLIC' && roleResolved && !roleLoadFailed"
       :is-admin-or-deputy="adminLens && isAdminOrDeputy"
       :visibility-map="widgetVisibilitySettings"
     />

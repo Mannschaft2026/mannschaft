@@ -25,7 +25,10 @@ public class ChatBookmarkService {
 
     private final ChatMessageBookmarkRepository bookmarkRepository;
     private final ChatMessageService messageService;
+    private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatMapper chatMapper;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外のチャンネル種別のメッセージを一覧から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard scopeTypeGuard;
 
     /**
      * ブックマークを追加する。
@@ -39,7 +42,7 @@ public class ChatBookmarkService {
         var message = messageService.findMessageOrThrow(request.getMessageId());
         // F08.7.1: 大会/ディビジョン連絡チャットは閲覧権限（canView）が無ければブックマーク不可
         //（非権限者が非公開チャンネルのメッセージを参照・追跡できないよう塞ぐ）。通常チャンネルは no-op。
-        messageService.checkChannelViewAccess(message.getChannelId(), userId);
+        channelAccessGuard.checkMessageViewAccess(message, userId);
 
         if (bookmarkRepository.existsByUserIdAndMessageId(userId, request.getMessageId())) {
             throw new BusinessException(ChatErrorCode.BOOKMARK_ALREADY_EXISTS);
@@ -63,7 +66,14 @@ public class ChatBookmarkService {
      * @return ブックマークレスポンスリスト
      */
     public List<BookmarkResponse> listBookmarks(Long userId) {
-        List<ChatMessageBookmarkEntity> bookmarks = bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        // 閉鎖中（先行リリース）は、範囲外のチャンネル種別（村ロビー・イベント・大会）のメッセージへの
+        // ブックマークを除く（拒否ではなく除外。陣 A3-5）
+        List<ChatMessageBookmarkEntity> bookmarks = scopeTypeGuard.shouldExcludeOutOfScope()
+                ? bookmarkRepository.findByUserIdExcludingChannelTypes(userId, java.util.Arrays.stream(
+                        com.mannschaft.app.chat.ChannelType.values())
+                        .filter(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard::isOutOfScopeType)
+                        .toList())
+                : bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId);
         return chatMapper.toBookmarkResponseList(bookmarks);
     }
 

@@ -189,8 +189,9 @@ class NotificationFanoutOrgCrashResumeIT extends AbstractMySqlIntegrationTest {
         private volatile int crashAtChunk = -1;
 
         CrashAtChunkBulkFanoutService(JdbcTemplate jdbcTemplate, NotificationDispatchService dispatchService,
-                                      PlatformTransactionManager transactionManager) {
-            super(jdbcTemplate, dispatchService, transactionManager);
+                                      PlatformTransactionManager transactionManager,
+                                      NotificationFanoutJobRepository jobRepository) {
+            super(jdbcTemplate, dispatchService, transactionManager, jobRepository);
         }
 
         void reset(int crashAtChunk) {
@@ -222,8 +223,8 @@ class NotificationFanoutOrgCrashResumeIT extends AbstractMySqlIntegrationTest {
         @Primary
         CrashAtChunkBulkFanoutService crashAtChunkBulkFanoutService(
                 JdbcTemplate jdbcTemplate, NotificationDispatchService dispatchService,
-                PlatformTransactionManager transactionManager) {
-            return new CrashAtChunkBulkFanoutService(jdbcTemplate, dispatchService, transactionManager);
+                PlatformTransactionManager transactionManager, NotificationFanoutJobRepository jobRepository) {
+            return new CrashAtChunkBulkFanoutService(jdbcTemplate, dispatchService, transactionManager, jobRepository);
         }
     }
 }

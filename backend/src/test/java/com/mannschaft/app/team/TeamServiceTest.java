@@ -1,5 +1,7 @@
 package com.mannschaft.app.team;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -69,6 +71,8 @@ class TeamServiceTest {
     @Mock private ScopeMemberCalendarSettingService scopeMemberCalendarSettingService;
     @Mock private AdminRoleMutationLockService adminRoleMutationLockService;
     @Mock private DuplicateNameGuardService duplicateNameGuardService;
+    @Mock private com.mannschaft.app.team.service.TeamOrgLifecycleCleanupService teamOrgLifecycleCleanupService;
+    @org.mockito.Mock com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @InjectMocks private TeamService service;
 
     private static final Long USER_ID = 1L;
@@ -106,7 +110,7 @@ class TeamServiceTest {
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
 
             // When
-            ApiResponse<TeamResponse> result = service.createTeam(USER_ID, req);
+            ApiResponse<TeamResponse> result = judged(general(USER_ID), () -> service.createTeam(USER_ID, req));
 
             // Then
             assertThat(result.getData().getBasicInfo().name()).isEqualTo("テストチーム");
@@ -138,7 +142,7 @@ class TeamServiceTest {
                     .checkForCreateAndRun(eq(DuplicateNameScopeKind.TEAM), eq("既存チーム"), eq(USER_ID),
                             eq(false), org.mockito.ArgumentMatchers.isNull(), any(), any());
 
-            assertThatThrownBy(() -> service.createTeam(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> service.createTeam(USER_ID, req)))
                     .isSameAs(expected);
             verify(teamRepository, org.mockito.Mockito.never()).save(any(TeamEntity.class));
         }
@@ -155,7 +159,7 @@ class TeamServiceTest {
             given(teamFriendRepository.countFriendsByTeamId(any())).willReturn(0L);
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
 
-            ApiResponse<TeamResponse> result = service.createTeam(USER_ID, req);
+            ApiResponse<TeamResponse> result = judged(general(USER_ID), () -> service.createTeam(USER_ID, req));
 
             assertThat(result.getData().getBasicInfo().name()).isEqualTo("既存チーム");
             verify(duplicateNameGuardService).checkForCreateAndRun(
@@ -193,7 +197,6 @@ class TeamServiceTest {
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             given(teamFriendRepository.countFriendsByTeamId(any())).willReturn(0L);
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
-            given(userRoleRepository.countByTeamId(any())).willReturn(0L);
 
             // When
             TeamResponse res = service.getTeam(TEAM_SLUG).getData();
@@ -324,13 +327,115 @@ class TeamServiceTest {
             TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
                     .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
             team.archive(); // archivedAtをセット
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
 
             // When / Then
             assertThatThrownBy(() -> service.archiveTeam(TEAM_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TEAM_002"));
+        }
+
+        @Test
+        @DisplayName("CMP-261203-1520: チーム自身のアーカイブ API も TeamArchivedEvent を発行する（会費契約の期末解約のきっかけ）")
+        void 自身のアーカイブもイベントを発行する() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.archiveTeam(TEAM_ID);
+
+            org.mockito.ArgumentCaptor<Object> event = org.mockito.ArgumentCaptor.forClass(Object.class);
+            org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.atLeastOnce()).publishEvent(event.capture());
+            assertThat(event.getAllValues())
+                    .filteredOn(value -> value instanceof com.mannschaft.app.team.event.TeamArchivedEvent)
+                    .singleElement().isInstanceOfSatisfying(
+                            com.mannschaft.app.team.event.TeamArchivedEvent.class,
+                            e -> assertThat(e.getTeamId()).isEqualTo(TEAM_ID));
+        }
+
+        @Test
+        @DisplayName("F01.2.1 2-D: 他ドメインの tx からのアーカイブは、加盟の片付けを持ち込まず TeamArchivedEvent を発行する")
+        void 他ドメインからのアーカイブはイベントを発行する() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.archiveTeamDeferringAffiliationCleanup(TEAM_ID);
+
+            assertThat(team.getArchivedAt()).isNotNull();
+            org.mockito.ArgumentCaptor<Object> event = org.mockito.ArgumentCaptor.forClass(Object.class);
+            org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(event.capture());
+            assertThat(event.getAllValues()).filteredOn(value -> value instanceof com.mannschaft.app.team.event.TeamArchivedEvent)
+                    .singleElement().isInstanceOfSatisfying(
+                    com.mannschaft.app.team.event.TeamArchivedEvent.class,
+                    e -> assertThat(e.getTeamId()).isEqualTo(TEAM_ID));
+            assertThat(event.getAllValues()).filteredOn(value -> value instanceof com.mannschaft.app.common.event.PersonalInviteScopeClosedEvent)
+                    .singleElement().isInstanceOfSatisfying(com.mannschaft.app.common.event.PersonalInviteScopeClosedEvent.class,
+                            e -> {
+                                assertThat(e.getScopeType()).isEqualTo("TEAM");
+                                assertThat(e.getScopeId()).isEqualTo(TEAM_ID);
+                                assertThat(e.getClosureGeneration()).isEqualTo(1);
+                            });
+        }
+    }
+
+    @Nested
+    @DisplayName("unarchiveTeam")
+    class UnarchiveTeam {
+
+        @Test
+        @DisplayName("F01.2.1 2-D・§4.5: 片付けの前に解除されても、チーム行をロックして残った PENDING を同じ tx で片付ける（復元しない）。"
+                + "片付けの削除は永続化コンテキストをクリアするので、解除は片付けより前に済ませる（検分3巡目 High 1）")
+        void 解除の前に残ったPENDINGを片付ける() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            team.archive();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+            given(teamOrgLifecycleCleanupService.cancelPendingOfArchivedTeam(any(), eq("テスト")))
+                    .willAnswer(inv -> {
+                        // 片付けの前に解除が済んでいること（片付けの後の Entity の変更は detached で保存されない）
+                        assertThat(team.getArchivedAt()).isNull();
+                        return 1;
+                    });
+
+            service.unarchiveTeam(TEAM_ID);
+
+            assertThat(team.getArchivedAt()).isNull();
+            verify(teamOrgLifecycleCleanupService).cancelPendingOfArchivedTeam(any(), eq("テスト"));
+        }
+
+        @Test
+        @DisplayName("アーカイブされていないチームの解除では片付けを呼ばない")
+        void 未アーカイブなら片付けを呼ばない() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.unarchiveTeam(TEAM_ID);
+
+            org.mockito.Mockito.verifyNoInteractions(teamOrgLifecycleCleanupService);
+        }
+
+        @Test
+        @DisplayName("F01.2.1 2-D D-3T: 他ドメインの tx からの解除は、加盟の片付けを持ち込まず TeamUnarchivedEvent を発行する")
+        void 他ドメインからの解除はイベントを発行する() {
+            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
+                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
+            team.archive();
+            assertThat(team.getClosureGeneration()).as("アーカイブ（閉鎖）で閉鎖の世代が進む").isEqualTo(1L);
+            given(teamRepository.findByIdForUpdate(TEAM_ID)).willReturn(Optional.of(team));
+
+            service.unarchiveTeamDeferringAffiliationCleanup(TEAM_ID);
+
+            assertThat(team.getArchivedAt()).isNull();
+            assertThat(team.getClosureGeneration()).as("閉鎖の世代は解除しても戻らない").isEqualTo(1L);
+            org.mockito.Mockito.verifyNoInteractions(teamOrgLifecycleCleanupService);
+            org.mockito.ArgumentCaptor<Object> event = org.mockito.ArgumentCaptor.forClass(Object.class);
+            org.mockito.Mockito.verify(eventPublisher).publishEvent(event.capture());
+            assertThat(event.getValue()).isInstanceOfSatisfying(
+                    com.mannschaft.app.team.event.TeamUnarchivedEvent.class,
+                    e -> assertThat(e.getTeamId()).isEqualTo(TEAM_ID));
         }
     }
 
@@ -428,64 +533,6 @@ class TeamServiceTest {
         }
     }
 
-    @Nested
-    @DisplayName("followTeam")
-    class FollowTeam {
-
-        @Test
-        @DisplayName("異常系: ブロックされている場合TEAM_004例外")
-        void フォロー_ブロック_例外() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(true);
-
-            // When / Then
-            assertThatThrownBy(() -> service.followTeam(USER_ID, TEAM_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TEAM_004"));
-        }
-
-        @Test
-        @DisplayName("異常系: 既にSUPPORTERとして所属している場合TEAM_003例外")
-        void フォロー_既所属_例外() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(false);
-            // F00.5 Phase 5: memberships ベースの重複チェック
-            given(membershipRepository.existsActiveByUserAndScopeAndRoleKind(
-                    USER_ID, ScopeType.TEAM, TEAM_ID, RoleKind.SUPPORTER)).willReturn(true);
-
-            // When / Then
-            assertThatThrownBy(() -> service.followTeam(USER_ID, TEAM_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TEAM_003"));
-        }
-
-        @Test
-        @DisplayName("正常系: memberships に SUPPORTER として入会される")
-        void フォロー_正常_入会() {
-            // Given
-            TeamEntity team = TeamEntity.builder().name("テスト").template("sports")
-                    .visibility(TeamEntity.Visibility.GUESTS_AND_ABOVE).build();
-            given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team));
-            given(teamBlockRepository.existsByTeamIdAndUserId(TEAM_ID, USER_ID)).willReturn(false);
-            given(membershipRepository.existsActiveByUserAndScopeAndRoleKind(
-                    USER_ID, ScopeType.TEAM, TEAM_ID, RoleKind.SUPPORTER)).willReturn(false);
-
-            // When
-            service.followTeam(USER_ID, TEAM_ID);
-
-            // Then
-            verify(membershipService).join(any(MembershipCreateRequest.class));
-        }
-    }
-
     /**
      * 画像 URL 根治 Phase 1: チーム詳細（toResponse）・公開詳細（getPublicTeam）の
      * icon/banner が生 R2 キーではなく {@link MediaUrlResolver} の解決済み署名付き表示 URL に
@@ -504,7 +551,6 @@ class TeamServiceTest {
         private void stubCommonCounts() {
             given(teamFriendRepository.countFriendsByTeamId(any())).willReturn(0L);
             given(membershipRepository.countActiveByScopeAndRoleKind(any(), any(), any())).willReturn(0L);
-            given(userRoleRepository.countByTeamId(any())).willReturn(0L);
         }
 
         @Test
@@ -516,6 +562,7 @@ class TeamServiceTest {
                     .visibility(TeamEntity.Visibility.PUBLIC)
                     .iconUrl(ICON_KEY).bannerUrl(BANNER_KEY).mapEmbedUrl(MAP_EMBED)
                     .build();
+            org.springframework.test.util.ReflectionTestUtils.setField(team, "id", TEAM_ID);
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             stubCommonCounts();
             given(mediaUrlResolver.resolve(ICON_KEY)).willReturn(SIGNED_ICON);
@@ -540,6 +587,7 @@ class TeamServiceTest {
                     .slug(TEAM_SLUG).name("画像なしチーム").template("sports")
                     .visibility(TeamEntity.Visibility.PUBLIC)
                     .build();
+            org.springframework.test.util.ReflectionTestUtils.setField(team, "id", TEAM_ID);
             given(teamRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(TEAM_SLUG, TeamEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(team));
             stubCommonCounts();
             // resolver はモック既定で null を返す（resolve(null)→null の縮退を模す）

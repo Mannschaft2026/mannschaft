@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.controller;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -19,7 +20,9 @@ import com.mannschaft.app.supporter.dto.FollowStatusResponse;
 import com.mannschaft.app.supporter.service.SupporterService;
 import com.mannschaft.app.team.dto.TeamResponse;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
+import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
+import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,6 +65,8 @@ class TeamControllerTest {
     private static final String TEAM_SLUG = "test-team";
 
     @Mock private TeamService teamService;
+    @Mock private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    @Mock private TeamRestoreService teamRestoreService;
     @Mock private com.mannschaft.app.team.service.TeamOrgSummaryService teamOrgSummaryService;
     @Mock private RoleService roleService;
     @Mock private AccessControlService accessControlService;
@@ -71,6 +76,12 @@ class TeamControllerTest {
     @Mock private SupporterService supporterService;
     @Mock private FollowService followService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    @Mock private TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    // 閉鎖の適用部品。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
+    @org.mockito.Spy private com.mannschaft.app.team.service.TeamClosurePolicy teamClosurePolicy =
+            new com.mannschaft.app.team.service.TeamClosurePolicy(
+                    org.mockito.Mockito.mock(ExtendedScopeGate.class));
 
     @InjectMocks
     private TeamController controller;
@@ -185,6 +196,116 @@ class TeamControllerTest {
         verify(teamService, Mockito.never()).getAllMembers(TEAM_ID);
     }
 
+    // ========================================
+    // 管理者向け permission_groups（F01.2 02_api_design.md §メンバー一覧・F01.2.1 8-D）
+    // ========================================
+
+    private static MemberResponse.PermissionGroupRef ref(long id, String name) {
+        return new MemberResponse.PermissionGroupRef(id, name);
+    }
+
+    private void stubTeamMembers() {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("getMembers: 管理者（DEPUTY_ADMIN 以上）には DEPUTY/MEMBER の割当済み権限グループを一括取得して載せる")
+    void getMembers_attachesPermissionGroups_forAdminViewer() {
+        Pageable pageable = PageRequest.of(0, 10);
+        stubTeamMembers();
+        given(teamService.getMembers(TEAM_ID, pageable)).willReturn(PagedResponse.of(
+                List.of(new MemberResponse(1L, "管理者", null, "ADMIN", LocalDateTime.now()),
+                        new MemberResponse(2L, "担当", null, "MEMBER", LocalDateTime.now()),
+                        new MemberResponse(3L, "未割当", null, "MEMBER", LocalDateTime.now())),
+                new PagedResponse.PageMeta(3L, 0, 10, 1)));
+        given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(permissionGroupService.findAssignedGroupsByUser(TEAM_ID, "TEAM", List.of(1L, 2L, 3L)))
+                .willReturn(java.util.Map.of(1L, List.of(ref(9, "ignored-for-admin-role")),
+                        2L, List.of(ref(5, "加盟担当"))));
+
+        var body = controller.getMembers(TEAM_SLUG, pageable).getBody();
+
+        assertThat(body).isNotNull();
+        var data = body.getData();
+        // ADMIN ロールは対象外（空配列）。割当のある MEMBER は載り、未割当 MEMBER は空配列
+        assertThat(data.get(0).getPermissionGroups()).isEmpty();
+        assertThat(data.get(1).getPermissionGroups()).extracting(MemberResponse.PermissionGroupRef::id).containsExactly(5L);
+        assertThat(data.get(2).getPermissionGroups()).isEmpty();
+        verify(permissionGroupService).findAssignedGroupsByUser(TEAM_ID, "TEAM", List.of(1L, 2L, 3L));
+    }
+
+    @Test
+    @DisplayName("getMembers: 一般メンバー・非メンバーには permission_groups を載せず、権限グループの検索もしない")
+    void getMembers_omitsPermissionGroups_forNonAdminViewer() {
+        Pageable pageable = PageRequest.of(0, 10);
+        stubTeamMembers();
+        given(teamService.getMembers(TEAM_ID, pageable)).willReturn(PagedResponse.of(
+                List.of(new MemberResponse(2L, "担当", null, "MEMBER", LocalDateTime.now())),
+                new PagedResponse.PageMeta(1L, 0, 10, 1)));
+
+        var body = controller.getMembers(TEAM_SLUG, pageable).getBody();
+
+        assertThat(body).isNotNull();
+        assertThat(body.getData().get(0).getPermissionGroups()).isNull();
+        verify(permissionGroupService, Mockito.never()).findAssignedGroupsByUser(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
+    @DisplayName("getAllMembers: 管理者には同様に permission_groups を載せ、一般メンバーには載せない")
+    void getAllMembers_attachesPermissionGroups_onlyForAdminViewer() {
+        stubTeamMembers();
+        given(teamService.getAllMembers(TEAM_ID)).willReturn(
+                List.of(new MemberResponse(2L, "担当", null, "DEPUTY_ADMIN", LocalDateTime.now())));
+        given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(permissionGroupService.findAssignedGroupsByUser(TEAM_ID, "TEAM", List.of(2L)))
+                .willReturn(java.util.Map.of(2L, List.of(ref(5, "加盟担当"))));
+
+        var admin = controller.getAllTeamMembers(TEAM_SLUG).getBody();
+        assertThat(admin).isNotNull();
+        assertThat(admin.getData().get(0).getPermissionGroups()).hasSize(1);
+
+        given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        var member = controller.getAllTeamMembers(TEAM_SLUG).getBody();
+        assertThat(member).isNotNull();
+        assertThat(member.getData().get(0).getPermissionGroups()).isNull();
+    }
+
+    @Test
+    @DisplayName("getMembers: 対象チームの ADMIN/DEPUTY 割当が無い SYSTEM_ADMIN 単独には載せない（権限グループ一覧と同じスコープ管理者判定）")
+    void getMembers_omitsPermissionGroups_forSystemAdminWithoutTeamRole() {
+        Pageable pageable = PageRequest.of(0, 10);
+        stubTeamMembers();
+        given(teamService.getMembers(TEAM_ID, pageable)).willReturn(PagedResponse.of(
+                List.of(new MemberResponse(2L, "担当", null, "MEMBER", LocalDateTime.now())),
+                new PagedResponse.PageMeta(1L, 0, 10, 1)));
+        // hasRoleOrAbove は SYSTEM_ADMIN を最強ロールとして解決するため、所属の無い SYSTEM_ADMIN でも真になる
+        org.mockito.Mockito.lenient().when(accessControlService.hasRoleOrAbove(USER_ID, TEAM_ID, "TEAM", "DEPUTY_ADMIN"))
+                .thenReturn(true);
+        given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+        var body = controller.getMembers(TEAM_SLUG, pageable).getBody();
+
+        assertThat(body).isNotNull();
+        assertThat(body.getData().get(0).getPermissionGroups()).isNull();
+        verify(permissionGroupService, Mockito.never()).findAssignedGroupsByUser(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyCollection());
+    }
+
+    @Test
+    @DisplayName("MemberResponse: permissionGroups が null のときは JSON に出さない（一般メンバー向けの応答を変えない）")
+    void memberResponse_omitsNullPermissionGroupsInJson() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var plain = mapper.writeValueAsString(new MemberResponse(1L, "a", null, "MEMBER", LocalDateTime.now()));
+        assertThat(plain).doesNotContain("permissionGroups");
+        var withGroups = mapper.writeValueAsString(
+                new MemberResponse(1L, "a", null, "MEMBER", LocalDateTime.now()).withPermissionGroups(List.of(ref(5, "x"))));
+        assertThat(withGroups).contains("\"permissionGroups\":[{\"id\":5,\"name\":\"x\"}]");
+    }
+
     @Test
     @DisplayName("getTeam: 不在チームは NOT_FOUND がそのまま伝播（IDOR/エニュメレーション対策）")
     void getTeam_notFound_propagates() {
@@ -212,7 +333,7 @@ class TeamControllerTest {
     void updateTeam_200() {
         UpdateTeamRequest req = new UpdateTeamRequest();
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(teamService.updateTeam(TEAM_ID, req)).willReturn(ApiResponse.of(teamResponse()));
+        given(teamVisibilityTransitionFacade.updateTeam(TEAM_ID, req, USER_ID)).willReturn(ApiResponse.of(teamResponse()));
         assertThat(controller.updateTeam(TEAM_SLUG, req).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
@@ -225,7 +346,17 @@ class TeamControllerTest {
         denyAdminOrAbove();
         assertThatThrownBy(() -> controller.updateTeam(TEAM_SLUG, req))
                 .isInstanceOf(BusinessException.class);
-        verify(teamService, Mockito.never()).updateTeam(TEAM_ID, req);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).updateTeam(TEAM_ID, req, USER_ID);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 AC-0159-51: 事前問い合わせは PATCH と同じ checkAdminOrAbove を通し、拒否なら本体を呼ばない")
+    void getVisibilityChangePreview_403_whenNotAdmin() {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        denyAdminOrAbove();
+        assertThatThrownBy(() -> controller.getVisibilityChangePreview(TEAM_SLUG, "MEMBERS_AND_ABOVE"))
+                .isInstanceOf(BusinessException.class);
+        verify(teamVisibilityTransitionFacade, Mockito.never()).preview(TEAM_ID, "MEMBERS_AND_ABOVE");
     }
 
     @Test
@@ -288,22 +419,22 @@ class TeamControllerTest {
     @Test
     @DisplayName("restoreTeam: 204 No Content（checkSystemAdmin を必ず呼ぶ）")
     void restoreTeam_204() {
-        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        given(teamService.resolveTeamIdForRestore(TEAM_SLUG)).willReturn(TEAM_ID);
         assertThat(controller.restoreTeam(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
         // チーム ADMIN 判定（checkAdminOrAbove）ではなく SYSTEM_ADMIN 判定であることを固定する
         verify(accessControlService).checkSystemAdmin(USER_ID);
-        verify(teamService).restoreTeam(TEAM_ID);
+        verify(teamRestoreService).restoreTeam(TEAM_ID, USER_ID);
     }
 
     @Test
     @DisplayName("restoreTeam: SYSTEM_ADMIN でなければ 403 を送出し復元本体を呼ばない")
     void restoreTeam_403_whenNotSystemAdmin() {
-        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .given(accessControlService).checkSystemAdmin(USER_ID);
         assertThatThrownBy(() -> controller.restoreTeam(TEAM_SLUG))
                 .isInstanceOf(BusinessException.class);
-        verify(teamService, Mockito.never()).restoreTeam(TEAM_ID);
+        verify(teamService, Mockito.never()).resolveTeamIdForRestore(Mockito.anyString());
+        verify(teamRestoreService, Mockito.never()).restoreTeam(Mockito.anyLong(), Mockito.anyLong());
     }
 
     @Test
@@ -311,17 +442,21 @@ class TeamControllerTest {
     void getPermissionGroups_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         given(permissionGroupService.getPermissionGroups(TEAM_ID, "TEAM")).willReturn(List.of());
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
         assertThat(controller.getPermissionGroups(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        // CMP-261124-0159: ADMIN / DEPUTY の判定に親チーム上限を AND した PR-SA の門（isScopeAdminOrAbove）を通す
+        verify(scopeContentAccessGate).isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
     }
 
     @Test
     @DisplayName("getPermissionGroups: ADMIN/DEPUTY でなければ 403（権限設計の閲覧を遮断）")
     void getPermissionGroups_403_whenNotAdmin() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        denyAdminOrAbove();
+        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         assertThatThrownBy(() -> controller.getPermissionGroups(TEAM_SLUG))
-                .isInstanceOf(BusinessException.class);
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         verify(permissionGroupService, Mockito.never()).getPermissionGroups(TEAM_ID, "TEAM");
     }
 
@@ -350,7 +485,7 @@ class TeamControllerTest {
     @DisplayName("getTeamFollowers: 200 OK（メンバー一覧と同じ可視性ラダーで判定する）")
     void getTeamFollowers_200() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
-        given(followService.getTeamFollowers(TEAM_ID, 20)).willReturn(List.of());
+        given(followService.getTeamFollowers(TEAM_ID, 20, false)).willReturn(List.of());
         assertThat(controller.getTeamFollowers(TEAM_SLUG, 20).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(contentVisibilityChecker).assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
     }
@@ -364,7 +499,7 @@ class TeamControllerTest {
                 .assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
         assertThatThrownBy(() -> controller.getTeamFollowers(TEAM_SLUG, 20))
                 .isInstanceOf(BusinessException.class);
-        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20);
+        verify(followService, Mockito.never()).getTeamFollowers(TEAM_ID, 20, false);
     }
 
     // ========================================

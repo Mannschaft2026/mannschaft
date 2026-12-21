@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.visibility;
 
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hibernate.SessionFactory;
@@ -90,29 +91,28 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users (" +
-                        "email, last_name, first_name, display_name, status, " +
+                        "email_ciphertext, email_lookup, last_name, first_name, display_name, status, " +
                         "is_searchable, handle_searchable, contact_approval_required, " +
                         "online_visibility, dm_receive_from, encryption_key_version, " +
                         "locale, timezone, reporting_restricted, follow_list_visibility, " +
                         "care_notification_enabled, offline_only, " +
                         "created_at, updated_at) " +
-                        "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', " +
+                        "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', " +
                         "1, 1, 1, " +
                         "'NOBODY', 'ANYONE', 1, " +
                         "'ja', 'Asia/Tokyo', 0, 'PUBLIC', " +
                         "1, 0, " +
                         "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name, boolean deleted) {
@@ -184,7 +184,7 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     // =========================================================================
 
     @Test
-    @DisplayName("一般ユーザー × directScopes 単一 TEAM → 該当所属を返し SQL 数 ≦ 4")
+    @DisplayName("一般ユーザー × directScopes 単一 TEAM → 該当所属を返し SQL 数 ≦ 5（CMP-261124-0159 非公開チーム判定 +1）")
     void 一般ユーザー_directScopes単一TEAM() {
         // 配置: ユーザーは TEAM1 に MEMBER として所属
         insertUserRole(userId, memberRoleId, teamId1, null);
@@ -203,9 +203,10 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
         // F00.5 §8.3 で memberships 由来 MEMBER/SUPPORTER を roleByScope へマージするため、
         // memberships 専属ロール解決用の単一バッチクエリが 1 本増えた（N+1 ではなく O(1)）。
         // SQL 数の番人として、緩めすぎない正しい新下限 ≦4 で締め直す。
+        // CMP-261124-0159（F00 §20.2 規則 5）: direct に TEAM があるとき非公開チームの判定（teams の主キー IN）が 1 本増える。
         assertThat(stats.getPrepareStatementCount())
-                .as("directScopes 単一 TEAM の SQL 数は 4 以下であるべし（memberships role_kind バッチ +1）")
-                .isLessThanOrEqualTo(4L);
+                .as("directScopes 単一 TEAM の SQL 数は 5 以下であるべし（memberships role_kind バッチ +1・非公開チーム判定 +1）")
+                .isLessThanOrEqualTo(5L);
 
         assertThat(snapshot.isSystemAdmin()).isFalse();
         assertThat(snapshot.roleByScope())
@@ -215,7 +216,7 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("一般ユーザー × directScopes 複数 TEAM/ORG 混在 → 該当多件、SQL 数 ≦ 4")
+    @DisplayName("一般ユーザー × directScopes 複数 TEAM/ORG 混在 → 該当多件、SQL 数 ≦ 5（CMP-261124-0159 非公開チーム判定 +1）")
     void 一般ユーザー_directScopes複数混在() {
         insertUserRole(userId, memberRoleId, teamId1, null);
         insertUserRole(userId, memberRoleId, null, orgId1);
@@ -234,9 +235,10 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
         // SQL 数: existsSystemAdmin (1) + findByUserIdAndScopes (1) + role_name 解決 (1)
         //        + memberships role_kind バッチ (1) = 4
         // direct teams / orgs を 1 つの membership バッチに統合しているため、混在でも +1 のみ。
+        // CMP-261124-0159: 非公開チームの判定は TEAM が何件あっても 1 本（+1）。
         assertThat(stats.getPrepareStatementCount())
-                .as("directScopes 複数混在の SQL 数は 4 以下であるべし（memberships role_kind バッチ +1）")
-                .isLessThanOrEqualTo(4L);
+                .as("directScopes 複数混在の SQL 数は 5 以下であるべし（memberships role_kind バッチ +1・非公開チーム判定 +1）")
+                .isLessThanOrEqualTo(5L);
 
         assertThat(snapshot.roleByScope())
                 .hasSize(2)
@@ -247,8 +249,8 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("SystemAdmin → forSystemAdmin() を返し SQL 1 回で完結")
-    void SystemAdmin_早期return_SQL1回() {
+    @DisplayName("SystemAdmin でも早期 return せず通常の SQL を発行し、所属が無ければ全判定 false（systemAdmin 値は true）")
+    void SystemAdmin_早期returnしない() {
         insertUserRole(userId, systemAdminRoleId, null, null);
         em.flush();
         em.clear();
@@ -261,14 +263,55 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
                 Set.of(new ScopeKey("TEAM", teamId1)));
 
         assertThat(stats.getPrepareStatementCount())
-                .as("SystemAdmin は existsSystemAdminByUserId のみで完結すべし")
-                .isEqualTo(1L);
+                .as("SystemAdmin でも existsSystemAdminByUserId のみでは完結せず、通常の所属解決 SQL も発行する")
+                .isGreaterThan(1L);
 
         assertThat(snapshot.isSystemAdmin()).isTrue();
-        // SystemAdmin は 全スコープに対して true を返す
-        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isTrue();
-        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isTrue();
+        // 所属の無い SystemAdmin は全スコープに対して false（非所属と同じ）
+        assertThat(snapshot.isMemberOf(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(new ScopeKey("TEAM", teamId1))).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(new ScopeKey("TEAM", teamId1), "ADMIN")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Z-A PR4 AC5: 所属の無い SYSTEM_ADMIN も一般利用者と同じ本数の SQL を発行し（8 本以下。CMP-261124-0159 非公開チーム判定 +1）、全判定が false")
+    void ZaPr4_所属の無いSystemAdminは通常判定_一般利用者と同じSQL本数() {
+        Set<ScopeKey> direct = Set.of(new ScopeKey("TEAM", teamId1), new ScopeKey("ORGANIZATION", orgId1));
+        Set<ScopeKey> parentOrgOf = Set.of(new ScopeKey("TEAM", teamId1));
+        Set<ScopeKey> orgChain = Set.of(new ScopeKey("ORGANIZATION", orgId1));
+
+        // 同じ利用者が SYSTEM_ADMIN を持たない状態（一般の非所属者）での SQL 本数を基準にする
+        em.flush();
+        em.clear();
+        Statistics generalStats = statisticsCleared();
+        service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
+        long generalCount = generalStats.getPrepareStatementCount();
+
+        insertUserRole(userId, systemAdminRoleId, null, null);
+        em.flush();
+        em.clear();
+
+        Statistics stats = statisticsCleared();
+
+        UserScopeRoleSnapshot snapshot = service.snapshotForUser(userId, direct, parentOrgOf, orgChain);
+
+        // 上限は従来の 7 に、main の CMP-261124-0159（F00 §20.2 規則 5: direct に TEAM があるとき
+        // 非公開チームの判定が 1 本増える）を足した 8。基準は「一般利用者と同じ本数」で締める。
+        assertThat(stats.getPrepareStatementCount())
+                .as("SYSTEM_ADMIN も一般利用者と同じ経路（同じ SQL 本数）")
+                .isEqualTo(generalCount)
+                .isGreaterThan(1L)
+                .isLessThanOrEqualTo(8L);
+
+        assertThat(snapshot.isSystemAdmin()).as("値は正しく計算し続ける").isTrue();
+        ScopeKey team1 = new ScopeKey("TEAM", teamId1);
+        ScopeKey org1 = new ScopeKey("ORGANIZATION", orgId1);
+        assertThat(snapshot.isMemberOf(team1)).isFalse();
+        assertThat(snapshot.hasRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isMemberOfParentOrg(team1)).isFalse();
+        assertThat(snapshot.hasParentOrgRoleOrAbove(team1, "SUPPORTER")).isFalse();
+        assertThat(snapshot.isDescendantMemberOf(org1)).isFalse();
+        assertThat(snapshot.hasDescendantRoleOrAbove(org1, "SUPPORTER")).isFalse();
     }
 
     @Test
@@ -318,7 +361,7 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("匿名ユーザー (userId=null) は SQL を 1 回も発行しない")
+    @DisplayName("匿名ユーザー (userId=null) はメンバーシップ系の SQL を発行せず、非公開チームの判定 1 本だけ（CMP-261124-0159 §20.2 規則 8）")
     void 匿名ユーザー_SQL未発行() {
         Statistics stats = statisticsCleared();
 
@@ -328,8 +371,8 @@ class MembershipBatchQueryServiceIntegrationTest extends AbstractMySqlIntegratio
                 Set.of(new ScopeKey("TEAM", teamId1)));
 
         assertThat(stats.getPrepareStatementCount())
-                .as("匿名ユーザーは SQL を発行しないこと")
-                .isZero();
+                .as("匿名ユーザーは非公開チームの判定 1 本だけ（非公開チームの PUBLIC コンテンツも隠すため）")
+                .isEqualTo(1L);
         assertThat(snapshot.isSystemAdmin()).isFalse();
         assertThat(snapshot.roleByScope()).isEmpty();
     }

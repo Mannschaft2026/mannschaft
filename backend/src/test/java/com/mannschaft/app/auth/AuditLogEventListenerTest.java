@@ -50,17 +50,44 @@ class AuditLogEventListenerTest {
     class AuthCategory {
 
         @Test
-        @DisplayName("LoginSuccessEvent → LOGIN_SUCCESS として記録")
-        void handleLoginSuccess() {
+        @DisplayName("LoginSuccessEvent → LOGIN_SUCCESS として記録し、metadata に method と mfa=false を残す（CMP-261012-0911 判断②）")
+        void handleLoginSuccess() throws Exception {
             var event = new LoginSuccessEvent(1L, "192.168.0.1", "Mozilla/5.0", "PASSWORD");
 
             listener.handleLoginSuccess(event);
 
-            verify(auditLogService).record(
+            ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
+            verify(auditLogService).recordSync(
                     eq("LOGIN_SUCCESS"), eq(1L), isNull(),
                     isNull(), isNull(),
-                    eq("192.168.0.1"), eq("Mozilla/5.0"), isNull(), isNull()
+                    eq("192.168.0.1"), eq("Mozilla/5.0"), isNull(), metadataCaptor.capture()
             );
+            assertThat(metadataCaptor.getValue()).as("判断②: method・mfa 実施有無を最小限で保存").isNotNull();
+            var metadata = new ObjectMapper().readTree(metadataCaptor.getValue());
+            assertThat(metadata.path("method").asText()).isEqualTo("PASSWORD");
+            assertThat(metadata.path("mfa").isBoolean()).isTrue();
+            assertThat(metadata.path("mfa").asBoolean()).isFalse();
+            assertThat(metadata.has("mfa_factor")).as("2FA を経ないログインは使用要素なし").isFalse();
+        }
+
+        @Test
+        @DisplayName("CMP-261012-0911 判断①②: 2FA 経由の LOGIN_SUCCESS は sessionHash を渡し、metadata に入口方式・mfa=true・使用要素を残す")
+        void handleLoginSuccess_2FA経由() throws Exception {
+            var event = new LoginSuccessEvent(1L, "203.0.113.9", "UA/2fa", "OAUTH_GOOGLE", "session-hash-1", "TOTP");
+
+            listener.handleLoginSuccess(event);
+
+            ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
+            verify(auditLogService).recordSync(
+                    eq("LOGIN_SUCCESS"), eq(1L), isNull(),
+                    isNull(), isNull(),
+                    eq("203.0.113.9"), eq("UA/2fa"), eq("session-hash-1"), metadataCaptor.capture()
+            );
+            assertThat(metadataCaptor.getValue()).isNotNull();
+            var metadata = new ObjectMapper().readTree(metadataCaptor.getValue());
+            assertThat(metadata.path("method").asText()).isEqualTo("OAUTH_GOOGLE");
+            assertThat(metadata.path("mfa").asBoolean()).isTrue();
+            assertThat(metadata.path("mfa_factor").asText()).isEqualTo("TOTP");
         }
 
         @Test
@@ -71,7 +98,7 @@ class AuditLogEventListenerTest {
             listener.handleLoginFailed(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("LOGIN_FAILED"), isNull(), isNull(),
                     isNull(), isNull(),
                     eq("192.168.0.1"), eq("Mozilla/5.0"), isNull(),
@@ -88,7 +115,7 @@ class AuditLogEventListenerTest {
             listener.handleLogout(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("LOGOUT_SESSION"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -103,7 +130,7 @@ class AuditLogEventListenerTest {
 
             listener.handleLogout(event);
 
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("LOGOUT_ALL_SESSIONS"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(), isNull()
             );
@@ -116,7 +143,7 @@ class AuditLogEventListenerTest {
 
             listener.handleLogout(event);
 
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("LOGOUT_SESSION"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(), isNull()
             );
@@ -132,7 +159,7 @@ class AuditLogEventListenerTest {
             listener.handleTokenReplaySameDeviceRescued(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("TOKEN_REPLAY_RESCUED_SAME_DEVICE"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -152,7 +179,7 @@ class AuditLogEventListenerTest {
 
             listener.handleUserRegistered(event);
 
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("USER_REGISTERED"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(), isNull()
             );
@@ -167,7 +194,7 @@ class AuditLogEventListenerTest {
             listener.handleAccountLocked(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("ACCOUNT_LOCKED"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -185,7 +212,7 @@ class AuditLogEventListenerTest {
             listener.handleEmailChanged(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("EMAIL_CHANGED"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -208,7 +235,7 @@ class AuditLogEventListenerTest {
             listener.handleOAuthLinked(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("OAUTH_LINKED"), eq(1L), isNull(),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -228,9 +255,10 @@ class AuditLogEventListenerTest {
 
             listener.handleMfaEnabled(event);
 
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("MFA_ENABLED"), eq(1L), isNull(),
-                    isNull(), isNull(), isNull(), isNull(), isNull(), isNull()
+                    // CMP-261012-0910 AC-35: MFA_ENABLED は method を metadata に持つ（旧コンストラクタは TOTP）
+                    isNull(), isNull(), isNull(), isNull(), isNull(), eq("{\"method\":\"TOTP\"}")
             );
         }
     }
@@ -247,7 +275,7 @@ class AuditLogEventListenerTest {
             listener.handleAccountUnlocked(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("ACCOUNT_UNLOCKED"), eq(99L), eq(1L),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()
@@ -263,7 +291,7 @@ class AuditLogEventListenerTest {
             listener.handleUserFrozen(event);
 
             ArgumentCaptor<String> metadataCaptor = ArgumentCaptor.forClass(String.class);
-            verify(auditLogService).record(
+            verify(auditLogService).recordSync(
                     eq("USER_FROZEN"), eq(99L), eq(1L),
                     isNull(), isNull(), isNull(), isNull(), isNull(),
                     metadataCaptor.capture()

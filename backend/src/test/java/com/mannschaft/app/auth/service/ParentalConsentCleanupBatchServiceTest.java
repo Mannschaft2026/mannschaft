@@ -3,8 +3,10 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.ParentalConsentLinkStatus;
 import com.mannschaft.app.auth.entity.ParentalConsentLinkEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.event.ParentalConsentAccountAnonymizedEvent;
 import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.mail.outbox.EmailOutboxRequest;
 import com.mannschaft.app.mail.outbox.EmailOutboxService;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +20,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,6 +49,12 @@ class ParentalConsentCleanupBatchServiceTest {
 
     @Mock
     private EmailOutboxService emailOutboxService;
+
+    @Mock
+    private DomainEventPublisher eventPublisher;
+
+    @Mock
+    private UserEmailRotationState userEmailRotationState;
 
     // ========================================
     // テストヘルパー
@@ -97,7 +104,7 @@ class ParentalConsentCleanupBatchServiceTest {
         @DisplayName("正常_期限切れなし_何も実行されない")
         void 正常_期限切れなし_何も実行されない() {
             // given: 期限切れ PENDING リンクが存在しない
-            when(parentalConsentLinkRepository.findByStatusAndExpiresAtBefore(
+            when(parentalConsentLinkRepository.findExpiredChildUserIds(
                     eq(ParentalConsentLinkStatus.PENDING), any(LocalDateTime.class)))
                     .thenReturn(List.of());
 
@@ -105,7 +112,8 @@ class ParentalConsentCleanupBatchServiceTest {
             cleanupBatchService.execute();
 
             // then: ユーザー取得・メール送信は呼ばれない
-            verify(userRepository, never()).findById(any());
+            verify(userEmailRotationState, never()).lockForWriter();
+            verify(userRepository, never()).findByIdForUpdateIncludingDeleted(any());
             verify(emailOutboxService, never()).enqueue(any());
         }
 
@@ -117,19 +125,21 @@ class ParentalConsentCleanupBatchServiceTest {
             ParentalConsentLinkEntity expiredLink = buildExpiredPendingLink(childUserId);
             UserEntity childUser = buildChildUser(childUserId, "child@example.com");
 
-            when(parentalConsentLinkRepository.findByStatusAndExpiresAtBefore(
+            when(parentalConsentLinkRepository.findExpiredChildUserIds(
                     eq(ParentalConsentLinkStatus.PENDING), any(LocalDateTime.class)))
-                    .thenReturn(List.of(expiredLink));
-            when(userRepository.findById(childUserId)).thenReturn(Optional.of(childUser));
+                    .thenReturn(List.of(childUserId));
+            when(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).thenReturn(Optional.of(childUser));
             // APPROVED も PENDING も残っていない → 削除対象
-            when(parentalConsentLinkRepository.existsByChildUserIdAndStatusIn(
-                    eq(childUserId), any(Collection.class)))
-                    .thenReturn(false);
+            when(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId))
+                    .thenReturn(List.of(expiredLink));
 
             // when
             cleanupBatchService.execute();
 
             // then: リンクが REVOKED に更新されていること
+            var lockOrder = org.mockito.Mockito.inOrder(userEmailRotationState, userRepository);
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRepository).findByIdForUpdateIncludingDeleted(childUserId);
             assertThat(expiredLink.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
             assertThat(expiredLink.getRevokedBy()).isNull(); // SYSTEM による自動失効
         }
@@ -142,15 +152,18 @@ class ParentalConsentCleanupBatchServiceTest {
             ParentalConsentLinkEntity expiredLink = buildExpiredPendingLink(childUserId);
             UserEntity childUser = buildChildUser(childUserId, "child2@example.com");
 
-            when(parentalConsentLinkRepository.findByStatusAndExpiresAtBefore(
+            when(parentalConsentLinkRepository.findExpiredChildUserIds(
                     eq(ParentalConsentLinkStatus.PENDING), any(LocalDateTime.class)))
-                    .thenReturn(List.of(expiredLink));
-            when(userRepository.findById(childUserId)).thenReturn(Optional.of(childUser));
+                    .thenReturn(List.of(childUserId));
+            when(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).thenReturn(Optional.of(childUser));
 
             // APPROVED リンクが存在する（1回目の呼び出し = APPROVED チェック）
-            when(parentalConsentLinkRepository.existsByChildUserIdAndStatusIn(
-                    eq(childUserId), any(Collection.class)))
-                    .thenReturn(true); // APPROVED が残っている
+            ParentalConsentLinkEntity approvedLink = ParentalConsentLinkEntity.builder()
+                    .childUserId(childUserId).status(ParentalConsentLinkStatus.APPROVED)
+                    .parentEmail("approved@example.com").tokenHash("approved-fixture")
+                    .expiresAt(LocalDateTime.now().plusDays(1)).build();
+            when(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId))
+                    .thenReturn(List.of(expiredLink, approvedLink)); // APPROVED が残っている
 
             // when
             cleanupBatchService.execute();
@@ -170,14 +183,13 @@ class ParentalConsentCleanupBatchServiceTest {
             ParentalConsentLinkEntity expiredLink = buildExpiredPendingLink(childUserId);
             UserEntity childUser = buildChildUser(childUserId, "child3@example.com");
 
-            when(parentalConsentLinkRepository.findByStatusAndExpiresAtBefore(
+            when(parentalConsentLinkRepository.findExpiredChildUserIds(
                     eq(ParentalConsentLinkStatus.PENDING), any(LocalDateTime.class)))
-                    .thenReturn(List.of(expiredLink));
-            when(userRepository.findById(childUserId)).thenReturn(Optional.of(childUser));
+                    .thenReturn(List.of(childUserId));
+            when(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).thenReturn(Optional.of(childUser));
             // 両方のステータスチェックで false を返す
-            when(parentalConsentLinkRepository.existsByChildUserIdAndStatusIn(
-                    eq(childUserId), any(Collection.class)))
-                    .thenReturn(false);
+            when(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId))
+                    .thenReturn(List.of(expiredLink));
             when(userRepository.save(any())).thenReturn(childUser);
 
             // when
@@ -188,6 +200,11 @@ class ParentalConsentCleanupBatchServiceTest {
             assertThat(childUser.getEmail()).contains("@deleted.mannschaft.internal");
             // softDelete() により deletedAt が設定されている
             assertThat(childUser.getDeletedAt()).isNotNull();
+
+            ArgumentCaptor<ParentalConsentAccountAnonymizedEvent> eventCaptor =
+                    ArgumentCaptor.forClass(ParentalConsentAccountAnonymizedEvent.class);
+            verify(eventPublisher).publish(eventCaptor.capture());
+            assertThat(eventCaptor.getValue().getUserId()).isEqualTo(childUserId);
 
             // then: 削除通知メールが送信されること
             ArgumentCaptor<EmailOutboxRequest> captor = ArgumentCaptor.forClass(EmailOutboxRequest.class);
@@ -206,10 +223,11 @@ class ParentalConsentCleanupBatchServiceTest {
             Long childUserId = 4L;
             ParentalConsentLinkEntity expiredLink = buildExpiredPendingLink(childUserId);
 
-            when(parentalConsentLinkRepository.findByStatusAndExpiresAtBefore(
+            when(parentalConsentLinkRepository.findExpiredChildUserIds(
                     eq(ParentalConsentLinkStatus.PENDING), any(LocalDateTime.class)))
-                    .thenReturn(List.of(expiredLink));
-            when(userRepository.findById(childUserId)).thenReturn(Optional.empty());
+                    .thenReturn(List.of(childUserId));
+            when(userRepository.findByIdForUpdateIncludingDeleted(childUserId)).thenReturn(Optional.empty());
+            when(parentalConsentLinkRepository.findByChildUserIdForUpdate(childUserId)).thenReturn(List.of(expiredLink));
 
             // when
             cleanupBatchService.execute();

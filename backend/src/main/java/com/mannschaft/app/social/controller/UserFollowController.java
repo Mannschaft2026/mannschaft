@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
@@ -8,6 +9,10 @@ import com.mannschaft.app.social.dto.FollowListVisibilityResponse;
 import com.mannschaft.app.social.dto.FollowResponse;
 import com.mannschaft.app.social.dto.UpdateFollowListVisibilityRequest;
 import com.mannschaft.app.social.service.FollowService;
+import com.mannschaft.app.social.service.UserFollowListReader;
+import com.mannschaft.app.social.service.UserFollowStateReader;
+import com.mannschaft.app.social.dto.FollowStateResponse;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +41,29 @@ import java.util.List;
 public class UserFollowController {
 
     private final FollowService followService;
+    private final UserFollowListReader userFollowListReader;
+    private final UserFollowStateReader userFollowStateReader;
+    /** 運営アカウントの判定を取引の外で済ませる（social の読み取りを role へ越境させない。D-3T）。 */
+    private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
+    /**
+     * 相手ユーザーに対するフォロー状態（フォロー／解除ボタンの表示判定）を取得する（CMP-261008-1704 §2.4-1）。
+     *
+     * <p>相手が存在しない・有効でない・どちら向きかのブロック関係がある場合は、どれも同一の
+     * 200 {@code {following:false, canFollow:false, reason:"UNAVAILABLE"}} を返す（存在・状態・ブロックの向きを推測させない）。</p>
+     */
+    @GetMapping("/{userId}/follow-state")
+    @Operation(summary = "ユーザーへのフォロー状態取得")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @SelfScopedEndpoint("UserFollowStateReader#getFollowState は SecurityUtils.getCurrentUserId() 自身と相手の関係"
+            + "（自分のフォローの有無・ブロック関係の有無・相手の有効性）だけを返す。相手が無効・ブロック関係ありは"
+            + "理由を区別しない同一の UNAVAILABLE に畳み、他人の保護されたデータを含まない")
+    public ResponseEntity<ApiResponse<FollowStateResponse>> getFollowState(@PathVariable Long userId) {
+        Long viewerId = SecurityUtils.getCurrentUserId();
+        boolean platformAccount = platformAccountAffiliationPolicy.isPlatformAccount(viewerId);
+        return ResponseEntity.ok(ApiResponse.of(
+                userFollowStateReader.getFollowState(viewerId, userId, platformAccount)));
+    }
 
     /**
      * 他ユーザーのフォロー中一覧を取得する。
@@ -50,7 +78,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> following = followService.getUserFollowing(userId, requesterId, size);
+        List<FollowResponse> following = userFollowListReader.getUserFollowing(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(following));
     }
 
@@ -67,7 +95,7 @@ public class UserFollowController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "20") int size) {
         Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> followers = followService.getUserFollowers(userId, requesterId, size);
+        List<FollowResponse> followers = userFollowListReader.getUserFollowers(userId, requesterId, size);
         return ResponseEntity.ok(ApiResponse.of(followers));
     }
 
@@ -79,6 +107,7 @@ public class UserFollowController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @SelfScopedEndpoint("FollowService#getFollowedTeams の検索条件が (FollowerType.USER, "
             + "SecurityUtils.getCurrentUserId(), FollowerType.TEAM) のみに束縛される")
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: 個人→チームのフォローは範囲外
     public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowedTeams(
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();

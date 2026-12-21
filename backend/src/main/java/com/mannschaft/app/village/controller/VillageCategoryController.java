@@ -1,6 +1,7 @@
 package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.village.dto.VillageCategoryRequest;
 import com.mannschaft.app.village.dto.VillageCategoryResponse;
@@ -38,6 +39,7 @@ import java.util.UUID;
  * <p>{@code /api/v1/system-admin/**} は SecurityConfig で SYSTEM_ADMIN ロールに制限済みのため
  * 当該エンドポイントへの @PreAuthorize 重複付与は行わない。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "村カテゴリ", description = "村カテゴリ階層マスタ CRUD")
 @RequiredArgsConstructor

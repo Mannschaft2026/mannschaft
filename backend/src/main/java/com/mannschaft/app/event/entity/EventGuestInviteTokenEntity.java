@@ -25,8 +25,9 @@ public class EventGuestInviteTokenEntity extends BaseEntity {
     @Column(nullable = false)
     private Long eventId;
 
-    @Column(nullable = false, length = 36)
-    private String token;
+    /** 招待トークンの SHA-256 ハッシュ(hex64)。平文は保存しない（発行応答でだけ一度返す）。 */
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
 
     @Column(length = 100)
     private String label;

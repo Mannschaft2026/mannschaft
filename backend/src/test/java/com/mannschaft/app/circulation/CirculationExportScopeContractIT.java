@@ -90,7 +90,7 @@ class CirculationExportScopeContractIT extends AbstractMySqlIntegrationTest {
      * 具象型でモックすれば interface 消費者・具象型消費者の双方を満たす。</p>
      */
     @MockitoBean
-    private R2StorageService storageService;
+    private R2StorageService r2StorageService;
 
     private Long teamAId;
     private Long teamBId;
@@ -132,7 +132,7 @@ class CirculationExportScopeContractIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
 
-        given(storageService.generateDownloadUrl(anyString(), any(Duration.class)))
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
                 .willReturn("https://r2.example.com/circexport-signed-url");
     }
 
@@ -313,25 +313,25 @@ class CirculationExportScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CIRCEXPORT契約', 'テスト', 'CIRCEXPORT契約テスト', 'ACTIVE', "
+                                + "VALUES (:ciphertext, :lookup, 'CIRCEXPORT契約', 'テスト', 'CIRCEXPORT契約テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

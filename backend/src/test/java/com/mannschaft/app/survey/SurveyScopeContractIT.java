@@ -218,33 +218,33 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class UpdateSurvey {
 
         @Test
-        @DisplayName("非メンバーは403")
+        @DisplayName("非メンバーは404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateSurveyBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は403")
+        @DisplayName("非ADMINメンバー（非作成者）は404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateSurveyBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("別scope ADMINが他チームのURLを指定すると403")
+        @DisplayName("別scope ADMINが他チームのURLを指定すると404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 別scopeADMINは403() throws Exception {
             setAuth(adminTeamBId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateSurveyBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -278,7 +278,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは200")
+        @DisplayName("正当ADMINは200（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは200() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, draftSurveyTeamAId)
@@ -297,19 +297,19 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class PublishSurvey {
 
         @Test
-        @DisplayName("非メンバーは403")
+        @DisplayName("非メンバーは404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/teams/{slug}/surveys/{id}/publish", TEAM_A_SLUG, draftSurveyTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は403")
+        @DisplayName("非ADMINメンバー（非作成者）は404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/teams/{slug}/surveys/{id}/publish", TEAM_A_SLUG, draftSurveyTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -321,7 +321,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは200")
+        @DisplayName("正当ADMINは200（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは200() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(post("/api/v1/teams/{slug}/surveys/{id}/publish", TEAM_A_SLUG, draftSurveyTeamAId))
@@ -374,19 +374,19 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class DeleteSurvey {
 
         @Test
-        @DisplayName("非メンバーは403")
+        @DisplayName("非メンバーは404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(delete("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, deletableSurveyTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は403")
+        @DisplayName("非ADMINメンバー（非作成者）は404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, deletableSurveyTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -398,7 +398,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは204")
+        @DisplayName("正当ADMINは204（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは204() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{slug}/surveys/{id}", TEAM_A_SLUG, deletableSurveyTeamAId))
@@ -416,23 +416,23 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class Questions {
 
         @Test
-        @DisplayName("非メンバーは追加403")
+        @DisplayName("非メンバーは追加404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは追加403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/teams/{scopeId}/surveys/{id}/questions", teamAId, draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createQuestionBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は追加403")
+        @DisplayName("非ADMINメンバー（非作成者）は追加404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは追加403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/teams/{scopeId}/surveys/{id}/questions", teamAId, draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createQuestionBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -446,7 +446,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは追加201")
+        @DisplayName("正当ADMINは追加201（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは追加201() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(post("/api/v1/teams/{scopeId}/surveys/{id}/questions", teamAId, draftSurveyTeamAId)
@@ -456,12 +456,12 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は削除403")
+        @DisplayName("非ADMINメンバー（非作成者）は削除404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは削除403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{scopeId}/surveys/{id}/questions/{questionId}",
                             teamAId, draftSurveyTeamAId, deletableQuestionTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -493,33 +493,33 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class AddTargets {
 
         @Test
-        @DisplayName("非メンバーは403")
+        @DisplayName("非メンバーは404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/surveys/{id}/targets", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(outsiderId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("別scope ADMIN（チームBのADMIN）は403")
+        @DisplayName("別scope ADMIN（チームBのADMIN）は404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 別scopeADMINは403() throws Exception {
             setAuth(adminTeamBId);
             mockMvc.perform(post("/api/v1/surveys/{id}/targets", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(adminTeamBId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は403")
+        @DisplayName("非ADMINメンバー（非作成者）は404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/surveys/{id}/targets", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(memberTeamAId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -543,7 +543,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは201")
+        @DisplayName("正当ADMINは201（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは201() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(post("/api/v1/surveys/{id}/targets", draftSurveyTeamAId)
@@ -563,33 +563,33 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     class AddResultViewers {
 
         @Test
-        @DisplayName("非メンバーが自分を閲覧者に指定しても403")
+        @DisplayName("非メンバーが自分を閲覧者に指定しても404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/surveys/{id}/result-viewers", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(outsiderId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("別scope ADMINが自分を閲覧者に指定しても403")
+        @DisplayName("別scope ADMINが自分を閲覧者に指定しても404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 別scopeADMINは403() throws Exception {
             setAuth(adminTeamBId);
             mockMvc.perform(post("/api/v1/surveys/{id}/result-viewers", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(adminTeamBId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）が自分を閲覧者に指定しても403")
+        @DisplayName("非ADMINメンバー（非作成者）が自分を閲覧者に指定しても404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/surveys/{id}/result-viewers", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(userIdsBody(memberTeamAId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -613,7 +613,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは201")
+        @DisplayName("正当ADMINは201（メンバー作成の下書きを管理権限者が操作・CMP-261126-2258）")
         void 正当ADMINは201() throws Exception {
             setAuth(adminTeamAId);
             mockMvc.perform(post("/api/v1/surveys/{id}/result-viewers", draftSurveyTeamAId)
@@ -699,13 +699,13 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバー（非作成者）は更新403")
+        @DisplayName("非ADMINメンバー（非作成者）は更新404（他人の下書きは作成者と管理権限者以外に不在と同一の404・CMP-261126-2258）")
         void 非ADMINメンバーは更新403() throws Exception {
             setAuth(memberOrgAId);
             mockMvc.perform(patch("/api/v1/organizations/{slug}/surveys/{id}", ORG_A_SLUG, draftSurveyOrgAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateSurveyBody())))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -748,7 +748,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("DRAFTアンケートへの回答送信は409（INVALID_SURVEY_STATUS）")
+        @DisplayName("他人のDRAFTアンケートへの回答送信は404（不在と同一・CMP-261126-2258）")
         void DRAFTへの回答送信は409() throws Exception {
             setAuth(memberTeamAId);
             Map<String, Object> answer = new LinkedHashMap<>();
@@ -760,7 +760,7 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/surveys/{surveyId}/responses", draftSurveyTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
-                    .andExpect(status().isConflict());
+                    .andExpect(status().isNotFound());
         }
 
         @Test
@@ -887,25 +887,25 @@ class SurveyScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'SVAUTHZ', 'テスト', 'SVAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'SVAUTHZ', 'テスト', 'SVAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

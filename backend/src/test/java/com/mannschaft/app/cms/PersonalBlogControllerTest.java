@@ -8,10 +8,9 @@ import com.mannschaft.app.cms.dto.BlogSettingsResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
+import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogReactionService;
 import com.mannschaft.app.cms.service.UserBlogSettingsService;
@@ -41,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -54,20 +54,28 @@ class PersonalBlogControllerTest {
     private BlogPostService postService;
 
     @Mock
+    private com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
+
+    @Mock
     private UserBlogSettingsService settingsService;
 
     @Mock
     private BlogReactionService reactionService;
+
+    /** スコープ slug の付与はこの単体テストの関心外のため、入力をそのまま返す（付与自体は BlogPostScopeSlugResolverTest・BlogPostScopeSlugIT）。 */
+    @Mock
+    private BlogPostScopeSlugResolver scopeSlugResolver;
 
     @InjectMocks
     private PersonalBlogController controller;
 
     private static final Long USER_ID = 1L;
     private static final Long POST_ID = 100L;
-    private static final Long SHARE_ID = 200L;
 
     @BeforeEach
     void setUp() {
+        lenient().when(scopeSlugResolver.attach(any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(scopeSlugResolver.attachAll(any())).thenAnswer(inv -> inv.getArgument(0));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
     }
@@ -168,7 +176,7 @@ class PersonalBlogControllerTest {
         @DisplayName("正常系: 記事が更新される")
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
-                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, null);
+                    "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
             given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
@@ -209,49 +217,9 @@ class PersonalBlogControllerTest {
             PublishRequest request = new PublishRequest("PUBLISHED", null, null);
             given(postService.changeStatus(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
-            ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.changeStatus(POST_ID, request);
+            ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.changeStatus(POST_ID, request, new org.springframework.mock.web.MockHttpServletRequest());
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
-        }
-    }
-
-    // ========================================
-    // sharePost
-    // ========================================
-
-    @Nested
-    @DisplayName("sharePost")
-    class SharePost {
-
-        @Test
-        @DisplayName("正常系: 記事が共有される (201)")
-        void 記事共有_正常_201() {
-            SharePostRequest request = new SharePostRequest(10L, null);
-            SharePostResponse response = new SharePostResponse(SHARE_ID, POST_ID, 10L, null);
-            given(postService.sharePost(eq(POST_ID), eq(USER_ID), any())).willReturn(response);
-
-            ResponseEntity<ApiResponse<SharePostResponse>> result = controller.sharePost(POST_ID, request);
-
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-            assertThat(result.getBody().getData().getShareId()).isEqualTo(SHARE_ID);
-        }
-    }
-
-    // ========================================
-    // revokeShare
-    // ========================================
-
-    @Nested
-    @DisplayName("revokeShare")
-    class RevokeShare {
-
-        @Test
-        @DisplayName("正常系: 共有が取り消される (204)")
-        void 共有取消_正常_204() {
-            ResponseEntity<Void> result = controller.revokeShare(POST_ID, SHARE_ID);
-
-            assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-            verify(postService).revokeShare(POST_ID, SHARE_ID, USER_ID);
         }
     }
 
@@ -269,7 +237,7 @@ class PersonalBlogControllerTest {
             SelfReviewRequest request = new SelfReviewRequest("PUBLISH");
             given(postService.selfReview(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
-            ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.selfReview(POST_ID, request);
+            ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.selfReview(POST_ID, request, new org.springframework.mock.web.MockHttpServletRequest());
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
         }

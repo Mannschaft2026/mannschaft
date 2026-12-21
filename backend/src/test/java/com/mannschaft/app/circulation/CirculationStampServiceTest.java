@@ -9,6 +9,7 @@ import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.circulation.repository.CirculationRecipientRepository;
 import com.mannschaft.app.circulation.service.CirculationStampService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.seal.spi.OwnedSeal;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +25,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * {@link CirculationStampService} の単体テスト。
@@ -73,6 +77,133 @@ class CirculationStampServiceTest {
                 .documentId(DOCUMENT_ID).userId(USER_ID).sortOrder(0).build();
     }
 
+    /** 受信者本人の有効な印鑑（A4-5 T9: 押印は受信者行の所有者の印鑑だけを受け付ける）。DB のバリアントは FULL_NAME。 */
+    private static Optional<OwnedSeal> ownSeal(Long ownerUserId) {
+        return Optional.of(new OwnedSeal(SEAL_ID, ownerUserId, "FULL_NAME"));
+    }
+
+    /**
+     * 先行リリース 陣 A4-5 T9（CMP-261201-2347）: 押印は受信者行の所有者の有効な印鑑だけを受け付ける。
+     * 他人の印鑑・存在しない ID・論理削除済みは照会側（{@code OwnedSealLookup}）でいずれも空になり、同じ 400 で拒否する。
+     */
+    @Nested
+    @DisplayName("stamp の印鑑照合（A4-5 T9）")
+    class StampSealOwnership {
+
+        @Test
+        @DisplayName("AC-3d-2 sealVariant を改変して送っても、保存されるのは DB の印鑑のバリアント")
+        void 改変したバリアントは無視しDBの値を保存する() {
+            CirculationDocumentEntity document = createActiveDocument();
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+            given(recipientRepository.save(recipient)).willReturn(recipient);
+            given(recipientRepository.countByDocumentIdAndStatus(DOCUMENT_ID, RecipientStatus.PENDING)).willReturn(1L);
+
+            circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, "LAST_NAME", null, null), ownSeal(USER_ID));
+
+            assertThat(recipient.getSealId()).isEqualTo(SEAL_ID);
+            assertThat(recipient.getSealVariant()).isEqualTo("FULL_NAME");
+        }
+
+        @Test
+        @DisplayName("AC-3e 本人の有効な印鑑でない（他人・不在・削除済み＝照会が空）は INVALID_SEAL で、受信者・文書を変えない")
+        void 本人の印鑑でなければ拒否し何も更新しない() {
+            CirculationDocumentEntity document = createActiveDocument();
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, "FULL_NAME", null, null), Optional.empty()))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.INVALID_SEAL));
+
+            assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.PENDING);
+            assertThat(recipient.getSealId()).isNull();
+            assertThat(document.getStampedCount()).isZero();
+            verify(recipientRepository, never()).save(any());
+            verify(documentRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-3e 照会結果の所有者が受信者行の所有者と違えば INVALID_SEAL（受信者行の所有者で照合する）")
+        void 照会結果の所有者が受信者と違えば拒否() {
+            CirculationDocumentEntity document = createActiveDocument();
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, null, null, null), ownSeal(999L)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.INVALID_SEAL));
+            verify(recipientRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-3e 照会結果の印鑑 ID が要求と違えば INVALID_SEAL")
+        void 照会結果の印鑑IDが要求と違えば拒否() {
+            CirculationDocumentEntity document = createActiveDocument();
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID + 1, null, null, null), ownSeal(USER_ID)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.INVALID_SEAL));
+            verify(recipientRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-3f 照合の順序: 受信者でなければ印鑑が無効でも RECIPIENT_NOT_FOUND（既存の ACL が先に効く）")
+        void 非受信者は印鑑照合より前に拒否() {
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(createActiveDocument()));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, null, null, null), Optional.empty()))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.RECIPIENT_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("AC-3f 照合の順序: 押印済みへの再押印は印鑑が無効でも INVALID_RECIPIENT_STATUS")
+        void 押印済みは印鑑照合より前に拒否() {
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            recipient.stamp(SEAL_ID, "FULL_NAME", (short) 0, false);
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(createActiveDocument()));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, null, null, null), Optional.empty()))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.INVALID_RECIPIENT_STATUS));
+        }
+
+        @Test
+        @DisplayName("AC-3f 照合の順序: 非 ACTIVE の文書は印鑑が無効でも INVALID_DOCUMENT_STATUS")
+        void 非ACTIVEは印鑑照合より前に拒否() {
+            CirculationDocumentEntity document = CirculationDocumentEntity.builder()
+                    .scopeType("TEAM").scopeId(1L).createdBy(1L).title("テスト").body("本文").build();
+            document.cancel();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID,
+                    new StampRequest(SEAL_ID, null, null, null), Optional.empty()))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CirculationErrorCode.INVALID_DOCUMENT_STATUS));
+        }
+    }
+
     @Nested
     @DisplayName("stamp")
     class Stamp {
@@ -91,14 +222,34 @@ class CirculationStampServiceTest {
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
             given(recipientRepository.save(recipient)).willReturn(recipient);
+            given(recipientRepository.countByDocumentIdAndStatus(DOCUMENT_ID, RecipientStatus.PENDING)).willReturn(1L);
             given(circulationMapper.toRecipientResponse(recipient)).willReturn(response);
 
             // When
-            circulationStampService.stamp(DOCUMENT_ID, USER_ID, request);
+            circulationStampService.stamp(DOCUMENT_ID, USER_ID, request, ownSeal(USER_ID));
 
             // Then
             assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.STAMPED);
             assertThat(document.getStampedCount()).isEqualTo(1);
+            assertThat(document.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("他の受信者がスキップ済みで最後に押印すると完了する")
+        void 他の受信者がスキップ済みで最後に押印すると完了する() {
+            CirculationDocumentEntity document = createActiveDocument();
+            document.updateRecipientCount(2);
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+            given(recipientRepository.save(recipient)).willReturn(recipient);
+
+            circulationStampService.stamp(DOCUMENT_ID, USER_ID, new StampRequest(SEAL_ID, "CIRCLE", null, null), ownSeal(USER_ID));
+
+            assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.STAMPED);
+            assertThat(document.getStampedCount()).isEqualTo(1);
+            assertThat(document.getStatus()).isEqualTo(CirculationStatus.COMPLETED);
+            verify(documentRepository).save(document);
         }
 
         @Test
@@ -110,11 +261,13 @@ class CirculationStampServiceTest {
             CirculationDocumentEntity document = CirculationDocumentEntity.builder()
                     .scopeType("TEAM").scopeId(1L).createdBy(1L)
                     .title("テスト").body("本文").build();
+            // CMP-261126-2258: 他人の下書きは不在と同一応答になるため、「アクティブでない」は取消済みで表現する
+            document.cancel();
 
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
 
             // When & Then
-            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID, request))
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID, request, ownSeal(USER_ID)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.INVALID_DOCUMENT_STATUS));
@@ -134,7 +287,7 @@ class CirculationStampServiceTest {
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
 
             // When & Then
-            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID, request))
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, USER_ID, request, ownSeal(USER_ID)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.INVALID_RECIPIENT_STATUS));
@@ -157,6 +310,7 @@ class CirculationStampServiceTest {
             given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
             given(recipientRepository.save(recipient)).willReturn(recipient);
+            given(recipientRepository.countByDocumentIdAndStatus(DOCUMENT_ID, RecipientStatus.PENDING)).willReturn(1L);
             given(circulationMapper.toRecipientResponse(recipient)).willReturn(response);
 
             // When
@@ -164,6 +318,23 @@ class CirculationStampServiceTest {
 
             // Then
             assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.SKIPPED);
+            assertThat(document.isActive()).isTrue();
+        }
+
+        @Test
+        @DisplayName("最後の受信者がスキップすると文書が完了する")
+        void 最後の受信者がスキップすると文書が完了する() {
+            CirculationDocumentEntity document = createActiveDocument();
+            CirculationRecipientEntity recipient = createPendingRecipient();
+            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
+            given(recipientRepository.save(recipient)).willReturn(recipient);
+
+            circulationStampService.skip(DOCUMENT_ID, USER_ID);
+
+            assertThat(recipient.getStatus()).isEqualTo(RecipientStatus.SKIPPED);
+            assertThat(document.getStatus()).isEqualTo(CirculationStatus.COMPLETED);
+            verify(documentRepository).save(document);
         }
     }
 
@@ -253,7 +424,7 @@ class CirculationStampServiceTest {
                             recipient(4L, 13L, 2, RecipientStatus.PENDING),
                             recipient(5L, 14L, 2, RecipientStatus.PENDING)));
 
-            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq()))
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq(), ownSeal(11L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.SEQUENTIAL_ORDER_VIOLATION));
@@ -282,7 +453,7 @@ class CirculationStampServiceTest {
             given(recipientRepository.save(stamper)).willReturn(stamper);
             given(circulationMapper.toRecipientResponse(stamper)).willReturn(response);
 
-            circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq());
+            circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq(), ownSeal(12L));
 
             assertThat(stamper.getStatus()).isEqualTo(RecipientStatus.STAMPED);
         }
@@ -305,7 +476,7 @@ class CirculationStampServiceTest {
                             recipient(4L, 13L, 2, RecipientStatus.PENDING),
                             recipient(5L, 14L, 2, RecipientStatus.PENDING)));
 
-            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq()))
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq(), ownSeal(12L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.SEQUENTIAL_ORDER_VIOLATION));
@@ -333,7 +504,7 @@ class CirculationStampServiceTest {
             given(recipientRepository.save(stamper)).willReturn(stamper);
             given(circulationMapper.toRecipientResponse(stamper)).willReturn(response);
 
-            circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq());
+            circulationStampService.stamp(DOCUMENT_ID, 12L, stampReq(), ownSeal(12L));
 
             assertThat(stamper.getStatus()).isEqualTo(RecipientStatus.STAMPED);
         }
@@ -363,7 +534,7 @@ class CirculationStampServiceTest {
                             stamper,
                             recipient(3L, 12L, 2, RecipientStatus.PENDING)));
 
-            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq()))
+            assertThatThrownBy(() -> circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq(), ownSeal(11L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CirculationErrorCode.SEQUENTIAL_ORDER_VIOLATION));
@@ -388,7 +559,7 @@ class CirculationStampServiceTest {
             given(recipientRepository.save(stamper)).willReturn(stamper);
             given(circulationMapper.toRecipientResponse(stamper)).willReturn(response);
 
-            circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq());
+            circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq(), ownSeal(11L));
 
             assertThat(stamper.getStatus()).isEqualTo(RecipientStatus.STAMPED);
         }
@@ -407,7 +578,7 @@ class CirculationStampServiceTest {
             given(recipientRepository.save(stamper)).willReturn(stamper);
             given(circulationMapper.toRecipientResponse(stamper)).willReturn(response);
 
-            circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq());
+            circulationStampService.stamp(DOCUMENT_ID, 11L, stampReq(), ownSeal(11L));
 
             // SIMULTANEOUS は findByDocumentIdOrderBySortOrderAsc を呼ばずに素通りする
             assertThat(stamper.getStatus()).isEqualTo(RecipientStatus.STAMPED);

@@ -1,6 +1,7 @@
 package com.mannschaft.app.memberinfo.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.memberinfo.MemberInfoErrorCode;
 import com.mannschaft.app.memberinfo.TeamMemberInfoFieldEntity;
@@ -10,17 +11,14 @@ import com.mannschaft.app.memberinfo.TeamMemberInfoResponseRepository;
 import com.mannschaft.app.memberinfo.dto.MemberInfoResponseMeItem;
 import com.mannschaft.app.memberinfo.dto.MemberInfoStatusResponse;
 import com.mannschaft.app.memberinfo.dto.UpsertMemberInfoResponseRequest;
-import com.mannschaft.app.common.i18n.UserLocaleCache;
-import com.mannschaft.app.notification.NotificationScopeType;
-import com.mannschaft.app.notification.service.NotificationHelper;
+import com.mannschaft.app.memberinfo.event.MemberInfoUpdateReminderNotificationEvent;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.MessageSource;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -32,12 +30,11 @@ public class MemberInfoResponseService {
     private final TeamMemberInfoFieldRepository fieldRepository;
     private final TeamMemberInfoResponseRepository responseRepository;
     private final AccessControlService accessControlService;
-    private final NotificationHelper notificationHelper;
-    private final MessageSource messageSource;
-    private final UserLocaleCache userLocaleCache;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public List<MemberInfoResponseMeItem> getMyResponses(Long teamId, Long userId) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> fields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         List<TeamMemberInfoResponseEntity> responses =
@@ -70,7 +67,7 @@ public class MemberInfoResponseService {
 
     @Transactional
     public void upsertMyResponses(Long teamId, Long userId, UpsertMemberInfoResponseRequest request) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> activeFields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         Map<Long, TeamMemberInfoFieldEntity> fieldMap = activeFields.stream()
@@ -122,7 +119,7 @@ public class MemberInfoResponseService {
     }
 
     public MemberInfoStatusResponse getStatus(Long teamId, Long userId) {
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> fields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         List<TeamMemberInfoResponseEntity> allResponses = responseRepository.findByTeamId(teamId);
@@ -189,20 +186,6 @@ public class MemberInfoResponseService {
             throw new BusinessException(MemberInfoErrorCode.REMIND_TOO_SOON);
         }
 
-        Locale locale = Locale.forLanguageTag(userLocaleCache.getLocale(targetUserId));
-        notificationHelper.notify(
-            targetUserId, "MEMBER_INFO_UPDATE_REMINDER",
-            messageSource.getMessage(
-                "notification.memberinfo.updateReminder.title", null,
-                "情報の更新をお願いします", locale),
-            messageSource.getMessage(
-                "notification.memberinfo.updateReminder.body",
-                new Object[]{fields.get(0).getFieldName()},
-                "「" + fields.get(0).getFieldName() + "」等の情報を更新してください。", locale),
-            "TEAM_MEMBER_INFO", teamId,
-            NotificationScopeType.TEAM, teamId,
-            "/teams/" + teamId + "/member-info", requestUserId);
-
         for (TeamMemberInfoFieldEntity field : fields) {
             TeamMemberInfoResponseEntity resp =
                 responseRepository.findByUserIdAndFieldId(targetUserId, field.getId())
@@ -217,6 +200,13 @@ public class MemberInfoResponseService {
                 responseRepository.save(resp);
             }
         }
+
+        // 付随通知は業務TX内では「イベント発行だけ」を行う（原則5 / Issue #2997）。実通知は
+        // MemberInfoUpdateReminderNotificationListener が AFTER_COMMIT・非同期で受信者1件として配送する。
+        // 通知の永続化失敗が last_reminder_sent_at の記録（クールダウンの冪等キー）を巻き戻さず、
+        // この TX がロールバックしたときは通知も作られない。
+        eventPublisher.publishEvent(new MemberInfoUpdateReminderNotificationEvent(
+            teamId, targetUserId, fields.get(0).getId(), requestUserId));
     }
 
     private boolean isOverdue(TeamMemberInfoResponseEntity resp, TeamMemberInfoFieldEntity field) {

@@ -35,7 +35,7 @@ import java.util.List;
  *       DELETED ガードも上位で自動的に効く（fail-closed）。</li>
  *   <li>scopeType は {@code TEAM / ORGANIZATION / COMMITTEE} だが、F00 Phase B 範囲では
  *       TEAM / ORGANIZATION のみ正しく解決される。COMMITTEE はメンバーシップ解決対象外で
- *       MEMBERS_ONLY だと SystemAdmin 以外不可視（fail-closed）。</li>
+ *       MEMBERS_ONLY だと 誰も不可視（fail-closed）。</li>
  * </ul>
  *
  * <p>判定パイプラインのすべて（実存確認 → snapshot 構築 → status × visibility 評価 →
@@ -48,6 +48,7 @@ public class ActivityResultVisibilityResolver
 
     /** 機能側 Repository（実存確認込み Projection 取得用、SQL 1）。 */
     private final ActivityResultRepository activityResultRepository;
+    private final com.mannschaft.app.common.activityschedule.AutomaticActivityActualPolicy automaticPolicy;
 
     /**
      * Spring DI コンストラクタ。
@@ -68,10 +69,12 @@ public class ActivityResultVisibilityResolver
             VisibilityTemplateEvaluator templateEvaluator,
             VisibilityMetrics visibilityMetrics,
             @Autowired(required = false) FollowBatchService followBatchService,
-            @Autowired(required = false) AuditLogService auditLogService) {
+            @Autowired(required = false) AuditLogService auditLogService,
+            com.mannschaft.app.common.activityschedule.AutomaticActivityActualPolicy automaticPolicy) {
         super(membershipBatchQueryService, templateEvaluator, visibilityMetrics,
                 followBatchService, auditLogService);
         this.activityResultRepository = activityResultRepository;
+        this.automaticPolicy = automaticPolicy;
     }
 
     @Override
@@ -84,6 +87,12 @@ public class ActivityResultVisibilityResolver
         return activityResultRepository.findVisibilityProjectionsByIdIn(ids);
     }
 
+    /** autoは作者/SystemAdmin短絡の前に判定する。metadata閲覧例外はF00 actualへ入れない。 */
+    @Override
+    protected List<ActivityResultVisibilityProjection> loadProjections(Collection<Long> ids, Long viewerUserId) {
+        return automaticPolicy.filterEligible(loadProjections(ids), viewerUserId);
+    }
+
     @Override
     protected StandardVisibility toStandard(ActivityVisibility visibility) {
         return ActivityVisibilityMapper.toStandard(visibility);
@@ -93,7 +102,7 @@ public class ActivityResultVisibilityResolver
      * status 軸のマッピング（F06.4 下書き対応）。
      *
      * <p>{@link com.mannschaft.app.activity.ActivityStatus#DRAFT} は
-     * {@link ContentStatus#DRAFT}（作成者・SystemAdmin のみ可視）、PUBLISHED は
+     * {@link ContentStatus#DRAFT}（作成者本人のみ可視）、PUBLISHED は
      * {@link ContentStatus#PUBLISHED}（visibility 評価に進む）へ写像する。
      * これにより「DRAFT はスコープ一覧に非表示・作成者のみ閲覧可」が F00 正準で担保される。</p>
      */

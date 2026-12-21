@@ -202,7 +202,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
             allocationId = allocation.getId();
 
             ShiftBudgetConsumptionEntity consumption = consumptionRepository.save(
-                    ShiftBudgetConsumptionEntity.builder()
+                    ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15))
                             .allocationId(allocationId)
                             .shiftId(scheduleId)
                             .slotId(slotId)
@@ -300,13 +300,22 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-05 既に ARCHIVED のシフトを再度 ARCHIVED にしても二重減算しない")
-    void 再アーカイブは冪等() {
+    @DisplayName("AC-05 再ARCHIVEDは409で拒否され消化・公開履歴・関連依頼を変えない")
+    void 再アーカイブは拒否され二重減算しない() {
         archive();
         awaitConsumptionStatus("CANCELLED");
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(todoStatus()).isEqualTo("CANCELLED"));
+        var before = scheduleSnapshot();
+        var requestBefore = changeRequestSnapshot();
+        String todoBefore = todoStatus();
 
-        archive();
-
+        // CMP-260903-0658: 同状態への遷移は許可しない。二重減算防止の契約は維持する。
+        assertThatThrownBy(this::archive).isInstanceOfSatisfying(BusinessException.class, ex ->
+                assertThat(ex.getErrorCode().getCode()).isEqualTo("SHIFT_012"));
+        assertThat(scheduleSnapshot()).isEqualTo(before);
+        assertThat(changeRequestSnapshot()).isEqualTo(requestBefore);
+        assertThat(todoStatus()).isEqualTo(todoBefore);
         assertStableConsumedAmount();
     }
 
@@ -358,18 +367,42 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-13 PUBLISHED から ADJUSTING への後戻り（公開取消）でも消化が残らない")
-    void 公開取消でも消化が残らない() {
-        // ShiftScheduleEntity#startAdjusting には遷移ガードが無く、PUBLISHED からの後戻りは
-        // 実際に成立する（entity のメソッドは status を無条件に上書きするだけ）。
-        // 成立する以上、公開時に積んだ消化を置き去りにしてはならない。
+    @DisplayName("AC-13 公開取消（PUBLISHED→ADJUSTING）のコミット後、PLANNED 消化が CANCELLED になり公開日時は残る（CMP-260910-1812）")
+    void 公開取消で消化が取り消される() {
+        var before = scheduleSnapshot();
+
         transition("ADJUSTING");
 
-        assertThat(scheduleStatus())
-                .as("後戻り遷移が実際に成立していること（この前提が崩れたら本検体の意味が変わる）")
-                .isEqualTo("ADJUSTING");
         awaitConsumptionStatus("CANCELLED");
-        assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(consumedAmount())
+                .as("公開取消で消化を残すと allocation が SHIFT_BUDGET_012 で削除不能になる")
+                .isEqualByComparingTo(BigDecimal.ZERO);
+        var after = scheduleSnapshot();
+        assertThat(after.get("status")).isEqualTo("ADJUSTING");
+        assertThat(after.get("published_at")).as("公開日時は残す").isEqualTo(before.get("published_at"));
+        assertThat(after.get("published_by")).as("公開者は残す").isEqualTo(before.get("published_by"));
+        await().during(Duration.ofSeconds(2)).atMost(8, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(todoStatus()).as("公開取消は Todo を取り消さない（アーカイブではない）").isEqualTo("OPEN");
+            assertThat(changeRequestStatus()).as("公開取消は変更依頼を取り下げない").isEqualTo("OPEN");
+        });
+    }
+
+    @Test
+    @DisplayName("AC-13b 公開済みから希望収集中への2段の後戻りは409で拒否されPLANNED消化・Todo・依頼を変えない（CMP-260910-1812）")
+    void 二段の後戻りは拒否され予算と関連データを変えない() {
+        var before = scheduleSnapshot();
+        var requestBefore = changeRequestSnapshot();
+        assertThatThrownBy(() -> transition("COLLECTING"))
+                .isInstanceOfSatisfying(BusinessException.class, ex ->
+                        assertThat(ex.getErrorCode().getCode()).isEqualTo("SHIFT_012"));
+        assertThat(scheduleSnapshot()).isEqualTo(before);
+        assertThat(changeRequestSnapshot()).isEqualTo(requestBefore);
+        await().during(Duration.ofSeconds(2)).atMost(8, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(consumptionStatus()).isEqualTo("PLANNED");
+            assertThat(consumedAmount()).isEqualByComparingTo(CONSUMED);
+            assertThat(todoStatus()).isEqualTo("OPEN");
+            assertThat(changeRequestStatus()).isEqualTo("OPEN");
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -455,6 +488,15 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     private String scheduleStatus() {
         return jdbcTemplate.queryForObject(
                 "SELECT status FROM shift_schedules WHERE id = ?", String.class, scheduleId);
+    }
+
+    private java.util.Map<String, Object> scheduleSnapshot() {
+        return jdbcTemplate.queryForMap("SELECT status, version, published_at, published_by, updated_at "
+                + "FROM shift_schedules WHERE id = ?", scheduleId);
+    }
+
+    private java.util.Map<String, Object> changeRequestSnapshot() {
+        return jdbcTemplate.queryForMap("SELECT status, version, updated_at FROM shift_change_requests WHERE id = ?", changeRequestId);
     }
 
     private String todoStatus() {
@@ -564,25 +606,25 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     }
 
     private Long insertUser(String email) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CMP1445', 'テスト', 'CMP1445 管理者', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CMP1445', 'テスト', 'CMP1445 管理者', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", columns.ciphertext())
+                .setParameter("emailLookup", columns.lookup())
                 .executeUpdate();
         em.flush();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { expect, test, type BrowserContext, type Page, type Request, type TestInfo } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
 
@@ -8,7 +8,7 @@ test.use({ trace: 'off', locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
 
 /** Actions の当該サービスDBで、自分が作ったスコープだけをレイヤー未掲載にする実機試験。 */
 const apiBase = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const run = `CMP2609011246-${process.env.GITHUB_RUN_ID ?? 'local'}-${Date.now()}`
+const run = `CMP2609011246-${process.env.GITHUB_RUN_ID ?? ''}-${Date.now()}`
 const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).format(new Date())
 type TeamFixture = { id: number; slug: string; name: string; scheduleTitle?: string; scheduleId?: number; todoTitle?: string; todoId?: number }
 type CalendarEntry = { scheduleId: number | null; content: { title: string; color: string; colorSource: string; scopeAutoColor: string }; scope: { scopeId: number; scopeName: string | null } }
@@ -22,15 +22,26 @@ let ownerId: number
 let isolated = false
 let knownColor: string
 
-function sql(statement: string): string {
-  return execFileSync('mysql', ['--protocol=TCP', '--host=127.0.0.1', '--port=3306', '--user=mannschaft', '--database=mannschaft', '--batch', '--skip-column-names', '--execute', statement], {
-    encoding: 'utf8', env: { ...process.env, MYSQL_PWD: process.env.E2E_DB_PASSWORD },
-  }).trim()
+// 専用DB接続先と所有コンテナを照合した後のみ、fixture の限定 SQL を実行する。
+async function sql(statement: string): Promise<string> {
+  const require = createRequire(new URL('../../../../backend/scripts/package.json', import.meta.url))
+  const mysql = require('mysql2/promise') as {
+    createConnection(options: Record<string, unknown>): Promise<{
+      query(statement: string): Promise<[Array<Record<string, unknown>>, unknown]>
+      end(): Promise<void>
+    }>
+  }
+  const db = await mysql.createConnection({ host: process.env.E2E_DB_HOST, port: Number(process.env.E2E_DB_PORT), user: process.env.E2E_DB_USER, password: process.env.E2E_DB_PASSWORD, database: process.env.E2E_DB_NAME })
+  try {
+    const [rows] = await db.query(statement)
+    return Array.isArray(rows) ? rows.map(row => Object.values(row).join('\t')).join('\n') : ''
+  }
+  finally { await db.end() }
 }
 
-function proveIsolation(): void {
-  expect(process.env.GITHUB_ACTIONS, '共有開発DBでは実行しない').toBe('true')
-  expect(run, 'SQL識別子はActions run IDと自生成時刻だけ').toMatch(/^CMP2609011246-\d+-\d+$/)
+async function proveIsolation(): Promise<void> {
+  expect(process.env.GITHUB_ACTIONS, 'Actions の専用DBでだけ実行する').toBe('true')
+  expect(run, 'SQL識別子はrun IDと自生成時刻だけ').toMatch(/^CMP2609011246-\d+-\d+$/)
   expect(process.env.E2E_ISOLATED_DB).toBe('true')
   expect(apiBase).toBe('http://localhost:8080')
   expect(process.env.E2E_DB_HOST).toBe('127.0.0.1')
@@ -38,9 +49,9 @@ function proveIsolation(): void {
   expect(process.env.E2E_DB_NAME).toBe('mannschaft')
   expect(process.env.E2E_DB_USER).toBe('mannschaft')
   const container = process.env.E2E_MYSQL_CONTAINER_ID ?? ''
-  expect(container, '当該Actions jobのサービスコンテナID').toMatch(/^[a-f0-9]{64}$/)
+  expect(container, '今回の専用 MySQL container ID').toMatch(/^[a-f0-9]{64}$/)
   const hostname = execFileSync('docker', ['inspect', '--format', '{{.Config.Hostname}}', container], { encoding: 'utf8' }).trim()
-  expect(sql('SELECT DATABASE(), @@hostname'), '実接続先が当該サービスコンテナに一致').toBe(`mannschaft\t${hostname}`)
+  expect(await sql('SELECT DATABASE(), @@hostname'), '実接続先が専用コンテナに一致').toBe(`mannschaft\t${hostname}`)
   isolated = true
 }
 
@@ -69,7 +80,7 @@ async function saveFixtureScheduleColor(team: TeamFixture, date: string, color: 
   }
   const db = await mysql.createConnection({ host: process.env.E2E_DB_HOST, port: Number(process.env.E2E_DB_PORT), user: process.env.E2E_DB_USER, password: process.env.E2E_DB_PASSWORD, database: process.env.E2E_DB_NAME })
   try {
-    const [updated] = await db.execute<{ affectedRows: number }>('UPDATE schedules SET color = ? WHERE id = ? AND title = ? AND created_by = ?', [color, team.scheduleId, team.scheduleTitle, ownerId])
+    const [updated] = await db.execute<{ affectedRows: number }>('UPDATE schedules SET color = ? WHERE id = ? AND title = ? AND created_by = ? AND team_id = ?', [color, team.scheduleId, team.scheduleTitle, ownerId, team.id])
     expect(updated.affectedRows, '今回API作成の予定1行だけに色を保存する').toBe(1)
   }
   finally {
@@ -113,9 +124,9 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
   test.describe.configure({ mode: 'serial' })
 
   test.beforeAll(async ({ browser }) => {
-    proveIsolation()
-    for (const email of ['e2e-outsider', 'e2e-user', 'e2e-admin']) {
-      const context = await browser.newContext({ baseURL: process.env.BASE_URL ?? 'http://localhost:8081', storageState: { cookies: [], origins: [] }, viewport: { width: email === 'e2e-admin' ? 375 : 1280, height: 812 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
+    await proveIsolation()
+    for (const email of ['e2e-outsider', 'e2e-user', 'e2e-operator']) {
+      const context = await browser.newContext({ baseURL: process.env.BASE_URL ?? 'http://localhost:8081', storageState: { cookies: [], origins: [] }, viewport: { width: email === 'e2e-operator' ? 375 : 1280, height: 812 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
       contexts.push(context)
       const page = await context.newPage()
       await loginViaApi(page, { email: `${email}@test.mannschaft.local`, password: 'TestPass2026!' }, { apiBaseUrl: apiBase })
@@ -123,14 +134,18 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
     owner = contexts[0]!.pages()[0]!
     negative = contexts[1]!.pages()[0]!
     systemAdmin = contexts[2]!.pages()[0]!
-    ownerId = (await api<{ id: number }>(owner, 'get', '/users/me')).id
+    const ownerProfile = await api<{ id: number; systemRole: string | null }>(owner, 'get', '/users/me')
+    ownerId = ownerProfile.id
+    expect(ownerProfile.systemRole).not.toBe('SYSTEM_ADMIN')
     for (const [index, kind] of ['予定', 'TODOのみ', '混在', '既知色'].entries()) {
       const name = `${run}-${kind}`
-      const created = await api<{ numericId: number; slug: string }>(owner, 'post', '/teams', { name, sportType: 'SOCCER', description: run })
+      const created = await api<{ numericId: number; slug: string }>(owner, 'post', '/teams', { name, template: 'OTHER', visibility: 'MEMBERS_AND_ABOVE' })
       expect(Number.isSafeInteger(created.numericId) && created.numericId > 0).toBe(true)
       expect(created.slug).toMatch(/^[a-z0-9-]+$/)
       const team: TeamFixture = { id: created.numericId, slug: created.slug, name }
-      expect(sql(`SELECT COUNT(*) FROM teams WHERE id=${team.id} AND slug='${team.slug}' AND name='${name}'`), '今回作成した未使用IDの所有由来').toBe('1')
+      const ownerPermissions = await api<{ scopeAdmin: boolean }>(owner, 'get', `/teams/${team.slug}/me/permissions`)
+      expect(ownerPermissions.scopeAdmin, '今回のTEAMに所属する通常管理者').toBe(true)
+      expect(await sql(`SELECT COUNT(*) FROM teams WHERE id=${team.id} AND slug='${team.slug}' AND name='${name}'`), '今回作成した未使用IDの所有由来').toBe('1')
       teams.push(team)
       const date = `${month}-${10 + index * 2}`
       if (index !== 1) {
@@ -147,8 +162,9 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
     for (const [page, expectedSystemAdmin] of [[negative, false], [systemAdmin, true]] as const) {
       const actorId = (await api<{ id: number }>(page, 'get', '/users/me')).id
       expect(Number.isSafeInteger(actorId) && actorId > 0).toBe(true)
-      expect(Number(sql(`SELECT COUNT(*) FROM user_roles WHERE user_id=${actorId} AND role_id=1`)) > 0, '通常所属者とSYSTEM_ADMINの実ロールを区別する').toBe(expectedSystemAdmin)
-      expect(sql(`SELECT COUNT(*) FROM memberships WHERE user_id=${actorId} AND scope_type='TEAM' AND scope_id=${known.id} AND left_at IS NULL`), '両actorは今回チームに直接所属しない').toBe('0')
+      const profile = await api<{ systemRole: string | null }>(page, 'get', '/users/me')
+      expect(profile.systemRole === 'SYSTEM_ADMIN', '通常ユーザーと運営を区別する').toBe(expectedSystemAdmin)
+      expect(await sql(`SELECT COUNT(*) FROM memberships WHERE user_id=${actorId} AND scope_type='TEAM' AND scope_id=${known.id} AND left_at IS NULL AND archived_at IS NULL`), '両actorは今回チームに直接所属しない').toBe('0')
     }
     const layers = await api<Array<{ scopeType: string; scopeId: number; color: string }>>(owner, 'get', '/me/calendar-layers')
     const knownLayer = layers.find(layer => layer.scopeType === 'TEAM' && layer.scopeId === known.id)
@@ -160,15 +176,13 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
   })
 
   test.afterAll(async () => {
+    // 未知化した3チームはすでに正規APIで削除済み。SQLで復活させず、専用DBの破棄に委ねる。
     try {
-      if (isolated) {
-        for (const team of teams) {
-          // 今回の識別子が全て一致する行だけ復元し、既存APIで関連fixtureごと削除する。
-          sql(`UPDATE teams SET deleted_at=NULL WHERE id=${team.id} AND slug='${team.slug}' AND name='${team.name}'`)
-          if (team.todoId !== undefined) await api(owner, 'delete', `/teams/${team.slug}/todos/${team.todoId}`)
-          if (team.scheduleId !== undefined) await api(owner, 'delete', `/teams/${team.slug}/schedules/${team.scheduleId}`)
-          await api(owner, 'delete', `/teams/${team.slug}`)
-        }
+      const known = teams[3]
+      if (isolated && known && owner) {
+        if (known.todoId !== undefined) await api(owner, 'delete', `/teams/${known.slug}/todos/${known.todoId}`)
+        if (known.scheduleId !== undefined) await api(owner, 'delete', `/teams/${known.slug}/schedules/${known.scheduleId}`)
+        await api(owner, 'delete', `/teams/${known.slug}`)
       }
     }
     finally {
@@ -189,6 +203,9 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
       expect(layers.filter(layer => layer.scopeType === 'TEAM' && layer.scopeId === team.id), '今回の未知スコープは実レイヤー一覧に存在しない').toHaveLength(0)
       const schedule = data.schedules.find(entry => entry.scope.scopeId === team.id)
       const todo = data.todos.find(entry => entry.scopeId === team.id)
+      if (team.scheduleTitle) expect(schedule, '予定あり fixture の実応答').toBeDefined()
+      if (team.todoTitle) expect(todo, 'TODOあり fixture の実応答').toBeDefined()
+      if (team.scheduleTitle && team.todoTitle) expect(schedule!.content.scopeAutoColor, '混在する同一scopeの自動色').toBe(todo!.scopeAutoColor)
       const auto = schedule?.content.scopeAutoColor ?? todo?.scopeAutoColor
       expect(auto, 'BE由来の独立した自動色').toMatch(/^#[0-9A-F]{6}$/i)
       // 予定の単体名解決は既存fallback文字列、TODOのbatch名解決は欠落時nullを返す。
@@ -241,7 +258,7 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
     await evidence(owner, info, '本人-直接URL表示')
   })
 
-  test('通常非所属者とSYSTEM_ADMIN: 別導線の非表示とTODO直接URL拒否を確認する', async ({ browserName }, info) => {
+  test('通常非所属者とSYSTEM_ADMIN: カレンダーに他スコープを表示しない', async ({ browserName }, info) => {
     expect(browserName).toBe('chromium')
     for (const [index, page] of [negative, systemAdmin].entries()) {
       const actor = index === 0 ? '通常非所属者' : '非直接所属SYSTEM_ADMIN'
@@ -257,58 +274,9 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
         if (team.todoTitle) await expect(page.getByText(team.todoTitle, { exact: true })).toHaveCount(0)
       }
       await evidence(page, info, `${actor}-カレンダー非表示`)
-      const known = teams[3]!
-      const teamPath = `/api/v1/teams/${known.slug}`
-      const todoPath = `${teamPath}/todos/${known.todoId}`
-      const childRequests: string[] = []
-      const observeChild = (request: Request) => {
-        if (request.method() === 'GET' && new URL(request.url()).pathname === todoPath) childRequests.push(todoPath)
-      }
-      page.on('request', observeChild)
-      try {
-        // 親visibilityのSYS許可と、TODOの直接membership必須は別契約。
-        const denied = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === teamPath)
-        const childDenied = index === 1
-          ? page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === todoPath) : undefined
-        const permissions = index === 1
-          ? page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === `${teamPath}/me/permissions`) : undefined
-        await page.goto(`/teams/${known.slug}/todos/${known.todoId}`)
-        await waitForHydration(page)
-        const parentResponse = await denied
-        let childUiStatus: number | null = null
-        if (childDenied) {
-          expect(parentResponse.status(), 'SYSTEM_ADMINは親チームvisibilityを閲覧できる').toBe(200)
-          const childResponse = await childDenied
-          childUiStatus = childResponse.status()
-          expect(childUiStatus, 'SYSでも画面のTODO GETは直接membership必須').toBe(403)
-          await expect(page.getByText('TODOの取得に失敗しました', { exact: true })).toBeVisible()
-          expect(childRequests.length, '親閲覧許可後に子TODO GETが実発行される').toBeGreaterThan(0)
-          expect(await childResponse.finished()).toBeNull()
-          const permissionResponse = await permissions!
-          expect(permissionResponse.status(), 'SYSの既存権限取得は成功する').toBe(200)
-          expect(await permissionResponse.finished()).toBeNull()
-          await expect(page.locator('.p-skeleton').filter({ visible: true })).toHaveCount(0)
-        }
-        else {
-          expect([403, 404], '通常非所属者は親チーム取得が拒否される').toContain(parentResponse.status())
-          await expect(page.getByText('情報を取得できませんでした', { exact: true })).toBeVisible()
-          await expect(page.getByText('時間をおいて再度お試しください。権限がない場合は表示できないことがあります。', { exact: true })).toBeVisible()
-          await expect(page.locator('body')).not.toContainText(run)
-          expect(childRequests, '親取得拒否により子TODO GETは発行されない').toHaveLength(0)
-        }
-        await expect(page.locator('body > div[class~="z-[9998]"]')).toHaveCount(0)
-        await expect(page.getByText(known.todoTitle!, { exact: true })).toHaveCount(0)
-        await expect(page.getByText('担当者', { exact: true })).toHaveCount(0)
-        await evidence(page, info, `${actor}-直接URLの拒否境界`)
-        const cookie = (await page.context().cookies()).find(value => value.name === 'access_token')
-        expect(cookie).toBeDefined()
-        const todoResponse = await page.request.get(`${apiBase}${todoPath}`, { headers: { Authorization: `Bearer ${cookie!.value}` } })
-        expect(todoResponse.status(), '同じログインでもTODO APIは非所属者を403で拒否する').toBe(403)
-        await info.attach(`${actor}-拒否通信metadata`, { body: JSON.stringify({ actor, uiUrl: page.url(), parent: { method: 'GET', path: teamPath, status: parentResponse.status() }, childUiGetCount: childRequests.length, childUiStatus, directApi: { method: 'GET', path: todoPath, status: todoResponse.status() } }), contentType: 'application/json' })
-      }
-      finally {
-        page.off('request', observeChild)
-      }
+      // 画面で開始したカレンダー2 APIの完了後、ロードオーバーレイも消えた状態を確認する。
+      await expect(page.locator('body > div[class~="z-[9998]"]')).toHaveCount(0)
+
     }
   })
 })

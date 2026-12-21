@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.BillingPlanChangeConfirmationService.PaymentFailureDisposition;
+import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -14,6 +16,8 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingSubscripti
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -73,12 +77,16 @@ public class BillingSubscriptionWebhookService {
     /** PR6b-1 第7隊: upgrade 確定の原子性（AC-37〜45）。 */
     private final BillingPlanChangeConfirmationService planChangeConfirmationService;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
+    private final BillingCustomerJpaRepository billingCustomers;
+    private final BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
 
     /**
      * {@code checkout.session.completed} を処理する（billing 所有＝metadata に billingContractId あり）。
      *
      * @return billing が処理したら {@code true}（呼び出し側はフォールバックしない）。billing 非所有なら {@code false}。
      */
+    @Transactional
     public boolean handleCheckoutCompletedIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (!CHECKOUT_COMPLETED.equals(event.type()) || event.billingContractId() == null) {
@@ -115,6 +123,7 @@ public class BillingSubscriptionWebhookService {
     /**
      * {@code checkout.session.expired} を処理する（billing 所有＝metadata に billingContractId あり）。
      */
+    @Transactional
     public boolean handleCheckoutExpiredIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (!CHECKOUT_EXPIRED.equals(event.type()) || event.billingContractId() == null) {
@@ -150,6 +159,7 @@ public class BillingSubscriptionWebhookService {
      *
      * @return billing の subscription なら処理して {@code true}。無関係（F08.9 会費 等）なら {@code false}。
      */
+    @Transactional
     public boolean handleSubscriptionEventIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (event.type() != null && event.type().startsWith(INVOICE_EVENT_PREFIX)) {
@@ -157,13 +167,14 @@ public class BillingSubscriptionWebhookService {
         }
 
         String subscriptionId = event.subscriptionId();
-        if (subscriptionId == null
-                || billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionId).isEmpty()) {
+        Optional<BillingContractEntity> subscriptionContract = subscriptionId == null ? Optional.empty()
+                : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionId);
+        if (subscriptionContract.isEmpty()) {
             // billing の subscription ではない → F08.9 会費側へフォールバック（相互 no-op・AC-38）。
             return false;
         }
         if (SUBSCRIPTION_UPDATED.equals(event.type())) {
-            return handleSubscriptionUpdatedForRecovery(event, subscriptionId);
+            return handleSubscriptionUpdatedForRecovery(event, subscriptionContract.get());
         }
         if (SUBSCRIPTION_PENDING_UPDATE_EXPIRED.equals(event.type())) {
             return handlePendingUpdateExpired(event);
@@ -294,7 +305,8 @@ public class BillingSubscriptionWebhookService {
                 BillingContractEntity contract = bySubscription.get();
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
-                        () -> applyContractTransition(event, invoiceRef));
+                        () -> applyContractTransition(event, invoiceRef, null, false, Optional.empty(),
+                                PaymentFailureDisposition.KEEP_PENDING));
             }
             // subscription は billing のものだが customer が scope 所有 Customer と一致しない。
             // 所有と断定できないので投影せず、確定もさせない（再送で customer 行が整えば成功しうる）。
@@ -307,12 +319,20 @@ public class BillingSubscriptionWebhookService {
         }
 
         BillingInvoiceOwner resolved = owner.get();
+        // Stripe の補助照合は invoice の INSERT/UPDATE と行ロックより前に済ませる。
+        Optional<BillingContractChangeEntity> resolvedPlanChange =
+                planChangeConfirmationService.resolveByInvoice(invoiceRef, event.subscriptionId());
         return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                 resolved.contractId(), resolved.billingCustomerId(),
                 () -> {
+                    PaymentFailureDisposition paymentFailure =
+                            INVOICE_PAYMENT_FAILED.equals(event.type()) && resolvedPlanChange.isPresent()
+                                    ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
+                                    : PaymentFailureDisposition.KEEP_PENDING;
                     invoiceProjectionService.project(
                             invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
-                    return applyContractTransition(event, invoiceRef);
+                    return applyContractTransition(event, invoiceRef,
+                            payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });
     }
 
@@ -326,11 +346,10 @@ public class BillingSubscriptionWebhookService {
      * {@link BillingPlanChangeConfirmationService} が change 側だけで完結させる。</p>
      */
     private WebhookProcessStatus applyContractTransition(
-            BillingSubscriptionWebhookEventInfo event, String invoiceRef) {
+            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified,
+            Optional<BillingContractChangeEntity> planChange, PaymentFailureDisposition paymentFailure) {
         String subscriptionId = event.subscriptionId();
 
-        Optional<BillingContractChangeEntity> planChange =
-                planChangeConfirmationService.resolveByInvoice(invoiceRef, subscriptionId);
         if (planChange.isPresent()) {
             return switch (event.type()) {
                 case INVOICE_PAID -> {
@@ -358,11 +377,22 @@ public class BillingSubscriptionWebhookService {
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_PAYMENT_FAILED -> {
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_PAYMENT_FAILED");
+                    switch (paymentFailure) {
+                        case TERMINAL -> planChangeConfirmationService.confirmFailed(
+                                planChange.get(), "INVOICE_PAYMENT_FAILED");
+                        case PROVIDER_UNCOLLECTIBLE -> planChangeConfirmationService.confirmFailed(
+                                planChange.get(), BillingPlanChangeCancellationService.PROVIDER_UNCOLLECTIBLE,
+                                null, invoiceRef);
+                        case REQUIRES_ACTION -> planChangeConfirmationService.confirmRequiresAction(planChange.get());
+                        case KEEP_PENDING -> { /* 支払試行の失敗だけでは進行中の変更を閉じない。 */ }
+                    }
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_VOIDED -> {
-                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED");
+                    if (!ownerVerified) {
+                        yield WebhookProcessStatus.IGNORED;
+                    }
+                    planChangeConfirmationService.confirmFailed(planChange.get(), "INVOICE_VOIDED", requestKey, invoiceRef);
                     yield WebhookProcessStatus.PROCESSED;
                 }
                 case INVOICE_FINALIZED -> WebhookProcessStatus.PROCESSED;
@@ -400,30 +430,67 @@ public class BillingSubscriptionWebhookService {
      * 二重受信（確定済み）は処理せず {@code true} を返す（membership へフォールバックさせない）。
      */
     /**
-     * {@code customer.subscription.updated} を<b>停止窓の回収の入口としてのみ</b>扱う（PR6a AC-83）。
+     * {@code customer.subscription.updated} の照合依頼を耐久化してから、既存の停止窓回収を試みる。
      *
      * <p>Stripe が「反映した」と言ってきているため stale しきい値は適用せず、その契約に非終端
      * operation が残っていればその場で回収する。プラン変更（items 差し替え・{@code pending_update}）の
      * {@code APPLIED} 判定は PR6b の担当であり、本 PR では行わない。</p>
      *
-     * <p><b>回収するものが無ければ所有を主張しない（{@code false} を返す）</b>。PR6b が扱うべき
-     * プラン変更の updated をここで {@code PROCESSED} に確定させると、冪等ゲートが「確定済み」と
-     * 判定して PR6b が<b>永久に拾えなくなる</b>（PR5 が保留リストで守っていたのと同じ性質）。
-     * {@code false} を返せば dispatcher が従来どおり {@code RECEIVED} のまま受信記録を残す。</p>
+     * <p>通常の updated も価格照合の入口として処理する。プラン変更の APPLIED や請求期間の変更は
+     * この入口で行わない。照合側も operation/pending change がある間は解除・停止を推測しない。</p>
      *
-     * <p>回収を冪等ゲートより前に走らせているのはこのためである。回収自体は status CAS の
-     * 更新件数で勝者を決めるため、再送で二度走っても二重には効かない（AC-82）。</p>
+     * <p>受付の独立TXが外側自身の契約行ロックを待たないよう、回収の書込より先に受付をコミットする。
+     * 回収は重複イベントでも従来どおり試み、status CAS が二重反映を防ぐ（AC-82）。</p>
      *
      * @param event          署名検証済みイベント
-     * @param subscriptionId billing 所有と確認済みの Stripe Subscription ID
-     * @return 実際に回収したなら {@code true}（billing が所有を主張する）
+     * @param contract subscription の逆引きで見つかった非削除の billing 契約
+     * @return 所有確認できた通常更新、または確定済み重複は {@code true}
      */
     private boolean handleSubscriptionUpdatedForRecovery(
-            BillingSubscriptionWebhookEventInfo event, String subscriptionId) {
-        if (!operationRecoveryService.recoverBySubscriptionRef(subscriptionId)) {
+            BillingSubscriptionWebhookEventInfo event, BillingContractEntity contract) {
+        try {
+            if (!ownsSubscriptionCustomer(contract, event.customerId())) {
+                // subscription だけの一致で別 Customer のイベントを回収へ渡さない。
+                return runGated(event, () -> {
+                    throw new StripeWebhookRetryableException("料金確認の対象 Customer を確認できません");
+                });
+            }
+            boolean handled = runGated(event, () -> {
+                // この独立TXのcommitが完了する前に受信をPROCESSEDへ確定しない。
+                if (priceReconcileRequests.record(contract.getId())) {
+                    // 即時起こしは高速化だけを担う。失われてもDBの依頼を定期バッチが拾う。
+                    eventPublisher.publishEvent(new BillingContractPriceReconcileRequestedEvent(contract.getId()));
+                }
+                return WebhookProcessStatus.PROCESSED;
+            });
+            // 受信gateが重複でも、既存の停止窓回収を省略しない。外部価格照合は外側commit後に行う。
+            operationRecoveryService.recoverBySubscriptionRef(contract.getPspSubscriptionRef());
+            return handled;
+        } catch (StripeWebhookRetryableException failure) {
+            throw failure;
+        } catch (RuntimeException failure) {
+            // 受付やFAILED記録そのものが落ちても、上位の包括catchに200で畳ませずStripe再送へつなぐ。
+            throw new StripeWebhookRetryableException("料金確認の受付を完了できませんでした", failure);
+        }
+    }
+
+    private boolean ownsSubscriptionCustomer(BillingContractEntity contract, String customerRef) {
+        if (customerRef == null || customerRef.isBlank()) {
             return false;
         }
-        return runGated(event, () -> WebhookProcessStatus.PROCESSED);
+        if (contract.getPspCustomerRef() != null && !customerRef.equals(contract.getPspCustomerRef())) {
+            return false;
+        }
+        if (contract.getBillingCustomerId() == null) {
+            // 旧契約も、保存された外部参照と完全一致する場合だけ所有を認める。
+            return customerRef.equals(contract.getPspCustomerRef());
+        }
+        return billingCustomers.findById(contract.getBillingCustomerId())
+                .filter(customer -> customer.getDeletedAt() == null && "ACTIVE".equals(customer.getStatus())
+                        && customer.getScopeKind() == contract.getScopeKind()
+                        && java.util.Objects.equals(customer.getScopeId(), contract.getScopeId())
+                        && customerRef.equals(customer.getPspCustomerRef()))
+                .isPresent();
     }
 
     private boolean runGated(BillingSubscriptionWebhookEventInfo event, java.util.function.Supplier<WebhookProcessStatus> handler) {

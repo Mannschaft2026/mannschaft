@@ -1,7 +1,10 @@
 package com.mannschaft.app.organization;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.event.PersonalInviteScopeClosedEvent;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.duplicatename.DuplicateNameCandidate;
@@ -23,9 +26,7 @@ import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.organization.service.OrganizationHierarchyService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.organization.service.OrganizationService;
-import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
-import com.mannschaft.app.role.repository.InviteTokenRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
@@ -53,8 +54,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -85,9 +88,6 @@ class OrganizationServiceTest {
     private RoleRepository roleRepository;
 
     @Mock
-    private InviteTokenRepository inviteTokenRepository;
-
-    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
@@ -108,8 +108,21 @@ class OrganizationServiceTest {
     @Mock
     private DuplicateNameGuardService duplicateNameGuardService;
 
+    /** F01.2.1 2-D: 組織の論理削除でチームグループを同じ tx で論理削除する。 */
+    @Mock
+    private com.mannschaft.app.organization.teamgroup.repository.OrgTeamGroupRepository orgTeamGroupRepository;
+
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
     @InjectMocks
     private OrganizationService organizationService;
+
+    @BeforeEach
+    void injectClock() {
+        // Clock は Mockito で作れない（abstract の JDK 型を spy しない）ので、実時計を差し込む
+        ReflectionTestUtils.setField(organizationService, "clock", java.time.Clock.systemUTC());
+    }
 
     /**
      * 検分 P1-2 是正: {@code checkForCreateAndRun} は「候補判定→createAction 実行」を
@@ -149,7 +162,7 @@ class OrganizationServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             ApiResponse<OrganizationResponse> response =
-                    organizationService.createOrganization(USER_ID, req);
+                    judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             assertThat(response.getData().getBasicInfo().name()).isEqualTo("テスト組織");
             assertThat(response.getData().getHierarchy().orgType()).isEqualTo("SCHOOL");
@@ -173,7 +186,7 @@ class OrganizationServiceTest {
             CreateOrganizationRequest req = new CreateOrganizationRequest(
                     "テスト組織", "CLUB", "東京都", "渋谷区", "PUBLIC", null, null);
 
-            assertThatThrownBy(() -> organizationService.createOrganization(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CommonErrorCode.COMMON_001));
@@ -198,7 +211,7 @@ class OrganizationServiceTest {
                     .checkForCreateAndRun(eq(DuplicateNameScopeKind.ORGANIZATION), eq("既存組織"), eq(USER_ID),
                             eq(false), org.mockito.ArgumentMatchers.isNull(), any(), any());
 
-            assertThatThrownBy(() -> organizationService.createOrganization(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req)))
                     .isSameAs(expected);
             // 作成処理（save/ADMIN紐付け）まで到達していないことを確認する。
             verify(organizationRepository, org.mockito.Mockito.never()).save(any(OrganizationEntity.class));
@@ -221,7 +234,7 @@ class OrganizationServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             ApiResponse<OrganizationResponse> response =
-                    organizationService.createOrganization(USER_ID, req);
+                    judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             assertThat(response.getData().getBasicInfo().name()).isEqualTo("既存組織");
             verify(duplicateNameGuardService).checkForCreateAndRun(
@@ -252,7 +265,7 @@ class OrganizationServiceTest {
             org.mockito.ArgumentCaptor<java.util.function.Supplier<java.util.List<DuplicateNameCandidate>>>
                     supplierCaptor = org.mockito.ArgumentCaptor.forClass(java.util.function.Supplier.class);
 
-            organizationService.createOrganization(USER_ID, req);
+            judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             verify(duplicateNameGuardService).checkForCreateAndRun(
                     eq(DuplicateNameScopeKind.ORGANIZATION), eq("既存組織"), eq(USER_ID),
@@ -277,7 +290,7 @@ class OrganizationServiceTest {
 
             given(adminRoleMutationLockService.lockAdminRoleIdForCreation(USER_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> organizationService.createOrganization(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ORG_005"));
@@ -297,7 +310,7 @@ class OrganizationServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             ApiResponse<OrganizationResponse> response =
-                    organizationService.createOrganization(USER_ID, req);
+                    judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             assertThat(response.getData().getVisibility().visibility()).isEqualTo("PRIVATE");
         }
@@ -320,7 +333,7 @@ class OrganizationServiceTest {
                     });
 
             ApiResponse<OrganizationResponse> response =
-                    organizationService.createOrganization(USER_ID, req);
+                    judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             assertThat(response.getData().getBasicInfo().name()).isEqualTo("子組織");
         }
@@ -339,7 +352,8 @@ class OrganizationServiceTest {
         void 正常取得_組織情報が返される() {
             OrganizationEntity org = createOrganization();
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(5L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(ORG_ID)))
+                    .willReturn(List.<Object[]>of(new Object[]{ORG_ID, 5L}));
 
             ApiResponse<OrganizationResponse> response =
                     organizationService.getOrganization(ORG_SLUG);
@@ -353,7 +367,6 @@ class OrganizationServiceTest {
         void numericIdに内部BIGINT_IDが返される() {
             OrganizationEntity org = createOrganization();
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(0L);
 
             ApiResponse<OrganizationResponse> response =
                     organizationService.getOrganization(ORG_SLUG);
@@ -370,7 +383,6 @@ class OrganizationServiceTest {
             ReflectionTestUtils.setField(org, "iconUrl", "org/10/icon/raw.png");
             ReflectionTestUtils.setField(org, "bannerUrl", "org/10/banner/raw.png");
             given(organizationRepository.findBySlugAndDeletedAtIsNullAndLifecycleStatus(ORG_SLUG, OrganizationEntity.LifecycleStatus.ACTIVE)).willReturn(Optional.of(org));
-            given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(0L);
             given(mediaUrlResolver.resolve("org/10/icon/raw.png"))
                     .willReturn("https://cdn.example.com/signed/icon.png");
             given(mediaUrlResolver.resolve("org/10/banner/raw.png"))
@@ -519,26 +531,25 @@ class OrganizationServiceTest {
     class DeleteOrganization {
 
         @Test
-        @DisplayName("正常削除_論理削除と招待トークン失効が実行される")
+        @DisplayName("正常削除_論理削除と個人招待の閉鎖世代通知が実行される")
         void 正常削除_論理削除と招待トークン失効が実行される() {
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
-
-            InviteTokenEntity token = InviteTokenEntity.builder()
-                    .id(1L).token("abc").organizationId(ORG_ID).roleId(1L).usedCount(0).build();
-            given(inviteTokenRepository.findByOrganizationIdAndRevokedAtIsNull(ORG_ID))
-                    .willReturn(List.of(token));
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
 
             organizationService.deleteOrganization(ORG_ID, USER_ID);
 
             assertThat(org.getDeletedAt()).isNotNull();
-            assertThat(token.getRevokedAt()).isNotNull();
+            assertThat(org.getClosureGeneration()).as("F01.2.1 §4.5: 論理削除（閉鎖）で閉鎖の世代が進む").isEqualTo(1L);
+            // 実失効/rollbackはInviteGenerationLifecycleITのcommit済みMySQL契約で検証する。
+            verify(eventPublisher).publishEvent(argThat((Object event) -> event instanceof PersonalInviteScopeClosedEvent closed
+                    && "ORGANIZATION".equals(closed.getScopeType()) && ORG_ID.equals(closed.getScopeId())
+                    && closed.getClosureGeneration() == 1));
         }
 
         @Test
         @DisplayName("組織不在_ORG_001例外")
         void 組織不在_ORG_001例外() {
-            given(organizationRepository.findById(999L)).willReturn(Optional.empty());
+            given(organizationRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> organizationService.deleteOrganization(999L, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -550,10 +561,7 @@ class OrganizationServiceTest {
         @DisplayName("正常系: 招待トークンなしでも正常に削除される")
         void 招待トークンなし_正常削除() {
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
-            given(inviteTokenRepository.findByOrganizationIdAndRevokedAtIsNull(ORG_ID))
-                    .willReturn(List.of());
-
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
             organizationService.deleteOrganization(ORG_ID, USER_ID);
 
             assertThat(org.getDeletedAt()).isNotNull();
@@ -572,18 +580,19 @@ class OrganizationServiceTest {
         @DisplayName("正常アーカイブ_archivedAtが設定される")
         void 正常アーカイブ_archivedAtが設定される() {
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
 
             organizationService.archiveOrganization(ORG_ID);
 
             assertThat(org.getArchivedAt()).isNotNull();
+            assertThat(org.getClosureGeneration()).as("F01.2.1 §4.5: アーカイブ（閉鎖）で閉鎖の世代が進む").isEqualTo(1L);
         }
 
         @Test
         @DisplayName("既にアーカイブ済み_ORG_003例外")
         void 既にアーカイブ済み_ORG_003例外() {
             OrganizationEntity org = createArchivedOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
 
             assertThatThrownBy(() -> organizationService.archiveOrganization(ORG_ID))
                     .isInstanceOf(BusinessException.class)
@@ -594,7 +603,7 @@ class OrganizationServiceTest {
         @Test
         @DisplayName("組織不在_ORG_001例外")
         void 組織不在_ORG_001例外() {
-            given(organizationRepository.findById(999L)).willReturn(Optional.empty());
+            given(organizationRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> organizationService.archiveOrganization(999L))
                     .isInstanceOf(BusinessException.class)
@@ -612,10 +621,12 @@ class OrganizationServiceTest {
         void 正常アーカイブ解除_archivedAtがnullになる() {
             OrganizationEntity org = createArchivedOrganization();
             given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
+            long generation = org.getClosureGeneration();
 
             organizationService.unarchiveOrganization(ORG_ID);
 
             assertThat(org.getArchivedAt()).isNull();
+            assertThat(org.getClosureGeneration()).as("F01.2.1 §4.5: 解除では閉鎖の世代を戻さない").isEqualTo(generation);
         }
 
         @Test
@@ -645,13 +656,16 @@ class OrganizationServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             given(organizationRepository.searchByKeyword("テスト", pageable))
                     .willReturn(new PageImpl<>(List.of(org), pageable, 1));
-            given(userRoleRepository.countByOrganizationId(any())).willReturn(3L);
+            given(organizationRepository.countLiveMembersByScopeIds(List.of(ORG_ID)))
+                    .willReturn(List.<Object[]>of(new Object[]{ORG_ID, 3L}));
 
             PagedResponse<OrganizationSummaryResponse> response =
                     organizationService.searchOrganizations("テスト", pageable);
 
             assertThat(response.getData()).hasSize(1);
             assertThat(response.getData().get(0).getName()).isEqualTo("テスト組織");
+            assertThat(response.getData().get(0).getMemberCount()).isEqualTo(3);
+            verify(organizationRepository).countLiveMembersByScopeIds(List.of(ORG_ID));
             assertThat(response.getMeta().getTotal()).isEqualTo(1);
         }
 
@@ -667,6 +681,8 @@ class OrganizationServiceTest {
 
             assertThat(response.getData()).isEmpty();
             assertThat(response.getMeta().getTotal()).isZero();
+            verify(organizationRepository, never())
+                    .countLiveMembersByScopeIds(any());
         }
 
         @Test

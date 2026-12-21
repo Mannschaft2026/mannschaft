@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import type { ContactInviteTokenResponse, CreateInviteTokenBody } from '~/types/contact'
+import SecretIssuedDialog from '~/components/SecretIssuedDialog.vue'
 
 const { t } = useI18n()
 const contactApi = useContactApi()
-const { captureQuiet } = useErrorReport()
+const { handleApiError } = useErrorHandler()
 const notification = useNotification()
 const { formatDate } = useDatetime()
 
 const tokens = ref<ContactInviteTokenResponse[]>([])
 const loading = ref(false)
+const loadError = shallowRef<unknown>(null)
 const creating = ref(false)
+// 発行直後の1回だけ表示する招待URL（平文）。保存領域には書かず、ダイアログを閉じたら破棄する
+const issuedUrl = ref<string | null>(null)
+const showIssuedDialog = ref(false)
 const showCreateForm = defineModel<boolean>('showCreateForm', { default: false })
 
 const form = ref<CreateInviteTokenBody>({
@@ -22,7 +27,7 @@ const expiresInOptions = computed(() => [
   { label: t('contact_invite.expires_options.one_day'), value: '1d' },
   { label: t('contact_invite.expires_options.seven_days'), value: '7d' },
   { label: t('contact_invite.expires_options.thirty_days'), value: '30d' },
-  { label: t('contact_invite.expires_options.never'), value: null },
+  { label: t('contact_invite.expires_options.never'), value: 'unlimited' },
 ])
 const maxUsesOptions = computed(() => [
   { label: t('contact_invite.max_uses_options.once'), value: 1 },
@@ -34,11 +39,13 @@ const maxUsesOptions = computed(() => [
 
 async function fetchTokens() {
   loading.value = true
+  loadError.value = null
   try {
     const result = await contactApi.listInviteTokens()
     tokens.value = result.data
   } catch (e) {
-    captureQuiet(e, { context: 'ContactInvitePanel: トークン一覧取得' })
+    loadError.value = e
+    handleApiError(e)
   } finally {
     loading.value = false
   }
@@ -52,13 +59,15 @@ async function createToken() {
       maxUses: form.value.maxUses ?? undefined,
       expiresIn: form.value.expiresIn ?? undefined,
     })
-    tokens.value.unshift(result.data)
+    const { inviteUrl, id, label, maxUses, usedCount, expiresAt, createdAt } = result.data
+    tokens.value.unshift({ id, label, maxUses, usedCount, expiresAt, createdAt })
+    issuedUrl.value = inviteUrl
+    showIssuedDialog.value = true
     showCreateForm.value = false
     form.value = { label: '', maxUses: 1, expiresIn: '7d' }
     notification.success(t('contact_invite.messages.create_success'))
   } catch (e) {
-    captureQuiet(e, { context: 'ContactInvitePanel: トークン発行' })
-    notification.error(t('contact_invite.messages.create_error'))
+    handleApiError(e)
   } finally {
     creating.value = false
   }
@@ -70,18 +79,13 @@ async function revokeToken(id: number) {
     tokens.value = tokens.value.filter((t2) => t2.id !== id)
     notification.success(t('contact_invite.messages.revoke_success'))
   } catch (e) {
-    captureQuiet(e, { context: 'ContactInvitePanel: トークン無効化' })
-    notification.error(t('contact_invite.messages.revoke_error'))
+    handleApiError(e)
   }
 }
 
-async function copyUrl(url: string) {
-  try {
-    await navigator.clipboard.writeText(url)
-    notification.success(t('contact_invite.messages.copy_success'))
-  } catch {
-    notification.error(t('contact_invite.messages.copy_error'))
-  }
+function onIssuedVisibleChange(open: boolean) {
+  showIssuedDialog.value = open
+  if (!open) issuedUrl.value = null
 }
 
 function formatExpiry(token: ContactInviteTokenResponse): string {
@@ -103,29 +107,33 @@ onMounted(fetchTokens)
           <InputText
             v-model="form.label"
             :placeholder="t('contact_invite.form.label_placeholder')"
-            class="w-full"
+            class="min-h-11 w-full"
             maxlength="50"
           />
         </div>
         <div class="flex gap-3">
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">{{ t('contact_invite.form.max_uses') }}</label>
+            <label class="mb-1 block text-sm font-medium">{{
+              t('contact_invite.form.max_uses')
+            }}</label>
             <Select
               v-model="form.maxUses"
               :options="maxUsesOptions"
               option-label="label"
               option-value="value"
-              class="w-full"
+              class="min-h-11 w-full"
             />
           </div>
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">{{ t('contact_invite.form.expires_in') }}</label>
+            <label class="mb-1 block text-sm font-medium">{{
+              t('contact_invite.form.expires_in')
+            }}</label>
             <Select
               v-model="form.expiresIn"
               :options="expiresInOptions"
               option-label="label"
               option-value="value"
-              class="w-full"
+              class="min-h-11 w-full"
             />
           </div>
         </div>
@@ -133,12 +141,13 @@ onMounted(fetchTokens)
           <Button
             :label="t('contact_invite.form.submit')"
             icon="pi pi-link"
-            class="flex-1"
+            class="min-h-11 flex-1"
             :loading="creating"
             @click="createToken"
           />
           <Button
             :label="t('contact_invite.form.cancel')"
+            class="min-h-11"
             severity="secondary"
             outlined
             @click="showCreateForm = false"
@@ -149,6 +158,8 @@ onMounted(fetchTokens)
 
     <PageLoading v-if="loading" />
 
+    <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="fetchTokens" />
+
     <DashboardEmptyState
       v-else-if="tokens.length === 0"
       icon="pi pi-link"
@@ -158,9 +169,13 @@ onMounted(fetchTokens)
     <div v-else class="flex flex-col gap-2">
       <div v-for="token in tokens" :key="token.id" class="rounded-lg border border-surface-300 p-3">
         <div class="mb-2 flex items-center justify-between">
-          <span class="text-sm font-medium">{{ token.label || t('contact_invite.list.no_label') }}</span>
+          <span class="text-sm font-medium">{{
+            token.label || t('contact_invite.list.no_label')
+          }}</span>
           <Button
             v-tooltip.top="t('contact_invite.list.revoke_tooltip')"
+            :aria-label="t('contact_invite.list.revoke_tooltip')"
+            class="min-h-11 min-w-11 shrink-0"
             icon="pi pi-trash"
             size="small"
             text
@@ -169,24 +184,25 @@ onMounted(fetchTokens)
             @click="revokeToken(token.id)"
           />
         </div>
-        <div class="mb-2 flex items-center gap-2 rounded bg-surface-50 px-2 py-1">
-          <span class="min-w-0 flex-1 truncate text-xs text-gray-600">{{ token.inviteUrl }}</span>
-          <Button icon="pi pi-copy" size="small" text rounded @click="copyUrl(token.inviteUrl)" />
-        </div>
         <div class="flex items-center gap-3 text-xs text-gray-400">
           <span
-            ><i class="pi pi-users mr-1" />{{ token.usedCount }}/{{ token.maxUses ?? '∞' }}{{ t('contact_invite.list.uses_unit') }}</span
+            ><i class="pi pi-users mr-1" />{{ token.usedCount }}/{{ token.maxUses ?? '∞'
+            }}{{ t('contact_invite.list.uses_unit') }}</span
           >
           <span><i class="pi pi-calendar mr-1" />{{ formatExpiry(token) }}</span>
         </div>
-        <div class="mt-2 flex items-center gap-2">
-          <QrCodeImage
-            :value="token.inviteUrl"
-            :size="64"
-          />
-          <span class="text-xs text-gray-400">{{ t('contact_invite.list.qr_hint') }}</span>
-        </div>
       </div>
+      <p class="text-xs text-gray-400" data-testid="contact-invite-once-hint">
+        {{ t('contact_invite.list.once_hint') }}
+      </p>
     </div>
+
+    <!-- 発行直後にだけ平文のリンクとQRを見せる -->
+    <SecretIssuedDialog
+      v-if="issuedUrl"
+      :visible="showIssuedDialog"
+      :url="issuedUrl"
+      @update:visible="onIssuedVisibleChange"
+    />
   </div>
 </template>

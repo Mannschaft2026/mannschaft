@@ -1,6 +1,7 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.billing.api.dto.PriceRevisionResponse;
+import com.mannschaft.app.billing.api.BillingPriceProvisionExecutionSessions;
 import com.mannschaft.app.billing.tax.BillingTaxMasterSnapshot;
 import com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier;
 import org.springframework.stereotype.Service;
@@ -37,16 +38,19 @@ public class BillingPriceProvisionRecoveryService {
     private final BillingPriceProvisionGateway gateway;
     private final StripeEnvironmentIdentifier environmentIdentifier;
     private final Clock clock;
+    private final BillingPriceProvisionExecutionSessions executionSessions;
 
     public BillingPriceProvisionRecoveryService(
             BillingPriceReconcileStateWriter stateWriter,
             BillingPriceProvisionGateway gateway,
             StripeEnvironmentIdentifier environmentIdentifier,
-            Clock clock) {
+            Clock clock,
+            BillingPriceProvisionExecutionSessions executionSessions) {
         this.stateWriter = stateWriter;
         this.gateway = gateway;
         this.environmentIdentifier = environmentIdentifier;
         this.clock = clock;
+        this.executionSessions = executionSessions;
     }
 
     /** AC-99/AC-100: provision系3EPと同一の9分lease猶予。 */
@@ -55,18 +59,26 @@ public class BillingPriceProvisionRecoveryService {
     }
 
     public PriceRevisionResponse reconcileProvision(UUID id, long lockVersion, Long actorId) {
+        return reconcileProvision(id, lockVersion, actorId, null);
+    }
+
+    public PriceRevisionResponse reconcileProvision(UUID id, long lockVersion, Long actorId,
+            BillingPriceProvisionExecutionSessions.ApiLease apiLease) {
         // AC-102/AC-103: 404 と lockVersion の CAS。AC-99/AC-100: 注入された Clock を基準に、
         // PROVISIONING に入ってから staleThreshold（9分）以上経過した band だけを回収する
         // （それ未満は進行中の provision とみなし 409 PROVISION_IN_PROGRESS で横取りしない）。
         Instant staleBefore = clock.instant().minus(STALE_THRESHOLD);
-        BillingPriceReconcileStateWriter.ReconcilePlan plan = stateWriter.begin(id, lockVersion, staleBefore);
+        BillingPriceReconcileStateWriter.ReconcilePlan plan = executionSessions.prepare(apiLease,
+                () -> stateWriter.begin(id, lockVersion, staleBefore));
 
-        List<BillingPriceReconcileStateWriter.ReconcileOutcome> outcomes = new ArrayList<>();
-        for (BillingPriceReconcileStateWriter.ReconcileTarget band : plan.bands()) {
-            outcomes.add(reconcileBand(plan.revisionId(), band));
+        try (var session = executionSessions.start(plan.revisionId(), plan.lockVersion(), apiLease)) {
+            List<BillingPriceReconcileStateWriter.ReconcileOutcome> outcomes = new ArrayList<>();
+            for (BillingPriceReconcileStateWriter.ReconcileTarget band : plan.bands()) {
+                session.checkOwnership();
+                outcomes.add(reconcileBand(plan.revisionId(), band, session));
+            }
+            return session.complete(() -> stateWriter.complete(id, plan.lockVersion(), outcomes, actorId));
         }
-
-        return stateWriter.complete(id, plan.lockVersion(), outcomes, actorId);
     }
 
     /**
@@ -74,14 +86,15 @@ public class BillingPriceProvisionRecoveryService {
      * 一致する場合にのみ READY へ回収する（トランザクション外で呼ぶ）。
      */
     private BillingPriceReconcileStateWriter.ReconcileOutcome reconcileBand(
-            UUID revisionId, BillingPriceReconcileStateWriter.ReconcileTarget band) {
+            UUID revisionId, BillingPriceReconcileStateWriter.ReconcileTarget band,
+            BillingPriceProvisionExecutionSessions.Session session) {
         // 旧形式の税 snapshot は Product の tax_code と照合できない（未設定と区別できない）ため fail-closed。
         if (BillingTaxMasterSnapshot.isLegacyFormat(band.taxMasterSnapshot())) {
             return new BillingPriceReconcileStateWriter.ReconcileOutcome(
                     band.bandId(), null, PriceRevisionErrorCode.TAX_SNAPSHOT_LEGACY_FORMAT.name());
         }
         Optional<BillingPriceProvisionGateway.PriceSnapshot> found =
-                gateway.findPriceByMetadata(revisionId, band.bandId());
+                session.callStripe(() -> session.ownedGateway(gateway).findPriceByMetadata(revisionId, band.bandId()));
         if (found.isEmpty()) {
             return new BillingPriceReconcileStateWriter.ReconcileOutcome(
                     band.bandId(), null, "RECONCILE_PRICE_NOT_FOUND");

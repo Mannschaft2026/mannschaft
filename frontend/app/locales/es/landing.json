@@ -178,7 +178,9 @@
         "0": {
           "title": "Equipos deportivos",
           "desc": "Gestión de entrenamientos y partidos, coordinación de turnos, asistencia y clasificaciones.",
+          "desc_closed": "Gestión de entrenamientos y partidos y asistencia. La coordinación de turnos y las clasificaciones están en construcción.",
           "detail": "Desde la gestión de horarios de entrenamiento y partidos hasta la confirmación de asistencia y la recaudación de cuotas. Todo lo que necesita un equipo deportivo.",
+          "detail_closed": "Desde la gestión de horarios de entrenamiento y partidos hasta la confirmación de asistencia. La recaudación de cuotas está en construcción.",
           "benefits": [
             "Fácil compartición de horarios de entrenamiento y partidos",
             "Reducción del esfuerzo de comunicación con recordatorios de asistencia",
@@ -194,6 +196,7 @@
         "1": {
           "title": "Comunidades locales",
           "desc": "Centraliza anuncios de eventos, boletines y gestión de cuotas en línea. También perfecto para reuniones de exalumnos, asociaciones vecinales y grupos de voluntarios.",
+          "desc_closed": "Centraliza anuncios de eventos y boletines en línea. También perfecto para reuniones de exalumnos, asociaciones vecinales y grupos de voluntarios. La gestión de cuotas está en construcción.",
           "detail": "Apoyo digital para conexiones locales como asociaciones de vecinos, grupos cívicos y organizaciones de voluntarios. Desde anuncios hasta registros de actividades.",
           "benefits": [
             "Difusión centralizada de anuncios y comunicaciones",
@@ -210,7 +213,9 @@
         "2": {
           "title": "Empresas y oficinas",
           "desc": "Gestión de proyectos interdepartamentales, flujos de aprobación y comunicación interna. También perfecto para pequeños negocios como salones de belleza y clínicas.",
+          "desc_closed": "Intercambio de información entre departamentos y comunicación interna. Los flujos de aprobación están en construcción.",
           "detail": "Desde el intercambio de información entre departamentos hasta la gestión de turnos. Una herramienta de gestión organizacional flexible para empresas de todos los tamaños.",
+          "detail_closed": "Intercambio de información por departamento y proyecto. Una herramienta de gestión organizacional flexible para empresas de todos los tamaños. La gestión de turnos está en construcción.",
           "benefits": [
             "Intercambio de información entre departamentos y equipos",
             "Digitalización de la gestión de turnos y asistencia",
@@ -246,11 +251,13 @@
       "items": {
         "0": {
           "q": "¿Es gratis?",
-          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes."
+          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes.",
+          "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en construcción."
         },
         "1": {
           "q": "¿Cuántos miembros puedo invitar?",
-          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados."
+          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados.",
+          "a_closed": "Actualmente las funciones básicas son gratuitas y puedes invitar a varios miembros. Los planes de pago están en construcción."
         },
         "2": {
           "q": "¿Puedo usarlo en mi smartphone?",
@@ -502,11 +509,11 @@
       "privacy": {
         "title": "Política de privacidad",
         "last_updated": "Última actualización",
-        "version_notice": "Versión 1.1.0 / Actualizado el 25 de junio de 2026",
+        "version_notice": "Versión {version} / Actualizado el 13 de octubre de 2026",
         "section1_title": "Artículo 1: Sobre nosotros",
         "section1_content": "Mannschaft (en adelante «la Empresa») está comprometida a proteger su información personal. Esta Política de privacidad («la Política») rige el manejo de la información personal en relación con la plataforma de gestión de equipos «Mannschaft» («el Servicio»). Su consentimiento a esta Política es necesario para usar el Servicio.",
         "section2_title": "Artículo 2: Información que recopilamos",
-        "section2_content": "Recopilamos la siguiente información personal de usted.\n\n[Registro de cuenta]\n- Dirección de correo electrónico\n- Nombre y apellido, nombre para mostrar (apodo)\n- Fecha de nacimiento (para verificación de edad y protección de menores)\n- Código postal y país de residencia (para servicios regionales y publicidad por ubicación)\n- Contraseña (almacenada como hash bcrypt; nunca en texto plano)\n\n[Perfil y actividad]\n- Foto de perfil / avatar\n- Equipos, organizaciones y tipos de deportes a los que pertenece\n- Horarios, turnos y registros de asistencia\n- Mensajes, comentarios y otro contenido publicado\n\n[Información del sistema]\n- Dirección IP, información del dispositivo e información del navegador\n- Historial de inicio de sesión, registros de operaciones y páginas visitadas\n- Cookies y datos de sesión\n\n[Información de pago]\n- Los pagos son procesados por Stripe, Inc. No almacenamos datos de pago sin procesar como números de tarjeta o CVV.",
+        "section2_content": "Recopilamos la siguiente información personal de usted.\n\n[Registro de cuenta]\n- Dirección de correo electrónico\n- Nombre y apellido, nombre para mostrar (apodo)\n- Fecha de nacimiento (para verificación de edad y protección de menores)\n- Código postal y país de residencia (para servicios regionales y publicidad por ubicación)\n- Contraseña (almacenada como hash Argon2id; nunca en texto plano)\n\n[Perfil y actividad]\n- Foto de perfil / avatar\n- Equipos, organizaciones y tipos de deportes a los que pertenece\n- Horarios, turnos y registros de asistencia\n- Mensajes, comentarios y otro contenido publicado\n\n[Información del sistema]\n- Dirección IP, información del dispositivo e información del navegador\n- Historial de inicio de sesión, registros de operaciones y páginas visitadas\n- Cookies y datos de sesión\n\n[Información de pago]\n- Los pagos son procesados por Stripe, Inc. No almacenamos datos de pago sin procesar como números de tarjeta o CVV.",
         "section3_title": "Artículo 3: Propósito de uso",
         "section3_content": "Utilizamos la información personal que recopilamos para los siguientes propósitos:\n\n1. Proporcionar, operar, mantener y mejorar el Servicio\n2. Autenticación de usuarios y gestión de cuentas\n3. Soporte al cliente y manejo de consultas\n4. Notificaciones sobre actualizaciones importantes y cambios en el servicio\n5. Cumplimiento legal y prevención de uso no autorizado o violaciones de seguridad\n6. Publicidad (ver Artículo 4): Entrega de anuncios dirigidos por ubicación y atributos usando código postal, fecha de nacimiento y afiliaciones de grupo\n7. Agregación y análisis (ver Artículo 5): Análisis estadístico, mejora del servicio e informes comerciales en forma no identificable personalmente\n\nNo usaremos su información para ningún propósito más allá de lo anterior.",
         "section4_title": "Artículo 4: Publicidad y segmentación",
@@ -522,7 +529,7 @@
         "section9_title": "Artículo 9: Acceso de administrador a la cuenta",
         "section9_content": "Para mantener la calidad del servicio, proporcionar soporte al cliente e investigar el uso no autorizado, los administradores de sistema autorizados pueden operar el Servicio en nombre de su cuenta.\n\n[Condiciones]\n1. Propósito limitado: Solo para soporte al cliente, investigación técnica y verificaciones de cumplimiento legal\n2. Personal limitado: Solo administradores de sistema con autorización explícita\n3. Registro de auditoría: Todo acceso se registra con el operador, propósito, motivo y marca de tiempo\n4. Mínimo necesario: El acceso está limitado al alcance mínimo necesario para lograr el propósito\n\nEsta función es una práctica de soporte estándar utilizada por las principales plataformas SaaS como Zendesk y Shopify.",
         "section10_title": "Artículo 10: Seguridad",
-        "section10_content": "Implementamos las siguientes medidas técnicas y organizativas:\n\n- Comunicaciones cifradas (TLS/HTTPS)\n- Hash de contraseñas bcrypt (sin almacenamiento en texto plano)\n- Control de acceso basado en roles (RBAC)\n- Autenticación multifactor (aplicación TOTP, Passkey/WebAuthn)\n- Escaneo regular de vulnerabilidades de dependencias\n\nEn caso de una violación de información personal, le notificaremos a usted y a la autoridad supervisora relevante con prontitud.",
+        "section10_content": "Implementamos las siguientes medidas técnicas y organizativas:\n\n- Comunicaciones cifradas (TLS/HTTPS)\n- Hash de contraseñas Argon2id (sin almacenamiento en texto plano)\n- Control de acceso basado en roles (RBAC)\n- Autenticación multifactor (aplicación TOTP, Passkey/WebAuthn)\n- Escaneo regular de vulnerabilidades de dependencias\n\nEn caso de una violación de información personal, le notificaremos a usted y a la autoridad supervisora relevante con prontitud.",
         "section11_title": "Artículo 11: Sus derechos",
         "section11_content": "- Acceso y corrección: Puede revisar y actualizar su información personal en Configuración de cuenta (/settings/profile)\n- Portabilidad de datos: Puede solicitar una exportación de datos desde Configuración de cuenta\n- Retiro y eliminación: Tras el retiro, borraremos su información personal en un plazo de 30 días según lo requiere el RGPD Art. 17. Los datos que deben conservarse por ley y los datos agregados anonimizados pueden conservarse\n- Exclusión publicitaria: Ver Artículo 4\n\nLos usuarios en la UE/EEE también pueden ejercer derechos bajo el RGPD Art. 15-22 (restricción del procesamiento, derecho a objetar, etc.).",
         "section12_title": "Artículo 12: Transferencias internacionales de datos",
@@ -569,7 +576,9 @@
       "title": "Mannschaft - Plataforma de gestión de equipos todo en uno",
       "description": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat, pagos y más.",
       "og_title": "Mannschaft - Maximiza el potencial de tu equipo",
-      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos."
+      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos.",
+      "description_closed": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat y más.",
+      "og_description_closed": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda y chat."
     },
     "era_themes": {
       "switcher": {
@@ -597,6 +606,10 @@
         "made_with": "♦ Made with Notepad ♦",
         "welcome_message": "★ ¡Bienvenido a Mannschaft! La plataforma para maximizar el poder de tu equipo ★"
       }
+    },
+    "under_construction": {
+      "badge": "En construcción",
+      "note": "Las funciones marcadas como «En construcción» se publicarán en cuanto estén listas."
     },
     "v2": {
       "seo_title": "Mannschaft — ¿Cuál es tu entrada?",
@@ -649,9 +662,7 @@
         "users": "Usuarios",
         "teams": "Equipos",
         "organizations": "Organizaciones",
-        "heading_segments": [
-          "Ya somos esta gente"
-        ]
+        "heading_segments": ["Quienes ya usan Mannschaft"]
       },
       "features": {
         "detail_link": "Ver más",
@@ -811,6 +822,10 @@
         "pricing_note_segments": [
           "Las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad — elegir muchos puede requerir un plan de pago."
         ],
+        "pricing_note_closed_segments": [
+          "Actualmente ofrecemos las funciones básicas de forma gratuita. ",
+          "Los planes de pago están en construcción."
+        ],
         "growing_title": "Mannschaft sigue creciendo.",
         "growing_note_segments": [
           "Las funciones siguen aumentando, moldeadas por la voz de quienes la usan."
@@ -845,7 +860,8 @@
         "faq": {
           "0": {
             "q": "¿Se puede usar gratis?",
-            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago."
+            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago.",
+            "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en construcción."
           },
           "1": {
             "q": "¿Puedo usarlo en el móvil?",
@@ -878,12 +894,14 @@
           "8": {
             "q": "¿Pueden usarlo los menores de 18 años?",
             "a": "Los menores de 18 años solo pueden usar el servicio tras vincularse con la cuenta de un progenitor (representante legal) y recibir la aprobación de su consentimiento. No es posible usar el servicio hasta completar la vinculación. En particular, los niños de primaria o menores (antes de entrar en secundaria) están cubiertos por el «modo de supervisión», en el que un progenitor puede ver sus horarios, asistencia, pertenencias y avisos para supervisarlos y pagar las cuotas en su nombre (esto finaliza automáticamente al entrar en secundaria).",
+            "a_closed": "Los menores de 18 años solo pueden usar el servicio tras vincularse con la cuenta de un progenitor (representante legal) y recibir la aprobación de su consentimiento. No es posible usar el servicio hasta completar la vinculación. En particular, los niños de primaria o menores (antes de entrar en secundaria) están cubiertos por el «modo de supervisión», en el que un progenitor puede ver sus horarios, asistencia, pertenencias y avisos para supervisarlos (esto finaliza automáticamente al entrar en secundaria). El pago de cuotas en su nombre está actualmente en construcción.",
             "a_terms_note": "Consulta {link} para más detalles.",
             "a_terms_link": "el artículo 4 de los Términos del servicio"
           },
           "9": {
             "q": "¿Puedo cuidar de un familiar mayor?",
-            "a": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor», y su familia recibe avisos automáticos de la asistencia, la llegada y la salida en los eventos, así como una alerta de ausencia cuando alguien que se espera que asista no puede confirmarse como presente. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia."
+            "a": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor», y su familia recibe avisos automáticos de la asistencia, la llegada y la salida en los eventos, así como una alerta de ausencia cuando alguien que se espera que asista no puede confirmarse como presente. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia.",
+            "a_closed": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor». Los avisos automáticos de llegada y salida en los eventos, y las alertas de ausencia cuando alguien que se espera que asista no puede confirmarse como presente, están actualmente en construcción. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia."
           }
         },
         "retro_hint": "🎮 A veces la pantalla se vuelve retro… ¿tal vez?",
@@ -1082,6 +1100,11 @@
         }
       },
       "pwa": {
+        "points": [
+          "Ábrela con un toque desde la pantalla de inicio",
+          "Sin descargas ni actualizaciones en la tienda de apps",
+          "Funciona en iPhone, Android y PC"
+        ],
         "heading_segments": [
           "Sin tienda de aplicaciones. Úsalo como app, aquí mismo."
         ],
@@ -1105,6 +1128,50 @@
           "desktop_step4": "Haz clic en “Instalar” para terminar",
           "close": "Cerrar"
         }
+      },
+      "sections": {
+        "top": "Inicio",
+        "scope": "Por dónde empezar",
+        "nav_label": "Secciones de la página",
+        "features": "Qué puedes hacer",
+        "usecases": "Casos de uso",
+        "pwa": "Siempre a mano",
+        "trust": "Seguridad y confianza",
+        "cta": "Empezar"
+      },
+      "vision": {
+        "label": "Nuestra visión",
+        "heading": "De la cuna a la tumba.",
+        "tagline_segments": [
+          "Unir la vida de cada persona ",
+          "en una sola."
+        ],
+        "lifeline_label": "Etapas de la vida",
+        "stages": {
+          "family": "Familia",
+          "school": "Escuela",
+          "club": "Clubes",
+          "work": "Trabajo",
+          "community": "Comunidad"
+        },
+        "read_more": "Leer la visión de Mannschaft",
+        "dialog_title": "La visión de Mannschaft",
+        "intro": [
+          "A lo largo de la vida, las personas pertenecen a muchas organizaciones, conocen a mucha gente y acumulan experiencias.",
+          "Mannschaft aspira a ser una plataforma que acompañe tu vida, conectando tus planes, actividades, experiencias, esfuerzos y recuerdos."
+        ],
+        "wishes": [
+          "Para que te preocupe menos olvidar y puedas concentrarte en lo que debes hacer ahora.",
+          "Para que puedas mirar a tu yo del pasado y darte cuenta de cuánto has crecido.",
+          "Para que, precisamente en una era de avance de la IA, puedas cultivar la capacidad de pensar por ti mismo y expresarte con tus propias palabras."
+        ],
+        "outro": "Aunque cambien las organizaciones a las que perteneces, el registro de tu vida seguirá siendo tuyo.",
+        "closing_segments": [
+          "Unir la vida de cada persona ",
+          "en una sola."
+        ],
+        "signature": "Eso es Mannschaft.",
+        "close": "Cerrar"
       },
       "trust": {
         "heading": "Nuestro compromiso con la seguridad",

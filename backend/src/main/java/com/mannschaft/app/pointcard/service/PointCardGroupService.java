@@ -1,9 +1,11 @@
 package com.mannschaft.app.pointcard.service;
 
 import com.mannschaft.app.auth.AuditEventType;
+import com.mannschaft.app.auth.ReauthPurpose;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthWebAuthnService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.pointcard.dto.CreateGroupRequest;
 import com.mannschaft.app.pointcard.dto.GroupDetailResponse;
 import com.mannschaft.app.pointcard.dto.GroupItemResponse;
@@ -256,11 +258,10 @@ public class PointCardGroupService {
         // フラグは 5 分 TTL かつ 1 回限りの使用（再生防止）。
         PointCardUserSettingsResponse settings = userSettingsService.getOrCreateSettings(userId);
         if (settings.requireBiometricOnShow()) {
-            if (!authWebAuthnService.isReauthenticatedRecently(userId)) {
+            if (!authWebAuthnService.consumeReauthentication(
+                    userId, SecurityUtils.getCurrentSessionHash(), ReauthPurpose.POINTCARD_PRESENT)) {
                 throw new BusinessException(PointCardErrorCode.BIOMETRIC_REQUIRED);
             }
-            // 再生攻撃防止のため使い切り
-            authWebAuthnService.consumeReauthentication(userId);
         }
 
         List<GroupItemResponse> items = loadGroupItems(group);

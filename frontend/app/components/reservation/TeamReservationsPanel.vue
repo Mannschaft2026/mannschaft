@@ -8,14 +8,25 @@ type RecurringBlockedTimeResponse = components['schemas']['RecurringBlockedTimeR
 
 const props = withDefaults(defineProps<{
   teamId: string
+  /** 独立管理ページが取得したチームのtimezone。未指定時は従来のshell値を使う。 */
+  teamTimezone?: string
   /** 管理者権限を持つ利用者に管理UIを表示するか。メンバー表示では false。 */
   managementView?: boolean
+  /**
+   * チーム／組織シェル配下の子ページからだけ true。ページを成立させる主取得（枠グリッド・チーム予約一覧）が
+   * 403/404 のとき共通の「見つかりません」表示へ置き換える（CMP-261125-1108）。シェル外の利用では false のまま。
+   * 予約設定の取得は安全側フォールバックの補助取得なので判定に使わない（非所属×公開予約 OFF は従来の案内文）。
+   */
+  scopeNotFoundOnDenied?: boolean
 }>(), {
+  teamTimezone: undefined,
   managementView: true,
+  scopeNotFoundOnDenied: false,
 })
 
 const { t } = useI18n()
 const { team } = useTeamShellContext()
+const teamTimezone = computed(() => props.teamTimezone ?? team.value?.timezone ?? 'Asia/Tokyo')
 const { isAdmin, isAdminOrDeputy, isMember, roleName, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
 
 /** 管理者レンズがメンバー表示のときは、実ロールが管理者でも利用者向けUIへ切り替える。 */
@@ -25,14 +36,10 @@ const isFullAdminView = computed(() => props.managementView && isAdmin.value)
 /** 呼称の動的差し込み（F03.4.5 §5.2）: 管理タブ名・件数バッジに使う。 */
 const { resourceName, load: loadResourceName } = useResourceName(computed(() => props.teamId))
 
-const activeTab = ref(0)
-
-/** 管理タブを開いた状態でメンバー表示へ切り替えた場合は、予約タブへ戻す。 */
-watch(isManagementView, (enabled) => {
-  if (!enabled && activeTab.value > 1) {
-    activeTab.value = 0
-  }
-})
+const permissionsLoaded = ref(false)
+// nullは初期・取得失敗・未所属のいずれでも管理権限の確定に使わない。book/listは常に選択可能。
+const permissionsResolved = computed(() => permissionsLoaded.value && roleName.value !== null)
+const activeTab = useReservationTab(isManagementView, permissionsResolved)
 
 /** 使い方ガイドモーダルの表示状態。 */
 const showGuide = ref(false)
@@ -169,7 +176,8 @@ async function loadReservationSettings() {
     reservationSettings.value = res.data
   }
   catch {
-    // 取得失敗は安全方向（allowPublicReservation=false）に fallback
+    // 取得失敗は安全方向（allowPublicReservation=false）に fallback。
+    // 補助取得のため 403/404 でもページ全体は置き換えない（主取得の枠グリッド・予約一覧で判定する。CMP-261125-1108）
     reservationSettings.value = null
   }
   finally {
@@ -257,7 +265,8 @@ function onResourceNameChanged() {
 }
 
 onMounted(async () => {
-  await loadPermissions()
+  const result = await loadPermissions()
+  permissionsLoaded.value = result.ok
   await loadReservationSettings()
   await loadResourceName()
 })
@@ -298,8 +307,9 @@ onMounted(async () => {
             <SlotMatrixPicker
               ref="slotMatrixPickerRef"
               :team-id="props.teamId"
-              :team-timezone="team?.timezone ?? 'Asia/Tokyo'"
+              :team-timezone="teamTimezone"
               :is-admin="isFullAdminView"
+              :scope-not-found-on-denied="props.scopeNotFoundOnDenied"
               @slot-selected="onSlotSelected"
               @manage-lines="activeTab = 2"
               @manage-slots="openWeeklyScheduleSection"
@@ -330,6 +340,7 @@ onMounted(async () => {
             :team-id="props.teamId"
             :can-manage="true"
             mode="team"
+            :scope-not-found-on-denied="props.scopeNotFoundOnDenied"
             @changed="onSlotsChanged"
           />
           <ReservationList
@@ -486,7 +497,7 @@ onMounted(async () => {
                       </p>
                       <ReservationUnavailabilityManager
                         :team-id="props.teamId"
-                        :team-timezone="team?.timezone ?? 'Asia/Tokyo'"
+                        :team-timezone="teamTimezone"
                         :disabled="!isAdmin"
                       />
                     </div>

@@ -5,6 +5,7 @@ import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +16,25 @@ import java.util.UUID;
  * タイムライン投稿リポジトリ。
  */
 public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity, Long> {
+
+    /** 指定状態の未削除投稿が存在するか（{@code TimelinePostPublicationStatusService} 用）。 */
+    boolean existsByIdAndStatus(Long id, com.mannschaft.app.timeline.PostStatus status);
+
+    /** 指定 ID のうち、指定状態の未削除投稿の ID（{@code TimelinePostPublicationStatusService} の一括判定用）。 */
+    @Query("SELECT p.id FROM TimelinePostEntity p WHERE p.id IN :ids AND p.status = :status")
+    List<Long> findIdsByIdInAndStatus(@Param("ids") java.util.Collection<Long> ids,
+                                      @Param("status") com.mannschaft.app.timeline.PostStatus status);
+
+    /**
+     * F06.4.1: 投稿が努力由来（対応表 {@code timeline_effort_sources} に行がある。取消済みを含む）か。
+     * 通常操作の EFFORT_003 ガードと転送元の候補からの除外が使う（投稿の論理削除の有無は見ない）。
+     *
+     * @param postId 投稿 ID
+     * @return 努力由来なら true
+     */
+    @Query("SELECT CASE WHEN COUNT(s) > 0 THEN true ELSE false END "
+            + "FROM TimelineEffortSourceEntity s WHERE s.timelinePostId = :postId")
+    boolean isEffortSource(@Param("postId") Long postId);
 
     /**
      * F17.2 Wave2 ①: 村行事のシステム自動投稿の冪等判定（設計書 §3.7）。
@@ -214,6 +234,26 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("userId") Long userId, Pageable pageable);
 
     /**
+     * 本人の投稿（公開済み・返信以外）が属する指定スコープ種別のスコープ ID（重複なし。CMP-261124-0159・AC-0159-23）。
+     * 個人ダッシュボードの「自分の投稿」で、閲覧できなくなったチームを一括判定するための投影。
+     */
+    @Query("SELECT DISTINCT p.scopeId FROM TimelinePostEntity p WHERE p.userId = :userId "
+            + "AND p.parentId IS NULL AND p.status = 'PUBLISHED' AND p.scopeType = :scopeType")
+    List<Long> findDistinctOwnPostScopeIds(
+            @Param("userId") Long userId, @Param("scopeType") PostScopeType scopeType);
+
+    /**
+     * 本人の投稿一覧（{@link #findByUserIdOrderByCreatedAtDesc} と同条件）から、指定スコープ種別の指定スコープ ID への
+     * 投稿を除いて新しい順に返す（CMP-261124-0159・AC-0159-23。除外は件数の制限より前に効く）。
+     */
+    @Query("SELECT p FROM TimelinePostEntity p WHERE p.userId = :userId "
+            + "AND p.parentId IS NULL AND p.status = 'PUBLISHED' "
+            + "AND NOT (p.scopeType = :scopeType AND p.scopeId IN :excludedScopeIds) ORDER BY p.createdAt DESC")
+    List<TimelinePostEntity> findOwnPostsExcludingScopeIds(
+            @Param("userId") Long userId, @Param("scopeType") PostScopeType scopeType,
+            @Param("excludedScopeIds") java.util.Collection<Long> excludedScopeIds, Pageable pageable);
+
+    /**
      * ユーザーの投稿一覧を取得する（呼び出し元から可視な scope のみ。認可根治 Wave3-B7-timeline）。
      *
      * <p>{@code GET /timeline/users/{userId}/posts} 専用。対象ユーザー本人が呼び出し元の場合は
@@ -235,6 +275,7 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             WHERE p.userId = :targetUserId
               AND p.parentId IS NULL
               AND p.status = com.mannschaft.app.timeline.PostStatus.PUBLISHED
+              AND (:excludeVillage = false OR p.scopeType <> com.mannschaft.app.timeline.PostScopeType.VILLAGE)
               AND (
                 p.userId = :callerUserId
                 OR p.scopeType = com.mannschaft.app.timeline.PostScopeType.PUBLIC
@@ -259,6 +300,7 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("ancestorOrgIdsNear") List<Long> ancestorOrgIdsNear,
             @Param("ancestorOrgIdsFar") List<Long> ancestorOrgIdsFar,
             @Param("villageIds") List<UUID> villageIds,
+            @Param("excludeVillage") boolean excludeVillage,
             Pageable pageable);
 
     /**
@@ -440,6 +482,30 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("villageId") UUID villageId, Pageable pageable);
 
     /**
+     * {@link #findLatestByVillageId} の村 ID 群版（ダッシュボード村フィードの N+1 解消用）。
+     *
+     * <p>村ごとに最新 {@code perVillage} 件を window 関数で切り出す（村数によらず SQL は 1 本）。
+     * 条件・並び順（created_at 降順）は単一版と同一。native のため {@code @SQLRestriction} は効かず、
+     * {@code deleted_at IS NULL} を明示する。</p>
+     */
+    @Query(value = """
+            SELECT x.* FROM (
+              SELECT p.*, ROW_NUMBER() OVER (
+                       PARTITION BY p.scope_village_id ORDER BY p.created_at DESC, p.id DESC) AS rn
+              FROM timeline_posts p
+              WHERE p.scope_village_id IN (:villageIds)
+                AND p.parent_id IS NULL
+                AND p.status = 'PUBLISHED'
+                AND p.deleted_at IS NULL
+            ) x
+            WHERE x.rn <= :perVillage
+            ORDER BY x.created_at DESC, x.id DESC
+            """, nativeQuery = true)
+    List<TimelinePostEntity> findLatestByVillageIds(
+            @Param("villageIds") java.util.Collection<UUID> villageIds,
+            @Param("perVillage") int perVillage);
+
+    /**
      * 村スコープ（scope_village_id）でタイムラインフィードを取得する。
      *
      * <p>getFeed エンドポイントから scopeType=VILLAGE で呼ばれる。
@@ -496,4 +562,15 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("villageId") UUID villageId,
             @Param("fromInclusive") java.time.LocalDateTime fromInclusive,
             @Param("toExclusive") java.time.LocalDateTime toExclusive);
+
+    /**
+     * 退会30日後の強匿名化: 本人の投稿の本名スナップショットを固定文字列へ上書きする（論理削除行も対象）。
+     * ネイティブクエリで @SQLRestriction を回避し、updated_at は変えない。作者 ID は孤児 ID のまま残す。
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE timeline_posts SET author_real_name_snapshot = :label, updated_at = updated_at "
+            + "WHERE user_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
+    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("label") String label);
 }

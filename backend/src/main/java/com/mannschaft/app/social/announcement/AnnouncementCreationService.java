@@ -12,7 +12,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * お知らせ作成サービス（F02.6）。
@@ -25,7 +29,8 @@ import java.util.Optional;
  * <b>IDOR 対策</b>:
  * {@code createAnnouncement} 時に {@code source_id} の実スコープと
  * パス変数の {@code scopeId} を照合し、他スコープのコンテンツのお知らせ化を防ぐ。
- * 詳細は設計書 §6.1 を参照。
+ * 拒否は（作成資格がある者の重複 409 を除き）すべて不在と同じ {@code ANNOUNCE_006} にし、
+ * sourceId の存在オラクルを作らない（CMP-261202-1137）。詳細は設計書 §6.1 を参照。
  * </p>
  */
 @Slf4j
@@ -38,6 +43,7 @@ public class AnnouncementCreationService {
     private static final int MAX_TITLE_CACHE_LENGTH = 200;
 
     private final AnnouncementFeedRepository feedRepository;
+    private final AnnouncementFeedGroupSnapshotRepository snapshotRepository;
     private final AccessControlService accessControlService;
     private final ProxyInputContext proxyInputContext;
     private final ProxyInputRecordRepository proxyInputRecordRepository;
@@ -54,13 +60,13 @@ public class AnnouncementCreationService {
      * コンテンツをお知らせウィジェットに登録する。
      *
      * <p>
-     * <b>IDOR 検証フロー</b>:
+     * <b>IDOR 検証フロー</b>（CMP-261202-1137: 拒否理由を区別せず不在と同一の ANNOUNCE_006 にそろえる）:
      * <ol>
      *   <li>source_type に応じて元コンテンツを取得（存在しなければ ANNOUNCE_006）</li>
-     *   <li>個人ブログ・ソーシャルプロフィール投稿を拒否（ANNOUNCE_007）</li>
-     *   <li>元コンテンツの scope が request の scopeId と一致するか検証（ANNOUNCE_005）</li>
-     *   <li>重複登録を拒否（ANNOUNCE_003）</li>
-     *   <li>権限チェック：著者本人または ADMIN+（ANNOUNCE_002）</li>
+     *   <li>個人ブログ・ソーシャルプロフィール投稿を拒否（ANNOUNCE_006。旧 ANNOUNCE_007）</li>
+     *   <li>元コンテンツの scope が request の scopeId と一致するか検証（ANNOUNCE_006。旧 ANNOUNCE_005）</li>
+     *   <li>権限チェック：著者本人または ADMIN+（COMMITTEE はメンバー）。どちらでもなければ ANNOUNCE_006（旧 403 ANNOUNCE_002）</li>
+     *   <li>重複登録を拒否（ANNOUNCE_003）。権限チェックの後に置き、作成資格がある者にだけ登録済みかを教える</li>
      * </ol>
      * </p>
      *
@@ -83,21 +89,25 @@ public class AnnouncementCreationService {
         AnnouncementSourceResolver.SourceInfo sourceInfo =
                 sourceResolver.resolveSourceInfo(scopeType, scopeId, sourceType, sourceId, requestUserId);
 
-        // ── 重複登録チェック ──
-        feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
-                sourceType, sourceId, scopeType, scopeId)
-                .ifPresent(existing -> {
-                    throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_003);
-                });
-
         // ── 権限チェック: 著者本人または ADMIN+（COMMITTEE スコープはメンバーチェック） ──
+        // 作成資格のない者には元コンテンツの実在・登録済みかを教えないため、重複判定より前に置き、
+        // 拒否は不在と同一の ANNOUNCE_006 にする（CMP-261202-1137）
         boolean isAuthor = requestUserId.equals(sourceInfo.authorId());
         boolean isAdmin = AnnouncementScopeType.COMMITTEE.equals(scopeType)
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(scopeId, requestUserId)
                 : accessControlService.isAdminOrAbove(requestUserId, scopeId, scopeType.name());
         if (!isAuthor && !isAdmin) {
-            throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
+            log.debug("お知らせ化の元コンテンツを不在として拒否 reason=NOT_AUTHOR_OR_ADMIN, sourceType={}, sourceId={}, "
+                    + "scopeType={}, scopeId={}", sourceType, sourceId, scopeType, scopeId);
+            throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_006);
         }
+
+        // ── 重複登録チェック（作成資格がある者だけに 409 で知らせる） ──
+        feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
+                sourceType, sourceId, scopeType, scopeId)
+                .ifPresent(existing -> {
+                    throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_003);
+                });
 
         // ── エンティティ作成 ──
         AnnouncementFeedEntity entity = AnnouncementFeedEntity.builder()
@@ -250,6 +260,43 @@ public class AnnouncementCreationService {
         log.info("告知ウィザード経由フィード登録完了 feedId={}, sourceType={}, sourceId={}, priority={}",
                 saved.getId(), sourceType, sourceId, priority);
         return saved;
+    }
+
+    /**
+     * 告知ウィザードで作ったフィードに、宛先の記録（F01.2.1 §5.6・§8.2）を書き込む。
+     *
+     * <p>{@code target_group_ids}・{@code include_unassigned}・{@code target_audience} を更新し、グループ宛てなら
+     * 送信時の (グループ, チーム) を {@code announcement_feed_group_snapshots} に保存する（push の有無にかかわらず
+     * 常に保存。AC-H26）。同じフィードの既存スナップショットは置き換える（同じ告知の再登録で重複させない）。</p>
+     *
+     * @param feedId            フィード ID
+     * @param targetGroupIds    展開したグループ ID の JSON 配列（グループ宛てでなければ null）
+     * @param includeUnassigned 未分類のチームを含めるか
+     * @param targetAudience    送信時の宛先指定の記録（JSON。絞り込みなしなら null）
+     * @param groupTeams        グループ ID → 送信時に ACTIVE で所属していたチーム ID
+     */
+    @Transactional
+    public void recordBroadcastAudience(Long feedId, String targetGroupIds, boolean includeUnassigned,
+                                        String targetAudience, Map<UUID, List<Long>> groupTeams) {
+        AnnouncementFeedEntity feed = feedRepository.findById(feedId)
+                .orElseThrow(() -> new IllegalStateException("宛先を記録するフィードがありません: feedId=" + feedId));
+        feedRepository.save(feed.toBuilder()
+                .targetGroupIds(targetGroupIds)
+                .includeUnassigned(includeUnassigned)
+                .targetAudience(targetAudience)
+                .build());
+
+        snapshotRepository.deleteByFeedId(feedId);
+        List<AnnouncementFeedGroupSnapshotEntity> rows = new ArrayList<>();
+        groupTeams.forEach((groupId, teamIds) -> teamIds.forEach(teamId -> rows.add(
+                AnnouncementFeedGroupSnapshotEntity.builder()
+                        .feedId(feedId)
+                        .groupId(groupId.toString())
+                        .teamId(teamId)
+                        .build())));
+        if (!rows.isEmpty()) {
+            snapshotRepository.saveAll(rows);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════

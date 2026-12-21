@@ -71,8 +71,24 @@ tracked_paths:
   - /admin/member-permissions
   - /teams/[slug]/settings/confirmable-notifications
   - /organizations/[slug]/settings/confirmable-notifications
+  - /teams/[slug]/recruitment-templates
+  - /teams/[slug]/cancellation-policies
+  - /organizations/[slug]/recruitment-templates
 
 pages:
+  - path: /teams/[slug]/recruitment-templates
+    classification: reachable
+    reason: "CMP-261005-2102。対象チーム管理者・副管理者がチーム募集一覧から到達する"
+    link_detection_note: "チーム募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+  - path: /teams/[slug]/cancellation-policies
+    classification: reachable
+    reason: "CMP-261005-2102。対象チーム管理者・副管理者がチーム募集一覧から到達する"
+    link_detection_note: "チーム募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+  - path: /organizations/[slug]/recruitment-templates
+    classification: reachable
+    reason: "CMP-261005-2102。対象組織管理者・副管理者が組織募集一覧から到達する"
+    link_detection_note: "組織募集一覧の NuxtLink は slug をテンプレートリテラルに埋め込む。現行番人は動的セグメント以降を抽出しない"
+
   # --- Phase 1（完了・PR #3232）: 金銭に関わり本人が到達できないと実害が出る3枚 ---
   - path: /me/payments/receipts
     classification: reachable
@@ -164,9 +180,8 @@ pages:
     cmp: CMP-260917-0122
     reason: "/api/v1/system-admin/packages がBEに存在しないこと自体は確定（再確認済み）。一方、F20.1データモデル（01_data_model.md L331/338）は『PlanType{MODULE,PACKAGE,ORGANIZATION}はいずれもFULLへ写像（ベータ中の実害なし・要素マッピングは運用で見直し可）。Phase 2で実プランに再写像』と記載しており、『モジュールを束ねて割引価格を付けるパッケージ商品』という概念を新設計が採っていない疑いがある（確度は中——org-billingのような明示的な否定文ではなく『Phase 2で再写像』という保留表現のため断定はできない）。実装すべきか設計上不要と判断するかはマスター裁可待ち。分類はbe-pendingのまま据え置くが、実装着手前に上記の設計上の疑いをマスターへ上奏すること"
   - path: /admin/module-pricing
-    classification: duplicate-remnant
-    replacement: /system-admin/billing
-    reason: "2026-09-20 訂正: 旧記載（BE不在・実装待ち）から変更。/api/v1/system-admin/module-pricing がBEに存在しないこと自体は確定だが、モジュール価格設定という機能はF20.1 U-6『シスアド課金マスタ管理』（/system-admin/billing、SystemAdminQuickLinks.vueから導線あり・実機到達可能）に統合済み。04_ui_i18n.md §U-6:『plans / feature_catalog / plan_features の CRUD、DRAFT price revision＋人数bands作成…直接のprice-bands上書きUIは置かず、旧管理URLは新revision作成画面へ互換遷移する』と明記されており、旧 /admin/module-pricing はこの新画面に置き換えられた重複残骸。実装ではなく削除待ち（削除自体は本PRの範囲外）"
+    classification: intentional-direct-only
+    reason: "CMP-260911-0109。旧価格設定画面を廃止し、保存済みURL向けの互換入口を残す。機能スコープが開き認証・SYSTEM_ADMIN 判定を通る場合は /system-admin/price-revisions へ遷移する。新規の画面導線は /system-admin/billing から価格改定一覧へ案内する。"
   - path: /admin/tax-settings
     classification: duplicate-remnant
     replacement: /system-admin/billing

@@ -2,6 +2,7 @@ package com.mannschaft.app.equipment.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.equipment.EquipmentErrorCode;
 import com.mannschaft.app.equipment.EquipmentMapper;
 import com.mannschaft.app.equipment.EquipmentStatus;
@@ -45,6 +46,8 @@ public class EquipmentAssignmentService {
     private final EquipmentItemService itemService;
     private final EquipmentMapper equipmentMapper;
     private final AccessControlService accessControlService;
+    /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ===================== 貸出 =====================
 
@@ -101,7 +104,7 @@ public class EquipmentAssignmentService {
      */
     public Page<AssignmentResponse> getHistoryForTeam(Long teamId, Long itemId, Long actorUserId, Pageable pageable) {
         EquipmentItemEntity item = itemService.findTeamItemOrThrow(teamId, itemId);
-        accessControlService.checkMembership(actorUserId, item.getTeamId(), "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, item.getTeamId(), "TEAM");
         return getHistory(itemId, pageable);
     }
 
@@ -110,7 +113,7 @@ public class EquipmentAssignmentService {
      */
     public Page<AssignmentResponse> getHistoryForOrganization(Long orgId, Long itemId, Long actorUserId, Pageable pageable) {
         EquipmentItemEntity item = itemService.findOrgItemOrThrow(orgId, itemId);
-        accessControlService.checkMembership(actorUserId, item.getOrganizationId(), "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, item.getOrganizationId(), "ORGANIZATION");
         return getHistory(itemId, pageable);
     }
 
@@ -120,7 +123,7 @@ public class EquipmentAssignmentService {
      * チーム備品の返却遅延一覧を取得する。
      */
     public Page<AssignmentResponse> getOverdueForTeam(Long teamId, Long actorUserId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         Page<EquipmentAssignmentEntity> page =
                 assignmentRepository.findOverdueByTeamId(teamId, LocalDate.now(), pageable);
         return page.map(equipmentMapper::toAssignmentResponse);
@@ -130,7 +133,7 @@ public class EquipmentAssignmentService {
      * 組織備品の返却遅延一覧を取得する。
      */
     public Page<AssignmentResponse> getOverdueForOrganization(Long orgId, Long actorUserId, Pageable pageable) {
-        accessControlService.checkMembership(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         Page<EquipmentAssignmentEntity> page =
                 assignmentRepository.findOverdueByOrganizationId(orgId, LocalDate.now(), pageable);
         return page.map(equipmentMapper::toAssignmentResponse);
@@ -264,7 +267,8 @@ public class EquipmentAssignmentService {
                 .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ASSIGNMENT_NOT_FOUND));
 
         if (!assignment.getEquipmentItemId().equals(item.getId())) {
-            throw new BusinessException(EquipmentErrorCode.SCOPE_MISMATCH);
+            // 他備品の貸出記録の存在を明かさない（不在IDと同一応答。CMP-260821-1027）。
+            throw new BusinessException(EquipmentErrorCode.ASSIGNMENT_NOT_FOUND);
         }
         if (assignment.isReturned()) {
             throw new BusinessException(EquipmentErrorCode.ALREADY_RETURNED);
@@ -379,11 +383,14 @@ public class EquipmentAssignmentService {
                         .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ASSIGNMENT_NOT_FOUND)))
                 .toList();
 
-        // 全 assignment が同一備品であることを検証
+        // 他備品の貸出記録は存在を明かさず、不在と同一の ASSIGNMENT_NOT_FOUND で拒否する（CMP-260821-1027）。
+        // 状態診断（返却済み）より先に全件の所属を検証し、指定順で応答が割れないようにする。
         for (EquipmentAssignmentEntity a : assignments) {
             if (!a.getEquipmentItemId().equals(item.getId())) {
-                throw new BusinessException(EquipmentErrorCode.MIXED_EQUIPMENT_IN_BULK);
+                throw new BusinessException(EquipmentErrorCode.ASSIGNMENT_NOT_FOUND);
             }
+        }
+        for (EquipmentAssignmentEntity a : assignments) {
             if (a.isReturned()) {
                 throw new BusinessException(EquipmentErrorCode.ALREADY_RETURNED);
             }

@@ -91,7 +91,7 @@ class ShiftPdfVisibilityFailClosedTest {
                     .willReturn(scheduleWithStatus(null, null));
 
             Throwable thrown = catchThrowable(
-                    () -> shiftPdfService.generateTeamPdf(SCHEDULE_ID, REQUESTER, false));
+                    () -> shiftPdfService.loadTeamPdfSource(SCHEDULE_ID, false));
 
             assertThat(thrown).isInstanceOf(BusinessException.class);
             assertThat(((BusinessException) thrown).getErrorCode())
@@ -126,12 +126,8 @@ class ShiftPdfVisibilityFailClosedTest {
             givenPlainMember();
             given(scheduleService.getSchedule(SCHEDULE_ID, false))
                     .willReturn(scheduleWithStatus("PUBLISHED", null));
-            given(pdfGeneratorService.generateFromTemplate(any(), any()))
-                    .willReturn(new byte[]{0x25, 0x50, 0x44, 0x46});
-
-            byte[] result = shiftPdfService.generateTeamPdf(SCHEDULE_ID, REQUESTER, false);
-
-            assertThat(result).startsWith((byte) 0x25);
+            // 公開扱い: 元データが読める（404 にならない）
+            assertThat(shiftPdfService.loadTeamPdfSource(SCHEDULE_ID, false).slots()).hasSize(1);
         }
 
         @Test
@@ -142,7 +138,7 @@ class ShiftPdfVisibilityFailClosedTest {
                     .willReturn(scheduleWithStatus("ARCHIVED", null));
 
             Throwable thrown = catchThrowable(
-                    () -> shiftPdfService.generateTeamPdf(SCHEDULE_ID, REQUESTER, false));
+                    () -> shiftPdfService.loadTeamPdfSource(SCHEDULE_ID, false));
 
             assertThat(thrown).isInstanceOf(BusinessException.class);
             assertThat(((BusinessException) thrown).getErrorCode())
@@ -156,12 +152,8 @@ class ShiftPdfVisibilityFailClosedTest {
             givenPlainMember();
             given(scheduleService.getSchedule(SCHEDULE_ID, false))
                     .willReturn(scheduleWithStatus("ARCHIVED", LocalDateTime.of(2026, 2, 20, 10, 0)));
-            given(pdfGeneratorService.generateFromTemplate(any(), any()))
-                    .willReturn(new byte[]{0x25, 0x50, 0x44, 0x46});
-
-            byte[] result = shiftPdfService.generateTeamPdf(SCHEDULE_ID, REQUESTER, false);
-
-            assertThat(result).startsWith((byte) 0x25);
+            // 公開扱い: 元データが読める（404 にならない）
+            assertThat(shiftPdfService.loadTeamPdfSource(SCHEDULE_ID, false).slots()).hasSize(1);
         }
     }
 }

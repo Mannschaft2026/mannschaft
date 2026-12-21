@@ -52,17 +52,6 @@ public enum MembershipBasisErrorCode implements ErrorCode {
     /** ブロックリストに登録あり。 */
     MEMBERSHIP_BLOCKED("MEMBERSHIP_BLOCKED", "ブロックされているため参加できません", Severity.WARN),
 
-    /**
-     * 役職割当のスコープ越境（404）。
-     *
-     * <p>指定した役職カタログが対象メンバーシップと異なるスコープに属する場合に投げる。
-     * 「見つからない」役職カタログ不在（{@link #MEMBERSHIP_POSITION_CATALOG_NOT_FOUND}）と
-     * 同じ意味合いで、越境した ID の存在を秘匿するため 404 に統一する
-     * （既存 PARKING_020 の「越境は存在秘匿」の流儀に倣う）。</p>
-     */
-    MEMBERSHIP_POSITION_SCOPE_MISMATCH("MEMBERSHIP_POSITION_SCOPE_MISMATCH",
-            "役職とメンバーシップのスコープが一致しません", Severity.WARN),
-
     /** 同一 (membership, position) で現役の役職割当が既に存在。 */
     MEMBERSHIP_POSITION_ACTIVE_EXISTS("MEMBERSHIP_POSITION_ACTIVE_EXISTS",
             "既にこの役職が割り当てられています", Severity.WARN),
@@ -73,7 +62,20 @@ public enum MembershipBasisErrorCode implements ErrorCode {
 
     /** 役職カタログが存在しない。 */
     MEMBERSHIP_POSITION_CATALOG_NOT_FOUND("MEMBERSHIP_POSITION_CATALOG_NOT_FOUND",
-            "役職カタログが見つかりません", Severity.WARN);
+            "役職カタログが見つかりません", Severity.WARN),
+
+    /**
+     * 運営アカウント（SYSTEM_ADMIN）はテナント（チーム・組織・委員会・村・サポーター）に所属できない（403）。
+     *
+     * <p>戦役 Z-A PR2（docs/security/03_role_authority_model.md §3.6、マスター決定 2026-11-26
+     * 「運営は運営専用アカウント。個人アカウントとの併用禁止」）。判定は
+     * {@code PlatformAccountAffiliationPolicy#assertAffiliatable} に一元化する。</p>
+     *
+     * <p>HTTP ステータス 403 は {@code GlobalExceptionHandler.ERROR_CODE_STATUS_MAP} に登録済み。
+     * 唯一の例外は公式村（OFFICIAL）の作成者としての村長所属（マスター決定 2026-11-26）。</p>
+     */
+    MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN("MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
+            "運営アカウントはチーム・組織・委員会・村に所属したり、サポーター（フォロー）になったりできません", Severity.WARN);
 
     private final String code;
     private final String message;

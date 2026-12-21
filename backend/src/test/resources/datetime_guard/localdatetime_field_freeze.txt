@@ -231,7 +231,6 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogMediaUploadEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostEntity|5
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostReactionEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostRevisionEntity|1
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.cms.entity.BlogPostShareEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeDistributeRequest|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeDistributionLogResponse|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.dto.CommitteeInvitationResponse|3
@@ -243,7 +242,6 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.entity.CommitteeInvitationEnt
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.committee.entity.CommitteeMemberEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.BaseEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.PendingAggregate|1
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.entity.HolidayMasterEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.event.BaseEvent|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.pdf.SuccessionCovenantContext|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.common.storage.S3ObjectDeleteEvent|1
@@ -373,6 +371,7 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.FacilityBookingDailySta
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.FacilityBookingEntity|4
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.FacilityBookingPaymentEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.FacilityEquipmentEntity|1
+LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.HolidayMasterEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.facility.entity.SharedFacilityEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.family.dto.AnniversaryResponse|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.family.dto.CareLinkResponse|2

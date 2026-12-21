@@ -70,7 +70,7 @@ public class RecruitmentAutoCancelBatch {
      * 5分間隔で自動キャンセル対象の募集を処理する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_RECRUITMENT_ENABLED",
+            gateKeys = {"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "auto_cancel_at 経過かつ定員不足という時刻条件のみで決まる冪等処理であり、止めても再開後に同じ募集をまとめて拾い直せる")
     @BatchEndpoint(name = "recruitment-auto-cancel", description = "auto_cancel_at 経過かつ最小定員不足の募集を 5 分毎に AUTO_CANCELLED に遷移する")
     @Scheduled(fixedDelay = 5 * 60 * 1000)

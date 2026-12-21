@@ -1,5 +1,7 @@
 package com.mannschaft.app.notification.fanout;
 
+import org.springframework.modulith.NamedInterface;
+
 /**
  * 受信者ページ 1 回ぶんの取得条件（Issue #2871）。
  *
@@ -17,6 +19,7 @@ package com.mannschaft.app.notification.fanout;
  * @param shardIndex        自シャードの番号（{@code 0..shardCount-1}）
  * @param shardCount        シャード総数（{@code 1} なら分割なし＝従来経路）
  */
+@NamedInterface("fanout-recipients")
 public record FanoutPageRequest(String scopeRef,
                                 long cursorSubjectId,
                                 int limit,
