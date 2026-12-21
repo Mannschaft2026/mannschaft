@@ -1,0 +1,21 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { useCampaignApi } from '~/composables/useCampaignApi'
+
+const request = vi.hoisted(() => vi.fn())
+mockNuxtImport('useApi', () => () => request)
+
+describe('割引キャンペーン下書き API', () => {
+  beforeEach(() => request.mockReset())
+  it('不透明カーソルを符号化し、件数を指定する', async () => {
+    request.mockResolvedValue({ data: [], meta: { nextCursor: null, hasNext: false, limit: 20 } })
+    const result = await useCampaignApi().getCampaigns('a+/=')
+    expect(request).toHaveBeenCalledWith('/api/v1/system-admin/discount-campaigns?limit=20&cursor=a%2B%2F%3D')
+    expect(result.meta.hasNext).toBe(false)
+  })
+  it('更新は UUID と version を含む契約を送る', async () => {
+    const body = { name: 'draft', products: [{ productKind: 'PLAN' as const, productKey: 'BASIC' }], scopeKinds: ['ORG' as const], startsAt: '2026-01-01T00:00:00Z', endsAt: '2026-02-01T00:00:00Z', discountBps: 1000, duration: 'FIRST_INVOICE' as const, months: null, usageLimit: null, expectedVersion: 2 }
+    await useCampaignApi().updateCampaign('uuid', body)
+    expect(request).toHaveBeenCalledWith('/api/v1/system-admin/discount-campaigns/uuid', { method: 'PUT', body })
+  })
+})
