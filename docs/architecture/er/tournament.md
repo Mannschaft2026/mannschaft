@@ -719,7 +719,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `stripe_session_id` | `varchar(100)` | YES | NULL |  |
 | `attempt_state` | `varchar(16)` | NO | `RESERVED` |  |
 | `sending_started_at` | `datetime(6)` | YES | NULL |  |
-| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `tournament_template_stat_defs`
 

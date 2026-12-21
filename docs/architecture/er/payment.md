@@ -589,8 +589,8 @@ erDiagram
 | `member_payment_id` | `bigint unsigned` | YES | NULL |  |
 | `attempt_state` | `varchar(16)` | NO | `RESERVED` |  |
 | `sending_started_at` | `datetime(6)` | YES | NULL |  |
-| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
-| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `member_payment_batch_approval_attempts`
 
@@ -601,7 +601,7 @@ erDiagram
 | `payer_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `session_hash` | `varchar(128)` | NO | （なし） |  |
 | `binding_json` | `text` | NO | （なし） |  |
-| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `member_payment_batch_approval_lines`
 
@@ -614,7 +614,7 @@ erDiagram
 | `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
 | `line_json` | `text` | NO | （なし） |  |
 | `member_payment_id` | `bigint unsigned` | YES | NULL |  |
-| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `member_payments`
 
@@ -697,8 +697,8 @@ erDiagram
 | `active_slot` | `tinyint` | YES | NULL |  |
 | `initial_charge_id` | `varchar(255)` | YES | NULL |  |
 | `subscription_id` | `varchar(255)` | YES | NULL |  |
-| `created_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
-| `updated_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `membership_beneficiary_withdrawal_cancellations`
 
