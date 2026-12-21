@@ -216,11 +216,13 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
                     "DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")) {
                 em.createNativeQuery(sql).setParameter("tid", teamId).executeUpdate();
             }
-            em.createNativeQuery("DELETE FROM notifications WHERE user_id IN "
-                            + "(SELECT x.id FROM (SELECT id FROM users WHERE email LIKE :p) x)")
-                    .setParameter("p", "w6af-%-" + suffix + "@%").executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w6af-%-" + suffix + "@%")
-                    .executeUpdate();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, outsiderId).filter(java.util.Objects::nonNull).toList();
+            if (!userIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM notifications WHERE user_id IN (:ids)")
+                        .setParameter("ids", userIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", userIds).executeUpdate();
+            }
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }

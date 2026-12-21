@@ -4,7 +4,6 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -13,11 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** BC-16/28: V196 billing_return_state_nonces の一回消費 CAS を JPA slice で固定する。 */
 @org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_return_state_nonces CAS DataJpaTest")
 class BillingReturnStateNonceRepositoryDataJpaTest {

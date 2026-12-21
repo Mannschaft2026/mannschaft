@@ -2,8 +2,6 @@ package com.mannschaft.app.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.mannschaft.app.auth.dto.LoginRequest;
 import com.mannschaft.app.auth.dto.LoginResponse;
@@ -11,68 +9,26 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import jakarta.persistence.EntityManager;
 import java.sql.DriverManager;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.DockerClientFactory;
 
 /** 専用 MySQL でアプリの JPA と状態行ロックの実 TX 境界を確認する。 */
-@SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=none",
-        "mannschaft.user-email.lookup-next-key-id=v2",
-        "mannschaft.user-email.lookup-next-key=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="})
-@ActiveProfiles("test")
-@EnabledIf("dockerAvailable")
-class UserEmailRotationTransactionMySqlIT {
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("email_rotation_tx").withUsername("test").withPassword("test")
-            .withCommand("--log-bin-trust-function-creators=1").withTmpFs(Map.of("/var/lib/mysql", "rw"));
-
-    static {
-        if (dockerAvailable()) MYSQL.start();
-    }
-
-    static boolean dockerAvailable() {
-        try { return DockerClientFactory.instance().isDockerAvailable(); }
-        catch (Exception e) { return false; }
-    }
-
-    @AfterAll
-    static void stopContainer() { MYSQL.stop(); }
-
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-        registry.add("spring.datasource.hikari.data-source-properties.queryInterceptors",
-                com.mannschaft.app.support.test.BoundSqlCapture.class::getName);
-    }
-
-    @MockitoBean private StringRedisTemplate redisTemplate;
-    @MockitoSpyBean private UserEmailDualWriteAuthorization dualAuthorization;
-    @MockitoSpyBean private UserEmailRotationQuiescence quiescence;
+@EnabledIf("com.mannschaft.app.auth.service.UserEmailRotationMySqlTestSupport#dockerAvailable")
+@ResourceLock(UserEmailRotationMySqlTestSupport.SCHEMA_LOCK)
+class UserEmailRotationTransactionMySqlIT extends UserEmailRotationMySqlTestSupport {
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -88,10 +44,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private com.mannschaft.app.auth.repository.UserRepository users;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
-    void stubRedis() {
-        ValueOperations<String, String> ops = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(ops);
+    void checkMetadata() {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_email_key_metadata WHERE singleton_key = 1",
                 Long.class)).isEqualTo(1L);
     }
@@ -381,10 +334,9 @@ class UserEmailRotationTransactionMySqlIT {
         var reached = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var pool = Executors.newSingleThreadExecutor();
-        try {
+        try (var lock = lockLocalAdmin(adminSql)) {
             adminSql.execute("CREATE USER 'rotation_snapshot_fixture'@'%' "
                     + "IDENTIFIED BY 'synthetic-snapshot-password' ACCOUNT LOCK");
-            adminSql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
             setDualState();
             insertBackfillOperation(operation, userId - 1, userId);
             jdbc.update("UPDATE user_email_rotation_operations "
@@ -625,9 +577,8 @@ class UserEmailRotationTransactionMySqlIT {
         var admin = new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
         var adminSql = new JdbcTemplate(admin);
         var worker = Executors.newSingleThreadExecutor();
-        adminSql.execute("CREATE USER 'rotation_legacy_fixture'@'%' IDENTIFIED BY 'synthetic-legacy-fixture' ACCOUNT LOCK");
-        try {
-            adminSql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
+        try (var lock = lockLocalAdmin(adminSql)) {
+            adminSql.execute("CREATE USER 'rotation_legacy_fixture'@'%' IDENTIFIED BY 'synthetic-legacy-fixture' ACCOUNT LOCK");
             setDualState();
             insertBackfillOperation(operation, id - 1, id);
             jdbc.update("UPDATE user_email_rotation_operations "
@@ -669,7 +620,7 @@ class UserEmailRotationTransactionMySqlIT {
             clearDualState();
             jdbc.update("DELETE FROM users WHERE id = ?", id);
             if (inserted[0] != null) jdbc.update("DELETE FROM users WHERE id = ?", inserted[0]);
-            adminSql.execute("DROP USER 'rotation_legacy_fixture'@'%'");
+            adminSql.execute("DROP USER IF EXISTS 'rotation_legacy_fixture'@'%'");
         }
     }
 
@@ -762,6 +713,21 @@ class UserEmailRotationTransactionMySqlIT {
         } finally {
             jdbc.execute("DROP TEMPORARY TABLE users");
         }
+    }
+
+    /** 実バックフィル中にだけコンテナ内のローカル管理接続を止める。 */
+    private static AutoCloseable lockLocalAdmin(JdbcTemplate admin) {
+        int unlocked = admin.queryForObject(
+                "SELECT COUNT(*) FROM mysql.user WHERE user = 'root' AND host = 'localhost' AND account_locked = 'N'",
+                Integer.class);
+        if (unlocked == 1) {
+            admin.execute("ALTER USER 'root'@'localhost' ACCOUNT LOCK");
+        }
+        return () -> {
+            if (unlocked == 1) {
+                admin.execute("ALTER USER 'root'@'localhost' ACCOUNT UNLOCK");
+            }
+        };
     }
 
     private void insertBackfillOperation(UUID id, Long cursor, Long highWater) {

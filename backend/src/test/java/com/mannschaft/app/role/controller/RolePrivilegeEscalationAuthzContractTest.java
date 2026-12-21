@@ -187,22 +187,24 @@ class RolePrivilegeEscalationAuthzContractTest extends AbstractMySqlIntegrationT
      * 共有 Testcontainer には残らない。</p>
      */
     private void insertActiveUser(Long id, String emailPrefix) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, emailPrefix + "-" + SLUG_SEQ.incrementAndGet() + "@example.com");
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:id, :email, '権限', '昇格', '権限昇格', 'ACTIVE', "
+                                + "VALUES (:id, :ciphertext, :lookup, '権限', '昇格', '権限昇格', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
                 .setParameter("id", id)
-                .setParameter("email", emailPrefix + "-" + SLUG_SEQ.incrementAndGet() + "@example.com")
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .executeUpdate();
     }
 

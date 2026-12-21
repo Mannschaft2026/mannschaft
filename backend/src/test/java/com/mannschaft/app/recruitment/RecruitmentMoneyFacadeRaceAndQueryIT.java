@@ -167,6 +167,7 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     private TransactionTemplate tx;
     private ExecutorService executor;
     private String suffix;
+    private final java.util.List<Long> createdUserIds = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private Long teamId;
     private Long adminId;
@@ -324,8 +325,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                     .setParameter("id", payeeId).executeUpdate();
             exec("DELETE FROM user_roles WHERE team_id = :id", teamId);
             exec("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :id", teamId);
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w4r-%-" + suffix + "@%")
-                    .executeUpdate();
+            for (Long userId : createdUserIds) {
+                exec("DELETE FROM users WHERE id = :id", userId);
+            }
             exec("DELETE FROM teams WHERE id = :id", teamId);
         });
     }
@@ -846,7 +848,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                 .setParameter("email", emailColumns.ciphertext())
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return MembershipTestHelper.findUserIdByEmail(em, email);
+        Long userId = MembershipTestHelper.findUserIdByEmail(em, email);
+        createdUserIds.add(userId);
+        return userId;
     }
 
     private Long insertTeam(String name) {

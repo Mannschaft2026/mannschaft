@@ -3,7 +3,6 @@ package com.mannschaft.app.billing.api;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,11 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** BC-23: V196 PROCESSING lease の所有者付きCASをJPA sliceで固定する。 */
 @org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_api_idempotencies CAS DataJpaTest")
 class BillingApiIdempotencyRepositoryDataJpaTest {

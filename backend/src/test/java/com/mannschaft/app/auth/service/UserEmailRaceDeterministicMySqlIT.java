@@ -1,8 +1,6 @@
 package com.mannschaft.app.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doAnswer;
 
 import com.mannschaft.app.auth.dto.RegisterRequest;
 import com.mannschaft.app.auth.repository.UserEmailRepositoryImpl;
@@ -14,10 +12,12 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.aop.framework.Advised;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class UserEmailRaceDeterministicMySqlIT extends AbstractMySqlIntegrationTest {
     @Autowired private AuthRegistrationService registration;
-    @MockitoSpyBean private UserEmailRepositoryImpl emailRepository;
+    @Autowired private UserEmailRepositoryImpl emailRepository;
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -33,14 +33,21 @@ class UserEmailRaceDeterministicMySqlIT extends AbstractMySqlIntegrationTest {
         String email = "cmp-barrier-" + UUID.randomUUID() + "@example.test";
         CountDownLatch checked = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
-        doAnswer(call -> {
-            Object result = call.callRealMethod();
-            assertThat((Optional<?>) result).isEmpty();
-            checked.countDown();
-            if (!release.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("事前確認の同期に失敗しました");
+        Advised repository = (Advised) emailRepository;
+        var barrier = new DefaultPointcutAdvisor((MethodInterceptor) invocation -> {
+            Object result = invocation.proceed();
+            if (invocation.getMethod().getName().equals("findByEmailIncludingDeleted")
+                    && email.equals(invocation.getArguments()[0])) {
+                assertThat((Optional<?>) result).isEmpty();
+                checked.countDown();
+                if (!release.await(30, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("事前確認の同期に失敗しました");
+                }
+            }
             return result;
-        }).when(emailRepository).findByEmailIncludingDeleted(eq(email));
+        });
         var pool = Executors.newFixedThreadPool(2);
+        repository.addAdvisor(barrier);
         try {
             var tasks = java.util.stream.IntStream.range(0, 2).mapToObj(i -> pool.submit(() -> {
                 try {
@@ -58,7 +65,11 @@ class UserEmailRaceDeterministicMySqlIT extends AbstractMySqlIntegrationTest {
         } finally {
             release.countDown();
             pool.shutdownNow();
-            assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                assertThat(repository.removeAdvisor(barrier)).isTrue();
+            }
         }
     }
 }
