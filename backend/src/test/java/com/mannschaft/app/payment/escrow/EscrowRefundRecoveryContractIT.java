@@ -73,6 +73,7 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private ConnectAccountRepository accounts;
     @Autowired private EscrowRefundAttemptRepository attempts;
     @Autowired private RefundRepository refunds;
+    @Autowired private LedgerEntryRepository ledger;
     @Autowired private EscrowRefundWithdrawalReconciliationService reconciliation;
     @Autowired private EscrowRefundWithdrawalPrivacyService privacy;
     @MockitoBean private StripePaymentProvider stripe;
@@ -169,6 +170,55 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         verify(stripe).retrieveEscrowRefund(refundId);
         verify(stripe).retrieveRefundableCharge(paymentIntent);
         verify(stripe).findEscrowReversal("tr_same", attemptId.toString());
+        verifyNoMoreInteractions(stripe);
+    }
+
+    @Test
+    void 元操作者の権限喪失後でもStripeで成功済みの返金だけを重複なく記帳する() {
+        String paymentIntent = escrows.findById(escrowId).orElseThrow().getStripePaymentIntentId();
+        String destination = accounts.findById(accountId).orElseThrow().getStripeAccountId();
+        var attempt = transactions.execute(tx -> {
+            var saved = attempts.saveAndFlush(EscrowRefundAttempt.builder().approvalId(UUID.randomUUID())
+                    .escrowId(escrowId).actorUserId(adminId).bindingHash("a".repeat(64)).identityHash("b".repeat(64))
+                    .operation("REFUND").currency("JPY").stripeRefundAmount(100L).settlementAmount(100L).residualBefore(975L)
+                    .stripeRefundedBefore(0L).refundSequence(1).dispatchStartedAt(Instant.now())
+                    .stripePaymentIntentId(paymentIntent).stripeChargeId("ch_same").stripeTransferId("tr_same")
+                    .stripeTransferReversalId("trr_same").payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED)
+                    .feeBearer(FeeBearer.PAYER).status(EscrowRefundAttempt.Status.RESERVED).build());
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", adminId);
+            jdbc.update("INSERT INTO escrow_refund_reauthorizations (id, escrow_refund_attempt_id, approval_id, "
+                            + "actor_user_id, binding_hash, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
+                    uuidBytes(UUID.randomUUID()), uuidBytes(saved.getId()), uuidBytes(UUID.randomUUID()), adminId, "c".repeat(64));
+            return saved;
+        });
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
+        when(stripe.findEscrowRefund(paymentIntent, attempt.getId().toString())).thenReturn(Optional.of(
+                new StripePaymentProvider.EscrowRefundDetails("re_unrecorded", "succeeded", paymentIntent, "ch_same",
+                        100L, "jpy", null, metadata)));
+        when(stripe.retrieveRefundableCharge(paymentIntent)).thenReturn(new StripePaymentProvider.RefundableCharge(
+                paymentIntent, "ch_same", 1025L, 100L, "jpy", "tr_same"));
+        when(stripe.retrieveTransferDestination("tr_same")).thenReturn(destination);
+        when(stripe.retrieveEscrowReversal("tr_same", "trr_same")).thenReturn(
+                new StripePaymentProvider.EscrowReversalDetails("trr_same", "tr_same", 100L, "jpy", metadata));
+
+        assertThat(privacy.hasUnresolvedRefunds(adminId)).isTrue();
+        reconciliation.reconcileForWithdrawal(adminId);
+        reconciliation.reconcileForWithdrawal(adminId);
+        assertThat(privacy.clearForWithdrawal(adminId)).isTrue();
+
+        assertThat(refunds.findByEscrowRefundAttemptId(attempt.getId())).get()
+                .extracting(RefundEntity::getStripeRefundId, RefundEntity::getStatus, RefundEntity::getAmount)
+                .containsExactly("re_unrecorded", RefundStatus.SUCCEEDED, 100L);
+        assertThat(attempts.findById(attempt.getId()).orElseThrow().getStatus()).isEqualTo(EscrowRefundAttempt.Status.COMPLETED);
+        assertThat(ledger.findByEscrowTransactionIdOrderByCreatedAtAsc(escrowId)).hasSize(2)
+                .allSatisfy(entry -> {
+                    assertThat(entry.getStripeObjectId()).isEqualTo("re_unrecorded");
+                    assertThat(entry.getAmount()).isEqualTo(100L);
+                });
+        verify(stripe).findEscrowRefund(paymentIntent, attempt.getId().toString());
+        verify(stripe).retrieveRefundableCharge(paymentIntent);
+        verify(stripe).retrieveTransferDestination("tr_same");
+        verify(stripe).retrieveEscrowReversal("tr_same", "trr_same");
         verifyNoMoreInteractions(stripe);
     }
 

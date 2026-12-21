@@ -6,4 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EscrowRefundReauthorizationRepository extends JpaRepository<EscrowRefundReauthorizationEntity, UUID> {
     Optional<EscrowRefundReauthorizationEntity> findByApprovalId(UUID approvalId);
+    Optional<EscrowRefundReauthorizationEntity> findByEscrowRefundAttemptIdAndActorUserIdAndStripeRefundIdIsNull(
+            UUID escrowRefundAttemptId, Long actorUserId);
 }

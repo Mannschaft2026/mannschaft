@@ -126,6 +126,45 @@ class EscrowRefundWithdrawalEvidenceServiceTest {
         }
     }
 
+    @Test
+    void 未記帳の返金には検索で見つかる同じ返金と保存済み巻戻しの成功が必要() {
+        var dispatched = attempt().toBuilder().status(EscrowRefundAttempt.Status.RESERVED)
+                .payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED)
+                .stripeTransferReversalId("trr_original").build();
+        var service = new EscrowRefundWithdrawalEvidenceService(stripe);
+        var escrow = EscrowTransactionEntity.builder().id(ESCROW).stripePaymentIntentId("pi_original")
+                .amount(5000L).currency("JPY").build();
+        when(stripe.findEscrowRefund("pi_original", ATTEMPT.toString()))
+                .thenReturn(Optional.empty(), Optional.of(refund("re_original", "succeeded", METADATA)));
+        when(stripe.retrieveRefundableCharge("pi_original")).thenReturn(charge("tr_original", 3200));
+        when(stripe.retrieveTransferDestination("tr_original")).thenReturn("acct_original");
+        when(stripe.retrieveEscrowReversal("tr_original", "trr_original")).thenReturn(
+                new EscrowReversalDetails("trr_original", "tr_original", 3000, "JPY", METADATA));
+
+        assertThat(service.findUnrecordedSucceeded(dispatched, escrow, "acct_original")).isEmpty();
+        assertThat(service.findUnrecordedSucceeded(dispatched, escrow, "acct_original"))
+                .hasValueSatisfying(found -> assertThat(found.refund().refundId()).isEqualTo("re_original"));
+        verify(stripe, org.mockito.Mockito.times(2)).findEscrowRefund("pi_original", ATTEMPT.toString());
+        verify(stripe).retrieveRefundableCharge("pi_original");
+        verify(stripe).retrieveTransferDestination("tr_original");
+        verify(stripe).retrieveEscrowReversal("tr_original", "trr_original");
+        verifyNoMoreInteractions(stripe);
+    }
+
+    @Test
+    void 工程情報がない旧試行や返金の送信担当が未確定の試行を管理者は検索しない() {
+        var archived = attempt().toBuilder().status(EscrowRefundAttempt.Status.RESERVED).build();
+        var service = new EscrowRefundWithdrawalEvidenceService(stripe);
+        var escrow = EscrowTransactionEntity.builder().id(ESCROW).stripePaymentIntentId("pi_original")
+                .amount(5000L).currency("JPY").build();
+
+        assertThat(service.findUnrecordedSucceeded(archived, escrow, "acct_original")).isEmpty();
+        assertThat(service.findUnrecordedSucceeded(
+                archived.toBuilder().payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.REVERSAL_VERIFIED)
+                        .stripeTransferReversalId("trr_original").build(), escrow, "acct_original")).isEmpty();
+        verifyNoInteractions(stripe);
+    }
+
     private EscrowRefundAttempt attempt() {
         return EscrowRefundAttempt.builder().id(ATTEMPT).escrowId(ESCROW).actorUserId(7L)
                 .operation("REFUND").status(EscrowRefundAttempt.Status.COMPLETED).feeBearer(FeeBearer.PAYER)

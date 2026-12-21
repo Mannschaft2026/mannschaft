@@ -19,16 +19,15 @@ public class EscrowRefundWithdrawalEvidenceService {
     /** 既に登録された個別返金を確認する。成立証拠が揃わない場合は照合待ちを維持する。 */
     public Optional<Succeeded> findSucceeded(EscrowRefundAttempt attempt, String knownRefundId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
-        if (!hasPayerSubmission(attempt, knownRefundId)) return Optional.empty();
+        if (knownRefundId == null || knownRefundId.isBlank()
+                || !hasPayerSnapshot(attempt) || attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED) {
+            return Optional.empty();
+        }
 
-        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
         var refund = stripe.retrieveEscrowRefund(knownRefundId);
-        if (refund == null || !knownRefundId.equals(refund.refundId()) || !"succeeded".equals(refund.status())
-                || !attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
-                || !attempt.getStripeChargeId().equals(refund.chargeId())
-                || attempt.getStripeRefundAmount() != refund.amountMinor()
-                || !attempt.getCurrency().equalsIgnoreCase(refund.currency())
-                || refund.transferReversalId() != null || !metadata.equals(refund.metadata())) return Optional.empty();
+        if (refund == null || !knownRefundId.equals(refund.refundId()) || !matchesRefund(attempt, refund)) {
+            return Optional.empty();
+        }
 
         var charge = stripe.retrieveRefundableCharge(attempt.getStripePaymentIntentId());
         long previouslyRefunded = attempt.getStripeRefundedBefore();
@@ -40,6 +39,11 @@ public class EscrowRefundWithdrawalEvidenceService {
                 || charge.refundedMinor() - previouslyRefunded < refund.amountMinor()) return Optional.empty();
 
         String knownReversalId = attempt.getStripeTransferReversalId();
+        return reversalEvidence(attempt, refund, knownReversalId);
+    }
+
+    private Optional<Succeeded> reversalEvidence(EscrowRefundAttempt attempt, EscrowRefundDetails refund, String knownReversalId) {
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
         var reversalEvidence = knownReversalId == null
                 ? stripe.findEscrowReversal(attempt.getStripeTransferId(), attempt.getId().toString())
                 : Optional.ofNullable(stripe.retrieveEscrowReversal(attempt.getStripeTransferId(), knownReversalId));
@@ -51,11 +55,41 @@ public class EscrowRefundWithdrawalEvidenceService {
                 .map(reversal -> new Succeeded(refund, reversal));
     }
 
-    private boolean hasPayerSubmission(EscrowRefundAttempt attempt, String refundId) {
+    /** 返金送信を担当済みで、個別に成功した外部結果が存在する場合だけ未記帳試行を照合する。 */
+    Optional<Succeeded> findUnrecordedSucceeded(EscrowRefundAttempt attempt, EscrowTransactionEntity escrow,
+            String destination) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        if (!hasPayerSnapshot(attempt) || attempt.getStatus() != EscrowRefundAttempt.Status.RESERVED
+                || attempt.getPayerDispatchStage() != EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED
+                || attempt.getStripeTransferReversalId() == null || attempt.getStripeTransferReversalId().isBlank()
+                || destination == null || destination.isBlank() || !attempt.getEscrowId().equals(escrow.getId())
+                || !attempt.getStripePaymentIntentId().equals(escrow.getStripePaymentIntentId())
+                || !attempt.getCurrency().equalsIgnoreCase(escrow.getCurrency())) return Optional.empty();
+
+        var refund = stripe.findEscrowRefund(attempt.getStripePaymentIntentId(), attempt.getId().toString()).orElse(null);
+        if (refund == null || !matchesRefund(attempt, refund)) return Optional.empty();
+        var charge = stripe.retrieveRefundableCharge(attempt.getStripePaymentIntentId());
+        if (charge == null || !attempt.getStripePaymentIntentId().equals(charge.paymentIntentId())
+                || !attempt.getStripeChargeId().equals(charge.chargeId()) || !attempt.getStripeTransferId().equals(charge.transferId())
+                || !attempt.getCurrency().equalsIgnoreCase(charge.currency()) || escrow.getAmount() != charge.capturedMinor()
+                || charge.refundedMinor() > charge.capturedMinor() || charge.refundedMinor() < attempt.getStripeRefundedBefore()
+                || charge.refundedMinor() - attempt.getStripeRefundedBefore() != refund.amountMinor()
+                || !destination.equals(stripe.retrieveTransferDestination(attempt.getStripeTransferId()))) return Optional.empty();
+
+        return reversalEvidence(attempt, refund, attempt.getStripeTransferReversalId());
+    }
+
+    private boolean matchesRefund(EscrowRefundAttempt attempt, EscrowRefundDetails refund) {
+        return refund.refundId() != null && !refund.refundId().isBlank() && "succeeded".equals(refund.status())
+                && attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
+                && attempt.getStripeChargeId().equals(refund.chargeId())
+                && attempt.getStripeRefundAmount() == refund.amountMinor() && attempt.getCurrency().equalsIgnoreCase(refund.currency())
+                && refund.transferReversalId() == null && EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt).equals(refund.metadata());
+    }
+
+    private boolean hasPayerSnapshot(EscrowRefundAttempt attempt) {
         // PAYEE の application fee 巻戻しを同じ返金へ帰属できる資料は現在の読取型に含まれていない。
-        return attempt != null && refundId != null && !refundId.isBlank()
-                && attempt.getStatus() == EscrowRefundAttempt.Status.COMPLETED
-                && "REFUND".equals(attempt.getOperation()) && attempt.getFeeBearer() == FeeBearer.PAYER
+        return attempt != null && "REFUND".equals(attempt.getOperation()) && attempt.getFeeBearer() == FeeBearer.PAYER
                 && attempt.getDispatchStartedAt() != null && attempt.getId() != null && attempt.getEscrowId() != null
                 && attempt.getActorUserId() != null && attempt.getRefundSequence() != null
                 && attempt.getStripePaymentIntentId() != null && !attempt.getStripePaymentIntentId().isBlank()

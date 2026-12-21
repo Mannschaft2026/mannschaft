@@ -126,6 +126,7 @@ public class ConnectChargeService {
     private final FeeRecoveryBalanceRepository feeRecoveryBalanceRepository;
     private final PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService;
     private final ScopeContentAccessGate refundAccessGate;
+    private final EscrowRefundAccounting refundAccounting;
 
     /**
      * 謝礼の与信を開始する（設計書 02 §5.1）。
@@ -806,7 +807,7 @@ public class ConnectChargeService {
         }
         long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
         var existingRefunds = refundRepository.findByEscrowTransactionId(escrow.getId());
-        long residual = transferAmount - sumRefundedTransferAmount(existingRefunds);
+        long residual = transferAmount - EscrowRefundAccounting.sumRefundedTransferAmount(existingRefunds);
         if (residual <= 0L) throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
         long requested = amountMinor == null ? residual : amountMinor;
         if (requested <= 0L || requested > residual) throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
@@ -942,12 +943,11 @@ public class ConnectChargeService {
         }
 
         // reason は refunds.reason が NOT NULL のため既定値で補完（Stripe へも正規化して渡す）。
-        String effectiveReason = (reason != null && !reason.isBlank()) ? reason : "requested_by_customer";
+        String effectiveReason = EscrowRefundAccounting.effectiveReason(reason);
 
         // Stripe に送る額と残額は、プレビューにも使う同じ正本から得る。
         long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
         long residualBefore = quote.residualBefore();
-        long alreadyRefunded = transferAmount - residualBefore;
         long refundAmount = quote.settlementAmount();
         FeeBearer effectiveBearer = quote.feeBearer();
         // 冪等キーは部分返金の連番（両モード共通）。
@@ -985,10 +985,7 @@ public class ConnectChargeService {
                             false, false, "refund-" + escrowId + "-" + seq, attemptMetadata);
 
             // ledger(REFUND) 監査追記: 受取側 Connect 残高から戻る（D PAYEE）＝支払者へ返金（C PAYER）。借貸一致（01 §3.3）。
-            entries = LedgerEntryBuilder.forTransaction(escrowId, escrow.getCurrency())
-                    .debit(LedgerEntryType.REFUND, LedgerAccount.PAYEE, refundAmount, refundInfo.refundId())
-                    .credit(LedgerEntryType.REFUND, LedgerAccount.PAYER, refundAmount, refundInfo.refundId())
-                    .build();
+            entries = EscrowRefundAccounting.payerEntries(escrow, refundAmount, refundInfo.refundId());
             log.info("返金受付（モードA=支払者負担）: escrowId={}, refundId={}, transferId={}, R={}（transferベース）",
                     escrowId, refundInfo.refundId(), transferId, refundAmount);
         } else {
@@ -1033,14 +1030,7 @@ public class ConnectChargeService {
                 .refundedByUserId(actorUserId)
                 .status(recoveredRefund != null ? RefundStatus.SUCCEEDED : RefundStatus.PENDING)
                 .build();
-        refundRepository.save(refundEntity);
-
-        // 累計（R ベース）が transferAmount に達したら REFUNDED、それ未満なら PARTIALLY_REFUNDED（両モード共通）。
-        long newTotal = alreadyRefunded + refundAmount;
-        escrow.setStatus(newTotal >= transferAmount ? EscrowStatus.REFUNDED : EscrowStatus.PARTIALLY_REFUNDED);
-        escrowTransactionRepository.save(escrow);
-
-        ledgerEntryRepository.saveAll(entries);
+        var result = refundAccounting.record(escrow, refundEntity, entries, residualBefore);
 
         // §6.3 検分🔴根治: 自己返金（A で回収を上乗せした charge を ModeB 返金）時の回収金消失を防ぐ正準対策は
         //   ① recovery_kind による峻別（sumAppliedRecoveryNetOnEscrow が A 経路 A_EXECUTION−A_RECAPITALIZE のみを集計し
@@ -1065,8 +1055,9 @@ public class ConnectChargeService {
         }
 
         log.info("返金を受付 status={}: escrowId={}, refundId={}, feeBearer={}, R={}（transferベース）, 累計={}/{}",
-                escrow.getStatus(), escrowId, refundInfo.refundId(), effectiveBearer, refundAmount, newTotal, transferAmount);
-        return new RefundResult(escrowId, escrow.getStatus(), refundAmount, transferAmount - newTotal);
+                escrow.getStatus(), escrowId, refundInfo.refundId(), effectiveBearer, refundAmount,
+                transferAmount - result.residualAmount(), transferAmount);
+        return result;
     }
 
     // ==========================================================================
@@ -1776,14 +1767,7 @@ public class ConnectChargeService {
 
     /** 既返金累計（支払者へ戻した額＝transferAmount ベース）を集計する。FAILED は除外する（不成立は残額を消費しない）。 */
     private long sumRefundedTransferAmount(UUID escrowId) {
-        return sumRefundedTransferAmount(refundRepository.findByEscrowTransactionId(escrowId));
-    }
-
-    private long sumRefundedTransferAmount(List<RefundEntity> refunds) {
-        return refunds.stream()
-                .filter(r -> r.getStatus() != RefundStatus.FAILED)
-                .mapToLong(RefundEntity::getAmount)
-                .sum();
+        return EscrowRefundAccounting.sumRefundedTransferAmount(refundRepository.findByEscrowTransactionId(escrowId));
     }
 
     /**

@@ -27,6 +27,6 @@ final class ConnectChargeTestFixtures {
             FeePolicyResolver policies, FeeRecoveryBalanceRepository balances, PaymentRequestEscrowPersistenceService persistence) {
         var gate = new ScopeContentAccessGate(access, mock(MembersOnlyTeamQuery.class));
         return new ConnectChargeService(escrows, accounts, calculator, stripe, access, ledger, refunds, scopes,
-                policies, balances, persistence, gate);
+                policies, balances, persistence, gate, new EscrowRefundAccounting(escrows, refunds, ledger));
     }
 }
