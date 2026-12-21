@@ -155,6 +155,16 @@ public final class UserEmailRotationMaintenance {
                 context.promotion().promote(id, epoch, targetKeyId, retainUntil, approvalRef)));
     }
 
+    public long cutBack(UUID id, long epoch, String previousKeyId, Instant retainUntil, String approvalRef)
+            throws SQLException {
+        return run(context -> context.transaction().execute(status ->
+                context.promotion().cutBack(id, epoch, previousKeyId, retainUntil, approvalRef)));
+    }
+
+    public long beginAbort(UUID id, long epoch, String approvalRef) throws SQLException {
+        return run(context -> context.transaction().execute(status -> context.retirement().abort(id, epoch, approvalRef)));
+    }
+
     public long beginRetirement(UUID id, long epoch) throws SQLException {
         return run(context -> context.transaction().execute(status -> context.retirement().begin(id, epoch)));
     }
@@ -162,18 +172,7 @@ public final class UserEmailRotationMaintenance {
     public void makeOldNullable(UUID id, long epoch) throws SQLException {
         requireInput(id, epoch);
         run(context -> {
-            var ddl = context.transaction().execute(status -> {
-                var snapshot = context.rotation().lockForMaintenance();
-                context.rotation().requireRetiring(snapshot);
-                var operation = UserEmailRotationOperation.lock(context.jdbc(), id);
-                if (epoch < 3 || snapshot.epoch() != epoch || operation.sourceEpoch() != epoch - 3
-                        || !operation.target().equals(snapshot.activeSlot())
-                        || !operation.source().equals(snapshot.slot().other().name())
-                        || (!operation.isActiveIn("RETIRE_DDL_INTENT") && !operation.isActiveIn("CLEAR_OLD"))) {
-                    throw new IllegalStateException("メール照合の廃止 DDL 進捗が一致しません");
-                }
-                return new Ddl(snapshot.slot().other(), operation.isActiveIn("CLEAR_OLD"));
-            });
+            var ddl = context.transaction().execute(status -> context.retirement().planOldNullable(id, epoch));
             if (!ddl.applied()) changeNullability(context, ddl.slot(), true);
             context.transaction().executeWithoutResult(status -> context.retirement().recordOldNullable(id, epoch));
             return null;

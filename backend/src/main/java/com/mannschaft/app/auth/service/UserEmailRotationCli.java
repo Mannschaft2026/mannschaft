@@ -22,6 +22,8 @@ public final class UserEmailRotationCli {
               make-target-not-null
               mark-verified
               promote <昇格する鍵のID> <旧鍵の保持期限（UTC）> <承認参照>
+              cut-back <以前の鍵のID> <切戻し後の保持期限（UTC）> <承認参照>
+              begin-abort <中止の承認参照>
               begin-retirement
               make-old-nullable
               clear-page <ページサイズ>
@@ -116,6 +118,19 @@ public final class UserEmailRotationCli {
                 String approvalRef = args[6];
                 yield (maintenance, out) ->
                         epoch(out, maintenance.promote(id, epoch, targetKeyId, retainUntil, approvalRef));
+            }
+            case "cut-back" -> {
+                requireArguments(args, 7);
+                String previousKeyId = args[4];
+                Instant retainUntil = Instant.parse(args[5]);
+                String approvalRef = args[6];
+                yield (maintenance, out) ->
+                        epoch(out, maintenance.cutBack(id, epoch, previousKeyId, retainUntil, approvalRef));
+            }
+            case "begin-abort" -> {
+                requireArguments(args, 5);
+                String approvalRef = args[4];
+                yield (maintenance, out) -> epoch(out, maintenance.beginAbort(id, epoch, approvalRef));
             }
             case "begin-retirement" -> {
                 requireArguments(args, 4);

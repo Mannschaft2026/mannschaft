@@ -59,7 +59,7 @@ final class UserEmailRotationPromotion {
     long promote(UUID operationId, long expectedVerifiedEpoch, String targetKeyId,
             Instant retainUntil, String approvalRef) {
         if (operationId == null || expectedVerifiedEpoch < 1 || targetKeyId == null || !targetKeyId.equals(keys.nextId())
-                || retainUntil == null || approvalRef == null || !approvalRef.matches("[a-zA-Z0-9._/-]{1,80}")) {
+                || retainUntil == null || !isApprovalRef(approvalRef)) {
             throw new IllegalArgumentException("メール照合の昇格指定が不正です");
         }
         var retention = LocalDateTime.ofInstant(retainUntil, ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
@@ -96,12 +96,63 @@ final class UserEmailRotationPromotion {
                         + "ON o.id = UUID_TO_BIN(?) SET m.migration_state = 'PROMOTED', "
                         + "m.migration_epoch = ?, m.active_slot = ?, m.active_key_id = ?, m.lookup_key_check = ?, "
                         + "m.pending_key_id = ?, m.pending_key_check = ?, o.phase = 'PROMOTED', o.retire_after = ?, "
-                        + "o.approval_ref = ?, o.updated_at = UTC_TIMESTAMP(6) WHERE m.singleton_key = 1 AND o.active_key = 1",
+                        + "o.approval_ref = ?, o.promoted_epoch = ?, o.updated_at = UTC_TIMESTAMP(6) "
+                    + "WHERE m.singleton_key = 1 AND o.active_key = 1",
                 operationId.toString(), promotedEpoch, operation.target(), snapshot.pendingKeyId(),
-                snapshot.pendingKeyCheck(), snapshot.activeKeyId(), snapshot.activeKeyCheck(), retention, approvalRef) != 2) {
+                snapshot.pendingKeyCheck(), snapshot.activeKeyId(), snapshot.activeKeyCheck(), retention, approvalRef, promotedEpoch) != 2) {
             throw new IllegalStateException("メール照合の昇格結果を記録できません");
         }
         return promotedEpoch;
+    }
+
+    long cutBack(UUID operationId, long expectedEpoch, String previousKeyId, Instant retainUntil, String approvalRef) {
+        if (operationId == null || expectedEpoch < 2 || previousKeyId == null || !previousKeyId.equals(keys.nextId())
+                || retainUntil == null || !isApprovalRef(approvalRef)) {
+            throw new IllegalArgumentException("メール照合の切戻し指定が不正です");
+        }
+        LocalDateTime retention = LocalDateTime.ofInstant(retainUntil, ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        quiescence.requireStopped();
+        var snapshot = rotation.lockForMaintenance();
+        var operation = UserEmailRotationOperation.lock(jdbc, operationId);
+        long cutBackEpoch = Math.incrementExact(expectedEpoch);
+        if ("PROMOTED".equals(snapshot.state()) && operation.isActiveIn("CUT_BACK")
+                && snapshot.epoch() == cutBackEpoch && Long.valueOf(cutBackEpoch).equals(operation.promotedEpoch())
+                && operation.source().equals(snapshot.activeSlot()) && previousKeyId.equals(snapshot.activeKeyId())
+                && keys.next("users.email.lookup-key-check:v1").equals(snapshot.activeKeyCheck())
+                && keys.currentId().equals(snapshot.pendingKeyId())
+                && keys.current("users.email.lookup-key-check:v1").equals(snapshot.pendingKeyCheck())
+                && approvalRef.equals(operation.rollbackRef()) && retention.equals(operation.retireAfter())) {
+            return cutBackEpoch;
+        }
+        rotation.requireMaintenanceKeys(snapshot);
+        if (!"PROMOTED".equals(snapshot.state()) || snapshot.epoch() != expectedEpoch
+                || !Long.valueOf(expectedEpoch).equals(operation.promotedEpoch()) || !operation.isActiveIn("PROMOTED")
+                || !operation.target().equals(snapshot.activeSlot())
+                || !operation.source().equals(snapshot.slot().other().name())
+                || !previousKeyId.equals(snapshot.pendingKeyId())) {
+            throw new IllegalStateException("メール照合の切戻し状態または世代が一致しません");
+        }
+        var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
+        if (now == null || operation.retireAfter() == null || !operation.retireAfter().isAfter(now)
+                || !retention.isAfter(now)) {
+            throw new IllegalStateException("メール照合の切戻し期限または保持期限を満たしていません");
+        }
+        requireBothConstraints(snapshot);
+        verifier.verifyAll(snapshot, false);
+        if (jdbc.update("UPDATE user_email_key_metadata m JOIN user_email_rotation_operations o "
+                        + "ON o.id = UUID_TO_BIN(?) SET m.migration_epoch = ?, m.active_slot = ?, "
+                        + "m.active_key_id = ?, m.lookup_key_check = ?, m.pending_key_id = ?, m.pending_key_check = ?, "
+                        + "o.phase = 'CUT_BACK', o.rollback_ref = ?, o.promoted_epoch = ?, o.retire_after = ?, "
+                        + "o.updated_at = UTC_TIMESTAMP(6) WHERE m.singleton_key = 1 AND o.active_key = 1",
+                operationId.toString(), cutBackEpoch, operation.source(), snapshot.pendingKeyId(), snapshot.pendingKeyCheck(),
+                snapshot.activeKeyId(), snapshot.activeKeyCheck(), approvalRef, cutBackEpoch, retention) != 2) {
+            throw new IllegalStateException("メール照合の切戻し結果を記録できません");
+        }
+        return cutBackEpoch;
+    }
+
+    static boolean isApprovalRef(String value) {
+        return value != null && value.matches("[a-zA-Z0-9._/-]{1,80}");
     }
 
     private void requireBothConstraints(UserEmailRotationState.Snapshot snapshot) {

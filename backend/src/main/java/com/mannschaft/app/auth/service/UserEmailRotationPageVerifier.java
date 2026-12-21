@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @Component
 final class UserEmailRotationPageVerifier {
     private static final int MAX_BATCH_SIZE = 1000;
-    enum PendingRule { REQUIRED, OPTIONAL, EMPTY }
+    enum PendingRule { REQUIRED, OPTIONAL, EMPTY, ACTIVE_ONLY }
 
     record PageSummary(int count, Long lastId, boolean hasMore) { }
     private record Row(long id, String ciphertext, String lookup, String next) {
@@ -45,9 +45,12 @@ final class UserEmailRotationPageVerifier {
 
     /** 呼出し側が同じ TX で状態行と停止証明を保持する。 */
     long verifyAll(UserEmailRotationState.Snapshot snapshot, boolean requireOldEmpty) {
+        return verifyAll(snapshot, requireOldEmpty ? PendingRule.EMPTY : PendingRule.REQUIRED);
+    }
+
+    long verifyAll(UserEmailRotationState.Snapshot snapshot, PendingRule rule) {
         long verified = 0;
         PageSummary page = new PageSummary(0, null, true);
-        PendingRule rule = requireOldEmpty ? PendingRule.EMPTY : PendingRule.REQUIRED;
         while (page.hasMore()) {
             page = verifyPage(snapshot, page.lastId(), MAX_BATCH_SIZE, rule);
             verified = Math.addExact(verified, page.count());
@@ -88,8 +91,10 @@ final class UserEmailRotationPageVerifier {
             throw new IllegalStateException("廃止対象のメール照合値が残っています");
         }
         String email = encryption.decrypt(ciphertext);
-        var expected = lookup.writeValues(email, active, pending != null);
-        if (email == null || !Objects.equals(expected.a(), actual.a()) || !Objects.equals(expected.b(), actual.b())) {
+        boolean checkPending = rule != PendingRule.ACTIVE_ONLY && pending != null;
+        var expected = lookup.writeValues(email, active, checkPending);
+        if (email == null || !Objects.equals(expected.at(active), current)
+                || (checkPending && !Objects.equals(expected.at(active.other()), pending))) {
             throw new IllegalStateException("メール照合値が一致しません");
         }
     }

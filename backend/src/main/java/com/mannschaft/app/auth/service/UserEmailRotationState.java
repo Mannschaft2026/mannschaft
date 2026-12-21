@@ -149,10 +149,11 @@ public final class UserEmailRotationState {
                   OR (m.migration_state = 'VERIFIED' AND o.phase = 'DDL_APPLIED'
                       AND o.source_slot = m.active_slot AND o.source_epoch = m.migration_epoch - 1
                       AND o.verified_epoch = o.source_epoch AND o.verified_count IS NOT NULL)
-                  OR (m.migration_state = 'PROMOTED' AND o.phase = 'PROMOTED'
-                      AND o.target_slot = m.active_slot AND o.source_epoch = m.migration_epoch - 2
+                  OR (m.migration_state = 'PROMOTED' AND o.promoted_epoch = m.migration_epoch
                       AND o.verified_epoch = o.source_epoch AND o.verified_count IS NOT NULL
-                      AND o.retire_after IS NOT NULL AND o.approval_ref IS NOT NULL)))
+                      AND o.retire_after IS NOT NULL AND o.approval_ref IS NOT NULL
+                      AND ((o.phase = 'PROMOTED' AND o.target_slot = m.active_slot)
+                        OR (o.phase = 'CUT_BACK' AND o.source_slot = m.active_slot AND o.rollback_ref IS NOT NULL)))))
             """;
 
     public static void requireStartup(Snapshot state, UserEmailKeySet keys) {

@@ -118,11 +118,45 @@ class UserEmailRotationMaintenanceMySqlIT {
             verifyStartup(admin, new UserEmailKeySet(aes, "third", third, null, null));
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email_lookup IS NOT NULL "
                     + "AND email_lookup_next IS NULL", Integer.class)).isEqualTo(2);
+
+            var recovery = new UserEmailRotationMaintenance(admin, thirdPair, encryption);
+            UUID abort = UUID.randomUUID();
+            assertThat(recovery.begin(abort, 10, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(11);
+            assertThat(recovery.backfill(abort, 11, 1).count()).isEqualTo(1);
+            execute(admin, "UPDATE users SET email_lookup_next = REPEAT('e', 64) WHERE id = 7");
+            assertThat(recovery.beginAbort(abort, 11, "CMP/abort")).isEqualTo(12);
+            assertThat(recovery.beginAbort(abort, 11, "CMP/abort")).isEqualTo(12);
+            recovery.makeOldNullable(abort, 12);
+            assertThat(recovery.clearPage(abort, 12, 2).count()).isEqualTo(2);
+            assertThat(recovery.finishRetirement(abort, 12)).isEqualTo(13);
+            assertThat(jdbc.queryForObject("SELECT phase FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)",
+                    String.class, abort.toString())).isEqualTo("CANCELED");
+            verifyStartup(admin, new UserEmailKeySet(aes, "third", third, null, null));
+
+            UUID toCutBack = UUID.randomUUID();
+            assertThat(recovery.begin(toCutBack, 13, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(14);
+            assertThat(populateAndPromote(recovery, toCutBack, 14, "second", 20)).isEqualTo(16);
+            var cutBack = new UserEmailRotationMaintenance(admin, nextPair, encryption);
+            Instant restoredRetention = Instant.now().plusSeconds(3).truncatedTo(ChronoUnit.MICROS);
+            assertThat(cutBack.cutBack(toCutBack, 16, "third", restoredRetention, "CMP/cut-back")).isEqualTo(17);
+            assertThat(cutBack.cutBack(toCutBack, 16, "third", restoredRetention, "CMP/cut-back")).isEqualTo(17);
+            verifyStartupAsWriter(admin, thirdPair);
+            awaitRetention(admin);
+            assertThat(recovery.beginRetirement(toCutBack, 17)).isEqualTo(18);
+            recovery.makeOldNullable(toCutBack, 18);
+            assertThat(recovery.clearPage(toCutBack, 18, 2).count()).isEqualTo(2);
+            assertThat(recovery.finishRetirement(toCutBack, 18)).isEqualTo(19);
+            verifyStartup(admin, new UserEmailKeySet(aes, "third", third, null, null));
         }
     }
 
     private static long populateAndPromote(UserEmailRotationMaintenance maintenance, UUID operation, long dual,
             String target) throws Exception {
+        return populateAndPromote(maintenance, operation, dual, target, 3);
+    }
+
+    private static long populateAndPromote(UserEmailRotationMaintenance maintenance, UUID operation, long dual,
+            String target, int retentionSeconds) throws Exception {
         assertThat(maintenance.backfill(operation, dual, 1).lastId()).isZero();
         assertThat(maintenance.backfill(operation, dual, 1).lastId()).isEqualTo(7);
         assertThat(maintenance.backfill(operation, dual, 1).count()).isZero();
@@ -132,8 +166,8 @@ class UserEmailRotationMaintenanceMySqlIT {
         maintenance.makeTargetNotNull(operation, dual);
         long verified = maintenance.markVerified(operation, dual);
         assertThat(maintenance.markVerified(operation, dual)).isEqualTo(verified);
-        var retention = Instant.now().plusSeconds(3).truncatedTo(ChronoUnit.MICROS);
-        assertThatThrownBy(() -> maintenance.promote(operation, verified, target, retention.minusSeconds(20), "CMP/test"))
+        var retention = Instant.now().plusSeconds(retentionSeconds).truncatedTo(ChronoUnit.MICROS);
+        assertThatThrownBy(() -> maintenance.promote(operation, verified, target, retention.minusSeconds(retentionSeconds + 10L), "CMP/test"))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("期限");
         long promoted = maintenance.promote(operation, verified, target, retention, "CMP/test");
         assertThat(maintenance.promote(operation, verified, target, retention, "CMP/test")).isEqualTo(promoted);

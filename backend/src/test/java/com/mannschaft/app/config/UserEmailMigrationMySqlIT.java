@@ -82,7 +82,8 @@ class UserEmailMigrationMySqlIT {
                         + "target_slot CHAR(1), phase VARCHAR(32), source_epoch BIGINT, verified_epoch BIGINT, "
                         + "verified_count BIGINT, retire_after DATETIME(6), approval_ref VARCHAR(80), "
                         + "legacy_writer_user VARCHAR(32), legacy_writer_host VARCHAR(255), "
-                        + "current_writer_user VARCHAR(32), current_writer_host VARCHAR(255))");
+                        + "current_writer_user VARCHAR(32), current_writer_host VARCHAR(255), "
+                        + "promoted_epoch BIGINT, rollback_ref VARCHAR(80))");
                 try (var metadata = connection.prepareStatement("INSERT INTO user_email_key_metadata VALUES "
                         + "(1, 'B', 'SINGLE', 5, ?, ?, NULL, NULL)")) {
                     metadata.setString(1, current.currentId());

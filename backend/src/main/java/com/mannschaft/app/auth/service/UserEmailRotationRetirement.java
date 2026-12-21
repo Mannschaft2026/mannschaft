@@ -34,17 +34,13 @@ final class UserEmailRotationRetirement {
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
         var operation = UserEmailRotationOperation.lock(jdbc, operationId);
-        requireDirection(snapshot, operation);
         long retiringEpoch = Math.incrementExact(expectedPromotedEpoch);
-        if ("RETIRING".equals(snapshot.state()) && snapshot.epoch() == retiringEpoch
-                && operation.sourceEpoch() == expectedPromotedEpoch - 2
-                && (operation.isActiveIn("RETIRE_DDL_INTENT") || operation.isActiveIn("CLEAR_OLD"))) {
-            rotation.requireRetiring(snapshot);
-            return retiringEpoch;
-        }
+        if (isResuming(snapshot, operation, retiringEpoch, "RETIRE_DDL_INTENT", "CLEAR_OLD")) return retiringEpoch;
         rotation.requireMaintenanceKeys(snapshot);
+        boolean directionMatches = operation.isActiveIn("PROMOTED") && operation.target().equals(snapshot.activeSlot())
+                || operation.isActiveIn("CUT_BACK") && operation.source().equals(snapshot.activeSlot());
         if (!"PROMOTED".equals(snapshot.state()) || snapshot.epoch() != expectedPromotedEpoch
-                || operation.sourceEpoch() != expectedPromotedEpoch - 2 || !operation.isActiveIn("PROMOTED")) {
+                || !Long.valueOf(expectedPromotedEpoch).equals(operation.promotedEpoch()) || !directionMatches) {
             throw new IllegalStateException("メール照合の廃止状態または世代が一致しません");
         }
         var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
@@ -54,35 +50,104 @@ final class UserEmailRotationRetirement {
         }
         requireSchema(snapshot, false);
         verifier.verifyAll(snapshot, false);
+        return startDisposal(operationId, snapshot, retiringEpoch, "RETIRE_DDL_INTENT", null);
+    }
+
+    long abort(UUID operationId, long expectedEpoch, String approvalRef) {
+        validate(operationId, expectedEpoch, 1);
+        if (!UserEmailRotationPromotion.isApprovalRef(approvalRef)) {
+            throw new IllegalArgumentException("メール照合の中止承認が不正です");
+        }
+        quiescence.requireStopped();
+        var snapshot = rotation.lockForMaintenance();
+        var operation = UserEmailRotationOperation.lock(jdbc, operationId);
+        long retiringEpoch = Math.incrementExact(expectedEpoch);
+        if (isResuming(snapshot, operation, retiringEpoch, "ABORT_DDL_INTENT", "CLEAR_ABORT")) {
+            if (!approvalRef.equals(operation.rollbackRef())) throw new IllegalStateException("中止承認が一致しません");
+            return retiringEpoch;
+        }
+        rotation.requireMaintenanceKeys(snapshot);
+        boolean dual = "DUAL".equals(snapshot.state()) && operation.sourceEpoch() == expectedEpoch
+                && (operation.isActiveIn("BACKFILL") || operation.isActiveIn("VERIFIED")
+                    || operation.isActiveIn("DDL_INTENT") || operation.isActiveIn("DDL_APPLIED"));
+        boolean verified = "VERIFIED".equals(snapshot.state()) && operation.sourceEpoch() == expectedEpoch - 1
+                && operation.isActiveIn("DDL_APPLIED");
+        if ((!dual && !verified) || snapshot.epoch() != expectedEpoch
+                || !operation.source().equals(snapshot.activeSlot())
+                || !operation.target().equals(snapshot.slot().other().name())) {
+            throw new IllegalStateException("メール照合の中止状態または世代が一致しません");
+        }
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            UserEmailRotationSchemaCheck.requireSlotConstraint(connection, snapshot.slot(), false);
+            var pending = snapshot.slot().other();
+            UserEmailRotationSchemaCheck.requireSlotConstraint(connection, pending,
+                    UserEmailRotationSchemaCheck.isNullable(connection, pending));
+            return null;
+        });
+        // 中止では選択していない版に不整合があっても、残す現行版だけを検算してからその版を消去する。
+        verifier.verifyAll(snapshot, UserEmailRotationPageVerifier.PendingRule.ACTIVE_ONLY);
+        return startDisposal(operationId, snapshot, retiringEpoch, "ABORT_DDL_INTENT", approvalRef);
+    }
+
+    private boolean isResuming(UserEmailRotationState.Snapshot snapshot, UserEmailRotationOperation operation,
+            long epoch, String intent, String clearing) {
+        if (!"RETIRING".equals(snapshot.state()) || snapshot.epoch() != epoch
+                || (!operation.isActiveIn(intent) && !operation.isActiveIn(clearing))) return false;
+        requireRetiring(snapshot, operation, epoch);
+        return true;
+    }
+
+    private long startDisposal(UUID id, UserEmailRotationState.Snapshot snapshot, long epoch,
+            String phase, String approvalRef) {
         Long highWater = jdbc.queryForObject("SELECT MAX(id) FROM users", Long.class);
         if (jdbc.update("UPDATE user_email_key_metadata m JOIN user_email_rotation_operations o "
                         + "ON o.id = UUID_TO_BIN(?) SET m.migration_state = 'RETIRING', m.migration_epoch = ?, "
-                        + "o.phase = 'RETIRE_DDL_INTENT', o.high_water_id = ?, o.last_committed_id = NULL, "
+                        + "o.phase = ?, o.retirement_epoch = ?, o.discard_slot = ?, o.high_water_id = ?, "
+                        + "o.last_committed_id = NULL, o.rollback_ref = COALESCE(?, o.rollback_ref), "
                         + "o.updated_at = UTC_TIMESTAMP(6) WHERE m.singleton_key = 1 AND o.active_key = 1",
-                operationId.toString(), retiringEpoch, highWater) != 2) {
+                id.toString(), epoch, phase, epoch, snapshot.slot().other().name(), highWater, approvalRef) != 2) {
             throw new IllegalStateException("メール照合の廃止開始を記録できません");
         }
-        return retiringEpoch;
+        return epoch;
+    }
+
+    record NullablePlan(UserEmailLookup.Slot slot, boolean applied) { }
+
+    NullablePlan planOldNullable(UUID id, long epoch) {
+        validate(id, epoch, 2);
+        quiescence.requireStopped();
+        var snapshot = rotation.lockForMaintenance();
+        var operation = UserEmailRotationOperation.lock(jdbc, id);
+        requireRetiring(snapshot, operation, epoch);
+        boolean applied = operation.isActiveIn("CLEAR_OLD") || operation.isActiveIn("CLEAR_ABORT");
+        if (!applied && !operation.isActiveIn("RETIRE_DDL_INTENT") && !operation.isActiveIn("ABORT_DDL_INTENT")) {
+            throw new IllegalStateException("メール照合の廃止 DDL 進捗が一致しません");
+        }
+        return new NullablePlan(snapshot.slot().other(), applied);
     }
 
     void recordOldNullable(UUID operationId, long expectedRetiringEpoch) {
-        validate(operationId, expectedRetiringEpoch, 3);
+        validate(operationId, expectedRetiringEpoch, 2);
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
         var operation = UserEmailRotationOperation.lock(jdbc, operationId);
         requireRetiring(snapshot, operation, expectedRetiringEpoch);
         requireSchema(snapshot, true);
-        if (operation.isActiveIn("CLEAR_OLD")) return;
-        if (!operation.isActiveIn("RETIRE_DDL_INTENT")
-                || jdbc.update("UPDATE user_email_rotation_operations SET phase = 'CLEAR_OLD', "
+        if (operation.isActiveIn("CLEAR_OLD") || operation.isActiveIn("CLEAR_ABORT")) return;
+        String next = switch (operation.phase()) {
+            case "RETIRE_DDL_INTENT" -> "CLEAR_OLD";
+            case "ABORT_DDL_INTENT" -> "CLEAR_ABORT";
+            default -> throw new IllegalStateException("メール照合の廃止 DDL 進捗が一致しません");
+        };
+        if (jdbc.update("UPDATE user_email_rotation_operations SET phase = ?, "
                         + "updated_at = UTC_TIMESTAMP(6) WHERE id = UUID_TO_BIN(?) AND active_key = 1",
-                operationId.toString()) != 1) {
+                next, operationId.toString()) != 1) {
             throw new IllegalStateException("メール照合の廃止 DDL 結果を記録できません");
         }
     }
 
     Page clearPage(UUID operationId, long expectedRetiringEpoch, int size) {
-        validate(operationId, expectedRetiringEpoch, 3);
+        validate(operationId, expectedRetiringEpoch, 2);
         if (size < 1 || size > 1000) throw new IllegalArgumentException("メール照合のページ指定が不正です");
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
@@ -102,9 +167,11 @@ final class UserEmailRotationRetirement {
         int count = Math.min(size, rows.size());
         var oldSlot = snapshot.slot().other();
         String column = oldSlot.column();
+        var rule = operation.isActiveIn("CLEAR_ABORT") ? UserEmailRotationPageVerifier.PendingRule.ACTIVE_ONLY
+                : UserEmailRotationPageVerifier.PendingRule.OPTIONAL;
         for (int index = 0; index < count; index++) {
             Row row = rows.get(index);
-            verifier.verifyRow(snapshot, row.ciphertext(), row.lookup(), UserEmailRotationPageVerifier.PendingRule.OPTIONAL);
+            verifier.verifyRow(snapshot, row.ciphertext(), row.lookup(), rule);
             if (row.lookup().at(oldSlot) != null && jdbc.update("UPDATE users SET " + column + " = NULL "
                     + "WHERE id = ? AND " + column + " IS NOT NULL", row.id()) != 1) {
                 throw new IllegalStateException("メール照合の廃止件数が一致しません");
@@ -120,15 +187,15 @@ final class UserEmailRotationRetirement {
     }
 
     long finish(UUID operationId, long expectedRetiringEpoch) {
-        validate(operationId, expectedRetiringEpoch, 3);
+        validate(operationId, expectedRetiringEpoch, 2);
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
         var operation = UserEmailRotationOperation.lock(jdbc, operationId);
         long singleEpoch = Math.incrementExact(expectedRetiringEpoch);
-        requireDirection(snapshot, operation);
+        requireSlot(snapshot, operation);
         if ("SINGLE".equals(snapshot.state()) && snapshot.epoch() == singleEpoch
-                && operation.sourceEpoch() == expectedRetiringEpoch - 3
-                && operation.active() == null && "DONE".equals(operation.phase())) {
+                && Long.valueOf(expectedRetiringEpoch).equals(operation.retirementEpoch())
+                && operation.active() == null && ("DONE".equals(operation.phase()) || "CANCELED".equals(operation.phase()))) {
             rotation.requireLookupState(snapshot);
             requireSchema(snapshot, true);
             return singleEpoch;
@@ -137,11 +204,12 @@ final class UserEmailRotationRetirement {
         requireClearing(operation);
         requireSchema(snapshot, true);
         verifier.verifyAll(snapshot, true);
+        String finalPhase = operation.isActiveIn("CLEAR_ABORT") ? "CANCELED" : "DONE";
         if (jdbc.update("UPDATE user_email_key_metadata m JOIN user_email_rotation_operations o "
                         + "ON o.id = UUID_TO_BIN(?) SET m.migration_state = 'SINGLE', m.migration_epoch = ?, "
-                        + "m.pending_key_id = NULL, m.pending_key_check = NULL, o.phase = 'DONE', o.active_key = NULL, "
+                        + "m.pending_key_id = NULL, m.pending_key_check = NULL, o.phase = ?, o.active_key = NULL, "
                         + "o.updated_at = UTC_TIMESTAMP(6) WHERE m.singleton_key = 1 AND o.active_key = 1",
-                operationId.toString(), singleEpoch) != 2) {
+                operationId.toString(), singleEpoch, finalPhase) != 2) {
             throw new IllegalStateException("メール照合の廃止完了を記録できません");
         }
         return singleEpoch;
@@ -150,8 +218,8 @@ final class UserEmailRotationRetirement {
     private void requireRetiring(UserEmailRotationState.Snapshot snapshot,
             UserEmailRotationOperation operation, long expectedEpoch) {
         rotation.requireRetiring(snapshot);
-        requireDirection(snapshot, operation);
-        if (snapshot.epoch() != expectedEpoch || operation.sourceEpoch() != expectedEpoch - 3) {
+        requireSlot(snapshot, operation);
+        if (snapshot.epoch() != expectedEpoch || !Long.valueOf(expectedEpoch).equals(operation.retirementEpoch())) {
             throw new IllegalStateException("メール照合の廃止世代が一致しません");
         }
     }
@@ -159,16 +227,14 @@ final class UserEmailRotationRetirement {
     private static void requireClearing(UserEmailRotationOperation operation) {
         Long limit = operation.highWater();
         Long cursor = operation.cursor();
-        if (!operation.isActiveIn("CLEAR_OLD") || (limit != null && limit < 0)
+        if ((!operation.isActiveIn("CLEAR_OLD") && !operation.isActiveIn("CLEAR_ABORT")) || (limit != null && limit < 0)
                 || (cursor != null && (limit == null || cursor < 0 || cursor > limit))) {
             throw new IllegalStateException("メール照合の廃止進捗が一致しません");
         }
     }
 
-    private static void requireDirection(UserEmailRotationState.Snapshot snapshot,
-            UserEmailRotationOperation operation) {
-        if (!operation.target().equals(snapshot.activeSlot())
-                || !operation.source().equals(snapshot.slot().other().name())) {
+    private static void requireSlot(UserEmailRotationState.Snapshot snapshot, UserEmailRotationOperation operation) {
+        if (!snapshot.slot().other().name().equals(operation.discardSlot())) {
             throw new IllegalStateException("メール照合の廃止スロットが一致しません");
         }
     }
