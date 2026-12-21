@@ -108,24 +108,26 @@ async function connect() {
 }
 
 async function seedUsers(conn, runId, record) {
+  const { emailLookupForTest } = require("./e2e-email-lookup");
   const bcrypt = require("bcryptjs");
   const password = bcrypt.hashSync(process.env.E2E_PASSWORD ?? "TestPass2026!", 8).replace("$2b$", "$2a$");
   for (const role of ROLES) {
     const email = emailOf(role, runId);
-    const [found] = await conn.execute("SELECT id FROM users WHERE email = ?", [email]);
+    const lookup = await emailLookupForTest(conn, email);
+    const [found] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [lookup]);
     let id;
     if (found.length > 0) {
       id = Number(found[0].id);
       if (record.users[role] !== id) {
         // 記録に無い同名の行は、このスクリプトが作ったと確かめられないので使わない（後始末の対象にもしない）
-        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + email + " id=" + id);
+        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + "id=" + id);
       }
     } else {
       const [res] = await conn.execute(
-        "INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, "
+        "INSERT INTO users (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name, is_searchable, "
           + "encryption_key_version, locale, timezone, status, reporting_restricted, created_at, updated_at) "
-          + "VALUES (?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
-        [email, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
+          + "VALUES (?, ?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        [encryptForTest(email), lookup, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
       id = Number(res.insertId);
     }
     if (PROTECTED_USER_IDS.has(id)) throw new Error("保護対象のテストユーザー ID に当たった: " + id);
@@ -243,6 +245,7 @@ async function run(command, opts, conn, file, record) {
   const before = JSON.stringify(record);
   try {
     await conn.beginTransaction();
+    await require("./e2e-email-lookup").verifyEmailLookupState(conn);
     if (command === "users") await seedUsers(conn, opts["run-id"], record);
     if (command === "register-team") await registerTeam(conn, opts["run-id"], opts.slug, record);
     if (command === "fixture") await seedFixture(conn, opts["run-id"], opts.slug, record);

@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261221-0834",
+  "scope": "app",
+  "implementation": {
+    "pr": 6065,
+    "sha": "4585359f50eb43911fe329d32c4c23fb978ca7b8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "期末解約を予約した直後と請求設定を再訪したときは、見出しで予約済みであると分かる。",
+      "tests": [
+        {
+          "name": "BillingManagePanel の契約再取得とダイアログ再表示",
+          "evidence": "frontend/app/components/billing/BillingManagePanel.spec.ts"
+        },
+        {
+          "name": "実ブラウザで解約を予約し、見出しを確認してから請求設定に再訪",
+          "evidence": "docs/evidence/CMP-261221-0834-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未予約時は新規予約の確認を表示し、予約済み時は利用期限・請求停止日・撤回の案内を確認できる。",
+      "tests": [
+        {
+          "name": "BillingManagePanel の未予約・予約済みの見出し、日付、撤回表示",
+          "evidence": "frontend/app/components/billing/BillingManagePanel.spec.ts"
+        },
+        {
+          "name": "解約予約ダイアログの6言語翻訳キー",
+          "evidence": "frontend/tests/unit/locales/billing-cancel-reservation-i18n.spec.ts"
+        },
+        {
+          "name": "実ブラウザで未予約・予約済み・権限別の表示を確認",
+          "evidence": "docs/evidence/CMP-261221-0834-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50697599715
+    },
+    {
+      "runId": 50697599702
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-0834-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-0834-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-0834-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧版では予約済みのダイアログに新規予約の確認見出しを表示し、回帰試験4件が失敗した。",
+      "test": "BillingManagePanel の予約済み見出し・契約再取得・再表示",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6065",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50697599715"
+    }
+  ]
+}

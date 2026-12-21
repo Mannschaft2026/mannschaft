@@ -167,6 +167,7 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     private TransactionTemplate tx;
     private ExecutorService executor;
     private String suffix;
+    private final java.util.List<Long> createdUserIds = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     private Long teamId;
     private Long adminId;
@@ -324,8 +325,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                     .setParameter("id", payeeId).executeUpdate();
             exec("DELETE FROM user_roles WHERE team_id = :id", teamId);
             exec("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :id", teamId);
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w4r-%-" + suffix + "@%")
-                    .executeUpdate();
+            for (Long userId : createdUserIds) {
+                exec("DELETE FROM users WHERE id = :id", userId);
+            }
             exec("DELETE FROM teams WHERE id = :id", teamId);
         });
     }
@@ -828,25 +830,27 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'W4RACE', 'テスト', 'W4RACE テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'W4RACE', 'テスト', 'W4RACE テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        Long userId = MembershipTestHelper.findUserIdByEmail(em, email);
+        createdUserIds.add(userId);
+        return userId;
     }
 
     private Long insertTeam(String name) {

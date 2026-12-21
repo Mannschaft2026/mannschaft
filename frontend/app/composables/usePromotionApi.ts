@@ -1,4 +1,5 @@
 import type { PromotionResponse, CouponResponse, SegmentPreset } from '~/types/promotion'
+import type { components } from '~/types/generated'
 
 export function usePromotionApi() {
   const api = useApi()
@@ -23,7 +24,7 @@ export function usePromotionApi() {
     params?: Record<string, unknown>,
   ) {
     const qs = buildQuery(params)
-    return api<{ data: PromotionResponse[] }>(`${buildBase(scopeType, scopeId)}/promotions?${qs}`)
+    return api<components['schemas']['PagedResponsePromotionResponse']>(`${buildBase(scopeType, scopeId)}/promotions?${qs}`)
   }
 
   async function getPromotion(scopeType: 'team' | 'organization', scopeId: string, id: number) {
@@ -33,7 +34,7 @@ export function usePromotionApi() {
   async function createPromotion(
     scopeType: 'team' | 'organization',
     scopeId: string,
-    body: Record<string, unknown>,
+    body: components['schemas']['CreatePromotionRequest'],
   ) {
     return api<{ data: PromotionResponse }>(`${buildBase(scopeType, scopeId)}/promotions`, {
       method: 'POST',

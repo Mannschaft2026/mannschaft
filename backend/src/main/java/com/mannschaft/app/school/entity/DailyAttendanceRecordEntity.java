@@ -107,37 +107,6 @@ public class DailyAttendanceRecordEntity extends BaseEntity {
     }
 
     /**
-     * 点呼 upsert 更新（既存レコードを直接ミューテートして UPDATE する）。
-     *
-     * <p>{@link #applyUpdate} と同じ理由で toBuilder を使わない。
-     * 点呼は null 許容フィールドも上書きする（全フィールド置換）。</p>
-     *
-     * @param status         出欠ステータス
-     * @param absenceReason  欠席理由
-     * @param arrivalTime    登校時刻
-     * @param leaveTime      早退時刻
-     * @param comment        コメント
-     * @param familyNoticeId 保護者連絡ID
-     * @param recordedBy     操作者ユーザーID
-     */
-    public void applyRollCallUpdate(
-            com.mannschaft.app.schedule.AttendanceStatus status,
-            AbsenceReason absenceReason,
-            LocalTime arrivalTime,
-            LocalTime leaveTime,
-            String comment,
-            Long familyNoticeId,
-            Long recordedBy) {
-        this.status = status;
-        this.absenceReason = absenceReason;
-        this.arrivalTime = arrivalTime;
-        this.leaveTime = leaveTime;
-        this.comment = comment;
-        this.familyNoticeId = familyNoticeId;
-        this.recordedBy = recordedBy;
-    }
-
-    /**
      * 登校場所を更新する（直接ミューテート）。
      *
      * @param attendanceLocation 新しい登校場所

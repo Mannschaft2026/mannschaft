@@ -3,7 +3,6 @@ package com.mannschaft.app.billing.api;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,11 +18,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>同一 Session が重複退避されないこと（{@code uk_bcr_session} の「弾く」側）と、未回収件数が
  * SQL 一発で数えられることを観測する。</p>
  */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_checkout_reconciliations DataJpaTest")
 class BillingCheckoutReconciliationRepositoryDataJpaTest {
