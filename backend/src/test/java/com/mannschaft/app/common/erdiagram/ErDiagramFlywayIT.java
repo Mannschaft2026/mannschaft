@@ -80,6 +80,7 @@ class ErDiagramFlywayIT {
                 .load()
                 .migrate();
         try (Connection con = connect()) {
+            com.mannschaft.app.config.UserEmailMigrationTestSupport.cutoverFreshDatabase(con);
             snapshot = InformationSchemaReader.read(con);
         }
         tableDomains = EntityTableDomains.scan();

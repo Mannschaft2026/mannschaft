@@ -20,6 +20,8 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
@@ -101,6 +103,7 @@ abstract class MemberTxBoundaryITSupport extends AbstractMySqlIntegrationTest {
     @Autowired protected MemberProfileRepository profileRepository;
     @Autowired @Qualifier("event-pool") protected Executor eventPoolExecutor;
     @PersistenceContext protected EntityManager em;
+    @Autowired protected UserRepository userRepository;
 
     // ── spy（全派生クラスで同一。Context を分裂させないため派生側で増やさないこと） ──
     @MockitoSpyBean protected AccessControlService accessControlService;
@@ -413,15 +416,11 @@ abstract class MemberTxBoundaryITSupport extends AbstractMySqlIntegrationTest {
 
     private Long insertUser(String label) {
         String email = "mtx-" + label + "-" + nonce + "@example.com";
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, "
-                + "is_searchable, handle_searchable, contact_approval_required, "
-                + "online_visibility, dm_receive_from, encryption_key_version, "
-                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, 'MTX', ?, ?, 'ACTIVE', 1, 1, 1, "
-                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email, label, "MTX " + label);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        UserEntity user = UserEntity.builder()
+                .email(email).lastName("MTX").firstName(label).displayName("MTX " + label)
+                .status(UserEntity.UserStatus.ACTIVE).isSearchable(true).locale("ja").timezone("Asia/Tokyo")
+                .build();
+        return userRepository.saveAndFlush(user).getId();
     }
 
     private Long insertPage(Long organizationId, Long pageTeamId, String title, String status, String visibility) {

@@ -133,6 +133,13 @@ tasks.register<JavaExec>("importPostalCodes") {
     dependsOn("compileJava")
 }
 
+tasks.register<JavaExec>("rotateUserEmailLookup") {
+    group = "application"
+    description = "専用管理接続でメール照合鍵の保守操作を一つ実行する"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.mannschaft.app.auth.service.UserEmailRotationCli")
+}
+
 // =============================================================================
 // OWASP Dependency-Check 設定
 // =============================================================================

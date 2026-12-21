@@ -1,7 +1,5 @@
 package com.mannschaft.app.auth.guardianship;
 
-import com.mannschaft.app.auth.service.UserRowLockService;
-
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.AuthErrorCode;
 import com.mannschaft.app.auth.entity.UserEntity;
@@ -9,6 +7,8 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthPasswordResetService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -65,6 +66,7 @@ class GuardianshipHandoverServiceTest {
 
     // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
     @Mock private UserRowLockService userRowLockService;
+    @Mock private UserEmailRotationState userEmailRotationState;
 
     private GuardianshipHandoverService service;
 
@@ -72,7 +74,7 @@ class GuardianshipHandoverServiceTest {
     void setUp() {
         service = new GuardianshipHandoverService(
                 parentalConsentService, careLinkService, userRepository, userRowLockService,
-                authPasswordResetService, authenticationCriticalOperationGuard, auditLogService);
+                userEmailRotationState, authPasswordResetService, authenticationCriticalOperationGuard, auditLogService);
     }
 
     /** email を指定して子ユーザーを生成する。null/内部プレースホルダで「メール未登録」を表す。 */
@@ -109,6 +111,7 @@ class GuardianshipHandoverServiceTest {
 
             // 既存メールへリセット送付（流用）。
             verify(authPasswordResetService).requestPasswordReset(eq("child@example.com"), eq(IP));
+            verify(userEmailRotationState, never()).lockForWriter();
             // メール登録はしない。
             verify(userRepository, never()).save(any());
             // 監査記録（registeredNewEmail=false）。
@@ -130,7 +133,10 @@ class GuardianshipHandoverServiceTest {
 
             service.initiateHandover(GUARDIAN_ID, CHILD_ID, "new-child@example.com", IP);
 
-            // users.email を登録（toBuilder で差し替え保存）。
+            var lockOrder = inOrder(authenticationCriticalOperationGuard, userEmailRotationState, userRowLockService);
+            lockOrder.verify(authenticationCriticalOperationGuard).assertNotActingAs();
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRowLockService).lockAll(GUARDIAN_ID, CHILD_ID);
             ArgumentCaptor<UserEntity> saved = ArgumentCaptor.forClass(UserEntity.class);
             verify(userRepository).save(saved.capture());
             assertThat(saved.getValue().getEmail()).isEqualTo("new-child@example.com");
@@ -229,6 +235,7 @@ class GuardianshipHandoverServiceTest {
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_AUTHENTICATION_CRITICAL_OPERATION);
 
             // ガードで弾かれるため一切先へ進まない。
+            verify(userEmailRotationState, never()).lockForWriter();
             verify(parentalConsentService, never()).isApprovedGuardian(any(), any());
             verify(authPasswordResetService, never()).requestPasswordReset(anyString(), anyString());
         }

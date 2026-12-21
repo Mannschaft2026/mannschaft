@@ -44,6 +44,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import com.mannschaft.app.common.SecurityUtils;
 
@@ -220,10 +221,17 @@ public class ReceiptAdminController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(name = "recipient_name", required = false) String recipientName,
+            @RequestParam(name = "issued_from", required = false) LocalDate issuedFrom,
+            @RequestParam(name = "issued_to", required = false) LocalDate issuedTo,
+            @RequestParam(name = "amount_min", required = false) BigDecimal amountMin,
+            @RequestParam(name = "amount_max", required = false) BigDecimal amountMax,
+            @RequestParam(name = "is_voided", required = false) Boolean voided) {
         ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
-        PagedResponse<ReceiptSummaryResponse> response = receiptService.listReceipts(
-                type, scopeId, page, size, SecurityUtils.getCurrentUserId());
+        PagedResponse<ReceiptSummaryResponse> response = readFacade.listReceipts(
+                type, scopeId, page, size, SecurityUtils.getCurrentUserId(), recipientName,
+                issuedFrom, issuedTo, amountMin, amountMax, voided);
         return ResponseEntity.ok(response);
     }
 

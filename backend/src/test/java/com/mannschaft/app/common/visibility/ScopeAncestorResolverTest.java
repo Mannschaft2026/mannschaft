@@ -6,7 +6,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -35,12 +34,12 @@ class ScopeAncestorResolverTest {
     @Mock
     private TeamOrgMembershipRepository teamOrgMembershipRepository;
 
-    @InjectMocks
     private ScopeAncestorResolver resolver;
 
     @BeforeEach
     void setUp() {
-        // 各テストで stub をセット
+        var owner = new com.mannschaft.app.team.service.ScopeAncestorResolver(teamOrgMembershipRepository);
+        resolver = new ScopeAncestorResolver(new com.mannschaft.app.team.api.ScopeAncestorResolverApi(owner));
     }
 
     @Test

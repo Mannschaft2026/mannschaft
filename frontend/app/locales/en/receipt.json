@@ -98,6 +98,21 @@
       },
       "forbidden": {
         "title": "You do not have permission"
+      },
+      "search": {
+        "recipient_name": "Recipient",
+        "issued_from": "Issued from",
+        "issued_to": "Issued to",
+        "amount_min": "Minimum amount",
+        "amount_max": "Maximum amount",
+        "is_voided": "Void status",
+        "all": "All",
+        "active": "Active",
+        "voided": "Voided",
+        "submit": "Search",
+        "clear": "Clear filters",
+        "empty": "No receipts match the filters.",
+        "limit": "Too many candidates. Narrow the date or amount and search again."
       }
     },
     "settings": {

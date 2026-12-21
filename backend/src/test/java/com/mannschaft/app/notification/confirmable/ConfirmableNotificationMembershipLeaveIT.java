@@ -974,15 +974,18 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
     private Long insertUser(String prefix) {
         String email = prefix + "-" + SEQ.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8)
                 + "@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, email);
         jdbc.update("INSERT INTO users ("
-                + "email, last_name, first_name, display_name, status, "
+                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, '脱退', 'テスト', '脱退', 'ACTIVE', "
+                + "VALUES (?, ?, '脱退', 'テスト', '脱退', 'ACTIVE', "
                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
-                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
+                emailColumns.ciphertext(), emailColumns.lookup());
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?",
+                Long.class, emailColumns.lookup());
     }
 }

@@ -238,12 +238,19 @@ public class BillingContractOperationSagaService {
 
         return reserveTransactionTemplate.execute(tx -> {
             BillingContractEntity contract = lockContractForUpdate(command.contractId());
-            if (prepared != null) {
+            if (prepared != null || command.kind() == BillingOperationKind.PLAN_CHANGE
+                    || command.kind() == BillingOperationKind.MEMBER_REPRICE) {
+                // 価格照合は業務versionを進めないため、金額変更では既存Customer経路も最新化する。
                 // 呼び出し元が先に読み込んだ managed entity でも、ロック下の最新値で照合する。
                 entityManager.refresh(contract, LockModeType.PESSIMISTIC_WRITE);
                 if (contract.getDeletedAt() != null) {
                     throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
                 }
+            }
+
+            if (command.kind() == BillingOperationKind.PLAN_CHANGE
+                    || command.kind() == BillingOperationKind.MEMBER_REPRICE) {
+                BillingContractPriceHoldGuard.requireAmountChangeAllowed(contract);
             }
 
             // 進行中 operation の lease がある（検疫を含む）契約は 409（AC-3 / AC-8 / AC-14）。

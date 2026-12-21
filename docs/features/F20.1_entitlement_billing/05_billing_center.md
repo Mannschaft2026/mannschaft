@@ -109,7 +109,7 @@ CREATE TABLE billing_price_versions (
  -- catalog revision only: Money/tax/Stripe Price are stored exclusively in billing_price_band_versions
  id BINARY(16) NOT NULL COMMENT 'UUIDv7', product_kind VARCHAR(8) NOT NULL, product_key VARCHAR(64) NOT NULL, scope_kind VARCHAR(8) NOT NULL,
  organization_id BIGINT UNSIGNED NULL, catalog_revision VARCHAR(64) NOT NULL COMMENT '不変の運用識別子', revision_no BIGINT UNSIGNED NOT NULL COMMENT 'product/scopeごとの不変連番', status VARCHAR(24) NOT NULL DEFAULT 'DRAFT', provision_attempts INT UNSIGNED NOT NULL DEFAULT 0, last_provision_error_code VARCHAR(64) NULL,
- effective_from DATETIME(6) NOT NULL,
+ effective_from DATETIME(6) NOT NULL, provision_heartbeat_at DATETIME(6) NULL,
  effective_until DATETIME(6) NULL, lock_version BIGINT NOT NULL DEFAULT 0 COMMENT '可変操作CAS専用', created_by BIGINT UNSIGNED NULL, creation_source VARCHAR(24) NOT NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), deleted_at DATETIME(6) NULL,
  PRIMARY KEY(id), UNIQUE KEY uk_bpv_identity(id,product_kind,product_key,scope_kind), UNIQUE KEY uk_bpv_revision_no(product_kind,product_key,scope_kind,revision_no), UNIQUE KEY uk_bpv_catalog_revision(product_kind,product_key,scope_kind,catalog_revision), KEY idx_bpv_catalog(product_kind,product_key,scope_kind,effective_from,effective_until), KEY idx_bpv_org(organization_id),
  CONSTRAINT chk_bpv_kind CHECK(product_kind IN ('PLAN','ADDON')), CONSTRAINT chk_bpv_scope CHECK(scope_kind IN ('USER','TEAM','ORG')),

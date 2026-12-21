@@ -173,3 +173,25 @@ describe('/system-admin/price-revisions/[id] reconcile', () => {
     expect(notifyError.mock.calls[0]![0]).not.toBe(i18n.t('billing.priceRevisions.errorStateConflict'))
   })
 })
+
+describe('/system-admin/price-revisions/[id] provision', () => {
+  it.each(['DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED'])(
+    '%s の操作可否はサーバーの状態契約に従う', async (status) => {
+      const wrapper = await mountPage(status)
+      const provision = wrapper.get('button[aria-label="provision-price-revision"]')
+      const retry = wrapper.get('button[aria-label="retry-provision-price-revision"]')
+
+      expect(provision.attributes('disabled') !== undefined).toBe(status !== 'DRAFT')
+      expect(retry.attributes('disabled') !== undefined).toBe(status !== 'PROVISION_FAILED')
+    },
+  )
+
+  it('DRAFT の取り消し後は provision と retry が無効になる', async () => {
+    const wrapper = await mountPage('DRAFT')
+    await wrapper.get('button[aria-label="cancel-price-revision"]').trigger('click')
+    await confirmAcceptCallback!()
+    await flushPromises()
+    expect(wrapper.get('button[aria-label="provision-price-revision"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button[aria-label="retry-provision-price-revision"]').attributes('disabled')).toBeDefined()
+  })
+})

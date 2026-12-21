@@ -76,6 +76,14 @@ function backToList() {
 
 const bands = computed<PriceRevisionBandResponse[]>(() => revision.value?.bands ?? [])
 
+// 回収後に対応が必要な band だけを運営の確認事項として示す。
+function provisionTodo(band: PriceRevisionBandResponse): string {
+  if (band.status === 'READY') return ''
+  if (band.provisionErrorCode === 'RECONCILE_PRICE_NOT_FOUND') return t('billing.priceRevisions.todoPriceNotFound')
+  if (band.provisionErrorCode === 'RECONCILE_ATTRIBUTE_MISMATCH') return t('billing.priceRevisions.todoAttributeMismatch')
+  return ''
+}
+
 /** AC-152: 全 band が READY のときだけ Activate が押せる。 */
 const allBandsReady = computed(() =>
   bands.value.length > 0 && bands.value.every((b) => b.status === 'READY'))
@@ -228,7 +236,7 @@ const busy = computed(() => loading.value || provisioning.value || retrying.valu
   || activating.value || cancelling.value)
 
 async function onProvisionClick() {
-  if (!revision.value || busy.value) return
+  if (revision.value?.status !== 'DRAFT' || busy.value) return
   provisioning.value = true
   const key = crypto.randomUUID()
   try {
@@ -249,7 +257,7 @@ async function onProvisionClick() {
 
 /** AC-158: 業務再試行ボタン。押下のたびに新しい Idempotency-Key を発行する。 */
 async function onRetryProvisionClick() {
-  if (!revision.value || busy.value) return
+  if (revision.value?.status !== 'PROVISION_FAILED' || busy.value) return
   retrying.value = true
   const key = crypto.randomUUID()
   try {
@@ -434,6 +442,7 @@ function onActivateClick() {
                 class="text-xs text-red-600 dark:text-red-400"
                 :aria-label="`band-error-${row.bandNo}`"
               >{{ bandErrorMessage(row.provisionErrorCode) }}</span>
+              <p v-if="provisionTodo(row)" class="mt-2 text-sm" data-testid="provision-recovery-todo">{{ provisionTodo(row) }}</p>
             </template>
           </Column>
         </DataTable>
@@ -450,7 +459,7 @@ function onActivateClick() {
             icon="pi pi-play"
             aria-label="provision-price-revision"
             :loading="provisioning"
-            :disabled="loading || busy"
+            :disabled="loading || busy || revision.status !== 'DRAFT'"
             @click="onProvisionClick"
           />
           <Button
@@ -459,7 +468,7 @@ function onActivateClick() {
             severity="secondary"
             aria-label="retry-provision-price-revision"
             :loading="retrying"
-            :disabled="busy"
+            :disabled="revision.status !== 'PROVISION_FAILED' || busy"
             @click="onRetryProvisionClick"
           />
           <Button

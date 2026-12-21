@@ -282,6 +282,14 @@ GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&s
 
 - `fee_policies` シスアド CRUD（F22.1 P2-f・`/api/v1/system-admin/fee-policies`）と同じ設計様式（自然キー PATH・`@PreAuthorize` SYSTEM_ADMIN・DTO は `@Builder`）。
 
+### 料金の確認待ち
+
+`GET /api/v1/system-admin/billing/price-reconcile/holds` は確認待ちの契約をページ単位で返す。`contractId` を指定すると該当契約だけを読む。`POST /api/v1/system-admin/billing/price-reconcile/{contractId}/reconcile` はStripeの現在の契約・顧客・価格を取得し、一致、相違、確認不能を確認待ちの状態と合わせて返す。どちらも `SYSTEM_ADMIN` と `FEATURE_EXTENDED_SCOPE_ENABLED` が必要。
+
+金額は10進文字列で返す。`currency` はアプリに保存した単価、`observedCurrency` はStripeで確認した単価の通貨。未確認は `null`。再照合中に契約が更新された場合は古い観測を結果へ載せない。管理画面の「料金確認待ち」から対象の契約、停止中の操作、確認方法を読める。
+
+チーム・組織の料金担当管理者は `/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile` の一覧・詳細・再照合を利用する。対象スコープの契約であることと既存の課金管理権限を検証する。詳細ではStripeの現在の契約単価を読み、保存単価と分けて観測日時を表示する。停止理由と再照合の結果は自分のスコープの課金設定で確認できる。一致で受付が再開し、その後に通常の見積りと契約変更を行う。
+
 | price revision API | request | response | status |
 |---|---|---|---|
 | `POST /price-revisions` | `Idempotency-Key` + `PriceRevisionCreateRequest` | `PriceRevisionResponse(status='DRAFT', lockVersion)` | 201/400/409 |
@@ -306,6 +314,7 @@ GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&s
 - **旧形式の税 snapshot（fail-closed）**: `stripeTaxCode` キー自体が無い snapshot（2026-09-24 の修正前に作られた band）は「未設定（null）」と区別できないため、provision / retry-provision / reconcile-provision のいずれでも Stripe を呼ばずに band を `PROVISION_FAILED` ＋ `TAX_SNAPSHOT_LEGACY_FORMAT` にする（黙って tax_code 無しの Product を作らない）。決定8によりマスタから再導出しないので、**回復は `POST /price-revisions/{id}/cancel` で取り消してから作り直す**。
 - **metadata で見つけた既存 Price の採用（retry/provision）**: `findPriceByMetadata` で見つけた Price も、reconcile と同じ全属性照合（`BillingPriceSnapshotMatcher`：unit_amount・currency・recurring・Product の productKind/productKey/tax_code・tax_behavior・環境識別子）を通ったときだけ採用する。食い違えば採用も新規作成もせず `PROVISION_FAILED` ＋ `RECONCILE_ATTRIBUTE_MISMATCH`（AC-91/AC-97a）。
 - **complete の CAS（AC-101）**: provision / retry-provision の `complete` は begin 時点の lockVersion のままであることを確かめ、進んでいれば409（`LOCK_VERSION_CONFLICT`）で結果を反映しない（Stripe 呼び出し中の他操作との ABA 防止。reconcile と同じ扱い）。
+- **停止した価格準備の再照合**。対応版の全プロセスへの切替が終わった後、`MANNSCHAFT_BILLING_PRICE_REVISION_HEARTBEAT_ENABLED=true` で有効化する。将来の互換性を満たさない版への切り戻し前には設定を無効にし、有効設定のプロセスを排出する。処理中の価格版とAPI予約を定期確認し、停止した準備だけをバッチが自動で回収する。Stripeに同じ属性の価格が見つかれば準備済みにする。見つからない場合や属性に相違がある場合は、運営の価格改定詳細に確認項目と再試行手順を表示する。販売適用は元の確定操作と適用日に従う。
 - **税コードマスタの `stripeTaxCode` 形式検証**: 登録・更新時に `^txcd_\d{8}$` を検証し、違反は400（`INVALID_STRIPE_TAX_CODE`=`PRICE_REVISION_021`）。null・空白は「未設定」として null で保存する（AC-85）。管理画面（価格改定一覧の「税コードマスタ」）は Stripe 税コードを任意項目として入力でき、同じ `^txcd_\d{8}$` を画面でも検証して BE と同じ文言（「Stripe税コードの形式が不正です（txcd_ に続く数字8桁）」）を出し、形式違反のまま送信させない。空欄は null で送る。一覧にも Stripe 税コードを表示する（未設定は「未設定」）。
 - **管理画面の日時送信**: `effectiveFrom`/`effectiveUntil`/税コード `validFrom` は Java `Instant` のため、`<input type="datetime-local">` の値（オフセット無し）はそのまま送らず `useDatetime().buildOffsetDateTimeStr()` でオフセット付き ISO-8601 に変換して送る（オフセット無しは400）。
 - **Stripeのtest/live Price分離（環境識別子）**: `createPrice`が焼くPrice metadataには`revisionId`/`bandId`に加えて`environmentId`（`test`/`live`/`unknown`）を含める。値は`mannschaft.stripe.secret-key`のプレフィックス（`sk_test_`/`rk_test_`/`sk_live_`/`rk_live_`の前方一致）から起動時に一度だけ導出する（新しい設定項目は増やさない）。reconcile-provisionの全属性照合は、この`environmentId`が現在の実行環境の識別子と一致しない場合も`RECONCILE_ATTRIBUTE_MISMATCH`で隔離する（test環境で作られたPriceをlive環境が誤って回収する事故を防ぐ）。

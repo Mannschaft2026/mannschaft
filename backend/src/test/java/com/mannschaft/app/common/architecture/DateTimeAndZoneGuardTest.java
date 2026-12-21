@@ -393,7 +393,7 @@ class DateTimeAndZoneGuardTest {
     // CMP-261021-1345: 未知端末通知の是正で Auth2faService#issueTokenPair を削除し、無引数nowを返済（3→2、1630→1629）。
     // CMP-261202-1736 再取り込み: main の 1629 に本ブランチの BlogPostShareService 返済 -1 を合算（1629→1628）。
     // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その無引数nowを返済（1→0、1627→1626）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1626;
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1625;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を

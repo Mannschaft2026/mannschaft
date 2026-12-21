@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.auth.entity.UserEntity;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -11,7 +12,7 @@ import java.util.UUID;
  * N+1 解消の試練（SQL 数固定テスト）で使う最小フィクスチャ投入ヘルパ（CMP-261103-1225 / #4270）。
  *
  * <p>ユーザー・チーム・組織・所属・ロールは各ドメインの業務 Service を通すと副作用（通知・監査等）が
- * 大きいため、既存 IT（{@code AdminOrPermissionInScopeIT}）と同じ列構成の native INSERT で投入する。
+ * 大きいため、ユーザーは JPA、その他は native INSERT で投入する。
  * 各テストはクラス {@code @Transactional} でロールバックされる前提で、後始末は持たない。</p>
  */
 public final class N1SeedSupport {
@@ -25,19 +26,13 @@ public final class N1SeedSupport {
     /** ACTIVE ユーザーを作成して ID を返す。 */
     public Long user(String firstName) {
         String email = "n1-" + UUID.randomUUID().toString().substring(0, 12) + "@example.com";
-        em.createNativeQuery(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
-                        + "is_searchable, handle_searchable, contact_approval_required, "
-                        + "online_visibility, dm_receive_from, encryption_key_version, "
-                        + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                        + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:email, '試験', :fn, :dn, 'ACTIVE', 1, 1, 1, "
-                        + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("email", email)
-                .setParameter("fn", firstName)
-                .setParameter("dn", "試験 " + firstName)
-                .executeUpdate();
-        return lastId();
+        UserEntity user = UserEntity.builder()
+                .email(email).lastName("試験").firstName(firstName).displayName("試験 " + firstName)
+                .status(UserEntity.UserStatus.ACTIVE).isSearchable(true).locale("ja").timezone("Asia/Tokyo")
+                .build();
+        em.persist(user);
+        em.detach(user);
+        return user.getId();
     }
 
     /** ユーザーを論理削除（退会扱い）にする。 */

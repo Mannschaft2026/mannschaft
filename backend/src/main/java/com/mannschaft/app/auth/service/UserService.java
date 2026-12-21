@@ -104,6 +104,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final UserRowLockService userRowLockService;
+    private final UserEmailRotationState userEmailRotationState;
     private final EmailChangeTokenRepository emailChangeTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final OAuthAccountRepository oauthAccountRepository;
@@ -776,6 +777,8 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        // バックフィルと同じ順序で照合状態を先に固定する。
+        userEmailRotationState.lockForWriter();
         userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
