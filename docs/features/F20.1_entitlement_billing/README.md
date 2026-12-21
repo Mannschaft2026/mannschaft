@@ -41,6 +41,7 @@
 | [`03_security.md`](03_security.md) | セキュリティ（認可マトリクス・scopeId 所有権検証＝IDOR 対策・402/403 使い分け・FE のみペイウォール禁止・キャッシュと取消の整合・GDPR/退会） |
 | [`04_ui_i18n.md`](04_ui_i18n.md) | 画面設計（プラン一覧・ペイウォールモーダル・スコープ別課金管理）・i18n 6言語キー一覧（`billing.json` 新設） |
 | [`05_billing_center.md`](05_billing_center.md) | 誠実な料金・契約センター、scope-owned Stripe Customer、暦月日割り、請求/支払方法、取消/撤回、webhook、移行、受入条件 |
+| [`06_discount_campaigns.md`](06_discount_campaigns.md) | 運営が設定する割引クーポン、受付期間と適用期間、新規契約の見積・請求への反映、利用状況と照合 |
 
 ---
 
