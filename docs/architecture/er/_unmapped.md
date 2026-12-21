@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 16
+- テーブル数: 17
 - ビュー数: 8
 
 ## ER 図
@@ -86,6 +86,9 @@ erDiagram
         bigint shift_schedule_id "ID参照"
         bigint user_id "ID参照"
     }
+    user_email_key_metadata {
+        tinyint singleton_key PK
+    }
     user_email_rotation_operations {
         binary id PK
         tinyint active_key UK
@@ -167,6 +170,8 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `shift_budget_publication_executions` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `slot_id` | 参照先テーブルを特定できない |
+| `user_email_key_metadata` | `active_key_id` | 参照先テーブルを特定できない |
+| `user_email_key_metadata` | `pending_key_id` | 参照先テーブルを特定できない |
 | `user_email_rotation_operations` | `high_water_id` | 参照先テーブルを特定できない |
 | `user_email_rotation_operations` | `last_committed_id` | 参照先テーブルを特定できない |
 
@@ -420,6 +425,19 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `touched_at` | `datetime(6)` | NO | （なし） | 試行開始または予約取得時刻（UTC） |
 | `released_at` | `datetime(6)` | YES | NULL |  |
 | `current_key` | `tinyint` | YES | NULL |  |
+
+### `user_email_key_metadata`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `singleton_key` | `tinyint` | NO | （なし） |  |
+| `lookup_key_check` | `char(64)` | NO | （なし） |  |
+| `active_slot` | `char(1)` | NO | `A` |  |
+| `active_key_id` | `varchar(100)` | NO | `legacy-shared` |  |
+| `migration_state` | `varchar(16)` | NO | `SINGLE` |  |
+| `migration_epoch` | `bigint` | NO | `0` |  |
+| `pending_key_id` | `varchar(100)` | YES | NULL |  |
+| `pending_key_check` | `char(64)` | YES | NULL |  |
 
 ### `user_email_rotation_operations`
 

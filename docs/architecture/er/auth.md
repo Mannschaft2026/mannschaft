@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 19
+- テーブル数: 18
 - ビュー数: 0
 
 ## ER 図
@@ -84,9 +84,6 @@ erDiagram
     two_factor_auth {
         bigint id PK
         bigint user_id FK, UK
-    }
-    user_email_key_metadata {
-        tinyint singleton_key PK
     }
     user_interest_tags {
         binary id PK
@@ -831,8 +828,6 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `oauth_accounts` | `provider_user_id` | 型が参照先 users.id と不一致（varchar ≠ bigint） |
 | `oauth_link_tokens` | `provider_user_id` | 型が参照先 users.id と不一致（varchar ≠ bigint） |
 | `registration_pending_invites` | `accept_attempt_id` | 参照先テーブルを特定できない |
-| `user_email_key_metadata` | `active_key_id` | 参照先テーブルを特定できない |
-| `user_email_key_metadata` | `pending_key_id` | 参照先テーブルを特定できない |
 | `users` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
 | `webauthn_credentials` | `credential_id` | 参照先テーブルを特定できない |
 
@@ -1049,19 +1044,6 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `verified_at` | `datetime` | YES | NULL |  |
 | `created_at` | `datetime` | NO | （なし） |  |
 | `updated_at` | `datetime` | NO | （なし） |  |
-
-### `user_email_key_metadata`
-
-| 列名 | 型 | NULL | 既定値 | コメント |
-| --- | --- | --- | --- | --- |
-| `singleton_key` | `tinyint` | NO | （なし） |  |
-| `lookup_key_check` | `char(64)` | NO | （なし） |  |
-| `active_slot` | `char(1)` | NO | `A` |  |
-| `active_key_id` | `varchar(100)` | NO | `legacy-shared` |  |
-| `migration_state` | `varchar(16)` | NO | `SINGLE` |  |
-| `migration_epoch` | `bigint` | NO | `0` |  |
-| `pending_key_id` | `varchar(100)` | YES | NULL |  |
-| `pending_key_check` | `char(64)` | YES | NULL |  |
 
 ### `user_interest_tags`
 
