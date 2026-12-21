@@ -261,6 +261,12 @@ class MigrationEntityNullableConsistencyReportTest {
                 }
             }
         }
+        // 保守切替直後は A が有効。鍵移行後の A/B 単独状態では、休止側を NULL に戻す。
+        // 初期制約を検査してから、両方の単独状態を受け入れる必要がある Entity と比較する。
+        // 制約の実DDLは UserEmailRotationMaintenanceMySqlIT が A→B と B→A で照合する。
+        assertThat(state.get("users.email_lookup")).as("保守切替直後の有効照合列").isFalse();
+        assertThat(state.get("users.email_lookup_next")).as("保守切替直後の予備照合列").isTrue();
+        state.put("users.email_lookup", true);
         return state;
     }
 
