@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.admin.entity.FeatureFlagEntity;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.billing.FeatureCatalogEntity;
+import com.mannschaft.app.billing.FeatureCatalogRepository;
+import com.mannschaft.app.billing.FeatureCategory;
 import com.mannschaft.app.billing.PlanEntity;
 import com.mannschaft.app.billing.PlanRepository;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
@@ -53,6 +56,7 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private PlanRepository plans;
+    @Autowired private FeatureCatalogRepository featureCatalog;
     @Autowired private FeatureFlagRepository flags;
     @Autowired private CacheManager cacheManager;
 
@@ -153,5 +157,18 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(different.toString()))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void freeAddonCannotBeDiscounted() throws Exception {
+        String key = "test.campaign.free-addon";
+        featureCatalog.save(FeatureCatalogEntity.builder().featureKey(key).category(FeatureCategory.INTERNAL)
+                .displayNameKey(key).descriptionKey(key).addonAvailable(true).addonPriceJpy(0).enabled(true).build());
+        ObjectNode request = (ObjectNode) json.readTree(DRAFT);
+        request.putArray("products").addObject().put("productKind", "ADDON").put("productKey", key);
+        mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content(request.toString()))
+                .andExpect(status().isBadRequest());
     }
 }
