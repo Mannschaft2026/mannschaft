@@ -1,18 +1,20 @@
 package com.mannschaft.app.billing.campaign.persistence;
 
 import com.mannschaft.app.common.entity.UuidV7Entity;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import java.time.Instant;
 import java.util.UUID;
 
+/** 割引施策の永続化情報。 */
 @Entity
 @Table(name = "discount_campaigns")
 @Getter
-@Setter
 @SuperBuilder(toBuilder = true)
 @NoArgsConstructor
 public class DiscountCampaignEntity extends UuidV7Entity {
@@ -24,4 +26,14 @@ public class DiscountCampaignEntity extends UuidV7Entity {
     @Column(nullable = false) private Long updatedBy;
     @Column(nullable = false) private Instant createdAt;
     @Column(nullable = false) private Instant updatedAt;
+    /** 下書きの最新条件を新しい不変版に差し替える。 */
+    public void replaceDraft(String name, UUID revisionId, long actorId, Instant updatedAt) {
+        if (!"DRAFT".equals(status)) {
+            throw new IllegalStateException("下書き以外は更新できません");
+        }
+        this.name = java.util.Objects.requireNonNull(name);
+        this.currentRevisionId = java.util.Objects.requireNonNull(revisionId);
+        this.updatedBy = actorId;
+        this.updatedAt = java.util.Objects.requireNonNull(updatedAt);
+    }
 }
