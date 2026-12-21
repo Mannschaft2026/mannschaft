@@ -4,10 +4,18 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
+import com.mannschaft.app.payment.PaymentErrorCode;
+import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
+import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
+import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
+import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
 import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +38,49 @@ public class MemberPaymentBatchCheckoutService {
 
     public record LineResult(UUID lineId, Long beneficiaryUserId, Long paymentItemId, Long memberPaymentId) { }
     public record OpenResult(UUID transactionId, List<LineResult> lines) { }
+
+    /**
+     * 後見まとめ払いは元の項目順と省略理由を返す。本人確認は共有のカート準備で提示した購入可能な明細に適用する。
+     * 購入可能な明細が増減していた場合は、元の承認を別の明細集合へ流用できない。
+     */
+    public BulkCheckoutResponse checkoutLegacy(BulkCheckoutRequest request, PaymentApprovalActor actor) {
+        List<Long> itemIds = request.paymentItemIds();
+        if (new HashSet<>(itemIds).size() != itemIds.size() || itemIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        var selected = new ArrayList<MemberPaymentBatchApprovalService.Selection>();
+        var results = new HashMap<Long, BulkCheckoutResultItem>();
+        for (Long itemId : itemIds) {
+            try {
+                singles.quoteBatchLine(itemId, request.beneficiaryUserId(), actor, null);
+                selected.add(new MemberPaymentBatchApprovalService.Selection(request.beneficiaryUserId(), itemId));
+            } catch (BusinessException rejection) {
+                results.put(itemId, BulkCheckoutResultItem.skipped(itemId, skipReason(rejection)));
+            }
+        }
+        if (!selected.isEmpty()) {
+            var cart = new MemberPaymentBatchApprovalService.Request(selected, request.approvalId(), null, null);
+            for (var line : open(cart, actor).lines()) {
+                Long itemId = line.paymentItemId();
+                try {
+                    if (line.memberPaymentId() == null) checkoutLine(cart, line.lineId(), actor);
+                    results.put(itemId, BulkCheckoutResultItem.checkedOut(itemId));
+                } catch (BusinessException rejection) {
+                    results.put(itemId, BulkCheckoutResultItem.skipped(itemId, skipReason(rejection)));
+                }
+            }
+        }
+        return new BulkCheckoutResponse(itemIds.stream().map(results::get).toList());
+    }
+
+    private String skipReason(BusinessException failure) {
+        var code = failure.getErrorCode();
+        if (code == PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND) return "ITEM_NOT_FOUND";
+        if (code == MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED) return "NOT_AUTHORIZED";
+        if (code == MembershipBillingErrorCode.MEMBERSHIP_ALREADY_PAID) return "ALREADY_PAID";
+        if (code == ConnectPaymentErrorCode.ONBOARDING_NOT_READY) return "CONNECT_NOT_READY";
+        return "ERROR";
+    }
 
     public OpenResult open(MemberPaymentBatchApprovalService.Request request, PaymentApprovalActor actor) {
         var batch = resolve(request, actor);

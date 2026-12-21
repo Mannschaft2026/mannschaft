@@ -1,16 +1,9 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
-import com.mannschaft.app.payment.MembershipBillingErrorCode;
-import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
-import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
-import com.mannschaft.app.payment.service.MemberPaymentBatchApprovalService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchCheckoutService;
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.ArrayList;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -19,7 +12,6 @@ import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
 import com.mannschaft.app.payment.dto.PayableDuesResponse;
 import com.mannschaft.app.payment.service.PayableDuesService;
-import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -51,7 +43,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class PayableDuesController {
 
     private final PayableDuesService payableDuesService;
-    private final PaymentItemAccessFacade paymentItemAccessFacade;
     private final MemberPaymentBatchCheckoutService batchCheckout;
 
     /**
@@ -70,49 +61,15 @@ public class PayableDuesController {
     /**
      * 選択した複数会費をまとめて決済起票する（部分成功）。
      *
-     * <p><b>認可の所在</b>: 払い手は {@link SecurityUtils#getCurrentUserId()} 固定。ボディの
-     * {@code beneficiaryUserId} に対する権原は、明細ごとに
-     * {@code MemberPaymentService.createConnectCheckout}
-     * （{@code payment/service/MemberPaymentService.java:392}）が
-     * {@code PaymentAuthorizationService.authorizePayment}
-     * （{@code payment/service/PaymentAuthorizationService.java:97}）で毎回実行時評価する
-     * （{@code PayableDuesService.processOneItem}・{@code payment/service/PayableDuesService.java:242} 経由）。
-     * 権原が成立しない場合は項目の存否を問わず全明細を {@code skipReason="NOT_AUTHORIZED"}、権原が成立した上で
-     * <b>項目が不在、または受益者が項目のスコープに所属していない明細</b>
-     * （CMP-261202-0850・{@code PaymentItemAccessFacade.bulkCheckout}）は不在と同一の
-     * {@code skipReason="ITEM_NOT_FOUND"} として結果に記録するだけで、
-     * <b>Connect への課金起票も member_payments の INSERT も一切行わない</b>
-     * （権原検証は起票・外部課金より前に位置する）。</p>
+     * <p>各明細の権原と見積を確認し、失格した明細は元の順序で省略する。
+     * 課金できる明細に対しては、共有のカート承認が必要。</p>
      */
     @AuthorizedInService
     @PostMapping("/payable-dues/bulk-checkout")
     @Operation(summary = "後見まとめ払い 一括チェックアウト")
     public ResponseEntity<ApiResponse<BulkCheckoutResponse>> bulkCheckout(
             @Valid @RequestBody BulkCheckoutRequest req, HttpServletRequest servletRequest) {
-        if (req.approvalId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         var actor = PaymentApprovalActor.require(servletRequest);
-        var selected = req.paymentItemIds().stream().map(id ->
-                new MemberPaymentBatchApprovalService.Selection(req.beneficiaryUserId(), id)).toList();
-        var cart = new MemberPaymentBatchApprovalService.Request(selected, req.approvalId(), null, null);
-        var opened = batchCheckout.open(cart, actor);
-        var results = new ArrayList<BulkCheckoutResultItem>();
-        for (var line : opened.lines()) {
-            if (line.memberPaymentId() != null) {
-                results.add(BulkCheckoutResultItem.checkedOut(line.paymentItemId()));
-                continue;
-            }
-            try {
-                batchCheckout.checkoutLine(cart, line.lineId(), actor);
-                results.add(BulkCheckoutResultItem.checkedOut(line.paymentItemId()));
-            } catch (BusinessException ex) {
-                String reason = ex.getErrorCode() == MembershipBillingErrorCode.MEMBERSHIP_ALREADY_PAID ? "ALREADY_PAID"
-                        : ex.getErrorCode() == MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED ? "NOT_AUTHORIZED"
-                        : ex.getErrorCode() == ConnectPaymentErrorCode.ONBOARDING_NOT_READY ? "CONNECT_NOT_READY" : "ERROR";
-                results.add(BulkCheckoutResultItem.skipped(line.paymentItemId(), reason));
-            }
-        }
-        // 既存APIは呼び出し順で結果を返す。
-        var byId = results.stream().collect(java.util.stream.Collectors.toMap(BulkCheckoutResultItem::paymentItemId, r -> r));
-        return ResponseEntity.ok(ApiResponse.of(new BulkCheckoutResponse(req.paymentItemIds().stream().map(byId::get).toList())));
+        return ResponseEntity.ok(ApiResponse.of(batchCheckout.checkoutLegacy(req, actor)));
     }
 }
