@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import BillingPlanChangeDialog from './BillingPlanChangeDialog.vue'
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 
 /**
  * Billing Center PR6b-1 修繕（2巡目） — Codex 再検分 <b>P2-2</b> の番人。
@@ -70,6 +71,34 @@ describe('P2-2: 見積りが無くても閉じられる・3DS を再開できる
     await resume.trigger('click')
     await flushPromises()
     expect(onResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('照合だけでは再開せず、再開可能になった時点でStripeの事前案内と明示操作を表示する', async () => {
+    const onResume = vi.fn(async () => {})
+    const onRecover = vi.fn(async () => {})
+    const wrapper = await mountPending(onResume)
+    await wrapper.setProps({
+      onRecoverPaymentAction: onRecover,
+      pendingChange: { changeId: CHANGE_ID, status: 'PENDING_PAYMENT', paymentActionRequired: false },
+    })
+    expect(wrapper.findComponent(StripeOperationNotice).exists()).toBe(false)
+    await wrapper.get('[data-testid="plan-change-recover-payment-action-button"]').trigger('click')
+    expect(onRecover).toHaveBeenCalledOnce()
+    expect(onResume).not.toHaveBeenCalled()
+
+    await wrapper.setProps({
+      pendingChange: { changeId: CHANGE_ID, status: 'REQUIRES_ACTION', paymentActionRequired: true },
+      submitting: true,
+    })
+    expect(wrapper.getComponent(StripeOperationNotice).props('phase')).toBe('before')
+    const resume = wrapper.get('[data-testid="plan-change-resume-payment-action-button"]')
+    expect(resume.attributes('disabled')).toBeDefined()
+    await resume.trigger('click')
+    expect(onResume).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ submitting: false })
+    await resume.trigger('click')
+    expect(onResume).toHaveBeenCalledOnce()
   })
 
   it('回帰: 確定ボタンは preview が無い間は押せないまま', async () => {

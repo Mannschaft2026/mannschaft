@@ -458,6 +458,7 @@ function planChangeAmount(amount: number, currency: string) {
 const planChangePreviewError = ref<string | null>(null)
 const planChangeError = ref<string | null>(null)
 const planChangeSubmitting = ref(false)
+const planChangePaymentActionRunning = ref(false)
 const planChangeRefetching = ref(false)
 const planChangeId = ref<string | null>(null)
 /** 実行直後の `status`（次の再取得までは BE 投影の pendingChange より新しい）。 */
@@ -786,19 +787,30 @@ function pendingPaymentChangeId() {
 async function recoverPlanChangePayment() {
   const contractId = planChangeTarget.value?.contractId
   const changeId = pendingPaymentChangeId()
-  if (!contractId || !changeId || planChangeSubmitting.value) return
+  if (!contractId || !changeId || planChangeSubmitting.value || planChangePaymentActionRunning.value) return
   planChangeSubmitting.value = true
   try {
     const { data } = await billingApi.recoverPlanChangePaymentAction(contractId, changeId)
     if (!planChangeDialogOpen.value || planChangeTarget.value?.contractId !== contractId
       || pendingPaymentChangeId() !== changeId) return
-    if (data === 'ACTION_REQUIRED') await runPaymentAction()
-    else await refreshPlanChangeTarget()
+    await refreshPlanChangeTarget()
+    const pending = planChangePending.value
+    if (data === 'ACTION_REQUIRED' && pending?.changeId === changeId
+      && planChangeTarget.value?.contractId === contractId && planChangeDialogOpen.value
+      && (pending.status === 'PENDING_PAYMENT' || pending.status === 'REQUIRES_ACTION')) {
+      planChangeLatest.value = { ...pending, status: 'REQUIRES_ACTION', paymentActionRequired: true }
+    }
   } catch (error) {
     handleApiError(error, 'billing.manage.planChange.paymentAction')
   } finally {
     planChangeSubmitting.value = false
   }
+}
+
+async function resumePlanChangePayment() {
+  if (planChangeSubmitting.value || planChangeRefetching.value || planChangeResume.value
+    || !planChangePending.value?.paymentActionRequired) return
+  await runPaymentAction()
 }
 
 async function runPaymentAction(approvalId?: string) {
@@ -807,10 +819,15 @@ async function runPaymentAction(approvalId?: string) {
   // null なので、BE 投影の `pendingChange.changeId` から再開する。ここを ref だけに頼ると
   // 「支払いを再開する」が無言で何もしない no-op になる（Codex 再検分 P1）。
   const changeId = pendingPaymentChangeId()
-  if (!contractId || !changeId) return
+  if (!contractId || !changeId || planChangePaymentActionRunning.value) return
+  const isCurrent = () => planChangeDialogOpen.value && planChangeTarget.value?.contractId === contractId
+    && pendingPaymentChangeId() === changeId
+  if (!isCurrent()) return
 
+  planChangePaymentActionRunning.value = true
   try {
     const res = await billingApi.getPlanChangePaymentAction(contractId, changeId, approvalId)
+    if (!isCurrent()) return
     const clientSecret = res.data.paymentAction?.clientSecret
     if (!clientSecret) {
       // 生成型では paymentAction/clientSecret とも optional。欠けたまま Stripe SDK へ渡さず、
@@ -828,6 +845,7 @@ async function runPaymentAction(approvalId?: string) {
       // リダイレクト型 3DS の戻り先（BE の `GET /billing/payment-action/return`・E3'）。
       returnUrl: `${window.location.origin}/billing/payment-action/return`,
     })
+    if (!isCurrent()) return
     if (result.status === 'error') {
       planChangeError.value = 'PLAN_CHANGE_FAILED'
       notification.error(result.message)
@@ -838,11 +856,11 @@ async function runPaymentAction(approvalId?: string) {
     await pollPlanChangeStatus()
   }
   catch (err) {
+    if (!isCurrent()) return
     if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') {
       try {
         const { data } = await planChangeResumeFlow.prepare<PlanChangeResumeQuote>()
-        if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
-          || changeId !== pendingPaymentChangeId()) return
+        if (!isCurrent()) return
         if (data.contractId !== contractId || data.changeId !== changeId || !validPlanChangeTerms(data)) {
           throw new Error('billing plan change resume response did not match the pending change')
         }
@@ -850,6 +868,7 @@ async function runPaymentAction(approvalId?: string) {
         return
       }
       catch (resumeError) {
+        if (!isCurrent()) return
         handleApiError(resumeError, 'billing.manage.planChange.paymentAction')
         await refreshPlanChangeTarget()
         return
@@ -858,6 +877,9 @@ async function runPaymentAction(approvalId?: string) {
     planChangeError.value = 'PLAN_CHANGE_FAILED'
     handleApiError(err, 'billing.manage.planChange.paymentAction')
     await refreshPlanChangeTarget()
+  }
+  finally {
+    planChangePaymentActionRunning.value = false
   }
 }
 
@@ -1166,10 +1188,10 @@ defineExpose({ load })
       :pending-change="planChangePending"
       :preview-error="planChangePreviewError"
       :change-error="planChangeError"
-      :submitting="planChangeSubmitting"
+      :submitting="planChangeSubmitting || planChangePaymentActionRunning"
       :refetching="planChangeRefetching"
       :on-confirm="preparePlanChangeApproval"
-      :on-resume-payment-action="runPaymentAction"
+      :on-resume-payment-action="resumePlanChangePayment"
       :on-recover-payment-action="recoverPlanChangePayment"
       @update:target-plan-key="onPlanChangeTargetSelected"
       @cancel="closePlanChangeDialog"

@@ -28,6 +28,7 @@
  * `onResumePaymentAction`）に委譲し、本コンポーネント自身は行わない
  * （`useStripeSetup.confirmPaymentAction` / `usePlanChangePolling` は親側で使う）。</p>
  */
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 import type { BillingPendingChange } from '~/composables/useBillingApi'
 
 /** 事前見積り（AC-1〜24）の投影。金額・税はすべて BE（Stripe 見積り）由来でこちらで計算しない。 */
@@ -119,6 +120,8 @@ const statusEl = ref<HTMLElement | null>(null)
 const isPendingPayment = computed(() =>
   props.pendingChange?.status === 'PENDING_PAYMENT' || props.pendingChange?.status === 'REQUIRES_ACTION',
 )
+const canResumePaymentAction = computed(() => isPendingPayment.value
+  && !!props.pendingChange?.paymentActionRequired && !!props.pendingChange?.changeId)
 
 /**
  * 処理中の抑止（AC-130）: 確定の進行中、または失敗直後の再取得完了待ち。
@@ -206,6 +209,7 @@ onMounted(() => {
           {{ t('billing.manage.planChange.expiresAtUnknownNotice') }}
         </template>
       </p>
+      <StripeOperationNotice v-if="canResumePaymentAction" phase="before" />
 
       <!-- 変更先プランの選択。支払い待ちの間は新しい変更を始めさせない（AC-117/118 と整合） -->
       <div v-if="!isPendingPayment && plans.length > 0" class="billing-plan-change-dialog__field">
@@ -295,7 +299,7 @@ onMounted(() => {
         <!-- changeId が無ければ再開ボタン自体を出さない（無言の no-op 禁止。生成型は optional のため
              再検分で一度指摘された「押しても何も起きない」欠陥を再発させない）。 -->
         <Button
-          v-if="isPendingPayment && pendingChange?.paymentActionRequired && pendingChange?.changeId"
+          v-if="canResumePaymentAction"
           :label="t('billing.manage.planChange.resumePaymentActionCta')"
           severity="secondary"
           :disabled="busy"
