@@ -251,6 +251,7 @@ erDiagram
 | `escrow_refund_attempts` | `active_escrow_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `approval_id` | 参照先テーブルを特定できない |
 | `escrow_refund_attempts` | `escrow_id` | 参照先テーブルを特定できない |
+| `escrow_refund_attempts` | `stripe_transfer_reversal_id` | 参照先テーブルを特定できない |
 | `escrow_transactions` | `payer_scope_id` | 参照先テーブルを特定できない |
 | `escrow_transactions` | `payer_stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
 | `escrow_transactions` | `source_id` | 参照先テーブルを特定できない |
@@ -353,6 +354,8 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | （なし） |  |
 | `updated_at` | `datetime(6)` | NO | （なし） |  |
 | `active_escrow_id` | `binary(16)` | YES | NULL |  |
+| `payer_dispatch_stage` | `varchar(24)` | YES | NULL |  |
+| `stripe_transfer_reversal_id` | `varchar(100)` | YES | NULL |  |
 
 ### `escrow_transactions`
 
