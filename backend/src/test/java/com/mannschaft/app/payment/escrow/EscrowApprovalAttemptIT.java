@@ -25,7 +25,7 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -37,7 +37,6 @@ import static org.mockito.Mockito.when;
 
 /** 実 MySQL と Valkey で承認済みの同一試行のみを再取得する。 */
 @Import(EscrowApprovalAttemptIT.RedisConfiguration.class)
-@Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
     @TestConfiguration
@@ -63,6 +62,7 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
     }
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate transaction;
     @Autowired private EscrowPaymentApprovalService service;
     @Autowired private PaymentApprovalStore store;
     @Autowired private EscrowTransactionRepository escrows;
@@ -72,6 +72,40 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 承認済み本人の同一セッションだけが既存PIを再取得できる() {
+        var fixture = transaction.execute(status -> seed());
+        var escrow = fixture.escrow();
+        try {
+            var prepared = service.prepare(escrow.getId(), 999L, "session-one");
+            assertThat(prepared.payeeName()).isEqualTo("謝礼の受取人");
+            assertThat(prepared.listingTitle()).isEqualTo("謝礼の募集");
+            var binding = service.currentBinding(escrow.getId(), 999L, "session-one");
+            assertThat(store.verify(prepared.transactionId().toString(), binding)).isTrue();
+            when(stripe.retrievePaymentIntentClientSecret("pi_approval_test"))
+                    .thenReturn(new StripePaymentProvider.PaymentIntentInfo("pi_approval_test", "secret_test", "requires_action"));
+            assertThat(service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one")).isEqualTo("secret_test");
+            assertThat(service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one")).isEqualTo("secret_test");
+            assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-two"))
+                    .isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 998L, "session-one"))
+                    .isInstanceOf(BusinessException.class);
+            escrow.setAmount(1026L);
+            escrows.saveAndFlush(escrow);
+            assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one"))
+                    .isInstanceOf(BusinessException.class);
+            verify(stripe, times(2)).retrievePaymentIntentClientSecret("pi_approval_test");
+        } finally {
+            transaction.executeWithoutResult(status -> {
+                String escrowId = escrow.getId().toString();
+                jdbc.update("DELETE FROM escrow_approval_attempts WHERE escrow_id = UUID_TO_BIN(?)", escrowId);
+                jdbc.update("DELETE FROM escrow_transactions WHERE id = UUID_TO_BIN(?)", escrowId);
+                jdbc.update("DELETE FROM connect_accounts WHERE id = UUID_TO_BIN(?)", escrow.getPayeeConnectAccountId().toString());
+                jdbc.update("DELETE FROM recruitment_listings WHERE id = ?", escrow.getSourceId());
+                jdbc.update("DELETE FROM users WHERE id = ?", fixture.payeeId());
+            });
+        }
+    }
+
+    private Fixture seed() {
         LocalDateTime now = LocalDateTime.now();
         jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, is_searchable, handle_searchable, contact_approval_required, online_visibility, dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) VALUES ('escrow-payee@example.com', 'A', 'B', '謝礼の受取人', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())");
         Long payeeUserId = jdbc.queryForObject("SELECT id FROM users WHERE email = 'escrow-payee@example.com'", Long.class);
@@ -88,23 +122,8 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
                 .payerStripeCustomerId("cus_approval_test").payeeKind(ScopeKind.USER).payeeConnectAccountId(payee.getId())
                 .faceAmount(1000L).amount(1025L).currency("JPY").applicationFeeAmount(50L).feePolicyKey("DEFAULT")
                 .status(EscrowStatus.PENDING_CONFIRMATION).stripePaymentIntentId("pi_approval_test").build());
-        var prepared = service.prepare(escrow.getId(), 999L, "session-one");
-        assertThat(prepared.payeeName()).isEqualTo("謝礼の受取人");
-        assertThat(prepared.listingTitle()).isEqualTo("謝礼の募集");
-        var binding = service.currentBinding(escrow.getId(), 999L, "session-one");
-        assertThat(store.verify(prepared.transactionId().toString(), binding)).isTrue();
-        when(stripe.retrievePaymentIntentClientSecret("pi_approval_test"))
-                .thenReturn(new StripePaymentProvider.PaymentIntentInfo("pi_approval_test", "secret_test", "requires_action"));
-        assertThat(service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one")).isEqualTo("secret_test");
-        assertThat(service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one")).isEqualTo("secret_test");
-        assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-two"))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 998L, "session-one"))
-                .isInstanceOf(BusinessException.class);
-        escrow.setAmount(1026L);
-        escrows.saveAndFlush(escrow);
-        assertThatThrownBy(() -> service.reserve(escrow.getId(), prepared.transactionId(), 999L, "session-one"))
-                .isInstanceOf(BusinessException.class);
-        verify(stripe, times(2)).retrievePaymentIntentClientSecret("pi_approval_test");
+        return new Fixture(escrow, payeeUserId);
     }
+
+    private record Fixture(EscrowTransactionEntity escrow, Long payeeId) { }
 }

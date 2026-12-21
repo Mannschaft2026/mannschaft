@@ -17,7 +17,7 @@ import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** エスクロー決済の本人確認と、同じ PaymentIntent の再取得を結び付ける。 */
 @Service
@@ -30,6 +30,7 @@ public class EscrowPaymentApprovalService {
     private final RecruitmentListingService listings;
     private final PaymentApprovalService approvals;
     private final StripePaymentProvider stripe;
+    private final TransactionTemplate transaction;
     private final SecretTokenVault vault = new SecretTokenVault();
 
     public record Prepared(UUID transactionId, UUID escrowId, long amount, String currency,
@@ -51,12 +52,20 @@ public class EscrowPaymentApprovalService {
         return binding(e, requirePayee(e), listingTitle(e), actor, session);
     }
 
-    /** DB行ロック下で状態を再確認し、消費・記録・Stripe 読取を直列化する。 */
-    @Transactional
+    /** 募集の表示名を先に読み、エスクローをロックして同じ取引であることを再確認する。 */
     public String reserve(UUID escrowId, UUID approvalId, Long actor, String session) {
-        var e = requirePayable(escrowId, actor, true);
-        var binding = binding(e, requirePayee(e), listingTitle(e), actor, session);
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (approvalId == null) throw required();
+        var quotedEscrow = requirePayable(escrowId, actor, false);
+        Long listingId = quotedEscrow.getSourceId();
+        String title = listingTitle(quotedEscrow);
+        return transaction.execute(status -> reserveLocked(escrowId, approvalId, actor, session, listingId, title));
+    }
+
+    private String reserveLocked(UUID escrowId, UUID approvalId, Long actor, String session, Long listingId, String title) {
+        var e = requirePayable(escrowId, actor, true);
+        if (!Objects.equals(e.getSourceId(), listingId)) throw required();
+        var binding = binding(e, requirePayee(e), title, actor, session);
         String hash = vault.hash(binding.toString());
         var existing = attempts.findByApprovalId(approvalId);
         if (existing.isPresent()) {
