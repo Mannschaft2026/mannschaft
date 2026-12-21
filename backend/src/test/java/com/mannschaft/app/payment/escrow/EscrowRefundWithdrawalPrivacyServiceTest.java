@@ -114,6 +114,19 @@ class EscrowRefundWithdrawalPrivacyServiceTest {
     }
 
     @Test
+    void 未確定のエスクロー返金を管理者による非同期再試行の対象にする() {
+        attempt(1, "REFUND", "COMPLETED");
+        refund(1, 20, 7, "PENDING");
+        var service = new EscrowRefundWithdrawalPrivacyService(jdbc);
+
+        assertThat(service.hasUnresolvedRefunds(7)).isTrue();
+        assertThat(service.hasUnresolvedRefunds(8)).isFalse();
+
+        jdbc.update("UPDATE refunds SET status = 'SUCCEEDED' WHERE escrow_refund_attempt_id=?", key(1));
+        assertThat(service.hasUnresolvedRefunds(7)).isFalse();
+    }
+
+    @Test
     void 返金の消去失敗で試行と再認証の消去をロールバックする() {
         attempt(1, "REFUND", "COMPLETED");
         refund(1, 20, 7, "FAILED");

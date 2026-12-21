@@ -168,6 +168,12 @@ public class EscrowWebhookService {
             return WebhookProcessStatus.PROCESSED;
         }
 
+        recordRefundSucceeded(escrow, refund);
+        return WebhookProcessStatus.PROCESSED;
+    }
+
+    /** エスクロー行をロックし、個別成功を確認した呼出元が既存の結果を反映する。 */
+    void recordRefundSucceeded(EscrowTransactionEntity escrow, RefundEntity refund) {
         refund.setStatus(RefundStatus.SUCCEEDED);
         refundRepository.save(refund);
 
@@ -184,9 +190,8 @@ public class EscrowWebhookService {
             escrow.setStatus(newStatus);
             escrowTransactionRepository.save(escrow);
         }
-        log.info("charge.refunded 確定: escrowId={}, refundId={}, status={}, 累計={}/{}（transferベース）",
-                escrow.getId(), event.refundId(), newStatus, totalRefunded, transferAmount);
-        return WebhookProcessStatus.PROCESSED;
+        log.info("エスクロー返金確定: escrowId={}, refundId={}, status={}, 累計={}/{}（transferベース）",
+                escrow.getId(), refund.getStripeRefundId(), newStatus, totalRefunded, transferAmount);
     }
 
     private WebhookProcessStatus dispatch(StripePaymentProvider.EscrowWebhookEventInfo event) {

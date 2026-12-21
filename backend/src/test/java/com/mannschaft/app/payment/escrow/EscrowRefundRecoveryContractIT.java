@@ -12,10 +12,13 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.nio.ByteBuffer;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -26,10 +29,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,6 +51,9 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private EscrowTransactionRepository escrows;
     @Autowired private ConnectAccountRepository accounts;
     @Autowired private EscrowRefundAttemptRepository attempts;
+    @Autowired private RefundRepository refunds;
+    @Autowired private EscrowRefundWithdrawalReconciliationService reconciliation;
+    @Autowired private EscrowRefundWithdrawalPrivacyService privacy;
     @MockitoBean private StripePaymentProvider stripe;
     @PersistenceContext private EntityManager em;
     private Long orgId;
@@ -98,6 +107,46 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
 
     private byte[] uuidBytes(UUID id) {
         return ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array();
+    }
+
+    @Test
+    void 管理者再照合は管理権限を失った元の担当者の返金を読取だけで確定する() {
+        String paymentIntent = escrows.findById(escrowId).orElseThrow().getStripePaymentIntentId();
+        String refundId = "re_" + UUID.randomUUID().toString().substring(0, 8);
+        UUID attemptId = transactions.execute(tx -> {
+            var attempt = attempts.saveAndFlush(EscrowRefundAttempt.builder().approvalId(UUID.randomUUID())
+                    .escrowId(escrowId).actorUserId(adminId).sessionHash("old-session").bindingHash("a".repeat(64))
+                    .identityHash("b".repeat(64)).operation("REFUND").currency("JPY").stripeRefundAmount(100L)
+                    .settlementAmount(100L).stripeRefundedBefore(0L).refundSequence(1).dispatchStartedAt(Instant.now())
+                    .stripePaymentIntentId(paymentIntent).stripeChargeId("ch_same").stripeTransferId("tr_same")
+                    .feeBearer(FeeBearer.PAYER).status(EscrowRefundAttempt.Status.COMPLETED).build());
+            refunds.saveAndFlush(RefundEntity.builder().escrowRefundAttemptId(attempt.getId()).escrowTransactionId(escrowId)
+                    .refundedByUserId(adminId).stripeRefundId(refundId).amount(100L).currency("JPY")
+                    .reason("requested_by_customer").status(RefundStatus.PENDING).build());
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", adminId);
+            return attempt.getId();
+        });
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempts.findById(attemptId).orElseThrow());
+        when(stripe.retrieveEscrowRefund(refundId)).thenReturn(new StripePaymentProvider.EscrowRefundDetails(
+                refundId, "succeeded", paymentIntent, "ch_same", 100L, "jpy", null, metadata));
+        when(stripe.retrieveRefundableCharge(paymentIntent)).thenReturn(new StripePaymentProvider.RefundableCharge(
+                paymentIntent, "ch_same", 1025L, 100L, "jpy", "tr_same"));
+        when(stripe.findEscrowReversal("tr_same", attemptId.toString())).thenReturn(Optional.of(
+                new StripePaymentProvider.EscrowReversalDetails("trr_same", "tr_same", 100L, "jpy", metadata)));
+
+        assertThat(privacy.hasUnresolvedRefunds(adminId)).isTrue();
+        reconciliation.reconcileForWithdrawal(adminId);
+        assertThat(privacy.clearForWithdrawal(adminId)).isTrue();
+
+        assertThat(refunds.findByEscrowRefundAttemptId(attemptId)).get()
+                .extracting(RefundEntity::getStatus, RefundEntity::getRefundedByUserId)
+                .containsExactly(RefundStatus.SUCCEEDED, adminId);
+        assertThat(attempts.findById(attemptId).orElseThrow().getSessionHash()).isNull();
+        assertThat(escrows.findById(escrowId).orElseThrow().getStatus()).isEqualTo(EscrowStatus.PARTIALLY_REFUNDED);
+        verify(stripe).retrieveEscrowRefund(refundId);
+        verify(stripe).retrieveRefundableCharge(paymentIntent);
+        verify(stripe).findEscrowReversal("tr_same", attemptId.toString());
+        verifyNoMoreInteractions(stripe);
     }
 
     @ParameterizedTest

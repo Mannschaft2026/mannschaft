@@ -59,6 +59,13 @@ class PaymentPurgeEventListenerTest {
     private static final Long USER_ID = 100L;
 
     @Test
+    void エスクロー側だけ未確定の退会処理も非同期照合を要求する() {
+        given(escrowRefundPrivacy.hasUnresolvedRefunds(USER_ID)).willReturn(true);
+
+        assertThat(listener.hasUnresolvedRefunds(USER_ID)).isTrue();
+    }
+
+    @Test
     @DisplayName("正常系: センチネル差替と Stripe 顧客削除が両方呼ばれる")
     void 正常_両操作呼ばれる() {
         StripeCustomerEntity stripeCustomer = StripeCustomerEntity.builder()

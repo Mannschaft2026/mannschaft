@@ -49,7 +49,7 @@ public class PaymentWithdrawalCleanupService {
     }
 
     public boolean hasUnresolvedRefunds(long userId) {
-        return refundPrivacy.hasUnresolvedRefunds(userId);
+        return refundPrivacy.hasUnresolvedRefunds(userId) || escrowRefundPrivacy.hasUnresolvedRefunds(userId);
     }
 
     private boolean clearEscrowRefunds(long userId) {

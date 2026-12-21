@@ -4,12 +4,29 @@ import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface EscrowRefundAttemptRepository extends JpaRepository<EscrowRefundAttempt, UUID> {
+    @Query("""
+            SELECT a FROM EscrowRefundAttempt a
+            WHERE a.actorUserId = :userId AND a.operation = 'REFUND' AND a.status = :attemptStatus
+                AND a.dispatchStartedAt IS NOT NULL AND a.feeBearer = :feeBearer
+                AND EXISTS (
+                    SELECT 1 FROM RefundEntity r
+                    WHERE r.escrowRefundAttemptId = a.id AND r.escrowTransactionId = a.escrowId
+                      AND r.refundedByUserId = :userId AND r.status = :refundStatus
+                      AND r.amount = a.settlementAmount AND UPPER(r.currency) = UPPER(a.currency)
+                      AND r.stripeRefundId <> '')
+            ORDER BY a.id
+            """)
+    List<EscrowRefundAttempt> findPendingWithdrawalRefunds(@Param("userId") long userId,
+            @Param("attemptStatus") EscrowRefundAttempt.Status attemptStatus, @Param("feeBearer") FeeBearer feeBearer,
+            @Param("refundStatus") RefundStatus refundStatus, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<EscrowRefundAttempt> findByApprovalId(UUID approvalId);
     boolean existsByEscrowIdAndStatus(UUID escrowId, EscrowRefundAttempt.Status status);

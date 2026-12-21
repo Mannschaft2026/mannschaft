@@ -41,6 +41,23 @@ public class EscrowRefundWithdrawalPrivacyService {
                 """, Boolean.class, userId));
     }
 
+    /** 退会再試行の受付では外部照会せず、未確定の返金があるかだけ判定する。 */
+    public boolean hasUnresolvedRefunds(long userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM escrow_refund_attempts a
+                    WHERE a.actor_user_id = ? AND a.operation = 'REFUND' AND NOT EXISTS (
+                        SELECT 1 FROM refunds r
+                        WHERE a.status = 'COMPLETED' AND a.dispatch_started_at IS NOT NULL
+                          AND r.escrow_refund_attempt_id = a.id AND r.escrow_transaction_id = a.escrow_id
+                          AND r.refunded_by_user_id = a.actor_user_id AND r.amount = a.settlement_amount
+                          AND UPPER(r.currency) = UPPER(a.currency) AND r.stripe_refund_id <> ''
+                          AND r.status IN ('SUCCEEDED', 'FAILED')
+                    )
+                )
+                """, Boolean.class, userId));
+    }
+
     private Optional<TerminalRefund> terminalRefund(Attempt attempt, long userId) {
         if (!"COMPLETED".equals(attempt.status()) || !attempt.dispatched()
                 || attempt.amount() == null || attempt.amount() <= 0 || attempt.currency() == null) {
