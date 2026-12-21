@@ -27,6 +27,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * {@link ReceiptService#listReceipts}（{@code /api/v1/admin/receipts} 用）の
@@ -81,4 +83,32 @@ class ReceiptServiceListReceiptsAuthzTest {
         assertThatCode(() -> service.listReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20, ACTOR_ID))
                 .doesNotThrowAnyException();
     }
+    @Test
+    @DisplayName("候補超過時はIDだけで判定しエンティティを取得しない")
+    void overLimitNeverLoadsEntities() {
+        java.util.List<Long> ids = java.util.stream.LongStream.rangeClosed(1, 501).boxed().toList();
+        given(receiptRepository.findSearchCandidateIds(eq(SCOPE_TYPE), eq(SCOPE_ID), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), any()))
+                .willReturn(ids);
+        assertThatThrownBy(() -> service.searchReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20,
+                "合成名", null, null, null, null, null))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ReceiptErrorCode.SEARCH_CANDIDATE_LIMIT);
+        verify(receiptRepository, never()).findSearchCandidates(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("候補取得後の読み出し失敗は空結果に変換しない")
+    void candidateLoadFailurePropagates() {
+        given(receiptRepository.findSearchCandidateIds(eq(SCOPE_TYPE), eq(SCOPE_ID),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.isNull(), any())).willReturn(java.util.List.of(1L));
+        RuntimeException failure = new IllegalStateException("合成データ取得失敗");
+        given(receiptRepository.findSearchCandidates(eq(SCOPE_TYPE), eq(SCOPE_ID), eq(java.util.List.of(1L))))
+                .willThrow(failure);
+        assertThatThrownBy(() -> service.searchReceipts(SCOPE_TYPE, SCOPE_ID, 0, 20,
+                "合成名", null, null, null, null, null)).isSameAs(failure);
+    }
+
 }

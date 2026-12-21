@@ -471,7 +471,7 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
         // この試験ユーザーの行だけを拒否する自然なCHECK制約で、実DBの書込み・commitを失敗させる。
         // 共有DBの権限・global設定を変更せず、終了時は制約を必ず削除する。
         String condition = failingTable.equals("users")
-                ? "email <> '" + user.getEmail() + "' OR last_login_at IS NULL"
+                ? "email_lookup <> '" + user.getEmailLookup() + "' OR last_login_at IS NULL"
                 : "user_id <> " + user.getId();
         jdbc.execute("ALTER TABLE " + failingTable + " ADD CONSTRAINT passkey_login_failure CHECK (" + condition + ")");
         failureConstraintTable = failingTable;

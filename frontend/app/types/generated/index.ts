@@ -145958,6 +145958,12 @@ export interface operations {
                 scopeId: number;
                 page?: number;
                 size?: number;
+                recipient_name?: string;
+                issued_from?: string;
+                issued_to?: string;
+                amount_min?: number;
+                amount_max?: number;
+                is_voided?: boolean;
             };
             header?: never;
             path?: never;

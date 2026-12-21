@@ -63,15 +63,18 @@ class AnnouncementSourceStatusFeedIT extends AbstractMySqlIntegrationTest {
                 .setParameter("n", "N9 チーム " + key).setParameter("s", "n9-" + key).executeUpdate();
         teamId = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :n")
                 .setParameter("n", "N9 チーム " + key).getSingleResult()).longValue();
-        em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        String email = "n9-" + key + "@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+        em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, online_visibility, "
                         + "dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, "
                         + "follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:e, 'N9', 'テスト', 'N9 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', "
+                        + "VALUES (:e, :emailLookup, 'N9', 'テスト', 'N9 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', "
                         + "'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("e", "n9-" + key + "@example.com").executeUpdate();
-        memberId = ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :e")
-                .setParameter("e", "n9-" + key + "@example.com").getSingleResult()).longValue();
+                .setParameter("e", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
+                .executeUpdate();
+        memberId = MembershipTestHelper.findUserIdByEmail(em, email);
         MembershipTestHelper.insertMembership(em, memberId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         em.createNativeQuery("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                         + "supporter_enabled, version, slug, created_at, updated_at) "

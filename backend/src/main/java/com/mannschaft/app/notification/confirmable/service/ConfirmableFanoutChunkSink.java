@@ -283,13 +283,14 @@ public class ConfirmableFanoutChunkSink implements FanoutChunkSink {
         }
         String placeholders = String.join(",", newUserIds.stream().map(id -> "?").toList());
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, email, locale FROM users WHERE id IN (" + placeholders + ")",
+                "SELECT id, email_ciphertext, locale FROM users WHERE id IN (" + placeholders + ")",
                 newUserIds.toArray());
 
         List<EmailOutboxRequest> requests = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             Long userId = ((Number) row.get("id")).longValue();
-            String email = (String) row.get("email");
+            String email = com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService()
+                    .decrypt((String) row.get("email_ciphertext"));
             if (email == null || email.isBlank()) {
                 // AC-48: メールアドレスが無い（空文字）受信者は outbox に登録しない。受信者行・課金は既に作成済み。
                 continue;

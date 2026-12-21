@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { execSync } from 'node:child_process'
 import { loginViaApi } from '../fixtures/auth'
+import { authenticatedFixtureUserId } from '../fixtures/protected-user-identity'
 import { waitForHydration } from '../helpers/wait'
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://localhost:8080'
@@ -25,12 +26,11 @@ function sql(statement: string): void {
   execSync(process.platform === 'win32' ? `wsl.exe -e ${command}` : command, { stdio: 'pipe' })
 }
 
-function seedNotifications(): void {
-  const userId = `SELECT id FROM users WHERE email='${MEMBER.email}' LIMIT 1`
+function seedNotifications(userId: number): void {
   const common =
     'user_id, organization_id, notification_type, priority, title, body, source_type, source_id, scope_type, scope_id, action_url, actor_id, is_read, read_at, channels_sent, snoozed_until, created_at'
   sql(
-    `DELETE FROM notifications_archive WHERE title LIKE '${RUN_TAG}%'; DELETE FROM notifications WHERE title LIKE '${RUN_TAG}%'; INSERT INTO notifications (${common}) SELECT (${userId}), NULL, 'SYSTEM', 'HIGH', '${KEEP_TITLE}', 'CMP-260910-0041 browser keep', 'SYSTEM', NULL, 'PERSONAL', NULL, NULL, NULL, TRUE, UTC_TIMESTAMP(), '[]', NULL, UTC_TIMESTAMP() - INTERVAL 90 DAY + INTERVAL 1 HOUR; INSERT INTO notifications (${common}) SELECT (${userId}), NULL, 'SYSTEM', 'HIGH', '${ARCHIVE_TITLE}', 'CMP-260910-0041 browser archive', 'SYSTEM', NULL, 'PERSONAL', NULL, NULL, NULL, TRUE, UTC_TIMESTAMP(), '[]', NULL, UTC_TIMESTAMP() - INTERVAL 90 DAY - INTERVAL 1 HOUR;`,
+    `DELETE FROM notifications_archive WHERE title LIKE '${RUN_TAG}%'; DELETE FROM notifications WHERE title LIKE '${RUN_TAG}%'; INSERT INTO notifications (${common}) SELECT ${userId}, NULL, 'SYSTEM', 'HIGH', '${KEEP_TITLE}', 'CMP-260910-0041 browser keep', 'SYSTEM', NULL, 'PERSONAL', NULL, NULL, NULL, TRUE, UTC_TIMESTAMP(), '[]', NULL, UTC_TIMESTAMP() - INTERVAL 90 DAY + INTERVAL 1 HOUR; INSERT INTO notifications (${common}) SELECT ${userId}, NULL, 'SYSTEM', 'HIGH', '${ARCHIVE_TITLE}', 'CMP-260910-0041 browser archive', 'SYSTEM', NULL, 'PERSONAL', NULL, NULL, NULL, TRUE, UTC_TIMESTAMP(), '[]', NULL, UTC_TIMESTAMP() - INTERVAL 90 DAY - INTERVAL 1 HOUR;`,
   )
 }
 
@@ -75,8 +75,9 @@ test.describe('CMP-260910-0041: 通知保持期間UTC基準の実機導線', () 
   })
 
   test('SYSTEM_ADMINは画面から同期実行し、通知一覧でUTC境界を確認できる', async ({ page }) => {
-    seedNotifications()
+    const userId = await authenticatedFixtureUserId(`${API_BASE_URL}/api/v1`, MEMBER)
     notificationsSeeded = true
+    seedNotifications(userId)
     await login(page, ADMIN)
     const batchListResponse = page.waitForResponse(
       (response) =>

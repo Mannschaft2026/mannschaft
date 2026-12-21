@@ -43,6 +43,7 @@ public class ParentalConsentCleanupBatchService {
     private final UserRepository userRepository;
     private final EmailOutboxService emailOutboxService;
     private final DomainEventPublisher eventPublisher;
+    private final UserEmailRotationState userEmailRotationState;
 
     /**
      * 保護者同意期限切れリンクをクリーンアップするバッチ処理。
@@ -68,6 +69,8 @@ public class ParentalConsentCleanupBatchService {
             return;
         }
 
+        // バックフィルと同じ順序で照合状態を先に固定する。
+        userEmailRotationState.lockForWriter();
         Map<Long, Optional<UserEntity>> lockedUsers = new LinkedHashMap<>();
         for (Long childId : affectedChildUserIds) {
             // ACTIVE限定ではない。PENDINGの同意待ち子と論理削除済み/orphanリンクも処理対象として保持する。
