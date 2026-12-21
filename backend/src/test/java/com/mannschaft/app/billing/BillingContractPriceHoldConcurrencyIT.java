@@ -7,6 +7,8 @@ import jakarta.persistence.EntityManager;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,6 +38,7 @@ class BillingContractPriceHoldConcurrencyIT extends AbstractMySqlIntegrationTest
     @Autowired private TransactionTemplate transactions;
     @Autowired private BillingCustomerJpaRepository customers;
     @Autowired private BillingContractPriceReconcileStateWriter writer;
+    @Autowired private BillingContractOperationSagaService saga;
     @Autowired private EntityManager entityManager;
     @Autowired private BillingPriceHoldQueryRepository holdQueries;
     @Autowired private BillingContractPriceReconcileRepository reconcileRepository;
@@ -310,6 +313,29 @@ class BillingContractPriceHoldConcurrencyIT extends AbstractMySqlIntegrationTest
             ownedCustomers.add(created.getId());
             return created.getId();
         });
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BillingOperationKind.class, names = {"PLAN_CHANGE", "MEMBER_REPRICE"})
+    void monetaryReservationRefreshesOldManagedContractAfterConcurrentHold(BillingOperationKind kind) {
+        UUID id = insert(uniqueScope(), null);
+        transactions.executeWithoutResult(tx -> {
+            var stale = contracts.findById(id).orElseThrow();
+            assertThat(stale.getBillingCustomerId()).isNotNull(); // prepared=nullとなる既存Customer経路。
+            assertThat(stale.getPriceReconcileReason()).isNull();
+            TransactionTemplate independent = new TransactionTemplate(transactions.getTransactionManager(), transactions);
+            independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            independent.executeWithoutResult(inner -> setHold(contracts.findById(id).orElseThrow(), "ITEM_MISMATCH"));
+            // 専用3列更新は業務versionを進めず、外側のL1も書き換えない。
+            assertThat(stale.getVersion()).isZero();
+            assertThat(stale.getPriceReconcileReason()).isNull();
+            assertThatThrownBy(() -> saga.reserve(new BillingContractOperationSagaService.ReserveCommand(
+                    id, kind, 0L, BillingOperationActorKind.SYSTEM, null, "0".repeat(64))))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            failure -> assertThat(failure.getErrorCode()).isEqualTo(EntitlementErrorCode.PRICE_NOT_SELLABLE));
+            tx.setRollbackOnly(); // REQUIRED参加のSaga拒否後は、呼出元も予約TXを破棄する。
+        });
+        assertThat(contracts.findById(id).orElseThrow().getPriceReconcileReason()).isEqualTo("ITEM_MISMATCH");
     }
 
     @Test
