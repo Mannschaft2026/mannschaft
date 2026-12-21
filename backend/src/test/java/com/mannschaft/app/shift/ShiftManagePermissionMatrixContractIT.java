@@ -6,8 +6,6 @@ import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.RoleClaimResolver;
 import com.mannschaft.app.auth.service.StatusClaimResolver;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.service.RoleService;
@@ -31,7 +29,6 @@ import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
-import com.mannschaft.app.shift.service.ShiftHourlyRateDeletionFacade;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -75,7 +72,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -135,7 +131,6 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     @Autowired private ShiftAssignmentRepository assignmentRepository;
     @Autowired private ShiftPositionRepository positionRepository;
     @Autowired private ShiftHourlyRateRepository hourlyRateRepository;
-    @Autowired private ShiftHourlyRateDeletionFacade hourlyRateDeletionFacade;
     @Autowired private MemberWorkConstraintRepository workConstraintRepository;
     @Autowired private RoleService roleService;
     @Autowired private FeatureFlagRepository featureFlagRepository;
@@ -612,22 +607,6 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-5: 時給の削除は常に MANAGE_SHIFTS 必須（時給切替 ON の権限なし DEPUTY も 403）、権限付きは削除できる")
-    void AC5_時給の削除はMANAGE_SHIFTS必須() throws Exception {
-        setToggles(true, true);
-        Throwable denied = catchThrowable(() ->
-                hourlyRateDeletionFacade.deleteHourlyRate(memberHourlyRateId, id(Actor.DEPUTY_WITHOUT)));
-        assertThat(denied).as("権限なし DEPUTY の削除").isInstanceOf(BusinessException.class);
-        assertThat(((BusinessException) denied).getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002);
-        assertThat(hourlyRateRepository.findById(memberHourlyRateId)).isPresent();
-
-        hourlyRateDeletionFacade.deleteHourlyRate(memberHourlyRateId, id(Actor.DEPUTY_WITH));
-        em.flush();
-        em.clear();
-        assertThat(hourlyRateRepository.findById(memberHourlyRateId)).isEmpty();
-    }
-
-    @Test
     @DisplayName("AC-5: 本人は自分の時給を従来どおり見られる（権限なし DEPUTY・MEMBER、切替 OFF）")
     void AC5_本人は自分の時給を見られる() throws Exception {
         assertStatus(perform(Actor.DEPUTY_WITHOUT, hourlyRateOf(id(Actor.DEPUTY_WITHOUT))), 200, "deputy self");
@@ -693,13 +672,10 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-8: チームロールなし SYSTEM_ADMIN は他人の時給も見られず、削除もできない")
+    @DisplayName("AC-8: チームロールなし SYSTEM_ADMIN は他人の時給を見られない")
     void AC8_チームロールなしSYSTEM_ADMINは時給を扱えない() throws Exception {
         assertStatus(perform(Actor.SYSTEM_ADMIN, hourlyRateOf(id(Actor.MEMBER))), 403, "single");
         assertStatus(perform(Actor.SYSTEM_ADMIN, teamHourlyRates()), 403, "team");
-        Throwable denied = catchThrowable(() ->
-                hourlyRateDeletionFacade.deleteHourlyRate(memberHourlyRateId, id(Actor.SYSTEM_ADMIN)));
-        assertThat(denied).isInstanceOf(BusinessException.class);
     }
 
     // ═════════════════════════════════════════════════════════════════════

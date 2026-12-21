@@ -17,7 +17,7 @@ import java.util.Objects;
  *
  * <h2>方針（マスター裁定 2026-11-25）</h2>
  * <ul>
- *   <li><b>管理操作</b>（作成・更新・削除・遷移・割当・自動割当・承認・勤務制約・時給の登録削除・ポジション・設定変更・
+ *   <li><b>管理操作</b>（作成・更新・削除・遷移・割当・自動割当・承認・勤務制約・時給の登録・訂正・ポジション・設定変更・
  *       リマインド）は ADMIN と {@value #MANAGE_SHIFTS} を持つ DEPUTY_ADMIN だけに許可する
  *       （{@link AccessControlService#hasAdminOrPermissionInScope}）。DEPUTY_ADMIN だというだけでは許可しない。</li>
  *   <li><b>閲覧</b>（未公開シフト表・割当の非マスク・他人の交代/変更依頼・希望一覧/サマリー・PDF の管理者出力・
@@ -213,7 +213,7 @@ public class ShiftManageAccessGate {
 
     /**
      * 他メンバーの時給の閲覧を許すか（例外を投げない）。管理操作ができる人、または時給閲覧切替が ON のとき
-     * 当該チームの DEPUTY_ADMIN。時給の登録・削除は対象外（{@link #canManage}）。
+     * 当該チームの DEPUTY_ADMIN。時給の登録・訂正は対象外（{@link #canManage}）。
      *
      * <p>切替（team ドメインの設定）を読むので、{@code @Transactional} のサービスの中からは呼ばないこと
      * （D-3T: tx 入口から他ドメインの Repository へ到達させない）。時給の閲覧認可は
