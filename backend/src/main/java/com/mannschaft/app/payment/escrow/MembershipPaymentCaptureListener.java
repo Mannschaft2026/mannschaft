@@ -39,7 +39,7 @@ public class MembershipPaymentCaptureListener {
      * @param event CAPTURED イベント（escrowTransactionId / sourceKind）
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "止めるとエスクロー確定済みの会費が実決済に反映されず、DB 上は確定・決済は未実行という乖離が残る")
+            reason = "Stripeの売上確定と決済ドメインの会費状態を同じトランザクションで反映するため")
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     public void onEscrowCaptured(EscrowCapturedEvent event) {
         if (event.sourceKind() != EscrowSourceKind.MEMBERSHIP) {
