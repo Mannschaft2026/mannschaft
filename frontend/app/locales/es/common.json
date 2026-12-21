@@ -3970,6 +3970,11 @@
       "PUBLISHED": "Publicada",
       "FAILED": "Fallida",
       "CANCELLED": "Cancelada"
-    }
+    },
+    "retry": "Reintentar",
+    "publish": "Publicar",
+    "publishAccepted": "Envío aceptado. Comprueba su estado",
+    "createRejected": "Se rechazó la creación. Revisa los datos",
+    "checkList": "Cerrar y revisar la lista"
   }
 }

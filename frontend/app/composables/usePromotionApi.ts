@@ -34,7 +34,7 @@ export function usePromotionApi() {
   async function createPromotion(
     scopeType: 'team' | 'organization',
     scopeId: string,
-    body: Record<string, unknown>,
+    body: components['schemas']['CreatePromotionRequest'],
   ) {
     return api<{ data: PromotionResponse }>(`${buildBase(scopeType, scopeId)}/promotions`, {
       method: 'POST',

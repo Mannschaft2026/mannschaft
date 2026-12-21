@@ -3970,6 +3970,11 @@
       "PUBLISHED": "已发布",
       "FAILED": "失败",
       "CANCELLED": "已取消"
-    }
+    },
+    "retry": "重试",
+    "publish": "发布",
+    "publishAccepted": "已接受发送，请检查发送状态",
+    "createRejected": "创建被拒绝，请检查输入",
+    "checkList": "关闭并查看列表"
   }
 }

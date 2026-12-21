@@ -3970,6 +3970,11 @@
       "PUBLISHED": "발송 완료",
       "FAILED": "실패",
       "CANCELLED": "취소됨"
-    }
+    },
+    "retry": "다시 시도",
+    "publish": "발송",
+    "publishAccepted": "발송이 접수되었습니다. 상태를 확인하세요",
+    "createRejected": "생성이 거부되었습니다. 입력 내용을 확인하세요",
+    "checkList": "닫고 목록 확인"
   }
 }

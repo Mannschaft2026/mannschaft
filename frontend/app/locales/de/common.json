@@ -3970,6 +3970,11 @@
       "PUBLISHED": "Veröffentlicht",
       "FAILED": "Fehlgeschlagen",
       "CANCELLED": "Abgebrochen"
-    }
+    },
+    "retry": "Erneut versuchen",
+    "publish": "Veröffentlichen",
+    "publishAccepted": "Versand angenommen. Status prüfen",
+    "createRejected": "Erstellung abgelehnt. Eingaben prüfen",
+    "checkList": "Schließen und Liste prüfen"
   }
 }

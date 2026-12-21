@@ -3970,6 +3970,11 @@
       "PUBLISHED": "公開済",
       "FAILED": "失敗",
       "CANCELLED": "キャンセル"
-    }
+    },
+    "retry": "再試行",
+    "publish": "公開",
+    "publishAccepted": "配信を受け付けました。配信状況を確認してください",
+    "createRejected": "作成が拒否されました。入力内容を確認してください",
+    "checkList": "閉じて一覧を確認"
   }
 }
