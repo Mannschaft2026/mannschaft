@@ -831,6 +831,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 
 | テーブル | 列 | 理由 |
 | --- | --- | --- |
+| `audit_logs` | `source_event_id` | 型が参照先 events.id と不一致（binary ≠ bigint） |
 | `birth_profile_commands` | `request_key_id` | 参照先テーブルを特定できない |
 | `birth_profile_confirmations` | `key_id` | 参照先テーブルを特定できない |
 | `birth_profile_confirmations` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
@@ -872,6 +873,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `session_hash` | `varchar(64)` | YES | NULL |  |
 | `metadata` | `json` | YES | NULL |  |
 | `created_at` | `datetime` | NO | （なし） |  |
+| `source_event_id` | `binary(16)` | YES | NULL |  |
 
 ### `birth_profile_commands`
 
