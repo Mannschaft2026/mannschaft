@@ -2,6 +2,7 @@ package com.mannschaft.app.support.test;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -10,6 +11,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -54,7 +56,7 @@ public final class PaymentApprovalValkeyFixture implements AutoCloseable {
         doReturn(template.opsForValue()).when(redisTemplate).opsForValue();
         doAnswer(invocation -> {
             Object[] arguments = invocation.getRawArguments();
-            return template.execute((RedisScript) arguments[0], (java.util.List<String>) arguments[1],
+            return template.execute((RedisScript) arguments[0], (List<String>) arguments[1],
                     (Object[]) arguments[2]);
         }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
         doAnswer(invocation -> template.hasKey(invocation.getArgument(0, String.class)))
@@ -62,11 +64,12 @@ public final class PaymentApprovalValkeyFixture implements AutoCloseable {
         doAnswer(invocation -> template.delete(invocation.getArgument(0, String.class)))
                 .when(redisTemplate).delete(anyString());
         doAnswer(invocation -> template.delete(invocation.<Collection<String>>getArgument(0)))
-                .when(redisTemplate).delete(org.mockito.ArgumentMatchers.<String>anyCollection());
+                .when(redisTemplate).delete(anyCollection());
         doAnswer(invocation -> template.expire(invocation.getArgument(0), invocation.getArgument(1, Duration.class)))
                 .when(redisTemplate).expire(anyString(), any(Duration.class));
-        doAnswer(invocation -> template.expire(invocation.getArgument(0), invocation.getArgument(1),
-                invocation.getArgument(2))).when(redisTemplate).expire(anyString(), anyLong(), any(TimeUnit.class));
+        doAnswer(invocation -> template.expire(invocation.getArgument(0), invocation.getArgument(1, Long.class),
+                invocation.getArgument(2, TimeUnit.class)))
+                .when(redisTemplate).expire(anyString(), anyLong(), any(TimeUnit.class));
         doAnswer(invocation -> template.getExpire(invocation.getArgument(0), invocation.getArgument(1)))
                 .when(redisTemplate).getExpire(anyString(), any(TimeUnit.class));
     }
