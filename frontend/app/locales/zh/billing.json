@@ -336,6 +336,30 @@
         "load": "获取测试福利信息失败"
       }
     },
+    "scopePriceReconcile": {
+      "title": "确认合同费用",
+      "loading": "加载中…",
+      "loadError": "无法加载费用确认信息。",
+      "retry": "重试",
+      "notice": "需要确认合同费用信息。",
+      "details": "查看",
+      "notFound": "未找到合同，确认可能已完成。",
+      "detailError": "无法确认费用信息，请重试。",
+      "appAmount": "申请时应用中的合同金额",
+      "stripeAmount": "已确认的 Stripe 合同金额",
+      "observedAt": "Stripe 确认时间",
+      "checkedAt": "上次核对时间",
+      "unverified": "未确认",
+      "stopped": "此项目的新合同及此合同的套餐变更已暂时暂停。",
+      "step1": "请确认申请时的合同内容和应用中的合同金额。",
+      "step2": "请确认 Stripe 合同价格，并请有权操作 Stripe 的负责人进行必要修正。",
+      "step3": "修正后点击“重新核对”。合同费用信息一致后将解除暂停。",
+      "step4": "解除暂停后，如需应用新价格，请通过正常套餐变更流程确认并操作。",
+      "reconcile": "重新核对",
+      "resultHELD": "合同费用信息不一致，暂停继续。",
+      "resultRECOVERED": "合同费用信息一致，已自动恢复受理。",
+      "resultUNVERIFIED": "无法确认合同费用信息，暂停继续。"
+    },
     "admin": {
       "title": "计费主数据管理",
       "tabs": {
@@ -470,6 +494,8 @@
       "generic": "处理失败。请稍后重试"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "未找到匹配的 Stripe 价格。请核对商品和价格，然后在此页面重试准备。",
+      "todoAttributeMismatch": "Stripe 价格信息不一致。请核对金额、币种、税费和计费周期，准备正确的价格后重试。",
       "createTitle": "创建价格调整",
       "listTitle": "价格调整列表",
       "detailTitle": "价格调整详情",

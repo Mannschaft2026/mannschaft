@@ -336,6 +336,30 @@
         "load": "Failed to load beta perk information"
       }
     },
+    "scopePriceReconcile": {
+      "title": "Review contract pricing",
+      "loading": "Loading…",
+      "loadError": "Could not load the price review.",
+      "retry": "Retry",
+      "notice": "Contract pricing needs review.",
+      "details": "Review",
+      "notFound": "The contract was not found. Review may already be complete.",
+      "detailError": "Could not verify pricing. Please try again.",
+      "appAmount": "App contract amount at signup",
+      "stripeAmount": "Verified Stripe contract amount",
+      "observedAt": "Stripe observation time",
+      "checkedAt": "Last reconciliation time",
+      "unverified": "Unverified",
+      "stopped": "New contracts for this item and plan changes for this contract are temporarily suspended.",
+      "step1": "Check the contract details from signup and the app contract amount.",
+      "step2": "Check the Stripe contract price and ask someone authorized to use Stripe to make any necessary corrections.",
+      "step3": "After corrections, select “Reconcile”. The suspension ends when the contract pricing information matches.",
+      "step4": "After the suspension ends, use the normal plan change flow to review and apply a new price if needed.",
+      "reconcile": "Reconcile",
+      "resultHELD": "The contract pricing information does not match; the suspension remains.",
+      "resultRECOVERED": "The contract pricing information matches, so processing has resumed automatically.",
+      "resultUNVERIFIED": "The contract pricing information could not be verified; the suspension remains."
+    },
     "admin": {
       "title": "Billing master data management",
       "tabs": {
@@ -470,6 +494,8 @@
       "generic": "The request failed. Please try again later"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "No matching Stripe price was found. Check the product and price, then retry preparation on this page.",
+      "todoAttributeMismatch": "The Stripe price details do not match. Check the amount, currency, tax and billing interval, prepare the correct price, then retry.",
       "createTitle": "Create price revision",
       "listTitle": "Price revisions",
       "detailTitle": "Price revision detail",
