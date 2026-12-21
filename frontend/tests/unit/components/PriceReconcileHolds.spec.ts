@@ -32,13 +32,15 @@ describe('料金確認待ち', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('1000 JPY')
     expect(wrapper.text()).toContain('未確認')
+    expect(wrapper.text()).toContain('この対象の新規契約と、この契約のプラン変更を一時停止しています。')
+    expect(wrapper.text()).toContain('申込み時の契約内容とStripeの契約価格を照合し、必要な修正が済んだら「再照合」を押してください。両方の契約情報が一致すれば受付を再開します。')
     expect(wrapper.text()).not.toContain('private provider detail')
     expect(mockApi).toHaveBeenCalledWith('/api/v1/system-admin/billing/price-reconcile/holds', { query: { page: 0, size: 20, contractId: 'contract-1' } })
     await wrapper.findAll('button').find(b => b.text() === '再照合')!.trigger('click')
     await flushPromises()
     expect(mockApi).toHaveBeenCalledWith('/api/v1/system-admin/billing/price-reconcile/contract-1/reconcile', { method: 'POST' })
-    expect(wrapper.text()).toContain('自動で復旧しました')
-    expect(wrapper.text()).not.toContain('この契約に関する新規契約を停止しています')
+    expect(wrapper.text()).toContain('契約の料金情報が一致したため、受付を自動で再開しました。')
+    expect(wrapper.text()).not.toContain('この対象の新規契約と、この契約のプラン変更を一時停止しています。')
   })
   it('観測通貨を表示し、未知の理由は原文を表示しない', async () => {
     mockApi.mockResolvedValue(page([{ ...hold, observedUnitAmount: '12', observedCurrency: 'USD', reason: 'ITEM_MISMATCH' }]))
@@ -70,12 +72,12 @@ describe('料金確認待ち', () => {
     finish({ data: { ...hold, status: 'RECOVERED' } })
     await flushPromises()
     expect(wrapper.text()).toContain('contract-2')
-    expect(wrapper.text()).not.toContain('自動で復旧しました')
+    expect(wrapper.text()).not.toContain('契約の料金情報が一致したため、受付を自動で再開しました。')
     expect(wrapper.findAll('button').find(b => b.text() === '再照合')!.attributes('disabled')).toBeUndefined()
   })
   it.each([
-    ['HELD', '金額が一致していないため'],
-    ['UNVERIFIED', '金額を確認できなかったため'],
+    ['HELD', '契約の料金情報が一致していないため、停止を継続しています。'],
+    ['UNVERIFIED', '契約の料金情報を確認できなかったため、停止を継続しています。'],
   ])('%s の場合は停止継続を示す', async (status, message) => {
     mockApi.mockImplementation((_url: string, options?: { method?: string }) => options?.method === 'POST'
       ? Promise.resolve({ data: { ...hold, status } }) : Promise.resolve(page([hold])))
