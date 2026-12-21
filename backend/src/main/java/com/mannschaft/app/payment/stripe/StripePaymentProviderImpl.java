@@ -1682,6 +1682,58 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public PriceObservation observeSubscriptionPrice(String subscriptionId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId, priceRevisionOptions().build());
+            var response = subscription.getLastResponse();
+            if (response == null || response.body() == null) {
+                throw new IllegalStateException("Stripe subscription response missing");
+            }
+            JsonNode root = webhookObjectMapper.readTree(response.body());
+            if (root == null || !root.isObject()) throw new IllegalStateException("Invalid Stripe subscription response");
+            String id = observationText(root.get("id"));
+            String customer = observationText(root.get("customer"));
+            String status = observationText(root.get("status"));
+            JsonNode collection = root.get("items");
+            JsonNode data = collection == null ? null : collection.get("data");
+            JsonNode more = collection == null ? null : collection.get("has_more");
+            boolean complete = id != null && id.equals(subscriptionId) && customer != null
+                    && java.util.Set.of("active", "trialing", "past_due").contains(status == null ? "" : status)
+                    && data != null && data.isArray() && more != null && more.isBoolean() && !more.booleanValue();
+            List<PriceObservationItem> items = new java.util.ArrayList<>();
+            if (data != null && data.isArray()) {
+                for (JsonNode item : data) {
+                    JsonNode price = item.get("price");
+                    String ref = price == null ? null : observationText(price.get("id"));
+                    String currency = price == null ? null : observationText(price.get("currency"));
+                    BigDecimal amount = null;
+                    JsonNode value = price == null ? null : price.get("unit_amount_decimal");
+                    if (value == null || value.isNull()) value = price == null ? null : price.get("unit_amount");
+                    if (value != null && !value.isNull()) {
+                        try { amount = new BigDecimal(value.asText()); }
+                        catch (NumberFormatException e) { complete = false; }
+                    }
+                    if (observationText(item.get("id")) == null || ref == null || currency == null) complete = false;
+                    items.add(new PriceObservationItem(ref, amount, currency));
+                }
+            }
+            JsonNode pending = root.get("pending_update");
+            JsonNode schedule = root.get("schedule");
+            String state = (pending != null && !pending.isNull()) || (schedule != null && !schedule.isNull())
+                    ? "YES" : pending == null || schedule == null ? "UNKNOWN" : "NO";
+            return new PriceObservation(id, customer, List.copyOf(items), complete, state);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Invalid Stripe subscription response", e);
+        }
+    }
+
+    private static String observationText(JsonNode value) {
+        return value != null && value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
+    }
+
+    @Override
     public SubscriptionDetail retrieveSubscriptionDetail(String subscriptionId) {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);

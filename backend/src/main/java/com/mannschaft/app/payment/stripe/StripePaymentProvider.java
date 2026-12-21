@@ -908,6 +908,13 @@ public interface StripePaymentProvider {
      */
     SubscriptionDetail retrieveSubscriptionDetail(String subscriptionId);
 
+    /** Read-only price observation. Incomplete responses must not be treated as a match. */
+    PriceObservation observeSubscriptionPrice(String subscriptionId);
+    record PriceObservationItem(String priceRef, java.math.BigDecimal unitAmountDecimal, String currency) {}
+    record PriceObservation(String subscriptionRef, String customerRef, java.util.List<PriceObservationItem> items,
+                            boolean itemsComplete, String pendingChange) {}
+
+
     /**
      * Customer に紐づく Subscription を<b>全ページ走査</b>して列挙する（設計書 §3.2・R4-P1-1・AC-33）。
      *
