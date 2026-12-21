@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 26
+- テーブル数: 30
 - ビュー数: 0
 
 ## ER 図
@@ -140,6 +140,25 @@ erDiagram
     billing_tax_codes {
         binary id PK
     }
+    discount_campaign_products {
+        binary id PK
+        binary revision_id FK
+    }
+    discount_campaign_revisions {
+        binary id PK
+        binary campaign_id FK
+        bigint created_by "ID参照"
+    }
+    discount_campaign_scopes {
+        binary id PK
+        binary revision_id FK
+    }
+    discount_campaigns {
+        binary id PK, FK
+        binary current_revision_id FK
+        bigint created_by "ID参照"
+        bigint updated_by "ID参照"
+    }
     entitlements {
         binary id PK
         bigint revoked_by "ID参照"
@@ -212,6 +231,13 @@ erDiagram
     organizations |o..o{ billing_quotes : "ID参照(FKなし) organization_id"
     billing_customers |o--o{ billing_return_state_nonces : "billing_customer_id"
     organizations |o..o{ billing_return_state_nonces : "ID参照(FKなし) organization_id"
+    discount_campaign_revisions ||--o{ discount_campaign_products : "revision_id"
+    discount_campaigns ||--o{ discount_campaign_revisions : "campaign_id"
+    users ||..o{ discount_campaign_revisions : "ID参照(FKなし) created_by"
+    discount_campaign_revisions ||--o{ discount_campaign_scopes : "revision_id"
+    discount_campaign_revisions |o--o{ discount_campaigns : "id, current_revision_id"
+    users ||..o{ discount_campaigns : "ID参照(FKなし) created_by"
+    users ||..o{ discount_campaigns : "ID参照(FKなし) updated_by"
     organizations |o..o{ entitlements : "ID参照(FKなし) organization_id"
     users |o..o{ entitlements : "ID参照(FKなし) revoked_by"
     plans ||--o{ plan_features : "plan_key"
@@ -258,6 +284,7 @@ erDiagram
 | `billing_return_state_nonces` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_return_state_nonces` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_stripe_products` | `stripe_product_id` | 参照先テーブルを特定できない |
+| `discount_campaigns` | `creation_request_id` | 参照先テーブルを特定できない |
 | `entitlements` | `scope_id` | 参照先テーブルを特定できない |
 | `entitlements` | `source_ref_id` | 参照先テーブルを特定できない |
 
@@ -738,6 +765,55 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+
+### `discount_campaign_products`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `revision_id` | `binary(16)` | NO | （なし） |  |
+| `product_kind` | `varchar(20)` | NO | （なし） |  |
+| `product_key` | `varchar(100)` | NO | （なし） |  |
+
+### `discount_campaign_revisions`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `campaign_id` | `binary(16)` | NO | （なし） |  |
+| `revision_number` | `int` | NO | （なし） |  |
+| `starts_at` | `datetime(6)` | NO | （なし） |  |
+| `ends_at` | `datetime(6)` | NO | （なし） |  |
+| `discount_bps` | `int` | NO | （なし） |  |
+| `duration` | `varchar(20)` | NO | （なし） |  |
+| `months` | `int` | YES | NULL |  |
+| `usage_limit` | `int` | YES | NULL |  |
+| `created_by` | `bigint` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+
+### `discount_campaign_scopes`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `revision_id` | `binary(16)` | NO | （なし） |  |
+| `scope_kind` | `varchar(20)` | NO | （なし） |  |
+
+### `discount_campaigns`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `name` | `varchar(200)` | NO | （なし） |  |
+| `status` | `varchar(20)` | NO | （なし） |  |
+| `current_revision_id` | `binary(16)` | YES | NULL |  |
+| `version` | `bigint` | NO | `0` |  |
+| `creation_request_id` | `binary(16)` | NO | （なし） |  |
+| `creation_request_hash` | `varchar(64)` | NO | （なし） |  |
+| `created_by` | `bigint` | NO | （なし） |  |
+| `updated_by` | `bigint` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `entitlements`
 
