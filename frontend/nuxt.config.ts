@@ -1138,6 +1138,8 @@ export default defineNuxtConfig({
         'marked',
         'zod',
         'vee-validate',
+        // 請求画面の初回表示中に Stripe の遅延依存を検出して再読み込みしないようにする。
+        '@stripe/stripe-js',
       ],
     },
   },
