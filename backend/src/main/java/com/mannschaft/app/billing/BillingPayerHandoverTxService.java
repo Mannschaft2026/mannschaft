@@ -92,13 +92,8 @@ public class BillingPayerHandoverTxService {
         // 認可は「行の scope と一致確認済みの引数 scope」に対して行う（AC-11）。
         billingOperationAuthorizer.requireCanManageForLockedActor(actor, scopeKind, scopeId);
 
-        // ★承諾者の適格性（設計書 §5.6・§5.2・Codex検分1巡目 P1-2）。
-        //   requireCanManage は「スコープの課金を管理できるか」しか見ない。設計書が承諾者として定めるのは
-        //   一貫して「対象スコープの<b>他</b> ADMIN」（＝申請時に通知を送った引継先候補と同一集合）であり、
-        //   これを検証しないと (1) 旧 payer 本人が自己承諾して支払担当が変わらないまま SWITCHING まで進む、
-        //   (2) 候補として通知もされていない権限保持者（TEAM の DEPUTY_ADMIN 等）が承諾できる、
-        //   という2つの穴が開く。候補集合は申請時と同じ resolver に一本化して判定する。
-        requireEligibleAcceptor(handover, operatorUserId);
+        // 課金管理の委任だけでは承諾できない。確定時と同じ厳密ADMIN照合を使う。
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(actor, scopeKind, scopeId, handover.getOldPayerUserId());
 
         Instant now = clock.instant();
         // 直接 EXPIRED に確定してよいのは Stripe に一切触れていない REQUESTED / REQUIRES_PAYMENT_METHOD のみ。
@@ -1444,14 +1439,6 @@ public class BillingPayerHandoverTxService {
     }
 
     /**
-     * 承諾者が「対象スコープの<b>他</b> ADMIN」であることを要求する（設計書 §5.6・Codex検分1巡目 P1-2）。
-     *
-     * <p>判定は申請時に通知先を決めたのと同一の {@link BillingPayerHandoverCandidateResolver} に委ね、
-     * 「通知を受け取る者」と「承諾できる者」が常に同じ集合であることを保証する。
-     * スコープの一致と管理権限は呼び出し側で検証済みであり、契約の存在は既に相手に見えているため、
-     * ここは 404 で畳まず 403（{@code HANDOVER_NOT_ELIGIBLE_ACCEPTOR}）を返す。</p>
-     */
-    /**
      * 承諾を受け付けてよい状態かを検証する（設計書 §3.6・Codex検分3巡目 P1）。
      *
      * <p>通常の入口は {@code REQUESTED}（新規・巻き戻し後）と {@code REQUIRES_PAYMENT_METHOD}（差し戻し後）。
@@ -1485,15 +1472,6 @@ public class BillingPayerHandoverTxService {
             return;
         }
         throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ACCEPTABLE);
-    }
-
-    private void requireEligibleAcceptor(
-            BillingPayerHandoverRequestEntity handover, Long operatorUserId) {
-        if (!candidateResolver.isEligibleAcceptor(
-                handover.getScopeKind(), handover.getScopeId(),
-                handover.getOldPayerUserId(), operatorUserId)) {
-            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR);
-        }
     }
 
     /**
