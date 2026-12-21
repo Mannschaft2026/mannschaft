@@ -28,7 +28,8 @@ class UserEmailRotationMaintenanceMySqlIT {
     @Test
     void bothDirectionsRetainServiceAndCanRecoverWithoutOldKey() throws Exception {
         try (var mysql = new MySQLContainer<>("mysql:8.0")
-                .withCommand("--event-scheduler=OFF").withTmpFs(Map.of("/var/lib/mysql", "rw"))) {
+                .withDatabaseName("email_rotation_maintenance")
+                .withCommand("--event-scheduler=OFF", "--partial-revokes=OFF").withTmpFs(Map.of("/var/lib/mysql", "rw"))) {
             mysql.start();
             var admin = new DriverManagerDataSource(mysql.getJdbcUrl(), "root", mysql.getPassword());
             byte[] aes = key(1);
@@ -61,6 +62,10 @@ class UserEmailRotationMaintenanceMySqlIT {
             assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
                     .isInstanceOf(IllegalStateException.class).hasMessageContaining("想定外");
             execute(admin, "ALTER USER 'unknown_rotation_fixture'@'%' ACCOUNT LOCK");
+            assertThatThrownBy(() -> start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%"))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("スキーマ外");
+            execute(admin, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'new_mail_writer'@'%'");
+            grantCurrentWriter(admin, true);
             assertThat(start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(1);
             assertThat(start.begin(operation, 0, "old_mail_writer", "%", "new_mail_writer", "%")).isEqualTo(1);
             assertThatThrownBy(() -> start.begin(UUID.randomUUID(), 0, "old_mail_writer", "%", "new_mail_writer", "%"))
@@ -223,9 +228,18 @@ class UserEmailRotationMaintenanceMySqlIT {
         execute(admin, "CREATE USER 'new_mail_writer'@'%' IDENTIFIED BY 'synthetic-new-writer-password'");
         try (var connection = admin.getConnection(); var sql = connection.createStatement()) {
             sql.execute("GRANT SELECT ON " + connection.getCatalog() + ".users TO 'old_mail_writer'@'%'");
-            sql.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON " + connection.getCatalog() + ".* TO 'new_mail_writer'@'%'");
             sql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
             sql.execute("ALTER USER IF EXISTS 'test'@'%' ACCOUNT LOCK");
+        }
+        grantCurrentWriter(admin, false);
+    }
+
+    private static void grantCurrentWriter(DriverManagerDataSource admin, boolean literal) throws Exception {
+        try (Connection connection = admin.getConnection(); var sql = connection.createStatement()) {
+            String schema = connection.getCatalog();
+            String grantSchema = literal ? schema.replace("_", "\\_") : schema;
+            sql.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON " + (char) 96 + grantSchema + (char) 96
+                    + ".* TO 'new_mail_writer'@'%'");
         }
     }
 

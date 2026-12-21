@@ -1,4 +1,4 @@
-package com.mannschaft.app.devtools;
+package com.mannschaft.app.auth.devtools;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
