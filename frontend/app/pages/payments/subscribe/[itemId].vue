@@ -749,7 +749,8 @@ onMounted(initialize)
       </section>
     </template>
     <PurchaseReauthDialog
-      stripe-notice      v-if="cardApprovalId"
+      stripe-notice
+      v-if="cardApprovalId"
       :open="true"
       :item="$t('payment.membership.subscribe.stepCard')"
       :passkey-available="cardApproval.passkeyAvailable.value"
@@ -761,7 +762,8 @@ onMounted(initialize)
       @authenticated="completeCardApproval"
     />
     <PurchaseReauthDialog
-      stripe-notice      v-if="subscriptionQuote"
+      stripe-notice
+      v-if="subscriptionQuote"
       :open="true"
       :organization="subscriptionQuote.payeeName || undefined"
       :item="subscriptionQuote.itemName"

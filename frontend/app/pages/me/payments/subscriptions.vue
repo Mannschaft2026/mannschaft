@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type {
   MembershipApprovalPreview,
@@ -186,14 +187,14 @@ function actionErrorMessage(action: DialogAction, err: unknown): string {
 async function confirmAction() {
   const sub = target.value
   const action = dialogAction.value
-  if (!sub || !action) return
+  if (!sub || !action || processing.value) return
   processing.value = true
   try {
     if (action === 'cancel') {
-      await api.cancelSubscription(sub.id)
+      await runStripeOperation(() => api.cancelSubscription(sub.id))
       notification.success(t('payment.membership.subscription.cancelSuccess'))
     } else if (action === 'skip') {
-      await api.skipSubscription(sub.id)
+      await runStripeOperation(() => api.skipSubscription(sub.id))
       notification.success(t('payment.membership.subscription.skipSuccess'))
     }
     dialogVisible.value = false
@@ -421,7 +422,8 @@ onMounted(() => load())
     </template>
 
     <PurchaseReauthDialog
-      stripe-notice      v-if="resumeQuote"
+      stripe-notice
+      v-if="resumeQuote"
       :open="true"
       :item="resumeQuote.itemName"
       :organization="resumeQuote.payeeName || undefined"
@@ -448,6 +450,7 @@ onMounted(() => load())
       <p class="whitespace-pre-line text-sm text-surface-600 dark:text-surface-400">
         {{ dialogMessage }}
       </p>
+      <StripeOperationNotice phase="before" />
       <template #footer>
         <Button
           :label="$t('button.cancel')"

@@ -701,7 +701,8 @@ onMounted(async () => {
     </template>
 
     <PurchaseReauthDialog
-      stripe-notice      :open="Boolean(prepared)"
+      stripe-notice
+      :open="Boolean(prepared)"
       :organization="prepared ? [...new Set(prepared.items.map(item => item.recipient))].join('、') : ''"
       :item="prepared ? prepared.items.map(item => `${item.beneficiaryName} — ${item.recipient} — ${item.itemName} (${item.faceAmount} + ${item.payerFee} = ${item.amount} ${item.currency})`).join(' / ') : ''"
       :amount="prepared ? `${prepared.amount.toLocaleString()} ${prepared.currency}` : ''"

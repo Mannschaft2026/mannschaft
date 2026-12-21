@@ -330,7 +330,8 @@ onUnmounted(() => {
       </div>
     </SectionCard>
     <PurchaseReauthDialog
-      stripe-notice      :open="approvalOpen"
+      stripe-notice
+      :open="approvalOpen"
       :organization="prepared?.payeeName ?? ''"
       :item="prepared?.title ?? ''"
       :amount="prepared ? new Intl.NumberFormat(locale, { style: 'currency', currency: prepared.currency }).format(prepared.amount) : ''"

@@ -106,7 +106,8 @@ function amount(value: number) {
       <Button :label="t('billing.manage.handover.action')" :disabled="busy" @click="prepare" />
     </template>
     <PurchaseReauthDialog
-      stripe-notice      v-if="quote"
+      stripe-notice
+      v-if="quote"
       :open="true"
       :item="quote.productName"
       :amount="amount(quote.amountNow)"

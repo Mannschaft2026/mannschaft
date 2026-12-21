@@ -268,7 +268,8 @@ onMounted(async () => {
       </div>
     </div>
     <PurchaseReauthDialog
-      stripe-notice      :open="Boolean(prepared)"
+      stripe-notice
+      :open="Boolean(prepared)"
       :organization="prepared?.payment.recipient ?? ''"
       :item="prepared ? `${prepared.tournamentName} — ${prepared.feeTitle} — ${prepared.payment.beneficiaryName}` : ''"
       :amount="prepared ? `${prepared.payment.amount.toLocaleString()} ${prepared.payment.currency}` : ''"

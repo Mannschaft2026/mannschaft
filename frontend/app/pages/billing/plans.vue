@@ -453,7 +453,8 @@ onMounted(async () => {
       </template>
     </Dialog>
     <PurchaseReauthDialog
-      stripe-notice      v-if="checkoutApproval"
+      stripe-notice
+      v-if="checkoutApproval"
       :open="true"
       :organization="scopeKind === 'USER' ? undefined : queryScopeSlug"
       :item="confirmTarget?.displayNameKey ? t(confirmTarget.displayNameKey) : checkoutApproval.productKey"

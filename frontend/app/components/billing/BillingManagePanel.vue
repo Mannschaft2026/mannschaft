@@ -26,7 +26,6 @@ import { isScopeNotFound } from '~/utils/loadError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 import { parseApiError } from '~/utils/apiError'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
-import { parseApiError } from '~/utils/apiError'
 
 /**
  * BE の {@code BillingActiveContract} 投影は {@code version}（05_billing_center.md:344 の
@@ -270,11 +269,14 @@ async function refreshCancelReservationTarget() {
 async function confirmCancelReservation() {
   const target = reservationTarget.value
   if (!target?.contractId) return
-  if (reservationVersion.value === undefined) {
+  const version = reservationVersion.value
+  if (version === undefined) {
     // 症状を隠さない: version を決め打ちで送らず、明示的に失敗させて誠実にエラー表示する。
     throw new Error('billing contract version is unavailable from BillingActiveContract projection')
   }
-  const res = await billingApi.cancelContractReservation(target.contractId, reservationVersion.value)
+  const contractId = target.contractId
+  const cancel = () => billingApi.cancelContractReservation(contractId, version)
+  const res = await ((target.priceJpySnapshot ?? 0) > 0 ? runStripeOperation(cancel) : cancel())
   if (res.data.status === 'SCHEDULED' && res.data.endAt) {
     notification.success(t('billing.manage.cancelSuccessPaid', { date: formatDate(res.data.endAt) }))
   }
@@ -1067,14 +1069,16 @@ defineExpose({ load })
     </template>
 
     <PurchaseReauthDialog
-      stripe-notice      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
+      stripe-notice
+      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
       :item="t('billing.manage.portal.description')" :passkey-available="portalPasskeyAvailable" :email-available="true"
       :authenticate-passkey="portalPasskey" :send-email-code="portalEmailSend" :authenticate-email="portalEmailVerify"
       @cancel="cancelPortal" @authenticated="openPortal"
     />
 
     <PurchaseReauthDialog
-      stripe-notice      v-if="resumePrepared"
+      stripe-notice
+      v-if="resumePrepared"
       :open="true"
       :organization="`${scopeKind}: ${scopeId}`"
       :item="reservationTarget?.planKey || reservationTarget?.featureKey || resumePrepared.contractId"
@@ -1108,6 +1112,7 @@ defineExpose({ load })
       :current-period-end="reservationTarget.currentPeriodEnd ?? ''"
       :cancel="reservationCancelInfo"
       :can-cancel="reservationTarget.canCancel ?? false"
+      :stripe-notice="(reservationTarget.priceJpySnapshot ?? 0) > 0"
       :can-resume="reservationTarget.canResume ?? false"
       :on-confirm="confirmCancelReservation"
       :on-resume="confirmResumeReservation"
@@ -1117,7 +1122,8 @@ defineExpose({ load })
     />
 
     <PurchaseReauthDialog
-      stripe-notice      v-if="displayedPlanChangeApproval"
+      stripe-notice
+      v-if="displayedPlanChangeApproval"
       :open="true"
       :item="displayedPlanChangeApproval.toPlan"
       :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"

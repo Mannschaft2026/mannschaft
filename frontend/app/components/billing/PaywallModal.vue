@@ -21,7 +21,11 @@
  *
  * FE はここで機能を解放しない（BE ゲートが正。project_paywall_be_body_gate_required）。
  */
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
+
 const store = usePaywallStore()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { t } = useI18n()
 const billingApi = useBillingApi()
 const notification = useNotification()
@@ -81,15 +85,17 @@ function goToPlans() {
 async function activateAddon() {
   if (submitting.value) return
   const d = details.value
-  if (!d?.featureKey || !d?.scopeKind) return
+  const { featureKey, scopeKind } = d ?? {}
+  if (!featureKey || !scopeKind) return
 
   submitting.value = true
   try {
-    const scopeId = d.scopeKind === 'USER' ? '' : String(d.scopeId ?? '')
-    const res = await billingApi.createContract(d.scopeKind, scopeId, {
+    const scopeId = scopeKind === 'USER' ? '' : String(d?.scopeId ?? '')
+    const activate = () => billingApi.createContract(scopeKind, scopeId, {
       contractKind: 'ADDON',
-      featureKey: d.featureKey,
+      featureKey,
     })
+    const res = await (isBeta.value ? activate() : runStripeOperation(activate))
     if (res.data.checkoutUrl) {
       // 有償アドオン（現時点では通常未使用経路）: Stripe Checkout へ遷移する（plans.vue と同じ流儀）。
       window.location.href = res.data.checkoutUrl
@@ -144,6 +150,7 @@ function onPrimaryClick() {
       <p class="text-sm leading-relaxed text-surface-600 dark:text-surface-300">
         {{ bodyMessage }}
       </p>
+      <StripeOperationNotice v-if="canAddon && !isBeta" phase="before" />
     </div>
     <template #footer>
       <Button

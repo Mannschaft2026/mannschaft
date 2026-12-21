@@ -394,7 +394,8 @@ function extractHttpStatus(e: unknown): number | null {
     </template>
   </Dialog>
   <PurchaseReauthDialog
-    stripe-notice    v-if="approval.prepared.value"
+    stripe-notice
+    v-if="approval.prepared.value"
     :open="reauthOpen"
     :organization="approval.prepared.value.payeeName"
     :item="approval.prepared.value.listingTitle"
