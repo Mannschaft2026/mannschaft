@@ -1,6 +1,5 @@
 package com.mannschaft.app.auth.service;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -43,7 +42,7 @@ final class UserEmailRotationRetirement {
                 || !Long.valueOf(expectedPromotedEpoch).equals(operation.promotedEpoch()) || !directionMatches) {
             throw new IllegalStateException("メール照合の廃止状態または世代が一致しません");
         }
-        var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
+        var now = UserEmailRotationOperation.databaseNow(jdbc);
         if (now == null || operation.retireAfter() == null || operation.retireAfter().isAfter(now)
                 || operation.approvalRef() == null || operation.approvalRef().isBlank()) {
             throw new IllegalStateException("メール照合の保持期限または承認を満たしていません");

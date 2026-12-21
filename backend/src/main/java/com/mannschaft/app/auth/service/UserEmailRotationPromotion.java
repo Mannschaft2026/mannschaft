@@ -62,7 +62,7 @@ final class UserEmailRotationPromotion {
                 || retainUntil == null || !isApprovalRef(approvalRef)) {
             throw new IllegalArgumentException("メール照合の昇格指定が不正です");
         }
-        var retention = LocalDateTime.ofInstant(retainUntil, ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        Instant retention = retainUntil.truncatedTo(ChronoUnit.MICROS);
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
         var operation = UserEmailRotationOperation.lock(jdbc, operationId);
@@ -88,7 +88,7 @@ final class UserEmailRotationPromotion {
                 || !targetKeyId.equals(snapshot.pendingKeyId())) {
             throw new IllegalStateException("メール照合の昇格状態または世代が一致しません");
         }
-        var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
+        var now = UserEmailRotationOperation.databaseNow(jdbc);
         if (now == null || !retention.isAfter(now)) throw new IllegalArgumentException("旧鍵の保持期限が不正です");
         requireBothConstraints(snapshot);
         verifier.verifyAll(snapshot, false);
@@ -99,7 +99,8 @@ final class UserEmailRotationPromotion {
                         + "o.approval_ref = ?, o.promoted_epoch = ?, o.updated_at = UTC_TIMESTAMP(6) "
                     + "WHERE m.singleton_key = 1 AND o.active_key = 1",
                 operationId.toString(), promotedEpoch, operation.target(), snapshot.pendingKeyId(),
-                snapshot.pendingKeyCheck(), snapshot.activeKeyId(), snapshot.activeKeyCheck(), retention, approvalRef, promotedEpoch) != 2) {
+                snapshot.pendingKeyCheck(), snapshot.activeKeyId(), snapshot.activeKeyCheck(),
+                LocalDateTime.ofInstant(retention, ZoneOffset.UTC), approvalRef, promotedEpoch) != 2) {
             throw new IllegalStateException("メール照合の昇格結果を記録できません");
         }
         return promotedEpoch;
@@ -110,7 +111,7 @@ final class UserEmailRotationPromotion {
                 || retainUntil == null || !isApprovalRef(approvalRef)) {
             throw new IllegalArgumentException("メール照合の切戻し指定が不正です");
         }
-        LocalDateTime retention = LocalDateTime.ofInstant(retainUntil, ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        Instant retention = retainUntil.truncatedTo(ChronoUnit.MICROS);
         quiescence.requireStopped();
         var snapshot = rotation.lockForMaintenance();
         var operation = UserEmailRotationOperation.lock(jdbc, operationId);
@@ -132,7 +133,7 @@ final class UserEmailRotationPromotion {
                 || !previousKeyId.equals(snapshot.pendingKeyId())) {
             throw new IllegalStateException("メール照合の切戻し状態または世代が一致しません");
         }
-        var now = jdbc.queryForObject("SELECT UTC_TIMESTAMP(6)", LocalDateTime.class);
+        var now = UserEmailRotationOperation.databaseNow(jdbc);
         if (now == null || operation.retireAfter() == null || !operation.retireAfter().isAfter(now)
                 || !retention.isAfter(now)) {
             throw new IllegalStateException("メール照合の切戻し期限または保持期限を満たしていません");
@@ -145,7 +146,8 @@ final class UserEmailRotationPromotion {
                         + "o.phase = 'CUT_BACK', o.rollback_ref = ?, o.promoted_epoch = ?, o.retire_after = ?, "
                         + "o.updated_at = UTC_TIMESTAMP(6) WHERE m.singleton_key = 1 AND o.active_key = 1",
                 operationId.toString(), cutBackEpoch, operation.source(), snapshot.pendingKeyId(), snapshot.pendingKeyCheck(),
-                snapshot.activeKeyId(), snapshot.activeKeyCheck(), approvalRef, cutBackEpoch, retention) != 2) {
+                snapshot.activeKeyId(), snapshot.activeKeyCheck(), approvalRef, cutBackEpoch,
+                LocalDateTime.ofInstant(retention, ZoneOffset.UTC)) != 2) {
             throw new IllegalStateException("メール照合の切戻し結果を記録できません");
         }
         return cutBackEpoch;
