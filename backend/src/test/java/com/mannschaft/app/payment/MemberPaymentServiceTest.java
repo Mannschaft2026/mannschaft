@@ -69,9 +69,9 @@ class MemberPaymentServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
                         org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
-                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null),
-                        paymentBeneficiarySettingService, organizationMembershipService,
-                        null, null));
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null, null,
+                                organizationMembershipService, null, null),
+                        paymentBeneficiarySettingService, null, null));
     }
 
     private static final Long PAYMENT_ITEM_ID = 1L;
