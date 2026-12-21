@@ -10,6 +10,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.dto.MemberRefundExecutionResponse;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** 署名済み本人を検証し、各段階で返金 scope 管理権限・元決済・残額を再照合する。 */
 @AuthorizedInService
 @RestController
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals")
 @RequiredArgsConstructor
 public class MemberRefundApprovalController {

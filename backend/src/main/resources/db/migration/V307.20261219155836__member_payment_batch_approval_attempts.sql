@@ -5,7 +5,7 @@ CREATE TABLE member_payment_batch_approval_attempts (
     payer_user_id BIGINT UNSIGNED NOT NULL,
     session_hash VARCHAR(128) NOT NULL,
     binding_json TEXT NOT NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),
     PRIMARY KEY (id),
     UNIQUE KEY uk_batch_approval_id (approval_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -17,7 +17,7 @@ CREATE TABLE member_payment_batch_approval_lines (
     payment_item_id BIGINT UNSIGNED NOT NULL,
     line_json TEXT NOT NULL,
     member_payment_id BIGINT UNSIGNED NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),
     PRIMARY KEY (id),
     UNIQUE KEY uk_batch_line_id (line_id),
     UNIQUE KEY uk_member_payment_batch_line (approval_id, beneficiary_user_id, payment_item_id),

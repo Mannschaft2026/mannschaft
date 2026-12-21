@@ -23,7 +23,7 @@ public class MembershipApprovalAttemptStore {
     public void prepare(Attempt attempt) {
         // 消費前の確認だけは承認TTLより長く保持しない。起票済み・不確定の意図は絶対に消さない。
         jdbc.update("DELETE FROM membership_approval_attempts WHERE stage = 'PREPARED' "
-                + "AND created_at < CURRENT_TIMESTAMP(6) - INTERVAL 5 MINUTE");
+                + "AND created_at < UTC_TIMESTAMP(6) - INTERVAL 5 MINUTE");
         insert(attempt, "PREPARED");
     }
 
@@ -51,7 +51,7 @@ public class MembershipApprovalAttemptStore {
     public Optional<Attempt> findByApproval(UUID approvalId) {
         return jdbc.query("SELECT BIN_TO_UUID(id) AS id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, "
                         + "snapshot, stage, initial_charge_id, subscription_id FROM membership_approval_attempts WHERE approval_id = ? "
-                        + "AND (stage <> 'PREPARED' OR created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 5 MINUTE)",
+                        + "AND (stage <> 'PREPARED' OR created_at >= UTC_TIMESTAMP(6) - INTERVAL 5 MINUTE)",
                 (rs, row) -> new Attempt(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("approval_id")),
                         rs.getString("operation"), rs.getLong("item_id"), rs.getLong("beneficiary_id"),
                         rs.getLong("actor_id"), rs.getString("token_hash"), rs.getString("snapshot"), rs.getString("stage"),
@@ -64,7 +64,7 @@ public class MembershipApprovalAttemptStore {
                 SELECT EXISTS (
                     SELECT 1 FROM membership_approval_attempts
                     WHERE id = UUID_TO_BIN(?) AND operation = 'SUBSCRIBE' AND stage = 'STARTED'
-                      AND created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 12 HOUR
+                      AND created_at >= UTC_TIMESTAMP(6) - INTERVAL 12 HOUR
                       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.customerId')) AS BINARY) = CAST(? AS BINARY)
                       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.fee.chargeAmount')) AS SIGNED) = ?
                       AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.charge.stripeAccountId')) AS BINARY) = CAST(? AS BINARY)
@@ -89,7 +89,7 @@ public class MembershipApprovalAttemptStore {
     @Transactional(readOnly = true)
     public boolean withinRetryWindow(UUID id) {
         Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?) "
-                + "AND created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 12 HOUR", Integer.class, id.toString());
+                + "AND created_at >= UTC_TIMESTAMP(6) - INTERVAL 12 HOUR", Integer.class, id.toString());
         return n != null && n == 1;
     }
 
@@ -107,7 +107,7 @@ public class MembershipApprovalAttemptStore {
             default -> false;
         };
         if (!allowed) throw new IllegalArgumentException("invalid membership attempt transition");
-        return jdbc.update("UPDATE membership_approval_attempts SET stage = ?, "
+        return jdbc.update("UPDATE membership_approval_attempts SET stage = ?, updated_at = UTC_TIMESTAMP(6), "
                         + "initial_charge_id = COALESCE(?, initial_charge_id), subscription_id = COALESCE(?, subscription_id) "
                         + "WHERE id = UUID_TO_BIN(?) AND stage = ?",
                 next, initialChargeId, subscriptionId, id.toString(), expected) == 1;

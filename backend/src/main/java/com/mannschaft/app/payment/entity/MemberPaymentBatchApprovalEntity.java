@@ -16,6 +16,6 @@ public class MemberPaymentBatchApprovalEntity extends com.mannschaft.app.common.
     @Column(name = "payer_user_id", nullable = false) private Long payerUserId;
     @Column(name = "session_hash", nullable = false, length = 128) private String sessionHash;
     @Column(name = "binding_json", nullable = false, columnDefinition = "TEXT") private String bindingJson;
-    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
+    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6)")
     private Instant createdAt;
 }

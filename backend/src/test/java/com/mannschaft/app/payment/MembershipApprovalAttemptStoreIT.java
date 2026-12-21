@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
@@ -48,7 +50,7 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
         var active = new MembershipApprovalAttemptStore.Attempt(activeId, UUID.randomUUID(), "SUBSCRIBE", 99997L,
                 99999L, 2002L, "d".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(active);
-        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 6 MINUTE WHERE id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))", id.toString(), activeId.toString());
+        jdbc.update("UPDATE membership_approval_attempts SET created_at = UTC_TIMESTAMP(6) - INTERVAL 6 MINUTE WHERE id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))", id.toString(), activeId.toString());
         assertThat(store.findByApproval(approval)).isEmpty();
         var next = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 99998L,
                 99999L, 2002L, "c".repeat(64), "snapshot", "PREPARED", null, null);
@@ -70,13 +72,46 @@ class MembershipApprovalAttemptStoreIT extends AbstractMySqlIntegrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test void DB接続が非UTCでも作成時刻と有効期間はUTCで揃う() throws Exception {
+        try (var connection = dataSource.getConnection()) {
+            var scopedJdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            String originalZone = scopedJdbc.queryForObject("SELECT @@session.time_zone", String.class);
+            try {
+                scopedJdbc.update("SET SESSION time_zone = ?", "+09:00");
+                var scopedStore = new MembershipApprovalAttemptStore(scopedJdbc);
+                UUID id = UUID.randomUUID();
+                UUID approvalId = UUID.randomUUID();
+                var prepared = new MembershipApprovalAttemptStore.Attempt(id, approvalId, "SUBSCRIBE",
+                        99995L, 99996L, 2002L, "b".repeat(64), "snapshot", "PREPARED", null, null);
+                scopedStore.prepare(prepared);
+                assertThat(scopedStore.findByApproval(approvalId)).contains(prepared);
+                assertThat(scopedJdbc.queryForObject("SELECT ABS(TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP(6))) "
+                        + "FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", Long.class, id.toString()))
+                        .isLessThanOrEqualTo(5L);
+
+                scopedJdbc.update("SET SESSION time_zone = ?", "-08:00");
+                assertThat(scopedStore.advance(id, "PREPARED", "RESERVED", null, null)).isTrue();
+                assertThat(scopedJdbc.queryForObject("SELECT ABS(TIMESTAMPDIFF(SECOND, updated_at, UTC_TIMESTAMP(6))) "
+                        + "FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", Long.class, id.toString()))
+                        .isLessThanOrEqualTo(5L);
+                assertThat(scopedStore.withinRetryWindow(id)).isTrue();
+
+                scopedJdbc.update("UPDATE membership_approval_attempts SET created_at = UTC_TIMESTAMP(6) - INTERVAL 13 HOUR "
+                        + "WHERE id = UUID_TO_BIN(?)", id.toString());
+                assertThat(scopedStore.withinRetryWindow(id)).isFalse();
+            } finally {
+                scopedJdbc.update("SET SESSION time_zone = ?", originalZone);
+            }
+        }
+    }
+
     @Test void 古い加入試行は自動再送せず排他も維持する() {
         UUID id = UUID.randomUUID();
         var attempt = new MembershipApprovalAttemptStore.Attempt(id, UUID.randomUUID(), "SUBSCRIBE", 88881L,
                 88882L, 2002L, "a".repeat(64), "snapshot", "RESERVED", null, null);
         store.reserve(attempt);
         assertThat(store.withinRetryWindow(id)).isTrue();
-        jdbc.update("UPDATE membership_approval_attempts SET created_at = CURRENT_TIMESTAMP(6) - INTERVAL 13 HOUR WHERE id = UUID_TO_BIN(?)", id.toString());
+        jdbc.update("UPDATE membership_approval_attempts SET created_at = UTC_TIMESTAMP(6) - INTERVAL 13 HOUR WHERE id = UUID_TO_BIN(?)", id.toString());
         assertThat(store.withinRetryWindow(id)).isFalse();
         var replacement = new MembershipApprovalAttemptStore.Attempt(UUID.randomUUID(), UUID.randomUUID(), "SUBSCRIBE", 88881L,
                 88882L, 2002L, "b".repeat(64), "snapshot", "RESERVED", null, null);

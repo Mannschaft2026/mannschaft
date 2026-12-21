@@ -5,7 +5,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.sql.Timestamp;
+import java.time.Instant;
 
 /** 課金操作の永続意図。更新は MembershipApprovalAttemptStore の条件付き更新に集約する。 */
 @Entity
@@ -27,7 +27,7 @@ public class MembershipApprovalAttemptEntity extends UuidV7Entity {
     private Byte activeSlot;
     @Column(name = "initial_charge_id", length = 255) private String initialChargeId;
     @Column(name = "subscription_id", length = 255) private String subscriptionId;
-    @Column(name = "created_at", nullable = false, columnDefinition = "TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6)") private Timestamp createdAt;
-    @Column(name = "updated_at", nullable = false, columnDefinition = "TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)") private Timestamp updatedAt;
+    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6)") private Instant createdAt;
+    @Column(name = "updated_at", nullable = false, columnDefinition = "DATETIME(6)") private Instant updatedAt;
     protected MembershipApprovalAttemptEntity() { }
 }

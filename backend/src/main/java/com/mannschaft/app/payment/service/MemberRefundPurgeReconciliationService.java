@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.PaymentMethod;
 import com.mannschaft.app.payment.PaymentStatus;
@@ -15,7 +16,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -45,7 +45,7 @@ public class MemberRefundPurgeReconciliationService {
     public void reconcileForWithdrawal(long userId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         var pending = attempts.findByActorUserIdAndStatusInOrderByUpdatedAtAscIdAsc(
-                userId, PENDING, PageRequest.of(0, MAX_ATTEMPTS_PER_RETRY));
+                userId, PENDING, PageRequests.of(0, MAX_ATTEMPTS_PER_RETRY));
         for (var attempt : pending) {
             var observed = Snapshot.of(attempt);
             try {

@@ -13,7 +13,7 @@ CREATE TABLE tournament_team_fee_approval_attempts (
     stripe_session_id VARCHAR(100) NULL,
     attempt_state VARCHAR(16) NOT NULL DEFAULT 'RESERVED',
     sending_started_at DATETIME(6) NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    created_at DATETIME(6) NOT NULL DEFAULT (UTC_TIMESTAMP(6)),
     PRIMARY KEY (id),
     UNIQUE KEY uk_approval_id (approval_id),
     UNIQUE KEY uk_tournament_team_active_fee (active_obligation),

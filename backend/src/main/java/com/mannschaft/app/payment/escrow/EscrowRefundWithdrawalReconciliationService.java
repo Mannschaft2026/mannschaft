@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.escrow;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import java.util.List;
@@ -8,7 +9,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -49,7 +49,7 @@ public class EscrowRefundWithdrawalReconciliationService {
 
     public void reconcileForWithdrawal(long userId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
-        var page = PageRequest.of(0, MAX_ATTEMPTS_PER_RETRY);
+        var page = PageRequests.of(0, MAX_ATTEMPTS_PER_RETRY);
         var pending = attempts.findPendingWithdrawalRefunds(userId, EscrowRefundAttempt.Status.COMPLETED,
                 FeeBearer.PAYER, RefundStatus.PENDING, page);
         reconcileEach(pending, attempt -> reconcileAttempt(userId, attempt));

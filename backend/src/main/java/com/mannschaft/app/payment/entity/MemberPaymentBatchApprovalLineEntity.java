@@ -22,6 +22,6 @@ public class MemberPaymentBatchApprovalLineEntity extends com.mannschaft.app.com
     @Column(name = "payment_item_id", nullable = false) private Long paymentItemId;
     @Column(name = "line_json", nullable = false, columnDefinition = "TEXT") private String lineJson;
     @Column(name = "member_payment_id") private Long memberPaymentId;
-    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6) DEFAULT CURRENT_TIMESTAMP(6)")
+    @Column(name = "created_at", nullable = false, columnDefinition = "DATETIME(6)")
     private Instant createdAt;
 }

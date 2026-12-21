@@ -178,7 +178,7 @@ public class MemberPaymentApprovalAttemptService {
                     }
                 }
                 jdbc.update("UPDATE member_payment_approval_attempts SET active_obligation = ?, "
-                        + "attempt_state = 'RESERVED', created_at = CURRENT_TIMESTAMP(6) WHERE approval_id = ?",
+                        + "attempt_state = 'RESERVED', created_at = UTC_TIMESTAMP(6) WHERE approval_id = ?",
                         obligation, id.toString());
             });
         } catch (DataIntegrityViolationException conflict) {
@@ -220,7 +220,7 @@ public class MemberPaymentApprovalAttemptService {
 
     private void releaseFinishedObligation(String obligation, Long itemId, Long beneficiary) {
         var rows = jdbc.query("SELECT approval_id, attempt_state, member_payment_id, "
-                        + "created_at < DATE_SUB(NOW(6), INTERVAL 5 MINUTE) AS expired_reservation "
+                        + "created_at < DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) AS expired_reservation "
                         + "FROM member_payment_approval_attempts WHERE active_obligation = ? FOR UPDATE",
                 (rs, row) -> new Obligation(rs.getString("approval_id"), rs.getString("attempt_state"),
                         rs.getObject("member_payment_id", Long.class), rs.getBoolean("expired_reservation")), obligation);
