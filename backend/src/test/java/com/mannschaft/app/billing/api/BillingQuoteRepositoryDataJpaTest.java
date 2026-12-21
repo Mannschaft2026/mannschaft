@@ -5,7 +5,6 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -14,11 +13,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** BC-13: V196 billing_quotes の一回消費 CAS を JPA slice で固定する。 */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_quotes CAS DataJpaTest")
 class BillingQuoteRepositoryDataJpaTest {

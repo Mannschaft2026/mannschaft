@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -354,22 +355,24 @@ class AnnouncementReadRateLimitWiringIT extends AbstractMySqlIntegrationTest {
 
     /** {@code @WithMockUser} の username と一致する固定 ID のユーザー行を作る。 */
     private void insertUserWithFixedId(Long userId, String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:id, :email, 'RATELIMIT', 'テスト', 'RATELIMIT テスト', 'ACTIVE', "
+                                + "VALUES (:id, :email, :emailLookup, 'RATELIMIT', 'テスト', 'RATELIMIT テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
                 .setParameter("id", userId)
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
     }
 

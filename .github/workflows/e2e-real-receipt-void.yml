@@ -30,6 +30,7 @@ on:
       - 'frontend/tests/e2e/real/cmp260902-1017-receipt-void.real.spec.ts'
       - 'frontend/playwright-cmp-260902-1017.config.ts'
       - 'backend/scripts/seed-e2e-data.js'
+      - 'backend/scripts/e2e-email-lookup.js'
       - '.github/workflows/e2e-real-receipt-void.yml'
   workflow_dispatch:
 
@@ -130,6 +131,8 @@ jobs:
 
       - name: Run seed script
         working-directory: backend/scripts
+        env:
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
         run: node seed-e2e-data.js
 
       # 領収書の管理 API（ReceiptAdminController）は閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED 配下で既定閉鎖。

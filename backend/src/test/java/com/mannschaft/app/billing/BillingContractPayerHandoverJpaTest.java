@@ -1,9 +1,9 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.api.BillingRepositoryJpaTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -18,11 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>対象 AC: AC-1（payer_user_id の土台）／AC-14 の土台（contract_id 一致条件での hardDelete）。</p>
  */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_contracts payer/PENDING_HANDOVER・hardDeleteBySlotAndContractId DataJpaTest")
 class BillingContractPayerHandoverJpaTest {

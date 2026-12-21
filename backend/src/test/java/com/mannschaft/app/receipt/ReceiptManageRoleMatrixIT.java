@@ -18,6 +18,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -36,6 +37,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -126,6 +128,222 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
         });
         em.flush();
         em.clear();
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("受領者名の部分一致は自スコープの一致行だけを返す")
+    void recipientPartialMatchReturnsOnlyOwnScope(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", RECIPIENT_PREFIX + "other"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(f.otherReceiptId());
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("一致しない受領者名は空一覧を返す")
+    void recipientNoMatchReturnsEmptyPage(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", "存在しない合成受領者"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Object> rows = com.jayway.jsonpath.JsonPath.read(body, "$.data");
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(rows).isEmpty();
+        assertThat(total.longValue()).isZero();
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("日付と金額の範囲は両端を含む")
+    void dateAndAmountBoundsIncludeEndpoints(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long a = searchReceipt(f, "青空商店", "5500", 2, false);
+        Long b = searchReceipt(f, "青空工房", "7000", 3, true);
+        searchReceipt(f, "青空日付前", "6000", 1, false);
+        searchReceipt(f, "青空日付後", "6000", 4, false);
+        searchReceipt(f, "青空金額下", "5499", 2, false);
+        searchReceipt(f, "青空金額上", "7001", 3, false);
+        em.flush();
+        em.clear();
+        for (Role role : MANAGERS) {
+            MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                    .param("recipient_name", "青空").param("issued_from", "2026-04-02")
+                    .param("issued_to", "2026-04-03").param("amount_min", "5500")
+                    .param("amount_max", "7000"), f.users().get(role))).andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+            assertThat(ids.stream().map(Number::longValue).toList()).containsExactlyInAnyOrder(a, b);
+            Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+            assertThat(total.longValue()).isEqualTo(2);
+        }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("空白だけの受領者名は未指定と同じ一覧を返す")
+    void blankRecipientNameIsUnspecified(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        MvcResult baseline = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("size", "100"), f.users().get(Role.ADMIN))).andReturn();
+        MvcResult blank = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("size", "100").param("recipient_name", "  \t  "),
+                f.users().get(Role.ADMIN))).andReturn();
+        assertThat(baseline.getResponse().getStatus()).isEqualTo(200);
+        assertThat(blank.getResponse().getStatus()).isEqualTo(200);
+        String expected = baseline.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String actual = blank.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> expectedIds = com.jayway.jsonpath.JsonPath.read(expected, "$.data[*].id");
+        List<Number> actualIds = com.jayway.jsonpath.JsonPath.read(actual, "$.data[*].id");
+        assertThat(expectedIds).isNotEmpty();
+        assertThat(actualIds).containsExactlyElementsOf(expectedIds);
+        Number expectedTotal = com.jayway.jsonpath.JsonPath.read(expected, "$.meta.total");
+        Number actualTotal = com.jayway.jsonpath.JsonPath.read(actual, "$.meta.total");
+        assertThat(actualTotal.longValue()).isEqualTo(expectedTotal.longValue());
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("最終日の最終マイクロ秒を含み翌日零時を除外する")
+    void issuedToIncludesLastMicrosecondButNotNextDay(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long last = searchReceipt(f, "日内境界受領者", "100", LocalDateTime.of(2026, 4, 3, 23, 59, 59, 999_999_000), false);
+        searchReceipt(f, "日内境界受領者", "100", LocalDateTime.of(2026, 4, 4, 0, 0), false);
+        em.flush();
+        em.clear();
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", "日内境界").param("issued_to", "2026-04-03"),
+                f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(last);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("無効状態で絞る")
+    void voidedFilterSeparatesStates(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        Long active = searchReceipt(f, "青空商店", "5500", 2, false);
+        Long voided = searchReceipt(f, "青空工房", "7000", 3, true);
+        em.flush();
+        em.clear();
+        for (boolean flag : List.of(false, true)) {
+            MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                    .param("recipient_name", "青空").param("is_voided", Boolean.toString(flag)),
+                    f.users().get(Role.DEPUTY_WITH_MANAGE))).andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(200);
+            List<Number> ids = com.jayway.jsonpath.JsonPath.read(
+                    result.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data[*].id");
+            assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(flag ? voided : active);
+        }
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = ReceiptScopeType.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("不正日付・逆転した範囲・負の金額は入力エラー")
+    void invalidRangesAreRejected(ReceiptScopeType scopeType) throws Exception {
+        Fixture f = fixtures.get(scopeType);
+        for (String[] pair : List.of(new String[]{"issued_from", "2026-04-03", "issued_to", "2026-04-02"},
+                new String[]{"amount_min", "2", "amount_max", "1"},
+                new String[]{"amount_min", "-1", "amount_max", "1"},
+                new String[]{"amount_min", "0", "amount_max", "-1"},
+                new String[]{"issued_from", "2026-02-30", "issued_to", "2026-04-02"},
+                new String[]{"issued_from", "2026-04-02", "issued_to", "invalid"},
+                new String[]{"page", String.valueOf(Integer.MAX_VALUE), "size", "20"})) {
+            MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                    .param(pair[0], pair[1]).param(pair[2], pair[3]), f.users().get(Role.ADMIN))).andReturn();
+            assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        }
+    }
+
+    @Test
+    @DisplayName("同時刻の一致結果はID降順で全件照合後にページング")
+    void recipientMatchesArePagedAfterStableSort() throws Exception {
+        Fixture f = fixtures.get(ReceiptScopeType.TEAM);
+        Long first = searchReceipt(f, "順序試験商店", "100", 2, false);
+        Long second = searchReceipt(f, "順序試験工房", "100", 2, false);
+        em.flush();
+        em.clear();
+        MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("recipient_name", " 順序試験 ").param("page", "1").param("size", "1"),
+                f.users().get(Role.ADMIN))).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        List<Number> ids = com.jayway.jsonpath.JsonPath.read(body, "$.data[*].id");
+        assertThat(ids.stream().map(Number::longValue).toList()).containsExactly(first);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        assertThat(total.longValue()).isEqualTo(2);
+        assertThat(second).isGreaterThan(first);
+    }
+
+    @Test
+    @DisplayName("候補499件と500件は照合し501件は絞り込みエラー")
+    void candidateLimitBoundaries() throws Exception {
+        Fixture f = fixtures.get(ReceiptScopeType.TEAM);
+        for (int i = 0; i < 501; i++) {
+            searchReceipt(f, "上限試験受領者", Integer.toString(10000 + i), 2, false);
+        }
+        em.flush();
+        em.clear();
+        for (int count : List.of(499, 500, 501)) {
+            long start = System.nanoTime();
+            MvcResult result;
+            try (com.mannschaft.app.support.test.BoundSqlCapture.Window capture =
+                         com.mannschaft.app.support.test.BoundSqlCapture.open()) {
+                result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                        .param("recipient_name", "上限試験").param("amount_min", "10000")
+                        .param("amount_max", Integer.toString(9999 + count)), f.users().get(Role.ADMIN))).andReturn();
+                long receiptQueries = capture.statements().stream().map(String::toLowerCase)
+                        .filter(sql -> sql.startsWith("select") && sql.contains("from receipts ")).count();
+                assertThat(receiptQueries).isEqualTo(count > 500 ? 1 : 2);
+            }
+            long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+            System.out.printf("領収書検索候補=%d 経過=%dms%n", count, elapsedMillis);
+            assertThat(result.getResponse().getStatus()).isEqualTo(count > 500 ? 400 : 200);
+            String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+            if (count <= 500) {
+                Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+                assertThat(total.longValue()).isEqualTo(count);
+            } else {
+                assertThat(body).contains("RECEIPT_035");
+            }
+        }
+        em.clear();
+        MvcResult noName = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
+                .param("issued_from", "2026-04-02").param("issued_to", "2026-04-02")
+                .param("amount_min", "10000").param("amount_max", "10500")
+                .param("page", "1").param("size", "20"), f.users().get(Role.ADMIN))).andReturn();
+        assertThat(noName.getResponse().getStatus()).isEqualTo(200);
+        String body = noName.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Number total = com.jayway.jsonpath.JsonPath.read(body, "$.meta.total");
+        List<Object> rows = com.jayway.jsonpath.JsonPath.read(body, "$.data");
+        assertThat(total.longValue()).isEqualTo(501);
+        assertThat(rows).hasSize(20);
+    }
+
+    private Long searchReceipt(Fixture f, String name, String amount, int day, boolean voided) {
+        return searchReceipt(f, name, amount, LocalDate.of(2026, 4, day).atTime(12, 0), voided);
+    }
+
+    private Long searchReceipt(Fixture f, String name, String amount, LocalDateTime issuedAt, boolean voided) {
+        return receipts.save(ReceiptEntity.builder().scopeType(f.scopeType()).scopeId(f.scopeId())
+                .receiptNumber("search-" + UUID.randomUUID()).recipientName(name).issuerName("合成発行者")
+                .description("合成試験").amount(new BigDecimal(amount)).taxAmount(BigDecimal.ZERO)
+                .amountExclTax(new BigDecimal(amount)).paymentDate(issuedAt.toLocalDate())
+                .issuedAt(issuedAt).issuedBy(f.users().get(Role.ADMIN))
+                .voidedAt(voided ? issuedAt.plusHours(1) : null).build()).getId();
     }
 
     // ═════════════════════════════════════════════════════════════════════

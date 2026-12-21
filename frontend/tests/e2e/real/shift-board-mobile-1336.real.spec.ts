@@ -539,7 +539,7 @@ test('S6 360px 概要カレンダー（/shift/{id}）: 枠の札が切れず右�
 test('S7 en ロケール: 390px ボードで生キー・日本語の固定文言が出ない', async ({ browser }) => {
   // アカウント言語（users.locale）が表示言語の正本。このテスト用に作った MANAGE_SHIFTS 付与の副管理者だけを en にする
   // （画面の言語設定 UI は本件の対象外のため、前提として直接設定する。他のシナリオでは使い終わっている）。
-  sql(`UPDATE users SET locale='en' WHERE id=${W.deputy.id} AND email='${W.deputy.email}';`)
+  sql(`UPDATE users SET locale='en' WHERE id=${W.deputy.id};`)
   const page = await sessionOf(browser, W.deputy, MOBILE, 'en')
   await loadBoard(page)
   await page.getByTestId('shift-cell-add').first().scrollIntoViewIfNeeded()

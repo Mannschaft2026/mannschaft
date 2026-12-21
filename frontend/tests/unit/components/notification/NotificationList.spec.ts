@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   captureQuiet: vi.fn(),
   toastAdd: vi.fn(),
   routerPush: vi.fn(),
+  navigateTo: vi.fn(),
 }))
 
 vi.mock('~/composables/useNotificationApi', () => ({
@@ -62,13 +63,14 @@ vi.mock('nuxt/app', async () => {
   return {
     ...actual,
     useRouter: () => ({ push: mocks.routerPush }),
+    navigateTo: mocks.navigateTo,
     useState: (_key: string, init: () => unknown) => ref(init()),
   }
 })
 vi.mock('#app/composables/router', async () => {
   const actual =
     await vi.importActual<typeof import('#app/composables/router')>('#app/composables/router')
-  return { ...actual, useRouter: () => ({ push: mocks.routerPush }) }
+  return { ...actual, useRouter: () => ({ push: mocks.routerPush }), navigateTo: mocks.navigateTo }
 })
 vi.mock('#app/composables/state', async () => {
   const actual =
@@ -90,6 +92,7 @@ vi.mock('#imports', () => ({
   useNotification: () => ({ showError: mocks.showError }),
   useI18n: () => ({ t: (key: string) => key }),
   useRouter: () => ({ push: mocks.routerPush }),
+  navigateTo: mocks.navigateTo,
   useRelativeTime: () => ({ relativeTime: () => '今' }),
   useAuthStore: () => mocks.authStore,
   useNotificationStore: () => mocks.notificationStore,
@@ -168,6 +171,23 @@ describe('通知の既読と確認状態', () => {
     mocks.notificationApi.markAllAsRead.mockResolvedValue(undefined)
     mocks.confirmableApi.confirmNotification.mockResolvedValue(undefined)
     mocks.confirmableApi.confirmPersonalNotification.mockResolvedValue(undefined)
+  })
+
+  it.each(['teams', 'organizations'])('料金確認の通知から %s の課金設定をページごと開く', async (segment) => {
+    const url = `/${segment}/test-scope/settings/billing?priceReconcileContractId=12345678-1234-7123-8123-123456789abc`
+    const wrapper = await mountList({
+      ...notification(null, false),
+      notificationType: 'BILLING_PRICE_RECONCILE_HELD',
+      actionUrl: url,
+    })
+    await flushPromises()
+
+    await wrapper.get('[role="button"]').trigger('click')
+
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true })
+    expect(mocks.navigateTo).toHaveBeenCalledWith(url, { external: true })
+    expect(mocks.routerPush).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('既読状態にかかわらず未確認だけ確認ボタン、確認済みだけ確認済み表示を出す', async () => {

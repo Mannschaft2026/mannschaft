@@ -229,7 +229,7 @@ class MfaEmailOtpValidateIT extends MfaEmailOtpItSupport {
     void 設定用コードはログインに使えない() throws Exception {
         long userId = plainUser();
         String setupCode = startSetupAndGetCode(userId);
-        String email = jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+        String email = emailOf(userId);
         twoFactorAuthRepository.save(TwoFactorAuthEntity.builder()
                 .userId(userId)
                 .method(TwoFactorMethod.TOTP)
