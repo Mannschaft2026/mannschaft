@@ -1,6 +1,12 @@
 package com.mannschaft.app.payment.escrow;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ConnectAccountEntity;
@@ -25,19 +31,30 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.testcontainers.containers.GenericContainer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 送信正本のない旧試行は再ログイン後も推測復旧せず、Stripe への新規送信を行わない。 */
@@ -46,6 +63,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private AuthTokenService tokens;
+    @Autowired private PaymentApprovalStore approvals;
+    @Autowired private EscrowRefundApprovalService approvalFlow;
+    @Autowired private EscrowRefundRecoveryService recovery;
+    @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactions;
     @Autowired private EscrowTransactionRepository escrows;
@@ -93,6 +114,8 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         if (escrowId == null) return;
         transactions.executeWithoutResult(status -> {
             byte[] escrowBytes = uuidBytes(escrowId);
+            jdbc.update("DELETE FROM escrow_refund_reauthorizations WHERE escrow_refund_attempt_id IN "
+                    + "(SELECT id FROM escrow_refund_attempts WHERE escrow_id = ?)", escrowBytes);
             jdbc.update("DELETE FROM escrow_refund_attempts WHERE escrow_id = ?", escrowBytes);
             jdbc.update("DELETE FROM ledger_entries WHERE escrow_transaction_id = ?", escrowBytes);
             jdbc.update("DELETE FROM refunds WHERE escrow_transaction_id = ?", escrowBytes);
@@ -147,6 +170,92 @@ class EscrowRefundRecoveryContractIT extends AbstractMySqlIntegrationTest {
         verify(stripe).retrieveRefundableCharge(paymentIntent);
         verify(stripe).findEscrowReversal("tr_same", attemptId.toString());
         verifyNoMoreInteractions(stripe);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void 正規入口は送金巻戻しの応答喪失後に元操作者の新しい承認で同じ返金だけを送る() throws Exception {
+        try (var valkey = new GenericContainer<>("valkey/valkey:8-alpine").withExposedPorts(6379)) {
+            valkey.start();
+            var connection = new LettuceConnectionFactory(valkey.getHost(), valkey.getMappedPort(6379));
+            connection.afterPropertiesSet();
+            connection.start();
+            try {
+                var redis = new StringRedisTemplate(connection);
+                redis.afterPropertiesSet();
+                when(redisTemplate.opsForValue()).thenReturn(redis.opsForValue());
+                doAnswer(invocation -> {
+                    Object[] raw = invocation.getRawArguments();
+                    return redis.execute((RedisScript) raw[0], (List<String>) raw[1], (Object[]) raw[2]);
+                }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
+                verifyContinuationAtRefundEndpoint();
+            } finally {
+                connection.destroy();
+            }
+        }
+    }
+
+    private void verifyContinuationAtRefundEndpoint() throws Exception {
+        String paymentIntent = escrows.findById(escrowId).orElseThrow().getStripePaymentIntentId();
+        String destination = accounts.findById(accountId).orElseThrow().getStripeAccountId();
+        String requestBody = "{"amount":100,"feeBearer":"PAYER"}";
+        String oldToken = tokens.issueAccessToken(adminId, List.of("USER"));
+        String newToken = tokens.issueAccessToken(adminId, List.of("USER"));
+        var originalActor = new PaymentApprovalActor(adminId, SessionHashUtil.hash(tokens.parseAccessToken(oldToken).getId()));
+        var newActor = new PaymentApprovalActor(adminId, SessionHashUtil.hash(tokens.parseAccessToken(newToken).getId()));
+        assertThat(newActor.sessionHash()).isNotEqualTo(originalActor.sessionHash());
+        when(stripe.resolveTransferIdFromPaymentIntent(paymentIntent)).thenReturn("tr_same");
+        when(stripe.retrieveTransferDestination("tr_same")).thenReturn(destination);
+        when(stripe.retrieveRefundableCharge(paymentIntent)).thenReturn(new StripePaymentProvider.RefundableCharge(
+                paymentIntent, "ch_same", 1025L, 0L, "jpy", "tr_same"));
+        doThrow(new BusinessException(PaymentApprovalErrorCode.REQUIRED)).when(stripe).reverseTransfer(
+                eq("tr_same"), eq(100L), eq("reversal-" + escrowId + "-1"), any());
+        String preparePath = "/api/v1/payment/escrow/{id}/refund/approvals/prepare";
+        String writePath = "/api/v1/payment/escrow/{id}/refund";
+        String recoveryPath = "/api/v1/payment/escrow/{id}/refund/approvals/recovery";
+        var prepared = mvc.perform(post(preparePath, escrowId).header("Authorization", "Bearer " + oldToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(requestBody))
+                .andExpect(status().isOk()).andReturn();
+        UUID initialId = UUID.fromString(json.readTree(prepared.getResponse().getContentAsString())
+                .path("data").path("transactionId").asText());
+        var request = new EscrowRefundApprovalService.Request(100L, FeeBearer.PAYER, null, null);
+        assertThat(approvals.verify(initialId.toString(), approvalFlow.currentBinding(escrowId, initialId, request, originalActor)))
+                .isTrue();
+        mvc.perform(post(writePath, escrowId).header("Authorization", "Bearer " + oldToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody.substring(0, requestBody.length() - 1) + ","transactionId":"" + initialId + ""}"))
+                .andExpect(status().isConflict());
+
+        var attempt = transactions.execute(tx -> attempts.findByApprovalId(initialId).orElseThrow());
+        assertThat(attempt.getPayerDispatchStage()).isEqualTo(EscrowRefundAttempt.PayerDispatchStage.REVERSAL_DISPATCHED);
+        verify(stripe, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString(), any());
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
+        var reversal = new StripePaymentProvider.EscrowReversalDetails("trr_same", "tr_same", 100L, "jpy", metadata);
+        when(stripe.findEscrowReversal("tr_same", attempt.getId().toString())).thenReturn(Optional.of(reversal));
+        when(stripe.retrieveEscrowReversal("tr_same", "trr_same")).thenReturn(reversal);
+        var continuation = mvc.perform(post(recoveryPath + "/prepare", escrowId).header("Authorization", "Bearer " + newToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.operation").value("REFUND_CONTINUE"))
+                .andExpect(jsonPath("$.data.stripeRefundAmount").value(100L)).andReturn();
+        UUID continuationId = UUID.fromString(json.readTree(continuation.getResponse().getContentAsString())
+                .path("data").path("transactionId").asText());
+        var binding = recovery.currentBinding(escrowId, continuationId, newActor);
+        String continuationBody = "{"transactionId":"" + continuationId + ""}";
+        mvc.perform(post(recoveryPath + "/complete", escrowId).header("Authorization", "Bearer " + newToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(continuationBody))
+                .andExpect(status().isConflict());
+        verify(stripe, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString(), any());
+        assertThat(approvals.verify(continuationId.toString(), binding)).isTrue();
+        when(stripe.createConnectRefund(paymentIntent, 100L, "requested_by_customer", false, false,
+                "refund-" + escrowId + "-1", metadata)).thenReturn(new StripePaymentProvider.ConnectRefundInfo("re_same", "pending"));
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(recoveryPath + "/complete", escrowId).header("Authorization", "Bearer " + newToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(continuationBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.refundedAmount").value(100L));
+        }
+        assertThat(attempts.findById(attempt.getId()).orElseThrow().getPayerDispatchStage())
+                .isEqualTo(EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED);
+        verify(stripe).reverseTransfer("tr_same", 100L, "reversal-" + escrowId + "-1", metadata);
+        verify(stripe).createConnectRefund(paymentIntent, 100L, "requested_by_customer", false, false,
+                "refund-" + escrowId + "-1", metadata);
     }
 
     @ParameterizedTest

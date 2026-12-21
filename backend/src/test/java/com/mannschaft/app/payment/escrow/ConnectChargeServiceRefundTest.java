@@ -210,8 +210,8 @@ class ConnectChargeServiceRefundTest {
         attempt.claimPayerRefund();
         svc.sendApprovedPayerRefund(attempt, quote, ACTOR_USER_ID);
 
-        verify(stripePaymentProvider, times(1)).reverseTransfer("tr_xyz", 100L, "reversal-" + ESCROW_ID + "-1", metadata);
-        verify(stripePaymentProvider, times(1)).createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false,
+        verify(stripePaymentProvider).reverseTransfer("tr_xyz", 100L, "reversal-" + ESCROW_ID + "-1", metadata);
+        verify(stripePaymentProvider).createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false,
                 refundKey, metadata);
     }
 
