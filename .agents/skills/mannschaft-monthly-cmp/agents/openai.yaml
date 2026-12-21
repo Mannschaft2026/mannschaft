@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mannschaft Monthly CMP"
+  short_description: "Start an unclaimed CMP from a specified month"
+  default_prompt: "Use $mannschaft-monthly-cmp to select and start an unclaimed CMP from the requested month."
