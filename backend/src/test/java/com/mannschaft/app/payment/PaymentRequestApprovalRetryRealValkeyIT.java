@@ -2,7 +2,6 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.MannschaftApplication;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
@@ -15,6 +14,8 @@ import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptReposit
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
 import com.mannschaft.app.payment.service.PaymentRequestApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
@@ -22,25 +23,18 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,26 +45,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 正規 API と実 Security・MySQL・Valkey で、承認済み試行の再送とセッション分離を確認する。 */
-@SpringBootTest(classes = MannschaftApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK)
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
-class PaymentRequestApprovalRetryRealValkeyIT {
-    @Container static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_test").withUsername("test").withPassword("test")
-            .withCommand("--log-bin-trust-function-creators=1")
-            .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"));
-    @Container static final GenericContainer<?> VALKEY = new GenericContainer<>(
-            DockerImageName.parse("valkey/valkey:8-alpine")).withExposedPorts(6379);
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class PaymentRequestApprovalRetryRealValkeyIT extends AbstractMySqlIntegrationTest {
+    private static PaymentApprovalValkeyFixture valkey;
 
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        properties.add("spring.datasource.username", MYSQL::getUsername);
-        properties.add("spring.datasource.password", MYSQL::getPassword);
-        properties.add("spring.data.redis.host", VALKEY::getHost);
-        properties.add("spring.data.redis.port", VALKEY::getFirstMappedPort);
+    @BeforeAll
+    static void startValkey() {
+        valkey = PaymentApprovalValkeyFixture.start();
+    }
+
+    @AfterAll
+    static void stopValkey() {
+        if (valkey != null) valkey.close();
     }
 
     @Autowired MockMvc mvc;
@@ -87,23 +73,25 @@ class PaymentRequestApprovalRetryRealValkeyIT {
     @MockitoBean StripePaymentProvider stripe;
     ScopeContentFixture fixture;
     UUID requestId;
+    UUID payeeAccount;
     String token;
     String payeeStripeAccountId;
 
     @BeforeEach
     void seed() {
+        valkey.installOn(redisTemplate);
         new TransactionTemplate(tm).executeWithoutResult(tx -> {
             fixture = ScopeContentFixture.create(em);
             payeeStripeAccountId = "acct_approval_retry_" + fixture.parentOrgId;
             em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id")
                     .setParameter("id", fixture.user(Actor.ADMIN)).executeUpdate();
-            UUID payee = accounts.save(ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG)
+            payeeAccount = accounts.save(ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG)
                     .scopeId(fixture.parentOrgId).organizationId(fixture.parentOrgId)
                     .stripeAccountId(payeeStripeAccountId).onboardingStatus(OnboardingStatus.READY)
                     .chargesEnabled(true).payoutsEnabled(true).country("JP").defaultCurrency("JPY").build()).getId();
             requestId = requests.save(PaymentRequestEntity.builder().organizationId(fixture.parentOrgId)
                     .issuerScopeKind(ScopeKind.ORG).issuerScopeId(fixture.parentOrgId)
-                    .payerScopeKind(ScopeKind.TEAM).payerScopeId(fixture.teamId).payeeConnectAccountId(payee)
+                    .payerScopeKind(ScopeKind.TEAM).payerScopeId(fixture.teamId).payeeConnectAccountId(payeeAccount)
                     .title("承認済み請求").faceAmount(10000).currency("JPY")
                     .dueDate(LocalDate.now().plusDays(30)).status(PaymentRequestStatus.SENT).build()).getId();
             em.flush();
@@ -116,6 +104,33 @@ class PaymentRequestApprovalRetryRealValkeyIT {
         when(stripe.retrievePaymentIntentClientSecret("pi_approval_retry"))
                 .thenReturn(new StripePaymentProvider.PaymentIntentInfo(
                         "pi_approval_retry", "pi_approval_retry_secret", "requires_confirmation"));
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (fixture == null) return;
+        new TransactionTemplate(tm).executeWithoutResult(tx -> {
+            em.createNativeQuery("""
+                    DELETE resume_grant FROM payment_request_resume_grants resume_grant
+                    JOIN payment_request_payment_attempts attempt ON attempt.id = resume_grant.attempt_id
+                    WHERE attempt.organization_id = :organization
+                    """).setParameter("organization", fixture.parentOrgId).executeUpdate();
+            em.createNativeQuery("DELETE FROM payment_request_payment_attempts WHERE organization_id = :organization")
+                    .setParameter("organization", fixture.parentOrgId).executeUpdate();
+            em.createNativeQuery("DELETE FROM escrow_transactions WHERE organization_id = :organization")
+                    .setParameter("organization", fixture.parentOrgId).executeUpdate();
+            em.createNativeQuery("DELETE FROM payment_requests WHERE organization_id = :organization")
+                    .setParameter("organization", fixture.parentOrgId).executeUpdate();
+            if (payeeAccount != null) {
+                accounts.deleteById(payeeAccount);
+                accounts.flush();
+            }
+            em.createNativeQuery("DELETE FROM stripe_customers WHERE user_id IN (:users)")
+                    .setParameter("users", fixture.users.values()).executeUpdate();
+            em.createNativeQuery("DELETE FROM email_outbox WHERE user_id IN (:users)")
+                    .setParameter("users", fixture.users.values()).executeUpdate();
+            fixture.delete(em);
+        });
     }
 
     @Test

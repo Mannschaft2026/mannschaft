@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.MannschaftApplication;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.BusinessException;
@@ -21,7 +20,9 @@ import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.LockDataPageResidency;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
@@ -33,45 +34,36 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 /** 実 Security・MySQL・Valkey と Stripe 境界スタブで、加入の同一意図による障害回復を検証する。 */
-@SpringBootTest(classes = MannschaftApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK)
-@AutoConfigureMockMvc
-@ActiveProfiles("test")
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
-class MembershipInitialApprovalRetryIT {
-    @Container static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_test").withUsername("test").withPassword("test")
-            .withCommand("--log-bin-trust-function-creators=1").withTmpFs(Map.of("/var/lib/mysql", "rw"));
-    @Container static final GenericContainer<?> VALKEY = new GenericContainer<>(DockerImageName.parse("valkey/valkey:8-alpine"))
-            .withExposedPorts(6379);
-    @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url", MYSQL::getJdbcUrl); p.add("spring.datasource.username", MYSQL::getUsername);
-        p.add("spring.datasource.password", MYSQL::getPassword); p.add("spring.data.redis.host", VALKEY::getHost);
-        p.add("spring.data.redis.port", VALKEY::getFirstMappedPort);
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class MembershipInitialApprovalRetryIT extends AbstractMySqlIntegrationTest {
+    private static PaymentApprovalValkeyFixture valkey;
+
+    @BeforeAll
+    static void startValkey() {
+        valkey = PaymentApprovalValkeyFixture.start();
     }
+
+    @AfterAll
+    static void stopValkey() {
+        if (valkey != null) valkey.close();
+    }
+
     @Autowired MockMvc mvc; @Autowired EntityManager em; @Autowired PlatformTransactionManager tm;
     @Autowired AuthTokenService tokens; @Autowired ConnectAccountRepository accounts;
     @Autowired StripeCustomerRepository customers; @Autowired PaymentItemRepository items;
@@ -80,6 +72,7 @@ class MembershipInitialApprovalRetryIT {
     ScopeContentFixture fixture; long itemId; String token; String customer; String paymentMethod; String account;
 
     @BeforeEach void seed() {
+        valkey.installOn(redisTemplate);
         new TransactionTemplate(tm).executeWithoutResult(tx -> {
             fixture = ScopeContentFixture.create(em);
             long user = fixture.user(Actor.ADMIN);
@@ -106,6 +99,32 @@ class MembershipInitialApprovalRetryIT {
         when(stripe.createSubscription(anyString(), anyList(), anyString(), anyString(), any(), anyLong(), anyString()))
                 .thenThrow(new BusinessException(PaymentErrorCode.STRIPE_API_ERROR))
                 .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_initial_retry", "active", 2000000000L));
+    }
+
+    @AfterEach
+    void cleanup() {
+        if (fixture == null) return;
+        new TransactionTemplate(tm).executeWithoutResult(tx -> {
+            if (itemId != 0L) {
+                em.createNativeQuery("DELETE FROM member_payments WHERE payment_item_id = :item")
+                        .setParameter("item", itemId).executeUpdate();
+                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE payment_item_id = :item")
+                        .setParameter("item", itemId).executeUpdate();
+                em.createNativeQuery("DELETE FROM membership_subscriptions WHERE payment_item_id = :item")
+                        .setParameter("item", itemId).executeUpdate();
+                em.createNativeQuery("DELETE FROM escrow_transactions WHERE source_kind = 'MEMBERSHIP' AND source_id = :item")
+                        .setParameter("item", itemId).executeUpdate();
+                em.createNativeQuery("DELETE FROM payment_items WHERE id = :item")
+                        .setParameter("item", itemId).executeUpdate();
+            }
+            em.createNativeQuery("DELETE FROM connect_accounts WHERE scope_kind = 'TEAM' AND scope_id = :team")
+                    .setParameter("team", fixture.teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM stripe_customers WHERE user_id IN (:users)")
+                    .setParameter("users", fixture.users.values()).executeUpdate();
+            em.createNativeQuery("DELETE FROM email_outbox WHERE user_id IN (:users)")
+                    .setParameter("users", fixture.users.values()).executeUpdate();
+            fixture.delete(em);
+        });
     }
 
     @Test void 外部応答失敗後も同じ承認の初回請求と継続加入を一件に回収する() throws Exception {
@@ -192,6 +211,8 @@ class MembershipInitialApprovalRetryIT {
             release.countDown();
             allowCommit.countDown();
             executor.shutdownNow();
+            assertThat(executor.awaitTermination(15, TimeUnit.SECONDS))
+                    .as("作成したデータの後始末前に両接続が終了する").isTrue();
         }
     }
 

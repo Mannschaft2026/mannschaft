@@ -12,23 +12,16 @@ import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
 import com.mannschaft.app.recruitment.repository.RecruitmentListingRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
-import java.time.Duration;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
-import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.utility.DockerImageName;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -37,29 +30,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 実 MySQL と Valkey で承認済みの同一試行のみを再取得する。 */
-@Import(EscrowApprovalAttemptIT.RedisConfiguration.class)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
-    @TestConfiguration
-    static class RedisConfiguration {
-        @Bean(destroyMethod = "stop")
-        GenericContainer<?> approvalValkey() {
-            var container = new GenericContainer<>(DockerImageName.parse("valkey/valkey:8-alpine")).withExposedPorts(6379);
-            container.start();
-            return container;
-        }
-        @Bean(destroyMethod = "destroy")
-        LettuceConnectionFactory approvalConnection(GenericContainer<?> approvalValkey) {
-            var factory = new LettuceConnectionFactory(new RedisStandaloneConfiguration(
-                    approvalValkey.getHost(), approvalValkey.getFirstMappedPort()));
-            return factory;
-        }
-        @Bean @Primary
-        PaymentApprovalStore realApprovalStore(LettuceConnectionFactory approvalConnection) {
-            var template = new StringRedisTemplate(approvalConnection);
-            template.afterPropertiesSet();
-            return new PaymentApprovalStore(template, Duration.ofMinutes(5));
-        }
+    private static PaymentApprovalValkeyFixture valkey;
+
+    @BeforeAll
+    static void startValkey() {
+        valkey = PaymentApprovalValkeyFixture.start();
+    }
+
+    @AfterAll
+    static void stopValkey() {
+        if (valkey != null) valkey.close();
     }
 
     @Autowired private JdbcTemplate jdbc;
@@ -73,6 +55,7 @@ class EscrowApprovalAttemptIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 承認済み本人の同一セッションだけが既存PIを再取得できる() {
+        valkey.installOn(redisTemplate);
         var fixture = transaction.execute(status -> seed());
         var escrow = fixture.escrow();
         try {
