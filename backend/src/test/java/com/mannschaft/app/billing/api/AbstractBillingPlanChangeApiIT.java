@@ -36,7 +36,6 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.data.redis.core.script.RedisScript;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -46,7 +45,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -57,11 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -138,36 +132,13 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     @PersistenceContext protected EntityManager entityManager;
 
     protected final ObjectMapper objectMapper = new ObjectMapper();
-    private static final String APPROVAL_REDIS_PREFIX = "mannschaft:payment-approval:";
-    private static final String APPROVAL_RATE_REDIS_PREFIX = "mannschaft:payment-approval-rate:";
     private final Map<Long, String> accessTokens = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> confirmations = new ConcurrentHashMap<>();
 
     @BeforeEach
-    @SuppressWarnings({"unchecked", "rawtypes"})
     void stubApprovalValkey() {
-        // 二要素・Valkey実装専用の試練は既存 ApprovalFlowIT が担当する。
-        // こちらは同じ承認を消費できる状態だけを模擬し、認証・承認束縛・DBの操作は実際の入口を通す。
-        Map<String, String> states = new ConcurrentHashMap<>();
-        var values = redisTemplate.opsForValue();
-        when(values.setIfAbsent(startsWith(APPROVAL_REDIS_PREFIX), anyString(), any(Duration.class)))
-                .thenAnswer(invocation -> states.putIfAbsent(invocation.getArgument(0), invocation.getArgument(1)) == null);
-        when(values.get(startsWith(APPROVAL_REDIS_PREFIX)))
-                .thenAnswer(invocation -> states.get(invocation.getArgument(0)));
-        doAnswer(invocation -> {
-            Object[] raw = invocation.getRawArguments();
-            List<String> keys = (List<String>) raw[1];
-            if (keys.size() != 1) return null;
-            String redisKey = keys.get(0);
-            if (redisKey.startsWith(APPROVAL_RATE_REDIS_PREFIX)) return 1L;
-            Object[] args = (Object[]) raw[2];
-            if (redisKey.startsWith(APPROVAL_REDIS_PREFIX) && args != null && args.length == 2) {
-                return states.replace(redisKey, (String) args[0], (String) args[1]) ? 1L : 0L;
-            }
-            return null;
-        }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
+        new PaymentApprovalValkeyFixture(redisTemplate);
     }
-
 
     protected Long userId;
     protected UUID customerId;

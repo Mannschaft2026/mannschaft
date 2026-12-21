@@ -2,7 +2,6 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.billing.ActiveBillingContractOperationPointerRepository;
-import com.mannschaft.app.billing.api.BillingDurableIdempotencyService;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.ContractKind;
@@ -18,6 +17,7 @@ import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.RolePermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -124,7 +125,10 @@ class BillingCancelResumeAuthzRedIT extends AbstractApprovedBillingResumeApiIT {
     void AC50_陽性対照_正規ユーザーは200になる() throws Exception {
         UUID contractId = insertContract(ownerId, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
-        cancel(ownerId, contractId, 0L, newKey()).andExpect(status().isOk());
+        try (var capture = BoundSqlCapture.open()) {
+            cancel(ownerId, contractId, 0L, newKey()).andExpect(status().isOk());
+            assertThat(idempotencySql(capture)).as("正規要求は実際に冪等台帳へアクセスする").isNotEmpty();
+        }
     }
 
     // ═════════ AC-51: 他スコープ(他人)のcontractIdは404（存在オラクルを残さない） ═════════
@@ -259,15 +263,11 @@ class BillingCancelResumeAuthzRedIT extends AbstractApprovedBillingResumeApiIT {
 
     // ═════════ AC-54: 認可判定が冪等台帳への書込より先（PR5実在欠陥の回帰防止） ═════════
 
-    /**
-     * <p>PR5 の {@code BillingCustomerPortalController} で「認可より先に冪等台帳へ書けば、
-     * 権限の無い scope でも hash 不一致の 409 が返り得て存在オラクルになる」という実在欠陥があった
-     * （同クラス javadoc 41-46行）。第6/7隊が実装する新エンドポイントで同じ倒錯が起きないことを、
-     * {@code BillingDurableIdempotencyService} を spy に差し替え、403/404 応答のとき
-     * {@code begin/complete/fail} のいずれも一切呼ばれていないことで測る。</p>
-     */
-    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-    private BillingDurableIdempotencyService idempotencyServiceSpy;
+    private static List<String> idempotencySql(BoundSqlCapture.Window capture) {
+        return capture.statements().stream()
+                .filter(sql -> sql.toLowerCase(Locale.ROOT).contains("billing_api_idempotencies"))
+                .toList();
+    }
 
     @Test
     @DisplayName("AC-54: 他人の契約への403応答時、冪等台帳(begin/complete/fail)には一切書き込まない")
@@ -276,9 +276,10 @@ class BillingCancelResumeAuthzRedIT extends AbstractApprovedBillingResumeApiIT {
         joinTeamAsMember(member, TEAM_ID);
         UUID contractId = insertTeamContract(TEAM_ID, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
-        cancel(member, contractId, 0L, newKey()).andExpect(status().isForbidden());
-
-        org.mockito.Mockito.verifyNoInteractions(idempotencyServiceSpy);
+        try (var capture = BoundSqlCapture.open()) {
+            cancel(member, contractId, 0L, newKey()).andExpect(status().isForbidden());
+            assertThat(idempotencySql(capture)).as("403では冪等台帳を読み書きしない").isEmpty();
+        }
         cleanupScope(member);
     }
 
@@ -287,9 +288,10 @@ class BillingCancelResumeAuthzRedIT extends AbstractApprovedBillingResumeApiIT {
     void AC54_IDOR404時も冪等台帳に触れない() throws Exception {
         UUID contractId = insertContract(ownerId, ContractStatus.ACTIVE, PRICE_JPY, SUB_REF, periodEnd, null);
 
-        cancel(strangerId, contractId, 0L, newKey()).andExpect(status().isNotFound());
-
-        org.mockito.Mockito.verifyNoInteractions(idempotencyServiceSpy);
+        try (var capture = BoundSqlCapture.open()) {
+            cancel(strangerId, contractId, 0L, newKey()).andExpect(status().isNotFound());
+            assertThat(idempotencySql(capture)).as("404では冪等台帳を読み書きしない").isEmpty();
+        }
     }
 
     // ═════════ AC-55/AC-56: レート制限（10回/時・cancelと撤回は同一バケット） ═════════
