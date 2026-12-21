@@ -33746,7 +33746,7 @@
           "billing-handover-revert-approval-controller"
         ],
         "summary": "引継ぎ失敗時の旧契約継続を確認する",
-        "description": "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。",
+        "description": "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。",
         "operationId": "prepare",
         "parameters": [
           {
@@ -67256,6 +67256,242 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseRefundResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/prepare": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "prepareRecovery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/complete": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/begin": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryBegin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/verify": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryEmail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/send": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoverySend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/complete": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryComplete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRefundResult"
                 }
               }
             }
@@ -214816,6 +215052,89 @@
         }
       },
       "RefundResponse": {
+        "type": "object",
+        "properties": {
+          "escrowId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refundedAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "residualAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_CONFIRMATION",
+              "DEFERRED",
+              "AUTHORIZED",
+              "HELD",
+              "CAPTURED",
+              "PARTIALLY_REFUNDED",
+              "REFUNDED",
+              "CANCELLED",
+              "DISPUTED"
+            ]
+          }
+        }
+      },
+      "RecoveryPasskey": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "transactionId"
+        ]
+      },
+      "RecoveryTx": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "RecoveryEmail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "ApiResponseRefundResult": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RefundResult"
+          }
+        }
+      },
+      "RefundResult": {
         "type": "object",
         "properties": {
           "escrowId": {

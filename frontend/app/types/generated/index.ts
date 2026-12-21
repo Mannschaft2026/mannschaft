@@ -6958,7 +6958,7 @@ export interface paths {
         put?: never;
         /**
          * 引継ぎ失敗時の旧契約継続を確認する
-         * @description 今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。
+         * @description 今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。
          */
         post: operations["prepare"];
         delete?: never;
@@ -17278,6 +17278,102 @@ export interface paths {
         put?: never;
         /** 返金 / 与信取消（受取側 ADMIN・feeBearer=PAYER|PAYEE の 2モード） */
         post: operations["refund_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoveryPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoveryBegin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoveryEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoverySend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoveryComplete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -70932,6 +71028,33 @@ export interface components {
             data?: components["schemas"]["RefundResponse"];
         };
         RefundResponse: {
+            /** Format: uuid */
+            escrowId?: string;
+            /** Format: int64 */
+            refundedAmount?: number;
+            /** Format: int64 */
+            residualAmount?: number;
+            /** @enum {string} */
+            status?: "PENDING_CONFIRMATION" | "DEFERRED" | "AUTHORIZED" | "HELD" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED" | "DISPUTED";
+        };
+        RecoveryPasskey: {
+            assertion: components["schemas"]["WebAuthnReauthenticateCompleteRequest"];
+            /** Format: uuid */
+            transactionId: string;
+        };
+        RecoveryTx: {
+            /** Format: uuid */
+            transactionId: string;
+        };
+        RecoveryEmail: {
+            code?: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        ApiResponseRefundResult: {
+            data?: components["schemas"]["RefundResult"];
+        };
+        RefundResult: {
             /** Format: uuid */
             escrowId?: string;
             /** Format: int64 */
@@ -130992,6 +131115,158 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseRefundResponse"];
+                };
+            };
+        };
+    };
+    prepareRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    recoveryPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryPasskey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    recoveryBegin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryTx"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    recoveryEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryEmail"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    recoverySend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryTx"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
+    recoveryComplete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryTx"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseRefundResult"];
                 };
             };
         };
