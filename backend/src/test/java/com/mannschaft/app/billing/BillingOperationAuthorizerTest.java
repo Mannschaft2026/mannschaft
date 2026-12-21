@@ -3,6 +3,7 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.auth.service.UserRowLockService.UserState;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -114,6 +116,23 @@ class BillingOperationAuthorizerTest {
         order.verify(userRowLockService, org.mockito.Mockito.times(2)).lock(10L);
         order.verify(billingAccessRepository).existsCurrentAdminUnderLock(10L, EntitlementScopeKind.TEAM, 20L);
         order.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void 差し戻しの見積でも同じ範囲の現役管理者だけを許可する() {
+        given(billingAccessRepository.existsDeputyPermissionGroup(
+                10L, EntitlementScopeKind.TEAM, 20L, "MANAGE_TEAM_BILLING")).willReturn(true);
+
+        authorizer().requireCanPreviewHandoverReversion(10L, EntitlementScopeKind.TEAM, 20L);
+        assertThatThrownBy(() -> authorizer().requireCanPreviewHandoverReversion(
+                10L, EntitlementScopeKind.TEAM, 21L))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getErrorCode())
+                        .isEqualTo(CommonErrorCode.COMMON_002));
+        assertThatThrownBy(() -> authorizer().requireCanPreviewHandoverReversion(
+                10L, EntitlementScopeKind.USER, 10L)).isInstanceOf(BusinessException.class);
+
+        verifyNoInteractions(userRowLockService);
+        verify(billingAccessRepository, never()).lockAssignedPermissionGroups(10L, EntitlementScopeKind.TEAM, 20L);
     }
 
     private BillingOperationAuthorizer authorizer() {

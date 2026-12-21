@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -1103,10 +1104,19 @@ public class BillingPayerHandoverTxService {
                 handover.getPspNewSubscriptionRef());
     }
 
-    @Transactional
+    /** 承認画面の見積用。確定時は予約側で権限とこのスナップショットをロック下に再照合する。 */
+    // レプリカの遅延と先行SELECTのスナップショットで廃止済み権限を読み戻さない。DMLは行わない。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public RevertContext loadRevertContext(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
                                           Long actorId) {
-        return requireRevertContext(lockOrThrow(handoverId), kind, scopeId, actorId);
+        var handover = handoverRequestRepository.findById(handoverId)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanPreviewHandoverReversion(actorId, kind, scopeId);
+        boolean replacing = requireRevertableStatus(handover);
+        var old = billingContractRepository.findByIdAndDeletedAtIsNull(handover.getOldContractId())
+                .orElseThrow(BillingHandoverRevertApproval::required);
+        return revertContext(handover, old, replacing);
     }
 
     @Transactional
@@ -1140,6 +1150,14 @@ public class BillingPayerHandoverTxService {
                                                EntitlementScopeKind kind, Long scopeId, Long actorId) {
         requireSameScope(handover, kind, scopeId);
         billingOperationAuthorizer.requireCanManage(actorId, kind, scopeId);
+        boolean replacing = requireRevertableStatus(handover);
+        var old = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .filter(contract -> contract.getDeletedAt() == null)
+                .orElseThrow(BillingHandoverRevertApproval::required);
+        return revertContext(handover, old, replacing);
+    }
+
+    private boolean requireRevertableStatus(BillingPayerHandoverRequestEntity handover) {
         boolean replacing = handover.getStatus() == PayerHandoverStatus.FAILING_CLEANUP
                 && handover.getCleanupRevertApprovalId() != null
                 && Boolean.TRUE.equals(handover.getCleanupRevertOldCancel())
@@ -1149,9 +1167,11 @@ public class BillingPayerHandoverTxService {
         if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION && !replacing) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
         }
-        var old = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
-                .filter(contract -> contract.getDeletedAt() == null)
-                .orElseThrow(BillingHandoverRevertApproval::required);
+        return replacing;
+    }
+
+    private RevertContext revertContext(BillingPayerHandoverRequestEntity handover,
+                                        BillingContractEntity old, boolean replacing) {
         if (old.getPspSubscriptionRef() == null || old.getPspCustomerRef() == null
                 || (replacing && (!old.getPspSubscriptionRef().equals(handover.getCleanupRevertSubscriptionRef())
                     || !old.getPspCustomerRef().equals(handover.getCleanupRevertCustomerRef())))) {

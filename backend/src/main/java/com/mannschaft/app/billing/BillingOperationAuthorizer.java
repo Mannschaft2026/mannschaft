@@ -45,8 +45,21 @@ public class BillingOperationAuthorizer {
             billingAccessRepository.lockAssignedPermissionGroups(operatorUserId, scopeKind, scopeId);
         }
 
+        return scopeKind == EntitlementScopeKind.USER ? operatorUserId.equals(scopeId)
+                : hasScopeManagementGrant(operatorUserId, scopeKind, scopeId);
+    }
+
+    /** 引継ぎの見積専用。現役のADMIN又は課金を委任されたDEPUTY_ADMINを読み取りで確認する。 */
+    void requireCanPreviewHandoverReversion(Long operatorUserId, EntitlementScopeKind scopeKind, Long scopeId) {
+        if (operatorUserId == null || scopeKind == null || scopeId == null
+                || !hasScopeManagementGrant(operatorUserId, scopeKind, scopeId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    private boolean hasScopeManagementGrant(Long operatorUserId, EntitlementScopeKind scopeKind, Long scopeId) {
         return switch (scopeKind) {
-            case USER -> operatorUserId.equals(scopeId);
+            case USER -> false;
             case TEAM -> billingAccessRepository.existsAdmin(operatorUserId, scopeKind, scopeId)
                     || billingAccessRepository.existsDeputyPermissionGroup(
                     operatorUserId, scopeKind, scopeId, TEAM_PERMISSION);
