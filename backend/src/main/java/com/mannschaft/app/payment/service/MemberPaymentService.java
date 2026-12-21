@@ -470,7 +470,7 @@ public class MemberPaymentService {
 
     public ConnectCheckoutStatusResponse getConnectCheckoutStatus(Long paymentItemId, Long memberPaymentId,
                                                                    Long currentUserId) {
-        MemberPaymentEntity payment = memberPaymentRepository.findByIdAndPaymentItemId(memberPaymentId, paymentItemId)
+        MemberPaymentEntity payment = memberPaymentRepository.findOneByIdAndPaymentItemId(memberPaymentId, paymentItemId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_CHECKOUT_NOT_FOUND));
         if (!currentUserId.equals(payment.getPayerUserId()) && !currentUserId.equals(payment.getUserId())) {
             throw new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_CHECKOUT_NOT_FOUND);

@@ -19,6 +19,7 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.BillingInterval;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
+import com.mannschaft.app.payment.service.MemberPaymentService;
 import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -54,6 +55,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
     @Autowired private EscrowTransactionRepository escrows;
     @Autowired private LedgerEntryRepository ledger;
     @Autowired private MemberPaymentRepository payments;
+    @Autowired private MemberPaymentService memberPaymentService;
     @Autowired private PaymentItemRepository items;
     @Autowired private MembershipSubscriptionRepository subscriptions;
     @Autowired private StripeWebhookEventRepository webhookEvents;
@@ -81,6 +83,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
         result.andExpect(status().isOk());
 
         assertCommittedPayment(null);
+        assertThat(memberPaymentService.getConnectCheckoutStatus(itemId, paymentId, PAYER).status()).isEqualTo("PAID");
         var first = payments.findById(paymentId).orElseThrow().getPaidAt();
         postSucceeded(1025L).andExpect(status().isOk());
         assertCommittedPayment(first);
