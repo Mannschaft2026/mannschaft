@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 @Profile("test")
 @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "false")
 public class UserEmailTestMetadataInitializer implements ApplicationRunner {
-    private static final String OPERATION_TABLE = "CREATE TABLE user_email_rotation_operations";
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;
 
@@ -30,16 +29,12 @@ public class UserEmailTestMetadataInitializer implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) throws IOException {
-        // 操作台帳は JPA 管理外。共有試験にも本番 migration と同じ操作表を用意する。
+        // 状態表と操作表は JDBC が管理する。Flyway を使わない試験でも実 DDL を共有する。
         var migration = new ClassPathResource(
                 "db/migration/V305.20261220000000__add_user_email_protection_columns.sql");
         String ddl = migration.getContentAsString(StandardCharsets.UTF_8);
-        int start = ddl.indexOf(OPERATION_TABLE);
-        int end = ddl.indexOf(';', start);
-        if (start < 0 || end < 0) {
-            throw new IllegalStateException("メール照合の操作表の DDL を取得できません");
-        }
-        jdbc.execute("CREATE TABLE IF NOT EXISTS " + ddl.substring(start + "CREATE TABLE ".length(), end));
+        installTable(ddl, "user_email_key_metadata");
+        installTable(ddl, "user_email_rotation_operations");
 
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM user_email_key_metadata", Long.class);
         if (count != null && count == 0) {
@@ -47,5 +42,15 @@ public class UserEmailTestMetadataInitializer implements ApplicationRunner {
                             + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
                     keys.current("users.email.lookup-key-check:v1"), keys.currentId());
         }
+    }
+
+    private void installTable(String ddl, String tableName) {
+        String prefix = "CREATE TABLE " + tableName + " (";
+        int start = ddl.indexOf(prefix);
+        int end = ddl.indexOf(';', start);
+        if (start < 0 || end < 0) {
+            throw new IllegalStateException("メール照合のテーブル定義を取得できません: " + tableName);
+        }
+        jdbc.execute("CREATE TABLE IF NOT EXISTS " + ddl.substring(start + "CREATE TABLE ".length(), end));
     }
 }
