@@ -914,7 +914,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 
@@ -950,7 +950,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 

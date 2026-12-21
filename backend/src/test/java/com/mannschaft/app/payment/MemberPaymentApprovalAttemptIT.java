@@ -16,6 +16,9 @@ import java.time.LocalDate;
 import org.junit.jupiter.api.AfterEach;
 import com.mannschaft.app.payment.service.MemberPaymentApprovalAttemptService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -25,12 +28,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 永続試行の競合と本人・トークン・明細の再送照合を実 MySQL で検証する。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
     @Autowired MemberPaymentApprovalAttemptService attempts;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @PersistenceContext EntityManager em;
     @Autowired MemberPaymentRepository payments;
     @Autowired PaymentItemRepository items;
     private Long createdItem;
@@ -42,13 +49,19 @@ class MemberPaymentApprovalAttemptIT extends AbstractMySqlIntegrationTest {
             "acct_test", null, false, 50L, FeePolicy.defaultPolicy(), 0L);
 
     @BeforeEach
-    void clean() { jdbc.update("DELETE FROM member_payment_approval_attempts WHERE payer_user_id = ?", actor.userId()); }
+    void seedActiveUsers() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            MembershipTestHelper.insertActiveUser(em, 100001L);
+            MembershipTestHelper.insertActiveUser(em, 100002L);
+        });
+    }
 
     @AfterEach
     void cleanPaymentFixture() {
         jdbc.update("DELETE FROM member_payment_approval_attempts WHERE payer_user_id = ?", actor.userId());
         if (createdPayment != null) payments.deleteById(createdPayment);
         if (createdItem != null) items.deleteById(createdItem);
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?)", 100001L, 100002L);
     }
 
     @Test

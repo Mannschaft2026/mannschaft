@@ -12,6 +12,9 @@ import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 別代表を含む同一チーム費の競合と、元払い手の再送境界。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -29,6 +34,8 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
     @Autowired MemberPaymentRepository payments;
     @Autowired PaymentItemRepository items;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @PersistenceContext EntityManager em;
     private final PaymentApprovalActor actor = new PaymentApprovalActor(100011L, "team-session");
     private final UUID feeId = UUID.randomUUID();
     private Long itemId;
@@ -36,6 +43,10 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
     private PaymentApprovalStore.Binding binding;
 
     @BeforeEach void setup() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            MembershipTestHelper.insertActiveUser(em, 100011L);
+            MembershipTestHelper.insertActiveUser(em, 100015L);
+        });
         var item = items.saveAndFlush(PaymentItemEntity.builder().organizationId(100012L).name("大会費")
                 .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build());
         itemId = item.getId();
@@ -50,10 +61,11 @@ class TournamentTeamFeeAttemptIT extends AbstractMySqlIntegrationTest {
     }
     @AfterEach void clean() {
         var ids = jdbc.queryForList("SELECT member_payment_id FROM tournament_team_fee_approval_attempts WHERE payment_item_id = ?",
-                Long.class, itemId);
+                Long.class, itemId).stream().filter(java.util.Objects::nonNull).toList();
         jdbc.update("DELETE FROM tournament_team_fee_approval_attempts WHERE payment_item_id = ?", itemId);
         payments.deleteAllById(ids);
-        items.deleteById(itemId);
+        if (itemId != null) items.deleteById(itemId);
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?)", 100011L, 100015L);
     }
     @Test void 別代表には元試行を返さず同じチーム費を並行予約させない() {
         UUID id = UUID.randomUUID();

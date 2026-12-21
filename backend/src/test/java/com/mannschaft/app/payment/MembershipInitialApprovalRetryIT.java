@@ -161,8 +161,8 @@ class MembershipInitialApprovalRetryIT {
                     awaitRelease(release);
                     return new StripePaymentProvider.PaymentIntentInfo("pi_locked", "pi_locked_secret", "succeeded");
                 });
-        when(stripe.createSubscription(anyString(), anyList(), anyString(), anyString(), any(), anyLong(), anyString()))
-                .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_locked", "active", 2000000000L));
+        doReturn(new StripePaymentProvider.SubscriptionInfo("sub_locked", "active", 2000000000L))
+                .when(stripe).createSubscription(anyString(), anyList(), anyString(), anyString(), any(), anyLong(), anyString());
         var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
             var purchase = executor.submit(() -> mvc.perform(post(path).header("Authorization", bearer(token))

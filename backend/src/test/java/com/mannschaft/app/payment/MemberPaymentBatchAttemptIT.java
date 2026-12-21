@@ -11,19 +11,27 @@ import com.mannschaft.app.payment.service.MemberPaymentApprovalService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchApprovalService;
 import com.mannschaft.app.payment.service.MemberPaymentBatchAttemptService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 明細一式の永続化と、部分再送時の本人・トークン照合。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class MemberPaymentBatchAttemptIT extends AbstractMySqlIntegrationTest {
     @Autowired MemberPaymentBatchAttemptService attempts;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @PersistenceContext EntityManager em;
     private final PaymentApprovalActor actor = new PaymentApprovalActor(100005L, "batch-session");
     private final PaymentApprovalStore.Binding binding = new PaymentApprovalStore.Binding("100005", "batch-session",
             "MEMBERSHIP_BATCH_CHECKOUT", "MULTI_SCOPE", "CART", 2050L, "JPY", "items", "STRIPE_ELEMENT_ONE_TIME");
@@ -40,10 +48,19 @@ class MemberPaymentBatchAttemptIT extends AbstractMySqlIntegrationTest {
                 new MemberPaymentBatchApprovalService.Prepared(null, lines.stream().map(MemberPaymentApprovalService.BatchLine::prepared).toList(),
                         2050L, "JPY"));
     }
+    @BeforeEach void seedActiveUsers() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            MembershipTestHelper.insertActiveUser(em, 100005L);
+            MembershipTestHelper.insertActiveUser(em, 100006L);
+            MembershipTestHelper.insertActiveUser(em, 100007L);
+        });
+    }
+
     @AfterEach void clean() {
         jdbc.update("DELETE FROM member_payment_batch_approval_lines WHERE approval_id IN "
                 + "(SELECT approval_id FROM member_payment_batch_approval_attempts WHERE payer_user_id = ?)", actor.userId());
         jdbc.update("DELETE FROM member_payment_batch_approval_attempts WHERE payer_user_id = ?", actor.userId());
+        jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?)", 100005L, 100006L, 100007L);
     }
 
     @Test void 一式を確定し同一本人とセッションだけが安定した明細IDを再取得する() {
