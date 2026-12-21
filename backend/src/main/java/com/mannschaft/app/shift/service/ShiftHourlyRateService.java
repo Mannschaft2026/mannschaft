@@ -21,7 +21,7 @@ import java.util.Optional;
  * {@link ShiftHourlyRateFacade}（本人・ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN・時給閲覧切替 ON の DEPUTY_ADMIN）が済ませ、
  * 本クラスの参照メソッドは認可なしの tx 本体（時給閲覧切替が team ドメインの設定のため、tx の中で読まない。D-3T）。
  * <b>登録・訂正</b>は {@link ShiftHourlyRateAuthorizer#checkHourlyRateWriteAccess}（ADMIN と MANAGE_SHIFTS を持つ
- * DEPUTY_ADMIN だけ。SYSTEM_ADMIN は特別扱いしない）で強制する。削除は {@link ShiftHourlyRateDeletionFacade}。</p>
+ * DEPUTY_ADMIN だけ。SYSTEM_ADMIN は特別扱いしない）で強制する。</p>
  */
 @Slf4j
 @Service
