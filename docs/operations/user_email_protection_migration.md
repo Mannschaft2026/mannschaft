@@ -23,7 +23,7 @@
 
 専用の MySQL インスタンスで管理接続と日常のアプリ writer を別アカウントに分ける。旧アプリや seed から利用できるアカウントと既存接続を洗い出す。DB 管理者の接続元は当該保守作業へ限定し、他の管理者、レプリケーションの適用、定期イベント、復元ツールが同時に書き込まない保守時間で行う。共有 RDS マスター資格で新旧 ECS タスクが接続する現行構成は、この条件を満たす専用運用が整ってから対象にできる。
 
-`backend` の `rotateUserEmailLookup` は手順ごとに対象スキーマ、同じ操作 UUID、期待する照合 epoch を明示する。接続先は `MANNSCHAFT_EMAIL_ROTATION_DB_HOST`、`PORT`、`SCHEMA`、`USER`、`PASSWORD` の専用設定を用いる。平文を得る既存データ暗号鍵と、新旧の専用照合鍵・ID は保守環境の鍵設定から受け取る。通常の設定・鍵を転記したり、コマンド引数や操作の標準出力に含めたりする必要はない。結果として表示される epoch、件数、続きの有無を承認・時刻とともに記録する。 次の例では、同じ操作 UUID と直前に確認した epoch を指定し、最大100行を補完する。
+`backend` の `rotateUserEmailLookup` は手順ごとに対象スキーマ、同じ操作 UUID、期待する照合 epoch を明示する。接続には接頭辞 `MANNSCHAFT_EMAIL_ROTATION_DB_` に `HOST`、`PORT`、`SCHEMA`、`USER`、`PASSWORD` を加えた専用環境変数を用いる。既存データの暗号鍵と新旧の専用照合鍵・ID は保守環境の鍵設定から受け取る。結果として表示される epoch、件数、続きの有無を承認・時刻とともに記録する。次の例では同じ操作 UUID と直前に確認した epoch を指定し、最大100行を補完する。
 
 ```sh
 ./gradlew rotateUserEmailLookup --args="backfill $schema $operation_id $epoch 100"
