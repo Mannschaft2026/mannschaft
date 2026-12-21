@@ -246,6 +246,11 @@ public class BillingContractOperationSagaService {
                 }
             }
 
+            if (command.kind() == BillingOperationKind.PLAN_CHANGE
+                    || command.kind() == BillingOperationKind.MEMBER_REPRICE) {
+                BillingContractPriceHoldGuard.requireAmountChangeAllowed(contract);
+            }
+
             // 進行中 operation の lease がある（検疫を含む）契約は 409（AC-3 / AC-8 / AC-14）。
             //
             // 【必須・AC-122】この判定は「最新のコミット済み」を読まねばならない。
