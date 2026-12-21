@@ -4,6 +4,8 @@ import com.mannschaft.app.payment.WebhookIdempotencyService;
 import com.mannschaft.app.payment.WebhookProcessStatus;
 import com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent;
 import com.mannschaft.app.payment.service.PaymentRequestPaymentWebhookService;
+import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * F22.1 統一決済 P2-b: 与信系 platform Webhook の受信サービス（設計書 02 §4.2）。
@@ -60,6 +63,7 @@ public class EscrowWebhookService {
     private final RefundRepository refundRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentRequestPaymentWebhookService paymentRequestPaymentWebhookService;
+    private final MembershipApprovalAttemptStore membershipApprovalAttempts;
 
     /**
      * 与信系 platform Webhook を処理する。署名検証 → {@code event_id} 冪等ゲート → ハンドラの順。
@@ -320,6 +324,7 @@ public class EscrowWebhookService {
         // 同期 capture と webhook を直列化してから状態と署名済み決済内容を照合する。
         EscrowTransactionEntity escrow = findEscrowForUpdateOrNull(paymentIntentId);
         if (escrow == null) {
+            requireAttachedInitialMembershipIfAuthorized(event);
             return WebhookProcessStatus.IGNORED;
         }
         boolean membership = escrow.getSourceKind() == EscrowSourceKind.MEMBERSHIP;
@@ -377,7 +382,30 @@ public class EscrowWebhookService {
                 && Objects.equals(escrow.getStripePaymentIntentId(), event.paymentIntentId())
                 && Objects.equals(escrow.getAmount(), event.paymentIntentReceivedMinor())
                 && escrow.getCurrency() != null && escrow.getCurrency().equalsIgnoreCase(event.paymentIntentCurrency())
-                && Objects.equals(escrow.getPayerStripeCustomerId(), event.paymentIntentCustomer());
+                && escrow.getPayerStripeCustomerId() != null && !escrow.getPayerStripeCustomerId().isBlank()
+                && escrow.getPayerStripeCustomerId().equals(event.paymentIntentCustomer());
+    }
+
+    private void requireAttachedInitialMembershipIfAuthorized(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        String key = event.requestIdempotencyKey();
+        if (!"succeeded".equals(event.paymentIntentStatus()) || event.paymentIntentId() == null
+                || event.paymentIntentId().isBlank() || event.paymentIntentReceivedMinor() == null
+                || event.paymentIntentReceivedMinor() <= 0 || !"JPY".equalsIgnoreCase(event.paymentIntentCurrency())
+                || event.paymentIntentCustomer() == null || event.paymentIntentCustomer().isBlank()
+                || event.paymentIntentDestination() == null || event.paymentIntentDestination().isBlank()
+                || key == null || !key.startsWith(MembershipApprovalAttemptStore.INITIAL_STRIPE_KEY_PREFIX)) return;
+
+        String suffix = key.substring(MembershipApprovalAttemptStore.INITIAL_STRIPE_KEY_PREFIX.length());
+        UUID id;
+        try {
+            id = UUID.fromString(suffix);
+        } catch (IllegalArgumentException invalid) {
+            return;
+        }
+        if (id.toString().equals(suffix) && membershipApprovalAttempts.matchesStartedInitialCapture(id,
+                event.paymentIntentCustomer(), event.paymentIntentReceivedMinor(), event.paymentIntentDestination())) {
+            throw new StripeWebhookRetryableException("承認済みの初回会費とエスクローの連結を待っています");
+        }
     }
 
     private void publishCaptured(EscrowTransactionEntity escrow) {

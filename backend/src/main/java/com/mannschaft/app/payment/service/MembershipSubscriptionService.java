@@ -450,7 +450,7 @@ public class MembershipSubscriptionService {
         initialEligibility.requireBeneficiaryEligible(quote.beneficiaryId(), item.getTeamId(), item.getOrganizationId());
         var command = new MembershipChargeCommand(quote.fee().faceAmount(), quote.charge().payeeConnectAccountId(),
                 quote.customerId(), quote.payerId(), quote.itemId(), quote.organizationId(),
-                "membership-initial-" + attemptId, null, quote.paymentMethodId(), true, quote.beneficiaryId(),
+                MembershipApprovalAttemptStore.INITIAL_STRIPE_KEY_PREFIX + attemptId, null, quote.paymentMethodId(), true, quote.beneficiaryId(),
                 java.util.Map.of(), quote.charge());
         MembershipChargeResult result;
         try { result = connectChargeService.charge(command); }

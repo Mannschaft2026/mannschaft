@@ -19,6 +19,7 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.BillingInterval;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
+import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
@@ -57,6 +58,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
     @Autowired private MembershipSubscriptionRepository subscriptions;
     @Autowired private StripeWebhookEventRepository webhookEvents;
     @Autowired private WebhookIdempotencyService idempotency;
+    @Autowired private MembershipApprovalAttemptStore attempts;
     @PersistenceContext private EntityManager em;
     @Value("${mannschaft.stripe.webhook-secret}") private String secret;
 
@@ -66,6 +68,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
     private UUID subscriptionId;
     private Long itemId;
     private Long paymentId;
+    private UUID attemptId;
     private final String nonce = UUID.randomUUID().toString().substring(0, 12);
     private final String paymentIntentId = "pi_" + nonce;
     private final String eventId = "evt_" + nonce;
@@ -135,11 +138,49 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
         assertThat(ledger.findByEscrowTransactionIdOrderByCreatedAtAsc(escrowId)).isEmpty();
     }
 
+    @Test
+    void 正規の承認試行に紐づく初回会費はStripeから先着しても連結後に確定できる() throws Exception {
+        seed(true, EscrowStatus.AUTHORIZED);
+        attemptId = UUID.randomUUID();
+        var snapshot = """
+                {"itemId":%d,"payerId":%d,"beneficiaryId":%d,"customerId":"%s",
+                 "fee":{"chargeAmount":1025},"charge":{"stripeAccountId":"acct_%s"}}
+                """.formatted(itemId, PAYER, BENEFICIARY, customerId, nonce);
+        attempts.reserve(new MembershipApprovalAttemptStore.Attempt(attemptId, UUID.randomUUID(), "SUBSCRIBE",
+                itemId, BENEFICIARY, PAYER, "a".repeat(64), snapshot, "RESERVED", null, null));
+        assertThat(attempts.advance(attemptId, "RESERVED", "CONSUMING", null, null)).isTrue();
+        assertThat(attempts.advance(attemptId, "CONSUMING", "AUTHORIZED", null, null)).isTrue();
+        assertThat(attempts.advance(attemptId, "AUTHORIZED", "STARTED", null, null)).isTrue();
+        jdbc.update("UPDATE escrow_transactions SET stripe_payment_intent_id = NULL WHERE id = ?", bytes(escrowId));
+
+        postSucceeded(1025L, "membership-initial-" + attemptId).andExpect(status().is5xxServerError());
+        assertThat(webhookEvents.findByEventId(eventId).orElseThrow().getProcessStatus()).isEqualTo(WebhookProcessStatus.FAILED);
+        assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(ledger.findByEscrowTransactionIdOrderByCreatedAtAsc(escrowId)).isEmpty();
+        assertNoNotificationOrRefund();
+
+        jdbc.update("UPDATE escrow_transactions SET stripe_payment_intent_id = ? WHERE id = ?", paymentIntentId, bytes(escrowId));
+        postSucceeded(1025L, "membership-initial-" + attemptId).andExpect(status().isOk());
+        assertCommittedPayment(null);
+        assertThat(subscriptions.findById(subscriptionId).orElseThrow().getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
+    }
+
     private org.springframework.test.web.servlet.ResultActions postSucceeded(long received) throws Exception {
+        return postSucceeded(received, null);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions postSucceeded(long received, String requestKey) throws Exception {
         String payload = StripeWebhookPayloadFixture.event(eventId, "payment_intent.succeeded", """
                 {"object":"payment_intent","id":"%s","status":"succeeded","currency":"jpy",
-                 "amount":1025,"amount_received":%d,"customer":"%s","metadata":{}}
-                """.formatted(paymentIntentId, received, customerId));
+                 "amount":1025,"amount_received":%d,"customer":"%s","metadata":{},
+                 "transfer_data":{"destination":"acct_%s"}}
+                """.formatted(paymentIntentId, received, customerId, nonce));
+        if (requestKey != null) {
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var body = mapper.readTree(payload);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) body.path("request")).put("idempotency_key", requestKey);
+            payload = mapper.writeValueAsString(body);
+        }
         return mvc.perform(post("/api/v1/webhooks/stripe").contentType(MediaType.APPLICATION_JSON).content(payload)
                 .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, secret)));
     }
@@ -210,6 +251,7 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
         byte[] escrowBytes = bytes(escrowId);
         transactions.executeWithoutResult(tx -> {
             jdbc.update("DELETE FROM stripe_webhook_events WHERE event_id = ?", eventId);
+            if (attemptId != null) jdbc.update("DELETE FROM membership_approval_attempts WHERE id = ?", bytes(attemptId));
             jdbc.update("DELETE FROM ledger_entries WHERE escrow_transaction_id = ?", escrowBytes);
             jdbc.update("DELETE FROM member_payments WHERE id = ?", paymentId);
             if (subscriptionId != null) jdbc.update("DELETE FROM membership_subscriptions WHERE id = ?", bytes(subscriptionId));

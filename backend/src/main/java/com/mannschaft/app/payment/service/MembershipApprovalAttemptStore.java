@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class MembershipApprovalAttemptStore {
+    public static final String INITIAL_STRIPE_KEY_PREFIX = "membership-initial-";
     private final JdbcTemplate jdbc;
 
     public record Attempt(UUID id, UUID approvalId, String operation, long itemId, long beneficiaryId,
@@ -55,6 +56,23 @@ public class MembershipApprovalAttemptStore {
                         rs.getString("operation"), rs.getLong("item_id"), rs.getLong("beneficiary_id"),
                         rs.getLong("actor_id"), rs.getString("token_hash"), rs.getString("snapshot"), rs.getString("stage"),
                         rs.getString("initial_charge_id"), rs.getString("subscription_id")), approvalId.toString()).stream().findFirst();
+    }
+
+    /** Webhook 先着時は実行中の加入TXを待たず、先に commit 済みの本人承認とStripe決済内容を照合する。 */
+    public boolean matchesStartedInitialCapture(UUID attemptId, String customer, long receivedMinor, String destination) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM membership_approval_attempts
+                    WHERE id = UUID_TO_BIN(?) AND operation = 'SUBSCRIBE' AND stage = 'STARTED'
+                      AND created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 12 HOUR
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.customerId')) AS BINARY) = CAST(? AS BINARY)
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.fee.chargeAmount')) AS SIGNED) = ?
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.charge.stripeAccountId')) AS BINARY) = CAST(? AS BINARY)
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.itemId')) AS UNSIGNED) = item_id
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.payerId')) AS UNSIGNED) = actor_id
+                      AND CAST(JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.beneficiaryId')) AS UNSIGNED) = beneficiary_id
+                )
+                """, Boolean.class, attemptId.toString(), customer, receivedMinor, destination));
     }
 
     /** Stripe起票から業務行の確定まで同じ意図の同時実行を直列化する。 */

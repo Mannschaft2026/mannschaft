@@ -1898,6 +1898,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         Long paymentIntentReceivedMinor = null;
         String paymentIntentCurrency = null;
         String paymentIntentCustomer = null;
+        String paymentIntentDestination = null;
+        String requestIdempotencyKey = event.getRequest() == null ? null : event.getRequest().getIdempotencyKey();
         Map<String, String> metadata = Map.of();
         if (stripeObject instanceof PaymentIntent pi) {
             paymentIntentId = pi.getId();
@@ -1905,6 +1907,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             paymentIntentReceivedMinor = pi.getAmountReceived();
             paymentIntentCurrency = pi.getCurrency();
             paymentIntentCustomer = pi.getCustomer();
+            paymentIntentDestination = pi.getTransferData() == null ? null : pi.getTransferData().getDestination();
             if (pi.getMetadata() != null) {
                 metadata = Map.copyOf(pi.getMetadata());
             }
@@ -1936,7 +1939,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 event.getId(), eventType, paymentIntentStatus, refundId);
         return new EscrowWebhookEventInfo(event.getId(), eventType, livemode, paymentIntentId, paymentIntentStatus,
                 refundId, refundedAmountMinor, chargeAmountMinor, metadata, hasSucceededRefundSnapshot,
-                paymentIntentReceivedMinor, paymentIntentCurrency, paymentIntentCustomer);
+                paymentIntentReceivedMinor, paymentIntentCurrency, paymentIntentCustomer,
+                paymentIntentDestination, requestIdempotencyKey);
     }
 
     /** 署名検証済みのバージョン違いの Charge では、明示された状態と参照だけを照合する。 */
