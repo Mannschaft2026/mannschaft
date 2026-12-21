@@ -97,7 +97,7 @@ async function evidence(page: Page, info: TestInfo, name: string): Promise<void>
 }
 
 function chip(page: Page, team: TeamFixture) {
-  return page.getByTestId(`layer-chip-TEAM:${team.id}`)
+  return page.getByTestId(`layer-chip-TEAM:${team.id}`).filter({ visible: true })
 }
 
 function rgb(hex: string): string {
@@ -230,7 +230,7 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
       }
     }
     await expect(chip(owner, teams[3]!).getByTestId('layer-chip-dot')).toHaveCSS('background-color', rgb(knownColor))
-    await expect(owner.getByTestId(`layer-chip-more-TEAM:${teams[3]!.id}`)).toBeVisible()
+    await expect(owner.getByTestId(`layer-chip-more-TEAM:${teams[3]!.id}`).filter({ visible: true })).toHaveCount(1)
     await evidence(owner, info, '本人-スコープ自動色と予定TODOの色')
     const todoOnly = teams[1]!
     await chip(owner, todoOnly).click()
@@ -268,7 +268,7 @@ test.describe('CMP-260901-1246 スコープ自動色の実機', () => {
       expect(data.schedules.filter(entry => entry.content.title.startsWith(run))).toHaveLength(0)
       expect(data.todos.filter(entry => entry.title.startsWith(run))).toHaveLength(0)
       for (const team of teams) {
-        await expect(chip(page, team)).toHaveCount(0)
+        await expect(page.getByTestId(`layer-chip-TEAM:${team.id}`)).toHaveCount(0)
         await expect(page.getByText(team.name, { exact: true })).toHaveCount(0)
         if (team.scheduleTitle) await expect(page.getByText(team.scheduleTitle, { exact: true })).toHaveCount(0)
         if (team.todoTitle) await expect(page.getByText(team.todoTitle, { exact: true })).toHaveCount(0)
