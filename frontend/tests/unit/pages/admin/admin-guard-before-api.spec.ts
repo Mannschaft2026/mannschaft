@@ -75,7 +75,7 @@ beforeEach(() => {
   getDashboard.mockReset().mockResolvedValue({})
   listModules.mockReset().mockResolvedValue([])
   getFeedbacks.mockReset().mockResolvedValue({ data: [] })
-  getPromotions.mockReset().mockResolvedValue({ data: [], meta: { page: 0, size: 20, totalElements: 0, totalPages: 0 } })
+  getPromotions.mockReset().mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
   createPromotion.mockReset().mockResolvedValue({ data: { status: 'DRAFT' } })
   apiMock.mockReset().mockImplementation(async (url: string) =>
     url === '/api/v1/admin/member-permissions' ? { data: { permissions: [] } } : { data: [] },
