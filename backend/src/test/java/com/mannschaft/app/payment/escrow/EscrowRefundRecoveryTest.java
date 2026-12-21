@@ -7,6 +7,13 @@ import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.junit.jupiter.params.provider.EnumSource;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
@@ -28,7 +35,14 @@ class EscrowRefundRecoveryTest {
         var originals = mock(EscrowRefundApprovalService.class);
         var histories = mock(EscrowRefundReauthorizationRepository.class);
         var refunds = mock(RefundRepository.class);
-        var service = new EscrowRefundRecoveryService(charges, attempts, members, approvals, quotes, names, stripe, originals, histories, refunds);
+        var transactions = new TestTransactions();
+        var target = new EscrowRefundRecoveryService(charges, attempts, members, approvals, quotes, names, stripe, originals, histories, refunds, transactions);
+        var proxy = new ProxyFactory(target);
+        var interceptor = new TransactionInterceptor();
+        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        interceptor.setTransactionManager(transactions);
+        proxy.addAdvice(interceptor);
+        var service = (EscrowRefundRecoveryService) proxy.getProxy();
         UUID escrow = UUID.randomUUID(), attemptId = UUID.randomUUID(), account = UUID.randomUUID(), newApproval = UUID.randomUUID();
         var actor = new PaymentApprovalActor(7L, "new-session");
         long stripeAmount = bearer == FeeBearer.PAYER ? 100L : 105L;
@@ -56,7 +70,18 @@ class EscrowRefundRecoveryTest {
                 new StripePaymentProvider.EscrowReversalDetails("trr_old", "tr_old", 100, "jpy", metadata)));
         else when(stripe.retrieveEscrowReversal("tr_old", "trr_payee")).thenReturn(
                 new StripePaymentProvider.EscrowReversalDetails("trr_payee", "tr_old", 100, "jpy", Map.of()));
-        when(approvals.prepare(any())).thenReturn(newApproval);
+        when(approvals.prepare(any())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+            return newApproval;
+        });
+        when(names.resolveUserDisplayName(3L)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return "支払者名";
+        });
+        when(names.resolveScopeName("ORGANIZATION", 4L)).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return "受取組織名";
+        });
         if (bearer == FeeBearer.PAYEE) {
             assertThatThrownBy(() -> service.prepare(escrow, actor)).isInstanceOf(BusinessException.class);
             verify(approvals, never()).prepare(any());
@@ -66,6 +91,8 @@ class EscrowRefundRecoveryTest {
         }
         var prepared = service.prepare(escrow, actor);
         assertThat(prepared.transactionId()).isEqualTo(newApproval);
+        assertThat(prepared.payerName()).isEqualTo("支払者名");
+        assertThat(prepared.payeeName()).isEqualTo("受取組織名");
         verify(stripe, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString(), any());
         verify(stripe, never()).reverseTransfer(anyString(), anyLong(), anyString(), any());
 
@@ -78,5 +105,19 @@ class EscrowRefundRecoveryTest {
         assertThatThrownBy(() -> service.prepare(escrow, new PaymentApprovalActor(8L, "other-session")))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(stripe);
+    }
+
+    private static class TestTransactions extends AbstractPlatformTransactionManager {
+        @Override
+        protected Object doGetTransaction() { return new Object(); }
+
+        @Override
+        protected void doBegin(Object tx, TransactionDefinition definition) {}
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {}
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {}
     }
 }

@@ -4,18 +4,19 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.*;
 import com.mannschaft.app.common.*;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MemberRefundAttemptEntity;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import java.util.*;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.*;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 結果不明の試行を元実行者が再認証し、Stripe の既存返金だけを照合する。 */
 @Service
-@RequiredArgsConstructor
 public class EscrowRefundRecoveryService {
     private final ConnectChargeService charges;
     private final EscrowRefundAttemptRepository attempts;
@@ -27,23 +28,51 @@ public class EscrowRefundRecoveryService {
     private final EscrowRefundApprovalService originals;
     private final EscrowRefundReauthorizationRepository histories;
     private final RefundRepository refunds;
+    private final TransactionTemplate preparationTransaction;
     private final SecretTokenVault vault = new SecretTokenVault();
+
+    public EscrowRefundRecoveryService(ConnectChargeService charges, EscrowRefundAttemptRepository attempts,
+            MemberRefundAttemptRepository memberAttempts, PaymentApprovalService approvals, EscrowRefundQuoteStore quotes,
+            NameResolverService names, StripePaymentProvider stripe, EscrowRefundApprovalService originals,
+            EscrowRefundReauthorizationRepository histories, RefundRepository refunds,
+            PlatformTransactionManager transactionManager) {
+        this.charges = charges;
+        this.attempts = attempts;
+        this.memberAttempts = memberAttempts;
+        this.approvals = approvals;
+        this.quotes = quotes;
+        this.names = names;
+        this.stripe = stripe;
+        this.originals = originals;
+        this.histories = histories;
+        this.refunds = refunds;
+        this.preparationTransaction = new TransactionTemplate(transactionManager);
+    }
 
     private record Details(EscrowRefundAttempt attempt, ConnectChargeService.RefundQuote quote,
                            StripePaymentProvider.EscrowRefundDetails refund) { }
 
-    @Transactional
+    private record PreparedRecovery(UUID approvalId, ConnectChargeService.RefundQuote quote) { }
+
     public EscrowRefundApprovalService.Prepared prepare(UUID escrowId, PaymentApprovalActor actor) {
-        var details = details(escrowId, actor);
-        var binding = binding(details, actor);
-        UUID approvalId = approvals.prepare(binding);
-        quotes.save(approvalId, actor, escrowId, details.quote().transferId(), vault.hash(binding.toString()));
-        var q = details.quote();
-        return new EscrowRefundApprovalService.Prepared(approvalId, escrowId, "REFUND_RECOVERY", q.currency(),
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        // 現権限・Stripe の正本確認と承認登録を同じロック内で完了する。表示は確定した見積のスコープから解決する。
+        var prepared = Objects.requireNonNull(preparationTransaction.execute(status -> prepareForUpdate(escrowId, actor)));
+        var q = prepared.quote();
+        return new EscrowRefundApprovalService.Prepared(prepared.approvalId(), escrowId, "REFUND_RECOVERY", q.currency(),
                 q.feeBearer(), q.settlementAmount(), q.stripeRefundAmount(), q.residualBefore(),
                 scopeName(q.payerScopeKind(), q.payerScopeId()), scopeName(q.payeeScopeKind(), q.payeeScopeId()),
                 q.sourceKind(), q.sourceId(), q.sourceParticipantId(), q.explicitTransferReversal(),
                 q.reverseTransfer(), q.refundApplicationFee());
+    }
+
+    private PreparedRecovery prepareForUpdate(UUID escrowId, PaymentApprovalActor actor) {
+        var details = details(escrowId, actor);
+        var binding = binding(details, actor);
+        UUID approvalId = approvals.prepare(binding);
+        var quote = details.quote();
+        quotes.save(approvalId, actor, escrowId, quote.transferId(), vault.hash(binding.toString()));
+        return new PreparedRecovery(approvalId, quote);
     }
 
     @Transactional

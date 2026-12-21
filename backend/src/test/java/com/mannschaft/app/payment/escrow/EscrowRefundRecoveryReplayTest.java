@@ -8,6 +8,7 @@ import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.repository.MemberRefundAttemptRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -35,7 +36,8 @@ class EscrowRefundRecoveryReplayTest {
         var originals = mock(EscrowRefundApprovalService.class);
         var histories = mock(EscrowRefundReauthorizationRepository.class);
         var refunds = mock(RefundRepository.class);
-        var service = new EscrowRefundRecoveryService(charges, attempts, members, approvals, quotes, names, stripe, originals, histories, refunds);
+        var service = new EscrowRefundRecoveryService(charges, attempts, members, approvals, quotes, names, stripe, originals, histories,
+                refunds, mock(PlatformTransactionManager.class));
         UUID escrow = UUID.randomUUID(), attemptId = UUID.randomUUID(), account = UUID.randomUUID(), approval = UUID.randomUUID();
         var actor = new PaymentApprovalActor(7L, "new-session");
         long stripeAmount = bearer == FeeBearer.PAYER ? 100L : 105L;
