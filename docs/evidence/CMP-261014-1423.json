@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1423",
+  "scope": "app",
+  "implementation": {
+    "pr": 6096,
+    "sha": "3155e161a0555ca0f7935c1c9773dfc5ba634bd9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "未使用の時給削除ファサードと削除専用の認可入口を撤去する。",
+      "tests": [
+        {
+          "name": "削除専用クラスと入口が提供されていないこと",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateNoDeleteTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者は時給を登録・訂正できる。同一適用日の訂正は既存行に反映され、別日の履歴を保持する。0円を拒否し、未来の改定は適用日から有効になる。",
+      "tests": [
+        {
+          "name": "時給設定サービスの登録・同日訂正",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateServiceTest.java"
+        },
+        {
+          "name": "実画面での登録・同日訂正・再読み込みと、実 API での未来改定確認",
+          "evidence": "docs/evidence/CMP-261014-1423-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理画面と時給履歴の既存の権限境界を維持する。",
+      "tests": [
+        {
+          "name": "役割別の時給参照・設定契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "管理者・一般メンバー・非所属ユーザーの実機確認と探索",
+          "evidence": "docs/evidence/CMP-261014-1423-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50812653181
+    },
+    {
+      "runId": 50812652985
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1423-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1423-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1423-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧版では未使用の時給削除ファサードと削除専用の認可入口が提供されていた。",
+      "test": "削除専用クラスと認可入口が提供されていないことを確認する2テスト",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6096",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50812653181"
+    }
+  ]
+}
