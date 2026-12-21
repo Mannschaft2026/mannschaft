@@ -90,10 +90,13 @@ test.beforeAll(async ({ request }) => {
   expect(flagsResponse.status()).toBe(200)
   const flags = (await flagsResponse.json()).data as { flagKey: string; enabled: boolean }[]
   expect(flags.find(f => f.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED')?.enabled).toBe(!closed)
-  if (!closed) expect(flags.find(f => f.flagKey === 'FEATURE_PROMOTION_ENABLED')?.enabled).toBe(true)
   if (closed) return
   try {
     for (const actor of Object.keys(accounts) as Actor[]) await signIn(actor)
+    const adminFlags = await api('operator').get('/api/v1/system-admin/feature-flags')
+    expect(adminFlags.status()).toBe(200)
+    const allFlags = (await adminFlags.json()).data as { flagKey: string; isEnabled: boolean }[]
+    expect(allFlags.find(f => f.flagKey === 'FEATURE_PROMOTION_ENABLED')?.isEnabled).toBe(true)
     await makeScope('teams')
     await makeScope('organizations')
   } catch (error) { const failures = await cleanup(); throw new AggregateError([error, ...failures.map(f => new Error(f))], 'fixture 準備失敗') }
@@ -206,3 +209,29 @@ for (const index of [0, 1]) {
     expect((await api('deputy').delete(`${base(scope)}/${id}`)).status()).toBe(204)
   })
 }
+
+test('画面ページングとスコープ切替で一覧を再取得する', async ({ browser, baseURL }) => {
+  test.skip(closed, '開放環境で検証')
+  const team = scopes[0]!
+  const org = scopes[1]!
+  const context = await browser.newContext({ baseURL, locale: 'ja-JP' })
+  contexts.add(context)
+  const page = await context.newPage()
+  const calls: string[] = []
+  page.on('request', r => {
+    const url = new URL(r.url())
+    if (/\/api\/v1\/(teams|organizations)\/\d+\/promotions/.test(url.pathname)) calls.push(`${r.method()} ${url.pathname}`)
+  })
+  await loginViaApi(page, { email: accounts.admin, password: password() }, { apiBaseUrl: API, deferNavigation: true })
+  await page.goto(`/admin/promotions?scopeType=team&scopeId=${team.numericId}`, { waitUntil: 'domcontentloaded' })
+  const pager = page.getByTestId('promotion-pagination')
+  await expect(pager).toContainText('1 / 3 (50)', { timeout: 60_000 })
+  await pager.getByRole('button', { name: '次へ' }).click()
+  await expect(pager).toContainText('2 / 3 (50)')
+  await page.getByRole('combobox', { name: '対象種別' }).click()
+  await page.getByRole('option', { name: '組織', exact: true }).click()
+  await page.getByPlaceholder('スコープID').fill(String(org.numericId))
+  await page.getByTestId('promotion-load').click()
+  await expect(pager).toContainText('1 / 3 (50)', { timeout: 60_000 })
+  expect(calls.every(call => /^GET \/api\/v1\/(teams|organizations)\/\d+\/promotions$/.test(call))).toBe(true)
+})
