@@ -72,6 +72,11 @@ public class PaymentApprovalService {
         if (id == null || !store.consume(id.toString(), binding)) throw required();
     }
 
+    /** 起票できることが確定する前は、同じ承認の状態を読み取るだけにする。 */
+    public void requireVerified(UUID id, PaymentApprovalStore.ApprovalBinding binding) {
+        if (id == null || !store.isVerified(id.toString(), binding)) throw required();
+    }
+
     public void requireConsumed(UUID id, PaymentApprovalStore.ApprovalBinding binding) {
         if (id == null || !store.isConsumed(id.toString(), binding)) throw required();
     }

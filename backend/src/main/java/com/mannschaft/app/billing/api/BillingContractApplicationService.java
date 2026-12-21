@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.BillingContractService.ContractResult;
@@ -41,7 +43,6 @@ public class BillingContractApplicationService {
     /** F20.1 実決済（D-4）: 月額をマスタから解決（NULL=無償フロー / 非 NULL=決済フロー）。 */
     private final com.mannschaft.app.billing.BillingPriceResolver priceResolver;
     /** F20.1 実決済（D-4）: 決済フローのオーケストレーション（PENDING 起票→Checkout 生成→補償）。 */
-    private final com.mannschaft.app.billing.BillingCheckoutService checkoutService;
 
     // ============================================================
     // 作成（PLAN / ADDON）— Idempotency-Key 必須
@@ -65,6 +66,9 @@ public class BillingContractApplicationService {
         if (existing != null) {
             BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(existing).orElse(null);
             if (contract != null) {
+                if (contract.getPriceJpySnapshot() != null && contract.getPriceJpySnapshot() > 0) {
+                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                }
                 return toResponse(contract, grantedKeysOf(contract));
             }
             // 記録はあるが契約が見つからない（TTL 内に物理削除は起きない想定）＝再実行に倒す。
@@ -74,7 +78,7 @@ public class BillingContractApplicationService {
         Long organizationId = tenantOrganizationResolver.resolveForCreate(scopeKind, scopeId);
 
         // D-4: 価格をマスタから解決。NULL=無償ワンクリック（即 ACTIVE＋発行）／非 NULL=Checkout 決済フロー
-        // （PENDING＋entitlements 未発行・入金 webhook で ACTIVE 化）。既存無償契約には遡及しない。
+        // （後続の正規見積りへ誘導）。既存無償契約には遡及しない。
         // 0 円は「0 円と明示された無償プラン」として無償扱い（0 円サブスクの Checkout は成立しない）。
         // 価格が未設定（NULL）のプランは無償扱いにせず PLAN_PRICE_NOT_CONFIGURED を投げて契約自体を拒否する
         // （resolver 側の requireConfigured。早馬・課金事故対応 2026-09-22。null が返るのは planKey 自体が
@@ -91,12 +95,8 @@ public class BillingContractApplicationService {
             return toResponse(result, null);
         }
 
-        // 決済フロー: PENDING 起票→Checkout 生成。冪等キーには PENDING 契約 ID を紐付ける。
-        com.mannschaft.app.billing.BillingCheckoutService.PaidCheckoutResult paid =
-                checkoutService.startPaidContract(scopeKind, scopeId, organizationId, contractKind,
-                        request.planKey(), request.featureKey(), priceJpy, operatorUserId);
-        idempotencyService.store(operatorUserId, idempotencyKey, paid.pending().contractId());
-        return toResponse(paid.pending(), paid.checkoutUrl());
+        // 旧有料入口は見積と本人確認を持たないため、正規の見積・承認画面へ誘導する。
+        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
     // ============================================================
