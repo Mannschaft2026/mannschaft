@@ -16,11 +16,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -47,8 +49,9 @@ class PaymentAuthorizationServiceTest {
 
     @BeforeEach
     void wireAuthorization() {
-        service = new PaymentAuthorizationService(paymentItemService, new ScopeContentAccessGate(accessControlService, null),
-                parentalConsentService, careLinkService, proxyInputContext);
+        var scopeAccess = new ScopeContentAccessGate(accessControlService, null, null, null,
+                parentalConsentService, careLinkService);
+        service = new PaymentAuthorizationService(paymentItemService, scopeAccess, proxyInputContext);
     }
 
     private static final Long PAYER_ID = 100L;
@@ -356,15 +359,27 @@ class PaymentAuthorizationServiceTest {
             when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
 
             assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            verifyNoInteractions(careLinkService);
         }
 
         @Test
         @DisplayName("見守り PARENT（user_care_links ACTIVE）なら true")
         void 見守り親はtrue() {
             when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(false);
-            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
+            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                return true;
+            });
 
-            assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            } finally {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+            var checks = inOrder(parentalConsentService, careLinkService);
+            checks.verify(parentalConsentService).isApprovedGuardian(PAYER_ID, BENEFICIARY_ID);
+            checks.verify(careLinkService).isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID);
         }
 
         @Test

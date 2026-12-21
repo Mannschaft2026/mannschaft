@@ -5,7 +5,6 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
-import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +28,7 @@ import java.util.Set;
  *       TEAM は応援者も所属していれば可、ORGANIZATION は配下チームの応援者を除外する。</li>
  *   <li><b>設定 ON（既定）</b>: 全スコープで純 SUPPORTER を除外する。TEAM は {@code hasRoleOrAbove(.., "TEAM", "MEMBER")}。
  *       ORGANIZATION は {@code hasRoleOrAbove(.., "ORGANIZATION", "MEMBER")} または
- *       {@link OrganizationMembershipService#isInOrgDistributionAudience}（配下チームの MEMBER を許容）。</li>
+ *       共通の所属照会による配下チームの MEMBER を許容する。</li>
  *   <li>退会済み・inactive は上記の判定が {@code left_at IS NULL} 等で除外する。</li>
  *   <li>スコープ（team / org）が未設定の不整合データは判定不能のため<b>非適格</b>（fail-closed・症状を隠さない）。</li>
  * </ul>
@@ -56,7 +55,6 @@ public class PaymentBeneficiaryEligibilityGate {
     private final PaymentBeneficiaryBatchEligibility batchEligibility;
     private final ScopeContentAccessGate scopeAccess;
     private final PaymentBeneficiarySettingService paymentBeneficiarySettingService;
-    private final OrganizationMembershipService organizationMembershipService;
     private final ParentalConsentService parentalConsentService;
     private final CareLinkService careLinkService;
 
@@ -101,10 +99,7 @@ public class PaymentBeneficiaryEligibilityGate {
             return false;
         }
 
-        // 組織配下 MEMBER の追加判定は、会員のみに制限する場合に従来どおり評価する。
-        return scopeAccess.isBeneficiaryMemberForWrite(beneficiaryUserId, scopeId, scopeType, memberOnly)
-                || (memberOnly && "ORGANIZATION".equals(scopeType)
-                    && organizationMembershipService.isInOrgDistributionAudience(scopeId, beneficiaryUserId, false));
+        return scopeAccess.isBeneficiaryMemberForWrite(beneficiaryUserId, scopeId, scopeType, memberOnly);
     }
 
     /**

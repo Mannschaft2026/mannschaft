@@ -1,5 +1,9 @@
 package com.mannschaft.app.common;
 
+import com.mannschaft.app.auth.service.ParentalConsentService;
+import com.mannschaft.app.family.service.CareLinkService;
+import com.mannschaft.app.organization.service.OrganizationMembershipService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -30,7 +34,7 @@ import java.util.stream.Collectors;
  * <p>{@code DefaultAccessControlService}（role ドメイン）はクラス単位の {@code @Transactional} を持つため、
  * そこへ公開メソッドを足すと、その全てが他ドメイン（membership）の Repository へ推移的に到達するトランザクション入口になる
  * （番人 D-3T の新規違反）。本部品はトランザクションを開かず、{@link AccessControlService} の既存の照会と
- * 共通基盤の {@link MembersOnlyTeamQuery} だけを組み合わせる。</p>
+ * 正規の読み取り照会を組み合わせる。</p>
  *
  * <p>呼び出し側は、中身を返す読み取りに {@link #checkScopeContentAccess} 系、中身を返さない書き込みに
  * {@link #checkMembershipForWrite} を使い、{@code checkMembership} / {@code isMember} を直接呼ばない
@@ -65,12 +69,27 @@ public class ScopeContentAccessGate {
     private final MembersOnlyTeamQuery membersOnlyTeamQuery;
     private final TeamRecipientAccessQuery teamRecipientAccessQuery;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    private final OrganizationMembershipService organizationMembershipService;
+    private final ParentalConsentService parentalConsentService;
+    private final CareLinkService careLinkService;
+
+    @Autowired
     public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
-                                  TeamRecipientAccessQuery teamRecipientAccessQuery) {
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery,
+                                  OrganizationMembershipService organizationMembershipService,
+                                  ParentalConsentService parentalConsentService, CareLinkService careLinkService) {
         this.accessControlService = accessControlService;
         this.membersOnlyTeamQuery = membersOnlyTeamQuery;
         this.teamRecipientAccessQuery = teamRecipientAccessQuery;
+        this.organizationMembershipService = organizationMembershipService;
+        this.parentalConsentService = parentalConsentService;
+        this.careLinkService = careLinkService;
+    }
+
+    /** 決済の受益者・後見判定を使わない単体テスト用。 */
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery) {
+        this(accessControlService, membersOnlyTeamQuery, teamRecipientAccessQuery, null, null, null);
     }
 
     /** 宛先の一括判定（{@link #filterAccessibleUserIdsInTeam}）を使わない構成（単体テスト等）用。 */
@@ -289,9 +308,24 @@ public class ScopeContentAccessGate {
 
     /** 受益者に適用するスコープ所属を照会する。権限判定と配下組織の応援者条件は既存の定義に従う。 */
     public boolean isBeneficiaryMemberForWrite(Long userId, Long scopeId, String scopeType, boolean memberOnly) {
-        return memberOnly
-                ? accessControlService.hasRoleOrAbove(userId, scopeId, scopeType, "MEMBER")
-                : accessControlService.isMemberOrDescendant(userId, scopeId, scopeType, false);
+        if (!memberOnly) {
+            return accessControlService.isMemberOrDescendant(userId, scopeId, scopeType, false);
+        }
+        return accessControlService.hasRoleOrAbove(userId, scopeId, scopeType, "MEMBER")
+                || ("ORGANIZATION".equals(scopeType)
+                    && organizationMembershipService.isInOrgDistributionAudience(scopeId, userId, false));
+    }
+
+    /**
+     * 払い手が受益者の承認済み保護者または有効な見守り PARENT かを現在の状態で照会する。
+     * 本人払いの判定は呼び出し側が行う。
+     */
+    public boolean isApprovedPaymentGuardian(Long guardianUserId, Long beneficiaryUserId) {
+        if (guardianUserId == null || beneficiaryUserId == null || guardianUserId.equals(beneficiaryUserId)) {
+            return false;
+        }
+        return parentalConsentService.isApprovedGuardian(guardianUserId, beneficiaryUserId)
+                || careLinkService.isActiveParentWatcher(guardianUserId, beneficiaryUserId);
     }
 
     /**
