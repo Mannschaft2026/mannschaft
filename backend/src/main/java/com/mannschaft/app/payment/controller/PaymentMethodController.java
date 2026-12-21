@@ -37,13 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "支払い方法（SetupIntent）")
 @RequiredArgsConstructor
 public class PaymentMethodController {
-    private static final String SELF_SCOPE = "署名検証済みの本人に属するStripe Customerとカード登録だけを扱う";
-
     private final MembershipCardApprovalService cards;
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit rateLimit;
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("署名検証済みの本人とセッション、および本人のStripe Customerを承認に束縛する")
     @PostMapping("/setup-intent/approvals/prepare")
     @Operation(operationId = "prepareMembershipCardSetupApproval", summary = "カード登録の本人確認を準備する")
     public ApiResponse<Prepared> prepare(HttpServletRequest request) {
@@ -51,7 +49,7 @@ public class PaymentMethodController {
         return ApiResponse.of(new Prepared(approvals.prepare(cards.binding(actor))));
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("承認の本人とセッションに一致するパスキー確認だけを開始する")
     @PostMapping("/setup-intent/approvals/passkey/begin")
     @Operation(operationId = "beginMembershipCardSetupApprovalPasskey", summary = "カード登録のパスキー確認を開始する")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> beginPasskey(
@@ -60,7 +58,7 @@ public class PaymentMethodController {
         return approvals.beginPasskey(body.approvalId(), cards.binding(actor));
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("承認の本人とセッションに一致するパスキーの応答だけを確認する")
     @PostMapping("/setup-intent/approvals/passkey/complete")
     @Operation(operationId = "completeMembershipCardSetupApprovalPasskey", summary = "カード登録のパスキー確認を完了する")
     public ApiResponse<String> completePasskey(HttpServletRequest request, @Valid @RequestBody Passkey body) {
@@ -69,7 +67,7 @@ public class PaymentMethodController {
         return ApiResponse.of("success");
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("承認の本人とセッションを照合し、確認済みの本人メールにのみ送る")
     @PostMapping("/setup-intent/approvals/email/send")
     @Operation(operationId = "sendMembershipCardSetupApprovalEmailCode", summary = "カード登録の確認コードを登録メールに送る")
     public ApiResponse<MfaEmailSendResponse> sendEmail(
@@ -78,7 +76,7 @@ public class PaymentMethodController {
         return ApiResponse.of(approvals.sendEmail(body.approvalId(), cards.binding(actor)));
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("承認の本人とセッション、および本人の登録メールに結び付くコードだけを照合する")
     @PostMapping("/setup-intent/approvals/email/verify")
     @Operation(operationId = "verifyMembershipCardSetupApprovalEmailCode", summary = "カード登録の確認コードを照合する")
     public ApiResponse<String> verifyEmail(HttpServletRequest request, @Valid @RequestBody EmailCode body) {
@@ -87,7 +85,7 @@ public class PaymentMethodController {
         return ApiResponse.of("success");
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("本人と現セッションが確認した承認だけを消費し、本人のStripe Customerの登録を開始する")
     @PostMapping("/setup-intent")
     @Operation(summary = "本人確認後にカード登録を開始する")
     public ResponseEntity<ApiResponse<SetupIntentResponse>> createSetupIntent(
@@ -101,7 +99,7 @@ public class PaymentMethodController {
                 .build()));
     }
 
-    @SelfScopedEndpoint(SELF_SCOPE)
+    @SelfScopedEndpoint("本人と承認時のセッションに一致する登録試行からだけ本人の既定カードを更新する")
     @PostMapping("/confirm")
     @Operation(summary = "Stripeで確認済みのカードを既定に設定する")
     public ApiResponse<PaymentMethodResponse> confirmPaymentMethod(
