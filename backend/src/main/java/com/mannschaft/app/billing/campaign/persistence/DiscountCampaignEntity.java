@@ -22,6 +22,8 @@ public class DiscountCampaignEntity extends UuidV7Entity {
     @Column(nullable = false, length = 20) private String status;
     private UUID currentRevisionId;
     @Version private long version;
+    @Column(nullable = false, updatable = false) private UUID creationRequestId;
+    @Column(nullable = false, updatable = false, length = 64) private String creationRequestHash;
     @Column(nullable = false) private Long createdBy;
     @Column(nullable = false) private Long updatedBy;
     @Column(nullable = false) private Instant createdAt;

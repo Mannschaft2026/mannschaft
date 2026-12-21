@@ -20,6 +20,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
     private static final String CAMPAIGNS = "/api/v1/system-admin/discount-campaigns";
+    private static final String PROMOTION_FLAG = "FEATURE_PROMOTION_ENABLED";
     private static final String SYSTEM_ADMIN_ID = "1";
     private static final String DRAFT = """
             {
@@ -59,11 +62,16 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
             plans.save(PlanEntity.builder().planKey("FULL").displayNameKey("test.full")
                     .descriptionKey("test.full.description").baseMonthlyPriceJpy(1_250).enabled(true).build());
         }
-        flags.findByFlagKey(ExtendedScopeGate.CLOSURE_KEY).ifPresentOrElse(
-                flag -> flag.updateFlag(true, 1L),
-                () -> flags.save(FeatureFlagEntity.builder()
-                        .flagKey(ExtendedScopeGate.CLOSURE_KEY).isEnabled(true).build()));
+        setFlag(ExtendedScopeGate.CLOSURE_KEY, true);
+        setFlag(PROMOTION_FLAG, true);
         evictFlag();
+    }
+
+    private void setFlag(String key, boolean enabled) {
+        flags.findByFlagKey(key).ifPresentOrElse(
+                flag -> flag.updateFlag(enabled, 1L),
+                () -> flags.save(FeatureFlagEntity.builder()
+                        .flagKey(key).isEnabled(enabled).build()));
     }
 
     @AfterEach
@@ -71,7 +79,19 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
         Cache cache = cacheManager.getCache("featureFlags");
         if (cache != null) {
             cache.evict(ExtendedScopeGate.CLOSURE_KEY);
+            cache.evict(PROMOTION_FLAG);
         }
+    }
+
+    @Test
+    void disablingPromotionRejectsDraftCreation() throws Exception {
+        setFlag(PROMOTION_FLAG, false);
+        evictFlag();
+        mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
     }
 
     @Test
@@ -86,7 +106,9 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void createAndUpdateDraftRejectsStaleVersion() throws Exception {
+        UUID key = UUID.randomUUID();
         String created = mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(DRAFT))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
@@ -94,6 +116,11 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         var campaign = json.readTree(created).path("data");
         String path = CAMPAIGNS + "/" + campaign.path("id").asText();
+        mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(campaign.path("id").asText()));
         ObjectNode update = (ObjectNode) json.readTree(DRAFT);
         update.put("expectedVersion", campaign.path("version").asLong())
                 .put("discountBps", 2_000);
@@ -111,5 +138,20 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.scopeKinds").isArray())
                 .andExpect(jsonPath("$.data.scopeKinds.length()").value(2))
                 .andExpect(jsonPath("$.data.discountBps").value(2_000));
+    }
+
+    @Test
+    void reusingCreateKeyWithDifferentTermsIsRejected() throws Exception {
+        UUID key = UUID.randomUUID();
+        mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isCreated());
+        ObjectNode different = (ObjectNode) json.readTree(DRAFT);
+        different.put("discountBps", 2_000);
+        mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(different.toString()))
+                .andExpect(status().isConflict());
     }
 }

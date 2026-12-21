@@ -27,6 +27,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -70,7 +71,12 @@ public class DiscountCampaignAdminService {
     }
 
     @Transactional
-    public DiscountCampaignResponse create(long actorId, DiscountCampaignDraftRequest request) {
+    public DiscountCampaignResponse create(long actorId, UUID requestKey, String requestHash,
+                                           DiscountCampaignDraftRequest request) {
+        var known = findCreated(actorId, requestKey, requestHash);
+        if (known.isPresent()) {
+            return known.get();
+        }
         validate(request);
         if (request.expectedVersion() != null) {
             throw new BusinessException(CommonErrorCode.COMMON_001);
@@ -78,9 +84,19 @@ public class DiscountCampaignAdminService {
         Instant now = clock.instant();
         var campaign = campaigns.saveAndFlush(DiscountCampaignEntity.builder()
                 .name(request.name().strip()).status(DRAFT)
+                .creationRequestId(requestKey).creationRequestHash(requestHash)
                 .createdBy(actorId).updatedBy(actorId)
                 .createdAt(now).updatedAt(now).build());
         return writeDraft(campaign, 1, actorId, request, now);
+    }
+
+    public Optional<DiscountCampaignResponse> findCreated(long actorId, UUID requestKey, String requestHash) {
+        return campaigns.findByCreatedByAndCreationRequestId(actorId, requestKey).map(campaign -> {
+            if (!campaign.getCreationRequestHash().equals(requestHash)) {
+                throw new BusinessException(CommonErrorCode.COMMON_003);
+            }
+            return toResponses(List.of(campaign)).getFirst();
+        });
     }
 
     @Transactional
@@ -169,6 +185,7 @@ public class DiscountCampaignAdminService {
                 .map(plan -> plan.getPlanKey()).collect(Collectors.toSet());
         var activeAddonKeys = features.findAllById(addonKeys).stream()
                 .filter(addon -> Boolean.TRUE.equals(addon.getEnabled()) && Boolean.TRUE.equals(addon.getAddonAvailable()))
+                .filter(addon -> !Integer.valueOf(0).equals(addon.getAddonPriceJpy()))
                 .filter(addon -> !addon.getFeatureKey().startsWith(FeatureKeys.CATALOG_HIDDEN_PREFIX))
                 .map(addon -> addon.getFeatureKey()).collect(Collectors.toSet());
         if (!activePlanKeys.containsAll(planKeys) || !activeAddonKeys.containsAll(addonKeys)) {

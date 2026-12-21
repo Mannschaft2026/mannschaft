@@ -1,7 +1,9 @@
 CREATE TABLE discount_campaigns (
  id BINARY(16) NOT NULL PRIMARY KEY, name VARCHAR(200) NOT NULL,
  status VARCHAR(20) NOT NULL, current_revision_id BINARY(16), version BIGINT NOT NULL DEFAULT 0,
+ creation_request_id BINARY(16) NOT NULL, creation_request_hash VARCHAR(64) NOT NULL,
  created_by BIGINT NOT NULL, updated_by BIGINT NOT NULL, created_at DATETIME(6) NOT NULL, updated_at DATETIME(6) NOT NULL,
+ CONSTRAINT uq_discount_campaign_create_request UNIQUE (created_by, creation_request_id),
  CONSTRAINT chk_discount_campaign_status CHECK (status IN ('DRAFT','PUBLISHED','STOPPED'))
 );
 CREATE TABLE discount_campaign_revisions (

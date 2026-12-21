@@ -15,6 +15,8 @@ public interface DiscountCampaignRepository extends JpaRepository<DiscountCampai
     @Query("select c from DiscountCampaignEntity c where c.id = :id")
     Optional<DiscountCampaignEntity> findByIdForUpdate(@Param("id") UUID id);
 
+    Optional<DiscountCampaignEntity> findByCreatedByAndCreationRequestId(Long createdBy, UUID creationRequestId);
+
     List<DiscountCampaignEntity> findAllByOrderByIdAsc(Pageable pageable);
     List<DiscountCampaignEntity> findAllByIdGreaterThanOrderByIdAsc(UUID id, Pageable pageable);
 }
