@@ -12,8 +12,10 @@ import com.mannschaft.app.auth.repository.RefreshTokenRepository;
 import com.mannschaft.app.auth.util.UserAgentParser;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.util.SessionHashUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,6 +49,7 @@ public class AuthSessionService {
 
     // セッション上限
     private static final int MAX_ACTIVE_SESSIONS = 10;
+    private static final int SESSION_LIMIT_PASSES = 3;
 
     // ========================================
     // ログアウト
@@ -56,39 +59,40 @@ public class AuthSessionService {
      * 単一デバイスからのログアウトを行う。
      * Refresh Token失効 + JTIブラックリスト追加。
      *
-     * @param refreshTokenHash Refresh TokenのSHA-256ハッシュ
-     * @param jti              Access TokenのJTI
-     * @param expEpoch         Access Tokenの有効期限（epoch秒）
+     * @param userId           署名検証済みAccess Tokenの所有者
+     * @param refreshTokenHash Refresh TokenのSHA-256ハッシュ（nullable）
+     * @param jti              署名検証済みAccess TokenのJTI
+     * @param expEpoch         署名検証済みAccess Tokenの有効期限（epoch秒）
      */
     @Transactional
-    public void logout(String refreshTokenHash, String jti, long expEpoch) {
-        // 1. RefreshToken失効
-        refreshTokenRepository.findByTokenHash(refreshTokenHash)
+    public void logout(Long userId, String refreshTokenHash, String jti, long expEpoch) {
+        // Cookieの提示だけでは所有者を信頼せず、検索条件を署名済み本人に束縛する。
+        if (refreshTokenHash != null && !refreshTokenHash.isBlank()) {
+            refreshTokenRepository.findByTokenHashAndUserId(refreshTokenHash, userId)
                 .ifPresent(token -> {
                     token.revoke();
-                    Long userId = token.getUserId();
 
-                    // 2. JTIブラックリスト追加（残存TTL）
-                    // Instant.now() で UTC epoch 秒を正確に取得する。
-                    // LocalDateTime.now().toEpochSecond(UTC) は JVM TZ が非 UTC の場合にズレが生じるため使用禁止。
-                    long remainingTtl = expEpoch - Instant.now().getEpochSecond();
-                    // Valkey 障害時も @Transactional によるDB ロールバックを防ぐため try-catch で囲む。
-                    // リフレッシュトークンは DB 側で失効済みのため新トークン発行は不可。
-                    // アクセストークンは最大 remainingTtl 秒後に自然失効する（許容範囲）。
-                    try {
-                        authTokenService.addJtiToBlacklist(jti, remainingTtl);
-                    } catch (Exception e) {
-                        log.error("ログアウト時のJTIブラックリスト追加失敗（アクセストークンが{}秒有効なままになる可能性）: jti={}, error={}",
-                                remainingTtl, jti, e.getMessage());
-                    }
-
-                    // 3. session_hash 計算（refresh_token の jti から）
+                    // 既存監査のsession_hashはrefresh_tokenのjtiを基点とする。
                     String sessionHash = token.getJti() != null && !token.getJti().isBlank()
                             ? SessionHashUtil.hash(token.getJti()) : null;
 
-                    // 4. イベント発行
                     eventPublisher.publish(new LogoutEvent(userId, 1, LogoutType.SESSION, null, sessionHash));
                 });
+        }
+
+        // Refresh Cookieが無い・不正・別人のものでも、現在のAccess Tokenは本人の署名済みJTIで失効する。
+        // InstantでUTC epoch秒を取得する（JVM既定TZの壁時計をUTCとして扱わない）。
+        long remainingTtl = expEpoch - Instant.now().getEpochSecond();
+        if (jti == null || jti.isBlank() || remainingTtl <= 0) {
+            return;
+        }
+        try {
+            authTokenService.addJtiToBlacklist(jti, remainingTtl);
+        } catch (Exception e) {
+            // Valkeyの既存fail-open方針を維持する。DB操作の例外は捕捉せず失敗を呼出元へ伝える。
+            log.error("ログアウト時のJTIブラックリスト追加失敗（アクセストークンが{}秒有効なままになる可能性）: userId={}",
+                    remainingTtl, userId, e);
+        }
     }
 
     /**
@@ -311,26 +315,44 @@ public class AuthSessionService {
      * アクティブセッション数が上限を超過している場合、古いセッションから順に無効化する。
      *
      * @param userId ユーザーID
+     * @param issuedTokenId 今回発行した、失効させないtokenのID
      */
-    public void enforceMaxActiveSessions(Long userId) {
-        LocalDateTime now = LocalDateTime.now();
-        long activeCount = refreshTokenRepository
-                .countByUserIdAndRevokedAtIsNullAndExpiresAtAfter(userId, now);
-
-        if (activeCount <= MAX_ACTIVE_SESSIONS) {
-            return;
+    public void enforceMaxActiveSessions(Long userId, Long issuedTokenId) {
+        for (int pass = 0; pass < SESSION_LIMIT_PASSES; pass++) {
+            List<RefreshTokenRepository.ActiveSessionCandidate> active = refreshTokenRepository
+                    .findActiveSessionCandidates(userId, LocalDateTime.now());
+            int excess = Math.max(0, active.size() - MAX_ACTIVE_SESSIONS);
+            if (excess == 0) {
+                return;
+            }
+            List<RefreshTokenRepository.ActiveSessionCandidate> candidates = active.stream()
+                    .filter(t -> issuedTokenId == null || !issuedTokenId.equals(t.getId()))
+                    .sorted(Comparator.comparing(RefreshTokenRepository.ActiveSessionCandidate::getLastUsedAt,
+                            Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(RefreshTokenRepository.ActiveSessionCandidate::getCreatedAt,
+                                    Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(RefreshTokenRepository.ActiveSessionCandidate::getId))
+                    .toList();
+            int revoked = 0;
+            for (RefreshTokenRepository.ActiveSessionCandidate candidate : candidates) {
+                if (revoked >= excess) {
+                    break;
+                }
+                if (refreshTokenRepository.revokeActiveSessionCandidate(candidate.getId(), userId,
+                        LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE)) == 0) {
+                    // 選定後にrefresh/logout/expiryが変化した。古い集合で次の行を余計に失効させない。
+                    break;
+                }
+                revoked++;
+            }
+            if (refreshTokenRepository.countByUserIdAndRevokedAtIsNullAndExpiresAtAfter(userId,
+                    LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE))
+                    <= MAX_ACTIVE_SESSIONS) {
+                return;
+            }
         }
-
-        List<RefreshTokenEntity> activeTokens = refreshTokenRepository
-                .findByUserIdAndRevokedAtIsNull(userId);
-
-        // lastUsedAt ASC（null は最後尾）でソートし、上限 - 1 以下になるまで古い順に revoke
-        activeTokens.stream()
-                .filter(t -> t.getExpiresAt().isAfter(now))
-                .sorted(Comparator.comparing(RefreshTokenEntity::getLastUsedAt,
-                        Comparator.nullsLast(Comparator.naturalOrder())))
-                .limit(activeCount - MAX_ACTIVE_SESSIONS + 1)
-                .forEach(RefreshTokenEntity::revoke);
+        // RCで収束しない競合や既存RRの古いread-viewを、部分成功でcommitしない。
+        throw new BusinessException(CommonErrorCode.COMMON_003);
     }
 
     // ========================================

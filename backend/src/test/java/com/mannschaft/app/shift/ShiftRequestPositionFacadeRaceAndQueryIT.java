@@ -7,6 +7,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.entity.ShiftPositionEntity;
@@ -27,8 +29,6 @@ import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,7 +55,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -65,6 +67,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -126,6 +129,11 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
     private ShiftRequestFacade requestFacade;
     @Autowired
     private ShiftRequestService requestService;
+    /** CMP-261204-2259: 持ち主でない管理者の削除は管理者入力の tx 本体へ進む。 */
+    @Autowired
+    private com.mannschaft.app.shift.service.ShiftRequestAdminInputService adminInputService;
+    @Autowired
+    private com.mannschaft.app.auth.service.AuditLogService auditLogService;
     @Autowired
     private ShiftPositionFacade positionFacade;
     @Autowired
@@ -134,6 +142,9 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
     /** 認可の「後」に割り込むための spy（実処理は呼んだ上で、直後にフックを走らせる）。 */
     @MockitoSpyBean
     private ScopeConcealingAccessGate gate;
+    /** シフト管理の判定（CMP-261125-2114）。管理操作・閲覧の認可の「後」に割り込むための spy。 */
+    @MockitoSpyBean
+    private ShiftManageAccessGate manageGate;
     @MockitoSpyBean
     private AccessControlService accessControlService;
 
@@ -198,8 +209,9 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w1f-%-" + suffix + "@%")
-                    .executeUpdate();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId).filter(java.util.Objects::nonNull).toList();
+            if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                    .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }
@@ -210,7 +222,9 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
 
     /** 親を消すタイミング（= どの認可呼び出しの「直後」か）と、何を消すか。 */
     private enum Hook {
-        GATE_MEMBER, GATE_ADMIN, GATE_OWNER_OR_ADMIN
+        GATE_MEMBER, GATE_ADMIN, GATE_OWNER_OR_ADMIN,
+        /** 閲覧扱い（希望一覧・サマリー）の認可。 */
+        GATE_VIEW
     }
 
     private enum Victim {
@@ -236,11 +250,11 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
     static Stream<RaceCase> raceCases() {
         return Stream.of(
                 // --- シフト希望（親スケジュールが消える） ---
-                new RaceCase("希望一覧（管理者）", Hook.GATE_ADMIN, Victim.SCHEDULE,
+                new RaceCase("希望一覧（管理者）", Hook.GATE_VIEW, Victim.SCHEDULE,
                         ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, get("/api/v1/shifts/requests")
                                 .param("scheduleId", String.valueOf(t.scheduleId)))),
-                new RaceCase("希望サマリー（管理者）", Hook.GATE_ADMIN, Victim.SCHEDULE,
+                new RaceCase("希望サマリー（管理者）", Hook.GATE_VIEW, Victim.SCHEDULE,
                         ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, get("/api/v1/shifts/requests/summary")
                                 .param("scheduleId", String.valueOf(t.scheduleId)))),
@@ -313,6 +327,7 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         } else {
             assertThat(positionExists(victimPositionId.get())).as("フックが走りポジションが消えていること").isFalse();
         }
+        assertMutatedOnlyAfterDecision();
         assertNotFound(result, testCase.expected());
         assertThat(snapshot()).as("拒否後も希望・傍観ポジションの行は全列（updated_at まで）不変").isEqualTo(before);
         if (testCase.victim() == Victim.POSITION) {
@@ -323,24 +338,81 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         }
     }
 
+    /**
+     * フックの記録（CMP-260905-1630）。認可の判定点が呼ばれた順に名前を積み、判定を終えて削除したときは直後に
+     * {@link #MUTATED} を積む。秘匿ゲートが判定せず素通りした（公開済みで UNCHECKED を返した）呼び出しは
+     * {@code 名前(未判定)} として積み、削除しない。
+     */
+    private final List<String> hookTrail = Collections.synchronizedList(new ArrayList<>());
+    private static final String MUTATED = "削除";
+    private static final String UNDECIDED = "(未判定)";
+
+    /**
+     * 認可の判定点の直後に削除するフック。{@code decided} が偽（判定していない）なら記録だけして削除しない。
+     */
+    private Answer<Object> afterDecision(String name, Predicate<Object> decided, Runnable mutate) {
+        return inv -> {
+            Object result = inv.callRealMethod();
+            if (decided.test(result)) {
+                hookTrail.add(name);
+                mutate.run();
+                hookTrail.add(MUTATED);
+            } else {
+                hookTrail.add(name + UNDECIDED);
+            }
+            return result;
+        };
+    }
+
+    /** 削除が「判定を終えた認可の直後」にだけ起きたこと（未判定の素通りの直後ではないこと）を確認する。 */
+    private void assertMutatedOnlyAfterDecision() {
+        List<String> trail = List.copyOf(hookTrail);
+        int first = trail.indexOf(MUTATED);
+        assertThat(first).as("認可の判定の直後に削除フックが走ったこと（記録 %s）", trail).isPositive();
+        for (int i = 0; i < trail.size(); i++) {
+            if (MUTATED.equals(trail.get(i))) {
+                assertThat(trail.get(i - 1)).as("削除の直前は判定を終えた認可であること（記録 %s）", trail)
+                        .doesNotEndWith(UNDECIDED).isNotEqualTo(MUTATED);
+            }
+        }
+    }
+
+    /** 秘匿ゲートは未公開のときだけ権限を判定する（公開済みは UNCHECKED を返して後段に任せる）。 */
+    private static boolean concealDecided(Object result) {
+        return result != ShiftManageAccessGate.ViewAccess.UNCHECKED;
+    }
+
     private void installHookAfterAuthorization(Hook hook, Victim victim) {
         Runnable mutate = switch (victim) {
             case SCHEDULE -> this::softDeleteSchedule;
             case POSITION -> () -> hardDeletePosition(victimPositionId.get());
             case REQUEST -> () -> hardDeleteRequest(victimRequestId.get());
         };
-        Answer<Object> afterReal = inv -> {
-            Object result = inv.callRealMethod();
-            mutate.run();
-            return result;
-        };
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireMemberOrConceal(any(), any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireAdminOrConceal(any(), any(), any(), any());
-            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireOwnerOrAdminOrConceal(any(), any(), any(), any(), any());
+            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
+            // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
+            // 公開済みでは秘匿ゲートは判定せず UNCHECKED を返すので削除せず、実際の判定点の直後に削除する。
+            case GATE_ADMIN -> {
+                // 管理の判定点: 公開済みでは prior 付き版が 3 引数版へ委ねるので、3 引数版の直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConceal", r -> true, mutate))
+                        .when(manageGate).requireManageOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftRequestPositionFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+            }
+            case GATE_VIEW -> {
+                // 閲覧の判定点: 公開済みでは prior 付き版が 3 引数版を経由せず canView(userId, teamId) を直接評価するので、
+                // canView の直後（3 引数版の requireViewOrConceal を経由する経路も canView を通る）。
+                Mockito.doAnswer(afterDecision("canView", r -> true, mutate))
+                        .when(manageGate).canView(any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftRequestPositionFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+            }
+            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
+                    .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
         }
     }
 
@@ -467,23 +539,29 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         Long r2 = newRequest(memberId, LocalDate.of(2026, 3, 3));
         Long r3 = newRequest(memberId, LocalDate.of(2026, 3, 4));
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        gate.requireOwnerOrAdminOrConceal(adminId, teamId, "TEAM", memberId, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+        manageGate.requireOwnerOrManageOrConceal(adminId, teamId, memberId, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
 
-        long gateQueries = countStatements(() -> gate.requireOwnerOrAdminOrConceal(
-                adminId, teamId, "TEAM", memberId, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND));
+        long gateQueries = countStatements(() -> manageGate.requireOwnerOrManageOrConceal(
+                adminId, teamId, memberId, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> requestService.resolveRequestScope(r1));
         long bodyQueries = countStatements(() -> requestService.deleteRequest(r2));
+        Long r4 = newRequest(memberId, LocalDate.of(2026, 3, 5));
+        long adminBodyQueries = countStatements(() -> adminInputService.delete(r4, adminId));
+        long auditQueries = countStatements(() -> auditLogService.recordSync(
+                "SHIFT_REQUEST_ADMIN_DELETED", adminId, memberId, teamId, null, null, null, null, "{}"));
         long facadeQueries = countStatements(() -> requestFacade.deleteRequest(r3, adminId));
-        System.out.printf("[AC-18 request.delete] gate=%d scope=%d body=%d facade=%d%n",
-                gateQueries, scopeQueries, bodyQueries, facadeQueries);
+        System.out.printf("[AC-18 request.delete] gate=%d scope=%d body=%d adminBody=%d audit=%d facade=%d%n",
+                gateQueries, scopeQueries, bodyQueries, adminBodyQueries, auditQueries, facadeQueries);
 
         // scope 解決: 希望 → 親スケジュールの 2 本。
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(2L);
-        // tx 本体: 読み直し（scope 解決と同じ 2 本。親は FOR UPDATE）＋ 論理削除の UPDATE 1 本。
+        // 本人の tx 本体: 読み直し（scope 解決と同じ 2 本。親は FOR UPDATE）＋ 論理削除の UPDATE 1 本。
         // 是正前の本体（認可を除く）も同じ 3 本だったので、増えたのは scope 解決の 1 巡（= scope と同数）。
         assertThat(bodyQueries).as("tx 本体のクエリ数").isEqualTo(scopeQueries + 1);
-        // 合計 = scope 解決 + 認可 + tx 本体（Facade が余計なクエリを足していない＝認可のクエリ数は Gate 単体のまま）。
-        assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+        // 合計 = scope 解決 + 認可 + tx 本体 + 監査ログ（Facade が余計なクエリを足していない＝認可のクエリ数は Gate 単体のまま）。
+        // CMP-261204-2259: 持ち主でない管理者の削除は管理者入力（状態の current read を足した tx 本体）と監査ログ 1 件を通る。
+        assertThat(facadeQueries).as("Facade 全体")
+                .isEqualTo(scopeQueries + gateQueries + adminBodyQueries + auditQueries);
     }
 
     @Test
@@ -493,10 +571,10 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         Long p2 = newPosition();
         Long p3 = newPosition();
         UpdatePositionRequest req = new UpdatePositionRequest(null, 7, null);
-        gate.requireAdminOrConceal(adminId, teamId, "TEAM", ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
+        manageGate.requireManageOrConceal(adminId, teamId, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                gate.requireAdminOrConceal(adminId, teamId, "TEAM", ShiftErrorCode.SHIFT_POSITION_NOT_FOUND));
+                manageGate.requireManageOrConceal(adminId, teamId, ShiftErrorCode.SHIFT_POSITION_NOT_FOUND));
         long scopeQueries = countStatements(() -> positionService.resolvePositionScope(p1));
         long bodyQueries = countStatements(() -> positionService.updatePosition(p2, req));
         long facadeQueries = countStatements(() -> positionFacade.updatePosition(p3, req, adminId));
@@ -508,12 +586,19 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
     }
 
+    /**
+     * 現在スレッドが発行した SQL だけを数える（{@link SqlIntentCounter} の現在スレッド測定窓）。
+     *
+     * <p>CMP-261204-2259: 管理者入力の経路は確定後に本人通知を {@code AFTER_COMMIT}・非同期（event-pool）で送る。
+     * 全スレッドを数える Hibernate の {@code Statistics} だと非同期スレッドのクエリが測定窓へ不定に紛れ込むため、
+     * 要求スレッドのクエリだけを数える（通知の listener を {@code @MockitoBean} で差し替えると構成キーが増え、
+     * テストコンテキストが 1 つ増えるので使わない。通知そのものは ShiftRequestAdminInputNotificationIT が検証する）。</p>
+     */
     private long countStatements(Runnable action) {
-        Statistics statistics = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
-        action.run();
-        return statistics.getPrepareStatementCount();
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

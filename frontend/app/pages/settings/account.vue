@@ -66,11 +66,6 @@ const {
 const {
   sessions,
   credentials,
-  totpSetup,
-  backupCodes,
-  showBackupCodesDialog,
-  setting2fa,
-  regenerating,
   renameDialog,
   newDeviceName,
   loginHistory,
@@ -79,18 +74,23 @@ const {
   loadingMoreHistory,
   loadSecurity,
   loadLoginHistory,
-  handleSetup2fa,
-  handleRegenerateBackupCodes,
   handleRevokeSession,
   handleRevokeAllSessions,
   handleDeleteCredential,
   openRenameDialog,
   handleRenameCredential,
+  isRegisteringPasskey,
+  registerDialog,
+  newPasskeyName,
+  startPasskeyRegister,
+  handlePasskeyRegister,
+  passkeyReauth,
 } = useAccountSecurity()
 
 const {
   oauthProviders,
   lineStatus,
+  lineLoadState,
   loadLinkedAccounts,
   handleUnlinkOAuth,
   handleUnlinkLine,
@@ -189,7 +189,7 @@ onMounted(async () => {
       <SettingsPasswordSection
         v-model:password-form="passwordForm"
         :has-password="profile.hasPassword"
-        :submitting-password="submittingPassword"
+        :submitting-password="submittingPassword || redirecting"
         :can-submit-password="canSubmitPassword"
         :password-error="passwordError"
         @submit="handlePasswordChange"
@@ -207,28 +207,49 @@ onMounted(async () => {
         <NotificationPreferences />
       </SectionCard>
 
+      <SettingsTwoFactorSection :has-password="profile.hasPassword" />
+
       <SettingsSecuritySection
-        v-model:show-backup-codes-dialog="showBackupCodesDialog"
         v-model:rename-dialog="renameDialog"
         v-model:new-device-name="newDeviceName"
-        :totp-setup="totpSetup"
-        :setting2fa="setting2fa"
-        :regenerating="regenerating"
+        v-model:register-dialog="registerDialog"
+        v-model:new-passkey-name="newPasskeyName"
+        :is-registering-passkey="isRegisteringPasskey"
         :sessions="sessions"
         :credentials="credentials"
-        :backup-codes="backupCodes"
-        @setup2fa="handleSetup2fa"
-        @regenerate-backup-codes="handleRegenerateBackupCodes"
         @revoke-session="handleRevokeSession"
         @revoke-all-sessions="handleRevokeAllSessions"
         @delete-credential="handleDeleteCredential"
         @open-rename-dialog="openRenameDialog"
         @rename-credential="handleRenameCredential"
+        @passkey-register-start="startPasskeyRegister"
+        @passkey-register="handlePasskeyRegister"
+      />
+
+      <SettingsPasskeyReauthRetryDialog
+        :visible="passkeyReauth.retryVisible.value"
+        :leftover-note="passkeyReauth.retryLeftoverNote.value"
+        @retry="passkeyReauth.confirmRetry"
+        @update:visible="passkeyReauth.onRetryVisibleChange"
+      />
+
+      <!-- パスキー登録・削除の前の本人確認（パスキー保有者は OS の認証ダイアログで済むため出ない） -->
+      <SettingsPasskeyReauthDialog
+        :visible="passkeyReauth.dialogVisible.value"
+        :method="passkeyReauth.dialogMethod.value"
+        :busy="passkeyReauth.busy.value"
+        :error-message="passkeyReauth.errorMessage.value"
+        :reauth-email="passkeyReauth.reauthEmail.value"
+        :two-fa-method="passkeyReauth.twoFaMethod.value"
+        @submit="passkeyReauth.submit"
+        @send-email="passkeyReauth.sendEmail"
+        @update:visible="passkeyReauth.onDialogVisibleChange"
       />
 
       <SettingsLinkedAccountsSection
         :oauth-providers="oauthProviders"
         :line-status="lineStatus"
+        :line-load-state="lineLoadState"
         @unlink-o-auth="handleUnlinkOAuth"
         @unlink-line="handleUnlinkLine"
         @link-o-auth="handleLinkOAuth"

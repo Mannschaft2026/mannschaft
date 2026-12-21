@@ -1,13 +1,12 @@
 package com.mannschaft.app.tournament.entry;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MemberDto;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
-import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
-import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
+import com.mannschaft.app.team.service.TeamOrgMembershipQueryService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -31,6 +30,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -68,11 +69,15 @@ class TournamentEntryTemplateServiceTest {
     @Mock
     private MemberQueryDispatcher memberQueryDispatcher;
     @Mock
-    private TeamOrgMembershipRepository teamOrgMembershipRepository;
+    private TeamOrgMembershipQueryService teamOrgMembershipQueryService;
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
     @Mock
     private AccessControlService accessControlService;
+
+    /** 親チーム上限の共通の門（CMP-261124-0159 PR-W9）。canAccessScopeContent・isBeyondTeamContentCap・isSystemAdmin の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private TournamentEntryTemplateService service;
@@ -94,15 +99,6 @@ class TournamentEntryTemplateServiceTest {
     // =========================================================
     // テストフィクスチャ生成ヘルパー
     // =========================================================
-
-    private TeamOrgMembershipEntity buildActiveMembership() {
-        return TeamOrgMembershipEntity.builder()
-                .teamId(TEAM_ID)
-                .organizationId(ORG_ID)
-                .status(TeamOrgMembershipEntity.Status.ACTIVE)
-                .invitedAt(java.time.LocalDateTime.now())
-                .build();
-    }
 
     private TournamentEntryTemplateEntity buildTemplate(Long teamId, String name) {
         return TournamentEntryTemplateEntity.builder()
@@ -144,8 +140,8 @@ class TournamentEntryTemplateServiceTest {
     }
 
     private void setupTeamOrgMocks() {
-        given(teamOrgMembershipRepository.findByTeamIdAndOrganizationId(TEAM_ID, ORG_ID))
-                .willReturn(Optional.of(buildActiveMembership()));
+        given(teamOrgMembershipQueryService.findActiveMembershipsInOrganization(ORG_ID, List.of(TEAM_ID)))
+                .willReturn(List.of(new TeamOrgMembershipQueryService.ActiveGroupMembership(TEAM_ID, null)));
     }
 
     // =========================================================
@@ -168,14 +164,19 @@ class TournamentEntryTemplateServiceTest {
             );
             given(templateRepository.findByTeamIdAndDeletedAtIsNullOrderBySortOrderAsc(TEAM_ID))
                     .willReturn(templates);
-            given(templateMemberRepository.countByTemplateId(any())).willReturn(5L);
+            templates.forEach(template -> template.setId(UUID.randomUUID()));
+            var count = mock(TournamentEntryTemplateMemberRepository.TemplateMemberCount.class);
+            given(count.getTemplateId()).willReturn(templates.get(0).getId());
+            given(count.getMemberCount()).willReturn(5L);
+            given(templateMemberRepository.findMemberCountsByTemplateIds(any())).willReturn(List.of(count));
 
             // when
             List<EntryTemplateResponse> result = service.getTemplates(ORG_ID, TEAM_ID, USER_ID);
 
             // then
             assertThat(result).hasSize(3);
-            assertThat(result.get(0).getMemberCount()).isEqualTo(5L);
+            assertThat(result).extracting(EntryTemplateResponse::getMemberCount)
+                    .containsExactly(5L, 0L, 0L);
         }
     }
 
@@ -204,7 +205,7 @@ class TournamentEntryTemplateServiceTest {
                     .build();
             given(templateMemberRepository.findByTemplateIdOrderBySortOrderAsc(templateId))
                     .willReturn(List.of(member));
-            given(userRepository.findMemberSummaryById(USER_ID)).willReturn(Optional.empty());
+            given(userStatusLookupService.findDisplayNames(List.of(USER_ID))).willReturn(Map.of());
 
             // when
             EntryTemplateDetailResponse result = service.getTemplate(ORG_ID, TEAM_ID, templateId, USER_ID);
@@ -317,7 +318,7 @@ class TournamentEntryTemplateServiceTest {
 
             UUID templateId = UUID.randomUUID();
             TournamentEntryTemplateEntity template = buildTemplate(TEAM_ID, "適用テンプレート");
-            given(templateRepository.findById(templateId)).willReturn(Optional.of(template));
+            given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, TEAM_ID)).willReturn(Optional.of(template));
 
             // テンプレートメンバー: 20名
             List<TournamentEntryTemplateMemberEntity> templateMembers = new java.util.ArrayList<>();
@@ -367,7 +368,7 @@ class TournamentEntryTemplateServiceTest {
 
             UUID templateId = UUID.randomUUID();
             TournamentEntryTemplateEntity template = buildTemplate(TEAM_ID, "冪等テンプレート");
-            given(templateRepository.findById(templateId)).willReturn(Optional.of(template));
+            given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, TEAM_ID)).willReturn(Optional.of(template));
 
             TournamentEntryTemplateMemberEntity member = TournamentEntryTemplateMemberEntity.builder()
                     .templateId(templateId).userId(USER_ID).sortOrder((short) 0).build();
@@ -406,7 +407,8 @@ class TournamentEntryTemplateServiceTest {
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament));
 
             UUID templateId = UUID.randomUUID();
-            given(templateRepository.findById(templateId)).willReturn(Optional.empty());
+            given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, TEAM_ID))
+                    .willReturn(Optional.empty());
 
             ApplyTemplateRequest req = ApplyTemplateRequest.builder()
                     .templateId(templateId)
@@ -421,28 +423,32 @@ class TournamentEntryTemplateServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 別チームのテンプレートを apply → TOUR_028")
-        void 別チームのテンプレートをapplyはエラー() {
+        @DisplayName("異常系: 別チームのテンプレートを apply → 存在しない場合と同じ ENTRY_TEMPLATE_NOT_FOUND（存在オラクル防止）")
+        void 別チームのテンプレートをapplyは存在しない場合と同じエラー() {
             // given
             TournamentEntity tournament = buildTournament(TournamentStatus.OPEN);
             setupIDORMocksForApply(tournament);
             given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament));
 
             UUID templateId = UUID.randomUUID();
-            // テンプレートは別チーム（TEAM_ID + 1）のもの
+            // テンプレートは別チーム（TEAM_ID + 1）のものとして実在する。
+            // 旧実装（findById → チーム不一致で 403 TOUR_028）だとここで MISMATCH になり red。
             TournamentEntryTemplateEntity wrongTeamTemplate = buildTemplate(TEAM_ID + 1L, "他チームテンプレート");
-            given(templateRepository.findById(templateId)).willReturn(Optional.of(wrongTeamTemplate));
+            lenient().when(templateRepository.findById(templateId)).thenReturn(Optional.of(wrongTeamTemplate));
+            // 新実装は参加チームで束縛して引くため、他チームのテンプレートは「存在しない」と同じ結果になる
+            given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, TEAM_ID))
+                    .willReturn(Optional.empty());
 
             ApplyTemplateRequest req = ApplyTemplateRequest.builder()
                     .templateId(templateId)
                     .build();
 
-            // when & then
+            // when & then: ステータスだけでなくエラーコードも不在時と同一（TOUR_024）
             assertThatThrownBy(() -> service.applyTemplate(
                     ORG_ID, TOURNAMENT_ID, DIVISION_ID, PARTICIPANT_ID, req, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(TournamentErrorCode.TEMPLATE_TEAM_MISMATCH);
+                    .isEqualTo(TournamentErrorCode.ENTRY_TEMPLATE_NOT_FOUND);
         }
 
         @Test
@@ -476,7 +482,7 @@ class TournamentEntryTemplateServiceTest {
 
             UUID templateId = UUID.randomUUID();
             TournamentEntryTemplateEntity template = buildTemplate(TEAM_ID, "テンプレート");
-            given(templateRepository.findById(templateId)).willReturn(Optional.of(template));
+            given(templateRepository.findByIdAndTeamIdAndDeletedAtIsNull(templateId, TEAM_ID)).willReturn(Optional.of(template));
 
             // テンプレートには2名（USER_ID と 999L）
             List<TournamentEntryTemplateMemberEntity> templateMembers = List.of(

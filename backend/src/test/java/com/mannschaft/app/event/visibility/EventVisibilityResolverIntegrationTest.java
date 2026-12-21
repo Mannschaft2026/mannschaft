@@ -1,5 +1,6 @@
 package com.mannschaft.app.event.visibility;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -81,29 +82,28 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {
@@ -213,8 +213,8 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
     }
 
     @Test
-    @DisplayName("DRAFT は作成者本人および SystemAdmin のみ閲覧可")
-    void draft_visible_to_author_or_sysadmin_only() {
+    @DisplayName("DRAFT は作成者本人のみ閲覧可（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void draft_visible_to_author_only() {
         Long eventId = insertEvent("ev-draft", memberUserId, "DRAFT", "PUBLIC");
         em.flush();
         em.clear();
@@ -222,20 +222,20 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
         assertThat(checker.canView(ReferenceType.EVENT, eventId, null)).isFalse();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, nonMemberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).as("所属の無い SYSTEM_ADMIN は §3.6 により不可視").isFalse();
     }
 
     @Test
-    @DisplayName("CANCELLED は SystemAdmin のみ閲覧可（ARCHIVED 扱い）")
-    void cancelled_visible_to_sysadmin_only() {
+    @DisplayName("CANCELLED は ARCHIVED 扱いで、所属中の著者は閲覧可・所属の無い SYSTEM_ADMIN は不可視（戦役 Z-A PR4 のマスター決定: ARCHIVED の閲覧者は著者本人（スコープに所属中）とスコープの DEPUTY_ADMIN 以上だけ）（docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ）")
+    void cancelled_visible_to_author_in_scope_not_sysadmin() {
         Long eventId = insertEvent("ev-cancelled", memberUserId, "CANCELLED", "PUBLIC");
         em.flush();
         em.clear();
 
         assertThat(checker.canView(ReferenceType.EVENT, eventId, null)).isFalse();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).isFalse();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, memberUserId)).as("所属中の著者は ARCHIVED 扱いでも閲覧可").isTrue();
         assertThat(checker.canView(ReferenceType.EVENT, eventId, nonMemberUserId)).isFalse();
-        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.EVENT, eventId, sysAdminUserId)).as("所属の無い SYSTEM_ADMIN は §3.6 により不可視").isFalse();
     }
 
     @Test
@@ -264,7 +264,8 @@ class EventVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTes
 
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.EVENT, List.of(ev1, ev2, ev3), sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(ev1, ev2, ev3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（PUBLIC だけ）。
+        assertThat(sysAdmin).containsExactly(ev1);
     }
 
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {

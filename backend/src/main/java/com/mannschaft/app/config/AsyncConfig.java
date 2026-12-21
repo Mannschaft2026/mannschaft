@@ -70,6 +70,35 @@ public class AsyncConfig {
     }
 
     /**
+     * 会費契約の適格喪失の一括再判定専用スレッドプール（CMP-261124-0159）。
+     *
+     * <p>チームの非公開化で一度に外れた人の契約を、受益者ごとの DB と Stripe の呼び出しで再判定する。件数が多いと
+     * 長時間かかるため {@code event-pool} から物理分離する（{@code event-pool} の監査ログ・通知を巻き添えにしない）。
+     * 1 回の一括退出が 1 タスク（ジョブ）で、その中で上限件数（{@code scope-inline-limit}）ずつ区切って最後まで処理する
+     * （続きを再投入しないので、満杯でも受付済みの残りは失われない）。</p>
+     *
+     * <p>サイジング: 1 スレッドで直列に処理する（Stripe への同時呼び出しを増やさない）。待ち行列は 100。投入拒否は
+     * 握りつぶさず ERROR を残して呼び出し元へ例外を返す（取りこぼしは日次整合バッチが拾う）。</p>
+     */
+    @Bean("membership-eligibility-pool")
+    public Executor membershipEligibilityPoolExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("membership-eligibility-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
+        executor.setRejectedExecutionHandler((runnable, poolExecutor) -> {
+            log.error("membership-eligibility-pool 投入拒否: pool_saturated event=async_task_rejected "
+                            + "pool=membership-eligibility-pool activeCount={} queueSize={}",
+                    poolExecutor.getActiveCount(), poolExecutor.getQueue().size());
+            ABORT_POLICY.rejectedExecution(runnable, poolExecutor);
+        });
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 退会フロー専用スレッドプール（Phase W-A 前提インフラ）。
      *
      * <p>退会即時匿名化（{@code UserAnonymizedEvent}）配下の 9 ドメインリスナーを
@@ -313,6 +342,54 @@ public class AsyncConfig {
                             + "activeCount={} poolSize={} queueSize={} completedTaskCount={}",
                     poolExecutor.getActiveCount(), poolExecutor.getPoolSize(),
                     poolExecutor.getQueue().size(), poolExecutor.getCompletedTaskCount());
+            if (!poolExecutor.isShutdown()) {
+                runnable.run();
+            }
+        });
+        executor.initialize();
+        return executor;
+    }
+
+    /**
+     * 通知 outbox の起こし（{@code NotificationOutboxRelay#onAppended}）専用スレッドプール
+     * （docs/architecture/notification_outbox.md §5）。
+     *
+     * <p>業務のコミット直後（AFTER_COMMIT）に outbox を即 drain する。{@code event-pool} と分けるのは、
+     * 監査ログ・通知配送が相乗りする共用プールの飽和に起こしが巻き込まれないようにするため。</p>
+     *
+     * <p><b>拒否時は CallerRuns</b>（捨てない・例外を投げない）。起こしが捨てられても予備ポーラーが5秒で拾うが、
+     * 例外を投げると AFTER_COMMIT の呼び出し元（業務の応答スレッド）にエラーが伝わるため採らない。
+     * CallerRuns でコミット済みの業務のスレッドで同期に drain しても、取り込み（{@code NotificationOutboxIngestService}）と
+     * claim・印付けはそれぞれ {@code REQUIRES_NEW} の独立した tx なので、終わった業務の tx に参加して書き込みが消えることはない
+     * （OB15・OB16）。拒否の回数はカウンタ {@code mannschaft.notification.outbox.nudge_rejected} で数える。</p>
+     *
+     * <p>サイジング: corePoolSize=2 / maxPoolSize=4 / queueCapacity=100。1回の drain は claim を空になるまで繰り返すので、
+     * 並列の起こしが多くても取り込み量は増えない（{@code SKIP LOCKED} で行を分け合うだけ）。</p>
+     *
+     * @param meterRegistryProvider 拒否回数カウンタ登録用 Micrometer レジストリの optional プロバイダ
+     * @return notification-outbox-pool エグゼキュータ
+     */
+    @Bean("notification-outbox-pool")
+    public Executor notificationOutboxPool(ObjectProvider<MeterRegistry> meterRegistryProvider) {
+        MeterRegistry meterRegistry = meterRegistryProvider.getIfAvailable();
+        Counter rejectedCounter = meterRegistry == null ? null
+                : Counter.builder("mannschaft.notification.outbox.nudge_rejected")
+                        .description("notification-outbox-pool 飽和時に CallerRuns で実行した起こしの数（捨てずに可視化）")
+                        .register(meterRegistry);
+
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("notification-outbox-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
+        executor.setRejectedExecutionHandler((runnable, poolExecutor) -> {
+            if (rejectedCounter != null) {
+                rejectedCounter.increment();
+            }
+            log.warn("notification-outbox-pool 投入拒否: pool_saturated pool=notification-outbox-pool "
+                            + "policy=caller_runs activeCount={} poolSize={} queueSize={}",
+                    poolExecutor.getActiveCount(), poolExecutor.getPoolSize(), poolExecutor.getQueue().size());
             if (!poolExecutor.isShutdown()) {
                 runnable.run();
             }

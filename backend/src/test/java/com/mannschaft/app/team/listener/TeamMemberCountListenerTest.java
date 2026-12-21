@@ -6,21 +6,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * F15.4 Phase 4: {@link TeamMemberCountListener} の単体テスト。
  *
- * <p>ASSIGNED → +1, REMOVED → -1, CHANGED → no-op, ORGANIZATION → 無視
+ * <p>ASSIGNED / REMOVED → チーム行のロック下で再集計、CHANGED → no-op、一括退出の再発行 → 無視、ORGANIZATION → 無視
  * の各分岐をモックで検証する。</p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -35,31 +36,34 @@ class TeamMemberCountListenerTest {
     @InjectMocks private TeamMemberCountListener listener;
 
     @Nested
-    @DisplayName("TEAM スコープ")
+    @DisplayName("TEAM スコープ（CMP-261124-0159: チーム行をロックして在籍実勢から再集計）")
     class TeamScope {
 
         @Test
-        @DisplayName("ASSIGNED で member_count が +1 される")
-        void assignedIncrements() {
-            given(teamRepository.incrementMemberCount(TEAM_ID)).willReturn(1);
+        @DisplayName("ASSIGNED でチーム行をロックし、在籍実勢を数えて書き込む")
+        void assignedRecalculates() {
+            given(teamRepository.countLiveMembers(TEAM_ID)).willReturn(7L);
 
             listener.onMembershipChanged(new MembershipChangedEvent(
                     USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
 
-            verify(teamRepository, times(1)).incrementMemberCount(eq(TEAM_ID));
-            verify(teamRepository, never()).decrementMemberCount(eq(TEAM_ID));
+            InOrder order = inOrder(teamRepository);
+            order.verify(teamRepository).lockForMemberCount(TEAM_ID);
+            order.verify(teamRepository).countLiveMembers(TEAM_ID);
+            order.verify(teamRepository).setMemberCount(TEAM_ID, 7L);
         }
 
         @Test
-        @DisplayName("REMOVED で member_count が -1 される")
-        void removedDecrements() {
-            given(teamRepository.decrementMemberCount(TEAM_ID)).willReturn(1);
+        @DisplayName("REMOVED でも同じく再集計する（±1 の相対更新はしない）")
+        void removedRecalculates() {
+            given(teamRepository.countLiveMembers(TEAM_ID)).willReturn(3L);
 
             listener.onMembershipChanged(new MembershipChangedEvent(
                     USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED));
 
-            verify(teamRepository, times(1)).decrementMemberCount(eq(TEAM_ID));
+            verify(teamRepository).setMemberCount(TEAM_ID, 3L);
             verify(teamRepository, never()).incrementMemberCount(eq(TEAM_ID));
+            verify(teamRepository, never()).decrementMemberCount(eq(TEAM_ID));
         }
 
         @Test
@@ -68,36 +72,27 @@ class TeamMemberCountListenerTest {
             listener.onMembershipChanged(new MembershipChangedEvent(
                     USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.CHANGED));
 
-            verify(teamRepository, never()).incrementMemberCount(eq(TEAM_ID));
-            verify(teamRepository, never()).decrementMemberCount(eq(TEAM_ID));
+            verifyNoInteractions(teamRepository);
         }
 
         @Test
-        @DisplayName("同一 teamId への複数 ASSIGNED で都度インクリメントされる")
-        void multipleAssignmentsIncrementEachTime() {
-            given(teamRepository.incrementMemberCount(TEAM_ID)).willReturn(1);
+        @DisplayName("一括退出の再発行（発行元で確定済み）は再集計しない")
+        void bulkReplayIsSkipped() {
+            listener.onMembershipChanged(new MembershipChangedEvent(
+                    USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.REMOVED, true));
 
-            listener.onMembershipChanged(new MembershipChangedEvent(
-                    1L, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
-            listener.onMembershipChanged(new MembershipChangedEvent(
-                    2L, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
-            listener.onMembershipChanged(new MembershipChangedEvent(
-                    3L, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
-
-            verify(teamRepository, times(3)).incrementMemberCount(eq(TEAM_ID));
+            verifyNoInteractions(teamRepository);
         }
 
         @Test
         @DisplayName("Repository が例外を投げてもリスナーは伝播させない（WARN ログのみ）")
         void swallowsRepositoryException() {
-            given(teamRepository.incrementMemberCount(TEAM_ID))
-                    .willThrow(new RuntimeException("DB error"));
+            given(teamRepository.countLiveMembers(TEAM_ID)).willThrow(new RuntimeException("DB error"));
 
-            // 例外が伝播しないことを確認
             listener.onMembershipChanged(new MembershipChangedEvent(
                     USER_ID, "TEAM", TEAM_ID, MembershipChangedEvent.ChangeType.ASSIGNED));
 
-            verify(teamRepository, times(1)).incrementMemberCount(eq(TEAM_ID));
+            verify(teamRepository, never()).setMemberCount(eq(TEAM_ID), org.mockito.ArgumentMatchers.anyLong());
         }
     }
 

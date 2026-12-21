@@ -26,9 +26,9 @@ public class SignageAccessTokenEntity extends BaseEntity {
     @Column(nullable = false)
     private Long screenId;
 
-    /** UUID v4形式のトークン。 */
-    @Column(nullable = false, length = 36, unique = true)
-    private String token;
+    /** アクセストークンの SHA-256 ハッシュ（hex64）。平文は保存せず、発行応答でだけ一度返す。 */
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
 
     @Column(nullable = false, length = 100)
     private String name;

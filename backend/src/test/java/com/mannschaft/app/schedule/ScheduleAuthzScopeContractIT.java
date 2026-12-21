@@ -225,6 +225,8 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                         .andExpect(jsonPath("$.data.detail.description").value("集合は正門\n持ち物：水筒"))
                         .andExpect(jsonPath("$.data.detail.color").value("#a855f7"))
                         .andExpect(jsonPath("$.data.detail.visibility").value("MEMBERS_ONLY"))
+                        .andExpect(jsonPath("$.data.allowProxyAttendance").value(true))
+                        .andExpect(jsonPath("$.data.isProxyAutoAccept").value(true))
                         .andExpect(jsonPath("$.data.content.title").value("詳細契約テスト"))
                         // addFilters=false のためユーザー TZ は未解決。既存 Jackson 契約で JST の保存日時を UTC へ変換する。
                         .andExpect(jsonPath("$.data.time.startAt").value("2026-04-05T01:00:00Z"))
@@ -255,7 +257,7 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
         @ParameterizedTest
         @CsvSource({"false", "true"})
-        @DisplayName("ANYONEはvisibilityを緩めず、閲覧可能な非所属SYSTEM_ADMINへ対象者名を開示しない")
+        @DisplayName("非所属者と非所属運営には共有予定の詳細を開示しない")
         void 非所属者の可視性を維持する(boolean organization) throws Exception {
             Long scheduleId = createSchedule(organization, "公開の集合案内", "#a855f7", MinViewRole.ANYONE);
             var schedule = scheduleRepository.findById(scheduleId).orElseThrow();
@@ -279,15 +281,16 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.data.detail").doesNotExist());
 
-            // 所属を追加せず、F00の既存SYSTEM_ADMIN閲覧経路だけを使う。
+            // 運営ロールを付けても所属や可視性は変わらない。
             MembershipTestHelper.insertUserRole(em, outsiderId, "SYSTEM_ADMIN", null, null);
             em.flush();
             em.clear();
             mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.detail.description").value("公開の集合案内"))
-                    .andExpect(jsonPath("$.data.targetCount").value(1))
-                    .andExpect(jsonPath("$.data.targets").isEmpty());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.data.detail").doesNotExist());
+            mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, restrictedId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.data.detail").doesNotExist());
         }
 
         /** 旧実装の実機 red は同じ対象者の更新で unique(schedule_id,user_id) が衝突する。 */
@@ -434,13 +437,89 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .minViewRole(minViewRole)
                     .status(ScheduleStatus.SCHEDULED)
                     .attendanceRequired(false)
-                    .allowProxyAttendance(false)
-                    .isProxyAutoAccept(false)
+                    .allowProxyAttendance(true)
+                    .isProxyAutoAccept(true)
                     .createdBy(adminId)
                     .build()).getId();
             em.flush();
             em.clear();
             return scheduleId;
+        }
+    }
+
+    @Nested
+    @DisplayName("カレンダー期間交差（CMP-261024-0528）")
+    class CalendarPeriod {
+
+        @ParameterizedTest
+        @CsvSource({"PERSONAL", "TEAM", "ORGANIZATION", "CALENDAR", "CALENDAR_TEAM", "CALENDAR_ORGANIZATION"})
+        @DisplayName("期間開始前から継続する予定を含め、終了境界・単一点・越境・空期間を守る")
+        void listIncludesOverlappingSchedules(String scope) throws Exception {
+            String eventScope = scope.equals("CALENDAR") ? "PERSONAL" : scope.replace("CALENDAR_", "");
+            LocalDateTime from = LocalDateTime.of(2026, 11, 1, 0, 0);
+            LocalDateTime to = LocalDateTime.of(2026, 12, 12, 23, 59, 59);
+            Long overlap = savePeriodSchedule(eventScope, from.minusMinutes(30), from.plusMinutes(30), memberId);
+            Long lowerPoint = savePeriodSchedule(eventScope, from, null, memberId);
+            Long upperPoint = savePeriodSchedule(eventScope, to, null, memberId);
+            savePeriodSchedule(eventScope, from.minusHours(1), from, memberId);
+            savePeriodSchedule(eventScope, from.minusMinutes(1), null, memberId);
+            savePeriodSchedule(eventScope, to.plusSeconds(1), null, memberId);
+            // 本人予定の取得条件や共有スコープの可視性が期間条件の OR により外れないこと。
+            Long foreignPersonal = savePeriodSchedule(
+                    "PERSONAL", from.minusMinutes(30), from.plusMinutes(30), outsiderId);
+            em.flush();
+            em.clear();
+
+            String path = switch (scope) {
+                case "TEAM" -> "/api/v1/teams/" + teamSlug + "/schedules";
+                case "ORGANIZATION" -> "/api/v1/organizations/" + orgSlug + "/schedules";
+                case "CALENDAR", "CALENDAR_TEAM", "CALENDAR_ORGANIZATION" -> "/api/v1/my/calendar";
+                default -> "/api/v1/me/schedules";
+            };
+            setAuthentication(memberId);
+            mockMvc.perform(get(path)
+                            .param("from", "2026-11-01T00:00:00+09:00")
+                            .param("to", "2026-12-12T23:59:59+09:00"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[*].id").value(org.hamcrest.Matchers.containsInAnyOrder(
+                            overlap.intValue(), lowerPoint.intValue(), upperPoint.intValue())));
+            mockMvc.perform(get(path)
+                            .param("from", "2027-01-01T00:00:00+09:00")
+                            .param("to", "2027-02-01T00:00:00+09:00"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(0));
+
+            setAuthentication(delegateId);
+            // 別所有者は個人予定へ到達せず、非所属者は共有予定へ到達しない。
+            if (!eventScope.equals("PERSONAL")) {
+                setAuthentication(outsiderId);
+            }
+            var foreignResponse = mockMvc.perform(get(path)
+                            .param("from", "2026-11-01T00:00:00+09:00")
+                            .param("to", "2026-12-12T23:59:59+09:00"))
+                    .andExpect(status().isOk());
+            if (scope.equals("CALENDAR_TEAM") || scope.equals("CALENDAR_ORGANIZATION")) {
+                // 非所属者でも本人の個人予定は表示される。共有予定だけが非露出であること。
+                foreignResponse.andExpect(jsonPath("$.data[*].id").value(
+                        org.hamcrest.Matchers.contains(foreignPersonal.intValue())));
+            } else {
+                foreignResponse.andExpect(jsonPath("$.data.length()").value(0));
+            }
+        }
+
+        private Long savePeriodSchedule(String scope, LocalDateTime start, LocalDateTime end, Long ownerId) {
+            return scheduleRepository.save(ScheduleEntity.builder()
+                    .userId(scope.equals("PERSONAL") ? ownerId : null)
+                    .teamId(scope.equals("TEAM") ? teamId : null)
+                    .organizationId(scope.equals("ORGANIZATION") ? orgId : null)
+                    .title("月跨ぎ期間境界")
+                    .startAt(start).endAt(end)
+                    .eventType(EventType.OTHER)
+                    .visibility(ScheduleVisibility.MEMBERS_ONLY)
+                    .minViewRole(MinViewRole.MEMBER_PLUS)
+                    .status(ScheduleStatus.SCHEDULED)
+                    .createdBy(ownerId)
+                    .build()).getId();
         }
     }
 
@@ -1280,25 +1359,25 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'W4C', 'テスト', 'W4C テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'W4C', 'テスト', 'W4C テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

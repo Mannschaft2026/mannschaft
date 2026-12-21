@@ -1,5 +1,6 @@
 package com.mannschaft.app.team.visibility;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -10,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,9 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>実 MySQL（Testcontainers）に対し最小限の seed を投入し、
  * {@link ContentVisibilityChecker} 経由で TEAM の可視性評価を包括的に検証する。</p>
- *
- * <p>{@link SpringBootTest#properties()} で {@code feature.visibility-resolver.team=true}
- * を設定し、{@link TeamVisibilityResolver} Bean を有効化している。</p>
  *
  * <p>{@code SurveyVisibilityResolverIntegrationTest} の方式を踏襲し、
  * {@code @Transactional} ロールバック方式 + {@code em.createNativeQuery}
@@ -34,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>MEMBERS_AND_ABOVE → MEMBERS_AND_ABOVE（正規メンバー以上のみ可視）のシナリオを検証</li>
  * </ul>
  */
-@SpringBootTest(properties = {"feature.visibility-resolver.team=true"})
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("TeamVisibilityResolver 結合テスト")
@@ -120,8 +116,8 @@ class TeamVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTest
         assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, nonMemberUserId)).isFalse();
         // 匿名ユーザー → 不可視
         assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.TEAM, guestsAndAboveTeamId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================
@@ -149,8 +145,8 @@ class TeamVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTest
         assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, nonMemberUserId)).isFalse();
         // 匿名ユーザー → 不可視
         assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, null)).isFalse();
-        // SystemAdmin は高速パスで可視
-        assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, sysAdminUserId)).isTrue();
+        // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
+        assertThat(checker.canView(ReferenceType.TEAM, membersAndAboveTeamId, sysAdminUserId)).isFalse();
     }
 
     // =========================================================================
@@ -158,29 +154,28 @@ class TeamVisibilityResolverIntegrationTest extends AbstractMySqlIntegrationTest
     // =========================================================================
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String visibility) {

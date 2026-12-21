@@ -1,21 +1,24 @@
 package com.mannschaft.app.common;
 
 import com.mannschaft.app.family.repository.UserCareLinkRepository;
+import com.mannschaft.app.family.service.FamilyCareLinkQuery;
+import com.mannschaft.app.gdpr.service.GdprLastAdminWithdrawalErrorProvider;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
+import com.mannschaft.app.role.authorization.RoleScopeRoleQuery;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.role.service.DefaultAccessControlService;
 import com.mannschaft.app.role.service.RoleService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -64,7 +67,6 @@ class AccessControlServiceTest {
     @Mock
     private OrganizationMembershipService organizationMembershipService;
 
-    @InjectMocks
     private AccessControlService accessControlService;
 
     // ========================================
@@ -82,6 +84,11 @@ class AccessControlServiceTest {
      */
     @BeforeEach
     void stubDefaultActiveMembership() {
+        accessControlService = new DefaultAccessControlService(
+                userRoleRepository, roleRepository, roleService, membershipRepository, null,
+                organizationMembershipService, new RoleScopeRoleQuery(userRoleRepository),
+                List.of(new FamilyCareLinkQuery(userCareLinkRepository)),
+                List.of(new GdprLastAdminWithdrawalErrorProvider()));
         lenient().doReturn(true).when(userRoleRepository).isActiveUser(anyLong());
         lenient().doReturn(true).when(membershipRepository).existsActiveByUserAndScope(
                 anyLong(), any(ScopeType.class), anyLong());
@@ -931,22 +938,18 @@ class AccessControlServiceTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN（プラットフォームロール）→ 組織未所属でもgetRoleName=SYSTEM_ADMIN")
-        void systemAdminは組織未所属でも最優先ロールになる() {
+        @DisplayName("SYSTEM_ADMIN（プラットフォームロール）単独 → 組織未所属ならロール無し（昇格しない）")
+        void systemAdmin単独は組織未所属ならロール無し() {
             // Given: SYSTEM_ADMIN は team_id / organization_id がともに null のため、
-            // スコープ別 user_roles と memberships のどちらにも現れない。
-            given(userRoleRepository.existsSystemAdminByUserId(USER_ID)).willReturn(1L);
-            given(roleRepository.findByName("ADMIN")).willReturn(Optional.of(role("ADMIN")));
+            // スコープ別 user_roles と memberships のどちらにも現れない。有効ロールへ昇格もさせない。
+            given(userRoleRepository.isActiveUser(USER_ID)).willReturn(true);
 
-            // When / Then: サイドバー等のスコープUIでもプラットフォーム権限を認識できる。
-            assertThat(accessControlService.getRoleName(USER_ID, SCOPE_ID, "ORGANIZATION"))
-                    .isEqualTo("SYSTEM_ADMIN");
+            // When / Then: 運営権限はロール階層に載せない（戦役 Z-A PR3。checkSystemAdmin で判定する）。
+            assertThat(accessControlService.getRoleName(USER_ID, SCOPE_ID, "ORGANIZATION")).isNull();
             assertThat(accessControlService.hasRoleOrAbove(
                     USER_ID, SCOPE_ID, "ORGANIZATION", "ADMIN"))
-                    .isTrue();
-            verify(userRoleRepository, never())
-                    .findByUserIdAndOrganizationId(USER_ID, SCOPE_ID);
-            verifyNoInteractions(membershipRepository);
+                    .isFalse();
+            verify(userRoleRepository, never()).existsSystemAdminByUserId(USER_ID);
         }
 
         @Test

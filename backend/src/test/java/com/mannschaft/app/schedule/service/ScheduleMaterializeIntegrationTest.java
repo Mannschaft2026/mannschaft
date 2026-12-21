@@ -21,6 +21,7 @@ import com.mannschaft.app.schedule.repository.ScheduleAttendanceRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.schedule.repository.ScheduleScheduledTaskRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
@@ -195,6 +196,12 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
                 em.createNativeQuery("DELETE FROM schedules WHERE id = :sid")
                         .setParameter("sid", sid).executeUpdate();
             }
+            // アンケート作成の AFTER_COMMIT リスナーが自動生成した専用スレッド（source_type='SURVEY'）。
+            // surveys より先に消す（残すと親アンケート不在のスレッドが共有 DB に残り、同 JVM の後続 IT の
+            // お知らせ元公開判定（BULLETIN_THREAD）に影響する）
+            em.createNativeQuery(
+                    "DELETE FROM bulletin_threads WHERE scope_type = 'TEAM' AND scope_id = :tid AND source_type = 'SURVEY'")
+                    .setParameter("tid", TEAM_ID).executeUpdate();
             // surveys（scope_type=TEAM, scope_id=TEAM_ID で絞り込み）
             em.createNativeQuery(
                     "DELETE FROM surveys WHERE scope_type = 'TEAM' AND scope_id = :tid")
@@ -204,8 +211,10 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
                     "DELETE FROM user_roles WHERE team_id = :tid")
                     .setParameter("tid", TEAM_ID).executeUpdate();
             // users（テスト固有メール）
-            em.createNativeQuery(
-                    "DELETE FROM users WHERE email LIKE 'matit55.%@example.com'")
+            var firstLookup = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "matit55.member1@example.com").lookup();
+            var secondLookup = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "matit55.member2@example.com").lookup();
+            em.createNativeQuery("DELETE FROM users WHERE email_lookup IN (:first, :second)")
+                    .setParameter("first", firstLookup).setParameter("second", secondLookup)
                     .executeUpdate();
             return null;
         });
@@ -410,60 +419,43 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {
-        // 冪等化: roles はグローバル参照テーブルのため、既存なら再利用し二重INSERTしない
-        // （同一 name の重複INSERTは roles の UNIQUE 制約違反になる。INSERT IGNORE は
-        // 重複キー以外にもデータ切り詰め・NOT NULL違反等の異常を警告に格下げして黙って
-        // 通してしまうため使用禁止。CI shard 再編成で同居テストが変わり得るため
-        // 事前に SELECT で存在確認する）。
-        Number existingRoleCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult();
-        if (existingRoleCount.longValue() > 0) {
-            return;
-        }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, :sys, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", displayName)
-                .setParameter("priority", priority)
-                .setParameter("sys", isSystem ? 1 : 0)
-                .executeUpdate();
+        // 引数の priority / displayName は使わない。seed と同じ正準値で upsert し、既存の誤った行も直す
+        // （CMP-261126-0906）。
+        RoleSeedSupport.ensureCanonical(em, name);
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         // 冪等化: users はテスト間で email が固定文字列のため既存なら再利用する
         // （同一 email の重複INSERTは uq_users_email 制約違反になる。INSERT IGNORE は
         // 重複キー以外にもデータ切り詰め・NOT NULL違反等の異常を警告に格下げして黙って
         // 通してしまうため使用禁止。事前に SELECT で存在確認する）。
-        Number existingUserCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE email = :email")
-                .setParameter("email", email)
+        Number existingUserCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE email_lookup = :lookup")
+                .setParameter("lookup", columns.lookup())
                 .getSingleResult();
         if (existingUserCount.longValue() == 0) {
             em.createNativeQuery(
                     "INSERT INTO users ("
-                            + "email, last_name, first_name, display_name, status, "
+                            + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                             + "is_searchable, handle_searchable, contact_approval_required, "
                             + "online_visibility, dm_receive_from, encryption_key_version, "
                             + "locale, timezone, reporting_restricted, follow_list_visibility, "
                             + "care_notification_enabled, offline_only, "
                             + "created_at, updated_at) "
-                            + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                            + "VALUES (:email, :lookup, :ln, :fn, :dn, 'ACTIVE', "
                             + "1, 1, 1, "
                             + "'NOBODY', 'ANYONE', 1, "
                             + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                             + "1, 0, "
                             + "NOW(), NOW())")
-                    .setParameter("email", email)
+                    .setParameter("email", columns.ciphertext())
+                    .setParameter("lookup", columns.lookup())
                     .setParameter("ln", lastName)
                     .setParameter("fn", firstName)
                     .setParameter("dn", lastName + " " + firstName)
                     .executeUpdate();
         }
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private void insertUserRole(Long uid, Long roleId, Long teamIdParam, Long orgIdParam) {

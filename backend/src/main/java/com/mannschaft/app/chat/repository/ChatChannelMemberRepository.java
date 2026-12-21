@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +38,23 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     List<ChatChannelMemberEntity> findByChannelIdInAndUserIdNot(List<Long> channelIds, Long userId);
 
     /**
+     * 複数チャンネルの「指定ユーザー以外」のメンバー行を、参加日時の古い順に一括取得する。
+     *
+     * <p>チャットハブの DM 相手解決（チャンネルごとに参加日時が最も古い他者を相手とする）を
+     * N+1 なしで行うために用いる。同時刻参加の並びが決定的になるよう ID 昇順を併用する。</p>
+     */
+    List<ChatChannelMemberEntity> findByChannelIdInAndUserIdNotOrderByJoinedAtAscIdAsc(
+            Collection<Long> channelIds, Long userId);
+
+    /**
+     * 指定ユーザーの、指定チャンネル群におけるメンバー行を一括取得する。
+     *
+     * <p>スコープのチャンネル一覧について「自分が参加しているか・未読数」をチャンネルごとの
+     * {@link #findByChannelIdAndUserId} で引く N+1 を避けるために用いる。参加していないチャンネルの行は返らない。</p>
+     */
+    List<ChatChannelMemberEntity> findByUserIdAndChannelIdIn(Long userId, Collection<Long> channelIds);
+
+    /**
      * 複数チャンネルのメンバー数をまとめて集計する（チャンネル数に依存しない 1 クエリ）。
      */
     @Query("SELECT m.channelId AS channelId, COUNT(m) AS memberCount FROM ChatChannelMemberEntity m " +
@@ -56,6 +74,11 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
      * チャンネルにユーザーが参加しているか確認する。
      */
     boolean existsByChannelIdAndUserId(Long channelId, Long userId);
+
+    /**
+     * チャンネルのメンバー行のうち、指定した利用者のもの（STOMP の既存購読の再認可の一括判定用。CMP-261124-0159 PR-WS）。
+     */
+    List<ChatChannelMemberEntity> findByChannelIdAndUserIdIn(Long channelId, Collection<Long> userIds);
 
     /**
      * チャンネルのメンバー数を取得する。
@@ -136,4 +159,18 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     @Query("UPDATE ChatChannelMemberEntity m SET m.unreadCount = m.unreadCount + 1 " +
            "WHERE m.channelId = :channelId AND m.userId <> :senderId")
     int incrementUnreadCountForOthers(@Param("channelId") Long channelId, @Param("senderId") Long senderId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 複数の離脱者を同チームのメンバーシップ連動チャネルから一括で除外する
+     * （{@link #deleteByUserIdAndTeamScopeChannels} の一括版。DELETE 1 本）。
+     *
+     * @return 削除件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "DELETE m FROM chat_channel_members m "
+            + "INNER JOIN chat_channels c ON c.id = m.channel_id "
+            + "WHERE m.user_id IN (:userIds) AND c.team_id = :teamId "
+            + "AND c.channel_type IN ('TEAM_PUBLIC', 'TEAM_PRIVATE')", nativeQuery = true)
+    int deleteByUserIdInAndTeamScopeChannels(@Param("userIds") java.util.Collection<Long> userIds,
+                                             @Param("teamId") Long teamId);
 }

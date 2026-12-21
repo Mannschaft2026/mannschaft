@@ -65,7 +65,21 @@ ResponseCookie.from("access_token", "")
 | **access_token** | HttpOnly Cookie（本書の属性） | 15 分。ログイン成功・リフレッシュ成功で発行、ログアウトで削除 |
 | **refresh_token** | サーバーが HttpOnly+Secure+SameSite Cookie として明示発行（`Set-Cookie`）。body にも返却（モバイル互換）。サーバーは DB に **SHA-256 ハッシュ** を保存 | 7 日（604800 秒、`mannschaft.jwt.refresh-token-expiration`）。リプレイ検出は `AuthTokenRotationService` |
 
-> **整合に関する注記（2026-05-26 更新・実装済み）**: refresh_token も access_token と同様、サーバーが `ResponseCookie` として明示発行・削除する一元管理に移行した（`AuthLoginController#buildRefreshTokenCookie` / `#clearRefreshTokenCookie`）。F01.1 §203 のデュアルモード設計に合わせ、**login/refresh 成功時は Set-Cookie とレスポンスボディの両方**で返し（Web は Cookie・モバイルは body を使用）、**logout で maxAge=0 のクリア Cookie** を返す。Cookie の maxAge は DB トークンの有効期限（`getRefreshTokenExpirationSeconds()`）と一致させる。属性は access_token と統一（HttpOnly / Secure=`mannschaft.cookie.secure` / SameSite=Strict / Path=/）。
+> **整合に関する注記（2026-05-26 更新・実装済み）**: refresh_token も access_token と同様、サーバーが `ResponseCookie` として明示発行・削除する一元管理に移行した（`AuthLoginController#buildRefreshTokenCookie` / `#clearRefreshTokenCookie`）。F01.1 §203 のデュアルモード設計に合わせ、**login/refresh 成功時は Set-Cookie とレスポンスボディの両方**で返し（Web は Cookie・モバイルは body を使用）、**logout で maxAge=0 のクリア Cookie** を返す。Cookie の maxAge は DB トークンの有効期限（`getRefreshTokenExpirationSeconds()`）と一致させる。属性は access_token と統一（HttpOnly / Secure=`mannschaft.cookie.secure` / SameSite=Strict / Path=/）。OAuth ログイン（`POST /api/v1/auth/oauth/{provider}`）と連携確認（`/link/confirm`）も、実トークン（`TokenResponse`）が発行された応答に限り `AuthTokenCookies` で両 Cookie を発行する（MFA 要求・連携競合の応答には付けない。本文のトークンは残す）。
+
+### 3.0 OAuth ログインの state Cookie（`oauth_login_state`）
+
+OAuth ログインのログイン CSRF 対策（F01.1「OAuth ログインの state」）。認可 URL 取得（`GET /api/v1/auth/oauth/google/auth-url`）が発行する state を本人のブラウザへ束縛する短命 Cookie で、認証 Cookie ではない。
+
+| 属性 | 値 |
+|---|---|
+| HttpOnly | true |
+| Secure | `mannschaft.cookie.secure`（access_token と同じ） |
+| SameSite | Strict |
+| Path | `/api/v1/auth/oauth`（OAuth 経路以外へは送られない） |
+| Max-Age | 600（Valkey 上の state の TTL 10 分と揃える）。state の検証に通った後は、認可コード交換の成否にかかわらず `Max-Age=0` で削除する。検証に失敗した場合は削除せず、Max-Age 600 で失効するか次回の開始で上書きされる |
+
+注意: Cookie は 1 ブラウザに 1 つだけで、後から開始した認可が上書きする。同一ブラウザで 2 タブ同時に OAuth ログインを開始すると、先に開始したタブのコールバックは Cookie と state が一致せず 400 `AUTH_090` になる（再度ログインを開始すればよい）。
 
 ### 3.1 access_token の roles claim（実装済み）
 
@@ -89,6 +103,8 @@ access_token（JWT）の `roles` claim は **認可（authority）の起点**で
 - **リフレッシュトークンローテーション**: `AuthTokenRotationService` がリフレッシュ毎にトークンを再発行し、旧トークンに後継ポインタ（`replaced_by_token_hash`）を記録して失効させる。取得は DB 行ロック（`PESSIMISTIC_WRITE`）で直列化（詳細: [06 §7](06_business_logic_and_abuse_prevention.md#7-jwt-refresh-token-ローテーションの競合制御2026-07-02-実装済みに更新)）
 - **並行更新の正規化と真リプレイの区別（2026-07-02 実装済み）**: 失効済みトークンの再提示は一律リプレイ扱いにしない。後継ポインタ有り × grace window（既定 60 秒、`mannschaft.jwt.refresh-rotation-grace-seconds`）以内なら「並行更新の負け側」として正規化し新トークンを発行（全デバイス無効化しない）。grace window 超過の後継有りトークン再提示のみを真リプレイとして `AuthSessionService.logoutAllDevices()` で全デバイス無効化する
 - **JTI ブラックリスト**: ログアウト時、access_token の JTI を Valkey に残存 TTL 分だけ登録して無効化
+- **通常ログアウトの本人束縛**: `POST /api/v1/auth/logout` は発行済み `refresh_token` Cookie を SHA-256 化し、署名検証済み JWT の所有者とハッシュの組で対象を検索する。旧 `refresh_token_hash` Cookie は raw Cookie が無い場合のみ互換経路として使用する。任意の `userId` / `jti` / `exp` クエリは失効対象に使わない。
+- **Access Token の単独失効**: refresh Cookie が無い・不正・他人のものでも、現在の署名済み JTI と `exp` から残存 TTL を計算して失効する。管理者変身中も request 属性に保持した署名検証直後の所有者を使用する。認証不在・署名無効時は失効処理を実行せず、DB 失敗を成功扱いしない。Cookie の発行・削除属性と Valkey の fail-open 方針は維持する。
 - **全デバイス無効化**: ユーザー単位の無効化タイムスタンプを Valkey に保持
 - **セッション一覧・個別無効化・新規デバイス検知**: F12.4 を参照
 

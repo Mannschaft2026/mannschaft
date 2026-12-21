@@ -1,5 +1,7 @@
 package com.mannschaft.app.auth;
 
+import com.mannschaft.app.auth.service.UserRowLockService;
+
 import com.mannschaft.app.auth.entity.EmailChangeTokenEntity;
 import com.mannschaft.app.auth.entity.TwoFactorAuthEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
@@ -13,11 +15,11 @@ import com.mannschaft.app.auth.repository.WebAuthnCredentialRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.auth.service.UserService;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
 import com.mannschaft.app.gdpr.GdprErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.auth.dto.ChangePasswordRequest;
 import com.mannschaft.app.auth.dto.MessageResponse;
 import com.mannschaft.app.auth.dto.RequestEmailChangeRequest;
@@ -42,7 +44,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -93,9 +98,6 @@ class UserServiceTest {
     private EncryptionService encryptionService;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
-
-    @Mock
     private ParentalConsentService parentalConsentService;
 
     @Mock
@@ -125,6 +127,15 @@ class UserServiceTest {
 
     @Spy
     private PostalCodePolicyRegistry postalCodePolicyRegistry = new PostalCodePolicyRegistry();
+
+    // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
+    @Mock private UserRowLockService userRowLockService;
+    @Mock private UserEmailRotationState userEmailRotationState;
+
+    private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
+
+    @Spy
+    private Clock clock = Clock.fixed(EMAIL_CONFIRMED_AT, ZoneOffset.UTC);
 
     @InjectMocks
     private UserService userService;
@@ -400,6 +411,10 @@ class UserServiceTest {
 
             // Then
             assertThat(user.getDeletedAt()).isNotNull();
+            var lockOrder = org.mockito.Mockito.inOrder(userRowLockService, userRepository, eventPublisher);
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+            lockOrder.verify(userRepository).findById(USER_ID);
+            lockOrder.verify(eventPublisher).publish(any());
             verify(userRepository).save(user);
             verify(authTokenService).setUserInvalidationTimestamp(USER_ID);
             verify(eventPublisher).publish(any());
@@ -613,6 +628,8 @@ class UserServiceTest {
 
             // Then
             assertThat(response.getData().getMessage()).contains("メールアドレスを変更しました");
+            assertThat(user.getEmail()).isEqualTo("new@example.com");
+            assertThat(user.getEmailVerifiedAt()).isEqualTo(EMAIL_CONFIRMED_AT);
             verify(userRepository).save(any(UserEntity.class));
             verify(authTokenService).setUserInvalidationTimestamp(any());
             verify(eventPublisher).publish(any());
@@ -742,12 +759,47 @@ class UserServiceTest {
             }
         }
 
+        // ============================================================
+        // CMP-261120-0200: PUT /users/me の avatarUrl は無視され既存値が保持される（実 JSON から生成）
+        // ============================================================
+
+        private UpdateProfileRequest fromJson(String json) throws Exception {
+            return com.fasterxml.jackson.databind.json.JsonMapper.builder().findAndAddModules()
+                    .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build()
+                    .readValue(json, UpdateProfileRequest.class);
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest(name = "avatarUrl={0}")
+        @org.junit.jupiter.params.provider.ValueSource(strings = {
+                "\"https://h/bucket/user/1/icon/new.png?X-Amz-Signature=a\"",
+                "\"user/1/icon/new.png\"",
+                "\"user/999/icon/other.png\"",
+                "null",
+                "\"\""})
+        @DisplayName("CMP-261120-0200 AC2: avatarUrl が http(s)/キー/他人キー/null/空文字で来ても既存の avatarUrl は変わらない")
+        void updateProfile_avatarUrlは無視され既存値保持(String avatarJson) throws Exception {
+            UserEntity user = createActiveUser();
+            user.updateAvatarUrl("user/1/icon/current.png");
+            given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
+            given(encryptionService.hmac(anyString())).willReturn("hashed-value");
+            given(userRepository.save(any(UserEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            given(twoFactorAuthRepository.findByUserId(USER_ID)).willReturn(Optional.empty());
+            given(webauthnCredentialRepository.findByUserId(USER_ID)).willReturn(List.of());
+            given(oauthAccountRepository.findByUserId(USER_ID)).willReturn(List.of());
+
+            UpdateProfileRequest req = fromJson("{\"locale\":\"en\",\"avatarUrl\":" + avatarJson + "}");
+            userService.updateProfile(USER_ID, req);
+
+            assertThat(user.getAvatarUrl()).isEqualTo("user/1/icon/current.png");
+            assertThat(user.getLocale()).isEqualTo("en");
+        }
+
         @Test
         @DisplayName("#2487: timezone 変更時、evict はコミット前には走らず afterCommit で初めて走る")
         void updateProfile_timezone変更_evictはコミット後() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, "America/Los_Angeles",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -767,7 +819,7 @@ class UserServiceTest {
         void updateProfile_locale変更_evictはコミット後() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "en", null, null,
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -783,7 +835,7 @@ class UserServiceTest {
         void updateProfile_ロールバック時はevictしない() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "en", null, "America/Los_Angeles",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             // afterCommit を発火させない ＝ ロールバックされた世界線
             updateProfileWithinTransaction(req);
@@ -798,7 +850,7 @@ class UserServiceTest {
             // createActiveUser と同値（locale=ja / timezone=Asia/Tokyo）＝実質未変更
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, "ja", null, "Asia/Tokyo",
-                    null, null, null, null, null);
+                    null, null, null, null);
 
             List<TransactionSynchronization> syncs = updateProfileWithinTransaction(req);
 
@@ -814,7 +866,7 @@ class UserServiceTest {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", "次郎", "サトウ", "ジロウ",
                     "sato-jiro", null, "ja", null, "Asia/Tokyo",
-                    false, null, "090-1234-5678", null, null);
+                    false, "090-1234-5678", null, null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -838,7 +890,7 @@ class UserServiceTest {
         void updateProfile_郵便番号フォーマット不正_AUTH072例外() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "111", null);
+                    null, null, "111", null);
             UserEntity user = createActiveUser(); // locale=ja → JP（対応国）
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
@@ -855,7 +907,7 @@ class UserServiceTest {
         void updateProfile_正値ハイフンあり_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "123-4567", null);
+                    null, null, "123-4567", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -876,7 +928,7 @@ class UserServiceTest {
         void updateProfile_正値ハイフンなし_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "1234567", null);
+                    null, null, "1234567", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -897,7 +949,7 @@ class UserServiceTest {
         void updateProfile_郵便番号空文字クリア_AUTH071例外() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     null, null, null, null, null, null, null, null, null,
-                    null, null, null, "", null);
+                    null, null, "", null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
 
@@ -914,7 +966,7 @@ class UserServiceTest {
         void updateProfile_郵便番号null据置_検証スキップ_成功() {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", null, null, null, null, null, null, null, null,
-                    null, null, null, null, null);
+                    null, null, null, null);
             UserEntity user = createActiveUser();
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
             given(encryptionService.hmac(anyString())).willReturn("hashed-value");
@@ -1138,6 +1190,10 @@ class UserServiceTest {
             // When
             userService.withdrawUser(USER_ID);
 
+            var lockOrder = org.mockito.Mockito.inOrder(userEmailRotationState, userRowLockService);
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+
             // Then: PII が匿名化されている
             assertThat(user.getEmail()).startsWith("withdrawn-").endsWith("@deleted.mannschaft.internal");
             assertThat(user.getPasswordHash()).isNull();
@@ -1173,6 +1229,7 @@ class UserServiceTest {
                             .isEqualTo("GDPR_006"));
 
             // PII消去は呼ばれない
+            verify(userEmailRotationState, never()).lockForWriter();
             verify(userRepository, org.mockito.Mockito.never()).save(any());
             verify(eventPublisher, org.mockito.Mockito.never()).publish(any());
         }
@@ -1231,7 +1288,7 @@ class UserServiceTest {
             UpdateProfileRequest req = new UpdateProfileRequest(
                     "佐藤", "次郎", "サトウ", "ジロウ",
                     "sato-jiro", null, "ja", null, "Asia/Tokyo",
-                    false, null, "090-1234-5678", null, null);
+                    false, "090-1234-5678", null, null);
             UserEntity user = createActiveUser();
             setId(user, EXISTING_ID);
             given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
@@ -1345,6 +1402,92 @@ class UserServiceTest {
             assertThat(saved).isSameAs(user);
             assertThat(saved.getId()).isEqualTo(EXISTING_ID);
             assertThat(saved.getEmail()).isEqualTo("new@example.com");
+        }
+    }
+
+    // ========================================
+    // getFullNamesAndEmails（CMP-261030-0650: 他ドメインの一括氏名解決）
+    // ========================================
+
+    @Nested
+    @DisplayName("getFullNamesAndEmails")
+    class GetFullNamesAndEmails {
+
+        private UserEntity named(long id, String last, String first, String email) {
+            UserEntity u = UserEntity.builder()
+                    .email(email)
+                    .lastName(last)
+                    .firstName(first)
+                    .build();
+            setId(u, id);
+            return u;
+        }
+
+        /** Repository のモック: 渡された ID のうち known に含まれるものだけを、逆順で返す。 */
+        private void givenRepository(List<UserEntity> known) {
+            given(userRepository.findAllById(any())).willAnswer(inv -> {
+                Iterable<Long> ids = inv.getArgument(0);
+                java.util.Set<Long> wanted = new java.util.HashSet<>();
+                ids.forEach(wanted::add);
+                java.util.List<UserEntity> result = new java.util.ArrayList<>();
+                for (UserEntity u : known) {
+                    if (wanted.contains(u.getId())) {
+                        result.add(u);
+                    }
+                }
+                java.util.Collections.reverse(result);
+                return result;
+            });
+        }
+
+        @SuppressWarnings("unchecked")
+        private List<Long> capturedIds() {
+            ArgumentCaptor<Iterable<Long>> captor = ArgumentCaptor.forClass(Iterable.class);
+            verify(userRepository, org.mockito.Mockito.times(1)).findAllById(captor.capture());
+            List<Long> ids = new java.util.ArrayList<>();
+            captor.getValue().forEach(ids::add);
+            return ids;
+        }
+
+        @Test
+        @DisplayName("複数ID（重複・null混在）の全体を1回で問い合わせ、userId で氏名・メールを対応づける")
+        void 複数IDを一括で取得して対応づける() {
+            givenRepository(List.of(
+                    named(1L, "山田", "太郎", "a@example.com"),
+                    named(2L, "鈴木", "花子", "b@example.com"),
+                    named(3L, "佐藤", "次郎", "c@example.com")));
+
+            var result = userService.getFullNamesAndEmails(java.util.Arrays.asList(1L, 2L, 3L, 1L, null, 2L));
+
+            assertThat(capturedIds()).containsExactlyInAnyOrder(1L, 2L, 3L);
+            assertThat(result).containsOnlyKeys(1L, 2L, 3L);
+            assertThat(result.get(1L)).isEqualTo(new UserService.FullNameAndEmail("山田 太郎", "a@example.com"));
+            assertThat(result.get(2L)).isEqualTo(new UserService.FullNameAndEmail("鈴木 花子", "b@example.com"));
+            assertThat(result.get(3L)).isEqualTo(new UserService.FullNameAndEmail("佐藤 次郎", "c@example.com"));
+            verify(userRepository, never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("見つからないユーザー（99）も問い合わせ、Map には含めない")
+        void 見つからないユーザーも問い合わせてMapに含めない() {
+            givenRepository(List.of(
+                    named(1L, "山田", "太郎", "a@example.com"),
+                    named(2L, "鈴木", "花子", "b@example.com")));
+
+            var result = userService.getFullNamesAndEmails(List.of(1L, 99L, 2L));
+
+            assertThat(capturedIds()).containsExactlyInAnyOrder(1L, 99L, 2L);
+            assertThat(result).containsOnlyKeys(1L, 2L);
+        }
+
+        @Test
+        @DisplayName("null・空集合・null のみの集合は DB に問い合わせず空 Map")
+        void 空入力は問い合わせない() {
+            assertThat(userService.getFullNamesAndEmails(null)).isEmpty();
+            assertThat(userService.getFullNamesAndEmails(List.of())).isEmpty();
+            assertThat(userService.getFullNamesAndEmails(java.util.Collections.singletonList(null))).isEmpty();
+
+            verify(userRepository, never()).findAllById(any());
         }
     }
 }

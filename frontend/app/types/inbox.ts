@@ -6,6 +6,8 @@
  *        02_api_design.md §3
  */
 
+import type { components } from '~/types/generated'
+
 /** フィルタ用状態語彙（GETクエリの state パラメータ）。 */
 export type InboxStateFilter = 'INBOX' | 'SNOOZED' | 'ARCHIVED' | 'ALL'
 
@@ -95,14 +97,12 @@ export interface InboxListResponse {
   }
 }
 
-/** サマリレスポンス（InboxSummaryResponse を ApiResponse でラップしたもの）。 */
-export interface InboxSummary {
-  data: {
-    byState: Record<string, number>
-    byPriority: Record<string, number>
-    bySourceType: Record<string, number>
-  }
-}
+/**
+ * サマリレスポンス（InboxSummaryResponse を ApiResponse でラップしたもの）。
+ * BE の InboxSummaryResponse は 3 マップを常に返す（空でも `{}`）ため生成型でも必須。
+ * useInboxStore.fetchSummary は実行時にも境界で形を検証する。
+ */
+export type InboxSummary = components['schemas']['ApiResponseInboxSummaryResponse']
 
 /** triage 操作（snooze/unsnooze/archive/unarchive）のレスポンス。 */
 export interface InboxTriageResponse {

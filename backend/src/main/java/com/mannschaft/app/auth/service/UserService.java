@@ -37,7 +37,6 @@ import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.timezone.UserTimezoneCache;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -46,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -56,6 +56,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * ユーザー管理サービス。プロフィール操作・パスワード変更・メール変更・退会を担当する。
@@ -81,7 +82,29 @@ public class UserService {
             boolean publicProfileEnabled) {
     }
 
+    /** 他ドメインへ公開する最小の本人状態。inactive時にPIIを返さない。 */
+    public record ActiveDisplayState(boolean active, String displayName) { }
+
+    /** 候補ページの本人状態を集合照会する。 */
+    public Map<Long, ActiveDisplayState> getActiveDisplayStates(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ActiveDisplayState> states = new LinkedHashMap<>();
+        for (UserRepository.ActiveDisplayStateRow row : userRepository.findActiveDisplayStateRows(ids)) {
+            boolean active = Boolean.TRUE.equals(row.getActive());
+            states.put(row.getId(), new ActiveDisplayState(active, active ? row.getDisplayName() : null));
+        }
+        return Map.copyOf(states);
+    }
+
     private final UserRepository userRepository;
+    private final UserRowLockService userRowLockService;
+    private final UserEmailRotationState userEmailRotationState;
     private final EmailChangeTokenRepository emailChangeTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final OAuthAccountRepository oauthAccountRepository;
@@ -91,7 +114,6 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final DomainEventPublisher eventPublisher;
     private final EncryptionService encryptionService;
-    private final UserRoleRepository userRoleRepository;
     private final ParentalConsentService parentalConsentService;
     private final AccessControlService accessControlService;
     private final com.mannschaft.app.role.service.RoleSuccessionService roleSuccessionService;
@@ -101,6 +123,7 @@ public class UserService {
     private final MediaUrlResolver mediaUrlResolver;
     private final UserTimezoneCache userTimezoneCache;
     private final UserLocaleCache userLocaleCache;
+    private final Clock clock;
 
     /**
      * ISO 3166-1 alpha-2 国コード: アルファベット大文字2文字
@@ -136,6 +159,35 @@ public class UserService {
     public java.util.Optional<String> getFullName(Long userId) {
         return userRepository.findById(userId)
                 .map(u -> u.getLastName() + " " + u.getFirstName());
+    }
+
+    /** {@link #getFullNamesAndEmails} の戻り値。他ドメインへ {@link UserEntity} を漏らさない最小値（D-1）。 */
+    public record FullNameAndEmail(String fullName, String email) {
+    }
+
+    /**
+     * 氏名（姓 + " " + 名）とメールアドレスを一括取得する（N+1 防止。{@code findAllById} 1回）。
+     *
+     * <p>見つからないユーザー（退会者は {@code @SQLRestriction} で取得できない）は結果の Map に含めない。
+     * 呼び出し側で空文字などに置き換えること。</p>
+     *
+     * @param userIds ユーザーID集合（null・重複は無視）
+     * @return userId をキーとする氏名・メール
+     */
+    public Map<Long, FullNameAndEmail> getFullNamesAndEmails(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, FullNameAndEmail> result = new LinkedHashMap<>();
+        for (UserEntity user : userRepository.findAllById(ids)) {
+            result.put(user.getId(), new FullNameAndEmail(
+                    user.getLastName() + " " + user.getFirstName(), user.getEmail()));
+        }
+        return result;
     }
 
     /**
@@ -222,9 +274,7 @@ public class UserService {
                 .map(oa -> oa.getProvider().name())
                 .collect(Collectors.toList());
 
-        // TODO: userRoleRepository.isSystemAdmin() は role ドメイン直接参照。
-        //   将来は accessControlService.isSystemAdmin(userId) に移行予定（既存 API の変更影響を考慮し現状維持）
-        String systemRole = userRoleRepository.isSystemAdmin(userId) > 0 ? "SYSTEM_ADMIN" : null;
+        String systemRole = accessControlService.isSystemAdmin(userId) ? "SYSTEM_ADMIN" : null;
 
         UserProfileResponse response = new UserProfileResponse(
                 user.getId(),
@@ -264,7 +314,12 @@ public class UserService {
      */
     @Transactional
     public ApiResponse<UserProfileResponse> updateProfile(Long userId, UpdateProfileRequest req) {
+        // ACTIVE以外もlockは取得する。既存FROZENプロフィール資格は維持し、削除済みだけ明示拒否する。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
+        if (user.getDeletedAt() != null) {
+            throw new BusinessException(AuthErrorCode.AUTH_005);
+        }
 
         // countryCode バリデーション（ISO 3166-1 alpha-2: アルファベット大文字2文字）
         if (req.getCountryCode() != null && !COUNTRY_CODE_PATTERN.matcher(req.getCountryCode()).matches()) {
@@ -317,7 +372,6 @@ public class UserService {
                 req.getNickname() != null ? req.getNickname() : user.getDisplayName(),
                 req.getNickname2() != null ? req.getNickname2() : user.getNickname2(),
                 req.getIsSearchable() != null ? req.getIsSearchable() : user.getIsSearchable(),
-                req.getAvatarUrl() != null ? req.getAvatarUrl() : user.getAvatarUrl(),
                 newPhoneNumber,
                 req.getPostalCode() != null ? req.getPostalCode() : user.getPostalCode(),
                 encryptionService.hmac(newLastName),
@@ -502,6 +556,7 @@ public class UserService {
      * @param req    メールアドレス変更リクエスト
      * @return メッセージレスポンス
      */
+    @PlaintextTokenDebt(cmp = "CMP-261103-2059") // ハッシュ保存済みだが乱数源が UUID で金庫（SecretTokenVault）未使用。金庫への統合が債務
     @Transactional
     public ApiResponse<MessageResponse> requestEmailChange(Long userId, RequestEmailChangeRequest req) {
         // 1. レートリミット
@@ -585,6 +640,7 @@ public class UserService {
 
         // 直接ミューテート（toBuilder().build() は id 欠落で INSERT 化→email 一意制約500。PR #1643 と同型の根治）
         user.updateEmail(emailChangeToken.getNewEmail());
+        user.markEmailVerified(clock.instant());
         userRepository.save(user);
 
         // トークンを使用済みにする
@@ -635,6 +691,8 @@ public class UserService {
                 Duration.ofMinutes(1)
         );
 
+        // 通報受付と決済設定の変更を、退会の確定まで同じ利用者行のロックで直列化する。
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 2. パスワード検証（OAuth専用ユーザーはスキップ）
@@ -681,6 +739,10 @@ public class UserService {
         UserEntity user = userRepository.findByIdForUpdateIncludingDeleted(userId)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_015));
 
+        // ロック待ちの間に purge マークがコミットされる場合がある。
+        // RR の通常 SELECT は古い snapshot を返し得るため、ロック済み managed 行で再判定する。
+        purgeStartGuard.checkCancelAllowed(user.getPurgeStartedAt() != null);
+
         // deleted_at が NULL の場合、退会リクエストが存在しない
         if (user.getDeletedAt() == null) {
             throw new BusinessException(AuthErrorCode.AUTH_032);
@@ -715,6 +777,9 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        // バックフィルと同じ順序で照合状態を先に固定する。
+        userEmailRotationState.lockForWriter();
+        userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 
         // 匿名化前にメールアドレスを保持（イベント発行用）

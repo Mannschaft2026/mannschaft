@@ -41,6 +41,9 @@ mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(
 mockNuxtImport('useEventDelegationApi', () => () => ({
   fetchDelegations: vi.fn().mockResolvedValue({ total: 0 }),
 }))
+// 試合は範囲外（A4-5 T6）。入口④の挙動を見る本テストは開放中に固定する（閉鎖中は EventDetailPanel.matchClosure.spec.ts）
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
+mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => true }))
 mockNuxtImport('useMatchOrgContext', () => () => ({ resolveContext: mockResolveContext }))
 mockNuxtImport('useMatchApi', () => () => ({
   resolveMatchBySchedule: mockResolveBySchedule,

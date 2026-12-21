@@ -14,13 +14,16 @@
             <thead>
                 <tr>
                     <th></th>
-                    <th th:each="team : ${teams}" class="text-center" th:text="${team.shortName}">チーム</th>
+                    <th th:each="team : ${teams}" class="text-center" th:text="${team.teamName}">チーム</th>
                 </tr>
             </thead>
             <tbody>
-                <tr th:each="row : ${matrix}">
+                <tr th:each="row : ${teams}">
                     <th th:text="${row.teamName}">チーム名</th>
-                    <td th:each="cell : ${row.cells}" class="text-center" th:text="${cell.result}" th:style="${cell.isSelf} ? 'background-color: #ddd;' : ''">-</td>
+                    <td th:each="column : ${teams}" class="text-center"
+                        th:with="cell=${matrix[row.participantId + '_' + column.participantId]}"
+                        th:style="${row.participantId == column.participantId} ? 'background-color: #ddd;' : ''"
+                        th:text="${row.participantId == column.participantId or cell == null or cell.homeScore == null or cell.awayScore == null} ? '-' : ${cell.homeScore + '-' + cell.awayScore}">-</td>
                 </tr>
             </tbody>
         </table>

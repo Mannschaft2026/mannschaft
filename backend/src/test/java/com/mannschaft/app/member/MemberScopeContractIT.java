@@ -167,6 +167,66 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
+    @DisplayName("CMP-260918-0508: 本人編集許可だけを変える")
+    class PageSelfEditSetting {
+
+        @Test
+        void 対象チーム管理者が許可だけを更新できる() throws Exception {
+            TeamPageEntity before = pageRepository.findById(pageAId).orElseThrow();
+            before.update(before.getTitle(), before.getSlug(), "保持する紹介ページ説明",
+                    "page-covers/original.png", before.getVisibility(), false, 42);
+            pageRepository.saveAndFlush(before);
+            em.clear();
+            setAuth(adminAId);
+            mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"allowSelfEdit\":true}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.allowSelfEdit").value(true));
+            em.flush();
+            em.clear();
+            TeamPageEntity after = pageRepository.findById(pageAId).orElseThrow();
+            assertThat(after.getDescription()).isEqualTo("保持する紹介ページ説明");
+            assertThat(after.getCoverImageS3Key()).isEqualTo("page-covers/original.png");
+            assertThat(after.getSortOrder()).isEqualTo(42);
+        }
+
+        @Test
+        void 他チーム管理者と一般会員は許可を変更できない() throws Exception {
+            for (Long actor : List.of(adminBId, memberAId)) {
+                setAuth(actor);
+                mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                                .contentType(MediaType.APPLICATION_JSON).content("{\"allowSelfEdit\":true}"))
+                        .andExpect(status().isNotFound());
+            }
+            assertThat(pageRepository.findById(pageAId).orElseThrow().getAllowSelfEdit()).isFalse();
+        }
+
+        @Test
+        void 許可値がなければ更新を受け付けない() throws Exception {
+            setAuth(adminAId);
+            mockMvc.perform(patch("/api/v1/team/pages/{id}/self-edit", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        void 副管理者は旧ページ更新でも許可を変更できない() throws Exception {
+            Long deputy = insertUser("mmauthz-no-self-edit-setting@example.com");
+            MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamAId, null);
+            em.flush();
+            TeamPageEntity page = pageRepository.findById(pageAId).orElseThrow();
+            setAuth(deputy);
+            mockMvc.perform(put("/api/v1/team/pages/{id}", pageAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "title", page.getTitle(), "slug", page.getSlug(), "allowSelfEdit", true))))
+                    .andExpect(status().isNotFound());
+            assertThat(page.getAllowSelfEdit()).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("1. GET /api/v1/team/pages（一覧）")
     class ListPages {
 
@@ -1009,25 +1069,25 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'MBAUTHZ', 'テスト', 'MBAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'MBAUTHZ', 'テスト', 'MBAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

@@ -17,8 +17,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -46,6 +46,8 @@ public class ReflectionSpacedReminderService {
     /** 保存時刻の基準 TZ（{@code ScheduleReminderService} と一致）。 */
     private static final ZoneId STORAGE_ZONE = ZoneId.of("Asia/Tokyo");
     private static final ZoneId ZONE_FALLBACK = ZoneId.of("Asia/Tokyo");
+    /** SPACED の再開時の下限（remind_at がこれより古いものは送らずに取り消す・陣 A2b）。 */
+    static final Duration SPACED_STALE_AFTER = Duration.ofHours(24);
 
     private final ReflectionSpacedReminderRepository reflectionSpacedReminderRepository;
     private final ReflectionEntryRepository reflectionEntryRepository;
@@ -178,13 +180,43 @@ public class ReflectionSpacedReminderService {
     /**
      * due（remind_at<=now・PENDING）を走査し、孤児 fail-safe＋status 遷移で送信する（§5.2・AC-10）。
      *
-     * <p><b>@Transactional 必須</b>: status 遷移を 1 トランザクションで確定し二重送信を防ぐ。
+     * <p><b>非トランザクションのオーケストレータ</b>（Issue #2997 / 原則5）: 以前は全体を 1 つの
+     * {@code @Transactional} で包んでおり、通知の DB 例外が rollback-only を残して、握りつぶして続行した
+     * 他の項目の SENT 遷移までコミット時に巻き戻していた。現在は項目ごとに通知（NotificationService の
+     * トランザクション）→ SENT 保存（リポジトリ単位のトランザクション）を独立に確定する。
      * 親存在チェック・通知・status 遷移はすべて reflection ドメイン内 + notification ファサード経由
      * （別ドメイン Repository には直接依存しない・D-3 番人遵守）。</p>
+     *
+     * <h3>送信済み状態の契約（共通AC-D。テストで固定）</h3>
+     * <ul>
+     *   <li>通知が例外で失敗した項目は SENT にしない（PENDING のまま次回再試行）。</li>
+     *   <li>visibility deny（通知は作られず例外も出ない）の項目は SENT にする。再送しても同じ deny になり、
+     *       毎分の再送ループになるため。是正前の挙動と同じ。</li>
+     *   <li>通知は成功したが SENT の保存に失敗した項目は PENDING が残り、次回再送される（二重送信を許容する側）。
+     *       通知を落とさないことを優先する。是正前も、1 件でも失敗すると全体が巻き戻って次回再送されていた。</li>
+     *   <li>SENT 済みの項目は次回の走査対象（PENDING）に入らないため、部分成功の後に再実行しても再送しない。</li>
+     * </ul>
+     *
+     * <h3>再開時の下限（陣 A2b）</h3>
+     * <p>停止・閉鎖明けの初回実行で、溜まった古い PENDING を一斉に送らない。下限より古いものは送らずに
+     * {@code CANCELLED} にする（PENDING 総数 {@link #countPendingReminders} からも外れる）。</p>
+     * <ul>
+     *   <li>SPACED: {@code remind_at >= now − 24h}（{@link #SPACED_STALE_AFTER}）。想起の間隔は日単位であり、
+     *       1日を超えて遅れた想起テストは間隔反復として意味を失う。</li>
+     *   <li>PRE_EXAM: 考査日 {@code exam_date} が<b>利用者 TZ（users.timezone、既定 Asia/Tokyo）の今日</b>以降。
+     *       考査が終わった後の「考査前リマインド」は送らない。</li>
+     * </ul>
      */
-    @Transactional
     public void processDueReminders() {
-        LocalDateTime now = LocalDateTime.now(STORAGE_ZONE);
+        processDueReminders(LocalDateTime.now(STORAGE_ZONE));
+    }
+
+    /**
+     * 指定時刻を「今」として due を処理する（テスト・再実行用に時刻を注入可能にした委譲先）。
+     *
+     * @param now 判定基準時刻（{@link #STORAGE_ZONE} の壁時計。remind_at と同じ軸）
+     */
+    public void processDueReminders(LocalDateTime now) {
         List<ReflectionSpacedReminderEntity> due = reflectionSpacedReminderRepository
                 .findByStatusAndRemindAtLessThanEqual(ReflectionReminderStatus.PENDING, now);
         // Issue #2715 CMP-055 ロットC-6: 受信者ごとに locale が異なるため、ループの外で一括解決する（N+1 防止）。
@@ -204,6 +236,14 @@ public class ReflectionSpacedReminderService {
                     // 親不在 or 論理削除済み → 孤児 fail-safe（§5.2）。
                     r.cancel();
                     reflectionSpacedReminderRepository.save(r);
+                    continue;
+                }
+                if (isStale(r, theme.get(), now)) {
+                    // 再開時の下限より古い → 送らずに CANCELLED（陣 A2b）。
+                    r.cancel();
+                    reflectionSpacedReminderRepository.save(r);
+                    log.info("下限より古いリマインダーを送らずに取り消し: reminderId={}, kind={}",
+                            r.getId(), r.getKind());
                     continue;
                 }
                 Locale locale = Locale.forLanguageTag(locales.getOrDefault(r.getUserId(), "ja"));
@@ -238,6 +278,23 @@ public class ReflectionSpacedReminderService {
     }
 
     // ─── 内部ヘルパ ───────────────────────────────────────────────
+
+    /**
+     * 再開時の下限より古いか（陣 A2b）。SPACED は remind_at が now−24h より前、PRE_EXAM は考査日が
+     * 利用者 TZ の今日より前なら古い。
+     */
+    private boolean isStale(ReflectionSpacedReminderEntity r, ReflectionThemeEntity theme, LocalDateTime now) {
+        if (r.getKind() == ReflectionReminderKind.PRE_EXAM) {
+            if (theme.getExamDate() == null) {
+                return false;
+            }
+            LocalDate userToday = now.atZone(STORAGE_ZONE)
+                    .withZoneSameInstant(resolveUserZone(r.getUserId()))
+                    .toLocalDate();
+            return theme.getExamDate().isBefore(userToday);
+        }
+        return r.getRemindAt() != null && r.getRemindAt().isBefore(now.minus(SPACED_STALE_AFTER));
+    }
 
     /** リマインダーの親（テーマ）を解決する。SPACED は entry→theme、PRE_EXAM は theme 直参照。 */
     private Optional<ReflectionThemeEntity> resolveTheme(ReflectionSpacedReminderEntity r) {

@@ -102,6 +102,10 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long outsiderId;
     /** orgC の ADMIN（ORGANIZATION スコープの正当な管理者）。 */
     private Long adminCId;
+    /** teamA の user_roles にだけ ADMIN を持つ主体（memberships の行なし）。 */
+    private Long urAdminAId;
+    /** orgC の user_roles にだけ ADMIN を持つ主体（memberships の行なし）。 */
+    private Long urAdminCId;
 
     /** teamA の募集に紐づく異議申立中 NO_SHOW 記録。 */
     private Long noShowAId;
@@ -126,6 +130,8 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
         adminBId = insertUser("rcrtauthz-admin-b@example.com");
         outsiderId = insertUser("rcrtauthz-outsider@example.com");
         adminCId = insertUser("rcrtauthz-admin-c@example.com");
+        urAdminAId = insertUser("rcrtauthz-ur-admin-a@example.com");
+        urAdminCId = insertUser("rcrtauthz-ur-admin-c@example.com");
 
         // isScopeAdmin（user_roles）と isMember（memberships）は別系統のため、
         // ADMIN にも memberships 行を張る（Wave 踏襲の既知の地雷）。
@@ -136,6 +142,9 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, adminBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, adminCId, ScopeType.ORGANIZATION, orgCId, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, adminCId, "ADMIN", null, orgCId);
+        // user_roles だけの管理者（memberships の行は作らない）。
+        MembershipTestHelper.insertUserRole(em, urAdminAId, "ADMIN", teamAId, null);
+        MembershipTestHelper.insertUserRole(em, urAdminCId, "ADMIN", null, orgCId);
         // outsiderId はどこにも所属させない。
 
         listingAId = insertListing(RecruitmentScopeType.TEAM, teamAId, adminAId);
@@ -226,6 +235,37 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(resolved.getDisputeResolution())
                     .as("正当スコープの異議解決は従来どおり反映されること")
                     .isEqualTo(DisputeResolution.REVOKED);
+        }
+
+        /** 是正の契約: user_roles だけの ADMIN も、memberships 側の管理者と同じく 200（403/404 に化けない）。 */
+        @Test
+        @DisplayName("CMP-260923-0954: user_rolesのみのADMINの異議解決は200（既存ADMINと同じ・404に化けない）")
+        void userRolesOnly管理者は200() throws Exception {
+            setAuth(urAdminAId);
+            mockMvc.perform(patch("/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{noShowId}/dispute",
+                            "TEAM", teamAId, noShowAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(resolveBody())))
+                    .andExpect(status().isOk());
+
+            em.flush();
+            em.clear();
+            assertThat(noShowRepository.findById(noShowAId).orElseThrow().getDisputeResolution())
+                    .isEqualTo(DisputeResolution.REVOKED);
+        }
+
+        /** 同じ主体が他団体の記録 ID を差し込んだときは、既存ADMINと同じ不在と同一の 404（越境は通さない）。 */
+        @Test
+        @DisplayName("CMP-260923-0954: user_rolesのみのADMINが別スコープのnoShowIdを差し込むと404（既存ADMINと同じ）")
+        void userRolesOnly管理者の越境noShowIdは404() throws Exception {
+            setAuth(urAdminAId);
+            mockMvc.perform(patch("/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{noShowId}/dispute",
+                            "TEAM", teamAId, noShowBId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(resolveBody())))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code")
+                            .value(RecruitmentErrorCode.NO_SHOW_RECORD_NOT_FOUND.getCode()));
         }
 
         /** AC-R4: 非管理者メンバーは 403（{@code checkAdminOrAbove} → COMMON_002）。 */
@@ -353,6 +393,18 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk());
         }
 
+        /** 是正の契約: user_roles だけの組織 ADMIN も 200。 */
+        @Test
+        @DisplayName("CMP-260923-0954: user_rolesのみの組織ADMINの異議解決は200（既存ADMINと同じ・404に化けない）")
+        void userRolesOnly組織ADMINは200() throws Exception {
+            setAuth(urAdminCId);
+            mockMvc.perform(patch("/api/v1/scopes/{scopeType}/{scopeId}/no-shows/{noShowId}/dispute",
+                            "ORGANIZATION", orgCId, noShowCId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(resolveBody())))
+                    .andExpect(status().isOk());
+        }
+
         /** AC-R1（スコープ種別越境）: 同じ scopeId でも scopeType が異なれば遮断されること。 */
         @Test
         @DisplayName("AC-R1: TEAMスコープのnoShowIdをORGANIZATION URLに差し込むと404")
@@ -471,25 +523,25 @@ class RecruitmentNoShowScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'RCRTAUTHZ', 'テスト', 'RCRTAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'RCRTAUTHZ', 'テスト', 'RCRTAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

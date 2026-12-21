@@ -4,6 +4,8 @@
 > **親機能**: [F08.9 会員決済・後見つきマルチ受益者](README.md) の P3（年齢段階つき後見切替）に付随する **閲覧専用（read-only）** 派生
 > **関連**: [02_api_design.md](02_api_design.md)（後見切替 §2.2 / 自立移行 §2.3）／[03_security.md](03_security.md)（年齢ゲート §3）／[F01.9 年齢確認・保護者同意](../F01.9_age_verification_parental_consent.md)／[F03.12 見守り通知](../F03.12_care_recipient_event_watch_notification.md)／[F14.1 代理入力](../F14.1_proxy_input_for_offline_residents.md)／[F00 可視性基盤](../F00_content_visibility_resolver.md)
 
+> **別仕様**: [保護者の子ども別ダッシュボードから投稿を見守る](06_guardian_child_content_view.md)（仕様案・未実装）。本書の既存4面の契約は変更しない。
+
 ---
 
 ## 1. 目的・スコープ

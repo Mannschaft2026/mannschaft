@@ -1,5 +1,16 @@
 {
   "tournament": {
+    "detail": {
+      "backToList": "Back to tournaments",
+      "noParticipants": "No participating teams",
+      "teamName": "Team name",
+      "entryCount": "Entries",
+      "actions": "Actions",
+      "manageEntry": "Manage entries",
+      "noDivisions": "No divisions are registered",
+      "divisionsLoadError": "Failed to load the divisions",
+      "loadError": "Failed to load the tournament"
+    },
     "sport": {
       "label": "Sport",
       "help": "Choose the sport for this tournament. Matches created via direct score entry will use this sport.",
@@ -15,6 +26,8 @@
       }
     },
     "entry": {
+      "name": "Name",
+      "overwriteExisting": "Overwrite existing entries",
       "title": "Entry Management",
       "memberCount": "{count} members",
       "countRange": "{min}〜{max} members",
@@ -39,23 +52,26 @@
         "delete": "Delete template",
         "maxCount": "Up to 5 templates can be created",
         "noTemplates": "No templates",
+        "createSuccess": "Template saved",
+        "saveHint": "Saves the currently saved entry (jersey numbers and positions) as a template. Save the entry first.",
+        "loadFailed": "Template list could not be loaded, so saving is unavailable. Please reopen this dialog.",
         "name": "Template name",
         "description": "Description",
         "members": "Players",
         "error": {
-          "TOUR_026": "Template not found",
-          "TOUR_027": "Up to 5 templates can be created",
-          "TOUR_028": "This template belongs to another team"
+          "TOUR_026": "The team does not belong to this organization",
+          "TOUR_027": "This user is already entered",
+          "TOUR_028": "The template team does not match the participating team"
         }
       },
       "error": {
-        "TOUR_019": "Cannot change entry due to tournament status",
-        "TOUR_020": "Exceeds maximum entry count",
-        "TOUR_021": "Not a member of the team",
-        "TOUR_022": "Entry member not found",
-        "TOUR_023": "Below minimum entry count",
-        "TOUR_024": "This player is already entered",
-        "TOUR_025": "No members to load",
+        "TOUR_019": "Entry sheet member not found",
+        "TOUR_020": "Cannot change entry due to tournament status",
+        "TOUR_021": "The selected user is not a team member",
+        "TOUR_022": "The minimum number of entry members has not been reached",
+        "TOUR_023": "The maximum number of entry members has been exceeded",
+        "TOUR_024": "Entry template not found",
+        "TOUR_025": "Up to 5 entry templates can be registered",
         "TOUR_029": "Contact space not found",
         "TOUR_030": "You do not have permission to view this contact space",
         "TOUR_031": "You do not have permission to post to this contact space",
@@ -98,6 +114,7 @@
       "empty_history": "No transfer history"
     },
     "roster": {
+      "load_match": "Load",
       "title": "Match Roster",
       "submit": "Submit",
       "apply_template": "Apply Template",
@@ -138,8 +155,17 @@
         "submit_failed": "Failed to submit roster",
         "apply_template_failed": "Failed to apply template",
         "load_all_failed": "Failed to load rosters",
-        "update_deadline_failed": "Failed to update deadline"
-      }
+        "update_deadline_failed": "Failed to update deadline",
+        "TOUR_063": "The same player is listed more than once",
+        "TOUR_064": "The roster includes a player already registered for this match"
+      },
+      "templates_unavailable": "Templates are unavailable because the team's organization could not be determined. Please enter members manually.",
+      "templates_load_failed": "Failed to load templates. You can still enter members manually.",
+      "unknown_user": "Unknown user",
+      "no_candidates": "No members available to add",
+      "candidates_load_failed": "Failed to load player candidates. Please try again later",
+      "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team",
+      "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed"
     },
     "communication": {
       "title": "Communication Space",
@@ -152,12 +178,21 @@
       "private": "Private",
       "empty": "No communication spaces have been set up",
       "no_bulletin": "No bulletin board space",
+      "bulletin_scope_unresolved": "The bulletin board cannot be shown because its scope could not be determined",
       "no_chat": "No chat space",
       "visibility_saved": "Visibility updated",
       "visibility_failed": "Failed to update visibility",
       "load_failed": "Failed to load communication spaces",
       "divisions_load_failed": "Failed to load divisions",
-      "permissions_load_failed": "Failed to load permissions. Some actions may be unavailable."
+      "permissions_load_failed": "Failed to load permissions. Some actions may be unavailable.",
+      "participant": {
+        "title": "Tournament contact space",
+        "open_link": "Open contact space",
+        "view_only_notice": "View only. Only team admins, deputy admins, and organizers can post.",
+        "unavailable": "The contact space for this tournament is not available",
+        "unavailable_hint": "Only members of participating teams can use it. Please check your team's participation status.",
+        "load_retry": "Reload"
+      }
     },
     "submission": {
       "title": "Document Submission",
@@ -260,8 +295,7 @@
       "pdfFailed": "Failed to export PDF",
       "empty": "No standings data",
       "noDivisions": "No divisions registered",
-      "loadFailed": "Failed to load standings",
-      "forbidden": "You do not have permission to view this tournament"
+      "loadFailed": "Failed to load standings"
     },
     "rankings": {
       "title": "Rankings",
@@ -275,8 +309,7 @@
       "pdfFailed": "Failed to export PDF",
       "empty": "No ranking data",
       "noCategories": "No ranking categories",
-      "loadFailed": "Failed to load rankings",
-      "forbidden": "You do not have permission to view this tournament"
+      "loadFailed": "Failed to load rankings"
     },
     "matrix": {
       "title": "Match Matrix",
@@ -288,7 +321,6 @@
       "empty": "No matrix data",
       "noDivisions": "No divisions registered",
       "loadFailed": "Failed to load matrix",
-      "forbidden": "You do not have permission to view this tournament",
       "setsNote": "This tournament uses sets, so each cell shows the total points across all sets. The winner is decided by the number of sets won."
     },
     "visibility": {
@@ -388,6 +420,40 @@
         "invalidUserId": "User ID must be a positive integer",
         "searchFailed": "Failed to search members"
       }
+    },
+    "create": {
+      "createFailed": "Failed to create the tournament",
+      "createFailedHint": "Please check your input",
+      "fields": {
+        "name": "Tournament name",
+        "season": "Season",
+        "format": "Format",
+        "sport": "Sport",
+        "description": "Description",
+        "visibility": "Visibility",
+        "winPoints": "Win points",
+        "drawPoints": "Draw points",
+        "lossPoints": "Loss points"
+      },
+      "title": "Create tournament",
+      "openButton": "Create tournament",
+      "submit": "Create",
+      "cancel": "Cancel",
+      "success": "Tournament created",
+      "namePlaceholder": "e.g. 2026 Spring League",
+      "nameRequired": "Enter a tournament name",
+      "seasonRequired": "Enter a season year"
+    },
+    "list": {
+      "title": "Tournaments & leagues",
+      "empty": "No tournaments",
+      "loadError": "Failed to load tournaments",
+      "scoreSummary": "W{win} D{draw} L{loss}"
+    },
+    "formats": {
+      "LEAGUE": "League",
+      "KNOCKOUT": "Knockout",
+      "GROUP_KNOCKOUT": "Group stage + knockout"
     }
   },
   "dashboard_widgets": {

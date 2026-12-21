@@ -3,17 +3,24 @@ import type { AnnouncementFeedItem } from '~/types/announcement'
 
 const props = defineProps<{
   item: AnnouncementFeedItem
+  /** ピン留め操作を表示するか（ADMIN のみ） */
   showPinControl?: boolean
+  /** 解除(×)操作を表示するか（ADMIN または著者本人）。showPinControl が true の場合も表示する */
+  canRemove?: boolean
 }>()
 
 const emit = defineEmits<{
-  click: [item: AnnouncementFeedItem]
+  click: [item: AnnouncementFeedItem, trigger: HTMLElement]
   pin: [id: number]
   delete: [id: number]
 }>()
 
 const { t } = useI18n()
 const router = useRouter()
+const { isRouteAvailable } = useRouteAvailability()
+// 広告のメニュー（通報・広告設定）と通報モーダルは範囲外（先行リリース A4-5 T2 / Q4）。
+// 配信済みの広告お知らせの本文と「広告」ラベルは閉鎖中も出し、メニューとモーダルだけ隠す（閉鎖・未取得・取得失敗も同じ）。
+const scopeOpen = useExtendedScopeOpen()
 const { formatDate, fromNow } = useDatetime()
 
 /** ソース種別アイコン（PrimeIcons）のマップ */
@@ -32,9 +39,25 @@ const priorityColorMap: Record<string, string> = {
   NORMAL: '',
 }
 
-const sourceIcon = computed(() => sourceTypeIconMap[props.item.sourceType] ?? 'pi pi-info-circle')
+const sourceIcon = computed(() => props.item.sourceType ? sourceTypeIconMap[props.item.sourceType] ?? 'pi pi-info-circle' : 'pi pi-lock')
 const priorityClass = computed(() => priorityColorMap[props.item.priority] ?? '')
+const showActions = computed(() => props.showPinControl === true || props.canRemove === true)
+const itemTitle = computed(() => props.item.title?.trim() ?? '')
+const pinLabel = computed(() => {
+  const key = props.item.isPinned ? 'unpin' : 'pin'
+  return itemTitle.value ? t(`announcement.${key}_titled`, { title: itemTitle.value }) : t(`announcement.${key}`)
+})
+const removeLabel = computed(() => itemTitle.value
+  ? t('announcement.remove_titled', { title: itemTitle.value })
+  : t('announcement.remove_from_announcements'))
 const showPriorityBadge = computed(() => props.item.priority !== 'NORMAL')
+
+/** メタ行（種別・作者・相対時刻）。空の要素は除き、区切りは残った要素の間にだけ入れる */
+const metaParts = computed(() => [
+  props.item.sourceType ? t(`announcement.source_type.${props.item.sourceType}`) : t('announcement.preview.locked'),
+  props.item.author?.displayName?.trim() ?? '',
+  relativeTime(props.item.createdAt),
+].filter((part) => part !== ''))
 
 /** F09.17: 広告フィードかどうか */
 const isAd = computed(() => props.item.isAdvertisement === true)
@@ -43,7 +66,7 @@ const isAd = computed(() => props.item.isAdvertisement === true)
 const menuRef = ref()
 const menuItems = computed(() => {
   if (!isAd.value) return []
-  return [
+  const items = [
     {
       label: t('advertising.actions.report'),
       icon: 'pi pi-flag',
@@ -51,14 +74,18 @@ const menuItems = computed(() => {
         reportModalVisible.value = true
       },
     },
-    {
+  ]
+  // 広告設定は範囲外（閉鎖中は閉鎖先）なので、遷移先が出せるときだけメニューに足す（A4-2）
+  if (isRouteAvailable('/settings/ad-preferences')) {
+    items.push({
       label: t('advertising.actions.stop_ads'),
       icon: 'pi pi-ban',
       command: () => {
         router.push('/settings/ad-preferences')
       },
-    },
-  ]
+    })
+  }
+  return items
 })
 
 function toggleMenu(event: MouseEvent) {
@@ -77,8 +104,9 @@ function relativeTime(dateStr: string): string {
   return fromNow(dateStr) || formatDate(dateStr)
 }
 
-function handleClick() {
-  emit('click', props.item)
+function handleClick(event: MouseEvent | KeyboardEvent) {
+  if (event.target !== event.currentTarget && event instanceof KeyboardEvent) return
+  emit('click', props.item, event.currentTarget as HTMLElement)
 }
 </script>
 
@@ -88,13 +116,18 @@ function handleClick() {
     class="group flex cursor-pointer items-start gap-3 rounded-lg p-3 transition-colors hover:bg-surface-50 dark:hover:bg-surface-800"
     :class="{ 'opacity-60': item.isRead }"
     tabindex="0"
+    data-announcement-item
+    :data-announcement-id="item.id"
     @click="handleClick"
-    @keydown.enter="handleClick"
-    @keydown.space.prevent="handleClick"
+    @keydown.enter.self.prevent="handleClick"
+    @keydown.space.self.prevent="handleClick"
   >
     <!-- ピン留めインジケーター -->
     <div class="mt-0.5 flex-shrink-0">
-      <i v-if="item.isPinned" class="pi pi-map-marker text-sm text-primary" />
+      <template v-if="item.isPinned">
+        <i class="pi pi-bookmark-fill text-sm text-primary" aria-hidden="true" />
+        <span class="sr-only" data-testid="announcement-pinned-status">{{ t('announcement.pinned_status') }}</span>
+      </template>
       <span v-else class="inline-block w-4" />
     </div>
 
@@ -132,11 +165,14 @@ function handleClick() {
         {{ item.excerpt }}
       </p>
 
+      <!-- 送信時の宛先（チームグループ宛ての告知のみ。F01.2.1 AC-H17） -->
+      <BroadcastAudienceSummary v-if="item.targetAudience" class="mt-1" :audience="item.targetAudience" />
+
       <!-- メタ情報 -->
-      <div class="mt-1 flex items-center gap-2 text-xs text-surface-400">
-        <span>{{ t(`announcement.source_type.${item.sourceType}`) }}</span>
-        <span v-if="item.author">• {{ item.author.displayName }}</span>
-        <span>• {{ relativeTime(item.createdAt) }}</span>
+      <div data-testid="announcement-meta" class="mt-1 flex items-center gap-2 text-xs text-surface-400">
+        <template v-for="(part, index) in metaParts" :key="index">
+          <span>{{ index > 0 ? `• ${part}` : part }}</span>
+        </template>
         <span v-if="item.expiresAt" class="text-orange-500">
           {{ t('announcement.expires_at') }}: {{ formatDate(item.expiresAt) }}
         </span>
@@ -144,7 +180,7 @@ function handleClick() {
     </div>
 
     <!-- F09.17: 広告アクションメニュー -->
-    <div v-if="isAd" class="flex-shrink-0">
+    <div v-if="isAd && scopeOpen" class="flex-shrink-0">
       <Button
         icon="pi pi-ellipsis-v"
         text
@@ -157,25 +193,36 @@ function handleClick() {
       <Menu ref="menuRef" :model="menuItems" :popup="true" />
     </div>
 
-    <!-- 管理者アクション -->
-    <div v-if="showPinControl" class="flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
+    <!-- 管理者・著者アクション（キーボードフォーカス時も表示する） -->
+    <div
+      v-if="showActions"
+      data-testid="announcement-actions"
+      class="flex-shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+    >
       <Button
-        :icon="item.isPinned ? 'pi pi-map-marker' : 'pi pi-map-marker'"
-        :title="item.isPinned ? t('announcement.unpin') : t('announcement.pin')"
-        :class="item.isPinned ? 'text-primary' : 'text-surface-400'"
+        v-if="showPinControl"
+        data-testid="announcement-pin"
+        :icon="item.isPinned ? 'pi pi-bookmark-fill' : 'pi pi-bookmark'"
+        :title="pinLabel"
+        :aria-label="pinLabel"
+        :class="[item.isPinned ? 'text-primary' : 'text-surface-400', 'focus-visible:opacity-100']"
         text
         rounded
         size="small"
         @click.stop="emit('pin', item.id)"
+        @keydown.stop
       />
       <Button
+        data-testid="announcement-remove"
         icon="pi pi-times"
-        :title="t('announcement.remove_from_announcements')"
-        class="text-surface-400 hover:text-red-500"
+        :title="removeLabel"
+        :aria-label="removeLabel"
+        class="text-surface-400 hover:text-red-500 focus-visible:opacity-100"
         text
         rounded
         size="small"
         @click.stop="emit('delete', item.id)"
+        @keydown.stop
       />
     </div>
 
@@ -186,7 +233,7 @@ function handleClick() {
 
     <!-- F09.17: 通報モーダル（広告フィードのみマウント） -->
     <AdReportModal
-      v-if="isAd && reportCampaignId"
+      v-if="isAd && scopeOpen && reportCampaignId"
       v-model:visible="reportModalVisible"
       :campaign-id="reportCampaignId"
       @click.stop

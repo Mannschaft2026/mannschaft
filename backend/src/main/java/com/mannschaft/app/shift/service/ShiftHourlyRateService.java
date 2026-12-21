@@ -1,6 +1,5 @@
 package com.mannschaft.app.shift.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.shift.ShiftMapper;
 import com.mannschaft.app.shift.dto.CreateHourlyRateRequest;
 import com.mannschaft.app.shift.dto.HourlyRateResponse;
@@ -18,11 +17,11 @@ import java.util.Optional;
 /**
  * シフト時給サービス。メンバーの時給設定・履歴管理を担当する。
  *
- * <p><b>認可（認可根治 Wave6 追加戦）:</b> 時給は金銭情報のため、参照・登録とも
- * {@link #checkHourlyRateAccess} で per-scope 認可を強制する。判定は F03.5 設計書
- * {@code 01_db_design.md}（時給の閲覧権限 = 本人 + ADMIN/DEPUTY_ADMIN）に準拠する。
- * shift ドメインの金型 {@code ShiftScheduleService#checkScheduleAdminAccess} と同一方針
- * （SYSTEM_ADMIN 短絡許可 + {@code AccessControlService} による TEAM スコープ判定・違反は 403）。</p>
+ * <p><b>認可（CMP-261125-2114）:</b> 時給は金銭情報のため、<b>参照</b>の認可は tx の外の
+ * {@link ShiftHourlyRateFacade}（本人・ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN・時給閲覧切替 ON の DEPUTY_ADMIN）が済ませ、
+ * 本クラスの参照メソッドは認可なしの tx 本体（時給閲覧切替が team ドメインの設定のため、tx の中で読まない。D-3T）。
+ * <b>登録・訂正</b>は {@link ShiftHourlyRateAuthorizer#checkHourlyRateWriteAccess}（ADMIN と MANAGE_SHIFTS を持つ
+ * DEPUTY_ADMIN だけ。SYSTEM_ADMIN は特別扱いしない）で強制する。削除は {@link ShiftHourlyRateDeletionFacade}。</p>
  */
 @Slf4j
 @Service
@@ -32,41 +31,40 @@ public class ShiftHourlyRateService {
 
     private final ShiftHourlyRateRepository hourlyRateRepository;
     private final ShiftMapper shiftMapper;
-    private final AccessControlService accessControlService;
+    private final ShiftHourlyRateAuthorizer hourlyRateAuthorizer;
 
     /**
-     * ユーザーの時給履歴を取得する。
+     * ユーザーの時給履歴を取得する（認可なしの tx 本体）。
      *
-     * @param userId        対象ユーザーID
-     * @param teamId        チームID
-     * @param currentUserId 操作ユーザーID（認可判定に使用）
+     * <p>認可（本人・ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN・時給閲覧切替 ON の DEPUTY_ADMIN）は
+     * {@link ShiftHourlyRateFacade} が tx の外で済ませてから呼ぶ。Controller は本メソッドを直接呼ばないこと。</p>
+     *
+     * @param userId 対象ユーザーID
+     * @param teamId チームID
      * @return 時給履歴一覧
      */
-    public List<HourlyRateResponse> listHourlyRates(Long userId, Long teamId, Long currentUserId) {
-        checkHourlyRateAccess(currentUserId, userId, teamId);
+    public List<HourlyRateResponse> listHourlyRates(Long userId, Long teamId) {
         List<ShiftHourlyRateEntity> entities = hourlyRateRepository
                 .findByUserIdAndTeamIdOrderByEffectiveFromDesc(userId, teamId);
         return shiftMapper.toHourlyRateResponseList(entities);
     }
 
     /**
-     * 特定日時点の有効時給を取得する。
+     * 特定日時点の有効時給を取得する（認可なしの tx 本体。認可は {@link ShiftHourlyRateFacade}）。
      *
-     * @param userId        対象ユーザーID
-     * @param teamId        チームID
-     * @param date          基準日
-     * @param currentUserId 操作ユーザーID（認可判定に使用）
+     * @param userId 対象ユーザーID
+     * @param teamId チームID
+     * @param date   基準日
      * @return 有効な時給（存在しない場合はnull）
      */
-    public HourlyRateResponse getEffectiveRate(Long userId, Long teamId, LocalDate date, Long currentUserId) {
-        checkHourlyRateAccess(currentUserId, userId, teamId);
+    public HourlyRateResponse getEffectiveRate(Long userId, Long teamId, LocalDate date) {
         return hourlyRateRepository.findEffectiveRate(userId, teamId, date)
                 .map(shiftMapper::toHourlyRateResponse)
                 .orElse(null);
     }
 
     /**
-     * チーム全員ぶんの「基準日時点で有効な時給」を 1 クエリで取得する（CMP-260912-1525）。
+     * チーム全員ぶんの「基準日時点で有効な時給」を 1 クエリで取得する（CMP-260912-1525。認可なしの tx 本体）。
      *
      * <h2>なぜ要るのか</h2>
      * <p>時給設定画面は全メンバーの現在時給を並べる。1 人ずつ
@@ -74,28 +72,21 @@ public class ShiftHourlyRateService {
      * 本メソッドは走査を 1 クエリに固定する（総処理量は人数 N に比例）。</p>
      *
      * <h2>認可（AC-5）</h2>
-     * <p>返す内容に他メンバーの時給が必ず含まれるため、
-     * {@code F03.5} の「本人 + 当該チームの ADMIN/DEPUTY_ADMIN のみ」のうち
-     * <b>ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）だけ</b>を許可する。
-     * 一般メンバーは自分の時給を {@link #listHourlyRates} / {@link #getEffectiveRate} で
-     * 従来どおり読めるので、本メソッドを一律拒否しても機能は失われない。</p>
+     * <p>返す内容に他メンバーの時給が必ず含まれるため、認可は {@link ShiftHourlyRateFacade} が tx の外で
+     * 「ADMIN／MANAGE_SHIFTS を持つ DEPUTY_ADMIN（時給閲覧切替 ON の DEPUTY_ADMIN を含む）だけ」に絞る
+     * （CMP-261125-2114。SYSTEM_ADMIN は特別扱いしない）。</p>
      *
-     * @param teamId        チームID
-     * @param date          基準日
-     * @param currentUserId 操作ユーザーID（認可判定に使用）
+     * <h2>対象の絞り込み（Codex 検分 P1）</h2>
+     * <p>ロールの検査だけでは「誰の時給を返すか」が決まらない。teamId だけで引くと、時給を設定されたあとに脱退した
+     * 元メンバーの金銭情報まで返る。在籍中メンバーの ID（呼び出し側が tx の外で 1 クエリで解決）に限定して引く。</p>
+     *
+     * @param teamId          チームID
+     * @param date            基準日
+     * @param activeMemberIds 在籍中メンバーの ID（認可後に呼び出し側が解決して渡す）
      * @return ユーザーごとの有効時給（基準日時点で時給が無いユーザーは含まれない）
      */
-    public List<HourlyRateResponse> listEffectiveRatesForTeam(Long teamId, LocalDate date, Long currentUserId) {
-        // 認可番人（ArchUnit）の委譲追跡は 2 ホップまでのため、
-        // AccessControlService の呼び出しを本メソッド内に直接置く（別ヘルパーへ逃がさない）。
-        if (!accessControlService.isSystemAdmin(currentUserId)) {
-            accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
-        }
-        // 対象の絞り込み（Codex 検分 P1）: ロールの検査だけでは「誰の時給を返すか」が決まらない。
-        // teamId だけで引くと、時給を設定されたあとに脱退した元メンバーの金銭情報まで返る
-        // （単数取得は checkHourlyRateAccess が対象ユーザーの現在の所属を見ていた）。
-        // 在籍中メンバーの ID を 1 クエリで取り、それに限定して引く（総処理量は N のまま）。
-        List<Long> activeMemberIds = accessControlService.listActiveMemberIds(teamId, "TEAM");
+    public List<HourlyRateResponse> listEffectiveRatesForTeam(Long teamId, LocalDate date,
+                                                              List<Long> activeMemberIds) {
         if (activeMemberIds.isEmpty()) {
             // 空リストを IN 句へ渡すと JPQL が不正になる。在籍者が居なければ返す時給も無い。
             return List.of();
@@ -131,7 +122,7 @@ public class ShiftHourlyRateService {
      */
     @Transactional
     public HourlyRateResponse createHourlyRate(Long teamId, CreateHourlyRateRequest req, Long currentUserId) {
-        checkHourlyRateAccess(currentUserId, req.getUserId(), teamId);
+        hourlyRateAuthorizer.checkHourlyRateWriteAccess(currentUserId, req.getUserId(), teamId);
 
         // 一意制約 uq_shr_user_team_from に衝突解決させる単一文（詳細は upsertHourlyRate の Javadoc）。
         // SELECT してから INSERT/UPDATE を分岐すると読みと書きの間に窓が開き、
@@ -148,49 +139,5 @@ public class ShiftHourlyRateService {
         log.info("時給設定: id={}, userId={}, teamId={}, rate={}, effectiveFrom={}",
                 saved.getId(), req.getUserId(), teamId, req.getHourlyRate(), req.getEffectiveFrom());
         return shiftMapper.toHourlyRateResponse(saved);
-    }
-
-    /**
-     * 時給設定を削除する。
-     *
-     * @param rateId 時給設定ID
-     */
-    @Transactional
-    public void deleteHourlyRate(Long rateId) {
-        hourlyRateRepository.deleteById(rateId);
-        log.info("時給設定削除: id={}", rateId);
-    }
-
-    /**
-     * 時給（金銭情報）に対する per-scope 認可を強制する（認可根治 Wave6 追加戦）。
-     *
-     * <p>判定順:</p>
-     * <ol>
-     *   <li>SYSTEM_ADMIN は短絡的に許可（shift ドメインの既存金型
-     *       {@code ShiftScheduleService#checkTeamAdminAccess} と同一）</li>
-     *   <li>対象が本人 — 当該チームのメンバーであることを要求</li>
-     *   <li>対象が他メンバー — 呼び出し元が当該チームの ADMIN/DEPUTY_ADMIN であること、
-     *       かつ対象ユーザーも当該チームのメンバーであることを要求（対象側 BOLA 封鎖）</li>
-     * </ol>
-     *
-     * <p>本メソッドは {@code AccessControlService} の呼び出しを直接含める（委譲を挟まない）。
-     * 認可番人（ArchUnit）の委譲追跡が 2 ホップまでのため、公開エンドポイントから
-     * 「コントローラ → サービスメソッド → 本ヘルパー」の 2 ホップに収める必要がある。</p>
-     *
-     * @param currentUserId 操作ユーザーID
-     * @param targetUserId  時給の対象ユーザーID
-     * @param teamId        チームID
-     * @throws com.mannschaft.app.common.BusinessException 権限がない場合（COMMON_002 / 403）
-     */
-    private void checkHourlyRateAccess(Long currentUserId, Long targetUserId, Long teamId) {
-        if (accessControlService.isSystemAdmin(currentUserId)) {
-            return;
-        }
-        if (currentUserId.equals(targetUserId)) {
-            accessControlService.checkMembership(currentUserId, teamId, "TEAM");
-            return;
-        }
-        accessControlService.checkAdminOrAbove(currentUserId, teamId, "TEAM");
-        accessControlService.checkMembership(targetUserId, teamId, "TEAM");
     }
 }

@@ -9,6 +9,11 @@ interface ChannelCard {
 
 const props = defineProps<{
   modelValue: WizardFormState
+  /**
+   * ブログ記事チャネルを出すか。チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ
+   * DEPUTY_ADMIN）だけで、それ以外が選ぶと送信時に BE の書込の門で 403 になるため、渡されないときは出さない（CMP-261207-0832）。
+   */
+  canPostBlog?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,7 +24,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const channels: ChannelCard[] = [
+const allChannels: ChannelCard[] = [
   { key: 'BULLETIN_THREAD', icon: 'pi pi-list', labelKey: 'announcement.channel_bulletin' },
   { key: 'TIMELINE_POST', icon: 'pi pi-comments', labelKey: 'announcement.channel_timeline' },
   { key: 'BLOG_POST', icon: 'pi pi-file-edit', labelKey: 'announcement.channel_blog' },
@@ -27,6 +32,10 @@ const channels: ChannelCard[] = [
   { key: 'SCHEDULE', icon: 'pi pi-calendar', labelKey: 'announcement.channel_schedule' },
   { key: 'SURVEY', icon: 'pi pi-chart-bar', labelKey: 'announcement.channel_survey' },
 ]
+
+const channels = computed(() =>
+  allChannels.filter(ch => ch.key !== 'BLOG_POST' || props.canPostBlog === true),
+)
 
 function isSelected(channel: BroadcastChannel) {
   return props.modelValue.selectedChannel === channel
@@ -51,6 +60,7 @@ const canProceed = computed(() => props.modelValue.selectedChannel !== null)
         v-for="ch in channels"
         :key="ch.key"
         type="button"
+        :data-testid="`broadcast-channel-${ch.key}`"
         class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 p-4 transition-colors"
         :class="
           isSelected(ch.key)
@@ -66,12 +76,13 @@ const canProceed = computed(() => props.modelValue.selectedChannel !== null)
 
     <!-- ナビゲーション -->
     <div class="flex justify-between pt-2">
-      <Button :label="$t('button.back')" icon="pi pi-arrow-left" severity="secondary" text @click="emit('back')" />
+      <Button :label="$t('button.back')" icon="pi pi-arrow-left" severity="secondary" text data-testid="broadcast-step2-back" @click="emit('back')" />
       <Button
         :label="$t('button.next')"
         icon="pi pi-arrow-right"
         icon-pos="right"
         :disabled="!canProceed"
+        data-testid="broadcast-step2-next"
         @click="emit('next')"
       />
     </div>

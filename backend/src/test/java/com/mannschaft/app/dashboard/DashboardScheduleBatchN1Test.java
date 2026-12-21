@@ -117,6 +117,8 @@ class DashboardScheduleBatchN1Test {
     // CMP-260908-2117: 今後の予定のシフトは割当の正本（shift_slots.assigned_user_ids）から引く。
     @Mock private ShiftMyService shiftMyService;
     @Mock private ReservationRepository reservationRepository;
+    @Mock private com.mannschaft.app.schedule.service.ScheduleScopeQueryService scheduleScopeQueryService;
+    @Mock private com.mannschaft.app.bulletin.service.BulletinUnreadQueryService bulletinUnreadQueryService;
     @Mock private OrganizationService organizationService;
     @Mock private TeamService teamService;
     /** Controller の DashboardService 依存はモックに差し替える（getCalendar は service を呼ばないため挙動に影響なし）。 */
@@ -160,14 +162,14 @@ class DashboardScheduleBatchN1Test {
                 timelinePostRepository,
                 scheduleRepository,
                 membershipScopeQueryService,
-                bulletinThreadRepository,
-                bulletinReadStatusRepository,
                 chatChannelMemberRepository,
                 teamRepository,
-                organizationRepository,
                 contentVisibilityChecker,
                 shiftMyService,
+                scheduleScopeQueryService,
+                bulletinUnreadQueryService,
                 reservationRepository,
+                extendedScopeGateOpen(),
                 scopeActionRequiredFacade,
                 organizationService,
                 teamService,
@@ -366,13 +368,20 @@ class DashboardScheduleBatchN1Test {
         given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
         given(todoRepository.findMyTodos(USER_ID)).willReturn(List.of());
         given(platformAnnouncementRepository.findActiveAnnouncements(any())).willReturn(List.of());
-        given(timelinePostRepository.findByUserIdOrderByCreatedAtDesc(eq(USER_ID), any()))
+        given(scopeActionRequiredFacade.findOwnRecentPostsWithinTeamContentCap(eq(USER_ID), org.mockito.ArgumentMatchers.anyInt()))
                 .willReturn(List.of());
-        given(chatChannelMemberRepository.findByUserId(USER_ID)).willReturn(List.of());
-        given(bulletinThreadRepository.findByScopeTypeAndScopeIdOrderByIsPinnedDescUpdatedAtDesc(
-                any(), anyLong(), any()))
+        given(scopeWidgetSummaryService.sumUnreadChatCount(USER_ID)).willReturn(0L);
+        given(bulletinThreadRepository.findVisibleByScope(any(), anyLong(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any()))
                 .willReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
         given(activityFeedService.getActivityFeed(eq(USER_ID), any(), any(Integer.class), any(), any()))
                 .willReturn(new com.mannschaft.app.dashboard.dto.ActivityFeedPageResponse(List.of(), null));
+    }
+
+    /** 先行リリース 陣 A3-3: 範囲外（シフト・予約）は開いている前提（本テストは従来の統合本数を測る）。 */
+    private static com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGateOpen() {
+        com.mannschaft.app.common.featuregate.ExtendedScopeGate gate =
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class);
+        org.mockito.Mockito.lenient().when(gate.isOpen()).thenReturn(true);
+        return gate;
     }
 }

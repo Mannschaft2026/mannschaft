@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import type { WidgetDefinition } from '~/composables/useDashboardWidgets'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   widgets: WidgetDefinition[]
   collapsedKeys: Set<string>
-}>()
+  active?: boolean
+}>(), { active: true })
 
 const emit = defineEmits<{ 'toggle-collapse': [key: string] }>()
+
+// 範囲外（コルクボード・村）へのカードリンクは、遷移先が出せるときだけ付ける（閉鎖中は付けない。A4-2）
+const { filterAvailable } = useRouteAvailability()
+const corkboardTo = computed(() => filterAvailable(['/my/corkboard'], (path) => path)[0])
+const villagesTo = computed(() => filterAvailable(['/villages'], (path) => path)[0])
+function updateRanchCollapse(key: string, collapsed: boolean) {
+  if (props.collapsedKeys.has(key) !== collapsed) emit('toggle-collapse', key)
+}
 const dismissalHasContent = ref(false)
 
 const dataWidgetKeys = new Set([
+  'dinosaur-ranch',
   'my-calendar',
   'timetable-today',
   'quick-memo',
@@ -34,6 +44,7 @@ const dataWidgetKeys = new Set([
   'my-recruitments',
   'my-corkboard',
   'village-lobby-digest',
+  'personal-effort',
 ])
 
 function isDataWidget(key: string): boolean {
@@ -53,6 +64,7 @@ function linkTo(key: string): string | undefined {
     'team-announcements': '/notifications',
     'org-announcements': '/notifications',
     'my-blog': '/my/blog',
+    'personal-effort': '/my/effort-records',
     'my-teams': '/teams',
     'my-organizations': '/organizations',
     favorites: '/my/favorites',
@@ -78,45 +90,49 @@ function linkTo(key: string): string | undefined {
       >
         <template v-if="isDataWidget(widget.key)">
           <SectionCard v-if="widget.key === 'my-calendar'"><WidgetMyCalendar /></SectionCard>
-          <DashboardTimetableTodayWidget v-else-if="widget.key === 'timetable-today'" />
-          <DashboardQuickMemoWidget v-else-if="widget.key === 'quick-memo'" />
-          <WidgetEventDismissalReminder
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'timetable-today'" widget-key="timetable-today" />
+          <LazyDashboardQuickMemoWidget v-else-if="widget.key === 'quick-memo'" />
+          <!-- 先行リリース 陣 A3-3: 範囲外の機能のウィジェットは DashboardExtendedScopeWidget（遅延読み込みの部品表）経由で描画する -->
+          <DashboardExtendedScopeWidget
             v-else-if="widget.key === 'event-dismissal-reminder'"
+            widget-key="event-dismissal-reminder"
             @has-content="dismissalHasContent = $event"
           />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'dinosaur-ranch'" widget-key="dinosaur-ranch" :active="active && !collapsedKeys.has(widget.key)" :collapsed="collapsedKeys.has(widget.key)" @update:collapsed="updateRanchCollapse(widget.key, $event)" />
           <WidgetNotices v-else-if="widget.key === 'notices'" />
-          <WidgetUpcomingEvents v-else-if="widget.key === 'upcoming-events'" />
-          <WidgetReturnStayPlan v-else-if="widget.key === 'return-stay-plan'" />
-          <WidgetPersonalTodo v-else-if="widget.key === 'personal-todo'" />
-          <WidgetWeather v-else-if="widget.key === 'weather'" />
-          <WidgetTodoCountdown v-else-if="widget.key === 'todo-countdown'" />
-          <WidgetReflectionToday v-else-if="widget.key === 'reflection-today'" />
-          <WidgetUnreadThreads v-else-if="widget.key === 'unread-threads'" />
-          <WidgetTeamAnnouncements v-else-if="widget.key === 'team-announcements'" />
-          <WidgetOrgAnnouncements v-else-if="widget.key === 'org-announcements'" />
-          <WidgetMyBlog v-else-if="widget.key === 'my-blog'" />
-          <WidgetMyTeams v-else-if="widget.key === 'my-teams'" />
-          <WidgetMyOrganizations v-else-if="widget.key === 'my-organizations'" />
-          <WidgetFavorites v-else-if="widget.key === 'favorites'" />
-          <WidgetMyTimeline v-else-if="widget.key === 'my-timeline'" />
-          <WidgetRecentActivity v-else-if="widget.key === 'recent-activity'" />
-          <WidgetRecruitmentFeed v-else-if="widget.key === 'recruitment-feed'" />
-          <WidgetMyRecruitments v-else-if="widget.key === 'my-recruitments'" />
+          <LazyWidgetUpcomingEvents v-else-if="widget.key === 'upcoming-events'" />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'return-stay-plan'" widget-key="return-stay-plan" />
+          <LazyWidgetPersonalTodo v-else-if="widget.key === 'personal-todo'" />
+          <LazyWidgetWeather v-else-if="widget.key === 'weather'" />
+          <LazyWidgetTodoCountdown v-else-if="widget.key === 'todo-countdown'" />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'reflection-today'" widget-key="reflection-today" />
+          <LazyWidgetUnreadThreads v-else-if="widget.key === 'unread-threads'" />
+          <LazyWidgetTeamAnnouncements v-else-if="widget.key === 'team-announcements'" />
+          <LazyWidgetOrgAnnouncements v-else-if="widget.key === 'org-announcements'" />
+          <LazyWidgetMyBlog v-else-if="widget.key === 'my-blog'" />
+          <LazyWidgetPersonalEffort v-else-if="widget.key === 'personal-effort'" />
+          <LazyWidgetMyTeams v-else-if="widget.key === 'my-teams'" />
+          <LazyWidgetMyOrganizations v-else-if="widget.key === 'my-organizations'" />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'favorites'" widget-key="favorites" />
+          <LazyWidgetMyTimeline v-else-if="widget.key === 'my-timeline'" />
+          <LazyWidgetRecentActivity v-else-if="widget.key === 'recent-activity'" />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'recruitment-feed'" widget-key="recruitment-feed" />
+          <DashboardExtendedScopeWidget v-else-if="widget.key === 'my-recruitments'" widget-key="my-recruitments" />
           <DashboardWidgetCard
             v-else-if="widget.key === 'my-corkboard'"
             :title="$t(widget.labelKey)"
             :icon="widget.icon"
-            to="/my/corkboard"
+            :to="corkboardTo"
             :scrollable="false"
-            ><WidgetMyCorkboard
+            ><DashboardExtendedScopeWidget widget-key="my-corkboard"
           /></DashboardWidgetCard>
           <DashboardWidgetCard
             v-else-if="widget.key === 'village-lobby-digest'"
             :title="$t(widget.labelKey)"
             :icon="widget.icon"
-            to="/villages"
+            :to="villagesTo"
             :scrollable="false"
-            ><WidgetVillageLobbyDigest
+            ><DashboardExtendedScopeWidget widget-key="village-lobby-digest"
           /></DashboardWidgetCard>
         </template>
         <DashboardWidgetCard

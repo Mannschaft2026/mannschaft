@@ -1,5 +1,8 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 type ApiScopeType = 'TEAM' | 'ORGANIZATION'
 interface MemberPermissionSetting {
@@ -13,6 +16,10 @@ interface MemberPermissionsResponse {
   roleName: 'MEMBER'
   permissions: MemberPermissionSetting[]
 }
+
+// 入口ガード: ADMIN のみ（DEPUTY_ADMIN は不可。docs/security/03_role_authority_model.md §3.7。CMP-261121-2127）。
+// ページ内の accessDenied 表示は、ガードが戻す前の一瞬と取得失敗時の二重防御として残す。
+const { ready } = useAdminScopeGuard('ADMIN')
 
 const api = useApi()
 const scopeStore = useScopeStore()
@@ -47,6 +54,8 @@ function permissionLabel(name: string): string {
 }
 
 async function load() {
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  if (!ready.value) return
   const requestId = ++loadRequestId
   const requestedScopeType = scopeType.value
   const requestedScopeId = scopeId.value
@@ -137,31 +146,30 @@ async function save() {
 }
 
 watch([scopeType, scopeId], load)
-onMounted(load)
+whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl">
-    <div class="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <PageHeader :title="t('memberPermissions.title')">
-        <p class="text-sm text-surface-500">{{ t('memberPermissions.description') }}</p>
-      </PageHeader>
-      <Button
-        :label="t('button.save')"
-        icon="pi pi-check"
-        class="min-h-11 shrink-0"
-        :loading="saving"
-        :disabled="
-          !hasValidScope ||
-          !matchesLoadedScope ||
-          loadFailed ||
-          accessDenied ||
-          loading ||
-          permissions.length === 0
-        "
-        @click="save"
-      />
-    </div>
+  <div v-if="ready" class="mx-auto max-w-3xl">
+    <PageHeader class="md:-mt-2" :title="t('memberPermissions.title')" :subtitle="t('memberPermissions.description')">
+      <template #actions>
+        <Button
+          :label="t('button.save')"
+          icon="pi pi-check"
+          class="min-h-11 shrink-0"
+          :loading="saving"
+          :disabled="
+            !hasValidScope ||
+            !matchesLoadedScope ||
+            loadFailed ||
+            accessDenied ||
+            loading ||
+            permissions.length === 0
+          "
+          @click="save"
+        />
+      </template>
+    </PageHeader>
 
     <DashboardErrorState
       v-if="!hasValidScope"

@@ -399,16 +399,17 @@ class SurveyVisibilityResolverAlwaysAudienceBatchIT extends AbstractMySqlIntegra
         em.flush();
         em.clear();
 
-        SqlIntentCounter.reset();
-        checker.filterAccessible(ReferenceType.SURVEY, surveyIds, memberUserId);
+        try (var capture = SqlIntentCounter.captureCurrentThread()) {
+            checker.filterAccessible(ReferenceType.SURVEY, surveyIds, memberUserId);
 
-        assertThat(SqlIntentCounter.totalCount())
-                .as("計器の生存証明: 非空バッチで 0 本なら上限アサーションは無意味である")
-                .isGreaterThan(0);
-        assertThat(SqlIntentCounter.totalCount())
-                .as("AC-9: 上限 8 本（CMP-041 で権限先読み 1 本を追加）。発行 SQL=%s",
-                        SqlIntentCounter.capturedSqls())
-                .isLessThanOrEqualTo(8);
+            assertThat(capture.totalCount())
+                    .as("計器の生存証明: 非空バッチで 0 本なら上限アサーションは無意味である")
+                    .isGreaterThan(0);
+            assertThat(capture.totalCount())
+                    .as("AC-9: 上限 8 本（CMP-041 で権限先読み 1 本を追加）。発行 SQL=%s",
+                            capture.capturedSqls())
+                    .isLessThanOrEqualTo(8);
+        }
     }
 
     // =========================================================================
@@ -416,25 +417,26 @@ class SurveyVisibilityResolverAlwaysAudienceBatchIT extends AbstractMySqlIntegra
     // =========================================================================
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, '姓', '名', :email, 'ACTIVE', "
+                        + "VALUES (:ciphertext, :emailLookup, '姓', '名', :displayName, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("displayName", email)
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name, Long parentOrganizationId) {

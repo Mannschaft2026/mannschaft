@@ -22,6 +22,16 @@ package com.mannschaft.app.notification.fanout;
  */
 public enum FanoutMessageKind {
 
+    /** L1-M: 継続遅延の固定文面。診断・業務入力は含めない。 */
+    MODULE_EVENT_DELAYED("notification.fanout.moduleEvent.delayed.title",
+            "notification.fanout.moduleEvent.delayed.body", 0),
+    /** L1-M: 隔離の固定文面。 */
+    MODULE_EVENT_QUARANTINED("notification.fanout.moduleEvent.quarantined.title",
+            "notification.fanout.moduleEvent.quarantined.body", 0),
+    /** L1-M: 全 listener と業務の完了が確認された復旧の固定文面。 */
+    MODULE_EVENT_RECOVERED("notification.fanout.moduleEvent.recovered.title",
+            "notification.fanout.moduleEvent.recovered.body", 0),
+
     /** アンケート公開（組織スコープ×ALL）。{@code arg0} = アンケート名。 */
     SURVEY_PUBLISHED("notification.fanout.survey.published.title",
             "notification.fanout.survey.published.body", 1),
@@ -33,6 +43,18 @@ public enum FanoutMessageKind {
     /** シフト公開。可変部分なし＝全文がアプリの文言。 */
     SHIFT_PUBLISHED("notification.fanout.shift.published.title",
             "notification.fanout.shift.published.body", 0),
+
+    /** シフト公開時に時給未設定を検出したときの固定文面。 */
+    SHIFT_BUDGET_HOURLY_RATE_MISSING("notification.shiftBudget.hourlyRateMissing.title",
+            "notification.shiftBudget.hourlyRateMissing.body", 0),
+
+    /** 公開予算が閾値に到達したときの文面。{@code arg0} = タイトルの閾値。 */
+    SHIFT_BUDGET_THRESHOLD_80("notification.shiftBudget.thresholdAlert.title",
+            "notification.shiftBudget.thresholdAlert.body80", 1),
+    SHIFT_BUDGET_THRESHOLD_100("notification.shiftBudget.thresholdAlert.title",
+            "notification.shiftBudget.thresholdAlert.body100", 1),
+    SHIFT_BUDGET_THRESHOLD_120("notification.shiftBudget.thresholdAlert.title",
+            "notification.shiftBudget.thresholdAlert.body120", 1),
 
     /** 村: 新しい行事が追加された。{@code arg0} = 行事名。 */
     VILLAGE_EVENT_ADDED("notification.fanout.village.eventAdded.title",

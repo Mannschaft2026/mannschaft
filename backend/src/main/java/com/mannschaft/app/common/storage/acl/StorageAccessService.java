@@ -111,6 +111,59 @@ public class StorageAccessService {
         return urls;
     }
 
+    /**
+     * 複数の file key を一括で照合し、CLAIMED・CONTENT_BOUND で期待スコープ・親参照・binding がすべて一致する key だけを返す
+     * （署名 URL は発行しない。CMP-261207-0834 の掲載申請の画像の固定・複製元の確認用）。
+     *
+     * <p>ACL 台帳は IN クエリで一度だけ読む（key の数に比例しない）。照合の条件は {@link #generateDownloadUrl} と同じで、
+     * 欠落・未 claim・失効・親や binding の不一致は結果に含めない。同じ key に異なる要求が混在すると曖昧なので、
+     * その key は含めない（fail-closed）。</p>
+     *
+     * @param requests 照合する要求
+     * @return 照合に通った file key（要求の順）
+     */
+    public Set<String> filterClaimedContentBound(Collection<StorageAclDownloadRequest> requests) {
+        if (requests == null || requests.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, AccessTuple> tupleByFileKey = new LinkedHashMap<>();
+        Set<String> ambiguousFileKeys = new HashSet<>();
+        for (StorageAclDownloadRequest request : requests) {
+            if (!hasFileKey(request)) {
+                continue;
+            }
+            if (!hasCompleteRequest(request)) {
+                ambiguousFileKeys.add(request.fileKey());
+                continue;
+            }
+            AccessTuple previous = tupleByFileKey.putIfAbsent(request.fileKey(), AccessTuple.from(request));
+            if (previous != null && !previous.equals(AccessTuple.from(request))) {
+                ambiguousFileKeys.add(request.fileKey());
+            }
+        }
+        tupleByFileKey.keySet().removeAll(ambiguousFileKeys);
+        if (tupleByFileKey.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, StorageAclEntity> aclByFileKey = new HashMap<>();
+        for (StorageAclEntity acl : repository.findByFileKeyIn(tupleByFileKey.keySet())) {
+            if (acl != null && acl.getFileKey() != null) {
+                aclByFileKey.put(acl.getFileKey(), acl);
+            }
+        }
+        Set<String> matched = new LinkedHashSet<>();
+        for (Map.Entry<String, AccessTuple> entry : tupleByFileKey.entrySet()) {
+            AccessTuple tuple = entry.getValue();
+            StorageAclDownloadRequest request = new StorageAclDownloadRequest(entry.getKey(), tuple.scope(),
+                    tuple.parent(), tuple.binding());
+            // 台帳の照合順序は大文字小文字を区別しないことがあるので、Java 側で key を厳密に一致させる
+            if (matchesClaimedContentBoundAcl(aclByFileKey.get(entry.getKey()), request)) {
+                matched.add(entry.getKey());
+            }
+        }
+        return matched;
+    }
+
     private boolean matchesClaimedContentBoundAcl(StorageAclEntity acl, StorageAclDownloadRequest request) {
         return hasCompleteRequest(request)
                 && acl != null

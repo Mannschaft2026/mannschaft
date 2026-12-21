@@ -1,8 +1,8 @@
 package com.mannschaft.app.village.service;
 
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.village.VillageErrorCode;
 import com.mannschaft.app.village.dto.VillageCreationRequestCreateRequest;
 import com.mannschaft.app.village.dto.VillageCreationRequestResponse;
@@ -17,11 +17,14 @@ import com.mannschaft.app.village.entity.enums.VillageType;
 import com.mannschaft.app.village.repository.VillageCreationRequestRepository;
 import com.mannschaft.app.village.repository.VillageMembershipRepository;
 import com.mannschaft.app.village.repository.VillageRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -29,6 +32,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * 村作成申請サービス（F17.1 Phase 1 B5）。
@@ -36,8 +40,8 @@ import java.util.UUID;
  * <p>レートリミット・運営審査・承認時の自動村作成を担う。
  * すべての @Transactional は village ドメイン内（VillageRepository / VillageMembershipRepository /
  * VillageCreationRequestRepository）に閉じている。
- * 申請者が SYSTEM_ADMIN か否かの判定のため {@link UserRoleRepository} を読み取り専用で参照するが、
- * これは権限判定であって write は行わない（CommonErrorCode COMMON_002 と同じ位置づけ）。</p>
+ * 申請者が SYSTEM_ADMIN か否かの判定は共通の {@link AccessControlService} 経由で行い（role ドメインの Repository は直接参照しない）、
+ * これは権限判定であって write は行わない。入村は村ドメインのUSER単位ロック行で直列化し、ユーザーentityには触れない。</p>
  */
 @Slf4j
 @Service
@@ -53,7 +57,9 @@ public class VillageCreationRequestService {
     private final VillageCreationRequestRepository requestRepository;
     private final VillageRepository villageRepository;
     private final VillageMembershipRepository membershipRepository;
-    private final UserRoleRepository userRoleRepository;
+    private final VillageMembershipSlotService slotService;
+    private final EntityManager entityManager;
+    private final AccessControlService accessControlService;
 
     // ------------------------------------------------------------------
     // 申請者向け
@@ -66,11 +72,20 @@ public class VillageCreationRequestService {
      * 申請者を HEADMAN として membership に追加する。
      * これにより申請者は申請完了後すぐに村を利用できる。</p>
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VillageCreationRequestResponse createRequest(Long requesterUserId,
                                                         VillageCreationRequestCreateRequest req) {
         if (requesterUserId == null) {
             throw new BusinessException(CommonErrorCode.COMMON_000);
+        }
+        // 運営アカウント（SYSTEM_ADMIN）は村を作って村長（所属）になれない（戦役 Z-A PR2）。
+        // 唯一の例外: 公式村（OFFICIAL）の作成者としての村長所属（マスター決定 2026-11-26）。
+        // 例外はこの作成時の所属だけで、通常村の作成・他経路の所属は引き続き 403。
+        boolean officialVillage = req.type() == VillageType.OFFICIAL;
+        // 公式村は入村時に admitOfficialVillageCreator が村の種別・作成者・村長を確認する（非運営の申請は下で拒否）。
+        // 判定は VillageCreationRequestController が村の取引の外で済ませる（村の取引を role へ越境させない。D-3T）。
+        if (!officialVillage) {
+            PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(requesterUserId);
         }
 
         // 一般ユーザーは OFFICIAL を申請できない
@@ -108,6 +123,13 @@ public class VillageCreationRequestService {
             throw new BusinessException(VillageErrorCode.CREATION_REQUEST_SLUG_TAKEN);
         }
 
+        if (!slotService.lockUser(requesterUserId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        Short userSlot = (officialVillage
+                ? slotService.allocateForOfficialVillageCreator(requesterUserId)
+                : slotService.allocate(requesterUserId)).slot();
+
         VillageCreationRequestEntity entity = VillageCreationRequestEntity.builder()
                 .requesterUserId(requesterUserId)
                 .proposedName(req.name())
@@ -127,7 +149,7 @@ public class VillageCreationRequestService {
                 .slug(saved.getProposedSlug())
                 .name(saved.getProposedName())
                 .description(saved.getPurpose())
-                .type(VillageType.COMMUNITY)
+                .type(officialVillage ? VillageType.OFFICIAL : VillageType.COMMUNITY)
                 .joinPolicy(com.mannschaft.app.village.entity.enums.VillageJoinPolicy.FREE)
                 .visibility(com.mannschaft.app.village.entity.enums.VillageVisibility.PUBLIC)
                 .category(saved.getProposedCategory())
@@ -142,9 +164,14 @@ public class VillageCreationRequestService {
                 .villageId(savedVillage.getId())
                 .subjectType(VillageSubjectType.USER)
                 .subjectId(requesterUserId)
+                .userSlot(userSlot)
                 .role(VillageRole.HEADMAN)
                 .build();
-        membershipRepository.save(membership);
+        if (officialVillage) {
+            slotService.admitOfficialVillageCreator(membership, savedVillage);
+        } else {
+            slotService.admit(membership);
+        }
 
         // 申請を APPROVED に更新
         saved.setStatus(VillageRequestStatus.APPROVED);
@@ -185,14 +212,33 @@ public class VillageCreationRequestService {
     }
 
     /**
+     * 承認の対象になる申請者のユーザー ID（申請が無ければ空）。申請者は申請の作成後に変わらない。
+     * {@code VillageCreationRequestController} が承認の取引の外で運営アカウントの判定に使う（戦役 Z-A PR2・D-3T）。
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findRequesterUserId(UUID requestId) {
+        return requestRepository.findAdmissionRequesterId(requestId);
+    }
+
+    /**
      * 運営による承認。村レコードを自動作成し、申請者を HEADMAN として membership に追加する。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public VillageCreationRequestResponse approve(UUID requestId,
                                                   Long reviewerUserId,
                                                   VillageCreationRequestReviewRequest review) {
-        VillageCreationRequestEntity request = requestRepository.findById(requestId)
+        Long requesterUserId = requestRepository.findAdmissionRequesterId(requestId)
                 .orElseThrow(() -> new BusinessException(VillageErrorCode.CREATION_REQUEST_NOT_FOUND));
+        if (!slotService.lockUser(requesterUserId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        // 申請者が運営アカウント（SYSTEM_ADMIN）なら承認しても村長行を作れない（戦役 Z-A PR2）。
+        // 判定は VillageCreationRequestController が村の取引の外で済ませる（{@link #findRequesterUserId}。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(requesterUserId);
+        VillageCreationRequestEntity request = loadRequestForUpdate(requestId);
+        if (!requesterUserId.equals(request.getRequesterUserId())) {
+            throw new IllegalStateException("村作成申請の申請者が変更されています");
+        }
 
         ensurePending(request);
 
@@ -200,6 +246,8 @@ public class VillageCreationRequestService {
         if (villageRepository.existsBySlug(request.getProposedSlug())) {
             throw new BusinessException(VillageErrorCode.CREATION_REQUEST_SLUG_TAKEN);
         }
+
+        Short userSlot = slotService.allocate(request.getRequesterUserId()).slot();
 
         // 自動村作成（B2 への侵入を避け、本足軽の責任範囲で直接生成。
         //  B2 が createFromApprovedRequest を提供したら将来差し替え予定）
@@ -222,9 +270,10 @@ public class VillageCreationRequestService {
                 .villageId(savedVillage.getId())
                 .subjectType(VillageSubjectType.USER)
                 .subjectId(request.getRequesterUserId())
+                .userSlot(userSlot)
                 .role(VillageRole.HEADMAN)
                 .build();
-        membershipRepository.save(membership);
+        slotService.admit(membership);
 
         // 申請を APPROVED に更新
         request.setStatus(VillageRequestStatus.APPROVED);
@@ -250,8 +299,7 @@ public class VillageCreationRequestService {
             // 拒否コメント必須は WARN/400 相当として CommonErrorCode を流用
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
-        VillageCreationRequestEntity request = requestRepository.findById(requestId)
-                .orElseThrow(() -> new BusinessException(VillageErrorCode.CREATION_REQUEST_NOT_FOUND));
+        VillageCreationRequestEntity request = loadRequestForUpdate(requestId);
 
         ensurePending(request);
 
@@ -273,8 +321,7 @@ public class VillageCreationRequestService {
      */
     @Transactional
     public VillageCreationRequestResponse withdraw(UUID requestId, Long actorUserId) {
-        VillageCreationRequestEntity request = requestRepository.findById(requestId)
-                .orElseThrow(() -> new BusinessException(VillageErrorCode.CREATION_REQUEST_NOT_FOUND));
+        VillageCreationRequestEntity request = loadRequestForUpdate(requestId);
 
         boolean isOwner = request.getRequesterUserId().equals(actorUserId);
         boolean isAdmin = isSystemAdmin(actorUserId);
@@ -299,6 +346,14 @@ public class VillageCreationRequestService {
     // ヘルパ
     // ------------------------------------------------------------------
 
+    /** 拒否・取下げも同じ行ロックを使う。USER根を後から取得する逆順経路は作らない。 */
+    private VillageCreationRequestEntity loadRequestForUpdate(UUID requestId) {
+        VillageCreationRequestEntity request = requestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new BusinessException(VillageErrorCode.CREATION_REQUEST_NOT_FOUND));
+        entityManager.refresh(request, LockModeType.PESSIMISTIC_WRITE);
+        return request;
+    }
+
     private void ensurePending(VillageCreationRequestEntity request) {
         switch (request.getStatus()) {
             case PENDING:
@@ -314,6 +369,6 @@ public class VillageCreationRequestService {
 
     private boolean isSystemAdmin(Long userId) {
         if (userId == null) return false;
-        return userRoleRepository.existsSystemAdminByUserId(userId) > 0;
+        return accessControlService.isSystemAdmin(userId);
     }
 }

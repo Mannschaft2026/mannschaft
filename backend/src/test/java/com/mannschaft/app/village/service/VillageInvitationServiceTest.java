@@ -1,5 +1,8 @@
 package com.mannschaft.app.village.service;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import com.mannschaft.app.village.repository.VillageUserAdmissionLockRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.village.VillageErrorCode;
@@ -22,9 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import com.mannschaft.app.common.token.SecretTokenVault;
-import org.mockito.InjectMocks;
 import org.mockito.Spy;
 import org.mockito.Mock;
+import jakarta.persistence.EntityManager;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -43,7 +46,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -95,6 +97,11 @@ class VillageInvitationServiceTest {
     private static final String VALID_TOKEN = "valid-token-00000000000000000000000000000";
 
     @Mock
+    private VillageUserAdmissionLockRepository admissionLockRepository;
+    @Mock
+    private EntityManager entityManager;
+
+    @Mock
     private VillageInvitationRepository invitationRepository;
 
     @Mock
@@ -120,8 +127,13 @@ class VillageInvitationServiceTest {
     @Spy
     private java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.now(), java.time.ZoneOffset.UTC);
 
-    @InjectMocks
     private VillageInvitationService service;
+
+    @BeforeEach
+    void wireRealAdmissionSlots() {
+        VillageMembershipSlotService slots = new VillageMembershipSlotService(admissionLockRepository, membershipRepository, new VillageParticipationLimitProvider(null));
+        service = new VillageInvitationService(invitationRepository, membershipRepository, slots, entityManager, villageAccessGate, secretTokenVault, clock, org.mockito.Mockito.mock(com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy.class));
+    }
 
     @BeforeEach
     void setUpGate() {
@@ -225,7 +237,7 @@ class VillageInvitationServiceTest {
 
     /** 受諾で投げられた {@link BusinessException} の ErrorCode を取り出す。 */
     private ErrorCode acceptErrorCode(String token, Long actorUserId) {
-        Throwable thrown = catchThrowable(() -> service.accept(token, actorUserId));
+        Throwable thrown = catchThrowable(() -> judged(general(actorUserId), () -> service.accept(token, actorUserId)));
         assertThat(thrown)
                 .as("受諾は BusinessException で失敗すること（実装が無い間はここで red になる）")
                 .isInstanceOf(BusinessException.class);
@@ -331,7 +343,7 @@ class VillageInvitationServiceTest {
         foreign.setUsedCount(0);
         foreign.setExpiresAt(Instant.now().plus(1, ChronoUnit.HOURS));
         foreign.setCreatedByMembershipId(HEADMAN_MEMBERSHIP_ID);
-        lenient().when(invitationRepository.findById(OTHER_INVITATION_ID))
+        lenient().when(invitationRepository.findByIdForUpdate(OTHER_INVITATION_ID))
                 .thenReturn(Optional.of(foreign));
 
         Throwable thrown =
@@ -357,7 +369,7 @@ class VillageInvitationServiceTest {
         actorIs(HEADMAN_ID, VillageRole.HEADMAN);
         VillageInvitationEntity revoked = invitation(inv ->
                 inv.setRevokedAt(Instant.now().minus(1, ChronoUnit.HOURS)));
-        lenient().when(invitationRepository.findById(INVITATION_ID)).thenReturn(Optional.of(revoked));
+        lenient().when(invitationRepository.findByIdForUpdate(INVITATION_ID)).thenReturn(Optional.of(revoked));
         Instant firstRevokedAt = revoked.getRevokedAt();
 
         Throwable thrown =
@@ -462,7 +474,7 @@ class VillageInvitationServiceTest {
             lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                     .thenAnswer(a -> a.getArgument(0));
 
-            assertThat(service.accept(VALID_TOKEN, INVITEE_ID).villageId()).isEqualTo(VILLAGE_ID);
+            assertThat(judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID)).villageId()).isEqualTo(VILLAGE_ID);
             assertThat(inv.getUsedCount()).isEqualTo(5);
         }
 
@@ -474,7 +486,7 @@ class VillageInvitationServiceTest {
             lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                     .thenAnswer(a -> a.getArgument(0));
 
-            assertThat(service.accept(VALID_TOKEN, INVITEE_ID).villageId()).isEqualTo(VILLAGE_ID);
+            assertThat(judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID)).villageId()).isEqualTo(VILLAGE_ID);
         }
     }
 
@@ -487,7 +499,7 @@ class VillageInvitationServiceTest {
         lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                 .thenAnswer(a -> a.getArgument(0));
 
-        VillageInvitationAcceptResponse response = service.accept(VALID_TOKEN, INVITEE_ID);
+        VillageInvitationAcceptResponse response = judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID));
 
         assertThat(response.villageId()).isEqualTo(VILLAGE_ID);
         ArgumentCaptor<VillageMembershipEntity> captor =
@@ -516,7 +528,7 @@ class VillageInvitationServiceTest {
         lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                 .thenAnswer(a -> a.getArgument(0));
 
-        service.accept(VALID_TOKEN, INVITEE_ID);
+        judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID));
 
         ArgumentCaptor<VillageMembershipEntity> captor =
                 ArgumentCaptor.forClass(VillageMembershipEntity.class);
@@ -536,9 +548,9 @@ class VillageInvitationServiceTest {
         VillageMembershipEntity banned =
                 membership(UUID.randomUUID(), VILLAGE_ID, BANNED_ID, VillageRole.VILLAGER);
         banned.setBannedAt(LocalDateTime.now().minusDays(1));
-        lenient().when(membershipRepository.findByVillageIdAndSubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        VILLAGE_ID, VillageSubjectType.USER, BANNED_ID))
-                .thenReturn(Optional.of(banned));
+        lenient().when(membershipRepository.findAdmissionPresenceForUpdate(
+                        VILLAGE_ID, "USER", BANNED_ID))
+                .thenReturn(List.of(VillageMembershipSlotTestFixture.presence(banned.getBannedAt() != null)));
 
         ErrorCode code = acceptErrorCode(VALID_TOKEN, BANNED_ID);
 
@@ -553,10 +565,9 @@ class VillageInvitationServiceTest {
         unlistedVillage();
         tokenResolvesTo(usableInvitation());
         actorIs(VILLAGER_ID, VillageRole.VILLAGER);
-        lenient().when(membershipRepository.findByVillageIdAndSubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        VILLAGE_ID, VillageSubjectType.USER, VILLAGER_ID))
-                .thenReturn(Optional.of(
-                        membership(UUID.randomUUID(), VILLAGE_ID, VILLAGER_ID, VillageRole.VILLAGER)));
+        lenient().when(membershipRepository.findAdmissionPresenceForUpdate(
+                        VILLAGE_ID, "USER", VILLAGER_ID))
+                .thenReturn(List.of(VillageMembershipSlotTestFixture.presence(false)));
 
         ErrorCode code = acceptErrorCode(VALID_TOKEN, VILLAGER_ID);
 
@@ -569,13 +580,8 @@ class VillageInvitationServiceTest {
     void accept_participationLimitExceeded() {
         unlistedVillage();
         tokenResolvesTo(usableInvitation());
-        List<VillageMembershipEntity> hundred = IntStream.range(0, 100)
-                .mapToObj(i -> membership(UUID.randomUUID(), UUID.randomUUID(),
-                        INVITEE_ID, VillageRole.VILLAGER))
-                .toList();
-        lenient().when(membershipRepository.findBySubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        VillageSubjectType.USER, INVITEE_ID))
-                .thenReturn(hundred);
+        lenient().when(membershipRepository.findAdmissionSlotsForUpdate(INVITEE_ID))
+                .thenReturn(VillageMembershipSlotTestFixture.occupied(VillageParticipationLimits.DEFAULT_HARD_LIMIT));
 
         ErrorCode code = acceptErrorCode(VALID_TOKEN, INVITEE_ID);
 
@@ -590,10 +596,9 @@ class VillageInvitationServiceTest {
         tokenResolvesTo(usableInvitation());
 
         // 既村人の受諾 → 409 のまま（UNLISTED 向けの 404 畳み込みが PUBLIC へ波及していないこと）。
-        lenient().when(membershipRepository.findByVillageIdAndSubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        VILLAGE_ID, VillageSubjectType.USER, VILLAGER_ID))
-                .thenReturn(Optional.of(
-                        membership(UUID.randomUUID(), VILLAGE_ID, VILLAGER_ID, VillageRole.VILLAGER)));
+        lenient().when(membershipRepository.findAdmissionPresenceForUpdate(
+                        VILLAGE_ID, "USER", VILLAGER_ID))
+                .thenReturn(List.of(VillageMembershipSlotTestFixture.presence(false)));
         assertThat(acceptErrorCode(VALID_TOKEN, VILLAGER_ID))
                 .isSameAs(VillageErrorCode.ALREADY_MEMBER);
 
@@ -618,7 +623,7 @@ class VillageInvitationServiceTest {
         lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                 .thenThrow(new DataIntegrityViolationException("同時挿入衝突"));
 
-        Throwable thrown = catchThrowable(() -> service.accept(VALID_TOKEN, INVITEE_ID));
+        Throwable thrown = catchThrowable(() -> judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID)));
 
         // 握りつぶさず伝播すること（対処療法の catch を置かせない）。
         assertThat(thrown).isNotNull();
@@ -641,7 +646,7 @@ class VillageInvitationServiceTest {
         lenient().when(membershipRepository.save(any(VillageMembershipEntity.class)))
                 .thenAnswer(a -> a.getArgument(0));
 
-        service.accept(VALID_TOKEN, INVITEE_ID);
+        judged(general(INVITEE_ID), () -> service.accept(VALID_TOKEN, INVITEE_ID));
 
         long byHash = Mockito.mockingDetails(invitationRepository).getInvocations().stream()
                 .filter(i -> i.getMethod().getName().startsWith("findByTokenHash"))

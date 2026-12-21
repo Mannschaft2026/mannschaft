@@ -9,7 +9,8 @@ const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const PASSWORD = 'TestPass2026!'
 const DESCRIPTION = '集合は正門\n持ち物：水筒'
 const COLOR = '#a855f7'
-const ADMIN = 'e2e-admin@test.mannschaft.local'
+// 最新 seed では通常 ADMIN と運営専用 SYSTEM_ADMIN は別アカウント。
+const OPERATOR = 'e2e-operator@test.mannschaft.local'
 const OUTSIDER = 'e2e-outsider@test.mannschaft.local'
 
 interface SeedConnection {
@@ -70,16 +71,29 @@ test.describe('CMP-260902-0058 実ブラウザ（API smoke と別判定）', () 
 
   test.beforeAll(async ({ browser }) => {
     // 既存の共有 DB に fixture を投入しない。workflow の専用 MySQL だけで実行する。
-    expect(process.env.GITHUB_ACTIONS, 'Actions 専用の実機フェーズ').toBe('true')
+    const local = process.env.CMP0058_LOCAL_ISOLATED === 'true'
+    expect(process.env.GITHUB_ACTIONS === 'true' || local, 'Actions または専用ローカル環境').toBe(true)
     expect(process.env.E2E_ISOLATED_DB, '専用 DB の明示確認').toBe('true')
     expect(process.env.E2E_DB_HOST).toBe('127.0.0.1')
-    expect(process.env.E2E_DB_PORT).toBe('3306')
+    expect(process.env.E2E_DB_PORT).toBe(local ? '13306' : '3306')
     expect(process.env.E2E_DB_NAME).toBe('mannschaft')
     expect(process.env.E2E_DB_USER).toBe('mannschaft')
     const containerId = process.env.E2E_MYSQL_CONTAINER_ID
     expect(containerId, '同じ job の MySQL service ID').toMatch(/^[a-f0-9]{64}$/)
+    if (local) {
+      expect(API, 'ローカルの専用 BE').toBe('http://localhost:18158')
+      expect(process.env.BASE_URL, 'ローカルの専用 FE').toBe('http://localhost:13158')
+      const label = execFileSync('docker', ['inspect', '--format', '{{index .Config.Labels "com.mannschaft.cmp0058.verification"}}', containerId!], { encoding: 'utf8' }).trim()
+      expect(label, 'ローカルの専用合成 DB だけを使う').toBe('local')
+      const published = execFileSync('docker', ['inspect', '--format', '{{json (index .NetworkSettings.Ports "3306/tcp")}}', containerId!], { encoding: 'utf8' })
+      expect(JSON.parse(published), 'MySQL 公開先は専用 loopback のみ').toEqual([{ HostIp: '127.0.0.1', HostPort: '13306' }])
+    }
     const mysqlHostname = execFileSync('docker', ['inspect', '--format', '{{.Config.Hostname}}', containerId!], { encoding: 'utf8' }).trim()
     const require = createRequire(new URL('../../../../backend/scripts/package.json', import.meta.url))
+    // 専用DBと照合鍵の整合を確認する共通 helper を用い、旧平文列を参照しない。
+    const { emailLookupForTest } = require('./e2e-email-lookup') as {
+      emailLookupForTest: (connection: SeedConnection, email: string) => Promise<string>
+    }
     const mysql = require('mysql2/promise') as {
       createConnection(options: Record<string, unknown>): Promise<SeedConnection>
     }
@@ -102,18 +116,26 @@ test.describe('CMP-260902-0058 実ブラウザ（API smoke と別判定）', () 
       ]
       for (const scope of scopes) {
         const [scopeRows] = await db.execute(`SELECT id, slug FROM ${scope.type} WHERE name = ?`, [scope.name])
-        const [memberRows] = await db.execute('SELECT id, display_name FROM users WHERE email = ?', [scope.member])
+        const [memberRows] = await db.execute('SELECT id, display_name FROM users WHERE email_lookup = ?', [await emailLookupForTest(db, scope.member)])
         expect(scopeRows).toHaveLength(1)
         expect(memberRows).toHaveLength(1)
         const scopeId = Number(scopeRows[0]!.id)
-        const [adminMemberships] = await db.execute(
-          'SELECT sm.id FROM memberships sm JOIN users u ON u.id = sm.user_id '
-          + 'WHERE u.email = ? AND sm.scope_type = ? AND sm.scope_id = ? AND sm.left_at IS NULL',
-          [ADMIN, scope.type === 'teams' ? 'TEAM' : 'ORGANIZATION', scopeId],
-        )
-        expect(adminMemberships, 'SYSTEM_ADMIN はこのスコープの直接所属者ではない').toHaveLength(0)
+        for (const nonMember of [OPERATOR, OUTSIDER]) {
+          const [memberships] = await db.execute(
+            'SELECT sm.id FROM memberships sm JOIN users u ON u.id = sm.user_id '
+            + 'WHERE u.email_lookup = ? AND sm.scope_type = ? AND sm.scope_id = ? AND sm.left_at IS NULL AND sm.archived_at IS NULL',
+            [await emailLookupForTest(db, nonMember), scope.type === 'teams' ? 'TEAM' : 'ORGANIZATION', scopeId],
+          )
+          expect(memberships, '非所属者は対象スコープに直接所属しない').toHaveLength(0)
+        }
         await page.context().clearCookies()
         await loginViaApi(page, { email: scope.member, password: PASSWORD }, { apiBaseUrl: API })
+        const actorProfile = await page.request.get(`${API}/api/v1/users/me`)
+        expect(actorProfile.status()).toBe(200)
+        expect((await actorProfile.json()).data.systemRole).not.toBe('SYSTEM_ADMIN')
+        const scopedPermissions = await page.request.get(`${API}/api/v1/${scope.type}/${scopeRows[0]!.slug}/me/permissions`)
+        expect(scopedPermissions.status(), '対象スコープの実権限').toBe(200)
+        expect((await scopedPermissions.json()).data.scopeAdmin, '直接所属の通常 ADMIN').toBe(true)
         const fixture: Fixture = {
           type: scope.type, slug: String(scopeRows[0]!.slug), member: scope.member,
           memberId: Number(memberRows[0]!.id), memberName: String(memberRows[0]!.display_name),
@@ -221,24 +243,15 @@ test.describe('CMP-260902-0058 実ブラウザ（API smoke と別判定）', () 
     })
   }
 
-  test('非直接所属 SYSTEM_ADMIN: 直接 URL・戻る・説明可視と対象者名秘匿', async ({ page }, info) => {
-    await loginViaApi(page, { email: ADMIN, password: PASSWORD }, { apiBaseUrl: API })
-    for (const fixture of fixtures) {
-      const response = await detail(page, fixture)
-      expect(response.detail.description).toBe(DESCRIPTION)
-      expect(response.targetCount).toBe(1)
-      expect(response.targets).toEqual([])
-      await page.goto(screenPath(fixture))
-      await openEvent(page, fixture)
-      await expect(page.getByLabel(fixture.memberName, { exact: true })).toHaveCount(0)
-      await screenshot(page, info, `${fixture.type}-system-admin-hidden-targets`)
-    }
-    await page.goBack()
-    await expect(page).toHaveURL(new RegExp(`/teams/${fixtures[0]!.slug}/schedule$`))
-  })
-
-  test('完全非所属者: 同じ直接 URL と実 GET は説明・名簿を開示しない', async ({ page }, info) => {
-    await loginViaApi(page, { email: OUTSIDER, password: PASSWORD }, { apiBaseUrl: API })
+  for (const actor of [
+    { label: '通常の非所属者', email: OUTSIDER, systemAdmin: false },
+    { label: '運営の非所属者', email: OPERATOR, systemAdmin: true },
+  ]) {
+    test(`${actor.label}: 直接 URL と実 GET は説明・名簿を開示しない`, async ({ page }, info) => {
+      await loginViaApi(page, { email: actor.email, password: PASSWORD }, { apiBaseUrl: API })
+      const profile = await page.request.get(`${API}/api/v1/users/me`)
+      expect(profile.status()).toBe(200)
+      expect((await profile.json()).data.systemRole === 'SYSTEM_ADMIN').toBe(actor.systemAdmin)
     for (const fixture of fixtures) {
       const scopeEndpoint = `/api/v1/${fixture.type}/${fixture.slug}`
       const initialScopeResponse = page.waitForResponse(response => {
@@ -258,7 +271,8 @@ test.describe('CMP-260902-0058 実ブラウザ（API smoke と別判定）', () 
       expect(new URL(page.url()).pathname, '拒否時も同じ団体の直接 URL を検証').toBe(screenPath(fixture))
       await expect(page.getByText(DESCRIPTION, { exact: true })).toHaveCount(0)
       await expect(page.getByLabel(fixture.memberName, { exact: true })).toHaveCount(0)
-      await screenshot(page, info, `${fixture.type}-outsider-denied`)
+      await screenshot(page, info, `${fixture.type}-${actor.systemAdmin ? 'operator' : 'outsider'}-denied`)
     }
-  })
+    })
+  }
 })

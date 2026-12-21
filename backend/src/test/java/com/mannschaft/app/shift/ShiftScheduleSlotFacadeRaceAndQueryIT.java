@@ -69,7 +69,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -132,6 +131,10 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @MockitoSpyBean
     @SuppressWarnings("unused")
     private ScopeConcealingAccessGate gate;
+    /** 同上（CMP-261125-2114）: 他の W2 系 IT が足した {@code ShiftManageAccessGate} の spy も揃えて、コンテキストを共有する。 */
+    @MockitoSpyBean
+    @SuppressWarnings("unused")
+    private com.mannschaft.app.shift.service.ShiftManageAccessGate manageGate;
 
     @PersistenceContext
     private EntityManager em;
@@ -213,11 +216,13 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
                     "DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")) {
                 em.createNativeQuery(sql).setParameter("tid", teamId).executeUpdate();
             }
-            em.createNativeQuery("DELETE FROM notifications WHERE user_id IN "
-                            + "(SELECT x.id FROM (SELECT id FROM users WHERE email LIKE :p) x)")
-                    .setParameter("p", "w6af-%-" + suffix + "@%").executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w6af-%-" + suffix + "@%")
-                    .executeUpdate();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, outsiderId).filter(java.util.Objects::nonNull).toList();
+            if (!userIds.isEmpty()) {
+                em.createNativeQuery("DELETE FROM notifications WHERE user_id IN (:ids)")
+                        .setParameter("ids", userIds).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", userIds).executeUpdate();
+            }
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }
@@ -329,6 +334,9 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
             return result;
         };
         Mockito.doAnswer(afterReal).when(accessControlService).isAdminOrAbove(any(), any(), any());
+        // CMP-261125-2114: 管理操作の判定は hasAdminOrPermissionInScope（ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN）。
+        Mockito.doAnswer(afterReal).when(accessControlService)
+                .hasAdminOrPermissionInScope(any(), any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).isMember(any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).isSupporter(any(), any(), any());
         Mockito.doAnswer(afterReal).when(accessControlService).checkAdminOrAbove(any(), any(), any());
@@ -456,8 +464,11 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
 
     @ParameterizedTest(name = "K6: {0}")
     // remind は是正前から FOR UPDATE を使わず Valkey のロックで直列化している（殿の判断 2026-10-03）ので対象外。
-    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = "REMIND")
-    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind は対象外）")
+    // DELETE_SCHEDULE は親行を FOR UPDATE NOWAIT で取り、取れなければトランザクション外で 50ms 眠って再試行する
+    // （1 秒で 409 SHIFT_018）。要求スレッドの大半が sleep 中で「*ForUpdate の中にいる」瞬間が確定しないため
+    // 待機前提のこのテストから外し、下の「スケジュール削除は親行ロック中に NOWAIT で 409」で確定的に検証する。
+    @EnumSource(value = LockedOp.class, mode = EnumSource.Mode.EXCLUDE, names = {"REMIND", "DELETE_SCHEDULE"})
+    @DisplayName("K6: 許可された管理者は認可の後に FOR UPDATE へ進む（FOR UPDATE の中で塞がれ、解放後に完了。remind・スケジュール削除は対象外）")
     void 管理者は認可の後に行ロックを取りに行く(LockedOp op) throws Exception {
         MockHttpServletRequestBuilder request = lockedOpRequest(op);
         CountDownLatch locked = new CountDownLatch(1);
@@ -489,6 +500,44 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         } finally {
             release.countDown();
             holder.get(60, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @DisplayName("K6: スケジュール削除は親行を別 tx が握っていると NOWAIT で待たず 409 SHIFT_018、解放後は 204")
+    void スケジュール削除は親行ロック中にNOWAITで409() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Void> holder = holdLocks(scheduleId, false, locked, release);
+        try {
+            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+            SqlIntentCounter.reset();
+            // 取れなければトランザクション外で再試行し 1 秒で打ち切る。行ロックを待ち続けるなら 8 秒以内に返らない。
+            MvcResult result = assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+                setAuth(adminId);
+                try {
+                    return mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
+            });
+            String content = result.getResponse().getContentAsString();
+            assertThat(result.getResponse().getStatus()).as(content).isEqualTo(409);
+            assertThat((String) JsonPath.read(content, "$.error.code"))
+                    .isEqualTo(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT.getCode());
+            assertThat(SqlIntentCounter.capturedSqls().stream()
+                    .filter(q -> isSelectFrom(q, "shift_schedules") && q.toLowerCase().contains(" for update nowait"))
+                    .count()).as("親スケジュールを FOR UPDATE NOWAIT で取りに行く").isGreaterThanOrEqualTo(1);
+        } finally {
+            release.countDown();
+            holder.get(60, TimeUnit.SECONDS);
+        }
+        setAuth(adminId);
+        try {
+            assertThat(mockMvc.perform(delete(SCHEDULES + "/" + scheduleId)).andReturn().getResponse().getStatus())
+                    .as("ロック解放後の削除").isEqualTo(204);
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 
@@ -551,20 +600,37 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     @ParameterizedTest(name = "AC-18: {0}")
     @EnumSource(MeasuredWrite.class)
     @DisplayName("AC-18/AC-19: 管理者の書き込み — 認可クエリは是正前と同数、認可の前は素の読み取り 1 本ずつ・FOR UPDATE 0、"
-            + "認可の後に自ドメインの読み直しが 1 本ずつ（FOR UPDATE は認可の後だけ。remind はロックなしの読み直しでよい）")
+            + "認可の後は原則 1 本ずつ、枠更新だけ枠の先読み＋親ロック後の current read の 2 本（枠 FOR UPDATE は 1 本）")
     void 管理者の書き込みのクエリ回数(MeasuredWrite w) throws Exception {
+        assertMeasuredWrite(w, false);
+    }
+
+    @Test
+    @DisplayName("AC-18: 別スレッドの実MySQL SQLはCREATE_SLOTの認可クエリ数に含めない")
+    void 別スレッドSQLを認可クエリ数に含めない() throws Exception {
+        assertMeasuredWrite(MeasuredWrite.CREATE_SLOT, true);
+    }
+
+    private void assertMeasuredWrite(MeasuredWrite w, boolean injectForeignSql) throws Exception {
         long baseline = adminCheckBaseline();
-        Measured m = measure(adminId, measuredRequest(w));
-        m.print(w.name());
+        Measured m = measure(adminId, measuredRequest(w), injectForeignSql);
+        if (!injectForeignSql) {
+            m.print(w.name());
+        }
         assertThat(m.status).isEqualTo(w.status);
-        assertThat(m.authzSql).as("認可のクエリ数は是正前（isSystemAdmin＋isAdminOrAbove 単体）と同じ").isEqualTo(baseline);
-        // 在籍判定は拒否経路だけ（許可経路では足さない）。
-        Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
+        assertThat(m.authzSql).as("認可のクエリ数は管理判定（hasAdminOrPermissionInScope＋在籍 isMember）と同じ").isEqualTo(baseline);
         assertThat(m.beforeAuthz().stream().filter(ShiftScheduleSlotFacadeRaceAndQueryIT::isForUpdate).toList())
                 .as("認可の前に FOR UPDATE を発行しない").isEmpty();
         for (String table : w.scopeTables) {
             assertThat(m.selects(m.beforeAuthz(), table)).as(table + " 認可の前の素の読み取り（scope 解決）").isEqualTo(1);
-            assertThat(m.selects(m.afterAuthz(), table)).as(table + " 認可の後の読み直し（tx 本体）").isEqualTo(1);
+            long expectedAfterAuthz = w == MeasuredWrite.UPDATE_SLOT && table.equals("shift_slots") ? 2 : 1;
+            assertThat(m.selects(m.afterAuthz(), table)).as(table + " 認可の後の読み直し（tx 本体）")
+                    .isEqualTo(expectedAfterAuthz);
+        }
+        if (w == MeasuredWrite.UPDATE_SLOT) {
+            assertThat(m.afterAuthz().stream()
+                    .filter(s -> isSelectFrom(s, "shift_slots") && isForUpdate(s)).count())
+                    .as("枠更新は親ロック後に枠を FOR UPDATE の current read で 1 本読み直す").isEqualTo(1);
         }
         if (w != MeasuredWrite.UPDATE_SCHEDULE && w != MeasuredWrite.REMIND) {
             // 殿の判断 6: 削除・枠の書き込みは tx の中で親スケジュールを FOR UPDATE でたどり直す。
@@ -598,11 +664,14 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         }
     }
 
-    /** 是正前の管理者判定（isSystemAdmin＋isAdminOrAbove の単体）のクエリ数。初回コストを外すため 1 度流してから測る。 */
+    /**
+     * 管理判定（hasAdminOrPermissionInScope＋在籍 isMember。CMP-261125-2114 で是正前の isSystemAdmin＋isAdminOrAbove から置換、
+     * ADMIN にも在籍を要求）のクエリ数。初回コストを外すため 1 度流してから測る。
+     */
     private long adminCheckBaseline() {
         Runnable check = () -> {
-            accessControlService.isSystemAdmin(adminId);
-            accessControlService.isAdminOrAbove(adminId, teamId, "TEAM");
+            accessControlService.hasAdminOrPermissionInScope(adminId, teamId, "TEAM", "MANAGE_SHIFTS");
+            accessControlService.isMember(adminId, teamId, "TEAM");
         };
         long baseline = countSql(check);
         assertThat(baseline).as("SQL 記録が有効であること").isPositive();
@@ -613,10 +682,12 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     private long countSql(Runnable action) {
         action.run();
         SqlIntentCounter.reset();
-        action.run();
-        long count = SqlIntentCounter.totalCount();
-        Mockito.clearInvocations(accessControlService);
-        return count;
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            long count = capture.totalCount();
+            Mockito.clearInvocations(accessControlService);
+            return count;
+        }
     }
 
     /** 1 リクエストの計測結果。認可呼び出し（最外側）の区間で、SQL 記録を「前・後」に分ける。 */
@@ -651,21 +722,45 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
      * 入れ子（checkAdminOrAbove → isAdminOrAbove 等）は最外側だけを数える。
      */
     private Measured measure(Long actor, MockHttpServletRequestBuilder request) throws Exception {
+        return measure(actor, request, false);
+    }
+
+    private Measured measure(Long actor, MockHttpServletRequestBuilder request, boolean injectForeignSql)
+            throws Exception {
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            return measure(actor, request, injectForeignSql, capture);
+        }
+    }
+
+    private Measured measure(Long actor, MockHttpServletRequestBuilder request, boolean injectForeignSql,
+                             SqlIntentCounter.CurrentThreadCapture capture) throws Exception {
         Measured m = new Measured();
+        AtomicBoolean foreignSqlInserted = new AtomicBoolean();
         ThreadLocal<Integer> depth = ThreadLocal.withInitial(() -> 0);
         Answer<Object> wrap = inv -> {
+            if (!capture.isCurrentThread()) {
+                return inv.callRealMethod();
+            }
             int d = depth.get();
             depth.set(d + 1);
-            int start = SqlIntentCounter.totalCount();
+            int start = capture.totalCount();
             if (d == 0 && m.firstAuthzStart < 0) {
                 m.firstAuthzStart = start;
             }
             try {
+                if (d == 0 && injectForeignSql && foreignSqlInserted.compareAndSet(false, true)) {
+                    // start/end の間で別threadの実SQLを完了させる。業務Bean・認可は実物のまま。
+                    CompletableFuture.runAsync(() -> tx.executeWithoutResult(status -> {
+                        Object result = em.createNativeQuery("SELECT 1").getSingleResult();
+                        assertThat(((Number) result).intValue()).as("別スレッドの実MySQL SQLが完了したこと")
+                                .isEqualTo(1);
+                    }), executor).get(10, TimeUnit.SECONDS);
+                }
                 return inv.callRealMethod();
             } finally {
                 depth.set(d);
                 if (d == 0) {
-                    int end = SqlIntentCounter.totalCount();
+                    int end = capture.totalCount();
                     m.authzSql += end - start;
                     m.lastAuthzEnd = end;
                 }
@@ -673,6 +768,7 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         };
         Mockito.doAnswer(wrap).when(accessControlService).isSystemAdmin(any());
         Mockito.doAnswer(wrap).when(accessControlService).isAdminOrAbove(any(), any(), any());
+        Mockito.doAnswer(wrap).when(accessControlService).hasAdminOrPermissionInScope(any(), any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).isMember(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).isSupporter(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).checkAdminOrAbove(any(), any(), any());
@@ -682,8 +778,11 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
         setAuth(actor);
         SqlIntentCounter.reset();
         MvcResult result = mockMvc.perform(request).andReturn();
-        m.sqls = new ArrayList<>(SqlIntentCounter.capturedSqls());
+        m.sqls = new ArrayList<>(capture.capturedSqls());
         m.status = result.getResponse().getStatus();
+        if (injectForeignSql) {
+            assertThat(foreignSqlInserted).as("別スレッドSQLを測定窓へ一度挿入したこと").isTrue();
+        }
         assertThat(m.sqls).as("SQL 記録が有効であること").isNotEmpty();
         assertThat(m.firstAuthzStart).as("認可の呼び出しがあること").isNotNegative();
         return m;
@@ -772,25 +871,25 @@ class ShiftScheduleSlotFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'W6AFACADE', 'テスト', 'W6AFACADE テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'W6AFACADE', 'テスト', 'W6AFACADE テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

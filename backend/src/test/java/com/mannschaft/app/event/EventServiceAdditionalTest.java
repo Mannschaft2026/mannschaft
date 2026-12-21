@@ -311,7 +311,7 @@ class EventServiceAdditionalTest {
             given(eventRepository.countByScopeTypeAndScopeIdAndStatus(SCOPE_TYPE, SCOPE_ID, EventStatus.CANCELLED)).willReturn(0L);
 
             Page<EventEntity> eventsPage = new PageImpl<>(List.of(event1));
-            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(eq(SCOPE_TYPE), eq(SCOPE_ID), any(Pageable.class)))
+            given(eventRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(eq(SCOPE_TYPE), eq(SCOPE_ID), any(Pageable.class)))
                     .willReturn(eventsPage);
             given(registrationRepository.countByEventIdAndStatus(any(), eq(RegistrationStatus.PENDING))).willReturn(3L);
             given(registrationRepository.countByEventIdAndStatus(any(), eq(RegistrationStatus.APPROVED))).willReturn(10L);

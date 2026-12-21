@@ -1,0 +1,188 @@
+{
+  "world": {
+    "teamA": "n1t-mxr24or6-o8so2",
+    "teamB": "n1t-mxr24or6-wjp32",
+    "scheduleA": 496,
+    "scheduleP": 497,
+    "scheduleB": 498
+  },
+  "columnTypes": "shift_assignment_runs=bigint,shift_assignments=bigint,shift_change_requests=bigint,shift_swap_requests=bigint",
+  "ac1Create": {
+    "created": [
+      {
+        "id": 38,
+        "status": 201
+      },
+      {
+        "id": 39,
+        "status": 201
+      }
+    ],
+    "dbRows": [
+      "0|OPEN|-|-",
+      "0|OPEN|-|-"
+    ]
+  },
+  "ac1Review": {
+    "approve": {
+      "status": 200,
+      "sent": {
+        "decision": "ACCEPTED",
+        "reviewComment": "承認します",
+        "version": 0
+      },
+      "returnedVersion": 1
+    },
+    "reject": {
+      "status": 200,
+      "returnedVersion": 1
+    },
+    "db": [
+      "1|ACCEPTED|992303|承認します",
+      "1|REJECTED|992303|今回は見送ります"
+    ]
+  },
+  "ac2": {
+    "openCase": {
+      "before": "0|OPEN|-|-",
+      "status": 409,
+      "code": "SHIFT_018",
+      "sentVersion": 0,
+      "toast": "他の人が先に更新しました。一覧を再読み込みしました。最新の状態をご確認ください",
+      "retryStatus": 200,
+      "retrySentVersion": 1,
+      "after": "2|ACCEPTED|992303|競合後に再送するコメント"
+    },
+    "reviewedCase": {
+      "status": 409,
+      "code": "SHIFT_031",
+      "toast": "他の人が先に更新しました。一覧を再読み込みしました。最新の状態をご確認ください",
+      "dialogClosed": true,
+      "after": "1|REJECTED|992303|別端末で却下"
+    }
+  },
+  "ac3ChangeRequests": {
+    "over2p31": {
+      "sentVersion": 2147483650,
+      "status": 200,
+      "returnedVersion": 2147483651,
+      "db": "2147483651|ACCEPTED|992303|大きな版を承認"
+    },
+    "over2p32": {
+      "sentVersion": 4294967300,
+      "status": 200,
+      "returnedVersion": 4294967301,
+      "db": "4294967301|REJECTED|992303|大きな版を却下"
+    }
+  },
+  "ac3Swap": {
+    "swapId": 24,
+    "before": "4294967305|PENDING",
+    "acceptStatus": 200,
+    "afterAccept": "4294967306|ACCEPTED",
+    "approveStatus": 200,
+    "afterApprove": "4294967307|APPROVED",
+    "slotAssigned": [
+      992305
+    ]
+  },
+  "ac3AutoAssign": {
+    "requestc1407mem": 201,
+    "requestc1407m2": 201,
+    "run1": {
+      "status": 201,
+      "data": {
+        "id": 7,
+        "status": "SUCCEEDED"
+      }
+    },
+    "run1Assignments": "295,296",
+    "visualReview": {
+      "status": 200,
+      "run": "4294967316|CONFIRMED"
+    },
+    "confirm": {
+      "status": 200,
+      "assignments": "295:4294967316:CONFIRMED,296:4294967316:CONFIRMED"
+    },
+    "run2": {
+      "status": 201
+    },
+    "revoke": {
+      "status": 204,
+      "run": "4294967316|REVOKED",
+      "assignments": "297:4294967316:REVOKED,298:4294967316:REVOKED"
+    }
+  },
+  "ac4": {
+    "memberUi": {
+      "approveButtons": 0,
+      "rejectButtons": 0,
+      "targetVisible": 0
+    },
+    "memberReview": {
+      "status": 403,
+      "code": "COMMON_002",
+      "message": "この操作を行う権限がありません"
+    },
+    "memberGet": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "foreignUrl": {
+      "leakA": 0,
+      "leakB": 0
+    },
+    "foreignReview": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "foreignBig": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "foreignGet": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "foreignList": {
+      "status": 404,
+      "code": "SHIFT_001",
+      "message": "シフトスケジュールが見つかりません"
+    },
+    "missingReview": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "missingGet": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "reverseReview": {
+      "status": 404,
+      "code": "SHIFT_030",
+      "message": "シフト変更依頼が見つかりません"
+    },
+    "unchanged": {
+      "before": "0|OPEN|-|-",
+      "after": "0|OPEN|-|-",
+      "beforeForeign": "0|OPEN|-|-",
+      "afterForeign": "0|OPEN|-|-"
+    }
+  },
+  "teardown": {
+    "failures": [],
+    "teams": 0,
+    "schedules": 0,
+    "flags": {
+      "FEATURE_EXTENDED_SCOPE_ENABLED": "1",
+      "FEATURE_SHIFT_AUTO_ASSIGN_ENABLED": "1"
+    }
+  }
+}

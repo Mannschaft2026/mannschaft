@@ -11,6 +11,7 @@
  *
  * 【F21.1 FAQ テストの追加環境変数】
  *   - `E2E_PUBLIC_TEAM_HAS_FAQ`     : 指定チームに回答済み FAQ がある場合に set（FAQ-001/002 を有効化）
+ *     ※ 先行リリースの閉鎖中は FAQ 節・FAQPage を出さない（A4-2）ため、`E2E_PUBLIC_*_HAS_FAQ` は閉鎖キー ON の環境でのみ立てる（FAQ-001/002/004 共通）
  *   - `E2E_PUBLIC_TEAM_NO_FAQ_ID`   : 回答済み FAQ が 0 件のチーム ID（FAQ-003 を有効化）
  *   - `E2E_PUBLIC_ORG_HAS_FAQ`      : 指定組織に回答済み FAQ がある場合に set（FAQ-004 を有効化）
  *

@@ -84,6 +84,10 @@ class VillageInvitationContractTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    /** 運営アカウントの判定（取引の外）。実物の受諾ロジックを通すため、宛先を一般利用者と判定した結果を返させる。 */
+    @MockitoBean
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
     @MockitoBean
     private VillageInvitationService invitationService;
 
@@ -115,11 +119,19 @@ class VillageInvitationContractTest {
         VillageAccessGate gate = new VillageAccessGate(
                 villageRepository, membershipRepository,
                 Mockito.mock(com.mannschaft.app.common.AccessControlService.class));
+        var admissionLocks = Mockito.mock(com.mannschaft.app.village.repository.VillageUserAdmissionLockRepository.class);
+        var slots = new com.mannschaft.app.village.service.VillageMembershipSlotService(admissionLocks, membershipRepository,
+                new com.mannschaft.app.village.service.VillageParticipationLimitProvider(null));
         VillageInvitationService real = new VillageInvitationService(
-                invitationRepository, membershipRepository, gate,
+                invitationRepository, membershipRepository, slots, Mockito.mock(jakarta.persistence.EntityManager.class), gate,
                 // 金庫は状態を持たない共通部品なので実物を渡す（モックだとトークンが null になる）。
                 new com.mannschaft.app.common.token.SecretTokenVault(),
-                java.time.Clock.systemUTC());
+                java.time.Clock.systemUTC(),
+                Mockito.mock(com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy.class));
+
+        lenient().when(platformAccountAffiliationPolicy.judge(any()))
+                .thenAnswer(inv -> com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general(
+                        (java.util.Collection<Long>) inv.getArgument(0)));
 
         // モックのサービスに実物を委譲させる（写経ではなく実ロジックを HTTP まで通す）。
         lenient().doAnswer(inv -> real.accept(inv.getArgument(0), inv.getArgument(1)))
@@ -326,9 +338,9 @@ class VillageInvitationContractTest {
                 .joinedAt(LocalDateTime.now().minusDays(3))
                 .build();
         existing.setId(UUID.randomUUID());
-        lenient().when(membershipRepository.findByVillageIdAndSubjectTypeAndSubjectIdAndLeftAtIsNull(
-                        VILLAGE_ID, VillageSubjectType.USER, VILLAGER_ID))
-                .thenReturn(Optional.of(existing));
+        lenient().when(membershipRepository.findAdmissionPresenceForUpdate(
+                        VILLAGE_ID, "USER", VILLAGER_ID))
+                .thenReturn(List.of(com.mannschaft.app.village.service.VillageMembershipSlotTestFixture.presence(existing.getBannedAt() != null)));
         lenient().when(membershipRepository.findActiveByVillageIdAndSubject(
                         VILLAGE_ID, VillageSubjectType.USER, VILLAGER_ID))
                 .thenReturn(Optional.of(existing));

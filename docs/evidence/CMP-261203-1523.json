@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1523",
+  "scope": "app",
+  "implementation": {
+    "pr": 5286,
+    "sha": "5eb3fa9c3f6c14883c189fe02a5f611f57f23d37"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "適格者は payable=true・購入ボタンあり",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac1EligibleViewerGetsPayableTrueOnEveryItem",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        },
+        {
+          "name": "ContentGateCheckControllerTest#check_payable_true_is_serialized",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/controller/ContentGateCheckControllerTest.java"
+        },
+        {
+          "name": "PaywallLock.spec.ts AC-1",
+          "evidence": "frontend/app/components/payment/PaywallLock.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "非所属は payable=false・ボタンなし・案内文とスコープのリンク・項目名と金額は表示",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac2And4NonMemberAndNonMemberGuardianGetPayableFalseButItemsStayVisible",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        },
+        {
+          "name": "PaywallLock.spec.ts AC-2（チーム／組織）",
+          "evidence": "frontend/app/components/payment/PaywallLock.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "純 SUPPORTER は「会員のみ」ON で false・OFF で true（Gate と同判定）",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac3PayableFollowsGateDecisionForPureSupporter",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        },
+        {
+          "name": "ContentGatePayableContractIT [AC-3]",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/ContentGatePayableContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非所属の保護者（子が所属）は payable=false",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac2And4NonMemberAndNonMemberGuardianGetPayableFalseButItemsStayVisible",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        },
+        {
+          "name": "ContentGatePayableContractIT [AC-4]",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/ContentGatePayableContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "titleHidden・不在・越境は同一の 404 CONTENT_NOT_FOUND（資格判定も呼ばない）",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac5HiddenMissingAndCrossScopeStaySame404WithoutEligibility",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "gate-check は受益者指定を受け付けない",
+      "tests": [
+        {
+          "name": "ContentGateCheckControllerTest#check_ignores_beneficiary_query",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/controller/ContentGateCheckControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "判定例外で payable=false・ロック維持（fail-closed）",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac7EligibilityFailureFallsBackToPayableFalseAndKeepsLock",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "accessible=true・管理者素通し・項目なしロックでは判定を呼ばない",
+      "tests": [
+        {
+          "name": "ContentGateAccessServiceTest#ac8AccessibleAndAdminBypassDoNotCallEligibility",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        },
+        {
+          "name": "ContentGateAccessServiceTest#ac8LockedWithoutItemsDoesNotCallEligibility",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/service/ContentGateAccessServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "payable 欠落・false でボタンなし、scopeLink null なら案内文のみ（お知らせ一覧の案内リンクは TEAM かつ ID 一致時のみ）",
+      "tests": [
+        {
+          "name": "PaywallLock.spec.ts AC-9",
+          "evidence": "frontend/app/components/payment/PaywallLock.spec.ts"
+        },
+        {
+          "name": "announcements.paywall-link.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/announcements.paywall-link.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "6 言語のキーが揃い、日本語が残らない",
+      "tests": [
+        {
+          "name": "payment-locale-parity.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/payment-locale-parity.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47350773276
+    },
+    {
+      "runId": 47350773258
+    },
+    {
+      "runId": 47350773290
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5286"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1523-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1523-exploratory.md"
+    }
+  },
+  "regressions": []
+}

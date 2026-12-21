@@ -14,9 +14,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
+import com.mannschaft.app.common.token.PlaintextTokenDebt;
 
 /**
  * メンバー紹介ページエンティティ。メインページまたは年度別ページを管理する。
@@ -24,6 +26,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "team_pages")
 @SQLRestriction("deleted_at IS NULL")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
@@ -63,6 +66,7 @@ public class TeamPageEntity extends BaseEntity {
     @Builder.Default
     private PageStatus status = PageStatus.DRAFT;
 
+    @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     @Column(length = 64)
     private String previewToken;
 
@@ -93,6 +97,11 @@ public class TeamPageEntity extends BaseEntity {
         this.visibility = visibility;
         this.allowSelfEdit = allowSelfEdit;
         this.sortOrder = sortOrder;
+    }
+
+    /** 他項目を上書きせず本人編集許可を切り替える。 */
+    public void changeSelfEdit(boolean allowed) {
+        this.allowSelfEdit = allowed;
     }
 
     /**

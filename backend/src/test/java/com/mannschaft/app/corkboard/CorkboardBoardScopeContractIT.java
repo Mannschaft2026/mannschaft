@@ -180,14 +180,14 @@ class CorkboardBoardScopeContractIT extends AbstractMySqlIntegrationTest {
     class GetBoard {
 
         @Test
-        @DisplayName("非メンバーの取得は403（scopeId/boardIdを知るだけではカード・セクション全内容を閲覧できない）")
-        void 非メンバーの取得は403() throws Exception {
+        @DisplayName("非メンバーの取得は404秘匿（scopeId/boardIdを知るだけでは閲覧できず、実在も漏れない。CMP-260820-1422）")
+        void 非メンバーの取得は404秘匿() throws Exception {
             Long boardId = insertBoard("TEAM", teamAId, "詳細テストボード", "ADMIN_ONLY");
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/corkboards/{id}", teamAId, boardId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("CORKBOARD_009"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CORKBOARD_001"));
         }
 
         @Test
@@ -611,25 +611,25 @@ class CorkboardBoardScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CB契約', 'テスト', 'CB契約テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CB契約', 'テスト', 'CB契約テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

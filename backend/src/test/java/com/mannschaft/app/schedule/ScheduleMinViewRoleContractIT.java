@@ -238,13 +238,14 @@ class ScheduleMinViewRoleContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-07 SystemAdmin は min_view_role に関わらず 200")
-        void systemAdminは閾値に関わらず200() throws Exception {
+        @DisplayName("AC-07 SystemAdmin 単独（所属なし）は min_view_role に関わらず 403（非所属と同じ。戦役 Z-A PR4）")
+        void systemAdmin単独は閾値を通らず403() throws Exception {
             Long scheduleId = saveTeamSchedule(ScheduleVisibility.MEMBERS_ONLY, MinViewRole.ADMIN_ONLY);
 
             setAuthentication(systemAdminId);
             mockMvc.perform(get("/api/v1/teams/{slug}/schedules/{id}", teamSlug, scheduleId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("VISIBILITY_001"));
         }
     }
 
@@ -686,25 +687,25 @@ class ScheduleMinViewRoleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'MVR', 'テスト', 'MVR テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'MVR', 'テスト', 'MVR テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

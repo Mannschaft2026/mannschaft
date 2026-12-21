@@ -2,10 +2,12 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.dto.CreatePromotionRequest;
 import com.mannschaft.app.tournament.dto.PromotionPreviewResponse;
 import com.mannschaft.app.tournament.dto.PromotionRecordResponse;
 import com.mannschaft.app.tournament.service.PromotionService;
+import com.mannschaft.app.tournament.service.TournamentViewAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,6 +31,7 @@ import java.util.List;
  * 大会の昇降格を実行/閲覧できる IDOR/BOLA の穴だった。実行/プレビューは主催組織 ADMIN、
  * 履歴（閲覧）は大会可視性に委譲する（{@link PromotionService} 参照）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}/promotions")
 @Tag(name = "昇降格管理", description = "F08.7 昇格・降格管理")
@@ -36,6 +39,8 @@ import java.util.List;
 public class PromotionController {
 
     private final PromotionService promotionService;
+    /** 閲覧系 GET の入口で URL の組織と大会の所属を照合する認可ゲート（非トランザクション）。 */
+    private final TournamentViewAccessGate tournamentViewAccessGate;
 
 
     @PostMapping
@@ -53,6 +58,7 @@ public class PromotionController {
     public ResponseEntity<ApiResponse<List<PromotionRecordResponse>>> getPromotionHistory(
             @PathVariable Long orgId, @PathVariable Long tId) {
         Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+        tournamentViewAccessGate.verifyViewable(orgId, tId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.of(promotionService.getPromotionHistory(tId, viewerUserId)));
     }
 

@@ -1,0 +1,8 @@
+# 範囲内ページの閉鎖先直書きリンクの凍結台帳（戦役 CMP-261201-2347・陣 A4-2 / AC-6）。目標 0 行。
+#
+# 番人: docs/features/early_release/scripts/scope_in_closed_links.py --check（PR 軽量検査）。
+# 台帳に無い違反（新規の直書き・件数の増加）と、台帳にあるのに実体が無い行（陳腐化・件数の減少）はどちらも赤。
+# 直書きを GuardedLink / isRouteAvailable / filterAvailable に置き換えたら、該当行を消す（または件数を減らす）。
+# 再生成（既存行の理由は保つ）: python3 docs/features/early_release/scripts/scope_in_closed_links.py --write
+# 照合キーは (ファイル, リテラル)。行番号は揺れるので持たない。同じファイルに同じリテラルが複数あれば件数で数える。
+ファイル	リテラル	件数	理由

@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1607",
+  "scope": "app",
+  "implementation": {
+    "pr": 4869,
+    "sha": "480a18a6c87f8bc9e3e80044721ecdf171da5093"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "不正・空の status（シフト表の transition・交代申請一覧）は 500 ではなく 400 COMMON_001 になる。認可（404/403）を先に判定する。交代申請の処理（resolve）の不正 action も 400 COMMON_001（field=action）",
+      "tests": [
+        {
+          "name": "ShiftErrorHandlingContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftErrorHandlingContractIT.java"
+        },
+        {
+          "name": "ShiftScheduleServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleServiceTest.java"
+        },
+        {
+          "name": "ShiftSwapServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java"
+        },
+        {
+          "name": "shift-error-handling-1607.spec.ts（S5 実機）",
+          "evidence": "frontend/tests/e2e/real/shift-error-handling-1607.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "シフト更新系 DTO 11件で未知フィールドを 400 で拒否し何も変更しない。割当 PATCH で追加・削除の両方が空なら入力検証エラー 400",
+      "tests": [
+        {
+          "name": "ShiftErrorHandlingContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftErrorHandlingContractIT.java"
+        },
+        {
+          "name": "ShiftSwapApprovalAssignmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAssignmentContractIT.java"
+        },
+        {
+          "name": "ShiftScheduleFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftScheduleFacadeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "予算アラートの確認済みへの再確認は 409 SHIFT_BUDGET_033（確認者・時刻を返す）。overwrite:true で上書きでき、確認・上書きのたびに監査ログを記録する。組織外ユーザーの氏名は返さない",
+      "tests": [
+        {
+          "name": "BudgetThresholdAlertAcknowledgeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/BudgetThresholdAlertAcknowledgeContractIT.java"
+        },
+        {
+          "name": "BudgetThresholdAlertServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/BudgetThresholdAlertServiceTest.java"
+        },
+        {
+          "name": "BudgetAlertAcknowledgerNameResolverTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/BudgetAlertAcknowledgerNameResolverTest.java"
+        },
+        {
+          "name": "BudgetThresholdAlertControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/BudgetThresholdAlertControllerTest.java"
+        },
+        {
+          "name": "shift-error-handling-1607.spec.ts（S1・S2・S4 実機）",
+          "evidence": "frontend/tests/e2e/real/shift-error-handling-1607.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "予算警告画面は確認ボタンの二重送信を防ぎ（連打で POST 1回）、409 時に確認者・時刻入りの上書き確認ダイアログを出す（6言語）。キャンセルで変更なし、上書きで確認者が更新される",
+      "tests": [
+        {
+          "name": "alerts.acknowledge.spec.ts",
+          "evidence": "frontend/app/pages/admin/shift-budget/alerts.acknowledge.spec.ts"
+        },
+        {
+          "name": "alerts.loadError.spec.ts",
+          "evidence": "frontend/app/pages/admin/shift-budget/alerts.loadError.spec.ts"
+        },
+        {
+          "name": "shiftBudgetAlertError.spec.ts",
+          "evidence": "frontend/app/utils/shiftBudgetAlertError.spec.ts"
+        },
+        {
+          "name": "shift-error-handling-1607.spec.ts（S2・S3・S6 実機）",
+          "evidence": "frontend/tests/e2e/real/shift-error-handling-1607.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45977561922
+    },
+    {
+      "runId": 45977561769
+    },
+    {
+      "runId": 45977561851
+    },
+    {
+      "runId": 45977561947
+    },
+    {
+      "runId": 45977561896
+    },
+    {
+      "runId": 45977562025
+    },
+    {
+      "runId": 45977561917
+    },
+    {
+      "runId": 45977561977
+    },
+    {
+      "runId": 45977561933
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4869"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1607-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1607-exploratory.md"
+    }
+  },
+  "regressions": []
+}

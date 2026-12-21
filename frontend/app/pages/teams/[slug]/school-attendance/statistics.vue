@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 definePageMeta({
   layout: 'team',
@@ -9,9 +9,25 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { monthlyStats, termStats, loadingMonthly, loadingTerm, exporting, loadMonthlyStatistics, loadTermStatistics, downloadCsv } =
   useAttendanceStatistics(teamSlug)
 const { userTimezone } = useDatetime()
+const {
+  loadFailed: permissionsFailed,
+  ready: permissionsReady,
+  forbidden: permissionsForbidden,
+  canView,
+  loadPermissions,
+} = useAttendancePermissions(teamSlug)
+
+// 判定は BE の権限判定 API のみ。403 は握りつぶさず「権限がありません」を明示する（AC-18）
+const denied = computed(
+  () => permissionsForbidden.value || (permissionsReady.value && !canView.value),
+)
+
+// 取得・操作は「照会完了かつ閲覧権限 true」のときだけ許可する（fail-closed）
+const canQuery = computed(() => permissionsReady.value && !denied.value && canView.value)
 
 const today = dayjs().tz(userTimezone.value)
 const selectedYear = ref(today.year())
@@ -33,29 +49,43 @@ const monthOptions = Array.from({ length: 12 }, (_, i) => ({
 }))
 
 async function loadMonthly(): Promise<void> {
+  if (!canQuery.value) return
   await loadMonthlyStatistics(selectedYear.value, selectedMonth.value)
 }
 
 async function loadTerm(): Promise<void> {
+  if (!canQuery.value) return
   await loadTermStatistics(termFrom.value, termTo.value)
 }
 
 function onExportCsv(): void {
-  downloadCsv(termFrom.value, termTo.value)
+  if (!canQuery.value) return
+  void downloadCsv(termFrom.value, termTo.value)
 }
 
 watch([selectedYear, selectedMonth], () => {
-  if (activeTab.value === 'monthly') {
+  if (canQuery.value && activeTab.value === 'monthly') {
     void loadMonthly()
   }
 })
 
-onMounted(() => {
-  void loadMonthly()
-})
+async function loadPage(): Promise<void> {
+  await loadPermissions()
+  if (!canQuery.value) return
+  await loadMonthly()
+}
+
+onGateOk(loadPage)
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="flex flex-col min-h-screen" data-testid="statistics-page">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
       <BackButton :to="`/teams/${teamSlug}`" :label="$t('common.back')" />
@@ -64,7 +94,17 @@ onMounted(() => {
       </h1>
     </header>
 
-    <main class="flex-1 p-4 max-w-4xl mx-auto w-full">
+    <DashboardErrorState
+      v-if="permissionsFailed"
+      :title="$t('school.attendance.permissionError.title')"
+      :message="$t('school.attendance.permissionError.message')"
+      testid="school-attendance-permission-error"
+      @retry="loadPage"
+    />
+
+    <SchoolAttendanceForbidden v-else-if="denied" />
+
+    <main v-else class="flex-1 p-4 max-w-4xl mx-auto w-full">
       <!-- タブ切り替え -->
       <div class="flex gap-2 mb-6 border-b border-surface-200 dark:border-surface-700">
         <button
@@ -104,6 +144,7 @@ onMounted(() => {
               option-label="label"
               option-value="value"
               class="w-28"
+              :disabled="!canQuery"
               data-testid="statistics-year"
             />
           </div>
@@ -117,6 +158,7 @@ onMounted(() => {
               option-label="label"
               option-value="value"
               class="w-20"
+              :disabled="!canQuery"
               data-testid="statistics-month"
             />
           </div>
@@ -124,6 +166,7 @@ onMounted(() => {
             <Button
               :label="$t('common.search')"
               :loading="loadingMonthly"
+              :disabled="!canQuery"
               size="small"
               @click="loadMonthly"
             />
@@ -146,23 +189,25 @@ onMounted(() => {
             <label class="text-xs text-surface-500 mb-1 block">
               {{ $t('school.statistics.from') }}
             </label>
-            <InputText v-model="termFrom" type="date" class="w-full" />
+            <InputText v-model="termFrom" type="date" class="w-full" :disabled="!canQuery" />
           </div>
           <div>
             <label class="text-xs text-surface-500 mb-1 block">
               {{ $t('school.statistics.to') }}
             </label>
-            <InputText v-model="termTo" type="date" class="w-full" />
+            <InputText v-model="termTo" type="date" class="w-full" :disabled="!canQuery" />
           </div>
           <Button
             :label="$t('common.search')"
             :loading="loadingTerm"
+            :disabled="!canQuery"
             size="small"
             @click="loadTerm"
           />
           <Button
             :label="$t('school.statistics.exportCsv')"
             :loading="exporting"
+            :disabled="!canQuery || exporting"
             severity="secondary"
             size="small"
             data-testid="statistics-export-csv"
@@ -294,5 +339,7 @@ onMounted(() => {
         </template>
       </template>
     </main>
+  </div>
+    </template>
   </div>
 </template>

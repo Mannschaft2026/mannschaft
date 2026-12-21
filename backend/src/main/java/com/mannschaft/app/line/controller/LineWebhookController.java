@@ -1,5 +1,6 @@
 package com.mannschaft.app.line.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 副作用は発生しない）。認可根治戦役 Wave5 監査済。</p>
  */
 @AuthorizedInService
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/line/webhook")
 @RequiredArgsConstructor

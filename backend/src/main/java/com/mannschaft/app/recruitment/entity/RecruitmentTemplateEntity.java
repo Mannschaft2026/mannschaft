@@ -139,8 +139,7 @@ public class RecruitmentTemplateEntity extends BaseEntity {
             RecruitmentVisibility defaultVisibility,
             String defaultLocation,
             Long defaultReservationLineId,
-            String defaultImageUrl,
-            Long defaultCancellationPolicyId
+            String defaultImageUrl
     ) {
         if (templateName != null) this.templateName = templateName;
         if (title != null) this.title = title;
@@ -159,6 +158,10 @@ public class RecruitmentTemplateEntity extends BaseEntity {
         if (defaultLocation != null) this.defaultLocation = defaultLocation;
         if (defaultReservationLineId != null) this.defaultReservationLineId = defaultReservationLineId;
         if (defaultImageUrl != null) this.defaultImageUrl = defaultImageUrl;
-        if (defaultCancellationPolicyId != null) this.defaultCancellationPolicyId = defaultCancellationPolicyId;
+    }
+
+    /** 検証済みポリシーに切り替える。null を指定すると参照を解除する。 */
+    public void changeDefaultCancellationPolicy(Long policyId) {
+        this.defaultCancellationPolicyId = policyId;
     }
 }

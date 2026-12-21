@@ -113,6 +113,7 @@
       "activeContract": "Active plan",
       "addons": "Add-ons",
       "entitledFeatures": "Available features",
+      "noEntitledFeatures": "There are no available features to display.",
       "noContract": "No active plan (Free)",
       "noAddons": "No active add-ons",
       "contractedAt": "Contracted on {date}",
@@ -126,6 +127,7 @@
       "cancelSuccessFree": "Cancelled. The affected features are now disabled",
       "cancelSuccessPaid": "Cancellation received. You can keep using it until {date}",
       "cancelError": "Failed to cancel",
+      "cancelReservedTitle": "Cancellation scheduled",
       "cancelReservationTitle": "Schedule cancellation?",
       "cancelReservationBody": "You can keep using it until {endDate}. You will not be billed from {nextBillingDate} onward.",
       "resumeCancelCta": "Undo scheduled cancellation",
@@ -182,6 +184,18 @@
         "betaGrant": {
           "title": "Difference from beta perks",
           "body": "Features labeled \"Beta perk\" were granted by the operator. They're separate from plans/add-ons you contracted yourself and may have their own expiration date."
+        }
+      },
+      "pendingCancellation": {
+        "target": "Changing to: {plan}",
+        "action": "Cancel this plan change",
+        "confirm": "Cancel the change to {plan}? Your current plan and benefits will continue.",
+        "status": {
+          "PROCESSING": "Cancellation is processing. Reload this page if the status does not change.",
+          "CANCELLED": "The plan change was cancelled.",
+          "PAID": "Payment succeeded. Check the contract for the latest status.",
+          "EXPIRED": "The plan change expired.",
+          "RETRY_REQUIRED": "Please retry the cancellation."
         }
       }
     },
@@ -492,8 +506,36 @@
       "stripeTaxCodeUnset": "Not set",
       "stripeTaxCodePlaceholder": "Stripe tax code (optional, e.g. txcd_10000000)",
       "taxCodeDisplayName": "Display name",
-      "taxCodeRate": "Rate (basis points)",
+      "taxCodeRate": "Tax rate (%)",
+      "selectProductKey": "Select a product key",
+      "noProductOptions": "No products available",
+      "selectTaxCode": "Select a tax code",
+      "taxCodeOption": "{code} ({rate}%)",
+      "taxPreviewNeedsTaxCode": "Select a tax code to see the preview",
+      "noTaxCodeOptions": "No tax code is valid at the effective date",
+      "taxCodeNeedsEffectiveFrom": "Enter the effective date first",
+      "loadOptionsFailed": "Could not load the product key and tax code options",
+      "errorInvalidTaxRate": "Enter a tax rate between 0 and 100 percent with at most 2 decimal places",
       "taxCodeEnabled": "Enabled"
+    },
+    "pricing": {
+      "title": "Pricing",
+      "description": "Mannschaft pricing. Monthly prices are shown tax included, and you can cancel any time.",
+      "heading": "Pricing",
+      "scopeLabel": "Applies to",
+      "scopeUser": "Individual",
+      "scopeTeam": "Team",
+      "scopeOrg": "Organization",
+      "quoteRequired": "A confirmed quote for your team or organization is shown after you log in",
+      "comingSoon": "Coming soon",
+      "free": "Free",
+      "taxIncluded": "Tax included",
+      "taxBreakdown": "(excl. tax {excl} + {taxName} {tax}, rate {rate}%)",
+      "loadError": "Failed to load pricing",
+      "retry": "Retry",
+      "addonsHeading": "Optional features (add-ons)",
+      "register": "Get started for free",
+      "login": "Log in"
     }
   }
 }

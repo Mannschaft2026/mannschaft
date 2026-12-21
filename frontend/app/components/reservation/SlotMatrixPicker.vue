@@ -40,6 +40,8 @@ const props = defineProps<{
   teamTimezone?: string
   /** 管理者（ADMIN）か否か。空状態の文言・管理CTAの出し分けに使う。 */
   isAdmin: boolean
+  /** シェル配下の予約タブからだけ true。枠グリッド（主取得）が 403/404 なら共通の「見つかりません」へ（CMP-261125-1108） */
+  scopeNotFoundOnDenied?: boolean
 }>()
 
 // 写経元 SlotGridPicker と同一シグネチャで emit（長尺手動枠クリック時のみ・単枠フロー）
@@ -57,8 +59,9 @@ const emit = defineEmits<{
   waitlistChanged: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const reservationApi = useReservationApi()
+const { markIfDenied } = useScopeNotFound()
 const teamTimezone = computed(() => props.teamTimezone ?? 'Asia/Tokyo')
 /** 静かなエラー記録（トーストは出さずバックエンドへ送信。WidgetAttendanceResults.vue 等と同一パターン）。 */
 const { captureQuiet } = useErrorReport()
@@ -124,7 +127,10 @@ function columnLabel(col: GridColumnDto): string {
 }
 
 function dayLabel(date: string): string {
-  return date ? dayjs.tz(date, teamTimezone.value).format('YYYY/MM/DD (ddd)') : ''
+  if (!date) return ''
+  // 曜日は dayjs の既定ロケール(ja)ではなく UI 言語で整形する（暦日そのものなので UTC 固定で日ずれしない）
+  const weekday = new Intl.DateTimeFormat(locale.value, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+  return `${dayjs.tz(date, teamTimezone.value).format('YYYY/MM/DD')} (${weekday})`
 }
 
 const allCells = computed<MatrixCellInput[]>(() => {
@@ -281,9 +287,11 @@ async function loadGrid(opts?: { silent?: boolean }) {
     })
     requiredCellCount.value = res.data.meta?.requiredCellCount ?? null
   }
-  catch {
+  catch (error) {
     days.value = []
     requiredCellCount.value = null
+    // 非所属・権限なし（403/404）は本文を共通の「見つかりません」に置き換える。エラー文言は出さない
+    if (props.scopeNotFoundOnDenied && markIfDenied(error)) return
     errorMsg.value = t('reservation.grid.load_error')
   }
   finally {
@@ -387,10 +395,12 @@ function cellLabel(row: MatrixRowVM, headerIndex: number): string {
 /**
  * BOOKED セルの aria-label に「押すと何が起きるか」を追記する（検分是正・W2-4-FE）。
  * 押せない（slotId 不明）セルにはヒントを付けない。
+ * 本人が予約済みのセルは押せない（isCellDisabled）ためヒントを付けない。cellLabel が「予約済み」を伝える（R1 / CMP-260824-2217）。
  */
 function waitlistAriaHint(row: MatrixRowVM, headerIndex: number): string {
   const slot = row.aligned[headerIndex]
   if (!slot || slot.kind !== 'cell' || slot.cell.state !== 'BOOKED' || slot.cell.slotId == null) return ''
+  if (slot.cell.reservedByCurrentUser) return ''
   return myWaitlistSlotIds.value.has(slot.cell.slotId)
     ? t('reservation.waitlist.aria_hint_cancel')
     : t('reservation.waitlist.aria_hint_register')
@@ -723,11 +733,11 @@ defineExpose({
           class="w-full"
         />
       </div>
-      <div class="flex items-end justify-start gap-2 md:justify-end">
+      <div class="flex flex-wrap items-end justify-start gap-2 md:justify-end">
         <Button icon="pi pi-angle-left" text rounded @click="prevWeek" />
         <Button :label="t('reservation.grid.view.week') + ' ' + weekRangeLabel()" text size="small" @click="thisWeek" />
         <Button icon="pi pi-angle-right" text rounded @click="nextWeek" />
-        <Button data-testid="matrix-toggle-all" :label="allDatesOpen ? t('reservation.matrix.close_all') : t('reservation.matrix.open_all')" text size="small" @click="toggleAllDates" />
+        <Button data-testid="matrix-toggle-all" class="min-h-11 shrink-0 whitespace-nowrap" :label="allDatesOpen ? t('reservation.matrix.close_all') : t('reservation.matrix.open_all')" text size="small" @click="toggleAllDates" />
       </div>
     </div>
 

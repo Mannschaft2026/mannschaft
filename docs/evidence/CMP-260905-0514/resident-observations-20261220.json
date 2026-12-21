@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "campaign": "CMP-260905-0514",
+  "runId": "cmp0514-alicization-261220-run4",
+  "sourceHead": "7828999f8d2ca62a295249493105f2935caeff37",
+  "registrationSource": "actual-resident-artifacts",
+  "trusted": false,
+  "status": "observed-unverified",
+  "coveragePassed": false,
+  "executionCompleted": true,
+  "allGoalsReached": true,
+  "rootDisposition": "独立3住民のログイン目的をrootが採択。各観測の不具合確定・全機能・長時間期限切れの合格とは区別する。",
+  "scope": "ログイン・短時間の同一context内中断復帰・スマホ設定到達。長時間期限切れと全画面機能の合格を意味しない。",
+  "residents": [
+    {
+      "residentId": "resident1",
+      "personaId": "ALIC-CMP2609050514-R1-20261220",
+      "personaArchetype": "一般×素直",
+      "journeyId": "ALIC-CMP2609050514-R1-20261220-J1",
+      "originalContextId": "resident1",
+      "runId": "cmp0514-alicization-261220-run4",
+      "sourceHead": "7828999f8d2ca62a295249493105f2935caeff37",
+      "purpose": "自分の登録済みアカウントで利用を始め、画面を確認し、安全に利用を終える",
+      "observedOutcome": "ログイン→個人TODO作成→完了→完了一覧→ログアウト。login 200、TODO作成201・完了更新200、logout 200。",
+      "evidencePath": "docs/evidence/CMP-260905-0514/resident-observations-20261220.json",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "registrationSource": "actual-resident-artifacts",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "idAssignment": "原本にpersona/journey IDがないため登録時付与。原resident・run・sourceを保持。"
+    },
+    {
+      "residentId": "resident2",
+      "personaId": "ALIC-CMP2609050514-R2-20261220",
+      "personaArchetype": "注意中断×復帰",
+      "journeyId": "ALIC-CMP2609050514-R2-20261220-J1",
+      "originalContextId": "resident2",
+      "runId": "cmp0514-alicization-261220-run4",
+      "sourceHead": "7828999f8d2ca62a295249493105f2935caeff37",
+      "purpose": "短時間の中断後にログインを続け、本人の画面に戻る",
+      "observedOutcome": "メール入力後の中断から復帰しログイン200。マイページ・別タブ移動後に同じcontextの新タブで本人dashboardへ復帰。長時間期限切れは未検証。",
+      "evidencePath": "docs/evidence/CMP-260905-0514/resident-observations-20261220.json",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "registrationSource": "actual-resident-artifacts",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "idAssignment": "原本にpersona/journey IDがないため登録時付与。原resident・run・sourceを保持。"
+    },
+    {
+      "residentId": "resident3",
+      "personaId": "ALIC-CMP2609050514-R3-20261220",
+      "personaArchetype": "スマホ片手×表示崩れ",
+      "journeyId": "ALIC-CMP2609050514-R3-20261220-J1",
+      "originalContextId": "resident3",
+      "runId": "cmp0514-alicization-261220-run4",
+      "sourceHead": "7828999f8d2ca62a295249493105f2935caeff37",
+      "purpose": "スマホで登録済みアカウントへログインし、個人設定を確認する",
+      "observedOutcome": "390×844と360×800でログイン→設定→アカウント・言語・外観に到達。設定保存なし。観測上の横はみ出しなし。",
+      "evidencePath": "docs/evidence/CMP-260905-0514/resident-observations-20261220.json",
+      "executionCompleted": true,
+      "allGoalsReached": true,
+      "registrationSource": "actual-resident-artifacts",
+      "trusted": false,
+      "status": "observed-unverified",
+      "coveragePassed": false,
+      "idAssignment": "原本にpersona/journey IDがないため登録時付与。原resident・run・sourceを保持。"
+    }
+  ],
+  "observations": [
+    {
+      "id": "AUTH0514-R1-TODO-LABEL",
+      "persona": "一般×素直",
+      "origin": "resident1/result.json",
+      "journey": "ログイン→個人TODO作成→完了→完了一覧→ログアウト",
+      "screenshot": "resident1/03-completed-list.png",
+      "detail": "完了済み欄・取り消し線と未着手ラベルを同時表示。",
+      "disposition": "observed-unverified。完了フラグと進捗状態の仕様・現main再現を未照合。ログイン回帰とは判定しない。"
+    },
+    {
+      "id": "AUTH0514-R123-CLOSED-CALLS",
+      "persona": "3住民",
+      "origin": "resident1/result.json; resident2/observations.json; resident3/network.json",
+      "journey": "ログイン後dashboard・個人設定",
+      "screenshot": "resident3/07-account-390.png",
+      "detail": "spotlight/content等403、設定の押印履歴取得失敗を観測。ログイン/users/meは200、目的達成。",
+      "disposition": "旧固定sourceの観測。押印履歴はmain e742c2b8fa3c92d4586f4561d2f2c9cd5bc73ec2/#5967でclosed-scope非描画へ修正済み。全403の原因を同一と断定しない。"
+    },
+    {
+      "id": "AUTH0514-R3-SMALL-CONTROLS",
+      "persona": "スマホ片手×表示崩れ",
+      "origin": "resident3/small-controls.json",
+      "journey": "スマホlogin→設定→言語/タイムゾーン/外観",
+      "screenshot": "resident3/11-appearance-full-360.png",
+      "detail": "背景色10ボタン32×32、combobox外枠286×42。390/360幅に観測上の横はみ出しなし。",
+      "disposition": "observed-unverified。実効タップ領域・現main・既存CMP1038射程を要照合。新確定不具合へ昇格しない。"
+    }
+  ],
+  "sourceArtifactBindings": [
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/root-adoption.private.json",
+      "sha256": "419ed7234f2e7758ef9c70a91689ef125ca5106d6ab036697482c541f451c2e5",
+      "bytes": 2986,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident1/result.json",
+      "sha256": "5d443abb7cddc099f10ae8038fb1dd5133535a51bbae321e46696184958fe91a",
+      "bytes": 7655,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident2/observations.json",
+      "sha256": "85780833c0f6c619fe7a2893d8629fc6338765c6c3874c3c5932fe126c1f6819",
+      "bytes": 16329,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident3/summary.json",
+      "sha256": "65be4af37ed3c8fdc2c566bcb6c216ef8f71b4f223ce1b660ee3bb7a1255e640",
+      "bytes": 834,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident3/small-controls.json",
+      "sha256": "a08792fa9e413bd7f1ad46e8aea2b2b55c410124fa86b1752f7d3e3520982057",
+      "bytes": 525,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-real-artifacts/real-ui-final.json",
+      "sha256": "c19309349b7e2b11481ad54866435d267807fa27524fc103f53c75d4f4352b12",
+      "bytes": 4732,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-real-artifacts/root-visual-adoption.private.json",
+      "sha256": "354f41203151e6dceba1f60b54e914a36befb07b079ce41e89b2df767ad51fd7",
+      "bytes": 3392,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident1/03-completed-list.png",
+      "sha256": "4e6fd71ffc1b9a38072ee5f1ded0bb13e7ac6f7a5ebc97cfa46cf8cf94207da3",
+      "bytes": 68410,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident1/04-logged-out.png",
+      "sha256": "f902f6268e21bea2a68590efb7c597666ea9af8fbab791cd1e11eeab6ab21e69",
+      "bytes": 36220,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident2/01-login-return.png",
+      "sha256": "1b38c3d5ad00afb46e1f7f3ce9cbc2439fa0a5871bf0f06d7f81f6d155813aae",
+      "bytes": 33880,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident2/05-new-tab-resume.png",
+      "sha256": "d2e451039d7e635c0b76a980f1c792f6c414e1cb39c5ba6d9d2542ed5f459db5",
+      "bytes": 81929,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident3/07-account-390.png",
+      "sha256": "a41678312afedf7aaac66b32c0a14c32c84ca11d5bf691b7ce8a88f32b073d5e",
+      "bytes": 46470,
+      "visibility": "private-original-not-published"
+    },
+    {
+      "artifactId": "cmp0514-alicization-261220-run4/resident3/11-appearance-full-360.png",
+      "sha256": "5bdae8ef92a2755fb3b0c8a43424d4e1b279b9c73a4c2c315d1e13613a821caa",
+      "bytes": 38686,
+      "visibility": "private-original-not-published"
+    }
+  ],
+  "privacy": "個人名・メール・ID・資格情報・Cookie値・画面rawを公開しない。原本は私有、選別6画像をrootが実見した来歴をhashで保持。"
+}

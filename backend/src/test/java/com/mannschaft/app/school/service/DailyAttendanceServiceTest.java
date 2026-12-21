@@ -1,6 +1,5 @@
 package com.mannschaft.app.school.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.dto.AttendanceHistoryItem;
@@ -13,7 +12,10 @@ import com.mannschaft.app.school.dto.DailyRollCallSummary;
 import com.mannschaft.app.school.entity.DailyAttendanceRecordEntity;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.event.DailyRollCallRecordedEvent;
+import com.mannschaft.app.school.entity.FamilyAttendanceNoticeEntity;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyRollCallBatchWriter;
+import com.mannschaft.app.school.repository.FamilyAttendanceNoticeRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -32,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import org.mockito.ArgumentCaptor;
@@ -43,7 +45,7 @@ import org.mockito.ArgumentCaptor;
  * <p>設計書 §4.1 / §5.1 の日次出欠 CRUD を検証する:</p>
  * <ul>
  *   <li>submitDailyRollCall 正常系 — 新規登録成功（サマリ集計確認）</li>
- *   <li>submitDailyRollCall 正常系 — 既存レコードの upsert 更新</li>
+ *   <li>submitDailyRollCall 正常系 — 既存レコードの ID を通知イベントへ渡す</li>
  *   <li>getDailyAttendance 正常系 — 一覧・集計取得</li>
  *   <li>updateDailyRecord 正常系 — 部分更新</li>
  *   <li>updateDailyRecord 異常系 — DAILY_RECORD_NOT_FOUND</li>
@@ -56,10 +58,13 @@ class DailyAttendanceServiceTest {
     private DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
 
     @Mock
-    private AccessControlService accessControlService;
+    private DailyRollCallBatchWriter dailyRollCallBatchWriter;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
+
+    @Mock
+    private FamilyAttendanceNoticeRepository familyAttendanceNoticeRepository;
 
     @InjectMocks
     private DailyAttendanceService dailyAttendanceService;
@@ -116,19 +121,9 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry1, entry2, entry3));
 
-            // checkMembership は void メソッドのため doNothing
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
-            // 既存レコードなし
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    any(), any(), any())).willReturn(Optional.empty());
-
-            java.util.concurrent.atomic.AtomicLong seq = new java.util.concurrent.atomic.AtomicLong(1000L);
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> {
-                DailyAttendanceRecordEntity e = inv.getArgument(0);
-                ReflectionTestUtils.setField(e, "id", seq.incrementAndGet());
-                return e;
-            });
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(1001L, 1002L, 1003L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -143,8 +138,6 @@ class DailyAttendanceServiceTest {
             assertThat(summary.getUndecidedCount()).isEqualTo(1);
             assertThat(summary.getRecordedAt()).isNotNull();
 
-            verify(dailyAttendanceRecordRepository, times(3)).save(any());
-
             // Issue #2990 L6: 業務TX内では通知を直接呼ばず、登録した行の ID を載せたイベントを
             // 1 回だけ publish する。UNDECIDED を含む全件を載せ、送るか否かの判定は
             // SchoolAttendanceNotificationService（＝リスナー側）に残す。
@@ -157,7 +150,7 @@ class DailyAttendanceServiceTest {
         }
 
         @Test
-        @DisplayName("正常系: 既存レコードがある場合は upsert で更新される")
+        @DisplayName("正常系: 既存レコードの ID を通知イベントへ渡す")
         void success_upsertExistingRecord() {
             // Arrange
             DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
@@ -166,14 +159,9 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
-            // 既存レコードあり（UNDECIDED → ABSENT に更新）
-            DailyAttendanceRecordEntity existingEntity = buildEntity(10L, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    TEAM_ID, STUDENT_USER_ID_1, ATTENDANCE_DATE)).willReturn(Optional.of(existingEntity));
-
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(10L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -183,9 +171,6 @@ class DailyAttendanceServiceTest {
             assertThat(summary.getTotalCount()).isEqualTo(1);
             assertThat(summary.getAbsentCount()).isEqualTo(1);
             assertThat(summary.getPresentCount()).isEqualTo(0);
-
-            // save が呼ばれたこと（更新パスを通過）を確認
-            verify(dailyAttendanceRecordRepository, times(1)).save(any());
 
             // Issue #2990 L6: 更新パスでも既存行の ID を載せたイベントを publish する。
             ArgumentCaptor<DailyRollCallRecordedEvent> eventCaptor =
@@ -204,16 +189,8 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    any(), any(), any())).willReturn(Optional.empty());
-            // 新規行は save で採番される。Issue #2990 L6 のイベントは採番後の ID を載せるため、
-            // 実装と同じく save 後に ID が入る振る舞いを再現する。
-            given(dailyAttendanceRecordRepository.save(any())).willAnswer(inv -> {
-                DailyAttendanceRecordEntity e = inv.getArgument(0);
-                ReflectionTestUtils.setField(e, "id", 2001L);
-                return e;
-            });
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+                    .willReturn(List.of(2001L));
 
             // Act
             DailyRollCallSummary summary = dailyAttendanceService.submitDailyRollCall(
@@ -230,6 +207,49 @@ class DailyAttendanceServiceTest {
     // ========================================
 
     @Nested
+    @DisplayName("submitDailyRollCall の入力整合（認可・在籍確認は DailyAttendanceFacade の責務）")
+    class SubmitDailyRollCallIntegrity {
+
+        private DailyRollCallRequest requestOf(DailyRollCallEntry... entries) {
+            DailyRollCallRequest request = new DailyRollCallRequest();
+            ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
+            ReflectionTestUtils.setField(request, "entries", List.of(entries));
+            return request;
+        }
+
+        @Test
+        @DisplayName("異常系: familyNoticeId が別の生徒の連絡なら FAMILY_NOTICE_MISMATCH で何も保存しない")
+        void familyNotice_otherStudent_rejected() {
+            DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
+            ReflectionTestUtils.setField(entry, "familyNoticeId", 7L);
+            FamilyAttendanceNoticeEntity notice = FamilyAttendanceNoticeEntity.builder()
+                    .teamId(TEAM_ID).studentUserId(STUDENT_USER_ID_2).attendanceDate(ATTENDANCE_DATE).build();
+            ReflectionTestUtils.setField(notice, "id", 7L);
+            given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of(notice));
+
+            assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex ->
+                            assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
+
+            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("異常系: 存在しない familyNoticeId も FAMILY_NOTICE_MISMATCH")
+        void familyNotice_nonexistent_rejected() {
+            DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
+            ReflectionTestUtils.setField(entry, "familyNoticeId", 999L);
+            given(familyAttendanceNoticeRepository.findAllById(any())).willReturn(List.of());
+
+            assertThatThrownBy(() -> dailyAttendanceService.submitDailyRollCall(
+                    TEAM_ID, requestOf(entry), OPERATOR_USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex ->
+                            assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
+        }
+    }
+
+    @Nested
     @DisplayName("getDailyAttendance")
     class GetDailyAttendance {
 
@@ -237,7 +257,6 @@ class DailyAttendanceServiceTest {
         @DisplayName("正常系: 日次出欠一覧と集計を返す")
         void success() {
             // Arrange
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
             List<DailyAttendanceRecordEntity> entities = List.of(
                     buildEntity(1L, STUDENT_USER_ID_1, AttendanceStatus.ATTENDING),
@@ -249,7 +268,7 @@ class DailyAttendanceServiceTest {
 
             // Act
             DailyAttendanceListResponse response =
-                    dailyAttendanceService.getDailyAttendance(TEAM_ID, ATTENDANCE_DATE, OPERATOR_USER_ID);
+                    dailyAttendanceService.getDailyAttendance(TEAM_ID, ATTENDANCE_DATE);
 
             // Assert
             assertThat(response.getAttendanceDate()).isEqualTo(ATTENDANCE_DATE);
@@ -274,7 +293,6 @@ class DailyAttendanceServiceTest {
         @DisplayName("正常系: 部分更新で ABSENT に変更できる")
         void success() {
             // Arrange
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
             DailyAttendanceRecordEntity existingEntity = buildEntity(1L, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
             given(dailyAttendanceRecordRepository.findById(1L)).willReturn(Optional.of(existingEntity));
@@ -297,7 +315,6 @@ class DailyAttendanceServiceTest {
         @DisplayName("異常系: 存在しないレコードIDで DAILY_RECORD_NOT_FOUND が投げられる")
         void notFound() {
             // Arrange
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
             given(dailyAttendanceRecordRepository.findById(999L)).willReturn(Optional.empty());
 
             DailyAttendanceUpdateRequest request = new DailyAttendanceUpdateRequest();
@@ -318,7 +335,6 @@ class DailyAttendanceServiceTest {
         void notFound_differentTeam() {
             // Arrange
             Long differentTeamId = 999L;
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, differentTeamId, "TEAM");
 
             // teamId が異なるエンティティ（TEAM_ID=1 のレコードを differentTeamId=999 で検索）
             DailyAttendanceRecordEntity entityOfOtherTeam = buildEntity(1L, STUDENT_USER_ID_1, AttendanceStatus.ATTENDING);
@@ -358,7 +374,6 @@ class DailyAttendanceServiceTest {
         @DisplayName("updateDailyRecord: 取得した同一インスタンスを id 保持のまま UPDATE する（新インスタンス化しない）")
         void updateDailyRecord_既存行をUPDATE_id保持() {
             // Given
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
             DailyAttendanceRecordEntity existing = buildEntity(null, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
             ReflectionTestUtils.setField(existing, "id", EXISTING_ID);
@@ -381,35 +396,6 @@ class DailyAttendanceServiceTest {
             assertThat(saved.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
         }
 
-        @Test
-        @DisplayName("submitDailyRollCall upsert: 既存行を id 保持のまま UPDATE する（toBuilder ではなく applyRollCallUpdate）")
-        void submitDailyRollCall_upsert_既存行をUPDATE_id保持() {
-            // Given
-            doNothing().when(accessControlService).checkMembership(OPERATOR_USER_ID, TEAM_ID, "TEAM");
 
-            DailyAttendanceRecordEntity existing = buildEntity(null, STUDENT_USER_ID_1, AttendanceStatus.UNDECIDED);
-            ReflectionTestUtils.setField(existing, "id", EXISTING_ID);
-
-            given(dailyAttendanceRecordRepository.findByTeamIdAndStudentUserIdAndAttendanceDate(
-                    TEAM_ID, STUDENT_USER_ID_1, ATTENDANCE_DATE)).willReturn(Optional.of(existing));
-
-            ArgumentCaptor<DailyAttendanceRecordEntity> captor =
-                    ArgumentCaptor.forClass(DailyAttendanceRecordEntity.class);
-            given(dailyAttendanceRecordRepository.save(captor.capture())).willAnswer(inv -> inv.getArgument(0));
-
-            DailyRollCallEntry entry = buildEntry(STUDENT_USER_ID_1, AttendanceStatus.ABSENT);
-            DailyRollCallRequest request = new DailyRollCallRequest();
-            ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
-            ReflectionTestUtils.setField(request, "entries", List.of(entry));
-
-            // When
-            dailyAttendanceService.submitDailyRollCall(TEAM_ID, request, OPERATOR_USER_ID);
-
-            // Then: 同一インスタンス・id 保持・新ステータス反映
-            DailyAttendanceRecordEntity saved = captor.getValue();
-            assertThat(saved).isSameAs(existing);
-            assertThat(saved.getId()).isEqualTo(EXISTING_ID);
-            assertThat(saved.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
-        }
     }
 }

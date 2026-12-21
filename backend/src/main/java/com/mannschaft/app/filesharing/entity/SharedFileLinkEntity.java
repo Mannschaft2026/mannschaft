@@ -32,8 +32,9 @@ public class SharedFileLinkEntity {
     @Column(nullable = false)
     private Long fileId;
 
-    @Column(nullable = false, length = 36)
-    private String token;
+    /** 共有リンクトークンの SHA-256 ハッシュ(hex64)。平文は保存せず、発行応答の1回だけ返す。 */
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
 
     private LocalDateTime expiresAt;
 

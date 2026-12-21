@@ -1,6 +1,7 @@
 package com.mannschaft.app.common.i18n;
 
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -82,6 +83,9 @@ class UserLocaleResolutionIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private UserLocaleCache userLocaleCache;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -94,6 +98,9 @@ class UserLocaleResolutionIT extends AbstractMySqlIntegrationTest {
         // CI 環境依存で red/green が揺れないよう、ここで明示的に en へ固定する。
         originalDefaultLocale = Locale.getDefault();
         Locale.setDefault(Locale.ENGLISH);
+
+        // 別コンテキスト再作成で userId が再利用されても、旧コンテキスト由来の locale を拾わない。
+        userLocaleCache.clear();
 
         insertUserWithLocale(JA_USER_ID, "ja");
     }
@@ -164,18 +171,20 @@ class UserLocaleResolutionIT extends AbstractMySqlIntegrationTest {
         em.createNativeQuery("DELETE FROM users WHERE id = :id")
                 .setParameter("id", userId)
                 .executeUpdate();
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, "cmp-260923-1640-" + userId + "@example.com");
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                                + "VALUES (:id, :email, '試練', '通知', :displayName, 'ACTIVE', "
+                                + "VALUES (:id, :email, :emailLookup, '試練', '通知', :displayName, 'ACTIVE', "
                                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                 + ":locale, 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                 .setParameter("id", userId)
-                .setParameter("email", "cmp-260923-1640-" + userId + "@example.com")
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("displayName", "試練通知" + userId)
                 .setParameter("locale", locale)
                 .executeUpdate();

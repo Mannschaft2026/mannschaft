@@ -13,6 +13,14 @@ describe('useReceiptApi（admin 系はスコープ必須）', () => {
     mockApi.mockReset()
   })
 
+  it('登録受領者の候補と手動発行は専用 API にスコープを渡す', async () => {
+    await useReceiptApi().getRecipientDefaults('TEAM', 12, 34)
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/admin/receipts/recipient-defaults?scopeType=TEAM&scopeId=12&recipientUserId=34')
+    const body = { requestId: 'request-id', recipientUserId: 34, amount: 100 }
+    await useReceiptApi().issueManualReceipt('TEAM', 12, body)
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/admin/receipts/manual-issue?scopeType=TEAM&scopeId=12', { method: 'POST', body })
+  })
+
   it('一覧は scopeType/scopeId と 0 起点の page・size を送る', async () => {
     await useReceiptApi().getReceipts('TEAM', 12, { page: 0, size: 20 })
 
@@ -21,8 +29,14 @@ describe('useReceiptApi（admin 系はスコープ必須）', () => {
     )
   })
 
+  it('検索条件と false・ゼロをクエリへ送る', async () => {
+    await useReceiptApi().getReceipts('TEAM', 12, { page: 0, size: 20, recipient_name: '架空', issued_from: '2026-01-01', issued_to: '2026-12-31', amount_min: 0, amount_max: 100, is_voided: false })
+    const query = new URLSearchParams(mockApi.mock.calls[0]![0].split('?')[1])
+    expect(Object.fromEntries(query)).toEqual({ scopeType: 'TEAM', scopeId: '12', page: '0', size: '20', recipient_name: '架空', issued_from: '2026-01-01', issued_to: '2026-12-31', amount_min: '0', amount_max: '100', is_voided: 'false' })
+  })
+
   it('明細取得は scopeType/scopeId をクエリに載せる', async () => {
-    await useReceiptApi().getReceipt('ORGANIZATION', '7', 55)
+    await useReceiptApi().getReceipt('ORGANIZATION', 7, 55)
 
     expect(mockApi).toHaveBeenCalledWith(
       '/api/v1/admin/receipts/55?scopeType=ORGANIZATION&scopeId=7',

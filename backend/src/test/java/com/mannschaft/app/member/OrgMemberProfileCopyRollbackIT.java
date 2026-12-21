@@ -5,6 +5,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -67,8 +68,8 @@ class OrgMemberProfileCopyRollbackIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        seedRole("ADMIN", 2);
-        seedRole("MEMBER", 4);
+        seedRole("ADMIN");
+        seedRole("MEMBER");
 
         jdbc.update("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                 + "supporter_enabled, version, slug, created_at, updated_at) "
@@ -77,14 +78,15 @@ class OrgMemberProfileCopyRollbackIT extends AbstractMySqlIntegrationTest {
         orgId = jdbc.queryForObject("SELECT id FROM organizations WHERE name = ?", Long.class, "AC27組織" + nonce);
 
         String email = "ac27-" + nonce + "@example.com";
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, 'AC27', 'テスト', 'AC27 テスト', 'ACTIVE', 1, 1, 1, "
-                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        adminId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "VALUES (?, ?, 'AC27', 'テスト', 'AC27 テスト', 'ACTIVE', 1, 1, 1, "
+                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", emailColumns.ciphertext(), emailColumns.lookup());
+        adminId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
 
         // ADMIN は user_roles、所属は memberships（別系統のため両方張る。MemberScopeContractIT:121 の地雷）。
         // 生 INSERT ではなく MembershipTestHelper を使う（UserRolesMembershipRoleInsertGuardTest 対応）。
@@ -159,9 +161,8 @@ class OrgMemberProfileCopyRollbackIT extends AbstractMySqlIntegrationTest {
         return count == null ? 0 : count;
     }
 
-    private void seedRole(String name, int priority) {
-        jdbc.update("INSERT IGNORE INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                + "VALUES (?, ?, ?, 1, NOW(), NOW())", name, name, priority);
+    private void seedRole(String name) {
+        RoleSeedSupport.ensureCanonical(jdbc, name);
     }
 
     private Long insertPage(String title, String status) {

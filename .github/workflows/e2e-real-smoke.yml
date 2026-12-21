@@ -41,6 +41,9 @@ on:
   pull_request:
     paths:
       - 'backend/scripts/seed-e2e-data.js'
+      - 'backend/scripts/e2e-email-lookup.js'
+      - 'backend/scripts/seed/**'
+      - 'backend/scripts/check-cmp1921-http-contract.js'
       - 'backend/src/main/java/**/schedule/**/*.java'
       - '.github/workflows/e2e-real-smoke.yml'
   schedule:
@@ -56,8 +59,9 @@ on:
 jobs:
   seed-and-api-smoke:
     name: Seed + API Smoke Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # Playwright 1.60.0 が対応する Ubuntu を既存の領収書実機 workflow と揃える。
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     services:
       mysql:
@@ -88,9 +92,11 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -100,7 +106,7 @@ jobs:
       # プロジェクト内の .gradle ディレクトリ（ビルドキャッシュ本体）を別途キャッシュする。
       # backend-ci.yml と同じ key を使うことでキャッシュを共有できる。
       - name: Gradle ビルドキャッシュ（プロジェクト内）
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: backend/.gradle/buildOutputCleanup
           key: gradle-build-cache-${{ runner.os }}-${{ hashFiles('backend/**/*.gradle*', 'backend/gradle/wrapper/gradle-wrapper.properties') }}
@@ -144,7 +150,7 @@ jobs:
         run: |
           JAR=$(ls backend/build/libs/*.jar | grep -v plain | head -1)
           echo "起動する JAR: $JAR"
-          java -jar "$JAR" \
+          java -Xmx2g -jar "$JAR" \
             --spring.profiles.active=ci \
             > /tmp/backend.log 2>&1 &
           echo "BACKEND_PID=$!" >> "$GITHUB_ENV"
@@ -177,7 +183,43 @@ jobs:
       # Flyway マイグレーション完了後に seed データを投入する
       - name: Run seed script
         working-directory: backend/scripts
+        env:
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
         run: node seed-e2e-data.js
+
+      # 運営アカウントを seed した後、Valkey の閉鎖判定も無効化する管理 API で開く。
+      # キャッシュを通る匿名公開 API で実効値を確認してから API smoke へ進む。
+      - name: Open extended-scope closure key via admin API
+        run: |
+          set -euo pipefail
+          token="$(curl -fsS --max-time 15 -X POST http://localhost:8080/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"e2e-operator@test.mannschaft.local","password":"TestPass2026!"}' | jq -er '.data.accessToken')"
+          curl -fsS --max-time 15 -X PUT http://localhost:8080/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED \
+            -H 'Content-Type: application/json' -H "Authorization: Bearer $token" \
+            -d '{"isEnabled":true}' | jq -e '.data.isEnabled == true' > /dev/null
+          curl -fsS --max-time 15 http://localhost:8080/api/v1/public/feature-flags \
+            | jq -e '[.data[] | select(.flagKey == "FEATURE_EXTENDED_SCOPE_ENABLED") | .enabled] == [true]' > /dev/null
+
+      # CMP1921 の補助試験。実ブラウザ・住民・pure ADMIN の合格には使わない。
+      - name: CMP1921 read-only HTTP contract (33 GET)
+        id: cmp1921-http
+        working-directory: backend/scripts
+        env:
+          CMP1921_BASE_URL: http://localhost:8080
+          CMP1921_PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
+        run: node check-cmp1921-http-contract.js
+
+      # 未検証の失敗本文・login/token/cookie は含めない。
+      - name: CMP1921 HTTP evidence
+        if: always() && (steps.cmp1921-http.outcome == 'success' || steps.cmp1921-http.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: cmp1921-http-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cmp1921-http-contract
+          if-no-files-found: error
+          retention-days: 3
 
       # seed データが Hibernate 経由で正常に読み取れるかを API で確認する
       - name: Run API smoke check
@@ -211,7 +253,7 @@ jobs:
 
       - name: Upload verified calendar backend artifact
         if: success() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser && steps.calendar_backend_artifact.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: calendar-verified-backend-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -229,6 +271,37 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+
+      - name: Build calendar frontend
+        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: npm run build
+
+      - name: Start calendar frontend on 8081
+        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        working-directory: frontend
+        env:
+          PORT: '8081'
+          NUXT_PUBLIC_API_BASE: http://localhost:8080
+          NUXT_INTERNAL_API_BASE: http://localhost:8080
+        run: |
+          set -euo pipefail
+          node .output/server/index.mjs > /tmp/calendar-frontend.log 2>&1 &
+          frontend_pid=$!
+          echo "FRONTEND_PID=$frontend_pid" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 10 http://localhost:8081/ -o /dev/null 2>/dev/null; then
+              echo "Frontend is UP ($i/60)"
+              exit 0
+            fi
+            kill -0 "$frontend_pid" 2>/dev/null || break
+            sleep 2
+          done
+          echo "::error::検証FEが8081で応答しませんでした"
+          tail -100 /tmp/calendar-frontend.log || true
+          exit 1
 
       - name: Verify calendar browser CORS preflight
         if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
@@ -255,6 +328,7 @@ jobs:
           echo 'カレンダー実機のOriginとcredentialsのCORS契約を確認しました'
 
       - name: Run calendar browser verification (real backend)
+        id: calendar_browser
         if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
         working-directory: frontend
         env:
@@ -267,30 +341,42 @@ jobs:
           E2E_DB_USER: mannschaft
           E2E_DB_PASSWORD: mannschaft
           E2E_MYSQL_CONTAINER_ID: ${{ job.services.mysql.id }}
-        run: >-
-          npx playwright test
-          'cmp26090(1-1246|2-0058).*real.spec.ts'
-          --project=chromium-real --workers=1 --retries=0 --trace=off
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
+        run: npx playwright test -c playwright-cmp-260902-0058.config.ts
 
       # storageState・Cookie・トークンを含む .auth は成果物へ含めない。
       - name: Upload browser evidence
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
-        uses: actions/upload-artifact@v4
+        if: always() && (steps.calendar_browser.outcome == 'success' || steps.calendar_browser.outcome == 'failure')
+        uses: actions/upload-artifact@v7
         with:
-          name: calendar-browser-evidence-${{ github.run_id }}
+          name: calendar-browser-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            frontend/playwright-report/
-            frontend/test-results/
+            frontend/playwright-report/cmp260902-0058/
+            frontend/test-results/cmp260902-0058/
+          if-no-files-found: error
           retention-days: 7
 
       # 失敗時のデバッグ用にバックエンドログをアップロードする
       - name: バックエンドログをアップロード（失敗時）
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-log-${{ github.run_id }}
           path: /tmp/backend.log
           retention-days: 3
+
+      - name: Upload calendar frontend log (失敗時)
+        if: failure() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        uses: actions/upload-artifact@v7
+        with:
+          name: calendar-frontend-log-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/calendar-frontend.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Stop calendar frontend
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        run: kill "${FRONTEND_PID:-}" 2>/dev/null || true
 
       - name: Stop backend
         if: always()

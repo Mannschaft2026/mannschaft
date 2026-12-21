@@ -6,6 +6,7 @@ import com.mannschaft.app.reservation.entity.ReservationEntity;
 import com.mannschaft.app.reservation.entity.ReservationPolicyEntity;
 import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
 import com.mannschaft.app.reservation.entity.ReservationWaitlistEntryEntity;
+import com.mannschaft.app.reservation.repository.ReservationPendingExpireScanStateRepository;
 import com.mannschaft.app.reservation.repository.ReservationPolicyRepository;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
 import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
@@ -17,12 +18,15 @@ import jakarta.persistence.EntityManagerFactory;
 import org.awaitility.Awaitility;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -55,6 +59,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("仮押さえ自動失効 永続化結合テスト（実MySQL・F03.4.5 §6.3）")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ReservationPendingExpirePersistenceIntegrationTest extends AbstractMySqlIntegrationTest {
+
+    @Autowired private ReservationPendingExpireScanStateRepository scanStates;
+    private UUID ownedStateId;
+
+    @BeforeEach
+    void 所有進捗行を保存する() {
+        assertThat(scanStates.count()).as("既存進捗を上書きしない").isZero();
+        ownedStateId = scanStates.saveAndFlush(
+                ReservationPendingExpireTestFixture.minimumValidState(Instant.now())).getId();
+    }
+
+    @AfterEach
+    void 所有進捗行を片付ける() {
+        if (ownedStateId != null) scanStates.deleteById(ownedStateId);
+    }
 
     @Autowired
     private ReservationPendingExpireBatchService batchService;
@@ -282,6 +301,104 @@ class ReservationPendingExpirePersistenceIntegrationTest extends AbstractMySqlIn
     }
 
     // ────────────────────────────────────────────────────────────
+    // D-1730-1: 論理削除済みの枠に残った PENDING は1周期で終状態にし、再処理しない
+    // ────────────────────────────────────────────────────────────
+
+    private void softDeleteSlot(ReservationSlotEntity slot) {
+        slot.softDelete();
+        slotRepository.saveAndFlush(slot);
+    }
+
+    @Test
+    @DisplayName("D-1730-1: 論理削除済み枠のPENDINGは1周期でCANCELLED/SYSTEMになり、次周期で再処理されず通知も1通のみ")
+    void 削除済み枠のPENDINGは1周期で終状態になり再処理されない() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot = seedSlot(teamId, FUTURE, LocalTime.of(19, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, userId, slot.getId(), LocalDateTime.now().minusHours(25), null, true);
+        softDeleteSlot(slot);
+
+        batchService.expirePendingReservations();
+
+        ReservationEntity after = reload(pending.getId());
+        assertThat(after.getStatus()).as("1周期で終状態へ遷移する").isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(after.getCancelledBy()).isEqualTo(CancelledBy.SYSTEM);
+        assertThat(scanStates.findById(ownedStateId).orElseThrow().getRetryPrimaryIds())
+                .as("失敗扱いでretryに残さない").doesNotContain(pending.getId());
+        assertThat(notificationsOf(userId)).as("申込者へ失効通知が1通").hasSize(1);
+
+        batchService.expirePendingReservations();
+
+        assertThat(reload(pending.getId()).getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(notificationsOf(userId)).as("次周期で再処理・再通知されない").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("D-1730-1(開始済み): 論理削除済みの過去枠のPENDINGは失効するが、申込者通知は0")
+    void 削除済みの過去枠のPENDINGは失効するが通知しない() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot =
+                seedSlot(teamId, LocalDate.now().minusDays(3), LocalTime.of(10, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, userId, slot.getId(), LocalDateTime.now().minusDays(4), null, true);
+        softDeleteSlot(slot);
+
+        batchService.expirePendingReservations();
+
+        ReservationEntity after = reload(pending.getId());
+        assertThat(after.getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(after.getCancelledBy()).isEqualTo(CancelledBy.SYSTEM);
+        assertThat(notificationsOf(userId)).as("削除済み枠の開始時刻で判定し、開始済みなら通知しない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("D-1730-1(未来): 論理削除済みの未来枠のPENDINGは失効し、枠なし本文の通知が1通")
+    void 削除済みの未来枠のPENDINGは枠なし本文で通知する() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot = seedSlot(teamId, FUTURE, LocalTime.of(19, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, userId, slot.getId(), LocalDateTime.now().minusHours(25), null, true);
+        softDeleteSlot(slot);
+
+        batchService.expirePendingReservations();
+
+        assertThat(reload(pending.getId()).getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(notificationsOf(userId))
+                .extracting(NotificationEntity::getNotificationType)
+                .containsExactly("RESERVATION_PENDING_EXPIRED");
+    }
+
+    @Test
+    @DisplayName("D-1730-1(グループ): 代表行の枠だけ削除済みでも全行CANCELLED。生きている兄弟枠は復帰する")
+    void グループの一部の枠が削除済みでも全行が失効し生存枠は復帰する() {
+        Long teamId = nextId();
+        Long userId = nextId();
+        seedPolicy(teamId, 24);
+        UUID groupId = UUID.randomUUID();
+        LocalDateTime bookedAt = LocalDateTime.now().minusHours(25);
+        ReservationSlotEntity deleted = seedSlot(teamId, FUTURE, LocalTime.of(20, 0), SlotStatus.FULL, 1, 1);
+        ReservationSlotEntity alive = seedSlot(teamId, FUTURE, LocalTime.of(20, 30), SlotStatus.FULL, 1, 1);
+        ReservationEntity primary = seedPending(teamId, userId, deleted.getId(), bookedAt, groupId, true);
+        ReservationEntity sibling = seedPending(teamId, userId, alive.getId(), bookedAt, groupId, false);
+        softDeleteSlot(deleted);
+
+        batchService.expirePendingReservations();
+
+        assertThat(List.of(primary.getId(), sibling.getId()))
+                .allSatisfy(id -> assertThat(reload(id).getStatus()).isEqualTo(ReservationStatus.CANCELLED));
+        ReservationSlotEntity aliveAfter = slotRepository.findById(alive.getId()).orElseThrow();
+        assertThat(aliveAfter.getBookedCount()).as("生きている枠は予約数が戻る").isZero();
+        assertThat(aliveAfter.getSlotStatus()).isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(notificationsOf(userId)).as("グループにつき1通").hasSize(1);
+    }
+
+    // ────────────────────────────────────────────────────────────
     // AC-6-6: グループは一括失効（部分失効を作らない）
     // ────────────────────────────────────────────────────────────
 
@@ -349,6 +466,61 @@ class ReservationPendingExpirePersistenceIntegrationTest extends AbstractMySqlIn
                         .as("decrementAndReopen 経由なので §6.1 のキャンセル待ち通知が連鎖発火する")
                         .extracting(NotificationEntity::getNotificationType)
                         .containsExactly("RESERVATION_WAITLIST_OPENING"));
+    }
+
+    // ────────────────────────────────────────────────────────────
+    // 陣 A2b AC9・AC14: 再開時の下限（遷移は追いつかせ、過去枠への通知は出さない）
+    // ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC9: 終了済み枠の期限切れ PENDING は CANCELLED・枠復帰するが、申込者通知0・キャンセル待ち空き通知0")
+    void 終了済み枠の失効は遷移だけ追いつかせ通知しない() {
+        Long teamId = nextId();
+        Long applicant = nextId();
+        Long waiter = nextId();
+        seedPolicy(teamId, 24);
+        // 停止明けの再開を模す: 枠は 3 日前に終了済み、仮押さえは 4 日前（(a)(b) とも満たす）。
+        ReservationSlotEntity pastSlot =
+                seedSlot(teamId, LocalDate.now().minusDays(3), LocalTime.of(10, 0), SlotStatus.FULL, 1, 1);
+        ReservationEntity pending = seedPending(
+                teamId, applicant, pastSlot.getId(), LocalDateTime.now().minusDays(4), null, true);
+        waitlistRepository.save(ReservationWaitlistEntryEntity.builder()
+                .teamId(teamId).slotId(pastSlot.getId()).userId(waiter)
+                .status(WaitlistStatus.WAITING).build());
+
+        batchService.expirePendingReservations();
+
+        ReservationEntity after = reload(pending.getId());
+        assertThat(after.getStatus()).as("遷移は従来どおり追いつかせる").isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(after.getCancelledBy()).isEqualTo(CancelledBy.SYSTEM);
+        ReservationSlotEntity slotAfter = slotRepository.findById(pastSlot.getId()).orElseThrow();
+        assertThat(slotAfter.getBookedCount()).as("枠の予約数は戻る").isZero();
+        assertThat(slotAfter.getSlotStatus()).as("枠は FULL→AVAILABLE へ戻る").isEqualTo(SlotStatus.AVAILABLE);
+        assertThat(notificationsOf(applicant))
+                .as("枠開始を過ぎた仮押さえの失効は申込者へ通知しない（黙って失効）").isEmpty();
+        Awaitility.await()
+                .during(Duration.ofSeconds(2))
+                .atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(notificationsOf(waiter))
+                        .as("過去枠の空き復帰はキャンセル待ちへ通知しない").isEmpty());
+    }
+
+    @Test
+    @DisplayName("AC9(対照): 枠開始が未来の期限切れ PENDING は従来どおり申込者通知1")
+    void 未来枠の失効は従来どおり通知する() {
+        Long teamId = nextId();
+        Long applicant = nextId();
+        seedPolicy(teamId, 24);
+        ReservationSlotEntity slot = seedSlot(teamId, FUTURE, LocalTime.of(21, 0), SlotStatus.AVAILABLE, 5, 1);
+        ReservationEntity pending = seedPending(
+                teamId, applicant, slot.getId(), LocalDateTime.now().minusHours(25), null, true);
+
+        batchService.expirePendingReservations();
+
+        assertThat(reload(pending.getId()).getStatus()).isEqualTo(ReservationStatus.CANCELLED);
+        assertThat(notificationsOf(applicant))
+                .extracting(NotificationEntity::getNotificationType)
+                .containsExactly("RESERVATION_PENDING_EXPIRED");
     }
 
     @Test

@@ -1,62 +1,43 @@
 <script setup lang="ts">
-import type { ElectronicSeal, ScopeDefault } from '~/types/seal'
-
+/**
+ * 電子印鑑の設定画面（/settings/seals）。
+ *
+ * 先行リリース A4-5 T9（CMP-261201-2347）: 回覧板の押印に要る「自分の印鑑の一覧」と「再生成」は範囲内
+ * （マスター裁可 2026-12-17 Q1）。「デフォルト設定」（スコープ別の既定）と「押印履歴」は範囲外のままなので、
+ * 範囲外が開いているとき（`useExtendedScopeOpen()` が true）だけタブを描き、取得する。閉鎖中・未取得・取得失敗は
+ * 描かず要求もしない（fail-closed）。取得は account の印鑑節と同じ `useAccountSeals`（一覧と既定を別々に取得し、
+ * 既定の失敗に一覧を巻き込まない。未取得のあとで開放が確定したら既定を 1 回だけ取る）。
+ */
 definePageMeta({ middleware: 'auth' })
 
-const sealApi = useSealApi()
 const authStore = useAuthStore()
-const notification = useNotification()
+const extendedScopeOpen = useExtendedScopeOpen()
+const {
+  seals,
+  scopeDefaults,
+  regeneratingSeals,
+  sealActiveTab,
+  loadSeals,
+  handleRegenerateSeals,
+  handleSaveDefaults,
+} = useAccountSeals()
 
-const seals = ref<ElectronicSeal[]>([])
-const scopeDefaults = ref<ScopeDefault[]>([])
 const loading = ref(true)
-const regenerating = ref(false)
-const activeTab = ref('0')
 const showGuide = ref(false)
 
 const userId = computed(() => authStore.user?.id)
+/** 閉鎖中に既定・履歴のタブが選ばれていても、プレビューを出す。 */
+const activeTab = computed({
+  get: () => (extendedScopeOpen.value ? sealActiveTab.value : '0'),
+  set: (value: string) => {
+    sealActiveTab.value = value
+  },
+})
 
 async function loadData() {
-  if (!userId.value) return
   loading.value = true
-  try {
-    const [sealsRes, defaultsRes] = await Promise.all([
-      sealApi.getSeals(userId.value),
-      sealApi.getScopeDefaults(userId.value),
-    ])
-    seals.value = sealsRes
-    scopeDefaults.value = defaultsRes
-  } catch {
-    notification.error('印鑑情報の取得に失敗しました')
-  } finally {
-    loading.value = false
-  }
-}
-
-async function handleRegenerate() {
-  if (!userId.value) return
-  regenerating.value = true
-  try {
-    seals.value = await sealApi.regenerateSeals(userId.value)
-    notification.success('印鑑を再生成しました')
-  } catch {
-    notification.error('再生成に失敗しました（1時間に3回まで）')
-  } finally {
-    regenerating.value = false
-  }
-}
-
-async function handleSaveDefaults(defaults: ScopeDefault[]) {
-  if (!userId.value) return
-  try {
-    scopeDefaults.value = await sealApi.updateScopeDefaults(
-      userId.value,
-      defaults.map((d) => ({ scopeType: d.scopeType, scopeId: d.scopeId, variant: d.variant })),
-    )
-    notification.success('デフォルト設定を保存しました')
-  } catch {
-    notification.error('設定の保存に失敗しました')
-  }
+  await loadSeals(userId.value)
+  loading.value = false
 }
 
 onMounted(loadData)
@@ -64,16 +45,18 @@ onMounted(loadData)
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <PageHeader title="電子印鑑" help @help="showGuide = true" />
+    <PageHeader :title="$t('settings.seal.section_title')" help @help="showGuide = true" />
 
     <PageLoading v-if="loading" />
 
     <template v-else>
       <Tabs v-model:value="activeTab" class="fade-in">
         <TabList>
-          <Tab value="0">印鑑プレビュー</Tab>
-          <Tab value="1">デフォルト設定</Tab>
-          <Tab value="2">押印履歴</Tab>
+          <Tab value="0" data-testid="seal-tab-preview">{{ $t('settings.seal.tab_preview') }}</Tab>
+          <template v-if="extendedScopeOpen">
+            <Tab value="1" data-testid="seal-tab-defaults">{{ $t('settings.seal.tab_defaults') }}</Tab>
+            <Tab value="2" data-testid="seal-tab-history">{{ $t('settings.seal.tab_history') }}</Tab>
+          </template>
         </TabList>
         <TabPanels>
           <TabPanel value="0">
@@ -81,24 +64,27 @@ onMounted(loadData)
               <SealPreview :seals="seals" />
               <div class="flex justify-center">
                 <Button
-                  label="印鑑を再生成"
+                  data-testid="seal-regenerate"
+                  :label="$t('settings.seal.regenerate_button')"
                   icon="pi pi-refresh"
                   severity="secondary"
-                  :loading="regenerating"
-                  @click="handleRegenerate"
+                  :loading="regeneratingSeals"
+                  @click="handleRegenerateSeals(userId)"
                 />
               </div>
               <p class="text-center text-xs text-surface-500">
-                印鑑は登録姓名から自動生成されます（1時間に3回まで）
+                {{ $t('settings.seal.regenerate_hint') }}
               </p>
             </div>
           </TabPanel>
-          <TabPanel value="1">
-            <SealScopeDefaults :defaults="scopeDefaults" @save="handleSaveDefaults" />
-          </TabPanel>
-          <TabPanel value="2">
-            <StampLog v-if="userId" :user-id="userId" />
-          </TabPanel>
+          <template v-if="extendedScopeOpen">
+            <TabPanel value="1">
+              <SealScopeDefaults :defaults="scopeDefaults" @save="handleSaveDefaults(userId, $event)" />
+            </TabPanel>
+            <TabPanel value="2">
+              <StampLog v-if="userId" :user-id="userId" />
+            </TabPanel>
+          </template>
         </TabPanels>
       </Tabs>
     </template>

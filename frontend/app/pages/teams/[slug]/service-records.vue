@@ -5,9 +5,11 @@ import type { ServiceRecordResponse } from '~/types/service'
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const { getRecords, createRecord } = useServiceRecordApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const authStore = useAuthStore()
 const { userTimezone } = useDatetime()
 
@@ -28,7 +30,9 @@ async function load() {
   try {
     const res = await getRecords(teamSlug)
     records.value = res.data
-  } catch {
+  } catch (e) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
     notification.error('サービス履歴の取得に失敗しました')
   } finally {
     loading.value = false
@@ -65,10 +69,17 @@ async function handleCreate() {
   }
 }
 
-onMounted(() => load())
+onGateOk(() => load())
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div>
     <div class="mb-4 flex items-center justify-between">
       <PageHeader title="サービス履歴" />
@@ -128,5 +139,7 @@ onMounted(() => load())
         <Button label="登録" icon="pi pi-check" :loading="saving" @click="handleCreate" />
       </template>
     </Dialog>
+  </div>
+    </template>
   </div>
 </template>

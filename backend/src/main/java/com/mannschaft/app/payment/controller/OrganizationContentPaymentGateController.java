@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.ContentGateSetResponse;
 import com.mannschaft.app.payment.dto.ContentPaymentGateRequest;
 import com.mannschaft.app.payment.dto.ContentPaymentGateResponse;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * 閲覧系（GET）は {@link AccessControlService#checkMembership}、変更系（PUT）は
  * {@link AccessControlService#checkAdminOrAbove} を要求する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{id}/content-payment-gates")
 @Tag(name = "組織コンテンツゲート", description = "F08.2 組織コンテンツアクセスゲート")

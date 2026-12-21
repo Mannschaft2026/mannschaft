@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.BulkCreateReceiptRequest;
@@ -9,6 +10,10 @@ import com.mannschaft.app.receipt.dto.BulkResultResponse;
 import com.mannschaft.app.receipt.dto.BulkVoidReceiptRequest;
 import com.mannschaft.app.receipt.dto.BulkVoidResultResponse;
 import com.mannschaft.app.receipt.dto.CreateReceiptRequest;
+import com.mannschaft.app.receipt.dto.ManualIssueReceiptRequest;
+import com.mannschaft.app.receipt.dto.ReceiptRecipientDefaultsResponse;
+import com.mannschaft.app.receipt.service.ReceiptManualIssueService;
+import com.mannschaft.app.receipt.service.ReceiptRecipientDefaultsService;
 import com.mannschaft.app.receipt.dto.DescriptionSuggestionResponse;
 import com.mannschaft.app.receipt.dto.DownloadZipRequest;
 import com.mannschaft.app.receipt.dto.DownloadZipResponse;
@@ -20,6 +25,7 @@ import com.mannschaft.app.receipt.dto.SendEmailRequest;
 import com.mannschaft.app.receipt.dto.SendEmailResponse;
 import com.mannschaft.app.receipt.dto.VoidReceiptRequest;
 import com.mannschaft.app.receipt.service.ReceiptExportService;
+import com.mannschaft.app.receipt.service.ReceiptManagementReadFacade;
 import com.mannschaft.app.receipt.service.ReceiptService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +44,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import com.mannschaft.app.common.SecurityUtils;
 
@@ -63,6 +70,7 @@ import com.mannschaft.app.common.SecurityUtils;
  *   <li>POST   /api/v1/admin/receipts/{id}/send-email — メール送信</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/receipts")
 @Tag(name = "領収書管理（ADMIN）", description = "F08.4 領収書の発行・無効化・検索・エクスポート")
@@ -70,8 +78,29 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ReceiptAdminController {
 
     private final ReceiptService receiptService;
+    private final ReceiptManualIssueService manualIssueService;
+    private final ReceiptRecipientDefaultsService recipientDefaultsService;
+    private final ReceiptManagementReadFacade readFacade;
     private final ReceiptExportService exportService;
 
+
+    @GetMapping("/recipient-defaults")
+    @Operation(summary = "受領者の入力候補取得")
+    public ResponseEntity<ApiResponse<ReceiptRecipientDefaultsResponse>> recipientDefaults(
+            @RequestParam String scopeType, @RequestParam Long scopeId, @RequestParam Long recipientUserId) {
+        return ResponseEntity.ok(ApiResponse.of(recipientDefaultsService.getDefaults(
+                ReceiptScopeType.fromTenantScope(scopeType), scopeId, SecurityUtils.getCurrentUserId(), recipientUserId)));
+    }
+
+    @PostMapping("/manual-issue")
+    @Operation(summary = "登録受領者への手動発行")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "発行成功")
+    public ResponseEntity<ApiResponse<ReceiptResponse>> manualIssue(
+            @RequestParam String scopeType, @RequestParam Long scopeId,
+            @Valid @RequestBody ManualIssueReceiptRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(manualIssueService.issue(
+                ReceiptScopeType.fromTenantScope(scopeType), scopeId, SecurityUtils.getCurrentUserId(), request)));
+    }
 
     /**
      * 領収書を発行する。
@@ -192,10 +221,17 @@ public class ReceiptAdminController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(name = "recipient_name", required = false) String recipientName,
+            @RequestParam(name = "issued_from", required = false) LocalDate issuedFrom,
+            @RequestParam(name = "issued_to", required = false) LocalDate issuedTo,
+            @RequestParam(name = "amount_min", required = false) BigDecimal amountMin,
+            @RequestParam(name = "amount_max", required = false) BigDecimal amountMax,
+            @RequestParam(name = "is_voided", required = false) Boolean voided) {
         ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
-        PagedResponse<ReceiptSummaryResponse> response = receiptService.listReceipts(
-                type, scopeId, page, size, SecurityUtils.getCurrentUserId());
+        PagedResponse<ReceiptSummaryResponse> response = readFacade.listReceipts(
+                type, scopeId, page, size, SecurityUtils.getCurrentUserId(), recipientName,
+                issuedFrom, issuedTo, amountMin, amountMax, voided);
         return ResponseEntity.ok(response);
     }
 
@@ -210,7 +246,7 @@ public class ReceiptAdminController {
             @RequestParam Long scopeId,
             @PathVariable Long id) {
         ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
-        ReceiptResponse response = receiptService.getReceipt(type, scopeId, id, SecurityUtils.getCurrentUserId());
+        ReceiptResponse response = readFacade.getReceipt(type, scopeId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -227,7 +263,7 @@ public class ReceiptAdminController {
             @RequestParam(required = false) String kind) {
         ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
         ReceiptArchiveKind archiveKind = kind == null ? null : ReceiptArchiveKind.valueOf(kind.toUpperCase());
-        byte[] pdf = receiptService.getReceiptPdf(type, scopeId, id, SecurityUtils.getCurrentUserId(), archiveKind);
+        byte[] pdf = readFacade.getReceiptPdf(type, scopeId, id, SecurityUtils.getCurrentUserId(), archiveKind);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"receipt_" + id + ".pdf\"")
                 .contentType(MediaType.APPLICATION_PDF)

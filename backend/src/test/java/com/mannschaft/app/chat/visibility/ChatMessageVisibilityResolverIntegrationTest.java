@@ -1,5 +1,6 @@
 package com.mannschaft.app.chat.visibility;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -91,29 +92,28 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {
@@ -232,14 +232,14 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
     }
 
     @Test
-    @DisplayName("TEAM チャンネルのメッセージは SystemAdmin にも閲覧可（§15 D-13）")
-    void team_channel_message_visible_to_system_admin() {
+    @DisplayName("TEAM チャンネルのメッセージは所属の無い SYSTEM_ADMIN には不可視（docs/security/03 §3.6。旧 §15 D-13 の素通しは戦役 Z-A PR4 で撤去）")
+    void team_channel_message_invisible_to_unaffiliated_system_admin() {
         Long channelId = insertChannel("TEAM_PUBLIC", teamId, null, "team-ch-sysadmin");
         Long msgId = insertMessage(channelId, memberUserId, "team-msg-sysadmin");
         em.flush();
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -257,7 +257,7 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
     }
 
     @Test
-    @DisplayName("DM チャンネル（team/org スコープ無し）のメッセージは非 SystemAdmin には fail-closed で不可視")
+    @DisplayName("DM チャンネル（team/org スコープ無し）のメッセージは fail-closed で不可視（所属の無い SYSTEM_ADMIN も §3.6 により同じ）")
     void dm_channel_message_scope_null_fail_closed() {
         Long channelId = insertChannel("DM", null, null, "dm-ch");
         Long msgId = insertMessage(channelId, memberUserId, "dm-msg-body");
@@ -266,8 +266,8 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
 
         assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, nonMemberUserId)).isFalse();
-        // SystemAdmin 高速パスは status 通過後に可視
-        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).isTrue();
+        // §3.6: SYSTEM_ADMIN の高速パスは戦役 Z-A PR4 で撤去。運営アカウントも非所属と同じく fail-closed。
+        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -322,8 +322,8 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
         // memberUserId はチーム所属だがチャンネルメンバーではない → deny
         assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, memberUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, nonMemberUserId)).isFalse();
-        // SystemAdmin 高速パスは可視
-        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).isTrue();
+        // §3.6: SYSTEM_ADMIN の高速パスは戦役 Z-A PR4 で撤去。所属の無い運営アカウントも不可視。
+        assertThat(checker.canView(ReferenceType.CHAT_MESSAGE, msgId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
@@ -374,7 +374,8 @@ class ChatMessageVisibilityResolverIntegrationTest extends AbstractMySqlIntegrat
 
         Set<Long> sysAdmin = checker.filterAccessible(
                 ReferenceType.CHAT_MESSAGE, List.of(m1, m2, m3), sysAdminUserId);
-        assertThat(sysAdmin).containsExactlyInAnyOrder(m1, m2, m3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じ（何も見えない）。
+        assertThat(sysAdmin).isEmpty();
     }
 
     private void insertRoleIfAbsent(String name, String displayName, int priority, boolean isSystem) {

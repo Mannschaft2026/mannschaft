@@ -20,7 +20,30 @@ import java.util.stream.Collectors;
 /**
  * ユーザーリポジトリ。
  */
-public interface UserRepository extends JpaRepository<UserEntity, Long> {
+public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEmailRepository {
+
+    /** 表示投影に必要なscalarだけを読む。inactiveの表示値はService境界で破棄する。 */
+    interface ActiveDisplayStateRow {
+        Long getId();
+        String getDisplayName();
+        Boolean getActive();
+    }
+
+    @Query("SELECT u.id AS id, u.displayName AS displayName, "
+            + "CASE WHEN u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.archivedAt IS NULL AND u.deletedAt IS NULL THEN true ELSE false END AS active "
+            + "FROM UserEntity u WHERE u.id IN :ids")
+    List<ActiveDisplayStateRow> findActiveDisplayStateRows(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 「有効なユーザー」（{@code status = ACTIVE} かつ {@code deleted_at IS NULL}）の ID だけを 1 本の SQL で返す
+     * （CMP-261008-1704 軍議案 §1.3）。条件は {@link #findByIdForUpdate} と同一（{@code deleted_at IS NULL} は
+     * {@code @SQLRestriction} でも付くが、条件の一致を読み手に示すため明記する）。読み取り専用・ロックなし。
+     */
+    @Query("select u.id from UserEntity u where u.id in :ids "
+            + "and u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "and u.deletedAt is null")
+    List<Long> findEligibleIds(@Param("ids") Collection<Long> ids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UserEntity u where u.id = :id "
@@ -94,7 +117,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             nativeQuery = true)
     Optional<Integer> findPurgeStartedFlag(@Param("id") Long id);
 
-    Optional<UserEntity> findByEmail(String email);
 
     /** @ハンドルでユーザーを取得する（F04.8 連絡先機能）。 */
     Optional<UserEntity> findByContactHandle(String contactHandle);
@@ -139,58 +161,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "AND u.deletedAt IS NULL")
     Page<Long> findActiveUserIdsForBeta(Pageable pageable);
 
-    boolean existsByEmail(String email);
-
-    /**
-     * メールアドレスの使用有無を確認する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会処理中の保持期間中は再登録を防ぐ。
-     */
-    @Query(value = "SELECT COUNT(*) > 0 FROM users WHERE email = :email", nativeQuery = true)
-    boolean existsByEmailIncludingDeleted(@Param("email") String email);
-
-    /**
-     * メールアドレスでユーザーを取得する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会取り消しログイン時に使用する。
-     */
-    @Query(value = "SELECT * FROM users WHERE email = :email LIMIT 1", nativeQuery = true)
-    Optional<UserEntity> findByEmailIncludingDeleted(@Param("email") String email);
-
-    /**
-     * 横断検索（グローバル検索）用の利用者検索。閲覧者と同一スコープに在籍する利用者に限定する。
-     *
-     * <p>絞り込みは 3 条件の AND とする:</p>
-     * <ol>
-     *   <li>{@code visibleUserIds} — 閲覧者が所属するチーム／組織に在籍する利用者のみを候補とする
-     *       （所属を共有しない相手は横断検索に出さない）</li>
-     *   <li>{@code isSearchable = true} — 利用者本人が設定した検索許可フラグを尊重する
-     *       （退会時の匿名化でも false になるため、匿名化済みアカウントも除外される）</li>
-     *   <li>{@code status = ACTIVE} — 停止中・保留中のアカウントは候補にしない</li>
-     * </ol>
-     *
-     * <p>検索述語は {@code displayName} のみとする。{@code email} を述語に含めると
-     * 「そのメールアドレスが登録済みか」を照会できてしまい、表示名検索という本来の用途にも不要なため
-     * 除外する。論理削除済みは {@code UserEntity} の {@code @SQLRestriction} が除外する。</p>
-     *
-     * <p>呼び出し側は {@code visibleUserIds} が空の場合、{@code IN ()} の発行を避けるため
-     * ダミー値（{@code -1L}）で埋めること。</p>
-     *
-     * @param keyword        検索キーワード（表示名の部分一致）
-     * @param visibleUserIds 閲覧者と所属を共有する利用者 ID 集合（非空・空ならダミー値）
-     * @param pageable       取得件数
-     * @return 同一スコープ内の検索結果
-     */
-    @org.springframework.data.jpa.repository.Query("""
-            SELECT u FROM UserEntity u
-            WHERE u.displayName LIKE %:keyword%
-              AND u.id IN :visibleUserIds
-              AND u.isSearchable = true
-              AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE
-            """)
-    java.util.List<UserEntity> searchByKeyword(
-            @org.springframework.data.repository.query.Param("keyword") String keyword,
-            @org.springframework.data.repository.query.Param("visibleUserIds") java.util.Collection<Long> visibleUserIds,
-            org.springframework.data.domain.Pageable pageable);
-
     long countByStatus(UserEntity.UserStatus status);
 
     /**
@@ -207,9 +177,17 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     Optional<UserStatus> findStatusById(@Param("userId") Long userId);
 
     /** 他ドメインから Entity 内 enum を参照せず、有効な本人宛先を判定する。 */
-    @Query(value = "SELECT EXISTS(SELECT 1 FROM users WHERE id = :userId AND status = 'ACTIVE' AND deleted_at IS NULL)",
-            nativeQuery = true)
+    // native EXISTSはMySQLでLongになるため、JPQLのboolean射影で型を保証する。
+    @Query("SELECT COUNT(u) > 0 FROM UserEntity u WHERE u.id = :userId "
+            + "AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.deletedAt IS NULL")
     boolean existsActiveById(@Param("userId") Long userId);
+
+    /** 指定 ID のうち有効（ACTIVE かつ論理削除なし）なユーザーの ID を一括で返す。空の ids で呼ばないこと。 */
+    @Query("SELECT u.id FROM UserEntity u WHERE u.id IN :ids "
+            + "AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.deletedAt IS NULL")
+    List<Long> findActiveIdsByIdIn(@Param("ids") Collection<Long> ids);
 
     long countByLastLoginAtAfterAndStatusAndDeletedAtIsNull(LocalDateTime since, UserEntity.UserStatus status);
 

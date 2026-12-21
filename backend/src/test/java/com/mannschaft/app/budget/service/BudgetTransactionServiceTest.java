@@ -70,6 +70,8 @@ class BudgetTransactionServiceTest {
     @Mock
     private AccessControlService accessControlService;
     @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    @Mock
     private DomainEventPublisher domainEventPublisher;
     @Mock
     private StorageService storageService;
@@ -101,7 +103,7 @@ class BudgetTransactionServiceTest {
             // given
             BudgetTransactionEntity transaction = transaction();
             given(transactionRepository.findById(TRANSACTION_ID)).willReturn(Optional.of(transaction));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(storageService.generateUploadUrl(anyString(), eq("application/pdf"), any(Duration.class)))
                     .willReturn(new PresignedUploadResult(
                             "https://storage.example/upload", "budget/canonical-key", 900L));
@@ -134,7 +136,7 @@ class BudgetTransactionServiceTest {
             Long attachmentId = 713L;
             ReflectionTestUtils.setField(saved, "id", attachmentId);
             given(transactionRepository.findById(TRANSACTION_ID)).willReturn(Optional.of(transaction));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(attachmentRepository.save(any(BudgetTransactionAttachmentEntity.class))).willReturn(saved);
             RegisterAttachmentRequest request = new RegisterAttachmentRequest(TRANSACTION_ID, "receipt.pdf",
                     "application/pdf", 1_024L, saved.getFileKey());
@@ -167,7 +169,7 @@ class BudgetTransactionServiceTest {
             Long attachmentId = 713L;
             ReflectionTestUtils.setField(attachment, "id", attachmentId);
             given(transactionRepository.findById(TRANSACTION_ID)).willReturn(Optional.of(transaction));
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(attachmentRepository.findById(attachmentId)).willReturn(Optional.of(attachment));
 
             service.deleteAttachment(TRANSACTION_ID, attachmentId);
