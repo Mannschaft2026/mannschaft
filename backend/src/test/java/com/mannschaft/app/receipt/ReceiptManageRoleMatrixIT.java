@@ -260,7 +260,8 @@ class ReceiptManageRoleMatrixIT extends AbstractMySqlIntegrationTest {
                 new String[]{"amount_min", "-1", "amount_max", "1"},
                 new String[]{"amount_min", "0", "amount_max", "-1"},
                 new String[]{"issued_from", "2026-02-30", "issued_to", "2026-04-02"},
-                new String[]{"issued_from", "2026-04-02", "issued_to", "invalid"})) {
+                new String[]{"issued_from", "2026-04-02", "issued_to", "invalid"},
+                new String[]{"page", String.valueOf(Integer.MAX_VALUE), "size", "20"})) {
             MvcResult result = mvc.perform(auth(request(f, Route.LIST, f.scopeId())
                     .param(pair[0], pair[1]).param(pair[2], pair[3]), f.users().get(Role.ADMIN))).andReturn();
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
