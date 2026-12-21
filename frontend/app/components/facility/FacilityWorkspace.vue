@@ -144,7 +144,7 @@ onMounted(() => { void load() })
         <label>{{ t('facilityBooking.type') }} <select v-model="facility.facilityType" data-testid="facility-type" class="w-full rounded border p-2"><option v-for="type in facilityTypes" :key="type" :value="type">{{ t(`facilityBooking.facilityType.${type}`) }}</option></select></label>
         <label>{{ t('facilityBooking.capacity') }} <input v-model.number="facility.capacity" data-testid="facility-capacity" type="number" min="1" required class="w-full rounded border p-2"></label>
         <label>{{ t('facilityBooking.basicRate') }} <input v-model.number="facility.ratePerSlot" data-testid="facility-base-rate" type="number" min="0" required class="w-full rounded border p-2"></label>
-        <div class="flex gap-3"><button data-testid="facility-create-submit" type="submit" :disabled="saving" class="rounded bg-primary px-4 py-2 text-white">{{ t('facilityBooking.create') }}</button><button type="button" :disabled="saving" @click="showCreate = false">{{ t('facilityBooking.cancel') }}</button></div>
+        <div class="flex gap-3"><Button data-testid="facility-create-submit" type="submit" :disabled="saving" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.create')" /><Button type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="showCreate = false" /></div>
       </form>
       <DashboardEmptyState v-if="facilities.length === 0" data-testid="facility-empty" icon="pi pi-building" :message="t('facilityBooking.empty')" />
       <ul v-else class="my-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -155,8 +155,8 @@ onMounted(() => { void load() })
           <p v-if="item.ratePerSlot !== null">{{ t('facilityBooking.basicRate') }}: {{ item.ratePerSlot }}</p>
           <p v-if="item.autoApprove">{{ t('facilityBooking.autoApprove') }}</p>
           <div class="mt-3 flex gap-3">
-            <button v-if="item.isActive && canBook" :data-testid="`facility-book-open-${item.id}`" type="button" :disabled="saving" class="rounded border px-3 py-2" @click="openBooking(item.id)">{{ t('facilityBooking.book') }}</button>
-            <button v-if="canManage" :data-testid="`facility-rates-open-${item.id}`" type="button" :disabled="saving" class="rounded border px-3 py-2" @click="openRates(item.id)">{{ t('facilityBooking.rates') }}</button>
+            <Button v-if="item.isActive && canBook" :data-testid="`facility-book-open-${item.id}`" type="button" :disabled="saving" class="rounded border px-3 py-2" :label="t('facilityBooking.book')" @click="openBooking(item.id)" />
+            <Button v-if="canManage" :data-testid="`facility-rates-open-${item.id}`" type="button" :disabled="saving" class="rounded border px-3 py-2" :label="t('facilityBooking.rates')" @click="openRates(item.id)" />
           </div>
           </SectionCard>
         </li>
@@ -175,7 +175,7 @@ onMounted(() => { void load() })
         <p v-else-if="(booking.timeFrom && !halfHour(booking.timeFrom)) || (booking.timeTo && !halfHour(booking.timeTo))" role="alert">{{ t('facilityBooking.halfHourRequired') }}</p>
         <label>{{ t('facilityBooking.purpose') }} <input v-model="booking.purpose" maxlength="500" class="w-full rounded border p-2"></label>
         <label>{{ t('facilityBooking.attendees') }} <input v-model.number="booking.attendeeCount" type="number" min="1" required class="w-full rounded border p-2"></label>
-        <div class="flex gap-3"><button data-testid="facility-book-submit" type="submit" :disabled="saving || !validBooking" class="rounded bg-primary px-4 py-2 text-white">{{ t('facilityBooking.book') }}</button><button type="button" :disabled="saving" @click="showBooking = false">{{ t('facilityBooking.cancel') }}</button></div>
+        <div class="flex gap-3"><Button data-testid="facility-book-submit" type="submit" :disabled="saving || !validBooking" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.book')" /><Button type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="showBooking = false" /></div>
       </form>
       <div v-if="bookingResult" data-testid="facility-book-result" role="status" class="my-4 rounded border p-4">
         <p>{{ t('facilityBooking.success') }}</p><p>{{ t('facilityBooking.date') }}: {{ bookingResult.bookingDate }} {{ bookingResult.timeFrom }}–{{ bookingResult.timeTo }}</p><p>{{ t('facilityBooking.totalFee') }}: {{ bookingResult.totalFee }}</p><p>{{ t('facilityBooking.status') }}: {{ bookingResult.status === 'PENDING_APPROVAL' ? t('facilityBooking.pendingApproval') : bookingResult.status === 'CONFIRMED' ? t('facilityBooking.confirmed') : bookingResult.status }}</p>
@@ -188,9 +188,9 @@ onMounted(() => { void load() })
           <label>{{ t('facilityBooking.timeFrom') }} <input v-model="rate.timeFrom" :data-testid="`facility-rate-start-${index}`" type="time" step="1800" required class="w-full rounded border p-2"></label>
           <label>{{ t('facilityBooking.timeTo') }} <input v-model="rate.timeTo" :data-testid="`facility-rate-end-${index}`" type="time" step="1800" required class="w-full rounded border p-2"></label>
           <label>{{ t('facilityBooking.ratePerSlot') }} <input v-model.number="rate.ratePerSlot" :data-testid="`facility-rate-value-${index}`" type="number" min="0" required class="w-full rounded border p-2"></label>
-          <button type="button" :disabled="saving" @click="rates.splice(index, 1)">{{ t('facilityBooking.removeRate') }}</button>
+          <Button type="button" :disabled="saving" :label="t('facilityBooking.removeRate')" @click="rates.splice(index, 1)" />
         </div>
-        <div class="flex gap-3"><button data-testid="facility-rate-add" type="button" :disabled="saving" @click="addRate">{{ t('facilityBooking.addRate') }}</button><button data-testid="facility-rates-submit" type="submit" :disabled="saving || !validRates" class="rounded bg-primary px-4 py-2 text-white">{{ t('facilityBooking.save') }}</button><button type="button" :disabled="saving" @click="showRates = false">{{ t('facilityBooking.cancel') }}</button></div>
+        <div class="flex gap-3"><Button data-testid="facility-rate-add" type="button" :disabled="saving" :label="t('facilityBooking.addRate')" @click="addRate" /><Button data-testid="facility-rates-submit" type="submit" :disabled="saving || !validRates" class="rounded bg-primary px-4 py-2 text-white" :label="t('facilityBooking.save')" /><Button type="button" :disabled="saving" :label="t('facilityBooking.cancel')" @click="showRates = false" /></div>
       </form>
     </template>
   </section>
