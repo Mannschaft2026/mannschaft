@@ -16,30 +16,32 @@ public interface BillingContractPriceReconcileRepository extends Repository<Bill
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
-            UPDATE billing_contracts
-               SET price_reconcile_requested_at = CASE
-                     WHEN price_reconcile_requested_at IS NULL THEN :requestedAt
-                     ELSE GREATEST(:requestedAt, DATE_ADD(price_reconcile_requested_at, INTERVAL 1 MICROSECOND))
+            UPDATE BillingContractEntity c
+               SET c.priceReconcileRequestedAt = CASE
+                     WHEN c.priceReconcileRequestedAt IS NULL OR c.priceReconcileRequestedAt < :requestedAt
+                       THEN :requestedAt
+                     ELSE timestampadd(nanosecond, 1000, c.priceReconcileRequestedAt)
                    END
-             WHERE id = :contractId AND deleted_at IS NULL
-               AND status IN ('ACTIVE', 'PAST_DUE')
-               AND price_band_version_id IS NOT NULL AND billing_customer_id IS NOT NULL
-               AND psp_subscription_ref IS NOT NULL AND psp_subscription_ref <> ''
-            """, nativeQuery = true)
+             WHERE c.id = :contractId AND c.deletedAt IS NULL
+               AND c.status IN (com.mannschaft.app.billing.ContractStatus.ACTIVE,
+                                com.mannschaft.app.billing.ContractStatus.PAST_DUE)
+               AND c.priceBandVersionId IS NOT NULL AND c.billingCustomerId IS NOT NULL
+               AND c.pspSubscriptionRef IS NOT NULL AND c.pspSubscriptionRef <> ''
+            """)
     int request(@Param("contractId") UUID contractId, @Param("requestedAt") Instant requestedAt);
 
-    /** 対象行ロックと参照snapshot照合後、同じ業務世代・照合世代にだけ結果を反映する。 */
+    /** 対象行ロックと参照snapshot照合後、同じ業務世代・照合世代にだけ結果を反映する。時刻はJPAのUTCマッピングを通す。 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = """
-            UPDATE billing_contracts
-               SET price_reconcile_reason = :reason,
-                   price_reconcile_checked_at = :checkedAt,
-                   price_reconcile_requested_at = :requestedAt
-             WHERE id = :contractId AND deleted_at IS NULL AND version = :expectedVersion
-               AND price_reconcile_reason <=> :expectedReason
-               AND price_reconcile_checked_at <=> :expectedCheckedAt
-               AND price_reconcile_requested_at <=> :expectedRequestedAt
-            """, nativeQuery = true)
+            UPDATE BillingContractEntity c
+               SET c.priceReconcileReason = :reason,
+                   c.priceReconcileCheckedAt = :checkedAt,
+                   c.priceReconcileRequestedAt = :requestedAt
+             WHERE c.id = :contractId AND c.deletedAt IS NULL AND c.version = :expectedVersion
+               AND c.priceReconcileReason IS NOT DISTINCT FROM :expectedReason
+               AND c.priceReconcileCheckedAt IS NOT DISTINCT FROM :expectedCheckedAt
+               AND c.priceReconcileRequestedAt IS NOT DISTINCT FROM :expectedRequestedAt
+            """)
     int complete(@Param("contractId") UUID contractId,
                  @Param("expectedVersion") long expectedVersion,
                  @Param("expectedReason") String expectedReason,

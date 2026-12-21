@@ -1,48 +1,68 @@
 package com.mannschaft.app.billing.api;
 
-import com.mannschaft.app.advertising.operational.MethodSecurityTestConfig;
-import com.mannschaft.app.auth.service.AuthTokenService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
-import com.mannschaft.app.billing.api.dto.BillingScopePriceReconcileResponse;
 import com.mannschaft.app.billing.api.dto.BillingScopePriceReconcileHoldsResponse;
+import com.mannschaft.app.billing.api.dto.BillingScopePriceReconcileResponse;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.i18n.UserLocaleCache;
-import com.mannschaft.app.proxy.ProxyInputContext;
-import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
+import com.mannschaft.app.common.GlobalExceptionHandler;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.security.test.context.support.WithMockUser;
-import org.springframework.security.test.context.support.WithAnonymousUser;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authorization.method.AuthorizationManagerBeforeMethodInterceptor;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.List;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(BillingScopePriceReconcileController.class)
-@AutoConfigureMockMvc(addFilters = false)
-@Import(MethodSecurityTestConfig.class)
 class BillingScopePriceReconcileControllerTest {
     static final String PATH="/api/v1/me/billing/scopes/TEAM/42/price-reconcile";
     static final UUID ID=UUID.fromString("01999d74-5130-7000-8000-000000002355");
-    @Autowired MockMvc mvc;
-    @MockitoBean BillingScopePriceReconcileService service;
-    @MockitoBean AuthTokenService tokens;
-    @MockitoBean UserLocaleCache locales;
-    @MockitoBean ProxyInputConsentRepository consents;
-    @MockitoBean ProxyInputContext proxy;
+    private final BillingScopePriceReconcileService service = mock(BillingScopePriceReconcileService.class);
+    private MockMvc mvc;
 
-    @Test @WithMockUser(username="11",roles="ADMIN")
+    @BeforeEach
+    void setUp() {
+        ProxyFactory proxy = new ProxyFactory(new BillingScopePriceReconcileController(service));
+        proxy.setProxyTargetClass(true);
+        // Exercise the controller annotations with the real method authorization interceptor.
+        proxy.addAdvisor(AuthorizationManagerBeforeMethodInterceptor.preAuthorize());
+        mvc = MockMvcBuilders.standaloneSetup(proxy.getProxy())
+                .setControllerAdvice(new GlobalExceptionHandler(new StaticMessageSource()))
+                .setMessageConverters(new MappingJackson2HttpMessageConverter(
+                        new ObjectMapper().findAndRegisterModules().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)))
+                .build();
+    }
+
+    @AfterEach
+    void clearAuthentication() {
+        TestSecurityContextHolder.clearContext();
+    }
+
+    private static void signInAs(String role) {
+        TestSecurityContextHolder.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                "11", null, AuthorityUtils.createAuthorityList("ROLE_" + role)));
+    }
+
+    @Test
     void listUsesAuthorizedScopeAndExposesOnlyStoredAmounts() throws Exception {
+        signInAs("ADMIN");
         given(service.list(11,EntitlementScopeKind.TEAM,42L,0,20))
                 .willReturn(BillingScopePriceReconcileHoldsResponse.builder().items(List.of(
                         BillingScopePriceReconcileResponse.builder().contractId(ID).scopeKind("TEAM").scopeId(42L)
@@ -55,8 +75,9 @@ class BillingScopePriceReconcileControllerTest {
                 .andExpect(jsonPath("$.data.total").value(1));
     }
 
-    @Test @WithMockUser(username="11",roles="ADMIN")
+    @Test
     void detailReturnsScopeAndReadOnlyObservation() throws Exception {
+        signInAs("ADMIN");
         given(service.detail(11,EntitlementScopeKind.TEAM,42L,ID)).willReturn(BillingScopePriceReconcileResponse.builder()
                 .contractId(ID).scopeKind("TEAM").scopeId(42L).expectedUnitAmount("1000")
                 .observedUnitAmount("1200.5").observedCurrency("JPY").observedAt(Instant.parse("2026-12-21T00:00:00Z"))
@@ -67,28 +88,33 @@ class BillingScopePriceReconcileControllerTest {
                 .andExpect(jsonPath("$.data.observedAt").value("2026-12-21T00:00:00Z"))
                 .andExpect(jsonPath("$.data.stripePriceRef").doesNotExist());
     }
-    @Test @WithMockUser(username="11",roles="ADMIN")
+    @Test
     void organizationUsesItsOwnScopeId() throws Exception {
+        signInAs("ADMIN");
         given(service.detail(11,EntitlementScopeKind.ORG,77L,ID)).willReturn(BillingScopePriceReconcileResponse.builder()
                 .contractId(ID).scopeKind("ORG").scopeId(77L).status("UNVERIFIED").build());
         mvc.perform(get("/api/v1/me/billing/scopes/ORG/77/price-reconcile/"+ID))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.scopeKind").value("ORG"))
                 .andExpect(jsonPath("$.data.scopeId").value(77)).andExpect(jsonPath("$.data.status").value("UNVERIFIED"));
     }
-    @Test @WithMockUser(username="11",roles="SYSTEM_ADMIN")
+    @Test
     void systemAdminWhoIsAScopeMemberWithoutBillingPermissionIsForbidden() throws Exception {
+        signInAs("SYSTEM_ADMIN");
         given(service.reconcile(11,EntitlementScopeKind.TEAM,42L,ID))
                 .willThrow(new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN));
         mvc.perform(post(PATH+"/"+ID+"/reconcile")).andExpect(status().isForbidden());
     }
-    @Test @WithMockUser(username="11",roles="ADMIN")
+    @Test
     void contractFromAnotherScopeIsNotFound() throws Exception {
+        signInAs("ADMIN");
         given(service.detail(11,EntitlementScopeKind.TEAM,42L,ID))
                 .willThrow(new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
         mvc.perform(get(PATH+"/"+ID)).andExpect(status().isNotFound());
     }
-    @Test @WithAnonymousUser
+    @Test
     void anonymousCannotUseTheEndpoint() throws Exception {
+        TestSecurityContextHolder.setAuthentication(new AnonymousAuthenticationToken(
+                "test", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
         mvc.perform(get(PATH+"/holds")).andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
