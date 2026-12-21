@@ -118,7 +118,6 @@ public class MembershipSubscriptionService {
     private final MembershipPayerWithdrawalCancellationRepository payerWithdrawalCancellationRepository;
     /** 柱③-B PR-3: 退会申請の現在状態（auth ドメインへは Service 経由でのみ触れる）。 */
     private final WithdrawalStateQueryService withdrawalStateQueryService;
-    private final com.mannschaft.app.auth.service.UserRowLockService userRowLockService;
     private MembershipApprovalAttemptStore initialAttempts;
     private com.mannschaft.app.payment.escrow.EscrowTransactionRepository initialEscrows;
     private org.springframework.context.ApplicationEventPublisher initialEvents;
@@ -423,16 +422,12 @@ public class MembershipSubscriptionService {
         return found;
     }
 
-    /** 永続化済みの同一加入意図だけを起票し、外部応答喪失後も同じキーで回収する。 */
-    @Transactional
+    /**
+     * 永続化済みの同一加入意図で起票する。呼び出し元の auth が users を保持し、
+     * 本メソッドの独立トランザクションが確定するまで退会を待機させる。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     MembershipSubscriptionEntity subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
-        // 退会側と同じ users → subscription の順で固定する。2人の順序も固定しデッドロックを避ける。
-        var userStates = userRowLockService.lockAll(quote.payerId(), quote.beneficiaryId());
-        if (quote.payerId() == null || quote.beneficiaryId() == null
-                || userStates.values().stream().anyMatch(state ->
-                state != com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE)) {
-            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-        }
         initialAttempts.lockStarted(attemptId);
         var item = paymentItemRepository.findByIdForUpdate(quote.itemId())
                 .orElseThrow(() -> new BusinessException(com.mannschaft.app.payment.PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
@@ -1096,17 +1091,13 @@ public class MembershipSubscriptionService {
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
     }
 
-    /** 永続化済み再開意図だけが呼べる Stripe 操作。同じ意図の再送は同じキーを使う。 */
-    @Transactional
+    /**
+     * 永続化済み再開意図だけが呼べる Stripe 操作。同じ意図の再送は同じキーを使う。
+     * 認可された users は呼び出し元の auth が保持し、決済側は項目と契約を既存の順序で確定する。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     MembershipSubscriptionEntity resumeApproved(UUID subscriptionId, Long actorUserId,
-                                                         ResumeTerms expected, String idempotencyKey) {
-        // 退会処理と同じ users → subscription の順。本人・払い手・受益者を重複なく昇順にロックする。
-        var userStates = userRowLockService.lockAll(actorUserId, expected.payerId(), expected.beneficiaryId());
-        if (actorUserId == null || expected.payerId() == null || expected.beneficiaryId() == null
-                || userStates.values().stream().anyMatch(state ->
-                state != com.mannschaft.app.auth.service.UserRowLockService.UserState.ACTIVE)) {
-            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-        }
+                                                ResumeTerms expected, String idempotencyKey) {
         // 項目変更と直列化する一方、契約行は外部呼出しの間保持しない。
         paymentItemRepository.findByIdForUpdate(expected.itemId())
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE));
@@ -1235,10 +1226,11 @@ public class MembershipSubscriptionService {
      * @param paymentItemId     対象会費項目
      * @param beneficiaryUserId 受益者
      * @param status            状態
+     * @param payerUserId       払い手ユーザー ID
      * @param cancelAtPeriodEnd 期末解約が予約済みか
      * @param currentPeriodEnd  期末日（未確定なら null）
      */
-    public record OwnedSubscriptionView(UUID id, Long paymentItemId, Long beneficiaryUserId,
+    public record OwnedSubscriptionView(UUID id, Long paymentItemId, Long beneficiaryUserId, Long payerUserId,
                                         MembershipSubscriptionStatus status, boolean cancelAtPeriodEnd,
                                         LocalDate currentPeriodEnd) {
     }
@@ -1268,7 +1260,7 @@ public class MembershipSubscriptionService {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
         }
         return new OwnedSubscriptionView(subscription.getId(), subscription.getPaymentItemId(),
-                subscription.getBeneficiaryUserId(), subscription.getStatus(),
+                subscription.getBeneficiaryUserId(), subscription.getPayerUserId(), subscription.getStatus(),
                 Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()), subscription.getCurrentPeriodEnd());
     }
 

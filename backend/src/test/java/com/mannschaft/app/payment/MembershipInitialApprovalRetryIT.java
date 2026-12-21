@@ -21,13 +21,18 @@ import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +46,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
@@ -135,12 +142,23 @@ class MembershipInitialApprovalRetryIT {
         String path = "/api/v1/payment-items/" + itemId + "/subscribe";
         long user = fixture.user(Actor.ADMIN);
         String challenge = approve(path, user);
-        var entered = new java.util.concurrent.CountDownLatch(1);
-        var release = new java.util.concurrent.CountDownLatch(1);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch paymentCommitting = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
         when(stripe.createAndConfirmDestinationPaymentIntent(anyLong(), eq("JPY"), eq(customer),
                 anyLong(), eq(account), any(), eq(paymentMethod), anyString())).thenAnswer(call -> {
+                    long paymentConnection = ((Number) em.createNativeQuery("SELECT CONNECTION_ID()").getSingleResult()).longValue();
+                    assertThat(connectionHoldingUserLock(user)).isNotEqualTo(paymentConnection);
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void beforeCommit(boolean readOnly) {
+                            paymentCommitting.countDown();
+                            awaitRelease(allowCommit);
+                        }
+                    });
                     entered.countDown();
-                    if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                    awaitRelease(release);
                     return new StripePaymentProvider.PaymentIntentInfo("pi_locked", "pi_locked_secret", "succeeded");
                 });
         when(stripe.createSubscription(anyString(), anyList(), anyString(), anyString(), any(), anyLong(), anyString()))
@@ -149,20 +167,63 @@ class MembershipInitialApprovalRetryIT {
         try {
             var purchase = executor.submit(() -> mvc.perform(post(path).header("Authorization", bearer(token))
                     .contentType(MediaType.APPLICATION_JSON).content(challenge)).andReturn().getResponse().getStatus());
-            assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            var withdrawalStarted = new java.util.concurrent.CountDownLatch(1);
+            assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+            CountDownLatch withdrawalStarted = new CountDownLatch(1);
             var withdrawal = executor.submit(() -> {
                 withdrawalStarted.countDown();
-                new TransactionTemplate(tm).executeWithoutResult(tx -> em.createNativeQuery(
-                        "UPDATE users SET deleted_at = NOW(6) WHERE id = :id").setParameter("id", user).executeUpdate());
+                return new TransactionTemplate(tm).execute(tx -> {
+                    em.createNativeQuery("UPDATE users SET deleted_at = NOW(6) WHERE id = :id")
+                            .setParameter("id", user).executeUpdate();
+                    return ((Number) em.createNativeQuery("SELECT count(*) FROM membership_subscriptions WHERE payment_item_id = :id")
+                            .setParameter("id", itemId).getSingleResult()).longValue();
+                });
             });
-            assertThat(withdrawalStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> withdrawal.get(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+            assertThat(withdrawalStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> withdrawal.get(300, TimeUnit.MILLISECONDS))
                     .isInstanceOf(java.util.concurrent.TimeoutException.class);
             release.countDown();
-            assertThat(purchase.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(201);
-            withdrawal.get(10, java.util.concurrent.TimeUnit.SECONDS);
-        } finally { release.countDown(); executor.shutdownNow(); }
+            assertThat(paymentCommitting.await(10, TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> withdrawal.get(300, TimeUnit.MILLISECONDS))
+                    .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            allowCommit.countDown();
+            assertThat(purchase.get(10, TimeUnit.SECONDS)).isEqualTo(201);
+            assertThat(withdrawal.get(10, TimeUnit.SECONDS)).isEqualTo(1L);
+        } finally {
+            release.countDown();
+            allowCommit.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private long connectionHoldingUserLock(long user) throws SQLException {
+        // ロック所有接続は専用テストコンテナの MySQL から観測する。
+        try (var observer = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             var statement = observer.prepareStatement("""
+                     SELECT owner.PROCESSLIST_ID
+                     FROM performance_schema.data_locks held
+                     JOIN performance_schema.threads owner ON owner.THREAD_ID = held.THREAD_ID
+                     WHERE held.OBJECT_SCHEMA = ? AND held.OBJECT_NAME = 'users'
+                       AND held.INDEX_NAME = 'PRIMARY' AND held.LOCK_TYPE = 'RECORD'
+                       AND held.LOCK_STATUS = 'GRANTED' AND held.LOCK_MODE LIKE 'X%'
+                       AND held.LOCK_DATA = ?
+                     """)) {
+            LockDataPageResidency.touch(observer, "users", user);
+            statement.setString(1, MYSQL.getDatabaseName());
+            statement.setString(2, Long.toString(user));
+            try (var result = statement.executeQuery()) {
+                assertThat(result.next()).as("users の実行ロック").isTrue();
+                return result.getLong(1);
+            }
+        }
+    }
+
+    private static void awaitRelease(CountDownLatch latch) {
+        try {
+            if (!latch.await(15, TimeUnit.SECONDS)) throw new AssertionError("決済試練の待機が満了");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
     }
 
     private String approve(String path, long user) throws Exception {

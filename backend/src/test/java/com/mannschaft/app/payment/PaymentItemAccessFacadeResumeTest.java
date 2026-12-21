@@ -1,5 +1,8 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.UserOperationErrorCode;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -23,8 +26,10 @@ import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.THREE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
@@ -52,6 +57,7 @@ class PaymentItemAccessFacadeResumeTest {
     @Mock private MembershipSubscriptionService membershipSubscriptionService;
     @Mock private PayableDuesService payableDuesService;
     @Mock private PaymentMapper paymentMapper;
+    @Mock private UserOperationGuard activeUsers;
 
     @InjectMocks
     private PaymentItemAccessFacade facade;
@@ -65,7 +71,7 @@ class PaymentItemAccessFacadeResumeTest {
     private static MembershipSubscriptionService.OwnedSubscriptionView subscription(
             MembershipSubscriptionStatus status, boolean cancelAtPeriodEnd) {
         return new MembershipSubscriptionService.OwnedSubscriptionView(
-                SUB_ID, ITEM_ID, BENEFICIARY, status, cancelAtPeriodEnd, LocalDate.of(2026, 12, 31));
+                SUB_ID, ITEM_ID, BENEFICIARY, PAYER, status, cancelAtPeriodEnd, LocalDate.of(2026, 12, 31));
     }
 
     private static MembershipSubscriptionEntity resumedEntity() {
@@ -92,6 +98,37 @@ class PaymentItemAccessFacadeResumeTest {
     private void givenItemAndEligible() {
         when(paymentItemService.findByIdOrThrow(ITEM_ID))
                 .thenReturn(PaymentItemEntity.builder().teamId(TEAM_ID).build());
+    }
+
+    @Test
+    void 承認時と払い手が変わった場合はユーザーをロックしない() {
+        givenOwned(subscription(MembershipSubscriptionStatus.ACTIVE, false));
+        givenItemAndEligible();
+        var expected = new MembershipSubscriptionService.ResumeTerms(
+                SUB_ID, ITEM_ID, BENEFICIARY, 123L, ScopeKind.TEAM, TEAM_ID, UUID.randomUUID(), "月会費", null, null);
+
+        assertThatThrownBy(() -> facade.resumeApproved(SUB_ID, PAYER, expected, "resume"))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
+        verifyNoInteractions(activeUsers);
+    }
+
+    @Test
+    void 認可済みの操作者と払い手と受益者を照合して現役でなければ承認を拒む() {
+        Long actor = 300L;
+        Long payer = 200L;
+        when(membershipSubscriptionService.findOwnedOrThrow(SUB_ID, actor))
+                .thenReturn(new MembershipSubscriptionService.OwnedSubscriptionView(SUB_ID, ITEM_ID, BENEFICIARY, payer,
+                        MembershipSubscriptionStatus.ACTIVE, false, null));
+        givenItemAndEligible();
+        when(activeUsers.withActiveUsers(Mockito.eq(List.of(actor, payer, BENEFICIARY)), Mockito.eq(THREE), Mockito.any()))
+                .thenThrow(new BusinessException(UserOperationErrorCode.NOT_ALLOWED));
+        var expected = new MembershipSubscriptionService.ResumeTerms(
+                SUB_ID, ITEM_ID, BENEFICIARY, payer, ScopeKind.TEAM, TEAM_ID, UUID.randomUUID(), "月会費", null, null);
+
+        assertThatThrownBy(() -> facade.resumeApproved(SUB_ID, actor, expected, "resume"))
+                .isInstanceOfSatisfying(BusinessException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
     }
 
     @Test

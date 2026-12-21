@@ -109,12 +109,12 @@ public class MembershipInitialApprovalService {
         if (!"STARTED".equals(stage) || !attempts.withinRetryWindow(attempt.id())) throw required();
         if (!serialize(quotes.resolve(itemId, beneficiaryId, actor.userId(), anchorDay, saved.nextChargeAt(), true))
                 .equals(attempt.snapshot())) throw required();
-        var result = subscriptions.subscribeApproved(saved, attempt.id());
+        var result = access.subscribeApproved(saved, attempt.id());
         if (!attempts.advance(attempt.id(), "STARTED", "COMPLETED", null, result.getId().toString())) {
             var actual = attempts.findByApproval(approval).orElseThrow(this::required);
             if (!"COMPLETED".equals(actual.stage())) throw required();
         }
-        return com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(result);
+        return result;
     }
 
     private PaymentApprovalStore.Binding currentBinding(Long itemId, Long beneficiaryId, Short anchorDay,

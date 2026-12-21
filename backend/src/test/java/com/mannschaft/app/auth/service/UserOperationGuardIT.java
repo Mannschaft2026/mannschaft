@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.service;
 
+import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -13,11 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.THREE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -56,6 +59,24 @@ class UserOperationGuardIT extends AbstractMySqlIntegrationTest {
             assertThat(invoked).isFalse();
         }
     }
+    @Test @DisplayName("三人の現役確認では重複を許し、一人でも非現役なら callback を実行しない")
+    void 複数ユーザーは全員が現役の場合のみ実行する() {
+        Long beneficiary = user(UserEntity.UserStatus.ACTIVE);
+        Long payer = user(UserEntity.UserStatus.ACTIVE);
+        Long actor = user(UserEntity.UserStatus.ACTIVE);
+        Long frozen = user(UserEntity.UserStatus.FROZEN);
+        assertThat(guard.withActiveUsers(List.of(actor, payer, beneficiary, payer), THREE, () -> "決済済み"))
+                .isEqualTo("決済済み");
+
+        AtomicBoolean callback = new AtomicBoolean();
+        assertThatThrownBy(() -> guard.withActiveUsers(List.of(actor, frozen, beneficiary), THREE, () -> {
+            callback.set(true);
+            return "未実行";
+        })).isInstanceOfSatisfying(BusinessException.class, error ->
+                assertThat(error.getErrorCode()).isEqualTo(UserOperationErrorCode.NOT_ALLOWED));
+        assertThat(callback).isFalse();
+    }
+
     @Test @DisplayName("callback 完了まで users 行ロックを保持し、独立更新を待機させる")
     void 処理完了までロックを保持() throws Exception {
         Long id=user(UserEntity.UserStatus.ACTIVE);

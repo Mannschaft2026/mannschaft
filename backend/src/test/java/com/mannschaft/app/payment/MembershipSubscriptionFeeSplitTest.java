@@ -84,7 +84,6 @@ class MembershipSubscriptionFeeSplitTest {
     @Mock private com.mannschaft.app.payment.repository.MembershipPayerWithdrawalCancellationRepository
             payerWithdrawalCancellationRepository;
     @Mock private com.mannschaft.app.auth.service.WithdrawalStateQueryService withdrawalStateQueryService;
-    @Mock private com.mannschaft.app.auth.service.UserRowLockService userRowLockService;
 
     /** 純粋関数なので実物を使う（モックで固定値を返すと「金額一致」の検証にならない）。 */
     private final PaymentFeeCalculator paymentFeeCalculator = new PaymentFeeCalculator();
@@ -116,7 +115,7 @@ class MembershipSubscriptionFeeSplitTest {
                 memberPaymentService, billingUsers, paymentFeeCalculator,
                 payerWithdrawalRunner, beneficiaryWithdrawalRunner, beneficiaryWithdrawalCancellationRepository,
                 payerWithdrawalCancellationRepository,
-                withdrawalStateQueryService, userRowLockService);
+                withdrawalStateQueryService);
     }
 
     private PaymentItemEntity recurringItem(long faceAmount) {
