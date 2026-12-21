@@ -2,6 +2,8 @@ package com.mannschaft.app.config;
 
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.auth.service.UserEmailKeySet;
+import com.mannschaft.app.auth.service.UserEmailRotationSchemaCheck;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -44,15 +46,21 @@ final class UserEmailMigration {
     static void verifyKey(Connection c, UserEmailKeySet keys, boolean allowInitialize) throws SQLException {
         String expected = keys.current("users.email.lookup-key-check:v1");
         try (Statement s = c.createStatement(); ResultSet r = s.executeQuery(
-                "SELECT lookup_key_check, active_slot, migration_state, active_key_id, pending_key_id, pending_key_check FROM user_email_key_metadata WHERE singleton_key = 1")) {
+                "SELECT active_slot, migration_state, migration_epoch, active_key_id, lookup_key_check, "
+                        + "pending_key_id, pending_key_check, " + UserEmailRotationState.ACTIVATED_OPERATION
+                        + " FROM user_email_key_metadata m WHERE singleton_key = 1")) {
             if (r.next()) {
-                if (!"A".equals(r.getString(2)) || !"SINGLE".equals(r.getString(3))
-                        || !keys.currentId().equals(r.getString(4)) || r.getString(5) != null
-                        || r.getString(6) != null) {
+                var state = new UserEmailRotationState.Snapshot(r.getString(1), r.getString(2), r.getLong(3),
+                        r.getString(4), r.getString(5), r.getString(6), r.getString(7), r.getBoolean(8));
+                if ((!state.activatedOperation() && !"SINGLE".equals(state.state()))
+                        || ((state.activatedOperation() || "B".equals(state.activeSlot())) && hasOldColumn(c))) {
                     throw new IllegalStateException("未対応のメール照合鍵移行状態です");
                 }
-                if (!expected.equals(r.getString(1))) {
-                    throw new IllegalStateException("メール照合鍵の設定が移行済みDBと一致しません");
+                UserEmailRotationState.requireStartup(state, keys);
+                if (state.activatedOperation()) {
+                    UserEmailRotationSchemaCheck.requireActivatedSlots(c, state.slot(), "DUAL".equals(state.state()));
+                } else if ("B".equals(state.activeSlot())) {
+                    UserEmailRotationSchemaCheck.requireSingleSlot(c, state.slot());
                 }
                 return;
             }

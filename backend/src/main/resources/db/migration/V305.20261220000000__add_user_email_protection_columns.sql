@@ -17,3 +17,32 @@ CREATE TABLE user_email_key_metadata (
     pending_key_check CHAR(64) NULL,
     CONSTRAINT chk_user_email_key_metadata_singleton CHECK (singleton_key = 1)
 ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- 鍵移行のページ進捗。状態遷移を自動開始せず、値や暗号文は保存しない。
+CREATE TABLE user_email_rotation_operations (
+    id BINARY(16) NOT NULL,
+    active_key TINYINT NULL,
+    source_epoch BIGINT NOT NULL,
+    source_slot CHAR(1) NOT NULL,
+    target_slot CHAR(1) NOT NULL,
+    phase VARCHAR(32) NOT NULL,
+    high_water_id BIGINT UNSIGNED NULL,
+    last_committed_id BIGINT UNSIGNED NULL,
+    verified_epoch BIGINT NULL,
+    verified_count BIGINT UNSIGNED NULL,
+    retire_after DATETIME(6) NULL,
+    approval_ref VARCHAR(80) NULL,
+    promoted_epoch BIGINT NULL,
+    retirement_epoch BIGINT NULL,
+    discard_slot CHAR(1) NULL,
+    rollback_ref VARCHAR(80) NULL,
+    legacy_writer_user VARCHAR(32) NULL,
+    legacy_writer_host VARCHAR(255) NULL,
+    current_writer_user VARCHAR(32) NULL,
+    current_writer_host VARCHAR(255) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_user_email_rotation_active UNIQUE (active_key),
+    CONSTRAINT chk_user_email_rotation_active CHECK (active_key IS NULL OR active_key = 1)
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
