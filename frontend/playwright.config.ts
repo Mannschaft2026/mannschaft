@@ -119,6 +119,8 @@ export default defineConfig({
         '**/real/cmp-260930-2356-price-reservations.real.spec.ts',
         // CMP-260902-0058 は専用 DB と起動済みの検証 BE/FE を要求する。
         '**/real/cmp260902-0058-shared-schedule-detail.real.spec.ts',
+        // CMP-260901-1246 も専用 MySQL を検証する Playwright 設定だけで実行する。
+        '**/real/cmp260901-1246-calendar-color.real.spec.ts',
         // 専用設定 playwright-cmp261201-2347-closure.config.ts でのみ実行（閉鎖キー・機能別キー・公開 FAQ・公開設定を管理 API で
         // 切り替えるため、BE を共有する他 spec と並べない）
         '**/real/cmp-261201-2347-route-closure.real.spec.ts',
