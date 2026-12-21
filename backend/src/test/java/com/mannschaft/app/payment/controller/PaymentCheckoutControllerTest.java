@@ -234,7 +234,7 @@ class PaymentCheckoutControllerTest {
     @Test
     @DisplayName("beneficiaryUserId が null → 400 Bad Request（バリデーションエラー）")
     void createConnectCheckout_nullBeneficiary_400() throws Exception {
-        String body = "{\"idempotencyKey\":\"some-key\"}"; // beneficiaryUserId を省略
+        String body = objectMapper.writeValueAsString(Map.of("approvalId", APPROVAL_ID));
 
         mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", ITEM_ID)
                         .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, VERIFIED_ACCESS)
