@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.mannschaft.app.auth.dto.LoginRequest;
+import com.mannschaft.app.auth.dto.LoginResponse;
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.support.test.BoundSqlCapture;
 import jakarta.persistence.EntityManager;
 import java.sql.DriverManager;
 import java.util.Map;
@@ -23,6 +27,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -76,6 +81,7 @@ class UserEmailRotationTransactionMySqlIT {
     @Autowired private com.mannschaft.app.common.EncryptionService encryptionService;
     @Autowired private UserEmailLookup emailLookup;
     @Autowired private AuthService authService;
+    @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private UserEmailRotationPageVerifier pageVerifier;
     @Autowired private UserEmailRotationPageBackfill pageBackfill;
     @Autowired private UserEmailRotationFullVerifier fullVerifier;
@@ -357,6 +363,73 @@ class UserEmailRotationTransactionMySqlIT {
             jdbc.update("INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_slot, "
                             + "active_key_id, migration_state, migration_epoch) VALUES (1, ?, 'A', ?, 'SINGLE', 0)",
                     emailKeys.current("users.email.lookup-key-check:v1"), emailKeys.currentId());
+        }
+    }
+
+    @Test
+    void loginKeepsMatchingWhilePendingLookupIsBackfilled() throws Exception {
+        String email = "duallogin-" + UUID.randomUUID() + "@example.test";
+        String password = "Passw0rd!";
+        var fixture = users.saveAndFlush(UserEntity.builder().email(email)
+                .passwordHash(passwordEncoder.encode(password)).lastName("照合").firstName("試験")
+                .displayName("照合試験").status(UserEntity.UserStatus.ACTIVE).isSearchable(true)
+                .locale("ja").timezone("Asia/Tokyo").build());
+        Long userId = fixture.getId();
+        UUID operation = UUID.randomUUID();
+        var admin = new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+        var adminSql = new JdbcTemplate(admin);
+        var reached = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            adminSql.execute("CREATE USER 'rotation_snapshot_fixture'@'%' "
+                    + "IDENTIFIED BY 'synthetic-snapshot-password' ACCOUNT LOCK");
+            adminSql.execute("ALTER USER IF EXISTS 'root'@'localhost' ACCOUNT LOCK");
+            setDualState();
+            insertBackfillOperation(operation, userId - 1, userId);
+            jdbc.update("UPDATE user_email_rotation_operations "
+                            + "SET legacy_writer_user = 'rotation_snapshot_fixture', legacy_writer_host = '%', "
+                            + "current_writer_user = SUBSTRING_INDEX(CURRENT_USER(), '@', 1), "
+                            + "current_writer_host = SUBSTRING_INDEX(CURRENT_USER(), '@', -1) WHERE id = UUID_TO_BIN(?)", operation.toString());
+            long epoch = jdbc.queryForObject("SELECT migration_epoch FROM user_email_key_metadata "
+                    + "WHERE singleton_key = 1", Long.class);
+            assertThat(jdbc.queryForObject("SELECT email_lookup_next IS NULL FROM users WHERE id = ?",
+                    Boolean.class, userId)).isTrue();
+            String originalCiphertext = jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?",
+                    String.class, userId);
+            var slots = emailLookup.dualValues(email, UserEmailLookup.Slot.A);
+
+            var login = pool.submit(() -> {
+                try (var ignored = BoundSqlCapture.pauseAfterEmailSnapshot(reached, release)) {
+                    return authService.login(new LoginRequest(email, password, false, null),
+                            "127.0.0.1", "synthetic-test").getData();
+                }
+            });
+            assertThat(reached.await(30, TimeUnit.SECONDS)).isTrue();
+
+            // 初回 SELECT の直後に管理補完を別接続で確定し、同じアドレスの予備列だけを埋める。
+            var maintenance = new UserEmailRotationMaintenance(admin, emailKeys, encryptionService);
+            var page = maintenance.backfill(operation, epoch, 1);
+            assertThat(page.count()).isEqualTo(1);
+            assertThat(page.lastId()).isEqualTo(userId);
+            assertThat(jdbc.queryForObject("SELECT email_lookup = ? AND email_lookup_next = ? "
+                            + "AND BINARY email_ciphertext = BINARY ? FROM users WHERE id = ?",
+                    Boolean.class, slots.a(), slots.b(), originalCiphertext, userId)).isTrue();
+
+            release.countDown();
+            assertThat(login.get(30, TimeUnit.SECONDS)).isInstanceOfSatisfying(LoginResponse.class, response -> {
+                assertThat(response.getUserId()).isEqualTo(userId);
+                assertThat(response.getEmail()).isEqualTo(email);
+            });
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertThat(pool.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
+            jdbc.update("DELETE FROM user_email_rotation_operations WHERE id = UUID_TO_BIN(?)", operation.toString());
+            clearDualState();
+            jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+            adminSql.execute("DROP USER IF EXISTS 'rotation_snapshot_fixture'@'%'");
         }
     }
 
