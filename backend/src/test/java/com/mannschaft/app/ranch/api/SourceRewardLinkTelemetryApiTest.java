@@ -21,7 +21,7 @@ class SourceRewardLinkTelemetryApiTest {
 
     private static final String METRIC = "ranch.source.link.unavailable";
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    private final Logger logger = (Logger) LoggerFactory.getLogger(SourceRewardLinkTelemetry.class);
+    private final Logger logger = (Logger) LoggerFactory.getLogger("com.mannschaft.app.common.ranchsource.SourceRewardLinkTelemetry");
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
     private Level originalLevel;
 
