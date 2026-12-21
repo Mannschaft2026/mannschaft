@@ -17,7 +17,7 @@ public class EscrowRefundWithdrawalEvidenceService {
     public record Succeeded(EscrowRefundDetails refund, EscrowReversalDetails reversal) {}
 
     /** 既に登録された個別返金を確認する。成立証拠が揃わない場合は照合待ちを維持する。 */
-    public Optional<Succeeded> findSucceeded(EscrowRefundAttempt attempt, String knownRefundId) {
+    Optional<Succeeded> findSucceeded(EscrowRefundAttempt attempt, String knownRefundId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         if (knownRefundId == null || knownRefundId.isBlank()
                 || !hasPayerSnapshot(attempt) || attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED) {

@@ -17,14 +17,14 @@ class EscrowRefundAccounting {
     private final LedgerEntryRepository ledger;
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public ConnectChargeService.RefundResult record(EscrowTransactionEntity escrow, RefundEntity refund,
+    ConnectChargeService.RefundResult record(EscrowTransactionEntity escrow, RefundEntity refund,
             List<LedgerEntryEntity> entries, long residualBefore) {
         return recordRefund(escrow, refund, entries, residualBefore);
     }
 
     /** 対象エスクローと試行をロックし、外部の成立証拠と保存済み内容を確認した退会処理専用。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<ConnectChargeService.RefundResult> recordUnrecordedPayerRefund(EscrowTransactionEntity escrow,
+    Optional<ConnectChargeService.RefundResult> recordUnrecordedPayerRefund(EscrowTransactionEntity escrow,
             EscrowRefundAttempt attempt, EscrowRefundWithdrawalEvidenceService.Succeeded evidence) {
         var refundId = evidence.refund().refundId();
         var existing = refunds.findByEscrowTransactionId(escrow.getId());
