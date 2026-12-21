@@ -13,9 +13,12 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
 
 /**
  * 試練隊（第2陣）I群（冪等性）: provision / retry-provision / reconcile-provision に限った
@@ -91,5 +94,46 @@ class PriceRevisionProvisionIdempotencyLeaseTest {
         var captor = org.mockito.ArgumentCaptor.forClass(BillingIdempotencyRecord.class);
         verify(repository).reserve(captor.capture());
         assertThat(captor.getValue().leaseExpiresAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+    }
+
+    @Test
+    @DisplayName("価格準備のlease延長は現在ownerと有効期限をCASし、失効済みownerを復活させない")
+    void 延長_現在ownerと有効期限を検査する() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        given(repository.renewLease(eq(id), eq("owner-1"), eq(NOW),
+                eq(NOW.plus(PROVISION_LEASE_DURATION)))).willReturn(1, 0);
+
+        BillingDurableIdempotencyService idempotencyService = service(Clock.fixed(NOW, ZoneOffset.UTC));
+        assertThat(idempotencyService.renew(id, "owner-1", PROVISION_LEASE_DURATION)).isTrue();
+        assertThat(idempotencyService.renew(id, "owner-1", PROVISION_LEASE_DURATION)).isFalse();
+    }
+
+    @Test
+    @DisplayName("ONの価格例外確定は期限切れownerの応答もFAILEDも保存しない")
+    void エラー確定_失効済みownerは保存callbackへ進まない() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        var idempotencyService = new BillingDurableIdempotencyService(Clock.fixed(NOW, ZoneOffset.UTC), repository, true);
+        java.util.concurrent.atomic.AtomicBoolean written = new java.util.concurrent.atomic.AtomicBoolean();
+
+        assertThatThrownBy(() -> idempotencyService.finishProvisionError(id, "expired-owner", PROVISION_LEASE_DURATION,
+                () -> written.set(true)))
+                .isInstanceOf(BillingPriceProvisionExecutionSessions.OwnershipLostException.class);
+        assertThat(written).isFalse();
+        verify(repository).renewLease(id, "expired-owner", NOW, NOW.plus(PROVISION_LEASE_DURATION));
+    }
+
+    @Test
+    void エラー確定_有効ownerは延長後に保存しOFFは従来どおり保存する() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        var onService = new BillingDurableIdempotencyService(Clock.fixed(NOW, ZoneOffset.UTC), repository, true);
+        given(repository.renewLease(id, "current-owner", NOW, NOW.plus(PROVISION_LEASE_DURATION))).willReturn(1);
+        java.util.concurrent.atomic.AtomicInteger written = new java.util.concurrent.atomic.AtomicInteger();
+
+        onService.finishProvisionError(id, "current-owner", PROVISION_LEASE_DURATION, written::incrementAndGet);
+        service(Clock.fixed(NOW, ZoneOffset.UTC))
+                .finishProvisionError(id, "legacy-owner", PROVISION_LEASE_DURATION, written::incrementAndGet);
+
+        assertThat(written.get()).isEqualTo(2);
+        verify(repository, never()).renewLease(id, "legacy-owner", NOW, NOW.plus(PROVISION_LEASE_DURATION));
     }
 }

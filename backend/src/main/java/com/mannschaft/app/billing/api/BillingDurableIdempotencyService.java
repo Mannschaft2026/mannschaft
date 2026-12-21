@@ -2,11 +2,14 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.common.BusinessException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -22,7 +25,6 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 class BillingDurableIdempotencyService {
 
     /** PROCESSING lease の保持期間。 */
@@ -35,6 +37,20 @@ class BillingDurableIdempotencyService {
     @Qualifier("wallClock")
     private final Clock clock;
     private final BillingApiIdempotencyRepository repository;
+    private final boolean priceRevisionHeartbeatEnabled;
+
+    BillingDurableIdempotencyService(Clock clock, BillingApiIdempotencyRepository repository) {
+        this(clock, repository, false);
+    }
+
+    @Autowired
+    BillingDurableIdempotencyService(@Qualifier("wallClock") Clock clock,
+            BillingApiIdempotencyRepository repository,
+            @Value("${mannschaft.billing.price-revision-heartbeat-enabled:false}") boolean priceRevisionHeartbeatEnabled) {
+        this.clock = clock;
+        this.repository = repository;
+        this.priceRevisionHeartbeatEnabled = priceRevisionHeartbeatEnabled;
+    }
 
     BillingIdempotencyDecision begin(long actorId, String httpMethod, String requestPath,
                                      String idempotencyKey, String requestHash, String leaseOwner) {
@@ -115,6 +131,21 @@ class BillingDurableIdempotencyService {
             // CAS 失敗＝lease を他者に奪われている。成功扱いにせず競合として返す。
             throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
         }
+    }
+
+    /** 価格準備の実行中だけ呼び、他のbilling操作の既定2分leaseは変更しない。 */
+    boolean renew(UUID id, String leaseOwner, Duration leaseDuration) {
+        Instant now = clock.instant();
+        return repository.renewLease(id, leaseOwner, now, now.plus(leaseDuration)) == 1;
+    }
+
+    /** 価格3EPの例外応答も、有効owner確認と保存を同じ短TXに含める。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void finishProvisionError(UUID id, String leaseOwner, Duration leaseDuration, Runnable writeError) {
+        if (priceRevisionHeartbeatEnabled && !renew(id, leaseOwner, leaseDuration)) {
+            throw new BillingPriceProvisionExecutionSessions.OwnershipLostException(null);
+        }
+        writeError.run();
     }
 
     /**

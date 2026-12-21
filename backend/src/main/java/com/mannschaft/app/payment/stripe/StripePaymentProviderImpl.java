@@ -222,6 +222,12 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     public ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
                                                           Map<String, String> metadata, String taxCode,
                                                           String idempotencyKey) {
+        return resolveOrCreateProduct(deterministicProductId, productName, metadata, taxCode, idempotencyKey, null);
+    }
+
+    @Override
+    public ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
+            Map<String, String> metadata, String taxCode, String idempotencyKey, Runnable ownershipCheck) {
         try {
             ProductCreateParams.Builder builder = ProductCreateParams.builder()
                     .setId(deterministicProductId)
@@ -231,13 +237,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 builder.setTaxCode(taxCode);
             }
             RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
-            Product product = Product.create(builder.build(), options);
+            Product product = priceRevisionCall(ownershipCheck, () -> Product.create(builder.build(), options));
             log.info("価格改定 Stripe Product 新規作成: id={}, name={}", product.getId(), productName);
             return new ProductResolutionInfo(product.getId(), true);
         } catch (InvalidRequestException e) {
             if (isResourceAlreadyExists(e)) {
                 try {
-                    Product existing = Product.retrieve(deterministicProductId, priceRevisionOptions().build());
+                    Product existing = priceRevisionCall(ownershipCheck,
+                            () -> Product.retrieve(deterministicProductId, priceRevisionOptions().build()));
                     log.info("価格改定 Stripe Product 解決（競合によりretrieveへ収束）: id={}", existing.getId());
                     return new ProductResolutionInfo(existing.getId(), false);
                 } catch (StripeException retrieveError) {
@@ -265,6 +272,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                                           String recurringInterval, int recurringIntervalCount,
                                           String taxBehavior, Map<String, String> metadata,
                                           String idempotencyKey) {
+        return createPriceForRevision(stripeProductId, unitAmount, currency, recurringInterval,
+                recurringIntervalCount, taxBehavior, metadata, idempotencyKey, null);
+    }
+
+    @Override
+    public String createPriceForRevision(String stripeProductId, long unitAmount, String currency,
+            String recurringInterval, int recurringIntervalCount, String taxBehavior,
+            Map<String, String> metadata, String idempotencyKey, Runnable ownershipCheck) {
         try {
             PriceCreateParams.Recurring.Interval interval = "year".equalsIgnoreCase(recurringInterval)
                     ? PriceCreateParams.Recurring.Interval.YEAR
@@ -284,7 +299,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     .putAllMetadata(metadata == null ? Map.of() : metadata)
                     .build();
             RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
-            Price price = Price.create(params, options);
+            Price price = priceRevisionCall(ownershipCheck, () -> Price.create(params, options));
             log.info("価格改定 Stripe Price 作成: id={}, productId={}, unitAmount={}",
                     price.getId(), stripeProductId, unitAmount);
             return price.getId();
@@ -301,15 +316,23 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     @Override
     public java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
             String revisionId, String bandId) {
+        return findPriceByRevisionAndBandMetadata(revisionId, bandId, null);
+    }
+
+    @Override
+    public java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
+            String revisionId, String bandId, Runnable ownershipCheck) {
         try {
             String query = "metadata['revisionId']:'" + revisionId + "' AND metadata['bandId']:'" + bandId + "'";
             PriceSearchParams params = PriceSearchParams.builder().setQuery(query).setLimit(1L).build();
-            PriceSearchResult result = Price.search(params, priceRevisionOptions().build());
+            PriceSearchResult result = priceRevisionCall(ownershipCheck,
+                    () -> Price.search(params, priceRevisionOptions().build()));
             if (result.getData().isEmpty()) {
                 return java.util.Optional.empty();
             }
             Price price = result.getData().get(0);
-            Product product = Product.retrieve(price.getProduct(), priceRevisionOptions().build());
+            Product product = priceRevisionCall(ownershipCheck,
+                    () -> Product.retrieve(price.getProduct(), priceRevisionOptions().build()));
             Price.Recurring recurring = price.getRecurring();
             long unitAmount = price.getUnitAmount() == null ? 0L : price.getUnitAmount();
             int intervalCount = recurring == null || recurring.getIntervalCount() == null
@@ -328,6 +351,27 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     private static RequestOptions.RequestOptionsBuilder priceRevisionOptions() {
         return RequestOptions.builder().setConnectTimeout(8_000).setReadTimeout(8_000).setMaxNetworkRetries(1);
+    }
+
+    /** SDKの再試行制御は維持し、各通信オペレーションの境界で所有権を確認する。 */
+    private static <T> T priceRevisionCall(Runnable ownershipCheck, PriceRevisionStripeOperation<T> operation)
+            throws StripeException {
+        if (ownershipCheck != null) {
+            ownershipCheck.run();
+        }
+        try {
+            return operation.execute();
+        } finally {
+            if (ownershipCheck != null) {
+                ownershipCheck.run();
+            }
+        }
+    }
+
+    /** checked例外を保持して既存のStripeエラー処理へ返す。 */
+    @FunctionalInterface
+    private interface PriceRevisionStripeOperation<T> {
+        T execute() throws StripeException;
     }
 
     @Override
