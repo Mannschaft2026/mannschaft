@@ -1,6 +1,6 @@
-package com.mannschaft.app.common.repository;
+package com.mannschaft.app.facility.repository;
 
-import com.mannschaft.app.common.entity.HolidayMasterEntity;
+import com.mannschaft.app.facility.entity.HolidayMasterEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
