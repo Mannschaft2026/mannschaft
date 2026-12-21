@@ -238,7 +238,9 @@ public class BillingContractOperationSagaService {
 
         return reserveTransactionTemplate.execute(tx -> {
             BillingContractEntity contract = lockContractForUpdate(command.contractId());
-            if (prepared != null) {
+            if (prepared != null || command.kind() == BillingOperationKind.PLAN_CHANGE
+                    || command.kind() == BillingOperationKind.MEMBER_REPRICE) {
+                // 価格照合は業務versionを進めないため、金額変更では既存Customer経路も最新化する。
                 // 呼び出し元が先に読み込んだ managed entity でも、ロック下の最新値で照合する。
                 entityManager.refresh(contract, LockModeType.PESSIMISTIC_WRITE);
                 if (contract.getDeletedAt() != null) {
