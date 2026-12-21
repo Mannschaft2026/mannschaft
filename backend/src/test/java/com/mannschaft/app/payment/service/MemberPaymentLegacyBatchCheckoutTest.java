@@ -5,10 +5,12 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.FeePolicy;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
+import com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +46,7 @@ class MemberPaymentLegacyBatchCheckoutTest {
         var valid = new MemberPaymentBatchApprovalService.Selection(1L, 10L);
         useSettledAttempt(valid);
         when(carts.quote(List.of(valid), actor, Map.of(valid, 0L)))
-                .thenReturn(new MemberPaymentBatchApprovalService.Cart(approved, List.of(mockLine()), null));
+                .thenReturn(new MemberPaymentBatchApprovalService.Cart(approved, List.of(approvedLine()), null));
 
         var response = service.checkoutLegacy(new BulkCheckoutRequest(1L, List.of(11L, 10L), approvalId), actor);
 
@@ -85,15 +87,17 @@ class MemberPaymentLegacyBatchCheckoutTest {
 
     private void useSettledAttempt(MemberPaymentBatchApprovalService.Selection valid) {
         var line = new MemberPaymentBatchAttemptService.Line(UUID.randomUUID(), valid.beneficiaryUserId(),
-                valid.paymentItemId(), mockLine(), 123L);
+                valid.paymentItemId(), approvedLine(), 123L);
         when(batches.findOwned(approvalId, actor))
                 .thenReturn(new MemberPaymentBatchAttemptService.Batch(approvalId, actor.userId(),
                         actor.sessionHash(), approved, List.of(line)));
     }
 
-    private MemberPaymentApprovalService.BatchLine mockLine() {
-        var line = mock(MemberPaymentApprovalService.BatchLine.class);
-        when(line.snapshot()).thenReturn(mock(com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot.class));
-        return line;
+    private MemberPaymentApprovalService.BatchLine approvedLine() {
+        var prepared = new MemberPaymentApprovalService.Prepared(null, 10L, "会費", 1L,
+                "受益者", "受領者", 1000L, 25L, 1025L, "JPY");
+        var snapshot = new ApprovedChargeSnapshot(1025L, "JPY", UUID.randomUUID(),
+                "acct_test", null, false, 50L, FeePolicy.defaultPolicy(), 0L);
+        return new MemberPaymentApprovalService.BatchLine(prepared, approved, snapshot, false);
     }
 }
