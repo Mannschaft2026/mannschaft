@@ -241,6 +241,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 承諾は古いAdminを読んだ取引でも降格後の現在権限で拒否する() {
+        transactionTemplate.executeWithoutResult(tx -> RoleSeedSupport.ensureCanonical(entityManager, "DEPUTY_ADMIN"));
         UUID handoverId = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId).handoverRequestId();
         Mockito.clearInvocations(billingPaymentGateway);
