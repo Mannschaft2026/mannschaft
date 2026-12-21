@@ -22,6 +22,7 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder(toBuilder = true)
 public class EscrowRefundAttempt extends UuidV7Entity {
     public enum Status { RESERVED, COMPLETED }
+    public enum PayerDispatchStage { READY, REVERSAL_DISPATCHED, REVERSAL_VERIFIED, REFUND_DISPATCHED }
     @Column(name = "approval_id", nullable = false, unique = true, columnDefinition = "BINARY(16)")
     private UUID approvalId;
     @Column(name = "escrow_id", nullable = false, columnDefinition = "BINARY(16)")
@@ -51,6 +52,12 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     private String stripeTransferId;
     @Column(name = "dispatch_started_at")
     private Instant dispatchStartedAt;
+    /** NULL の旧試行から未送信を推定しない。 */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payer_dispatch_stage", length = 24)
+    private PayerDispatchStage payerDispatchStage;
+    @Column(name = "stripe_transfer_reversal_id", length = 100)
+    private String stripeTransferReversalId;
     @Column(name = "stripe_refunded_before")
     private Long stripeRefundedBefore;
     @Column(name = "refund_sequence")
@@ -95,8 +102,35 @@ public class EscrowRefundAttempt extends UuidV7Entity {
                 || refundSequence == null || settlementAmount == null || residualBefore == null || stripeRefundedBefore == null) {
             throw new IllegalStateException("返金試行の送信正本がありません");
         }
+        if (feeBearer == FeeBearer.PAYER) {
+            if (payerDispatchStage != PayerDispatchStage.READY) {
+                throw new IllegalStateException("新方式の支払者負担返金が必要です");
+            }
+            payerDispatchStage = PayerDispatchStage.REVERSAL_DISPATCHED;
+        }
         dispatchStartedAt = Instant.now();
         updatedAt = dispatchStartedAt;
+    }
+
+    void recordPayerReversal(String reversalId) {
+        if (status != Status.RESERVED || feeBearer != FeeBearer.PAYER || dispatchStartedAt == null
+                || payerDispatchStage != PayerDispatchStage.REVERSAL_DISPATCHED
+                || stripeTransferReversalId != null || reversalId == null || reversalId.isBlank()) {
+            throw new IllegalStateException("送金巻戻しの確定に必要な情報がありません");
+        }
+        stripeTransferReversalId = reversalId;
+        payerDispatchStage = PayerDispatchStage.REVERSAL_VERIFIED;
+        updatedAt = Instant.now();
+    }
+
+    void claimPayerRefund() {
+        if (status != Status.RESERVED || feeBearer != FeeBearer.PAYER || dispatchStartedAt == null
+                || payerDispatchStage != PayerDispatchStage.REVERSAL_VERIFIED
+                || stripeTransferReversalId == null || stripeTransferReversalId.isBlank()) {
+            throw new IllegalStateException("支払者への返金の未送信を確定できません");
+        }
+        payerDispatchStage = PayerDispatchStage.REFUND_DISPATCHED;
+        updatedAt = Instant.now();
     }
 
     public void complete(ConnectChargeService.RefundResult result) {

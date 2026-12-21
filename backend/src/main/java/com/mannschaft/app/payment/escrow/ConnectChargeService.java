@@ -856,7 +856,7 @@ public class ConnectChargeService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                String reason, String reasonDetail, Long actorUserId) {
-        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, null, null, null);
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, null, null, null, false);
     }
 
     /** 承認予約・試行更新と同じ transaction に既存の返金処理を参加させる。 */
@@ -864,8 +864,12 @@ public class ConnectChargeService {
     public RefundResult refundInApprovedTransaction(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                                      String reason, String reasonDetail, Long actorUserId,
                                                      RefundQuote approvedQuote, UUID approvedAttemptId) {
-        if (approvedQuote == null || approvedAttemptId == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, approvedQuote, approvedAttemptId, null);
+        if (approvedQuote == null || approvedAttemptId == null
+                || ("REFUND".equals(approvedQuote.operation()) && approvedQuote.feeBearer() == FeeBearer.PAYER)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId,
+                approvedQuote, approvedAttemptId, null, false);
     }
 
     /** Stripe で確認済みの同一 Refund を記帳し、外部書込みは再実行しない。 */
@@ -878,12 +882,38 @@ public class ConnectChargeService {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId,
-                approvedQuote, approvedAttemptId, existing);
+                approvedQuote, approvedAttemptId, existing, false);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    String reverseApprovedPayerTransfer(EscrowRefundAttempt attempt, RefundQuote quote) {
+        if (attempt.getPayerDispatchStage() != EscrowRefundAttempt.PayerDispatchStage.REVERSAL_DISPATCHED
+                || quote.feeBearer() != FeeBearer.PAYER || !"REFUND".equals(quote.operation())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        stripePaymentProvider.reverseTransfer(quote.transferId(), quote.settlementAmount(),
+                "reversal-" + quote.escrowId() + "-" + quote.refundSequence(),
+                EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt));
+        return EscrowRefundRecoveryService.verifyPayerReversal(stripePaymentProvider, attempt).reversalId();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    RefundResult sendApprovedPayerRefund(EscrowRefundAttempt attempt, RefundQuote quote, Long actorUserId) {
+        if (attempt.getPayerDispatchStage() != EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED
+                || attempt.getStripeTransferReversalId() == null || attempt.getStatus() != EscrowRefundAttempt.Status.RESERVED
+                || !attempt.getActorUserId().equals(actorUserId) || quote.feeBearer() != FeeBearer.PAYER
+                || !"REFUND".equals(quote.operation())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        EscrowRefundRecoveryService.verifyPayerReversal(stripePaymentProvider, attempt);
+        return refundInternal(attempt.getEscrowId(), attempt.getRequestedAmount(), attempt.getFeeBearer(), attempt.getReason(),
+                attempt.getReasonDetail(), actorUserId, quote, attempt.getId(), null, true);
     }
 
     private RefundResult refundInternal(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                         String reason, String reasonDetail, Long actorUserId, RefundQuote approvedQuote,
-                                        UUID approvedAttemptId, StripePaymentProvider.ConnectRefundInfo recoveredRefund) {
+                                        UUID approvedAttemptId, StripePaymentProvider.ConnectRefundInfo recoveredRefund,
+                                        boolean payerReversalVerified) {
         EscrowTransactionEntity escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
@@ -942,12 +972,8 @@ public class ConnectChargeService {
             if (transferId == null || transferId.isBlank()) {
                 throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
             }
-            if (recoveredRefund != null) {
-                // 巻戻しの元試行照合は呼出元で完了済み。再送しない。
-            } else if (approvedAttemptId == null) {
+            if (recoveredRefund == null && !payerReversalVerified) {
                 stripePaymentProvider.reverseTransfer(transferId, refundAmount, "reversal-" + escrowId + "-" + seq);
-            } else {
-                stripePaymentProvider.reverseTransfer(transferId, refundAmount, "reversal-" + escrowId + "-" + seq, attemptMetadata);
             }
 
             // (2) 支払者へ R を返金（reverse_transfer=false: 比例 reverse を使わず明示巻き戻しで Mannschaft±0 を担保。

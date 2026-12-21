@@ -178,6 +178,44 @@ class ConnectChargeServiceRefundTest {
     }
 
     @Test
+    void 確定済みの巻戻しから続行する返金は同じ試行のRefundだけを送る() {
+        var svc = service();
+        givenPayeeResolves();
+        var captured = escrow(EscrowStatus.CAPTURED);
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
+        var quote = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
+        var attempt = EscrowRefundAttempt.builder().escrowId(ESCROW_ID).actorUserId(ACTOR_USER_ID)
+                .operation("REFUND").feeBearer(FeeBearer.PAYER).requestedAmount(100L).settlementAmount(100L)
+                .stripeRefundAmount(100L).currency("JPY").stripePaymentIntentId("pi_abc").stripeChargeId("ch_test")
+                .stripeTransferId("tr_xyz").status(EscrowRefundAttempt.Status.RESERVED).refundSequence(1)
+                .residualBefore(9750L).stripeRefundedBefore(0L)
+                .payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.READY).build();
+        attempt.setId(UUID.randomUUID());
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
+        var reversal = new StripePaymentProvider.EscrowReversalDetails("trr_same", "tr_xyz", 100L, "jpy", metadata);
+        given(stripePaymentProvider.findEscrowReversal("tr_xyz", attempt.getId().toString())).willReturn(Optional.of(reversal));
+        given(stripePaymentProvider.retrieveEscrowReversal("tr_xyz", "trr_same")).willReturn(reversal);
+        String refundKey = "refund-" + ESCROW_ID + "-1";
+        given(stripePaymentProvider.createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false, refundKey, metadata))
+                .willReturn(new StripePaymentProvider.ConnectRefundInfo("re_same", "pending"));
+
+        attempt.markSending();
+        attempt.recordPayerReversal(svc.reverseApprovedPayerTransfer(attempt, quote));
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(),
+                anyBoolean(), anyBoolean(), anyString(), any());
+        attempt.claimPayerRefund();
+        svc.sendApprovedPayerRefund(attempt, quote, ACTOR_USER_ID);
+
+        verify(stripePaymentProvider, times(1)).reverseTransfer("tr_xyz", 100L, "reversal-" + ESCROW_ID + "-1", metadata);
+        verify(stripePaymentProvider, times(1)).createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false,
+                refundKey, metadata);
+    }
+
+    @Test
     @DisplayName("CAPTURED 全額返金（支払者負担モデル・decouple）: 支払者へ transferAmount=9,750 返金（reverse_transfer=false/refund_application_fee=false）＋同額の TransferReversal で受取側±0/Mannschaft±0・REFUNDED・refunds PENDING・ledger 借貸一致(9,750)")
     void capturedFullRefund_payerBearsFee_decoupleReversalAndRefund() {
         ConnectChargeService svc = service();

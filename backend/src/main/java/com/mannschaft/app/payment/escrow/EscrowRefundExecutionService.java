@@ -18,8 +18,13 @@ public class EscrowRefundExecutionService {
     public ConnectChargeService.RefundResult execute(UUID escrowId, UUID approvalId,
             EscrowRefundApprovalService.Request request, PaymentApprovalActor actor) {
         approvals.reserve(escrowId, approvalId, request, actor);
-        if (!submission.claim(escrowId, approvalId, request, actor)) {
+        var claim = submission.claim(escrowId, approvalId, request, actor);
+        if (claim == EscrowRefundSubmissionService.Claim.BLOCKED) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        if (claim == EscrowRefundSubmissionService.Claim.PAYER_REVERSAL) {
+            submission.sendPayerReversal(escrowId, approvalId, request, actor);
+            submission.claimPayerRefund(escrowId, approvalId, request, actor);
         }
         return submission.submit(escrowId, approvalId, request, actor);
     }

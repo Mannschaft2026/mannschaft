@@ -39,8 +39,12 @@ public class EscrowRefundWithdrawalEvidenceService {
                 || charge.refundedMinor() < previouslyRefunded || charge.refundedMinor() > charge.capturedMinor()
                 || charge.refundedMinor() - previouslyRefunded < refund.amountMinor()) return Optional.empty();
 
-        return stripe.findEscrowReversal(attempt.getStripeTransferId(), attempt.getId().toString())
-                .filter(reversal -> reversal.reversalId() != null && !reversal.reversalId().isBlank()
+        String knownReversalId = attempt.getStripeTransferReversalId();
+        var reversalEvidence = knownReversalId == null
+                ? stripe.findEscrowReversal(attempt.getStripeTransferId(), attempt.getId().toString())
+                : Optional.ofNullable(stripe.retrieveEscrowReversal(attempt.getStripeTransferId(), knownReversalId));
+        return reversalEvidence.filter(reversal -> reversal.reversalId() != null && !reversal.reversalId().isBlank()
+                        && (knownReversalId == null || knownReversalId.equals(reversal.reversalId()))
                         && attempt.getStripeTransferId().equals(reversal.transferId())
                         && attempt.getSettlementAmount() == reversal.amountMinor()
                         && attempt.getCurrency().equalsIgnoreCase(reversal.currency()) && metadata.equals(reversal.metadata()))

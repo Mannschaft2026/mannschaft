@@ -19,5 +19,12 @@ public class EscrowRefundReauthorizationEntity extends UuidV7Entity {
     @Column(name = "binding_hash", nullable = false, length = 64) private String bindingHash;
     @Column(name = "stripe_refund_id", length = 100) private String stripeRefundId;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt;
+    void recordSentRefund(String refundId) {
+        if (stripeRefundId != null || refundId == null || refundId.isBlank()) {
+            throw new IllegalStateException("再承認と返金の紐付けが正しくありません");
+        }
+        stripeRefundId = refundId;
+    }
+
     @PrePersist void created() { if (createdAt == null) createdAt = Instant.now(); }
 }

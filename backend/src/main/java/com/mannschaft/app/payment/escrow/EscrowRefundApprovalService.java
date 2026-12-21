@@ -114,7 +114,9 @@ public class EscrowRefundApprovalService {
                 .refundSequence(quote.refundSequence()).settlementAmount(quote.settlementAmount())
                 .residualBefore(quote.residualBefore())
                 .requestedAmount(normalized.amount()).feeBearer(normalized.feeBearer()).reason(normalized.reason())
-                .reasonDetail(normalized.reasonDetail()).status(EscrowRefundAttempt.Status.RESERVED).build());
+                .reasonDetail(normalized.reasonDetail()).status(EscrowRefundAttempt.Status.RESERVED)
+                .payerDispatchStage(charge != null && quote.feeBearer() == FeeBearer.PAYER
+                        ? EscrowRefundAttempt.PayerDispatchStage.READY : null).build());
         return attempt.getId();
     }
 
