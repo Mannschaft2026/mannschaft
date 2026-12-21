@@ -18,6 +18,7 @@ import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
 import com.mannschaft.app.reservation.service.ReservationPendingExpireProgressService.RunState;
 import com.mannschaft.app.reservation.service.ReservationPendingExpireService.PendingExpireUnit;
 import com.mannschaft.app.reservation.service.ReservationPendingExpireService.ScanEntry;
+import com.mannschaft.app.team.api.TeamTimezoneResolverApi;
 import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -110,7 +111,8 @@ class ReservationPendingExpireActionUrlSlugTest {
         given(reservationRepository.pendingExpireElapsedHours(any(), any())).willReturn(100L);
         given(policyRepository.findPendingExpirePolicyForUpdate(anyLong())).willReturn(Optional.empty());
         // 枠開始の判定（陣 A2b AC9 の再開時の下限）は実際の壁時計→瞬間の変換で行う（枠は未来なので通知される）。
-        TeamTimezoneResolver realResolver = new TeamTimezoneResolver(null);
+        var realResolver = new TeamTimezoneResolverApi(
+                new com.mannschaft.app.team.service.TeamTimezoneResolver(null));
         lenient().when(timezoneResolver.toInstant(
                         any(LocalDate.class), any(LocalTime.class), any(ZoneId.class)))
                 .thenAnswer(inv -> realResolver.toInstant(

@@ -7,6 +7,7 @@ import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
 import com.mannschaft.app.reservation.event.ReservationReminderDispatchEvent;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
 import com.mannschaft.app.reservation.repository.ReservationSlotRepository;
+import com.mannschaft.app.team.api.TeamTimezoneResolverApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -64,7 +65,8 @@ class ReservationReminderDispatchBatchServiceTest {
     private ReservationReminderDispatchRunner reminderRunner;
 
     /** 実 TZ 計算（toInstant）は本物を使い、チームの TZ 解決だけを差し替える。 */
-    private final TeamTimezoneResolver timezoneResolver = spy(new TeamTimezoneResolver(null));
+    private final TeamTimezoneResolver timezoneResolver = spy(new TeamTimezoneResolver(new TeamTimezoneResolverApi(
+            new com.mannschaft.app.team.service.TeamTimezoneResolver(null))));
 
     /** 現在時刻 = 2026-04-01 09:00 JST（既定の枠 2026-04-02 10:00 JST は未来）。 */
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-04-01T00:00:00Z"), java.time.ZoneOffset.UTC);

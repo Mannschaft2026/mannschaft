@@ -2,7 +2,7 @@ package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
-import com.mannschaft.app.team.repository.TeamRepository;
+import com.mannschaft.app.team.api.TeamTimezoneResolverApi;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
 import com.mannschaft.app.reservation.dto.GenerateSlotsResponse;
 import com.mannschaft.app.reservation.entity.ReservationBusinessHourEntity;
@@ -116,7 +116,8 @@ class ReservationSlotGenerationServiceTest {
 
     @Test
     void newYorkDstGapIsRejectedAndOverlapUsesDeterministicEarlierOffset() {
-        TeamTimezoneResolver resolver = new TeamTimezoneResolver(org.mockito.Mockito.mock(TeamRepository.class));
+        var resolver = new TeamTimezoneResolver(new TeamTimezoneResolverApi(
+                new com.mannschaft.app.team.service.TeamTimezoneResolver(null)));
         assertThatThrownBy(() -> resolver.toInstant(LocalDate.of(2026, 3, 8), LocalTime.of(2, 30),
                 ZoneId.of("America/New_York"))).isInstanceOf(DateTimeException.class);
         assertThat(resolver.toInstant(LocalDate.of(2026, 11, 1), LocalTime.of(1, 30),

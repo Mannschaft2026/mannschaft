@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
+import com.mannschaft.app.team.api.TeamTimezoneResolverApi;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -92,12 +93,14 @@ class ReservationRecurringBlockedTimeServiceTest {
     @BeforeEach
     void setUp() {
         // 本テストは force を使わない従来経路のみを見るため、slotService / eventPublisher は呼ばれない。
+        teamTimezoneResolver = new TeamTimezoneResolver(new TeamTimezoneResolverApi(
+                new com.mannschaft.app.team.service.TeamTimezoneResolver(teamRepository)));
         service = new ReservationRecurringBlockedTimeService(
                 ruleRepository, lineRepository, reservationRepository, unavailabilityChecker,
                 nameResolverService, auditLogService, slotRepository,
                 org.mockito.Mockito.mock(ReservationSlotService.class),
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
-                clock, teamTimezoneResolver = new TeamTimezoneResolver(teamRepository));
+                clock, teamTimezoneResolver);
     }
 
     private CreateRecurringBlockedTimeRequest createRequest(
