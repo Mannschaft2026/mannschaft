@@ -4,6 +4,8 @@ import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.auth.service.UserEmailKeySet;
 import com.mannschaft.app.auth.service.UserEmailRotationSchemaCheck;
 import com.mannschaft.app.auth.service.UserEmailRotationState;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -12,9 +14,12 @@ import java.sql.Statement;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Set;
+import org.springframework.core.io.ClassPathResource;
 
 /** 旧版を停止した後のバックフィルと、別段階の検算・切替。 */
 final class UserEmailMigration {
+    private static final String CUTOVER_DDL = "db/maintenance/V305.20261220000000__cutover_user_email.sql";
+
     private UserEmailMigration() { }
 
     static boolean isEmpty(Connection connection) throws SQLException {
@@ -121,9 +126,9 @@ final class UserEmailMigration {
         if (cutover) {
             // 制約と旧列撤去は暗号文と照合値の全件検算後に行う。
             try (Statement s = c.createStatement()) {
-                s.execute("ALTER TABLE users MODIFY email_ciphertext TEXT NOT NULL, "
-                        + "MODIFY email_lookup VARCHAR(64) NOT NULL, "
-                        + "ADD CONSTRAINT uq_users_email_lookup UNIQUE (email_lookup), DROP COLUMN email");
+                s.execute(new ClassPathResource(CUTOVER_DDL).getContentAsString(StandardCharsets.UTF_8));
+            } catch (IOException failure) {
+                throw new IllegalStateException("メール保守切替のDDLを読み込めません", failure);
             }
         }
     }

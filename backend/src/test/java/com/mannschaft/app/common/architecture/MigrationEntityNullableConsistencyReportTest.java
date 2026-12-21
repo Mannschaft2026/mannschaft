@@ -103,6 +103,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MigrationEntityNullableConsistencyReportTest {
 
     private static final Path MIGRATION_DIR = Paths.get("src", "main", "resources", "db", "migration");
+    private static final Path MAINTENANCE_DDL_DIR = MIGRATION_DIR.resolveSibling("maintenance");
     private static final Path ENTITY_ROOT = Paths.get("src", "main", "java");
 
     private static final Pattern FILE_VERSION = Pattern.compile("^V(\\d+)\\.(\\d+)__");
@@ -221,8 +222,11 @@ class MigrationEntityNullableConsistencyReportTest {
     /** table.column -> 最終的な nullable（true=NULL許容 / false=NOT NULL）。 */
     static Map<String, Boolean> buildMigrationNullableMap() throws IOException {
         Map<String, Boolean> state = new LinkedHashMap<>();
+        List<Path> schemaFiles = listMigrationFilesInApplyOrder(MIGRATION_DIR);
+        // メール移行では Flyway が展開した列を全件検算し、保守切替で必須制約を確定する。
+        schemaFiles.addAll(listMigrationFilesInApplyOrder(MAINTENANCE_DDL_DIR));
 
-        for (Path file : listMigrationFilesInApplyOrder(MIGRATION_DIR)) {
+        for (Path file : schemaFiles) {
             String raw = Files.readString(file, StandardCharsets.UTF_8);
             String sql = SqlTextScanningUtils.blankOutTemporaryTables(SqlTextScanningUtils.stripComments(raw));
 
