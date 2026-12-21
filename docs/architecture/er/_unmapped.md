@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 15
+- テーブル数: 16
 - ビュー数: 8
 
 ## ER 図
@@ -86,6 +86,10 @@ erDiagram
         bigint shift_schedule_id "ID参照"
         bigint user_id "ID参照"
     }
+    user_email_rotation_operations {
+        binary id PK
+        tinyint active_key UK
+    }
     billing_contract_operations
     billing_contracts
     billing_customers
@@ -163,6 +167,8 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `shift_budget_publication_executions` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `execution_id` | 参照先テーブルを特定できない |
 | `shift_budget_publication_operations` | `slot_id` | 参照先テーブルを特定できない |
+| `user_email_rotation_operations` | `high_water_id` | 参照先テーブルを特定できない |
+| `user_email_rotation_operations` | `last_committed_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -414,6 +420,33 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `touched_at` | `datetime(6)` | NO | （なし） | 試行開始または予約取得時刻（UTC） |
 | `released_at` | `datetime(6)` | YES | NULL |  |
 | `current_key` | `tinyint` | YES | NULL |  |
+
+### `user_email_rotation_operations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `active_key` | `tinyint` | YES | NULL |  |
+| `source_epoch` | `bigint` | NO | （なし） |  |
+| `source_slot` | `char(1)` | NO | （なし） |  |
+| `target_slot` | `char(1)` | NO | （なし） |  |
+| `phase` | `varchar(32)` | NO | （なし） |  |
+| `high_water_id` | `bigint unsigned` | YES | NULL |  |
+| `last_committed_id` | `bigint unsigned` | YES | NULL |  |
+| `verified_epoch` | `bigint` | YES | NULL |  |
+| `verified_count` | `bigint unsigned` | YES | NULL |  |
+| `retire_after` | `datetime(6)` | YES | NULL |  |
+| `approval_ref` | `varchar(80)` | YES | NULL |  |
+| `promoted_epoch` | `bigint` | YES | NULL |  |
+| `retirement_epoch` | `bigint` | YES | NULL |  |
+| `discard_slot` | `char(1)` | YES | NULL |  |
+| `rollback_ref` | `varchar(80)` | YES | NULL |  |
+| `legacy_writer_user` | `varchar(32)` | YES | NULL |  |
+| `legacy_writer_host` | `varchar(255)` | YES | NULL |  |
+| `current_writer_user` | `varchar(32)` | YES | NULL |  |
+| `current_writer_host` | `varchar(255)` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
 
 ## ビュー
 
