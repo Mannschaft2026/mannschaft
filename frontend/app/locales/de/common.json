@@ -4006,6 +4006,10 @@
     "saved": "Gespeichert",
     "saveFailed": "Speichern konnte nicht bestätigt werden. Bitte neu laden.",
     "addProduct": "Produkt hinzufügen",
-    "remove": "Entfernen"
+    "remove": "Entfernen",
+    "retryHelp": "Das Speicherergebnis ist unbekannt. Wiederholen Sie denselben Vorgang.",
+    "retrySame": "Denselben Vorgang wiederholen",
+    "refreshExact": "Diese Kampagne aktualisieren",
+    "latest": "Bestätigter Stand"
   }
 }

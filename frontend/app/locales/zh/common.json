@@ -4006,6 +4006,10 @@
     "saved": "已保存",
     "saveFailed": "无法确认保存结果，请重新加载后确认。",
     "addProduct": "添加商品",
-    "remove": "移除"
+    "remove": "移除",
+    "retryHelp": "保存结果未知，请重试同一操作。",
+    "retrySame": "重试同一操作",
+    "refreshExact": "刷新此活动",
+    "latest": "已确认状态"
   }
 }

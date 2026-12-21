@@ -11,7 +11,7 @@ export function useCampaignApi() {
       return api<{ data: DiscountCampaignResponse[]; meta: { nextCursor: string | null; hasNext: boolean; limit: number } }>(`${BASE}${query.size ? `?${query}` : ''}`)
     },
     getCampaign: (id: string) => api<{ data: DiscountCampaignResponse }>(`${BASE}/${encodeURIComponent(id)}`),
-    createCampaign: (body: CampaignDraft) => api<{ data: DiscountCampaignResponse }>(BASE, { method: 'POST', body }),
+    createCampaign: (body: CampaignDraft, key: string) => api<{ data: DiscountCampaignResponse }>(BASE, { method: 'POST', body, headers: { 'Idempotency-Key': key } }),
     updateCampaign: (id: string, body: CampaignDraft & { expectedVersion: number }) =>
       api<{ data: DiscountCampaignResponse }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PUT', body }),
   }

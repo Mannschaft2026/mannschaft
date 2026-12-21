@@ -13,6 +13,11 @@ describe('割引キャンペーン下書き API', () => {
     expect(request).toHaveBeenCalledWith('/api/v1/system-admin/discount-campaigns?limit=20&cursor=a%2B%2F%3D')
     expect(result.meta.hasNext).toBe(false)
   })
+  it('作成には再試行で再利用する冪等キーを送る', async () => {
+    const body = { name: 'draft', products: [{ productKind: 'PLAN' as const, productKey: 'BASIC' }], scopeKinds: ['ORG' as const], startsAt: '2026-01-01T00:00:00Z', endsAt: '2026-02-01T00:00:00Z', discountBps: 1000, duration: 'FIRST_INVOICE' as const, months: null, usageLimit: null }
+    await useCampaignApi().createCampaign(body, 'operation-id')
+    expect(request).toHaveBeenCalledWith('/api/v1/system-admin/discount-campaigns', { method: 'POST', body, headers: { 'Idempotency-Key': 'operation-id' } })
+  })
   it('更新は UUID と version を含む契約を送る', async () => {
     const body = { name: 'draft', products: [{ productKind: 'PLAN' as const, productKey: 'BASIC' }], scopeKinds: ['ORG' as const], startsAt: '2026-01-01T00:00:00Z', endsAt: '2026-02-01T00:00:00Z', discountBps: 1000, duration: 'FIRST_INVOICE' as const, months: null, usageLimit: null, expectedVersion: 2 }
     await useCampaignApi().updateCampaign('uuid', body)

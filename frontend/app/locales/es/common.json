@@ -4006,6 +4006,10 @@
     "saved": "Guardado",
     "saveFailed": "No se pudo confirmar el guardado. Recarga para comprobarlo.",
     "addProduct": "Añadir producto",
-    "remove": "Quitar"
+    "remove": "Quitar",
+    "retryHelp": "El resultado del guardado es desconocido. Reintenta la misma operación.",
+    "retrySame": "Reintentar la misma operación",
+    "refreshExact": "Actualizar esta campaña",
+    "latest": "Estado confirmado"
   }
 }

@@ -11,7 +11,10 @@ const loading = ref(false)
 const failed = ref(false)
 const visible = ref(false)
 const submitting = ref(false)
-const saveUnknown = ref(false)
+type Pending = { kind: 'create'; key: string; body: CampaignDraft } | { kind: 'update'; id: string; body: CampaignDraft & { expectedVersion: number } }
+const pending = ref<Pending | null>(null)
+const saveUnknown = computed(() => pending.value !== null)
+const refreshed = ref<DiscountCampaignResponse | null>(null)
 const selected = ref<DiscountCampaignResponse | null>(null)
 const form = ref({ name: '', products: [{ productKind: 'PLAN' as 'PLAN' | 'ADDON', productKey: '' }], scopeKinds: ['ORG'] as ('USER' | 'TEAM' | 'ORG')[], startsAt: '', endsAt: '', discountBps: 1000, duration: 'FIRST_INVOICE' as 'FIRST_INVOICE' | 'MONTHS', months: 1, usageLimit: '' })
 
@@ -30,7 +33,6 @@ async function load(next?: string) {
     const result = await api.getCampaigns(next)
     campaigns.value = next ? [...campaigns.value, ...result.data] : result.data
     cursor.value = result.meta.hasNext ? result.meta.nextCursor : null
-    saveUnknown.value = false
   } catch {
     failed.value = true
     if (!next) campaigns.value = []
@@ -51,15 +53,46 @@ async function submit() {
   if (!f.name.trim() || (!f.products.length || f.products.some(p => !p.productKey.trim()) || !f.scopeKinds.length) || !f.startsAt || !f.endsAt || !Number.isInteger(f.discountBps) || f.discountBps < 1 || f.discountBps > 10000 || (f.duration === 'MONTHS' && (!Number.isInteger(f.months) || f.months < 1)) || (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) { showError(t('campaigns.invalid')); return }
   let startsAt: string
   let endsAt: string
-  try { startsAt = asUtc(f.startsAt); endsAt = asUtc(f.endsAt) } catch { showError(t('campaigns.invalid')); return }
-  if (startsAt >= endsAt) { showError(t('campaigns.invalid')); return }
+  try {
+    startsAt = selected.value && f.startsAt === asJst(selected.value.startsAt) ? selected.value.startsAt : asUtc(f.startsAt)
+    endsAt = selected.value && f.endsAt === asJst(selected.value.endsAt) ? selected.value.endsAt : asUtc(f.endsAt)
+  } catch { showError(t('campaigns.invalid')); return }
+  if (new Date(startsAt).getTime() >= new Date(endsAt).getTime()) { showError(t('campaigns.invalid')); return }
   const body: CampaignDraft = { name: f.name.trim(), products: f.products.map(p => ({ productKind: p.productKind, productKey: p.productKey.trim() })), scopeKinds: [...f.scopeKinds], startsAt, endsAt, discountBps: f.discountBps, duration: f.duration, months: f.duration === 'MONTHS' ? f.months : null, usageLimit: limit }
+  pending.value = selected.value
+    ? { kind: 'update', id: selected.value.id, body: { ...body, expectedVersion: selected.value.version } }
+    : { kind: 'create', key: crypto.randomUUID(), body }
+  await retryPending()
+}
+async function retryPending() {
+  if (submitting.value || !pending.value) return
+  const operation = pending.value
   submitting.value = true
   try {
-    if (selected.value) await api.updateCampaign(selected.value.id, { ...body, expectedVersion: selected.value.version })
-    else await api.createCampaign(body)
-    success(t('campaigns.saved')); visible.value = false; await load()
-  } catch { saveUnknown.value = true; visible.value = false; showError(t('campaigns.saveFailed')) }
+    const result = operation.kind === 'create'
+      ? await api.createCampaign(operation.body, operation.key)
+      : await api.updateCampaign(operation.id, operation.body)
+    pending.value = null
+    refreshed.value = result.data
+    visible.value = false
+    success(t('campaigns.saved'))
+    await load()
+  } catch {
+    visible.value = false
+    showError(t('campaigns.saveFailed'))
+  } finally { submitting.value = false }
+}
+async function refreshPendingUpdate() {
+  if (submitting.value || pending.value?.kind !== 'update') return
+  const operation = pending.value
+  submitting.value = true
+  try {
+    const result = await api.getCampaign(operation.id)
+    refreshed.value = result.data
+    pending.value = null
+    visible.value = false
+    await load()
+  } catch { showError(t('campaigns.loadFailed')) }
   finally { submitting.value = false }
 }
 onMounted(() => load())
@@ -69,7 +102,11 @@ onMounted(() => load())
   <div class="mx-auto max-w-6xl">
     <PageHeader :title="t('campaigns.title')" />
     <p class="mb-4">{{ t('campaigns.draftOnly') }}</p>
-    <div v-if="saveUnknown" role="alert">{{ t('campaigns.saveFailed') }} <Button :label="t('campaigns.retry')" @click="load()" /></div>
+    <div v-if="saveUnknown" role="alert">{{ t('campaigns.retryHelp') }}
+      <Button :label="t('campaigns.retrySame')" :disabled="submitting" @click="retryPending" />
+      <Button v-if="pending?.kind === 'update'" :label="t('campaigns.refreshExact')" :disabled="submitting" @click="refreshPendingUpdate" />
+    </div>
+    <p v-if="refreshed" role="status">{{ t('campaigns.latest') }}: {{ refreshed.name }} · {{ refreshed.id }} · v{{ refreshed.version }} · {{ refreshed.status }}</p>
     <Button :label="t('campaigns.create')" :disabled="saveUnknown" @click="open()" />
     <PageLoading v-if="loading" />
     <div v-else-if="failed" role="alert">{{ t('campaigns.loadFailed') }} <Button :label="t('campaigns.retry')" @click="load()" /></div>

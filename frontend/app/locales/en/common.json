@@ -4006,6 +4006,10 @@
     "saved": "Saved",
     "saveFailed": "Could not confirm save. Reload to check.",
     "addProduct": "Add product",
-    "remove": "Remove"
+    "remove": "Remove",
+    "retryHelp": "The save result is unknown. Retry the same operation.",
+    "retrySame": "Retry same operation",
+    "refreshExact": "Refresh this campaign",
+    "latest": "Confirmed state"
   }
 }

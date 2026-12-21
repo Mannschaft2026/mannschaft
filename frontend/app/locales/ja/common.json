@@ -4006,6 +4006,10 @@
     "saved": "保存しました",
     "saveFailed": "保存結果を確認できません。再読み込みして確認してください",
     "addProduct": "商品を追加",
-    "remove": "削除"
+    "remove": "削除",
+    "retryHelp": "保存結果が不明です。同じ操作を再試行してください。",
+    "retrySame": "同じ操作を再試行",
+    "refreshExact": "対象を最新取得",
+    "latest": "確認した状態"
   }
 }
