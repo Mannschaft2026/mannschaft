@@ -70,11 +70,6 @@ public class EscrowRefundAttempt extends UuidV7Entity {
     @Enumerated(EnumType.STRING)
     @Column(name = "fee_bearer", nullable = false, length = 8)
     private FeeBearer feeBearer;
-    @Enumerated(EnumType.STRING)
-    @Column(name = "payer_dispatch_stage", length = 24, insertable = false, updatable = false)
-    private PayerDispatchStage payerDispatchStage;
-    @Column(name = "stripe_transfer_reversal_id", length = 100, insertable = false, updatable = false)
-    private String stripeTransferReversalId;
     @Column(name = "reason", length = 32)
     private String reason;
     @Column(name = "reason_detail", length = 500)
