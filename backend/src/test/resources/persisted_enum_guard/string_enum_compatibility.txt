@@ -2292,6 +2292,10 @@ com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#RESERVED
 com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SENDING
 com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUBMITTED
 com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUCCEEDED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#READY
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REFUND_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_VERIFIED
 com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#COMPLETED
 com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#RESERVED
 com.mannschaft.app.payment.escrow.FeeBearer#PAYEE
