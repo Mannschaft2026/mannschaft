@@ -2,12 +2,15 @@ package com.mannschaft.app.billing;
 
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.Binding;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptanceTerms;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.ApprovedAcceptance;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.api.SavedPaymentIdentityLock;
 import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdentity;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,12 +24,16 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -39,11 +46,18 @@ class BillingHandoverAcceptanceApprovalTest {
     @Mock private BillingPayerHandoverRequestRepository requests;
     @Mock private BillingContractRepository contracts;
     @Mock private BillingOperationAuthorizer authorizer;
+    @Mock private UserOperationGuard users;
     @Mock private SavedPaymentIdentityLock paymentIdentityLock;
     @Mock private PaymentApprovalService approvals;
     @Mock private ApplicationEventPublisher events;
     @Spy private Clock clock = Clock.fixed(Instant.parse("2026-12-19T05:00:00Z"), ZoneOffset.UTC);
     @InjectMocks private BillingPayerHandoverTxService handovers;
+    private BillingPayerHandoverActorOperations operations;
+
+    @BeforeEach
+    void fixture() {
+        operations = new BillingPayerHandoverActorOperations(handovers, users, paymentIdentityLock);
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
@@ -63,27 +77,32 @@ class BillingHandoverAcceptanceApprovalTest {
                         "JPY", "quote", "pm_before"),
                 new AcceptanceTerms(contractId, "sub_old", "Mannschaft プラン: TEAM", 1900, firstChargeAt),
                 new SavedPaymentIdentity("cus_current", "pm_before"));
+        when(requests.findById(handoverId)).thenReturn(Optional.of(handover));
         when(requests.findByIdForUpdate(handoverId)).thenReturn(Optional.of(handover));
         when(contracts.findByIdForUpdate(contractId)).thenReturn(Optional.of(contract));
-        when(paymentIdentityLock.lockSavedPaymentIdentity(10L))
-                .thenReturn(hasUsablePaymentMethod
-                        ? Optional.of(new SavedPaymentIdentity("cus_current", "pm_after"))
-                        : Optional.empty());
+        when(users.withActiveUsers(eq(List.of(10L)), eq(ConnectionBudget.THREE), any()))
+                .thenAnswer(call -> call.<Supplier<?>>getArgument(2).get());
+        Optional<SavedPaymentIdentity> current = hasUsablePaymentMethod
+                ? Optional.of(new SavedPaymentIdentity("cus_current", "pm_after")) : Optional.empty();
+        when(paymentIdentityLock.withSavedPaymentIdentity(eq(10L), any()))
+                .thenAnswer(call -> call.<Function<Optional<SavedPaymentIdentity>, ?>>getArgument(1).apply(current));
 
         assertThatThrownBy(() -> {
             if (hasUsablePaymentMethod) {
-                handovers.transitionToAccepted(EntitlementScopeKind.TEAM, 60L, handoverId, 10L, approval);
+                operations.transitionToAccepted(EntitlementScopeKind.TEAM, 60L, handoverId, 10L, approval);
             } else {
-                handovers.transitionToRequiresPaymentMethod(EntitlementScopeKind.TEAM, 60L, handoverId, 10L, approval);
+                operations.transitionToRequiresPaymentMethod(EntitlementScopeKind.TEAM, 60L, handoverId, 10L, approval);
             }
         }).isInstanceOfSatisfying(BusinessException.class,
                 failure -> assertThat(failure.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
 
-        var order = inOrder(requests, authorizer, contracts, paymentIdentityLock);
+        var order = inOrder(requests, users, paymentIdentityLock, authorizer, contracts);
+        order.verify(requests).findById(handoverId);
+        order.verify(users).withActiveUsers(eq(List.of(10L)), eq(ConnectionBudget.THREE), any());
+        order.verify(paymentIdentityLock).withSavedPaymentIdentity(eq(10L), any());
         order.verify(requests).findByIdForUpdate(handoverId);
-        order.verify(authorizer).requireCurrentHandoverAdmin(10L, EntitlementScopeKind.TEAM, 60L, 11L);
+        order.verify(authorizer).requireCurrentHandoverAdmin(any(), eq(EntitlementScopeKind.TEAM), eq(60L), eq(11L));
         order.verify(contracts).findByIdForUpdate(contractId);
-        order.verify(paymentIdentityLock).lockSavedPaymentIdentity(10L);
         assertThat(handover.getStatus()).isEqualTo(PayerHandoverStatus.REQUESTED);
         verify(requests, never()).save(any());
         verify(contracts, never()).save(any());

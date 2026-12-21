@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.ApprovalBinding;
 import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPaymentGateway;
+import com.mannschaft.app.billing.BillingPayerHandoverActorOperations;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class BillingHandoverRevertApprovalService {
     private final BillingPayerHandoverTxService handovers;
+    private final BillingPayerHandoverActorOperations actorOperations;
     private final BillingPaymentGateway gateway;
     private final PaymentApprovalService approvals;
     private final Clock clock;
@@ -44,7 +46,7 @@ class BillingHandoverRevertApprovalService {
     BillingHandoverRevertApproval requireApproval(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
                                                  PaymentApprovalActor actor, UUID id) {
         if (id == null) {
-            handovers.loadResumeContext(kind, scopeId, handoverId, actor.userId());
+            actorOperations.loadResumeContext(kind, scopeId, handoverId, actor.userId());
             throw BillingHandoverRevertApproval.required();
         }
         return resolve(kind, scopeId, handoverId, actor, id);

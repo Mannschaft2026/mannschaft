@@ -10,6 +10,7 @@ import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPaymentGateway;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
+import com.mannschaft.app.billing.BillingPayerHandoverActorOperations;
 import com.mannschaft.app.billing.BillingPayerHandoverRequestRepository;
 import com.mannschaft.app.billing.BillingPayerHandoverService;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService;
@@ -27,6 +28,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,9 +39,12 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 
 import java.time.Clock;
@@ -78,6 +83,9 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     @Autowired private BillingContractRepository contracts;
     @Autowired private BillingPayerHandoverRequestRepository requests;
     @Autowired private BillingPayerHandoverService service;
+    @Autowired private BillingPayerHandoverActorOperations actorOperations;
+    @Autowired private TransactionTemplate transaction;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private BillingPayerHandoverTxService handoverTxService;
     @Autowired private Clock clock;
     @Autowired private AuthTokenService tokens;
@@ -91,6 +99,7 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     private long candidate;
     private long otherScopeAdmin;
     private long unprivileged;
+    private boolean fixtureCommitted;
 
     @BeforeAll
     static void startApprovalValkey() {
@@ -179,21 +188,14 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         grantAdmin(owner, kind, SCOPE_A);
         grantAdmin(candidate, kind, SCOPE_A);
         UUID handoverId = prepareManualHandover(kind).handoverId();
-        var handover = requests.findById(handoverId).orElseThrow();
-        var oldContract = contracts.findById(handover.getOldContractId()).orElseThrow();
-        oldContract.setPspCustomerRef("cus_reapproval");
-        em.flush();
-        Instant due = oldContract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+        Instant due = setCustomerRefAndReadDue(handoverId, "cus_reapproval");
 
         var initial = verifiedApproval(kind, handoverId, owner, due, "pm_old", 3800L);
-        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
+        actorOperations.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
         assertThat(requests.findById(handoverId).orElseThrow().getCleanupRevertApproverUserId()).isEqualTo(owner);
 
-        em.createNativeQuery("DELETE FROM user_roles WHERE user_id = :id AND team_id = :scope")
-                .setParameter("id", owner).setParameter("scope", SCOPE_A).executeUpdate();
-        em.flush();
-        em.clear();
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ? AND team_id = ?", owner, SCOPE_A);
+        assertThat(actorOperations.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
         var paused = requests.findById(handoverId).orElseThrow();
         assertThat(paused.getCleanupRevertDispatched()).isFalse();
         assertThat(paused.getCleanupRevertReapprovalRequired()).isTrue();
@@ -204,15 +206,15 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
 
         var replacement = verifiedApproval(kind, handoverId, candidate, due, "pm_new", 4100L);
         assertThat(replacement.context().previousApprovalId()).isEqualTo(initial.id());
-        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, replacement);
+        actorOperations.reserveApprovedReversion(kind, SCOPE_A, handoverId, replacement);
         var rebound = requests.findById(handoverId).orElseThrow();
         assertThat(rebound.getStatus()).isEqualTo(PayerHandoverStatus.FAILING_CLEANUP);
         assertThat(rebound.getCleanupRevertApproverUserId()).isEqualTo(candidate);
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
+        assertThat(actorOperations.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
         assertThat(handoverTxService.finalizeApprovedReversion(handoverId, initial.id())).isFalse();
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isTrue();
+        assertThat(actorOperations.advanceUnsentReversion(handoverId, replacement.id(), false)).isTrue();
         assertThat(requests.findById(handoverId).orElseThrow().getCleanupRevertApproverUserId()).isNull();
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, replacement.id(), false)).isFalse();
+        assertThat(actorOperations.advanceUnsentReversion(handoverId, replacement.id(), false)).isFalse();
         assertThatThrownBy(() -> handoverTxService.loadRevertContext(kind, SCOPE_A, handoverId, candidate))
                 .isInstanceOfSatisfying(BusinessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE));
@@ -225,26 +227,42 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         grantAdmin(owner, kind, SCOPE_A);
         grantAdmin(candidate, kind, SCOPE_A);
         UUID handoverId = prepareManualHandover(kind).handoverId();
-        var handover = requests.findById(handoverId).orElseThrow();
-        var oldContract = contracts.findById(handover.getOldContractId()).orElseThrow();
-        oldContract.setPspCustomerRef("cus_purge_revert_approver");
-        em.flush();
-        Instant due = oldContract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+        Instant due = setCustomerRefAndReadDue(handoverId, "cus_purge_revert_approver");
         var initial = verifiedApproval(kind, handoverId, owner, due, "pm_old", 3800L);
-        handoverTxService.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
-        em.flush();
+        actorOperations.reserveApprovedReversion(kind, SCOPE_A, handoverId, initial);
 
-        assertThat(requests.clearRevertApprover(owner, PayerHandoverStatus.FAILING_CLEANUP, clock.instant()))
+        assertThat(transaction.<Integer>execute(status ->
+                requests.clearRevertApprover(owner, PayerHandoverStatus.FAILING_CLEANUP, clock.instant())))
                 .isEqualTo(1);
-        em.clear();
         var paused = requests.findById(handoverId).orElseThrow();
         assertThat(paused.getCleanupRevertApproverUserId()).isNull();
         assertThat(paused.getCleanupRevertDispatched()).isFalse();
         assertThat(paused.getCleanupRevertReapprovalRequired()).isTrue();
         assertThat(paused.getCleanupRevertApprovalId()).isEqualTo(initial.id());
         assertThat(paused.getOldPayerUserId()).isEqualTo(owner);
-        assertThat(handoverTxService.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
+        assertThat(actorOperations.advanceUnsentReversion(handoverId, initial.id(), false)).isFalse();
         verifyNoInteractions(billingPaymentGateway);
+    }
+
+    @AfterEach
+    void clearCommittedFixtures() {
+        if (!fixtureCommitted) return;
+        transaction.executeWithoutResult(status -> {
+            jdbc.update("DELETE FROM billing_payer_handover_requests WHERE old_payer_user_id = ?", owner);
+            jdbc.update("DELETE FROM billing_contracts WHERE payer_user_id IN (?, ?)", owner, candidate);
+            jdbc.update("DELETE FROM memberships WHERE user_id = ?", unprivileged);
+            jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?)", owner, candidate, otherScopeAdmin);
+            jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?)", owner, candidate, otherScopeAdmin, unprivileged);
+        });
+    }
+
+    private Instant setCustomerRefAndReadDue(UUID handoverId, String customerRef) {
+        return transaction.execute(status -> {
+            var handover = requests.findById(handoverId).orElseThrow();
+            var oldContract = contracts.findById(handover.getOldContractId()).orElseThrow();
+            oldContract.setPspCustomerRef(customerRef);
+            return oldContract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
+        });
     }
 
     private BillingHandoverRevertApproval verifiedApproval(EntitlementScopeKind kind, UUID handoverId,
@@ -305,8 +323,6 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
         mvc.perform(post(path(kind, SCOPE_A, handoverId)).with(user(Long.toString(owner)))
                         .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isOk());
-        em.flush();
-        em.clear();
         var resumed = requests.findById(handoverId).orElseThrow();
         assertThat(resumed.getStatus()).isEqualTo(PayerHandoverStatus.SWITCHING);
         assertThat(resumed.getNewContractId()).isEqualTo(prepared.newContractId());
@@ -323,13 +339,15 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
                 eq(candidate), eq(3800), anyString(), any(UUID.class), eq(contractId),
                 eq(handoverId), any(Instant.class), anyString(), anyString()))
                 .thenReturn(new CheckoutSessionInfo("cs_resume_authz", "https://checkout.stripe.test/resume"));
+        // 正式な受付は既存TXを保持している呼び出しを拒否する。フィクスチャを先にコミットする。
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        fixtureCommitted = true;
         var accepted = service.acceptHandover(kind, SCOPE_A, handoverId, candidate);
         assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
         String newSubscriptionRef = "sub_resume_new_" + UUID.randomUUID();
         service.onHandoverCheckoutCompleted(handoverId, newSubscriptionRef);
         assertThat(handoverTxService.markManualIntervention(handoverId)).isTrue();
-        em.flush();
-        em.clear();
         clearInvocations(billingPaymentGateway);
         return new ManualHandover(handoverId, accepted.newContractId(), newSubscriptionRef);
     }

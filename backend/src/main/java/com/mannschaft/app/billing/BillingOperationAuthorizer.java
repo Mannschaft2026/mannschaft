@@ -2,6 +2,7 @@ package com.mannschaft.app.billing;
 
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.auth.service.UserRowLockService.UserState;
+import com.mannschaft.app.billing.BillingPayerHandoverActorOperations.LockedActor;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -29,18 +30,25 @@ public class BillingOperationAuthorizer {
             Long operatorUserId,
             EntitlementScopeKind scopeKind,
             Long scopeId) {
-        if (!canManageUnderLock(operatorUserId, scopeKind, scopeId)) {
+        if (operatorUserId == null || scopeKind == null || scopeId == null
+                || userRowLockService.lock(operatorUserId) != UserState.ACTIVE
+                || !canManageForActiveUser(operatorUserId, scopeKind, scopeId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 
-    /** 失権を業務状態へ記録する呼び出し元向け。同じロックと権限判定を使う。 */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public boolean canManageUnderLock(Long operatorUserId, EntitlementScopeKind scopeKind, Long scopeId) {
-        if (operatorUserId == null || scopeKind == null || scopeId == null
-                || userRowLockService.lock(operatorUserId) != UserState.ACTIVE) {
-            return false;
+    void requireCanManageForLockedActor(LockedActor actor, EntitlementScopeKind scopeKind, Long scopeId) {
+        if (!canManageForLockedActor(actor, scopeKind, scopeId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+    }
+
+    /** 利用者行は外側の auth TX が保持し、ここでは scope の権限だけを確定中に確認する。 */
+    boolean canManageForLockedActor(LockedActor actor, EntitlementScopeKind scopeKind, Long scopeId) {
+        return scopeKind != null && scopeId != null && canManageForActiveUser(actor.id(), scopeKind, scopeId);
+    }
+
+    private boolean canManageForActiveUser(Long operatorUserId, EntitlementScopeKind scopeKind, Long scopeId) {
         if (scopeKind != EntitlementScopeKind.USER) {
             billingAccessRepository.lockAssignedPermissionGroups(operatorUserId, scopeKind, scopeId);
         }
@@ -71,12 +79,11 @@ public class BillingOperationAuthorizer {
 
     /** 引継ぎの承諾は、書込みトランザクションで確定時点の他の現役ADMINに限る。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    void requireCurrentHandoverAdmin(Long operatorUserId, EntitlementScopeKind scopeKind,
+    void requireCurrentHandoverAdmin(LockedActor actor, EntitlementScopeKind scopeKind,
                                      Long scopeId, Long oldPayerUserId) {
-        if (operatorUserId == null || operatorUserId.equals(oldPayerUserId) || scopeId == null
+        if (actor.id().equals(oldPayerUserId) || scopeId == null
                 || (scopeKind != EntitlementScopeKind.TEAM && scopeKind != EntitlementScopeKind.ORG)
-                || userRowLockService.lock(operatorUserId) != UserState.ACTIVE
-                || !billingAccessRepository.existsCurrentAdminUnderLock(operatorUserId, scopeKind, scopeId)) {
+                || !billingAccessRepository.existsCurrentAdminUnderLock(actor.id(), scopeKind, scopeId)) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR);
         }
     }

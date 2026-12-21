@@ -7,9 +7,11 @@ import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import java.util.Optional;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -149,9 +151,10 @@ public class PaymentMethodService implements SavedPaymentIdentityLock {
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public java.util.Optional<SavedPaymentIdentity> lockSavedPaymentIdentity(Long userId) {
-        return stripeCustomerRepository.lockByUserId(userId).map(this::savedPaymentIdentity);
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
+    public <T> T withSavedPaymentIdentity(Long userId, Function<Optional<SavedPaymentIdentity>, T> operation) {
+        // uq_sc_user の点検索で、行が未作成の場合も同じ userId の INSERT と直列化する。
+        return operation.apply(stripeCustomerRepository.lockByUserId(userId).map(this::savedPaymentIdentity));
     }
 
     private SavedPaymentIdentity savedPaymentIdentity(StripeCustomerEntity customer) {

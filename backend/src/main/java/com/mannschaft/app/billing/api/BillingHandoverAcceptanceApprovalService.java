@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.billing.BillingPayerHandoverActorOperations;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.BusinessException;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 class BillingHandoverAcceptanceApprovalService {
-    private final BillingPayerHandoverTxService handovers;
+    private final BillingPayerHandoverActorOperations handovers;
     private final PaymentMethodService paymentMethods;
     private final PaymentApprovalService approvals;
     private final ObjectMapper mapper;

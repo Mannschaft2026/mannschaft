@@ -3,6 +3,9 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.admin.entity.FeatureFlagEntity;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.UserOperationErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore.Binding;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
@@ -10,6 +13,7 @@ import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
 import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverAcceptResult;
 import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverRequestResult;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdentity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -20,13 +24,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -95,16 +104,19 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     @Autowired private CacheManager cacheManager;
     /** PR-4 5巡目 P1-4: 状態遷移そのものを実 DB で検証するため実 Bean を使う（モックでは何も保証されない）。 */
     @Autowired private BillingPayerHandoverTxService handoverTxService;
+    @Autowired private BillingPayerHandoverActorOperations actorOperations;
     @Autowired private BillingAccessRepository billingAccessRepository;
     @Autowired private UserRowLockService userRowLockService;
     @Autowired private BillingContractRepository billingContractRepository;
     @Autowired private BillingPayerHandoverRequestRepository handoverRequestRepository;
     @Autowired private ActiveContractPointerRepository activeContractPointerRepository;
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private Clock clock;
     @PersistenceContext private EntityManager entityManager;
 
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
+    @MockitoBean private PaymentApprovalService paymentApprovals;
 
     private Long oldPayerUserId;
     private Long adminAUserId;
@@ -152,6 +164,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                     .setParameter("scopeId", TEAM_ID).executeUpdate();
             entityManager.createNativeQuery("DELETE FROM user_roles WHERE team_id = :teamId")
                     .setParameter("teamId", TEAM_ID).executeUpdate();
+            jdbc.update("DELETE FROM stripe_customers WHERE user_id = ?", adminAUserId);
             entityManager.createNativeQuery("DELETE FROM users WHERE id IN (:a, :b, :c)")
                     .setParameter("a", oldPayerUserId)
                     .setParameter("b", adminAUserId)
@@ -239,6 +252,83 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         assertThat(planPointerContractId()).as("旧 pointer は無傷").isEqualTo(oldContractId);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void Billing確定トランザクションは利用者と保存カードが他の接続で保護されたまま完了する(
+            boolean cardExists) throws Exception {
+        String customerId = "cus_handover_lock_" + adminAUserId;
+        if (cardExists) {
+            jdbc.update("INSERT INTO stripe_customers (user_id, stripe_customer_id, default_payment_method, created_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                    adminAUserId, customerId, "pm_before");
+        }
+        UUID handoverId = handoverService.requestHandover(
+                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId).handoverRequestId();
+        var terms = actorOperations.validateAcceptable(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId)
+                .requireQuotedTerms();
+        var binding = new Binding(adminAUserId.toString(), "session", "handover", "TEAM:" + TEAM_ID,
+                handoverId.toString(), terms.monthlyJpy(), "JPY", "terms", "method");
+        var approval = new BillingPayerHandoverTxService.ApprovedAcceptance(UUID.randomUUID(), binding, terms,
+                cardExists ? new SavedPaymentIdentity(customerId, "pm_before") : null);
+
+        try (var competingWriter = Executors.newSingleThreadExecutor()) {
+            Mockito.doAnswer(call -> {
+                Future<?> waiting = competingWriter.submit(() -> jdbc.execute((ConnectionCallback<Void>) connection -> {
+                    int priorTimeout;
+                    try (var query = connection.createStatement();
+                         var variables = query.executeQuery("SELECT @@SESSION.innodb_lock_wait_timeout")) {
+                        variables.next();
+                        priorTimeout = variables.getInt(1);
+                    }
+                    boolean autoCommit = connection.getAutoCommit();
+                    connection.setAutoCommit(false);
+                    try (var settings = connection.createStatement()) {
+                        settings.execute("SET SESSION innodb_lock_wait_timeout = 1");
+                        try {
+                            try (var actor = connection.prepareStatement(
+                                    "SELECT id FROM users WHERE id = ? FOR UPDATE NOWAIT")) {
+                                actor.setLong(1, adminAUserId);
+                                assertThatThrownBy(() -> actor.executeQuery().close())
+                                        .isInstanceOfSatisfying(SQLException.class,
+                                                error -> assertThat(error.getErrorCode()).isEqualTo(3572));
+                            }
+                            String sql = cardExists
+                                    ? "UPDATE stripe_customers SET default_payment_method = 'pm_after' WHERE user_id = ?"
+                                    : """
+                                      INSERT INTO stripe_customers (user_id, stripe_customer_id, created_at)
+                                      VALUES (?, ?, CURRENT_TIMESTAMP)
+                                      """;
+                            try (var card = connection.prepareStatement(sql)) {
+                                card.setLong(1, adminAUserId);
+                                if (!cardExists) card.setString(2, customerId);
+                                assertThatThrownBy(card::executeUpdate).isInstanceOfSatisfying(SQLException.class,
+                                        error -> assertThat(error.getErrorCode()).isEqualTo(1205));
+                            }
+                        } finally {
+                            connection.rollback();
+                            settings.execute("SET SESSION innodb_lock_wait_timeout = " + priorTimeout);
+                        }
+                    } finally {
+                        connection.setAutoCommit(autoCommit);
+                    }
+                    return null;
+                }));
+                waiting.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                return null;
+            }).when(paymentApprovals).consume(approval.approvalId(), binding);
+
+            if (cardExists) {
+                actorOperations.transitionToAccepted(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId, approval);
+            } else {
+                actorOperations.transitionToRequiresPaymentMethod(
+                        EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId, approval);
+            }
+        }
+
+        Mockito.verify(paymentApprovals).consume(approval.approvalId(), binding);
+        var expected = cardExists ? PayerHandoverStatus.ACCEPTED : PayerHandoverStatus.REQUIRES_PAYMENT_METHOD;
+        assertThat(reloadHandover(handoverId).getStatus()).isEqualTo(expected);
+    }
+
     @Test
     void 承諾は古いAdminを読んだ取引でも降格後の現在権限で拒否する() {
         transactionTemplate.executeWithoutResult(tx -> RoleSeedSupport.ensureCanonical(entityManager, "DEPUTY_ADMIN"));
@@ -261,11 +351,15 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 assertThat(updated).isEqualTo(1);
             });
             assertThat(billingAccessRepository.existsAdmin(adminAUserId, EntitlementScopeKind.TEAM, TEAM_ID)).isTrue();
-            handoverTxService.transitionToAccepted(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
+            actorOperations.transitionToAccepted(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
         })).isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
-                .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR));
+                .isEqualTo(UserOperationErrorCode.UNAVAILABLE));
 
-        assertThatThrownBy(() -> handoverTxService.transitionToRequiresPaymentMethod(
+        assertThatThrownBy(() -> actorOperations.transitionToAccepted(
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId))
+                .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
+                        .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR));
+        assertThatThrownBy(() -> actorOperations.transitionToRequiresPaymentMethod(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId))
                 .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.getErrorCode())
                         .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR));
