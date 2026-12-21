@@ -22,11 +22,15 @@ function configuredKey() {
 }
 
 async function verifyEmailLookupState(conn) {
-  const { bytes, keyId } = configuredKey();
+  const configured = configuredKey();
   const [states] = await conn.execute(
     'SELECT active_slot, migration_state, active_key_id, lookup_key_check, pending_key_id, pending_key_check ' +
       'FROM user_email_key_metadata WHERE singleton_key = 1'
   );
+  return verifyEmailLookupRows(states, configured);
+}
+
+function verifyEmailLookupRows(states, { bytes, keyId } = configuredKey()) {
   const expected = crypto.createHmac('sha256', bytes).update('users.email.lookup-key-check:v1', 'utf8').digest('hex');
   if (states.length !== 1 || states[0].active_slot !== 'A' || states[0].migration_state !== 'SINGLE' ||
       states[0].active_key_id !== keyId || states[0].lookup_key_check !== expected ||
@@ -41,9 +45,13 @@ async function emailLookupForTest(conn, email) {
   const [[row]] = await conn.execute(
     'SELECT WEIGHT_STRING(CONVERT(? USING utf8mb4) COLLATE utf8mb4_0900_ai_ci) AS weight', [email]
   );
-  if (!Buffer.isBuffer(row.weight)) throw new Error('E2Eメール照合重みを取得できません');
-  return crypto.createHmac('sha256', bytes)
-    .update('users.email:v1:' + row.weight.toString('base64'), 'utf8').digest('hex');
+  return emailLookupFromWeight(bytes, row.weight);
 }
 
-module.exports = { emailLookupForTest, verifyEmailLookupState };
+function emailLookupFromWeight(bytes, weight) {
+  if (!Buffer.isBuffer(weight)) throw new Error('E2Eメール照合重みを取得できません');
+  return crypto.createHmac('sha256', bytes)
+    .update('users.email:v1:' + weight.toString('base64'), 'utf8').digest('hex');
+}
+
+module.exports = { emailLookupForTest, verifyEmailLookupState, verifyEmailLookupRows, emailLookupFromWeight };

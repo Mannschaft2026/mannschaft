@@ -9,6 +9,7 @@ import {
 import { execFileSync } from 'node:child_process'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
+import { cloneProtectedUser, type FixtureSqlValue } from './helpers/protected-user-clone'
 // 閉鎖先の判定は実装と同じ生成定数・判定関数を使う（パターンを spec に写すと閉鎖表の変更に追従しない）。
 import { matchesExtendedScopeClosure } from '../../../app/constants/featureGates'
 
@@ -290,9 +291,24 @@ const OTHER_TEAM_ADMIN: Account = { label: '他テナントのチーム管理者
 function sql(statement: string): string {
   return execFileSync(
     'docker',
-    ['exec', '-i', MYSQL_CONTAINER, 'sh', '-c', `MYSQL_PWD="\${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B "${MYSQL_DATABASE}"`],
+    ['exec', '-i', MYSQL_CONTAINER, 'sh', '-c',
+      'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B --raw "$1"',
+      'mysql', MYSQL_DATABASE],
     { input: statement, encoding: 'utf8', timeout: 60_000 },
   ).trim()
+}
+
+function bindFixtureValues(statement: string, values: FixtureSqlValue[]): string {
+  const segments = statement.split('?')
+  if (segments.length !== values.length + 1) throw new Error('合成利用者SQLの引数数が不正です')
+  return values.reduce<string>((query, value, index) => {
+    const literal = value === null
+      ? 'NULL'
+      : typeof value === 'number'
+        ? String(value)
+        : `CONVERT(X'${Buffer.from(value, 'utf8').toString('hex')}' USING utf8mb4)`
+    return query + literal + segments[index + 1]
+  }, segments[0]!)
 }
 
 interface RunActor extends Account {
@@ -311,16 +327,23 @@ const createdUsers: RunActor[] = []
 const createdMemberships: { admin: Account; teamSlug: string; userId: number; tokenId: number }[] = []
 let runActors: Promise<RunActors> | null = null
 
-function insertRunUser(role: string): RunActor {
+async function insertRunUser(role: string): Promise<RunActor> {
   const email = `e2e-a45-${role}-${RUN}@test.mannschaft.local`
-  const display = `A45${role}${RUN}`
-  sql(`INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, encryption_key_version,
-         locale, timezone, status, reporting_restricted, created_at, updated_at)
-       SELECT '${email}', password_hash, last_name, first_name, '${display}', 0, encryption_key_version,
-         'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()
-       FROM users WHERE email = 'e2e-dummy-1@test.mannschaft.local' AND deleted_at IS NULL;`)
-  const userId = Number(sql(`SELECT id FROM users WHERE email = '${email}';`))
-  expect(userId, `専用利用者 ${email} を作れた`).toBeGreaterThan(0)
+  const userId = await cloneProtectedUser({
+    scalar(statement, values) {
+      return sql(bindFixtureValues(statement, values)) || null
+    },
+    insert(statement, values) {
+      const [affectedRows, insertId] = sql(bindFixtureValues(statement, values)
+        + '; SELECT ROW_COUNT(), LAST_INSERT_ID();').split('\t').map(Number)
+      return { affectedRows: affectedRows ?? 0, insertId: insertId ?? 0 }
+    },
+  }, {
+    email,
+    templateEmail: 'e2e-dummy-1@test.mannschaft.local',
+    displayName: `A45${role}${RUN}`,
+    searchable: false,
+  })
   const actor = { label: `専用利用者（${role}）`, email, userId }
   createdUsers.push(actor)
   return actor
@@ -343,9 +366,9 @@ async function joinTeam(browser: Browser, admin: Account, teamSlug: string, acto
 /** この実行の専用利用者（初めて要るときに作る。--grep でどのテストを単独で流しても用意される）。 */
 function runActorsOf(browser: Browser): Promise<RunActors> {
   runActors ??= (async () => {
-    const member = insertRunUser('member')
-    const peer = insertRunUser('peer')
-    const outsider = insertRunUser('outsider')
+    const member = await insertRunUser('member')
+    const peer = await insertRunUser('peer')
+    const outsider = await insertRunUser('outsider')
     await joinTeam(browser, ADMIN, OWN_TEAM, member)
     await joinTeam(browser, ADMIN, OWN_TEAM, peer)
     await joinTeam(browser, OTHER_TEAM_ADMIN, OTHER_TEAM, outsider)
