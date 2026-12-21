@@ -1,12 +1,15 @@
 package com.mannschaft.app.support.test;
 
 import com.mannschaft.app.auth.service.UserEmailKeySet;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +19,7 @@ import org.springframework.stereotype.Component;
 @Profile("test")
 @ConditionalOnProperty(name = "spring.flyway.enabled", havingValue = "false")
 public class UserEmailTestMetadataInitializer implements ApplicationRunner {
+    private static final String OPERATION_TABLE = "CREATE TABLE user_email_rotation_operations";
     private final JdbcTemplate jdbc;
     private final UserEmailKeySet keys;
 
@@ -25,7 +29,18 @@ public class UserEmailTestMetadataInitializer implements ApplicationRunner {
     }
 
     @Override
-    public void run(ApplicationArguments args) {
+    public void run(ApplicationArguments args) throws IOException {
+        // 操作台帳は JPA 管理外。共有試験にも本番 migration と同じ操作表を用意する。
+        var migration = new ClassPathResource(
+                "db/migration/V305.20261220000000__add_user_email_protection_columns.sql");
+        String ddl = migration.getContentAsString(StandardCharsets.UTF_8);
+        int start = ddl.indexOf(OPERATION_TABLE);
+        int end = ddl.indexOf(';', start);
+        if (start < 0 || end < 0) {
+            throw new IllegalStateException("メール照合の操作表の DDL を取得できません");
+        }
+        jdbc.execute("CREATE TABLE IF NOT EXISTS " + ddl.substring(start + "CREATE TABLE ".length(), end));
+
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM user_email_key_metadata", Long.class);
         if (count != null && count == 0) {
             jdbc.update("INSERT INTO user_email_key_metadata (singleton_key, lookup_key_check, active_slot, "

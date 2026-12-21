@@ -140,7 +140,8 @@ public final class UserEmailRotationState {
     public static final String ACTIVATED_OPERATION = """
             EXISTS (SELECT 1 FROM user_email_rotation_operations o
                 WHERE o.active_key = 1
-                AND BINARY CONCAT(o.current_writer_user, '@', o.current_writer_host) = BINARY CURRENT_USER()
+                AND CAST(CONCAT(o.current_writer_user, '@', o.current_writer_host) AS BINARY(288))
+                    = CAST(CURRENT_USER() AS BINARY(288))
                 AND o.source_slot IN ('A', 'B') AND o.target_slot IN ('A', 'B')
                 AND o.source_slot <> o.target_slot
                 AND ((m.migration_state = 'DUAL' AND o.phase = 'BACKFILL'
