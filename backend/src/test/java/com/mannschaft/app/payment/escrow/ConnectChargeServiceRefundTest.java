@@ -121,9 +121,8 @@ class ConnectChargeServiceRefundTest {
         verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.EnumSource(FeeBearer.class)
-    void 承認済み返金は両モードで同じ試行metadataをStripeへ送る(FeeBearer bearer) {
+    @Test
+    void 受取側負担の承認済み返金は同じ試行metadataをStripeへ送る() {
         var svc = service();
         var captured = escrow(EscrowStatus.CAPTURED);
         var attempt = UUID.randomUUID();
@@ -138,15 +137,14 @@ class ConnectChargeServiceRefundTest {
         given(escrowTransactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
         given(refundRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
         given(ledgerEntryRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
-        var quote = svc.previewRefund(ESCROW_ID, 100L, bearer, ACTOR_USER_ID);
-        svc.refundInApprovedTransaction(ESCROW_ID, 100L, bearer, null, null, ACTOR_USER_ID, quote, attempt);
+        var quote = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYEE, ACTOR_USER_ID);
+        svc.refundInApprovedTransaction(ESCROW_ID, 100L, FeeBearer.PAYEE, null, null, ACTOR_USER_ID, quote, attempt);
         var metadata = java.util.Map.of("mannschaftEscrowRefundAttempt", attempt.toString(),
                 "mannschaftEscrowId", ESCROW_ID.toString(), "mannschaftRefundActor", Long.toString(ACTOR_USER_ID),
-                "mannschaftFeeBearer", bearer.name(), "mannschaftRefundSequence", "1");
-        verify(stripePaymentProvider).createConnectRefund(eq("pi_abc"), eq(bearer == FeeBearer.PAYER ? 100L : 105L),
-                eq("requested_by_customer"), eq(bearer == FeeBearer.PAYEE), eq(bearer == FeeBearer.PAYEE), anyString(), eq(metadata));
-        if (bearer == FeeBearer.PAYER) verify(stripePaymentProvider).reverseTransfer(eq("tr_xyz"), eq(100L), anyString(), eq(metadata));
-        else verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString(), any());
+                "mannschaftFeeBearer", "PAYEE", "mannschaftRefundSequence", "1");
+        verify(stripePaymentProvider).createConnectRefund(eq("pi_abc"), eq(105L),
+                eq("requested_by_customer"), eq(true), eq(true), anyString(), eq(metadata));
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString(), any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -203,6 +201,9 @@ class ConnectChargeServiceRefundTest {
         given(stripePaymentProvider.createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false, refundKey, metadata))
                 .willReturn(new StripePaymentProvider.ConnectRefundInfo("re_same", "pending"));
 
+        assertThatThrownBy(() -> svc.refundInApprovedTransaction(
+                ESCROW_ID, 100L, FeeBearer.PAYER, null, null, ACTOR_USER_ID, quote, attempt.getId()))
+                .isInstanceOf(BusinessException.class);
         attempt.markSending();
         attempt.recordPayerReversal(svc.reverseApprovedPayerTransfer(attempt, quote));
         verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(),
