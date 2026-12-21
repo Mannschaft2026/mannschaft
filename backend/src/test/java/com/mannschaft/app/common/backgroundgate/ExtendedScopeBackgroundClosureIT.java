@@ -101,7 +101,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ExtendedScopeBackgroundClosureIT extends AbstractMySqlIntegrationTest {
 
     private static final String CLOSURE_KEY = ExtendedScopeClosed.CLOSURE_KEY;
-    private static final long SYSTEM_ADMIN_ID = 926_120_701L;
+    private static final long SYSTEM_ADMIN_ID = 926_120_791L;
     /**
      * 範囲外 SKIP は 62 件（A2 の 41 件＋A2b-2 の 21 件）。うち shiftbudget の 2 件（{@code MonthlyShiftBudgetCloseBatchJob}・
      * {@code ShiftBudgetRetryBatchJob}）は {@code @ConditionalOnProperty} でテストコンテキストに Bean が無く、
