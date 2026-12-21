@@ -426,13 +426,14 @@ class SurveyVisibilityResolverAlwaysAudienceBatchIT extends AbstractMySqlIntegra
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :emailLookup, '姓', '名', :email, 'ACTIVE', "
+                        + "VALUES (:ciphertext, :emailLookup, '姓', '名', :displayName, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("displayName", email)
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
