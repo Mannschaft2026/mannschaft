@@ -20,7 +20,7 @@ public class TournamentTeamFeeWebhookVerifier {
         return (attempt.getStripeSessionId() == null || attempt.getStripeSessionId().equals(sessionId))
                 && expectedAmount.compareTo(BigDecimal.valueOf(actualAmount)) == 0
                 && "JPY".equalsIgnoreCase(currency)
-                && Objects.equals(attempt.getStripeCustomerId(), customerId)
+                && TournamentTeamFeeWithdrawalPrivacyService.matchesCustomer(attempt.getStripeCustomerId(), customerId)
                 && Objects.equals("team-fee-" + attempt.getApprovalId(), checkoutReference);
     }
 }

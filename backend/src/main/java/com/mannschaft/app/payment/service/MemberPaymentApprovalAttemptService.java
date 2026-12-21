@@ -3,8 +3,10 @@ package com.mannschaft.app.payment.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.PaymentStatus;
@@ -26,12 +28,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.TWO;
+
 /** 承認と会費義務を永続試行に結び、別承認からの並行起票を防ぐ。 */
 @Service
 public class MemberPaymentApprovalAttemptService {
     private final JdbcTemplate jdbc;
     private final MemberPaymentRepository payments;
     private final ObjectMapper json;
+    private final UserOperationGuard activeUsers;
     private final TransactionTemplate transaction;
     private final SecretTokenVault vault = new SecretTokenVault();
 
@@ -41,7 +46,8 @@ public class MemberPaymentApprovalAttemptService {
                           String state, Instant sendingStartedAt) { }
 
     public MemberPaymentApprovalAttemptService(JdbcTemplate jdbc, MemberPaymentRepository payments,
-            ObjectMapper json, PlatformTransactionManager manager) {
+            ObjectMapper json, PlatformTransactionManager manager, UserOperationGuard activeUsers) {
+        this.activeUsers = activeUsers;
         this.jdbc = jdbc;
         this.payments = payments;
         this.json = json;
@@ -75,7 +81,8 @@ public class MemberPaymentApprovalAttemptService {
                     attemptMapper, id.toString());
             if (found.isEmpty()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             Attempt attempt = found.get(0);
-            if (!"RESERVED".equals(attempt.state()) && !"SENDING".equals(attempt.state())) {
+            if (attempt.binding() == null || attempt.snapshot() == null
+                    || (!"RESERVED".equals(attempt.state()) && !"SENDING".equals(attempt.state()))) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
             validate.accept(attempt);
@@ -108,23 +115,47 @@ public class MemberPaymentApprovalAttemptService {
         }
         String obligation = donation ? null : beneficiary + ":" + itemId;
         try {
-            transaction.executeWithoutResult(status -> {
-                if (obligation != null) {
-                    releaseFinishedObligation(obligation, itemId, beneficiary);
-                    if (payments.existsValidPaidPayment(beneficiary, itemId)
-                            || payments.existsByUserIdAndPaymentItemIdAndStatus(beneficiary, itemId, PaymentStatus.PENDING)) {
-                        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            activeUsers.withActiveUsers(List.of(actor.userId(), beneficiary), TWO, () -> {
+                transaction.executeWithoutResult(status -> {
+                    if ("MEMBERSHIP_BATCH_CHECKOUT".equals(binding.operation())) {
+                        requireBatchLine(approvalId, actor, beneficiary, itemId);
                     }
-                }
-                jdbc.update("INSERT INTO member_payment_approval_attempts "
-                                + "(id, approval_id, active_obligation, payer_user_id, beneficiary_user_id, payment_item_id, "
-                                + "session_hash, client_key_hash, binding_json, snapshot_json) VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)",
-                        com.mannschaft.app.common.UuidV7.generate().toString(), approvalId.toString(), obligation, actor.userId(), beneficiary, itemId, actor.sessionHash(),
-                        vault.hash(clientKey), write(binding), write(snapshot));
+                    if (obligation != null) {
+                        releaseFinishedObligation(obligation, itemId, beneficiary);
+                        if (payments.existsValidPaidPayment(beneficiary, itemId)
+                                || payments.existsByUserIdAndPaymentItemIdAndStatus(beneficiary, itemId, PaymentStatus.PENDING)) {
+                            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                        }
+                    }
+                    jdbc.update("INSERT INTO member_payment_approval_attempts "
+                                    + "(id, approval_id, active_obligation, payer_user_id, beneficiary_user_id, payment_item_id, "
+                                    + "session_hash, client_key_hash, binding_json, snapshot_json) VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)",
+                            com.mannschaft.app.common.UuidV7.generate().toString(), approvalId.toString(), obligation, actor.userId(), beneficiary, itemId, actor.sessionHash(),
+                            vault.hash(clientKey), write(binding), write(snapshot));
+                });
+                return null;
             });
+        } catch (BusinessException failure) {
+            if (failure.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            throw failure;
         } catch (DataIntegrityViolationException conflict) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
+    }
+
+    /** 退会時の親承認消去と、個別試行への束縛の複写を直列化する。 */
+    private void requireBatchLine(UUID lineId, PaymentApprovalActor actor, Long beneficiary, Long itemId) {
+        var matching = jdbc.queryForList("""
+                SELECT batch.approval_id
+                FROM member_payment_batch_approval_attempts batch
+                JOIN member_payment_batch_approval_lines line ON line.approval_id = batch.approval_id
+                WHERE line.line_id = ? AND batch.payer_user_id = ? AND batch.session_hash = ?
+                    AND line.beneficiary_user_id = ? AND line.payment_item_id = ?
+                FOR UPDATE
+                """, String.class, lineId.toString(), actor.userId(), actor.sessionHash(), beneficiary, itemId);
+        if (matching.isEmpty()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
     /** 送信前に放棄した明細だけ、同一親承認・同一利用者で再予約する。 */
@@ -158,7 +189,7 @@ public class MemberPaymentApprovalAttemptService {
     /** 現在の認可確認後、保存済み本人・セッション・クライアントキー・承認内容をすべて照合する。 */
     public void requireSame(Attempt attempt, UUID id, Long itemId, Long beneficiary, PaymentApprovalActor actor,
                             String clientKey, PaymentApprovalStore.Binding current) {
-        if (!attempt.approvalId().equals(id) || !attempt.itemId().equals(itemId)
+        if (attempt.binding() == null || !attempt.approvalId().equals(id) || !attempt.itemId().equals(itemId)
                 || !attempt.beneficiaryId().equals(beneficiary) || !attempt.payerId().equals(actor.userId())
                 || !attempt.sessionHash().equals(actor.sessionHash())
                 || !attempt.clientKeyHash().equals(vault.hash(clientKey)) || !attempt.binding().equals(current)) {

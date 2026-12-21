@@ -3,8 +3,10 @@ package com.mannschaft.app.tournament.fee;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.PaymentStatus;
@@ -25,12 +27,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.TWO;
+
 /** チーム×大会費の一意な試行と、代表者・セッションを永続化する。 */
 @Service
 public class TournamentTeamFeeAttemptService {
     private final JdbcTemplate jdbc;
     private final TeamHostedPaymentFacade payments;
     private final ObjectMapper json;
+    private final UserOperationGuard activeUsers;
     private final TransactionTemplate tx;
     private final SecretTokenVault vault = new SecretTokenVault();
     public record Attempt(UUID id, Long payer, Long team, Long item, String session, String keyHash,
@@ -49,7 +54,8 @@ public class TournamentTeamFeeAttemptService {
     }
 
     public TournamentTeamFeeAttemptService(JdbcTemplate jdbc, TeamHostedPaymentFacade payments,
-            ObjectMapper json, PlatformTransactionManager manager) {
+            ObjectMapper json, PlatformTransactionManager manager, UserOperationGuard activeUsers) {
+        this.activeUsers = activeUsers;
         this.jdbc = jdbc; this.payments = payments; this.json = json;
         tx = new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -69,27 +75,35 @@ public class TournamentTeamFeeAttemptService {
         }
         String obligation = context.teamId() + ":" + context.feeId();
         try {
-            tx.executeWithoutResult(status -> {
-                releaseFinished(obligation);
-                if (payments.hasBlockingPayment(context.teamId(), context.paymentItemId())) {
-                    throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                }
-                Long paymentId = payments.createPending(actor.userId(), context.paymentItemId(), context.amount());
-                jdbc.update("INSERT INTO tournament_team_fee_approval_attempts (id, approval_id, active_obligation, "
-                                + "payer_user_id, team_id, payment_item_id, session_hash, client_key_hash, binding_json, member_payment_id) "
-                                + "VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)", com.mannschaft.app.common.UuidV7.generate().toString(), id.toString(), obligation, actor.userId(), context.teamId(),
-                        context.paymentItemId(), actor.sessionHash(), vault.hash(clientKey), write(binding), paymentId);
+            activeUsers.withActiveUsers(List.of(actor.userId()), TWO, () -> {
+                tx.executeWithoutResult(status -> {
+                    releaseFinished(obligation);
+                    if (payments.hasBlockingPayment(context.teamId(), context.paymentItemId())) {
+                        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+                    }
+                    Long paymentId = payments.createPending(actor.userId(), context.paymentItemId(), context.amount());
+                    jdbc.update("INSERT INTO tournament_team_fee_approval_attempts (id, approval_id, active_obligation, "
+                                    + "payer_user_id, team_id, payment_item_id, session_hash, client_key_hash, binding_json, member_payment_id) "
+                                    + "VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)", com.mannschaft.app.common.UuidV7.generate().toString(), id.toString(), obligation, actor.userId(), context.teamId(),
+                            context.paymentItemId(), actor.sessionHash(), vault.hash(clientKey), write(binding), paymentId);
+                });
+                return null;
             });
+        } catch (BusinessException failure) {
+            if (failure.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            throw failure;
         } catch (DataIntegrityViolationException conflict) { throw new BusinessException(PaymentApprovalErrorCode.REQUIRED); }
     }
     public void requireSame(Attempt a, PaymentApprovalActor actor, String clientKey, PaymentApprovalStore.Binding binding) {
-        if (!a.payer().equals(actor.userId()) || !a.session().equals(actor.sessionHash())
+        if (a.binding() == null || !a.payer().equals(actor.userId()) || !a.session().equals(actor.sessionHash())
                 || !a.keyHash().equals(vault.hash(clientKey)) || !a.binding().equals(binding)) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
     }
     public void requireOwner(Attempt a, PaymentApprovalActor actor, String clientKey, UUID feeId, Long teamId) {
-        if (!a.payer().equals(actor.userId()) || !a.session().equals(actor.sessionHash())
+        if (a.binding() == null || !a.payer().equals(actor.userId()) || !a.session().equals(actor.sessionHash())
                 || !a.keyHash().equals(vault.hash(clientKey)) || !a.team().equals(teamId)
                 || !a.binding().purchaseKey().equals(feeId.toString())) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
@@ -100,7 +114,7 @@ public class TournamentTeamFeeAttemptService {
     public Attempt start(UUID id, Function<Attempt, String> validateAndCustomer) {
         return tx.execute(status -> {
             Attempt a = lock(id);
-            if (!"RESERVED".equals(a.state()) && !"SENDING".equals(a.state())) {
+            if (a.binding() == null || (!"RESERVED".equals(a.state()) && !"SENDING".equals(a.state()))) {
                 throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             }
             String customer = validateAndCustomer.apply(a);

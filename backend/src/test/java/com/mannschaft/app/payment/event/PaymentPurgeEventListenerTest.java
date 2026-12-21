@@ -8,7 +8,9 @@ import com.mannschaft.app.payment.escrow.EscrowRefundWithdrawalPrivacyService;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.service.MemberRefundWithdrawalPrivacyService;
+import com.mannschaft.app.payment.service.PaymentApprovalWithdrawalPrivacyService;
 import com.mannschaft.app.payment.service.PaymentWithdrawalCleanupService;
+import com.mannschaft.app.tournament.fee.TournamentTeamFeeWithdrawalPrivacyService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,6 +48,12 @@ class PaymentPurgeEventListenerTest {
     @Mock
     private EscrowRefundWithdrawalPrivacyService escrowRefundPrivacy;
 
+    @Mock
+    private PaymentApprovalWithdrawalPrivacyService approvalPrivacy;
+
+    @Mock
+    private TournamentTeamFeeWithdrawalPrivacyService tournamentPrivacy;
+
     @InjectMocks
     private PaymentWithdrawalCleanupService cleanup;
 
@@ -53,10 +61,23 @@ class PaymentPurgeEventListenerTest {
 
     @BeforeEach
     void registerListener() {
-        listener = new PaymentPurgeEventListener(cleanup, completion);
+        listener = new PaymentPurgeEventListener(cleanup, completion, tournamentPrivacy, approvalPrivacy);
     }
 
     private static final Long USER_ID = 100L;
+
+    @Test
+    void 承認消去を再試行して未完了なら退会完了にしない() {
+        willThrow(new RuntimeException("DB error")).given(tournamentPrivacy).clearForWithdrawal(USER_ID);
+
+        listener.on(new AccountPurgedEvent(USER_ID, "hash"));
+
+        verify(approvalPrivacy).clearForWithdrawal(USER_ID);
+        verify(tournamentPrivacy).clearForWithdrawal(USER_ID);
+        verify(memberPaymentRepository).anonymizeUserId(USER_ID, UserConstants.SENTINEL_USER_ID);
+        verify(completion, never()).markDomainSuccess(USER_ID, "payment");
+    }
+
 
     @Test
     void エスクロー側だけ未確定の退会処理も非同期照合を要求する() {

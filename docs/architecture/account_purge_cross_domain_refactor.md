@@ -960,12 +960,16 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `matches` | `scorekeeper_user_id` | 保持 | 試合・大会・成績の共同記録 |
 | `member_availability_defaults` | `user_id` | 強消去 | 本PRで追加。退会30日後の強匿名化で所有列一括DELETE（御裁可済）。shift ドメイン `ShiftAvailabilityPurgeEventListener` |
 | `member_cards` | `active_platform_user_id` / `user_id` | 要裁可 | チームが参照する本人プロフィール・回答（PIIを含む） |
+| `member_payment_approval_attempts` | `payer_user_id` / `beneficiary_user_id` | 匿名化 | 決済退会処理が対象のID・セッション・クライアント参照・承認内容を消去する。送信前の義務枠を解放し、送信開始済みの決済参照と現存する受益者の重複起票防止枠を維持する |
+| `member_payment_batch_approval_attempts` | `payer_user_id` | 強消去 | 決済退会処理が退会者を払い手または受益者に含むカートを、子の全明細とともに消去する。納付正本は別表 |
+| `member_payment_batch_approval_lines` | `beneficiary_user_id` | 強消去 | カートの全明細を親より先に同じTXで消去し、個別決済試行に複写した親の承認内容も消す。納付正本と送信済みの個別決済参照を維持する |
 | `member_payments` | `payer_user_id` / `user_id` | 匿名化 | `PaymentPurgeEventListener` がセンチネル化（会計7年保持との両立） |
 | `member_profiles` | `user_id` | 要裁可 | チームが参照する本人プロフィール・回答（PIIを含む） |
 | `member_refund_attempts` | `actor_user_id` | 保持 | CMP-261215-0852 裁可A。成立済み返金の元操作者を会計記録と同じ期間保持する。未成立が確定した試行は匿名化し、結果不明は照合完了まで保全する。 |
 | `member_refund_reauthorizations` | `actor_user_id` | 匿名化 | 照合が済んだ試行の再承認者参照とセッション・束縛情報を除去する。成立した返金の操作証跡は元試行を参照する。 |
 | `member_skills` | `user_id` | 要裁可 | 本人の勤務条件・技能（シフト業務の判断材料か本人設定か） |
 | `member_work_constraints` | `user_id` | 要裁可 | 本人の勤務条件・技能（シフト業務の判断材料か本人設定か） |
+| `membership_card_setups` | `user_id` | 強消去 | 決済退会処理が仮登録を使用者IDで消去する。顧客行のある仮登録には顧客削除時のCASCADEもあり、顧客未紐付けのNULL行も使用者IDで消す |
 | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `membership_payer_withdrawal_cancellations` | `payer_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
 | `membership_subscriptions` | `beneficiary_user_id` / `payer_user_id` | 保持 | 会計・契約・決済記録（税法等の保存義務。billing は契約を解約済み） |
@@ -1134,6 +1138,7 @@ commit して戻った後にだけ SUCCESS を保存する。対象0件でも SU
 | `todo_handoffs` | `from_user_id` | 保持 | 参加・出欠・回答・投票・担当の共同記録（他メンバーの集計・業務根拠） |
 | `todo_personal_memos` | `user_id` | 要裁可 | 本人専用の本文（既存方針は本文を対象外としたが、他者と共有しない私有本文の保持根拠は未裁定） |
 | `todo_shared_memo_entries` | `user_id` | 保持 | 共有本文・反応（投稿は残し著者表示を共通ラベル化する既決。CMP-261011-0124） |
+| `tournament_team_fee_approval_attempts` | `payer_user_id` | 匿名化 | 決済退会処理から大会費ドメインが独立TXで、払い手IDと承認の再実行情報を消す。Stripe顧客IDは署名済みWebhookを照合できるハッシュに置き換え、決済・Checkoutセッションの参照と重複起票防止枠を維持する |
 | `tournament_entry_members` | `user_id` | 保持 | 試合・大会・成績の共同記録 |
 | `tournament_entry_template_members` | `user_id` | 要裁可 | 既知の境界案件: 大会エントリーの雛形メンバー（雛形所有者の設定に退会者IDが残る） |
 | `tournament_entry_template_staff` | `user_id` | 要裁可 | 既知の境界案件: 大会エントリーの雛形メンバー（雛形所有者の設定に退会者IDが残る） |
