@@ -1,6 +1,8 @@
 package com.mannschaft.app.school;
 
+import com.mannschaft.app.schedule.AttendanceStatus;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository.RollCallRow;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -33,7 +35,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * CMP-260930-2346 AC5: 初回登録競合を実MySQLの空読み直後に固定する。
+ * CMP-260930-2346 AC5・CMP-261002-0803: 初回登録競合を実MySQLの対象行なしの検索直後に固定する。
  * 既存Spring AOPプロキシへ試験中だけ観測adviceを追加し、本物の検索完了後に同期する。
  * BeanOverrideと専用contextは作らず、結果・例外を変更しない。adviceはfinallyで必ず除去する。
  * 外側のテストTXを使わず、独立したHTTP保存のcommit/rollback後の行を別TXで読む。
@@ -80,20 +82,35 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
 
     @ParameterizedTest
     @ValueSource(strings = {"daily", "periods/1"})
-    @DisplayName("両保存が実際に空を読んだ初回競合は片201片409・保存は勝者の一行だけ")
+    @DisplayName("両方が新規対象の未登録を読んだ競合では片方だけが登録できる")
     void 初回競合は片方だけ保存して他方を四〇九にする(String scope) throws Exception {
         LocalDate day = date.plusDays(7);
+        boolean isDaily = scope.equals("daily");
+        if (isDaily) {
+            tx.executeWithoutResult(s -> {
+                insertDaily(teamAId, classmateId, day, AttendanceStatus.UNDECIDED, actors.get(Actor.HOMEROOM));
+                insertDaily(teamAId, dualStudentId, day, AttendanceStatus.UNDECIDED, actors.get(Actor.HOMEROOM));
+            });
+        }
         CyclicBarrier emptyReads = new CyclicBarrier(2);
         AtomicInteger reads = new AtomicInteger();
-        Advised repository = (Advised) (scope.equals("daily") ? daily : periods);
-        String methodName = scope.equals("daily") ? "findByTeamIdAndStudentUserIdAndAttendanceDate"
-                : "findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber";
-        Object[] arguments = scope.equals("daily") ? new Object[]{teamAId, studentAId, day}
-                : new Object[]{teamAId, studentAId, day, 1};
+        Advised repository = (Advised) (isDaily ? daily : periods);
         MethodInterceptor synchronizeEmptyRead = invocation -> {
             Object result = invocation.proceed();
-            if (invocation.getMethod().getName().equals(methodName)
-                    && Arrays.equals(invocation.getArguments(), arguments)) {
+            String methodName = invocation.getMethod().getName();
+            Object[] args = invocation.getArguments();
+            if (isDaily && methodName.equals("findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn")
+                    && teamAId.equals(args[0]) && day.equals(args[1])
+                    && args[2] instanceof List<?> requested && requested.contains(studentAId)) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                var rows = (List<?>) result;
+                var existingPeer = requested.stream().filter(id -> !studentAId.equals(id)).findFirst().orElseThrow();
+                assertThat(rows.stream().map(RollCallRow.class::cast).map(RollCallRow::getStudentUserId).toList())
+                        .containsExactly((Long) existingPeer);
+                reads.incrementAndGet();
+                emptyReads.await(20, TimeUnit.SECONDS);
+            } else if (!isDaily && methodName.equals("findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber")
+                    && Arrays.equals(args, new Object[]{teamAId, studentAId, day, 1})) {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
                 assertThat((Optional<?>) result).as("本物のDB検索結果は初回の空").isEmpty();
                 reads.incrementAndGet();
@@ -104,13 +121,13 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
         repository.addAdvice(0, synchronizeEmptyRead);
         var executor = Executors.newFixedThreadPool(2);
         try {
-            String route = scope.equals("daily") ? "daily/roll-call" : scope;
-            var first = executor.submit(() -> save(route, day, "ATTENDING"));
-            var second = executor.submit(() -> save(route, day, "UNDECIDED"));
+            String route = isDaily ? "daily/roll-call" : scope;
+            var first = executor.submit(() -> save(route, day, "ATTENDING", isDaily ? classmateId : null));
+            var second = executor.submit(() -> save(route, day, "UNDECIDED", isDaily ? dualStudentId : null));
             int a = first.get(60, TimeUnit.SECONDS);
             int b = second.get(60, TimeUnit.SECONDS);
             assertThat(reads.get()).as("両方の実検索を同期済み").isEqualTo(2);
-            String table = scope.equals("daily") ? "daily_attendance_records" : "period_attendance_records";
+            String table = isDaily ? "daily_attendance_records" : "period_attendance_records";
             assertThat(tx.<Long>execute(s -> count("SELECT COUNT(*) FROM " + table
                     + " WHERE team_id=?1 AND student_user_id=?2 AND attendance_date=?3", teamAId, studentAId, day)))
                     .isEqualTo(1L);
@@ -118,6 +135,13 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
             assertThat(tx.<String>execute(s -> text("SELECT status FROM " + table
                     + " WHERE team_id=?1 AND student_user_id=?2 AND attendance_date=?3", teamAId, studentAId, day)))
                     .isEqualTo(a == 201 ? "ATTENDING" : "UNDECIDED");
+            if (isDaily) {
+                // どちらも競合 INSERT より先に別々の既存行を UPDATE する。敗者側の更新だけ巻き戻る。
+                assertThat(tx.<String>execute(s -> dailyStatus(day, classmateId)))
+                        .isEqualTo(a == 201 ? "PARTIAL" : "UNDECIDED");
+                assertThat(tx.<String>execute(s -> dailyStatus(day, dualStudentId)))
+                        .isEqualTo(b == 201 ? "PARTIAL" : "UNDECIDED");
+            }
         } finally {
             try {
                 executor.shutdownNow();
@@ -128,9 +152,18 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
         }
     }
 
-    private int save(String route, LocalDate day, String status) throws Exception {
+    private String dailyStatus(LocalDate day, Long studentId) {
+        return text("""
+                SELECT status FROM daily_attendance_records
+                WHERE team_id=?1 AND student_user_id=?2 AND attendance_date=?3
+                """, teamAId, studentId, day);
+    }
+
+    private int save(String route, LocalDate day, String status, Long existingStudentId) throws Exception {
+        var body = existingStudentId == null ? entriesBody(day, entry(studentAId, status))
+                : entriesBody(day, entry(studentAId, status), entry(existingStudentId, "PARTIAL"));
         return mockMvc.perform(post("/api/v1/teams/{t}/attendance/" + route, teamAId)
                 .with(user(actors.get(Actor.HOMEROOM).toString())).contentType(MediaType.APPLICATION_JSON)
-                .content(json(entriesBody(day, entry(studentAId, status))))).andReturn().getResponse().getStatus();
+                .content(json(body))).andReturn().getResponse().getStatus();
     }
 }

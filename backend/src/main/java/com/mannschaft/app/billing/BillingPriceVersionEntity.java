@@ -76,6 +76,10 @@ public class BillingPriceVersionEntity extends UuidV7Entity {
     @Column(name = "provision_attempts", nullable = false)
     private Integer provisionAttempts;
 
+    /** PROVISIONING の現世代が最後に生存を確認した時刻。旧版の行は null。 */
+    @Column(name = "provision_heartbeat_at", columnDefinition = "DATETIME(6)")
+    private Instant provisionHeartbeatAt;
+
     @Column(name = "last_provision_error_code", length = 64)
     private String lastProvisionErrorCode;
 

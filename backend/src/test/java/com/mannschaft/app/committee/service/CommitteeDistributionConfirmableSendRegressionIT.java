@@ -12,6 +12,7 @@ import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -160,17 +161,18 @@ class CommitteeDistributionConfirmableSendRegressionIT extends AbstractMySqlInte
 
     private long insertUser(long userId) {
         LocalDateTime now = LocalDateTime.now();
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, "committee-ac17-it-" + userId + "@example.test");
         jdbc.update("INSERT INTO users ("
-                        + "id, email, last_name, first_name, display_name, status, created_at, updated_at, "
+                        + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, created_at, updated_at, "
                         + "handle_searchable, contact_approval_required, online_visibility, is_searchable, dm_receive_from, "
                         + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only"
                         + ") VALUES ("
-                        + "?, ?, 'L', 'F', ?, 'ACTIVE', ?, ?, "
+                        + "?, ?, ?, 'L', 'F', ?, 'ACTIVE', ?, ?, "
                         + "1, 1, 'NOBODY', 1, 'ANYONE', "
                         + "1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0)",
-                userId, "committee-ac17-it-" + userId + "@example.test", "U" + userId, now, now);
+                userId, emailColumns.ciphertext(), emailColumns.lookup(), "U" + userId, now, now);
         return userId;
     }
 }

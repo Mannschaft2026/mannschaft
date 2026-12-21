@@ -21,8 +21,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @EnabledIf("com.mannschaft.app.billing.migration.FlywayExistingDataBillingPriceReservationMigrationTest#isDockerAvailable")
 class FlywayExistingDataBillingPriceReservationMigrationTest {
 
-    private static final String PREVIOUS = "304.20261208044533";
-    private static final String MULTIPLE_RESERVATIONS = "305.20261220000000";
+    private static final String PREVIOUS = "305.20261221003355";
+    private static final String MULTIPLE_RESERVATIONS = "305.20261221101622";
     private static final String FIRST_START = "2040-01-01 00:00:00.123456";
     private static final String SECOND_START = "2040-02-01 00:00:00.654321";
 

@@ -222,6 +222,12 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     public ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
                                                           Map<String, String> metadata, String taxCode,
                                                           String idempotencyKey) {
+        return resolveOrCreateProduct(deterministicProductId, productName, metadata, taxCode, idempotencyKey, null);
+    }
+
+    @Override
+    public ProductResolutionInfo resolveOrCreateProduct(String deterministicProductId, String productName,
+            Map<String, String> metadata, String taxCode, String idempotencyKey, Runnable ownershipCheck) {
         try {
             ProductCreateParams.Builder builder = ProductCreateParams.builder()
                     .setId(deterministicProductId)
@@ -230,14 +236,15 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (taxCode != null && !taxCode.isBlank()) {
                 builder.setTaxCode(taxCode);
             }
-            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
-            Product product = Product.create(builder.build(), options);
+            RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
+            Product product = priceRevisionCall(ownershipCheck, () -> Product.create(builder.build(), options));
             log.info("価格改定 Stripe Product 新規作成: id={}, name={}", product.getId(), productName);
             return new ProductResolutionInfo(product.getId(), true);
         } catch (InvalidRequestException e) {
             if (isResourceAlreadyExists(e)) {
                 try {
-                    Product existing = Product.retrieve(deterministicProductId);
+                    Product existing = priceRevisionCall(ownershipCheck,
+                            () -> Product.retrieve(deterministicProductId, priceRevisionOptions().build()));
                     log.info("価格改定 Stripe Product 解決（競合によりretrieveへ収束）: id={}", existing.getId());
                     return new ProductResolutionInfo(existing.getId(), false);
                 } catch (StripeException retrieveError) {
@@ -265,6 +272,14 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                                           String recurringInterval, int recurringIntervalCount,
                                           String taxBehavior, Map<String, String> metadata,
                                           String idempotencyKey) {
+        return createPriceForRevision(stripeProductId, unitAmount, currency, recurringInterval,
+                recurringIntervalCount, taxBehavior, metadata, idempotencyKey, null);
+    }
+
+    @Override
+    public String createPriceForRevision(String stripeProductId, long unitAmount, String currency,
+            String recurringInterval, int recurringIntervalCount, String taxBehavior,
+            Map<String, String> metadata, String idempotencyKey, Runnable ownershipCheck) {
         try {
             PriceCreateParams.Recurring.Interval interval = "year".equalsIgnoreCase(recurringInterval)
                     ? PriceCreateParams.Recurring.Interval.YEAR
@@ -283,8 +298,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .build())
                     .putAllMetadata(metadata == null ? Map.of() : metadata)
                     .build();
-            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
-            Price price = Price.create(params, options);
+            RequestOptions options = priceRevisionOptions().setIdempotencyKey(idempotencyKey).build();
+            Price price = priceRevisionCall(ownershipCheck, () -> Price.create(params, options));
             log.info("価格改定 Stripe Price 作成: id={}, productId={}, unitAmount={}",
                     price.getId(), stripeProductId, unitAmount);
             return price.getId();
@@ -301,15 +316,23 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     @Override
     public java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
             String revisionId, String bandId) {
+        return findPriceByRevisionAndBandMetadata(revisionId, bandId, null);
+    }
+
+    @Override
+    public java.util.Optional<PriceMetadataSnapshot> findPriceByRevisionAndBandMetadata(
+            String revisionId, String bandId, Runnable ownershipCheck) {
         try {
             String query = "metadata['revisionId']:'" + revisionId + "' AND metadata['bandId']:'" + bandId + "'";
             PriceSearchParams params = PriceSearchParams.builder().setQuery(query).setLimit(1L).build();
-            PriceSearchResult result = Price.search(params);
+            PriceSearchResult result = priceRevisionCall(ownershipCheck,
+                    () -> Price.search(params, priceRevisionOptions().build()));
             if (result.getData().isEmpty()) {
                 return java.util.Optional.empty();
             }
             Price price = result.getData().get(0);
-            Product product = Product.retrieve(price.getProduct());
+            Product product = priceRevisionCall(ownershipCheck,
+                    () -> Product.retrieve(price.getProduct(), priceRevisionOptions().build()));
             Price.Recurring recurring = price.getRecurring();
             long unitAmount = price.getUnitAmount() == null ? 0L : price.getUnitAmount();
             int intervalCount = recurring == null || recurring.getIntervalCount() == null
@@ -324,6 +347,31 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             log.error("価格改定 Stripe Price metadata検索失敗: revisionId={}, bandId={}", revisionId, bandId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
+    }
+
+    private static RequestOptions.RequestOptionsBuilder priceRevisionOptions() {
+        return RequestOptions.builder().setConnectTimeout(8_000).setReadTimeout(8_000).setMaxNetworkRetries(1);
+    }
+
+    /** SDKの再試行制御は維持し、各通信オペレーションの境界で所有権を確認する。 */
+    private static <T> T priceRevisionCall(Runnable ownershipCheck, PriceRevisionStripeOperation<T> operation)
+            throws StripeException {
+        if (ownershipCheck != null) {
+            ownershipCheck.run();
+        }
+        try {
+            return operation.execute();
+        } finally {
+            if (ownershipCheck != null) {
+                ownershipCheck.run();
+            }
+        }
+    }
+
+    /** checked例外を保持して既存のStripeエラー処理へ返す。 */
+    @FunctionalInterface
+    private interface PriceRevisionStripeOperation<T> {
+        T execute() throws StripeException;
     }
 
     @Override
@@ -540,6 +588,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             currentPeriodEndEpochSec = invoice.getPeriodEnd();
         } else if (stripeObject instanceof Subscription subscription) {
             subscriptionId = subscription.getId();
+            customerId = subscription.getCustomer();
             currentPeriodEndEpochSec = subscription.getCurrentPeriodEnd();
             // PR6b-1 AC-40: pending_update_expired 等は invoice を経由せずに change を解決する必要が
             // あるため、subscription 側の metadata.billingOperationId をここで直接読む。
@@ -1675,6 +1724,58 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     stripeCustomerId, billingContractId, handoverRequestId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
+    }
+
+    @Override
+    public PriceObservation observeSubscriptionPrice(String subscriptionId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId, priceRevisionOptions().build());
+            var response = subscription.getLastResponse();
+            if (response == null || response.body() == null) {
+                throw new IllegalStateException("Stripe subscription response missing");
+            }
+            JsonNode root = webhookObjectMapper.readTree(response.body());
+            if (root == null || !root.isObject()) throw new IllegalStateException("Invalid Stripe subscription response");
+            String id = observationText(root.get("id"));
+            String customer = observationText(root.get("customer"));
+            String status = observationText(root.get("status"));
+            JsonNode collection = root.get("items");
+            JsonNode data = collection == null ? null : collection.get("data");
+            JsonNode more = collection == null ? null : collection.get("has_more");
+            boolean complete = id != null && id.equals(subscriptionId) && customer != null
+                    && java.util.Set.of("active", "trialing", "past_due").contains(status == null ? "" : status)
+                    && data != null && data.isArray() && more != null && more.isBoolean() && !more.booleanValue();
+            List<PriceObservationItem> items = new java.util.ArrayList<>();
+            if (data != null && data.isArray()) {
+                for (JsonNode item : data) {
+                    JsonNode price = item.get("price");
+                    String ref = price == null ? null : observationText(price.get("id"));
+                    String currency = price == null ? null : observationText(price.get("currency"));
+                    BigDecimal amount = null;
+                    JsonNode value = price == null ? null : price.get("unit_amount_decimal");
+                    if (value == null || value.isNull()) value = price == null ? null : price.get("unit_amount");
+                    if (value != null && !value.isNull()) {
+                        try { amount = new BigDecimal(value.asText()); }
+                        catch (NumberFormatException e) { complete = false; }
+                    }
+                    if (observationText(item.get("id")) == null || ref == null || currency == null) complete = false;
+                    items.add(new PriceObservationItem(ref, amount, currency));
+                }
+            }
+            JsonNode pending = root.get("pending_update");
+            JsonNode schedule = root.get("schedule");
+            String state = (pending != null && !pending.isNull()) || (schedule != null && !schedule.isNull())
+                    ? "YES" : pending == null || schedule == null ? "UNKNOWN" : "NO";
+            return new PriceObservation(id, customer, List.copyOf(items), complete, state);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Invalid Stripe subscription response", e);
+        }
+    }
+
+    private static String observationText(JsonNode value) {
+        return value != null && value.isTextual() && !value.asText().isBlank() ? value.asText() : null;
     }
 
     @Override

@@ -103,6 +103,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MigrationEntityNullableConsistencyReportTest {
 
     private static final Path MIGRATION_DIR = Paths.get("src", "main", "resources", "db", "migration");
+    private static final Path MAINTENANCE_DDL_DIR = MIGRATION_DIR.resolveSibling("maintenance");
     private static final Path ENTITY_ROOT = Paths.get("src", "main", "java");
 
     private static final Pattern FILE_VERSION = Pattern.compile("^V(\\d+)\\.(\\d+)__");
@@ -221,8 +222,11 @@ class MigrationEntityNullableConsistencyReportTest {
     /** table.column -> 最終的な nullable（true=NULL許容 / false=NOT NULL）。 */
     static Map<String, Boolean> buildMigrationNullableMap() throws IOException {
         Map<String, Boolean> state = new LinkedHashMap<>();
+        List<Path> schemaFiles = listMigrationFilesInApplyOrder(MIGRATION_DIR);
+        // メール移行では Flyway が展開した列を全件検算し、保守切替で必須制約を確定する。
+        schemaFiles.addAll(listMigrationFilesInApplyOrder(MAINTENANCE_DDL_DIR));
 
-        for (Path file : listMigrationFilesInApplyOrder(MIGRATION_DIR)) {
+        for (Path file : schemaFiles) {
             String raw = Files.readString(file, StandardCharsets.UTF_8);
             String sql = SqlTextScanningUtils.blankOutTemporaryTables(SqlTextScanningUtils.stripComments(raw));
 
@@ -257,6 +261,12 @@ class MigrationEntityNullableConsistencyReportTest {
                 }
             }
         }
+        // 保守切替直後は A が有効。鍵移行後の A/B 単独状態では、休止側を NULL に戻す。
+        // 初期制約を検査してから、両方の単独状態を受け入れる必要がある Entity と比較する。
+        // 制約の実DDLは UserEmailRotationMaintenanceMySqlIT が A→B と B→A で照合する。
+        assertThat(state.get("users.email_lookup")).as("保守切替直後の有効照合列").isFalse();
+        assertThat(state.get("users.email_lookup_next")).as("保守切替直後の予備照合列").isTrue();
+        state.put("users.email_lookup", true);
         return state;
     }
 

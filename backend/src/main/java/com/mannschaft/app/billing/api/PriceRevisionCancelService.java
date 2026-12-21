@@ -56,7 +56,7 @@ public class PriceRevisionCancelService {
 
     @Transactional
     public PriceRevisionResponse cancel(UUID id, long lockVersion, Long actorId) {
-        BillingPriceVersionEntity revision = versionRepository.findRevisionForUpdate(id)
+        BillingPriceVersionEntity revision = versionRepository.findByIdForProvisionUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (revision.getLockVersion() == null || revision.getLockVersion() != lockVersion) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);

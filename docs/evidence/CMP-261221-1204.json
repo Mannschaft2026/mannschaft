@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261221-1204",
+  "scope": "app",
+  "implementation": {
+    "pr": 6083,
+    "sha": "fbdd31d23d172121cf14310c565a887f45b0bd7d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "登録した対象の合計・出席・一部出席・欠席・未定を表示し、該当者がいない区分も0件と表示する。",
+      "tests": [
+        {
+          "name": "useDailyRollCallApi#submitRollCall",
+          "evidence": "frontend/tests/unit/composables/useDailyRollCallApi.spec.ts"
+        },
+        {
+          "name": "採用後の実機と独立探索",
+          "evidence": "docs/evidence/CMP-261221-1204-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 50720228668 },
+    { "runId": 50720228562 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-1204-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-1204-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261221-1204-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "日次点呼の登録後に、実APIの件数項目から画面の集計を取得できず、数値が空欄になった。",
+      "test": "useDailyRollCallApi#submitRollCall",
+      "redEvidence": "docs/evidence/CMP-261221-1204-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261221-1204-verification.md"
+    }
+  ]
+}

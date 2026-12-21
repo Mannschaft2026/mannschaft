@@ -89,7 +89,8 @@ class ShiftBudgetClosePeriodPreflightFailedStateTest {
     @Test
     @DisplayName("起動戦略（事前検査 → repair → migrate）は異常が残る間 repair・migrate を呼ばない（履歴不変）")
     void 異常が残る間はrepairしない() {
-        assertThatThrownBy(() -> new FlywayRepairConfig().flywayMigrationStrategy().migrate(flyway))
+        assertThatThrownBy(() -> new FlywayRepairConfig().flywayMigrationStrategy(mock(com.mannschaft.app.common.EncryptionService.class),
+                mock(com.mannschaft.app.auth.service.UserEmailKeySet.class), "cutover").migrate(flyway))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(flyway, never()).repair();

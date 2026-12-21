@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.publication;
 
+import com.mannschaft.app.auth.entity.UserEmailConverter;
 import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
 import com.mannschaft.app.auth.event.WithdrawalRequestedEvent;
 import com.mannschaft.app.auth.service.UserService;
@@ -68,7 +69,8 @@ class BlogPublicationWithdrawalCascadeIT extends BlogPublicationItSupport {
     }
 
     private String email(long userId) {
-        return jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+        String ciphertext = jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, userId);
+        return new UserEmailConverter().convertToEntityAttribute(ciphertext);
     }
 
     private static void await(BooleanSupplier condition, String what) throws InterruptedException {

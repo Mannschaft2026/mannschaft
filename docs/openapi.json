@@ -59848,6 +59848,38 @@
         }
       }
     },
+    "/api/v1/system-admin/billing/price-reconcile/{contractId}/reconcile": {
+      "post": {
+        "tags": [
+          "billing-price-reconcile-admin-controller"
+        ],
+        "summary": "料金を再照合する",
+        "operationId": "reconcileBillingContractPrice",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPriceReconcileHoldResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/billing/grants": {
       "post": {
         "tags": [
@@ -65642,6 +65674,55 @@
         "responses": {
           "200": {
             "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/person-reports/platform": {
+      "post": {
+        "tags": [
+          "person-report-controller"
+        ],
+        "operationId": "createPlatformPersonReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "受付完了",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCreated"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "受付上限",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "*/*": {
                 "schema": {
@@ -83937,6 +84018,59 @@
         }
       }
     },
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}/reconcile": {
+      "post": {
+        "tags": [
+          "billing-scope-price-reconcile-controller"
+        ],
+        "operationId": "reconcileScopeBillingContractPrice",
+        "parameters": [
+          {
+            "name": "scopeKind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TEAM",
+                "ORG"
+              ]
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingScopePriceReconcile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/quotes": {
       "post": {
         "tags": [
@@ -93940,6 +94074,56 @@
               "type": "integer",
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "recipient_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issued_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "issued_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "amount_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "amount_max",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "is_voided",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -117474,6 +117658,47 @@
         }
       }
     },
+    "/api/v1/admin/moderation/person-reports/{id}/outcome": {
+      "patch": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "recordPlatformPersonReportOutcome",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Outcome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePlatformOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/feedbacks/{id}/status": {
       "patch": {
         "tags": [
@@ -133751,6 +133976,58 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePriceRevisionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/billing/price-reconcile/holds": {
+      "get": {
+        "tags": [
+          "billing-price-reconcile-admin-controller"
+        ],
+        "summary": "料金の確認待ち一覧",
+        "operationId": "listBillingPriceReconcileHolds",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingPriceReconcileHoldsResponse"
                 }
               }
             }
@@ -150988,6 +151265,123 @@
         }
       }
     },
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}": {
+      "get": {
+        "tags": [
+          "billing-scope-price-reconcile-controller"
+        ],
+        "operationId": "getScopeBillingPriceReconcileHold",
+        "parameters": [
+          {
+            "name": "scopeKind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TEAM",
+                "ORG"
+              ]
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingScopePriceReconcile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/holds": {
+      "get": {
+        "tags": [
+          "billing-scope-price-reconcile-controller"
+        ],
+        "operationId": "listScopeBillingPriceReconcileHolds",
+        "parameters": [
+          {
+            "name": "scopeKind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "USER",
+                "TEAM",
+                "ORG"
+              ]
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingScopePriceReconcileHoldsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/invoices": {
       "get": {
         "tags": [
@@ -157655,6 +158049,79 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReportResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/moderation/person-reports": {
+      "get": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "listPlatformPersonReports",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/moderation/person-reports/{id}": {
+      "get": {
+        "tags": [
+          "platform-person-report-admin-controller"
+        ],
+        "operationId": "getPlatformPersonReport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseItem"
                 }
               }
             }
@@ -205038,6 +205505,68 @@
           }
         }
       },
+      "ApiResponseBillingPriceReconcileHoldResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPriceReconcileHoldResponse"
+          }
+        }
+      },
+      "BillingPriceReconcileHoldResponse": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string",
+            "description": "保存された期待単価の通貨。観測単価の通貨とは別。"
+          },
+          "expectedUnitAmount": {
+            "type": "string",
+            "description": "保存された価格帯の単価。小数を丸めない10進文字列。"
+          },
+          "observedCurrency": {
+            "type": "string",
+            "description": "今回の観測単価に対応する通貨。観測できない場合は null。"
+          },
+          "observedUnitAmount": {
+            "type": "string",
+            "description": "今回の再照合で観測した単価。一覧では保存していないため null。"
+          },
+          "productKey": {
+            "type": "string"
+          },
+          "productKind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "再照合後の確認結果。一覧では省略。",
+            "enum": [
+              "HELD",
+              "RECOVERED",
+              "UNVERIFIED"
+            ]
+          }
+        }
+      },
       "BillingManualGrantRequest": {
         "type": "object",
         "description": "F20.1 シスアド 手動付与",
@@ -210030,6 +210559,39 @@
             "type": "string"
           }
         }
+      },
+      "PlatformCreate": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "SPAM",
+              "HARASSMENT",
+              "INAPPROPRIATE",
+              "VIOLENCE",
+              "MISINFORMATION",
+              "COPYRIGHT",
+              "OTHER"
+            ]
+          },
+          "targetKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetType": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "PdfSignatureVerifyRequest": {
         "type": "object",
@@ -217131,6 +217693,62 @@
             "format": "date-time"
           },
           "profileRevision": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseBillingScopePriceReconcile": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingScopePriceReconcile"
+          }
+        }
+      },
+      "BillingScopePriceReconcile": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "expectedUnitAmount": {
+            "type": "string"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedCurrency": {
+            "type": "string"
+          },
+          "observedUnitAmount": {
+            "type": "string"
+          },
+          "productKey": {
+            "type": "string"
+          },
+          "productKind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           }
         }
@@ -232001,6 +232619,29 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 0
+          }
+        }
+      },
+      "ApiResponsePlatformOutcome": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlatformOutcome"
+          }
+        }
+      },
+      "PlatformOutcome": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -247289,6 +247930,37 @@
           }
         }
       },
+      "ApiResponseBillingPriceReconcileHoldsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingPriceReconcileHoldsResponse"
+          }
+        }
+      },
+      "BillingPriceReconcileHoldsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingPriceReconcileHoldResponse"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ApiResponseListBillingPlanAdminResponse": {
         "type": "object",
         "properties": {
@@ -259641,6 +260313,37 @@
             "items": {
               "$ref": "#/components/schemas/BillingManageableScope"
             }
+          }
+        }
+      },
+      "ApiResponseBillingScopePriceReconcileHoldsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingScopePriceReconcileHoldsResponse"
+          }
+        }
+      },
+      "BillingScopePriceReconcileHoldsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingScopePriceReconcile"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

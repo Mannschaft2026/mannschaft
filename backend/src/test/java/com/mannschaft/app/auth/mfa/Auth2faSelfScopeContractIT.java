@@ -47,10 +47,6 @@ class Auth2faSelfScopeContractIT extends MfaEmailOtpItSupport {
         return n != null && n > 0;
     }
 
-    private String emailOf(long userId) {
-        return jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
-    }
-
     @Test
     @DisplayName("Auth2faController#getTwoFactorStatus は呼び出し者本人の状態だけを返し、他人のIDを渡しても他人の状態は見えない")
     void 状態取得は本人の状態だけを返す() throws Exception {

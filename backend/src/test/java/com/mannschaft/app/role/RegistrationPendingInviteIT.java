@@ -145,9 +145,9 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
             registration.register(req, "198.51.100." + (int) (Math.random() * 200));
         } finally {
             multicaster.removeApplicationListener(listener);
-            jdbc.queryForList("SELECT id FROM users WHERE email = ?", Long.class, email).forEach(registeredUsers::add);
+            jdbc.queryForList("SELECT id FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email).lookup()).forEach(registeredUsers::add);
         }
-        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email).lookup());
         assertThat(verifyToken.get()).as("UserRegisteredEvent のメール確認トークン").isNotNull();
         return new Registered(userId, email, verifyToken.get());
     }
@@ -352,7 +352,7 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
         Long parent = user();
         String consentToken = UUID.randomUUID().toString();
         // 承認者は招待先メールのアカウントに限る（CMP-261123-1124）
-        String parentEmail = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, parent);
+        String parentEmail = new com.mannschaft.app.auth.entity.UserEmailConverter().convertToEntityAttribute(jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, parent));
         consentLinks.saveAndFlush(ParentalConsentLinkEntity.builder().childUserId(r.userId())
                 .parentEmail(parentEmail).tokenHash(authTokens.hashToken(consentToken))
                 .status(ParentalConsentLinkStatus.PENDING).expiresAt(LocalDateTime.now().plusDays(1)).build());
@@ -375,7 +375,7 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
         registration.verifyEmail(r.verifyToken());
         String consentToken = UUID.randomUUID().toString();
         Long guardian = user();
-        String guardianEmail = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, guardian);
+        String guardianEmail = new com.mannschaft.app.auth.entity.UserEmailConverter().convertToEntityAttribute(jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, guardian));
         consentLinks.saveAndFlush(ParentalConsentLinkEntity.builder().childUserId(r.userId())
                 .parentEmail(guardianEmail).tokenHash(authTokens.hashToken(consentToken))
                 .status(ParentalConsentLinkStatus.PENDING).expiresAt(LocalDateTime.now().plusDays(1)).build());
@@ -418,7 +418,7 @@ class RegistrationPendingInviteIT extends InviteAcceptanceItSupport {
         Throwable thrown = catchThrowable(() -> registration.register(req, "198.51.100.7"));
 
         assertCode(thrown, "AUTH_083");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email = ?", Long.class, email)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email).lookup())).isZero();
         assertThat(usedCount(token.getId())).isZero();
         assertThat(claimCountOrZero(token.getId())).isZero();
     }

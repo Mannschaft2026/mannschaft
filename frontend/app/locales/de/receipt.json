@@ -98,6 +98,21 @@
       },
       "forbidden": {
         "title": "Keine Berechtigung"
+      },
+      "search": {
+        "recipient_name": "Empfänger",
+        "issued_from": "Ausgestellt ab",
+        "issued_to": "Ausgestellt bis",
+        "amount_min": "Mindestbetrag",
+        "amount_max": "Höchstbetrag",
+        "is_voided": "Stornostatus",
+        "all": "Alle",
+        "active": "Gültig",
+        "voided": "Storniert",
+        "submit": "Suchen",
+        "clear": "Filter zurücksetzen",
+        "empty": "Keine Belege entsprechen den Filtern.",
+        "limit": "Zu viele Trefferkandidaten. Grenzen Sie Datum oder Betrag ein und suchen Sie erneut."
       }
     },
     "settings": {

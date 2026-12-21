@@ -3,6 +3,8 @@ package com.mannschaft.app.billing;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,39 @@ public interface BillingPriceVersionRepository
         extends JpaRepository<BillingPriceVersionEntity, UUID>, BillingPriceVersionRepositoryCustom {
 
     Optional<BillingPriceVersionEntity> findByIdAndDeletedAtIsNull(UUID id);
+
+    /** provision 系は必ず親行を先にロックしてから子 band をロックする。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM BillingPriceVersionEntity p WHERE p.id = :id AND p.deletedAt IS NULL")
+    Optional<BillingPriceVersionEntity> findByIdForProvisionUpdate(@Param("id") UUID id);
+
+    /** heartbeat 更新は世代を進めない。0件なら既に担当権を失っている。 */
+    @Modifying
+    @Query("""
+            UPDATE BillingPriceVersionEntity p SET p.provisionHeartbeatAt = :heartbeatAt
+            WHERE p.id = :id AND p.deletedAt IS NULL AND p.lockVersion = :expectedLockVersion
+              AND p.status = com.mannschaft.app.billing.BillingPriceVersionStatus.PROVISIONING
+            """)
+    int renewProvisionHeartbeat(@Param("id") UUID id,
+            @Param("expectedLockVersion") long expectedLockVersion, @Param("heartbeatAt") Instant heartbeatAt);
+
+    /** NULL の旧版は全 PROVISIONING band の更新時刻が十分古い場合だけ候補にする。 */
+    @Query("""
+            SELECT p FROM BillingPriceVersionEntity p
+            WHERE p.deletedAt IS NULL
+              AND p.status = com.mannschaft.app.billing.BillingPriceVersionStatus.PROVISIONING
+              AND EXISTS (SELECT b.id FROM BillingPriceBandVersionEntity b
+                WHERE b.priceVersionId = p.id AND b.deletedAt IS NULL
+                  AND b.status = com.mannschaft.app.billing.BillingPriceVersionStatus.PROVISIONING)
+              AND (p.provisionHeartbeatAt < :staleBefore OR (p.provisionHeartbeatAt IS NULL
+                AND NOT EXISTS (SELECT b.id FROM BillingPriceBandVersionEntity b
+                  WHERE b.priceVersionId = p.id AND b.deletedAt IS NULL
+                    AND b.status = com.mannschaft.app.billing.BillingPriceVersionStatus.PROVISIONING
+                    AND (b.updatedAt IS NULL OR b.updatedAt >= :staleBefore))))
+            ORDER BY p.updatedAt ASC, p.id ASC
+            """)
+    List<BillingPriceVersionEntity> findStaleProvisioningCandidates(
+            @Param("staleBefore") Instant staleBefore, Pageable pageable);
 
     List<BillingPriceVersionEntity> findByProductKindAndProductKeyAndScopeKindAndDeletedAtIsNullOrderByRevisionNoDesc(
             BillingProductKind productKind, String productKey, EntitlementScopeKind scopeKind);
@@ -58,11 +93,6 @@ public interface BillingPriceVersionRepository
     long countStartedScheduled(@Param("productKind") BillingProductKind productKind,
             @Param("productKey") String productKey, @Param("scopeKind") EntitlementScopeKind scopeKind,
             @Param("at") Instant at);
-
-    /** 書き込み対象をロックしてから価格帯をロックする。 */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT p FROM BillingPriceVersionEntity p WHERE p.id = :id AND p.deletedAt IS NULL")
-    Optional<BillingPriceVersionEntity> findRevisionForUpdate(@Param("id") UUID id);
 
     /** 系列の鍵だけを先に取得し、ロック前に Entity を永続化コンテキストに入れない。 */
     @Query("""

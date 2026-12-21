@@ -149,6 +149,16 @@
       }
     },
     "personReports": {
+    "destination": "Destino",
+    "platform": "Administración",
+    "loading": "Cargando",
+    "retry": "Reintentar",
+    "rateLimited": "Se alcanzó el límite de denuncias. Inténtalo más tarde.",
+    "rateLimitedSeconds": "Se alcanzó el límite de denuncias. Inténtalo en unos {seconds} segundos.",
+    "conflict": "Otro administrador actualizó la denuncia. Vuelve a cargarla.",
+    "contentTab": "Denuncias de contenido",
+    "personTab": "Denuncias de personas",
+
       "title": "Denuncias de personas",
       "description": "Revisar denuncias",
       "report": "Denunciar",

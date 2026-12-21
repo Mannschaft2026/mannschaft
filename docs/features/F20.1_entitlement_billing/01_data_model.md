@@ -182,6 +182,8 @@ CREATE TABLE billing_contracts (
 - **状態と Stripe Price 参照の組み合わせ CHECK（`chk_bpbv_active`）も `CANCELLED` を許す（2026-09-29 実機E2E で発覚した欠陥の根治・`V229.20260929135744__fix_chk_bpbv_active_allow_cancelled.sql`）**: V196 の `chk_bpbv_active` は `(DRAFT/PROVISIONING/PROVISION_FAILED かつ stripe_price_ref IS NULL) OR (READY/SCHEDULED/ACTIVE/RETIRED かつ stripe_price_ref IS NOT NULL)` の2通りしか許さず、V227 が状態 CHECK に `CANCELLED` を足した際にこの CHECK を張り直していなかった。そのため band を `CANCELLED` に更新すると必ず `SQL Error 3819` になり、取り消しは常に500だった。V229 で `OR status = 'CANCELLED'` を加え、`CANCELLED` は `stripe_price_ref` の NULL（DRAFT/PROVISION_FAILED から取り消したもの）と非 NULL（READY から取り消したもの。Stripe 側の作成済み Price には触らず参照を残す）の両方を許す。通常の IT は `ddl-auto=create` で CHECK が張られず検出できなかったため、Flyway の実 DDL の上で3状態からの取り消しと「状態を列挙する CHECK が enum の全状態に言及している」ことを検証する `PriceRevisionCancelFlywayIT` を置く。
 - Repository: `BillingContractRepository extends AbstractTenantAwareRepository<BillingContractEntity, UUID>`（`organization_id` NULL 許容＋`deleted_at` 保持で適用・escrow 前例・§0）。
 
+契約の料金確認待ちでは、`billing_contracts.price_reconcile_reason VARCHAR(64) NULL` に確認待ち理由を、`price_reconcile_checked_at DATETIME(6) NULL` に最終確認時刻を保存する。Stripeから変更を受け付けたときは `price_reconcile_requested_at DATETIME(6) NULL` を保存し、通信障害や再起動の後も確認を続ける。3列は既存契約ではNULLから始まり、料金確認用の更新だけが書き換える。ACTIVE/PAST_DUEの確認待ち契約だけが販売判定に影響し、終了した契約の所見は履歴として残す。保存した単価と、Stripeの読取APIで今回観測した単価は管理画面で確認できる。
+
 ### 3.1.1 `active_contract_pointers`（契約一意性の DB バックストップ・H-1）
 
 「アクティブな PLAN 契約は 1 スコープ 1 本」「アクティブな ADDON は 1 スコープ×1 feature_key」を**DB の UNIQUE で物理担保**する二層構造。履歴（何度契約/解約したか）は `billing_contracts` に残し、**現在アクティブなポインタ**だけを本表が持つ。

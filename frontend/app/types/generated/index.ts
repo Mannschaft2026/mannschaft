@@ -14710,6 +14710,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/billing/price-reconcile/{contractId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 料金を再照合する */
+        post: operations["reconcileBillingContractPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/grants": {
         parameters: {
             query?: never;
@@ -16792,6 +16809,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createPersonReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/person-reports/platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPlatformPersonReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22431,6 +22464,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["confirm_7"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconcileScopeBillingContractPrice"];
         delete?: never;
         options?: never;
         head?: never;
@@ -33261,6 +33310,22 @@ export interface paths {
         patch: operations["startReview_1"];
         trace?: never;
     };
+    "/api/v1/admin/moderation/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordPlatformPersonReportOutcome"];
+        trace?: never;
+    };
     "/api/v1/admin/feedbacks/{id}/status": {
         parameters: {
             query?: never;
@@ -39575,6 +39640,23 @@ export interface paths {
          * @description band明細を含む。不在・論理削除済みは404。
          */
         get: operations["get_40"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/billing/price-reconcile/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 料金の確認待ち一覧 */
+        get: operations["listBillingPriceReconcileHolds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -46512,6 +46594,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getScopeBillingPriceReconcileHold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listScopeBillingPriceReconcileHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/invoices": {
         parameters: {
             query?: never;
@@ -49413,6 +49527,38 @@ export interface paths {
         };
         /** 通報詳細取得 */
         get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPlatformPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlatformPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67334,6 +67480,34 @@ export interface components {
             /** Format: int64 */
             lockVersion?: number;
         };
+        ApiResponseBillingPriceReconcileHoldResponse: {
+            data?: components["schemas"]["BillingPriceReconcileHoldResponse"];
+        };
+        BillingPriceReconcileHoldResponse: {
+            /** Format: date-time */
+            checkedAt?: string;
+            /** Format: uuid */
+            contractId?: string;
+            /** @description 保存された期待単価の通貨。観測単価の通貨とは別。 */
+            currency?: string;
+            /** @description 保存された価格帯の単価。小数を丸めない10進文字列。 */
+            expectedUnitAmount?: string;
+            /** @description 今回の観測単価に対応する通貨。観測できない場合は null。 */
+            observedCurrency?: string;
+            /** @description 今回の再照合で観測した単価。一覧では保存していないため null。 */
+            observedUnitAmount?: string;
+            productKey?: string;
+            productKind?: string;
+            reason?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            /**
+             * @description 再照合後の確認結果。一覧では省略。
+             * @enum {string}
+             */
+            status?: "HELD" | "RECOVERED" | "UNVERIFIED";
+        };
         /** @description F20.1 シスアド 手動付与 */
         BillingManualGrantRequest: {
             /** @example PLAN */
@@ -69238,6 +69412,13 @@ export interface components {
         Created: {
             id?: string;
             status?: string;
+        };
+        PlatformCreate: {
+            description?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
+            targetKey?: string;
+            targetType?: string;
         };
         PdfSignatureVerifyRequest: {
             expectedHash?: string;
@@ -71735,6 +71916,28 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
             profileRevision?: string;
+        };
+        ApiResponseBillingScopePriceReconcile: {
+            data?: components["schemas"]["BillingScopePriceReconcile"];
+        };
+        BillingScopePriceReconcile: {
+            /** Format: date-time */
+            checkedAt?: string;
+            /** Format: uuid */
+            contractId?: string;
+            currency?: string;
+            expectedUnitAmount?: string;
+            /** Format: date-time */
+            observedAt?: string;
+            observedCurrency?: string;
+            observedUnitAmount?: string;
+            productKey?: string;
+            productKind?: string;
+            reason?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            status?: string;
         };
         CreateBillingQuoteRequest: {
             productKey?: string;
@@ -77028,6 +77231,15 @@ export interface components {
         UpdateSynonymRequest: {
             memo?: string;
             synonymDisplay?: string;
+        };
+        ApiResponsePlatformOutcome: {
+            data?: components["schemas"]["PlatformOutcome"];
+        };
+        PlatformOutcome: {
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            status?: string;
         };
         UpdateActionMemoRequest: {
             /** @enum {string} */
@@ -82744,6 +82956,18 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "PROVISIONING" | "PROVISION_FAILED" | "READY" | "SCHEDULED" | "ACTIVE" | "RETIRED" | "CANCELLED";
         };
+        ApiResponseBillingPriceReconcileHoldsResponse: {
+            data?: components["schemas"]["BillingPriceReconcileHoldsResponse"];
+        };
+        BillingPriceReconcileHoldsResponse: {
+            items?: components["schemas"]["BillingPriceReconcileHoldResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
+        };
         ApiResponseListBillingPlanAdminResponse: {
             data?: components["schemas"]["BillingPlanAdminResponse"][];
         };
@@ -87426,6 +87650,18 @@ export interface components {
         BillingManageableScopeList: {
             /** @description スコープ一覧（0 件でも空配列） */
             items?: components["schemas"]["BillingManageableScope"][];
+        };
+        ApiResponseBillingScopePriceReconcileHoldsResponse: {
+            data?: components["schemas"]["BillingScopePriceReconcileHoldsResponse"];
+        };
+        BillingScopePriceReconcileHoldsResponse: {
+            items?: components["schemas"]["BillingScopePriceReconcile"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
         };
         /** @description F20.1 請求書一覧の1件 */
         BillingInvoiceSummary: {
@@ -124685,6 +124921,28 @@ export interface operations {
             };
         };
     };
+    reconcileBillingContractPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPriceReconcileHoldResponse"];
+                };
+            };
+        };
+    };
     grant_1: {
         parameters: {
             query?: never;
@@ -128453,6 +128711,41 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+        };
+    };
+    createPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCreate"];
+            };
+        };
+        responses: {
+            /** @description 受付完了 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+            /** @description 受付上限 */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -139275,6 +139568,30 @@ export interface operations {
             };
         };
     };
+    reconcileScopeBillingContractPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcile"];
+                };
+            };
+        };
+    };
     createQuote: {
         parameters: {
             query?: never;
@@ -145843,6 +146160,12 @@ export interface operations {
                 scopeId: number;
                 page?: number;
                 size?: number;
+                recipient_name?: string;
+                issued_from?: string;
+                issued_to?: string;
+                amount_min?: number;
+                amount_max?: number;
+                is_voided?: boolean;
             };
             header?: never;
             path?: never;
@@ -160091,6 +160414,32 @@ export interface operations {
             };
         };
     };
+    recordPlatformPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePlatformOutcome"];
+                };
+            };
+        };
+    };
     updateFeedbackStatus_1: {
         parameters: {
             query?: never;
@@ -169200,6 +169549,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePriceRevisionResponse"];
+                };
+            };
+        };
+    };
+    listBillingPriceReconcileHolds: {
+        parameters: {
+            query?: {
+                contractId?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPriceReconcileHoldsResponse"];
                 };
             };
         };
@@ -178910,6 +179283,56 @@ export interface operations {
             };
         };
     };
+    getScopeBillingPriceReconcileHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcile"];
+                };
+            };
+        };
+    };
+    listScopeBillingPriceReconcileHolds: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcileHoldsResponse"];
+                };
+            };
+        };
+    };
     list_105: {
         parameters: {
             query: {
@@ -182924,6 +183347,51 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportResponse"];
+                };
+            };
+        };
+    };
+    listPlatformPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };

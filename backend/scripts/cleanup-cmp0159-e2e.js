@@ -15,8 +15,25 @@
  */
 
 const fs = require("fs");
+const crypto = require("crypto");
 const os = require("os");
 const path = require("path");
+
+const F18_KEY_BYTES = Buffer.from(
+  process.env.E2E_F18_ENCRYPTION_KEY_BASE64 ?? "pE8ozQmki8gdQ1nCFC86zcK1SSNJuVRLd7uhdpO4ihc=", "base64");
+
+function matchesEmail(ciphertext, expected) {
+  try {
+    if (F18_KEY_BYTES.length !== 32 || typeof ciphertext !== "string" ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(ciphertext)) return false;
+    const bytes = Buffer.from(ciphertext, "base64");
+    if (bytes.length <= 28 || bytes.toString("base64") !== ciphertext) return false;
+    const decipher = crypto.createDecipheriv("aes-256-gcm", F18_KEY_BYTES, bytes.subarray(0, 12));
+    decipher.setAuthTag(bytes.subarray(-16));
+    const plain = Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]);
+    return plain.equals(Buffer.from(expected, "utf8"));
+  } catch (_) { return false; }
+}
 
 const PROTECTED_USER_IDS = new Set([991783, 991784]);
 
@@ -43,10 +60,10 @@ async function verifyRecord(conn, record) {
   const userIds = [];
   for (const [role, id] of Object.entries(record.users)) {
     if (PROTECTED_USER_IDS.has(id)) throw new Error("保護対象のテストユーザー ID が記録にある: " + id);
-    const [rows] = await conn.execute("SELECT email FROM users WHERE id = ?", [id]);
+    const [rows] = await conn.execute("SELECT email_ciphertext FROM users WHERE id = ?", [id]);
     if (rows.length === 0) continue; // 既に消えている
     const expected = "e2e-0159-" + role + "-" + runId + "@test.mannschaft.local";
-    if (rows[0].email !== expected) throw new Error("ユーザー " + id + " のメールが記録と違う（作成元不明）: " + rows[0].email);
+    if (!matchesEmail(rows[0].email_ciphertext, expected)) throw new Error("ユーザーの所有確認に失敗");
     userIds.push(id);
   }
   const teamIds = [];
@@ -85,6 +102,7 @@ async function cleanup(conn, record, { dryRun = false } = {}) {
   const report = {};
   try {
     await conn.beginTransaction();
+    await require("./e2e-email-lookup").verifyEmailLookupState(conn);
     const { userIds, teamIds } = await verifyRecord(conn, record);
     if (teamIds.length > 0) {
       const t = placeholders(teamIds);

@@ -149,6 +149,16 @@
       }
     },
     "personReports": {
+    "destination": "发送对象",
+    "platform": "平台",
+    "loading": "加载中",
+    "retry": "重试",
+    "rateLimited": "已达到举报上限，请稍后重试。",
+    "rateLimitedSeconds": "已达到举报上限，请约 {seconds} 秒后重试。",
+    "conflict": "其他管理员已更新此举报，请重新加载。",
+    "contentTab": "内容举报",
+    "personTab": "人员举报",
+
       "title": "人员举报",
       "description": "查看并处理举报",
       "report": "举报此人",

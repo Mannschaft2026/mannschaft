@@ -458,10 +458,18 @@ export async function mockSubmitDailyRollCall(
       return
     }
     await captureBody(route, captured)
+    const wireSummary = {
+      attendanceDate: summary.date,
+      teamId: summary.teamId,
+      totalCount: summary.total,
+      presentCount: summary.attending + summary.partial,
+      absentCount: summary.absent,
+      undecidedCount: summary.undecided,
+    }
     await route.fulfill({
       status: 201,
       contentType: 'application/json',
-      body: JSON.stringify({ data: summary }),
+      body: JSON.stringify({ data: wireSummary }),
     })
   })
 }
