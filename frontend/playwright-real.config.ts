@@ -50,6 +50,8 @@ export default defineConfig({
       // F01.2.1 の実機E2E は作成データの後始末を globalTeardown で行うため、専用設定 playwright-f0121.config.ts で実行する。
       // L1-M の実機E2Eは検体入り BE（./gradlew bootRunModuleEventE2e）が無いと必ず失敗するため、L1M_E2E=1 の時だけ流す。
       testIgnore: [
+        // CMP-260917-0122 は閉鎖フラグを変更するため専用 DB と専用設定だけで実行する。
+        '**/real/cmp-260917-0122-packages.real.spec.ts',
         '**/real/team-restore-ui.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
