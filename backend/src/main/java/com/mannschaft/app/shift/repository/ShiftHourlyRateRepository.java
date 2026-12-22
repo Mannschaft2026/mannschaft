@@ -111,6 +111,7 @@ public interface ShiftHourlyRateRepository extends JpaRepository<ShiftHourlyRate
             @Param("teamId") Long teamId,
             @Param("date") LocalDate date,
             @Param("userIds") List<Long> userIds);
+
     /**
      * チーム全員ぶんの「基準日より後に適用が始まる時給のうち、最も近い 1 行」を 1 クエリで取得する（CMP-261014-1426）。
      *
