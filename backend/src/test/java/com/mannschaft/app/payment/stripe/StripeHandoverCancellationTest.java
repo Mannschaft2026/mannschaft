@@ -28,6 +28,7 @@ class StripeHandoverCancellationTest {
         when(old.getId()).thenReturn(OLD);
         when(old.getStatus()).thenReturn("active");
         when(old.getCurrentPeriodEnd()).thenReturn(END.getEpochSecond());
+        when(old.getCancelAt()).thenReturn(null);
 
         var scheduled = subscription(END, "active");
         scheduled.setCancelAt(END.getEpochSecond());
