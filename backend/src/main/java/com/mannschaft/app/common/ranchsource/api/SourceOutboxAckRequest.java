@@ -8,7 +8,7 @@ import java.util.UUID;
 public record SourceOutboxAckRequest(UUID eventId,UUID leaseToken,Instant serverTime,
         RanchRewardDeliveryOutcome outcome) {
     public SourceOutboxAckRequest {
-        SourceOutboxDeliveryInputs.command(eventId,leaseToken,serverTime);
-        if(outcome==null || !outcome.terminal()) throw SourceOutboxDeliveryInputs.invalid();
+        SourceOutboxDeliveryDelay.command(eventId,leaseToken,serverTime);
+        if(outcome==null || !outcome.terminal()) throw SourceOutboxDeliveryDelay.invalid();
     }
 }

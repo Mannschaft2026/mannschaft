@@ -1,0 +1,105 @@
+# =============================================================================
+# 認可の機械巡回試験（authzPatrolTest）— 夜間実行（戦役 CMP-261216-0851 第2段 AC-22）
+# =============================================================================
+# 全 API 行を主体（ADMIN・MEMBER・SUPPORTER・GUEST・別テナント ADMIN・OUTSIDER・未認証 等）で叩き、
+# 実測の違反集合が例外台帳（backend/src/test/resources/authz_patrol/known_violations.tsv）と
+# 完全一致しなければ赤にする。説明: docs/security/authz_matrix_patrol.md
+#
+# 設計方針:
+#   - 毎日 1 回と workflow_dispatch で実行する。実測は Gradle 全体で約 10〜11 分（WSL）。timeout は余裕を見て 60 分。
+#   - **PR の必須チェックにしない**。pull_request トリガーを付けない（付けると、paths 付きの必須チェックは
+#     該当しない PR で永久 pending になる）。このジョブ名を main の保護 Ruleset に登録しないこと。
+#   - 4 shard は同じ Spring コンテキスト・同じ MySQL（Testcontainers）で直列に走るので 1 ジョブにまとめる。
+#   - 各 shard の報告（report-shard*.tsv）と集計は、巡回が失敗しても if: always() で artifact に残す。
+#   - 集計（scripts/authz-matrix-patrol-aggregate.mjs）は、報告 0 件・shard 欠落・runid 混在・巡回途中失敗・
+#     件数の不一致・台帳との不一致のいずれでも非0で終わる。秘密情報は使わない。
+# =============================================================================
+
+name: Authz Patrol — Nightly
+
+on:
+  schedule:
+    # 毎日 19:00 UTC = JST 翌 04:00（backend-nightly-full の 18:00 UTC とずらす）
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: authz-patrol-nightly
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "21"
+
+jobs:
+  patrol:
+    name: authzPatrolTest（全 shard）と台帳照合
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+
+      # 夜間実行は PR ビルドが育てたキャッシュを消費するだけにする（backend-nightly-full と同じ）
+      - name: Set up Gradle（依存＋ビルドキャッシュ）
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-includes: |
+            caches
+            notifications
+
+      - name: Set up Node.js（集計スクリプト用）
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Grant Gradle wrapper execute permission
+        working-directory: ./backend
+        run: chmod +x gradlew
+
+      # 例外台帳との完全一致は試験自身が確かめる（不一致なら試験が落ちてこの step が赤になる）
+      - name: 認可の機械巡回試験（authzPatrolTest）
+        id: patrol
+        working-directory: ./backend
+        timeout-minutes: 45
+        run: ./gradlew authzPatrolTest --no-daemon --build-cache
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: "false"
+
+      # 巡回が途中で落ちても集計は走らせる（欠落・途中失敗を非0で検出する）
+      - name: 集計と検算（報告 0 件・shard 欠落・runid 混在・途中失敗・台帳不一致は赤）
+        id: aggregate
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          mkdir -p backend/build/authz-patrol
+          node scripts/authz-matrix-patrol-aggregate.mjs 2>&1 | tee backend/build/authz-patrol/aggregate.txt
+
+      - name: 各 shard の報告と集計をアップロード
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: authz-patrol-reports-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: backend/build/authz-patrol/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: テスト結果（JUnit XML・レポート）をアップロード
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: authz-patrol-test-results-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            backend/build/test-results/authzPatrolTest/
+            backend/build/reports/tests/authzPatrolTest/
+          retention-days: 14
+          if-no-files-found: warn
