@@ -440,7 +440,9 @@ TEAM/ORG の operator-owned subscription は Customer を付替えず、通常 C
 | `GET /me/billing/contracts/{id}/payment-action` | contract UUIDv7 | `{changeId:UUID,status:'REQUIRES_ACTION',paymentAction:{type:'CONFIRM_PAYMENT',clientSecret:string,expiresAt:datetime}}` + HttpOnly `PAYMENT_ACTION_RETURN` cookie | 200/403/404/409/502 |
 | `POST /me/billing/contracts/{id}/cancel` | header key; `{version:int64}` | `{scheduledAt,endAt,status:'SCHEDULED'}` | 200/403/404/409/502 |
 | `DELETE /me/billing/contracts/{id}/cancel` | header key + `version` query int64 | `{endAt,status:'ACTIVE'}` | 200/403/404/409/502 |
-| `GET /me/billing/contracts/{id}/payment-method` | 契約UUID | 対象契約・変更可否・現在のカード・保存カード候補（ブランド／末尾4桁） | 200/403/404/502 |
+| `GET /me/billing/contracts/{id}/payment-method` | 契約UUID | 対象契約・変更可否・現在のカード・保存カード候補（ブランド／末尾4桁）・専用顧客での登録可否 | 200/403/404/502 |
+| `POST /me/billing/contracts/{id}/payment-method/setup-intents` | `{registrationId}` | Stripe のカード登録に必要な `{setupIntentId,clientSecret,status}` | 200/403/404/409/502 |
+| `POST /me/billing/contracts/{id}/payment-method/setup-intents/confirm` | `{registrationId,setupIntentId}` | 当該契約に追加されたカード候補の `{id,brand,last4}` | 200/403/404/409/502 |
 | `POST /me/billing/contracts/{id}/payment-method/approvals/prepare` | `{cardId}` | `{transactionId,approvalContext,preview}` | 200/403/404/409/502 |
 | `POST /me/billing/contracts/{id}/payment-method` | `{cardId,transactionId,approvalContext}` | 変更後の対象契約・カード表示 | 200/403/404/409/502 |
 | `POST /me/billing/portal-sessions` | header key; `{scopeKind,scopeId}` | `{url:https URL,issuedAt:datetime}` | 201/403/409/502 |

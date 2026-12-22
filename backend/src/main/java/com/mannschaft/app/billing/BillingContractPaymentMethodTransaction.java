@@ -9,6 +9,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdentity;
+import com.mannschaft.app.payment.stripe.StripeBillingCardSetup;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCard;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCards;
 import jakarta.persistence.EntityManager;
@@ -38,6 +39,8 @@ public class BillingContractPaymentMethodTransaction {
     private final PaymentApprovalService approvals;
     private final SecretTokenVault vault;
     private final EntityManager entityManager;
+    private final StripeBillingCardSetup stripeSetup;
+    private final BillingContractCardSetupAttempts setups;
 
     public enum Status { READY, NO_SAVED_CARD, ALREADY_APPLIED, UNAVAILABLE }
 
@@ -46,15 +49,58 @@ public class BillingContractPaymentMethodTransaction {
     public record AvailableCard(String id, String brand, String last4) { }
 
     public record Preview(UUID contractId, EntitlementScopeKind scopeKind, Long scopeId, String productName,
-                          Status status, Card currentCard, Card replacementCard, List<AvailableCard> availableCards) { }
+                          Status status, Card currentCard, Card replacementCard, List<AvailableCard> availableCards,
+                          boolean canRegisterCard) { }
 
     public record Prepared(UUID transactionId, String approvalContext, Preview preview) { }
 
-    private record Snapshot(BillingContractEntity contract, BillingContractCards cards) { }
+    public record SetupChallenge(String setupIntentId, String clientSecret, String status) { }
+
+    private record Snapshot(BillingContractEntity contract, BillingContractCards cards, boolean dedicated) { }
 
     public Preview preview(PaymentApprovalActor actor, LockedActor locked, SavedPaymentIdentity payer,
                            UUID contractId) {
         return preview(resolve(actor, locked, payer, contractId), null, false);
+    }
+
+    public SetupChallenge startSetup(PaymentApprovalActor actor, LockedActor locked, SavedPaymentIdentity payer,
+                                     UUID contractId, UUID registrationId) {
+        var snapshot = requireDedicatedSetup(resolve(actor, locked, payer, contractId));
+        String customer = snapshot.contract().getPspCustomerRef();
+        var attempt = setups.reserve(actor, contractId, customer, registrationId);
+        var setup = attempt.setupIntentId() == null
+                ? stripeSetup.create(customer, attempt.stripeRegistrationId())
+                : stripeSetup.resume(attempt.setupIntentId(), customer, attempt.stripeRegistrationId());
+        if (setup == null || setup.setupIntentId() == null || setup.clientSecret() == null
+                || (attempt.setupIntentId() != null && !attempt.setupIntentId().equals(setup.setupIntentId()))) {
+            throw required();
+        }
+        setups.recordIssued(actor, contractId, customer, registrationId, attempt, setup.setupIntentId());
+        return new SetupChallenge(setup.setupIntentId(), setup.clientSecret(), setup.status());
+    }
+
+    public AvailableCard confirmSetup(PaymentApprovalActor actor, LockedActor locked, SavedPaymentIdentity payer,
+                                      UUID contractId, UUID registrationId, String setupIntentId) {
+        var snapshot = requireDedicatedSetup(resolve(actor, locked, payer, contractId));
+        String customer = snapshot.contract().getPspCustomerRef();
+        var attempt = setups.require(actor, contractId, customer, registrationId);
+        if (!setupIntentId.equals(attempt.setupIntentId())) {
+            throw required();
+        }
+        var verified = stripeSetup.confirm(setupIntentId, customer, attempt.stripeRegistrationId())
+                .orElseThrow(this::required);
+        var selected = replacementOptions(snapshot.cards()).stream()
+                .filter(card -> card.reference().equals(verified.paymentMethodId())
+                        && card.brand().equals(verified.brand()) && card.last4().equals(verified.last4()))
+                .findFirst().orElseThrow(this::required);
+        return new AvailableCard(cardId(snapshot.contract(), selected), selected.brand(), selected.last4());
+    }
+
+    private Snapshot requireDedicatedSetup(Snapshot snapshot) {
+        if (!snapshot.dedicated() || snapshot.cards() == null) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        return snapshot;
     }
 
     public Prepared prepare(PaymentApprovalActor actor, LockedActor locked, SavedPaymentIdentity payer,
@@ -96,7 +142,7 @@ public class BillingContractPaymentMethodTransaction {
         stripe.updateContractCard(snapshot.contract().getPspSubscriptionRef(), snapshot.contract().getPspCustomerRef(),
                 selected.reference(), snapshot.cards().currentCard().reference(), snapshot.cards().generation(), marker);
         return preview(new Snapshot(snapshot.contract(),
-                new BillingContractCards(selected, snapshot.cards().savedCards(), marker)), selected, true);
+                new BillingContractCards(selected, snapshot.cards().savedCards(), marker), snapshot.dedicated()), selected, true);
     }
 
     private void consumeOrRetry(UUID approvalId, ActionBinding binding) {
@@ -125,19 +171,26 @@ public class BillingContractPaymentMethodTransaction {
         if (!actor.userId().equals(contract.getPayerUserId())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        if (!isCurrentHandoverContract(contract, payer)) {
-            return new Snapshot(contract, null);
+        if (!isCurrentHandoverContract(contract) || !ownsStripeCustomer(contract, payer)) {
+            return new Snapshot(contract, null, false);
         }
         return new Snapshot(contract,
-                stripe.readContractCards(contract.getPspSubscriptionRef(), contract.getPspCustomerRef()).orElse(null));
+                stripe.readContractCards(contract.getPspSubscriptionRef(), contract.getPspCustomerRef()).orElse(null),
+                contract.getInitialCardRegistrationId() != null);
     }
 
-    private boolean isCurrentHandoverContract(BillingContractEntity contract, SavedPaymentIdentity payer) {
+    private boolean ownsStripeCustomer(BillingContractEntity contract, SavedPaymentIdentity payer) {
+        if (contract.getInitialCardRegistrationId() != null) {
+            return stripeSetup.ownsDedicatedCustomer(contract.getPspCustomerRef(), contract.getInitialCardRegistrationId());
+        }
+        return payer != null && contract.getPspCustomerRef().equals(payer.stripeCustomerId());
+    }
+
+    private boolean isCurrentHandoverContract(BillingContractEntity contract) {
         if ((contract.getScopeKind() != EntitlementScopeKind.TEAM && contract.getScopeKind() != EntitlementScopeKind.ORG)
                 || contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
                 || contract.getHandoverRequestId() == null || contract.getPspSubscriptionRef() == null
-                || contract.getPspCustomerRef() == null || payer == null
-                || !contract.getPspCustomerRef().equals(payer.stripeCustomerId())) {
+                || contract.getPspCustomerRef() == null) {
             return false;
         }
         return handovers.findById(contract.getHandoverRequestId())
@@ -196,7 +249,7 @@ public class BillingContractPaymentMethodTransaction {
         }
         return new Preview(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
                 BillingPayerHandoverTxService.buildDisplayName(contract), status, display(current),
-                display(selected), options);
+                display(selected), options, snapshot.dedicated() && snapshot.cards() != null);
     }
 
     private List<BillingContractCard> replacementOptions(BillingContractCards cards) {
@@ -219,6 +272,7 @@ public class BillingContractPaymentMethodTransaction {
         var contract = snapshot.contract();
         return vault.hash(String.join("\n", contract.getId().toString(), Objects.toString(contract.getVersion()),
                 contract.getPspSubscriptionRef(), contract.getPspCustomerRef(), contract.getHandoverRequestId().toString(),
+                Objects.toString(contract.getInitialCardRegistrationId()),
                 BillingPayerHandoverTxService.buildDisplayName(contract), snapshot.cards().generation(),
                 Objects.toString(snapshot.cards().currentCard()), selected.toString()));
     }

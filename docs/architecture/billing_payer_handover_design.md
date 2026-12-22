@@ -351,6 +351,8 @@ R3-P1-3裁定（§2.3・§3.1）は「承諾確定と同時に旧サブスクへ
 
 `GET /api/v1/me/billing/contracts/{contractId}/payment-method` は対象契約と保存カードのブランド・末尾4桁だけを表示する。変更先には対象契約に閉じた不透明な選択IDを使う。共通の取引承認を `POST .../payment-method/approvals/prepare` から開始し、パスキーまたは確認済みメールで本人確認した後、`POST .../payment-method` で承認を単回消費する。本人・アクセストークン・対象スコープ・契約・Stripe の契約先・変更前後のカードが変われば再確認が必要。
 
+引継時に専用 Stripe Customer を作った契約は、最初の登録IDを契約に保持し、Stripe の Customer メタデータと照合する。その Customer のみに新しいカードを入力・認証できる Stripe SetupIntent を発行する。登録試行は契約・本人・セッション・専用 Customer と結び付けて15分間保持し、Stripe で成功した同じ試行を照合してカード候補にする。個人用の Stripe Customer のカードを複製・移動しない。本人が持つ従来の Stripe Customer に紐付いた契約では、従来どおり同じ Customer に保存されているカードから選ぶ。
+
 Stripe は対象 Subscription の `default_payment_method` と照合マーカーだけを変更する。変更時の請求は発生せず、Customer 全体の既定カード、他契約、旧カードはそのまま利用できる。同一世代への同時変更は Stripe の同一冪等キーで競合し、通信断後は同じ承認と Stripe の証跡から反映済みの結果を確認する。
 
 ## §4. DDL 最小案（P2-13・P2-14 反映）

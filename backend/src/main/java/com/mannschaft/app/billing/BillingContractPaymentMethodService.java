@@ -3,8 +3,10 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.ActionBinding;
+import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.AvailableCard;
 import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.Prepared;
 import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.Preview;
+import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.SetupChallenge;
 import com.mannschaft.app.billing.BillingPayerHandoverActorOperations.LockedActor;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -23,6 +25,16 @@ public class BillingContractPaymentMethodService {
 
     public Preview preview(PaymentApprovalActor actor, UUID contractId) {
         return withActor(actor, (locked, payer) -> transaction.preview(actor, locked, payer, contractId));
+    }
+
+    public SetupChallenge startSetup(PaymentApprovalActor actor, UUID contractId, UUID registrationId) {
+        return withActor(actor, (locked, payer) -> transaction.startSetup(actor, locked, payer, contractId, registrationId));
+    }
+
+    public AvailableCard confirmSetup(PaymentApprovalActor actor, UUID contractId, UUID registrationId,
+                                      String setupIntentId) {
+        return withActor(actor, (locked, payer) ->
+                transaction.confirmSetup(actor, locked, payer, contractId, registrationId, setupIntentId));
     }
 
     public Prepared prepare(PaymentApprovalActor actor, UUID contractId, String cardId) {

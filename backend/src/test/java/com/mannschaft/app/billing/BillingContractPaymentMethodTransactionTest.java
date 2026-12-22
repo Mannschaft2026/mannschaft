@@ -17,6 +17,7 @@ import com.mannschaft.app.billing.BillingPayerHandoverActorOperations.LockedActo
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdentity;
+import com.mannschaft.app.payment.stripe.StripeBillingCardSetup;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCard;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCards;
 import jakarta.persistence.EntityManager;
@@ -44,9 +45,12 @@ class BillingContractPaymentMethodTransactionTest {
     private final BillingOperationAuthorizer authorizer = mock(BillingOperationAuthorizer.class);
     private final BillingPaymentGateway stripe = mock(BillingPaymentGateway.class);
     private final PaymentApprovalService approvals = mock(PaymentApprovalService.class);
+    private final StripeBillingCardSetup stripeSetup = mock(StripeBillingCardSetup.class);
+    private final BillingContractCardSetupAttempts setups = mock(BillingContractCardSetupAttempts.class);
     private final SecretTokenVault vault = new SecretTokenVault();
     private final BillingContractPaymentMethodTransaction transaction = new BillingContractPaymentMethodTransaction(
-            contracts, handovers, active, operations, authorizer, stripe, approvals, vault, mock(EntityManager.class));
+            contracts, handovers, active, operations, authorizer, stripe, approvals, vault, mock(EntityManager.class),
+            stripeSetup, setups);
     private final BillingContractEntity contract = BillingContractEntity.builder()
             .payerUserId(21L).status(ContractStatus.ACTIVE).scopeKind(EntitlementScopeKind.TEAM).scopeId(7L)
             .contractKind(ContractKind.PLAN).planKey("TEAM_PLUS").version(0L)
@@ -67,6 +71,57 @@ class BillingContractPaymentMethodTransactionTest {
         when(stripe.readContractCards("sub_current", "cus_payer")).thenReturn(
                 Optional.of(new BillingContractCards(oldCard, List.of(oldCard, newCard), "generation_a")));
         when(approvals.prepare(any(ActionBinding.class))).thenReturn(approvalId);
+    }
+
+    @Test
+    void dedicatedContractRegistersInsideItsCustomerWithoutChangingAnyDefault() {
+        var initialRegistration = UUID.randomUUID();
+        var request = UUID.randomUUID();
+        var stripeRegistration = UUID.randomUUID();
+        contract.setInitialCardRegistrationId(initialRegistration);
+        when(stripeSetup.ownsDedicatedCustomer("cus_payer", initialRegistration)).thenReturn(true);
+        when(setups.reserve(actor, contractId, "cus_payer", request)).thenReturn(
+                new BillingContractCardSetupAttempts.Attempt(stripeRegistration, null));
+        when(stripeSetup.create("cus_payer", stripeRegistration)).thenReturn(
+                new com.mannschaft.app.payment.stripe.StripePaymentProvider.SetupIntentInfo(
+                        "seti_new", "seti_new_secret", "requires_payment_method"));
+
+        assertThat(transaction.preview(actor, locked, null, contractId).canRegisterCard()).isTrue();
+        assertThat(transaction.startSetup(actor, locked, null, contractId, request).clientSecret())
+                .isEqualTo("seti_new_secret");
+
+        when(setups.require(actor, contractId, "cus_payer", request)).thenReturn(
+                new BillingContractCardSetupAttempts.Attempt(stripeRegistration, "seti_new"));
+        when(stripeSetup.confirm("seti_new", "cus_payer", stripeRegistration)).thenReturn(
+                Optional.of(new StripeBillingCardSetup.VerifiedCard("pm_b", "mastercard", "4444")));
+
+        assertThat(transaction.confirmSetup(actor, locked, null, contractId, request, "seti_new").last4())
+                .isEqualTo("4444");
+        assertThatThrownBy(() -> transaction.confirmSetup(actor, locked, null, contractId, request, "seti_foreign"))
+                .isInstanceOf(BusinessException.class);
+        verify(stripeSetup, never()).confirm(eq("seti_foreign"), any(), any());
+        verify(stripe, never()).updateContractCard(any(), any(), any(), any(), any(), any());
+        verify(approvals, never()).consume(any(), any());
+    }
+
+    @Test
+    void missingDedicatedProofNeverFallsBackToPersonalCustomer() {
+        var initialRegistration = UUID.randomUUID();
+        contract.setInitialCardRegistrationId(initialRegistration);
+
+        assertThat(transaction.preview(actor, locked, saved, contractId).status()).isEqualTo(Status.UNAVAILABLE);
+        assertThatThrownBy(() -> transaction.startSetup(actor, locked, saved, contractId, UUID.randomUUID()))
+                .isInstanceOf(BusinessException.class);
+        verify(stripe, never()).readContractCards(any(), any());
+        verify(stripeSetup, never()).create(any(), any());
+    }
+
+    @Test
+    void legacyContractUsesCurrentOwnerButCannotRegisterThroughDedicatedRoute() {
+        assertThat(transaction.preview(actor, locked, saved, contractId).canRegisterCard()).isFalse();
+        assertThatThrownBy(() -> transaction.startSetup(actor, locked, saved, contractId, UUID.randomUUID()))
+                .isInstanceOf(BusinessException.class);
+        verify(stripeSetup, never()).create(any(), any());
     }
 
     @Test

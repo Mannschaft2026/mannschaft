@@ -7,8 +7,10 @@ import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.billing.BillingContractPaymentMethodService;
+import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.AvailableCard;
 import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.Prepared;
 import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.Preview;
+import com.mannschaft.app.billing.BillingContractPaymentMethodTransaction.SetupChallenge;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +43,11 @@ public class BillingContractPaymentMethodController {
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit rateLimit;
 
+    record SetupStart(@NotNull UUID registrationId) { }
+
+    record SetupConfirmation(@NotNull UUID registrationId,
+                             @NotBlank @Size(max = 255) @Pattern(regexp = "seti_[A-Za-z0-9_]+") String setupIntentId) { }
+
     record Selection(@NotBlank @Pattern(regexp = OPAQUE_REFERENCE) String cardId) { }
 
     record Transaction(@NotNull UUID transactionId,
@@ -61,6 +68,21 @@ public class BillingContractPaymentMethodController {
     @Operation(operationId = "previewBillingContractPaymentMethod")
     public ApiResponse<Preview> preview(@PathVariable UUID contractId, HttpServletRequest request) {
         return ApiResponse.of(paymentMethod.preview(meter(request), contractId));
+    }
+
+    @PostMapping("/setup-intents")
+    @Operation(operationId = "startBillingContractPaymentMethodSetup")
+    public ApiResponse<SetupChallenge> startSetup(@PathVariable UUID contractId, @Valid @RequestBody SetupStart input,
+                                                   HttpServletRequest request) {
+        return ApiResponse.of(paymentMethod.startSetup(meter(request), contractId, input.registrationId()));
+    }
+
+    @PostMapping("/setup-intents/confirm")
+    @Operation(operationId = "confirmBillingContractPaymentMethodSetup")
+    public ApiResponse<AvailableCard> confirmSetup(@PathVariable UUID contractId,
+            @Valid @RequestBody SetupConfirmation input, HttpServletRequest request) {
+        return ApiResponse.of(paymentMethod.confirmSetup(meter(request), contractId, input.registrationId(),
+                input.setupIntentId()));
     }
 
     @PostMapping("/approvals/prepare")
