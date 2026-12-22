@@ -56,6 +56,8 @@ async function mountPage(showDialog = false) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // clearAllMocks は Once の予約を消さないので、一覧の取得は作り直す
+  mocks.loadAll.mockReset()
   mocks.markIfDenied.mockReturnValue(false)
   perm.canViewHourlyRate.value = true
   perm.canManageShift.value = true
@@ -161,6 +163,7 @@ describe('CMP-260910-1557 時給の適用開始日', () => {
   })
 })
 
+// テスト環境の表示言語は en
 type Rate = { hourlyRate: string, effectiveFrom: string }
 function row(userId: number, rate: Rate | null, upcoming: Rate | null) {
   return { member: { userId, displayName: `メンバー${userId}` }, rate, upcoming }
@@ -178,19 +181,19 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
     mocks.loadAll.mockResolvedValue(list([row(1, null, future)]))
     const wrapper = await mountPage()
     const cell = wrapper.get('[data-testid="hourly-rate-upcoming"]')
-    expect(cell.text()).toContain('適用開始前')
-    expect(cell.text()).toContain('1,300円/h')
+    expect(cell.text()).toContain('Not yet in effect')
+    expect(cell.text()).toContain('1,300 JPY/h')
     expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
     expect(wrapper.find('[data-testid="hourly-rate-unset"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 名')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
   })
 
   it('未設定の警告は適用開始前の人を数えず、現在の時給がある人・未来も無い人の表示は従来どおり', async () => {
     mocks.loadAll.mockResolvedValue(list([row(1, current, null), row(2, null, future), row(3, null, null), row(4, null, null)]))
     const wrapper = await mountPage()
-    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('2 名')
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 名')
+    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('2 member(s)')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
     expect(wrapper.findAll('[data-testid="hourly-rate-value"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="hourly-rate-unset"]')).toHaveLength(2)
     expect(wrapper.findAll('[data-testid="hourly-rate-upcoming"]')).toHaveLength(1)
@@ -204,8 +207,8 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
   it('101 人以上でも人数は全体で数え、ページ送りで取り直さない', async () => {
     mocks.loadAll.mockResolvedValue(list(Array.from({ length: 101 }, (_, i) => row(i + 1, null, i === 100 ? future : null))))
     const wrapper = await mountPage()
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 名')
-    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('100 名')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('100 member(s)')
     expect(wrapper.find('[data-testid="hourly-rate-upcoming"]').exists()).toBe(false)
     wrapper.getComponent(DataTable).vm.$emit('page', { page: 1 })
     await flushPromises()
@@ -227,11 +230,11 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
       await flushPromises()
     }
     await save()
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300円/h')
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 名')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300 JPY/h')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
     expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
     await save()
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400円/h')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400 JPY/h')
     wrapper.unmount()
   })
 })

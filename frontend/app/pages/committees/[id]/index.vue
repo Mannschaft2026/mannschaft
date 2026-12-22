@@ -7,7 +7,7 @@ import type {
   CommitteeInvitation,
   CommitteeRole,
 } from '~/types/committee'
-import { isScopeNotFound } from '~/utils/loadError'
+import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -35,6 +35,10 @@ const invitations = ref<CommitteeInvitation[]>([])
 const loading = ref(true)
 /** 取得失敗は「委員会なし」ではない。何も描画しない空白へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
+/** 詳細取得の失敗内容（表示の出し分けに使う）。 */
+const loadError = shallowRef<unknown>(undefined)
+/** 403/404 は同じ表示にする（BE は不可視と不在を区別しない。存在や権限の有無を示唆しない）。 */
+const loadErrorKind = computed(() => (isScopeNotFound(loadError.value) ? 'notFoundOrForbidden' as const : undefined))
 /** メンバー一覧だけの取得失敗（詳細は表示を維持する）。 */
 const membersLoadFailed = ref(false)
 /** メンバー一覧取得の失敗内容（403 かどうかで再試行ボタンの要否を決める）。 */
@@ -97,20 +101,22 @@ function isForbidden(err: unknown): boolean {
   return e?.statusCode === 403 || e?.status === 403
 }
 
-function clearDeniedCommitteeState() {
+/** 途中で委員会が見えなくなったときは、旧詳細・メンバー・招待を消して専用の案内にする。 */
+function clearDeniedCommitteeState(err: unknown) {
   committee.value = null
   members.value = []
   invitations.value = []
   membersLoadFailed.value = false
   membersError.value = undefined
+  loadError.value = err
   loadFailed.value = true
   loading.value = false
 }
 
 /**
  * 現役所属（myRole あり）の利用者だけがメンバー一覧を取得できる。失敗は詳細全体に波及させない。
- * 403 は途中退会・役職変更で所属が変わった可能性があるため、詳細を取り直して myRole を再判定する
- * （null になればメンバー節ごと閉じる。再試行しても 403 のままのため再試行ボタンは出さない）。
+ * 403/404 は途中退会・役職変更で所属が変わった可能性があるため、詳細を取り直して myRole を再判定する
+ * （null になればメンバー節ごと閉じる。再試行しても変わらないため再試行ボタンは出さない）。
  */
 async function loadMembers() {
   const seq = ++membersSeq
@@ -126,7 +132,7 @@ async function loadMembers() {
     members.value = []
     membersLoadFailed.value = true
     membersError.value = err
-    if (isForbidden(err)) {
+    if (isForbidden(err) || getLoadErrorHttpStatus(err) === 404) {
       try {
         const committeeRes = await committeeApi.getCommittee(committeeId)
         if (seq !== membersSeq) return
@@ -139,8 +145,7 @@ async function loadMembers() {
       } catch (refreshErr) {
         if (seq !== membersSeq) return
         if (isScopeNotFound(refreshErr)) {
-          clearDeniedCommitteeState()
-          handleApiError(refreshErr, 'loadCommittee')
+          clearDeniedCommitteeState(refreshErr)
           return
         }
         handleApiError(refreshErr, 'loadCommittee')
@@ -164,7 +169,9 @@ async function loadData() {
     committee.value = committeeRes.data
   } catch (err) {
     if (seq !== dataSeq) return
-    handleApiError(err, 'loadCommittee')
+    // 403/404 は画面の案内で足りるのでトーストを出さない
+    if (!isScopeNotFound(err)) handleApiError(err, 'loadCommittee')
+    loadError.value = err
     loadFailed.value = true
     loading.value = false
     return
@@ -315,6 +322,8 @@ onMounted(async () => {
   <DashboardErrorState
     v-else-if="loadFailed"
     testid="committee-detail-error-state"
+    :error="loadError"
+    :kind="loadErrorKind"
     class="m-4"
     @retry="loadData"
   />
