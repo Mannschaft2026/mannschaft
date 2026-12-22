@@ -1,23 +1,32 @@
 package com.mannschaft.app.payment.escrow;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.WebhookIdempotencyService;
 import com.mannschaft.app.payment.WebhookProcessStatus;
+import com.mannschaft.app.payment.connect.ConnectAccountEntity;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.service.PaymentRequestPaymentWebhookService;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -40,6 +49,8 @@ class EscrowWebhookServiceRefundTest {
     @Mock private EscrowTransactionRepository escrowTransactionRepository;
     @Mock private LedgerEntryRepository ledgerEntryRepository;
     @Mock private RefundRepository refundRepository;
+    @Mock private EscrowRefundAttemptRepository refundAttempts;
+    @Mock private ConnectAccountRepository connectAccounts;
     @Mock private PaymentRequestPaymentWebhookService paymentRequestPaymentWebhookService;
 
     @InjectMocks private EscrowWebhookService service;
@@ -170,6 +181,115 @@ class EscrowWebhookServiceRefundTest {
         verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.PROCESSED);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"acct_original", "acct_other"})
+    void 個別Refundを含まない署名イベントは保存済み参照とStripeの証拠から確定する(String destination) {
+        var refund = approvedRefund(ESCROW_ID);
+        var attempt = recordedPayerAttempt(refund);
+        var event = refundEvent("evt_without_refunds", null, 3_000L, 10_250L);
+        givenIncompleteChargeEvent(event, refund, attempt);
+        given(stripePaymentProvider.retrieveEscrowRefund("re_approved")).willReturn(
+                stripeRefundEvidence(attempt, "ch_original"));
+        given(stripePaymentProvider.retrieveRefundableCharge("pi_abc")).willReturn(
+                new StripePaymentProvider.RefundableCharge("pi_abc", "ch_original", 10_250L, 3_000L, "jpy", "tr_original"));
+        given(stripePaymentProvider.retrieveEscrowReversal("tr_original", "trr_original")).willReturn(
+                new StripePaymentProvider.EscrowReversalDetails("trr_original", "tr_original", 3_000L, "jpy",
+                        EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt)));
+        given(stripePaymentProvider.retrieveTransferDestination("tr_original")).willReturn(destination);
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        if ("acct_original".equals(destination)) {
+            assertThat(refund.getStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+            verify(refundRepository).save(refund);
+            verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.PROCESSED);
+        } else {
+            assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+            verify(refundRepository, never()).save(any());
+            verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+        }
+    }
+
+    @Test
+    void 保存した元Chargeと異なるStripe返金は確定しない() {
+        var refund = approvedRefund(ESCROW_ID);
+        var attempt = recordedPayerAttempt(refund);
+        var event = refundEvent("evt_other_charge", null, 3_000L, 10_250L);
+        givenIncompleteChargeEvent(event, refund, attempt);
+        given(stripePaymentProvider.retrieveEscrowRefund("re_approved")).willReturn(
+                stripeRefundEvidence(attempt, "ch_other"));
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+        verify(refundRepository, never()).save(any());
+        verify(stripePaymentProvider, never()).retrieveRefundableCharge(any());
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+    }
+
+    @Test
+    void 個別Refundを保存していなければStripeの返金を照会しない() {
+        var event = refundEvent("evt_no_refund_reference", null, 3_000L, 10_250L);
+        var escrow = escrow(EscrowStatus.CAPTURED);
+        given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
+        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc")).willReturn(Optional.of(escrow));
+        given(idempotencyService.tryBegin(event.eventId(), event.type(), false)).willReturn(true);
+        given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc")).willReturn(Optional.of(escrow));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        verify(stripePaymentProvider, never()).retrieveEscrowRefund(any());
+        verify(stripePaymentProvider, never()).retrieveRefundableCharge(any());
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+    }
+
+    @Test
+    void 保存済み返金のStripe照会が失敗したときは公式Webhookを再試行できる() {
+        var refund = approvedRefund(ESCROW_ID);
+        var attempt = recordedPayerAttempt(refund);
+        var event = refundEvent("evt_lookup_unavailable", null, 3_000L, 10_250L);
+        givenIncompleteChargeEvent(event, refund, attempt);
+        given(stripePaymentProvider.retrieveEscrowRefund("re_approved"))
+                .willThrow(new BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
+
+        assertThatThrownBy(() -> service.handleChargeRefunded("payload", "sig"))
+                .isInstanceOf(StripeWebhookRetryableException.class);
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+        verify(refundRepository, never()).save(any());
+        verify(idempotencyService).markFailed(event.eventId());
+    }
+
+    private void givenIncompleteChargeEvent(StripePaymentProvider.EscrowWebhookEventInfo event,
+            RefundEntity refund, EscrowRefundAttempt attempt) {
+        var escrow = escrow(EscrowStatus.PARTIALLY_REFUNDED);
+        given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
+        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc")).willReturn(Optional.of(escrow));
+        given(idempotencyService.tryBegin(event.eventId(), event.type(), false)).willReturn(true);
+        given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc")).willReturn(Optional.of(escrow));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of(refund));
+        given(refundAttempts.findByIdForUpdate(refund.getEscrowRefundAttemptId())).willReturn(Optional.of(attempt));
+        given(connectAccounts.findById(escrow.getPayeeConnectAccountId())).willReturn(Optional.of(
+                ConnectAccountEntity.builder().stripeAccountId("acct_original").build()));
+    }
+
+    private EscrowRefundAttempt recordedPayerAttempt(RefundEntity refund) {
+        return EscrowRefundAttempt.builder().id(refund.getEscrowRefundAttemptId()).operation("REFUND")
+                .actorUserId(refund.getRefundedByUserId()).escrowId(ESCROW_ID).currency("JPY")
+                .refundSequence(1).stripeRefundedBefore(0L).stripeRefundAmount(3_000L).settlementAmount(3_000L)
+                .stripePaymentIntentId("pi_abc").stripeChargeId("ch_original").stripeTransferId("tr_original")
+                .status(EscrowRefundAttempt.Status.COMPLETED).feeBearer(FeeBearer.PAYER)
+                .payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED)
+                .stripeTransferReversalId("trr_original").dispatchStartedAt(Instant.parse("2026-12-22T03:00:00Z"))
+                .build();
+    }
+
+    private StripePaymentProvider.EscrowRefundDetails stripeRefundEvidence(EscrowRefundAttempt attempt, String chargeId) {
+        return new StripePaymentProvider.EscrowRefundDetails("re_approved", "succeeded", "pi_abc", chargeId,
+                3_000L, "jpy", null, EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt));
+    }
+
     private StripePaymentProvider.EscrowWebhookEventInfo approvedRefundEvent(String eventId) {
         return new StripePaymentProvider.EscrowWebhookEventInfo(
                 eventId, "charge.refunded", false, "pi_abc", null, "re_approved", 3_000L, 10_250L,
@@ -178,7 +298,7 @@ class EscrowWebhookServiceRefundTest {
 
     private RefundEntity approvedRefund(UUID escrowId) {
         return RefundEntity.builder().escrowTransactionId(escrowId).stripeRefundId("re_approved")
-                .escrowRefundAttemptId(UUID.randomUUID()).amount(3_000L).currency("JPY")
+                .escrowRefundAttemptId(UUID.randomUUID()).refundedByUserId(7L).amount(3_000L).currency("JPY")
                 .reason("cancellation").status(RefundStatus.PENDING).build();
     }
 

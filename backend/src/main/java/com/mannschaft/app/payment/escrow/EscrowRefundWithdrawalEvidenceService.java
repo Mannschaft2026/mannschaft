@@ -19,6 +19,11 @@ public class EscrowRefundWithdrawalEvidenceService {
     /** 既に登録された個別返金を確認する。成立証拠が揃わない場合は照合待ちを維持する。 */
     Optional<Succeeded> findSucceeded(EscrowRefundAttempt attempt, String knownRefundId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
+        return readSucceeded(stripe, attempt, knownRefundId);
+    }
+
+    /** 既存Refund IDの照会だけを行う。Webhookはエスクロー行を保持したまま呼び出す。 */
+    static Optional<Succeeded> readSucceeded(StripePaymentProvider stripe, EscrowRefundAttempt attempt, String knownRefundId) {
         if (knownRefundId == null || knownRefundId.isBlank()
                 || !hasPayerSnapshot(attempt) || attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED) {
             return Optional.empty();
@@ -39,10 +44,11 @@ public class EscrowRefundWithdrawalEvidenceService {
                 || charge.refundedMinor() - previouslyRefunded < refund.amountMinor()) return Optional.empty();
 
         String knownReversalId = attempt.getStripeTransferReversalId();
-        return reversalEvidence(attempt, refund, knownReversalId);
+        return reversalEvidence(stripe, attempt, refund, knownReversalId);
     }
 
-    private Optional<Succeeded> reversalEvidence(EscrowRefundAttempt attempt, EscrowRefundDetails refund, String knownReversalId) {
+    private static Optional<Succeeded> reversalEvidence(StripePaymentProvider stripe, EscrowRefundAttempt attempt,
+            EscrowRefundDetails refund, String knownReversalId) {
         var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
         var reversalEvidence = knownReversalId == null
                 ? stripe.findEscrowReversal(attempt.getStripeTransferId(), attempt.getId().toString())
@@ -76,10 +82,10 @@ public class EscrowRefundWithdrawalEvidenceService {
                 || charge.refundedMinor() - attempt.getStripeRefundedBefore() != refund.amountMinor()
                 || !destination.equals(stripe.retrieveTransferDestination(attempt.getStripeTransferId()))) return Optional.empty();
 
-        return reversalEvidence(attempt, refund, attempt.getStripeTransferReversalId());
+        return reversalEvidence(stripe, attempt, refund, attempt.getStripeTransferReversalId());
     }
 
-    private boolean matchesRefund(EscrowRefundAttempt attempt, EscrowRefundDetails refund) {
+    private static boolean matchesRefund(EscrowRefundAttempt attempt, EscrowRefundDetails refund) {
         return refund.refundId() != null && !refund.refundId().isBlank() && "succeeded".equals(refund.status())
                 && attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
                 && attempt.getStripeChargeId().equals(refund.chargeId())
@@ -87,7 +93,7 @@ public class EscrowRefundWithdrawalEvidenceService {
                 && refund.transferReversalId() == null && EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt).equals(refund.metadata());
     }
 
-    private boolean hasPayerSnapshot(EscrowRefundAttempt attempt) {
+    private static boolean hasPayerSnapshot(EscrowRefundAttempt attempt) {
         // PAYEE の application fee 巻戻しを同じ返金へ帰属できる資料は現在の読取型に含まれていない。
         return attempt != null && "REFUND".equals(attempt.getOperation()) && attempt.getFeeBearer() == FeeBearer.PAYER
                 && attempt.getDispatchStartedAt() != null && attempt.getId() != null && attempt.getEscrowId() != null
