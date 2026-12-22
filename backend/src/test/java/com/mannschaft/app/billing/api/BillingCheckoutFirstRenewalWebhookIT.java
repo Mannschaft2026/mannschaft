@@ -1,0 +1,181 @@
+package com.mannschaft.app.billing.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.ContractKind;
+import com.mannschaft.app.billing.ContractStatus;
+import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
+import com.mannschaft.app.payment.StripeWebhookEventRepository;
+import com.mannschaft.app.payment.WebhookProcessStatus;
+import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.stripe.model.PaymentMethod;
+import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionSchedule;
+import com.stripe.net.ApiResource;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/** 本物の署名検証と MySQL で、翌月請求の先着・結び付け・再送を検証する。 */
+@EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
+class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest {
+    private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
+    private static final long SCOPE_ID = 920_726L;
+    private static final String CUSTOMER = "cus_approved_renewal_it";
+    private static final String SUBSCRIPTION = "sub_approved_renewal_it";
+    private static final String SCHEDULE = "sched_approved_renewal_it";
+    private static final String PAYMENT_METHOD = "pm_approved_renewal_it";
+    private static final String CHECKOUT = "cs_approved_renewal_it";
+    private static final String INVOICE = "in_approved_renewal_it";
+    private static final String PAID_EVENT = "evt_approved_renewal_paid_it";
+    private static final String PRICE = "price_approved_renewal_it";
+    private static final String TAX_RATE = "txr_approved_renewal_it";
+    private static final long INITIAL_AMOUNT = 852L;
+    private static final long MONTHLY_AMOUNT = 3300L;
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private BillingCustomerJpaRepository customers;
+    @Autowired private BillingContractRepository contracts;
+    @Autowired private BillingCheckoutAttemptRepository attempts;
+    @Autowired private BillingInvoiceJpaRepository invoices;
+    @Autowired private BillingInvoiceLineJpaRepository lines;
+    @Autowired private StripeWebhookEventRepository events;
+    @Autowired @Qualifier("wallClock") private Clock clock;
+    @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
+    @MockitoBean private BillingApprovedCheckoutStripeGateway stripe;
+
+    @Test
+    void 翌月請求は契約の紐付けまで確定せず同じ署名通知の再送で一度だけ投影する() throws Exception {
+        ZonedDateTime start = YearMonth.now(clock.withZone(JST)).atDay(1).atStartOfDay(JST);
+        ZonedDateTime end = start.plusMonths(1);
+        var customer = customers.saveAndFlush(BillingCustomerEntity.builder()
+                .scopeKind(EntitlementScopeKind.USER).scopeId(SCOPE_ID)
+                .pspCustomerRef(CUSTOMER).billingEmail("billing@example.test").billingName("合成請求先")
+                .status("ACTIVE").provisionAttempts(0).version(0L)
+                .createdAt(clock.instant()).updatedAt(clock.instant()).build());
+        var contract = contracts.saveAndFlush(BillingContractEntity.builder()
+                .scopeKind(EntitlementScopeKind.USER).scopeId(SCOPE_ID)
+                .contractKind(ContractKind.PLAN).planKey("BASIC").status(ContractStatus.ACTIVE)
+                .billingCustomerId(customer.getId()).pspCustomerRef(CUSTOMER).stripeCheckoutSessionRef(CHECKOUT)
+                .contractedAt(start.minusDays(5).toLocalDateTime()).currentPeriodEnd(start.toLocalDateTime())
+                .createdAt(LocalDateTime.now(clock)).updatedAt(LocalDateTime.now(clock)).version(0L).build());
+        UUID quoteId = UUID.randomUUID();
+        UUID approvalId = UUID.randomUUID();
+        var attempt = attempts.saveAndFlush(BillingCheckoutAttemptEntity.builder()
+                .quoteId(quoteId).approvalId(approvalId).contractId(contract.getId()).actorId(SCOPE_ID)
+                .sessionHash("a".repeat(64)).quoteSnapshot(mapper.writeValueAsString(Map.of("scopeKind", "USER",
+                        "scopeId", SCOPE_ID, "customerId", customer.getId(), "stripeTaxRate", TAX_RATE,
+                        "monthly", Map.of("taxName", "消費税", "taxRateBasisPoints", 1000))))
+                .stripeCustomerRef(CUSTOMER).stripePriceRef(PRICE).initialAmount(INITIAL_AMOUNT)
+                .monthlyAmount(MONTHLY_AMOUNT).currency("JPY").nextStartAt(start.toInstant())
+                .stripeSessionRef(CHECKOUT).stripeInitialIntentRef("pi_approved_initial_it")
+                .stripeInitialInvoiceRef("in_approved_initial_it").stripePaymentMethodRef(PAYMENT_METHOD)
+                .stripeScheduleRef(SCHEDULE).verifiedCheckoutEventRef("evt_approved_initial_it")
+                .stripeLivemode(false).status(BillingCheckoutAttemptStatus.ACTIVE)
+                .createdAt(clock.instant()).updatedAt(clock.instant()).build());
+        var terms = new BillingApprovedCheckoutStripeGateway.Terms(attempt.getId(), contract.getId(), quoteId,
+                approvalId, "USER", SCOPE_ID, CUSTOMER, PRICE, TAX_RATE, "消費税", 1000, INITIAL_AMOUNT,
+                MONTHLY_AMOUNT, "JPY", start.toInstant(), start.toInstant().minusSeconds(60), "商品", null, null);
+        var metadata = BillingApprovedCheckoutStripeGateway.metadataOf(terms);
+        String paid = paidEvent(metadata, start.toEpochSecond(), end.toEpochSecond());
+
+        assertThat(postSigned(paid)).isBetween(500, 599);
+        assertThat(events.findByEventId(PAID_EVENT)).isEmpty();
+        assertThat(invoices.findByPspInvoiceRef(INVOICE)).isEmpty();
+        assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getCurrentPeriodEnd())
+                .isEqualTo(start.toLocalDateTime());
+
+        String started = subscriptionCreated(metadata, start.toEpochSecond(), end.toEpochSecond());
+        assertThat(postSigned(started)).isEqualTo(200);
+        assertThat(attempts.findById(attempt.getId()).orElseThrow().getStripeSubscriptionRef()).isEqualTo(SUBSCRIPTION);
+        assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getPspSubscriptionRef())
+                .isEqualTo(SUBSCRIPTION);
+        assertThat(invoices.findByPspInvoiceRef(INVOICE)).isEmpty();
+
+        assertThat(postSigned(paid)).isEqualTo(200);
+        var invoice = invoices.findByPspInvoiceRef(INVOICE).orElseThrow();
+        assertThat(invoice.getContractId()).isEqualTo(contract.getId());
+        assertThat(invoice.getStatus()).isEqualTo("PAID");
+        assertThat(invoice.getTotalAmount()).isEqualTo(MONTHLY_AMOUNT);
+        assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getCurrentPeriodEnd())
+                .isEqualTo(end.toLocalDateTime());
+        assertThat(events.findByEventId(PAID_EVENT).orElseThrow().getProcessStatus())
+                .isEqualTo(WebhookProcessStatus.PROCESSED);
+
+        assertThat(postSigned(paid)).isEqualTo(200);
+        assertThat(invoices.findByPspInvoiceRef(INVOICE).orElseThrow().getId()).isEqualTo(invoice.getId());
+        assertThat(lines.findByInvoiceId(invoice.getId())).hasSize(1);
+    }
+
+    private int postSigned(String payload) throws Exception {
+        return mvc.perform(post("/api/v1/webhooks/stripe")
+                        .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(payload, webhookSecret))
+                        .contentType("application/json").content(payload))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private String paidEvent(Map<String, String> metadata, long start, long end) throws Exception {
+        String line = StripeWebhookPayloadFixture.lineObject("il_approved_renewal_it", "月額", 1, MONTHLY_AMOUNT,
+                0, 300, true, 1000);
+        var invoice = (ObjectNode) mapper.readTree(StripeWebhookPayloadFixture.invoiceObject(
+                INVOICE, CUSTOMER, SUBSCRIPTION, "paid", "jpy", MONTHLY_AMOUNT, 0, 300, MONTHLY_AMOUNT, line));
+        invoice.put("billing_reason", "subscription_create").put("amount_paid", MONTHLY_AMOUNT)
+                .put("amount_remaining", 0).put("period_start", start).put("period_end", end);
+        invoice.putObject("subscription_details").set("metadata", mapper.valueToTree(metadata));
+        var invoiceLine = (ObjectNode) invoice.path("lines").path("data").get(0);
+        invoiceLine.putObject("price").put("id", PRICE);
+        invoiceLine.putObject("period").put("start", start).put("end", end);
+        return StripeWebhookPayloadFixture.event(PAID_EVENT, "invoice.paid", mapper.writeValueAsString(invoice));
+    }
+
+    private String subscriptionCreated(Map<String, String> metadata, long start, long end) throws Exception {
+        String metadataJson = mapper.writeValueAsString(metadata);
+        String taxJson = """
+                {"id":"%s","object":"tax_rate","livemode":false,"country":"JP",
+                 "display_name":"消費税","percentage":10,"inclusive":true}
+                """.formatted(TAX_RATE);
+        String subscription = """
+                {"id":"%s","object":"subscription","status":"active","livemode":false,
+                 "schedule":"%s","customer":"%s","default_payment_method":"%s",
+                 "current_period_start":%d,"current_period_end":%d,"metadata":%s,
+                 "items":{"object":"list","has_more":false,"data":[{"object":"subscription_item",
+                     "quantity":1,"price":{"id":"%s","object":"price","livemode":false,"currency":"jpy",
+                     "unit_amount":%d,"tax_behavior":"inclusive","recurring":{"interval":"month","interval_count":1}},
+                     "tax_rates":[%s]}]}}
+                """.formatted(SUBSCRIPTION, SCHEDULE, CUSTOMER, PAYMENT_METHOD,
+                start, end, metadataJson, PRICE, MONTHLY_AMOUNT, taxJson);
+        String schedule = """
+                {"id":"%s","object":"subscription_schedule","status":"active","livemode":false,
+                 "subscription":"%s","customer":"%s","metadata":%s,
+                 "phases":[{"start_date":%d,"end_date":%d,"default_payment_method":"%s",
+                   "metadata":%s,"items":[{"price":"%s","quantity":1,"tax_rates":[%s]}]}]}
+                """.formatted(SCHEDULE, SUBSCRIPTION, CUSTOMER, metadataJson, start, end,
+                PAYMENT_METHOD, metadataJson, PRICE, taxJson);
+        String paymentMethod = """
+                {"id":"%s","object":"payment_method","customer":"%s","livemode":false,"type":"card"}
+                """.formatted(PAYMENT_METHOD, CUSTOMER);
+        given(stripe.retrieveSubscription(SUBSCRIPTION)).willReturn(ApiResource.GSON.fromJson(subscription, Subscription.class));
+        given(stripe.retrieveSchedule(SCHEDULE)).willReturn(ApiResource.GSON.fromJson(schedule, SubscriptionSchedule.class));
+        given(stripe.retrievePaymentMethod(PAYMENT_METHOD)).willReturn(ApiResource.GSON.fromJson(paymentMethod, PaymentMethod.class));
+        return StripeWebhookPayloadFixture.event("evt_approved_renewal_created_it", "customer.subscription.created", subscription);
+    }
+}
