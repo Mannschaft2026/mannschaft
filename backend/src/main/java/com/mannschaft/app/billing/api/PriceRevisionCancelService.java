@@ -23,10 +23,7 @@ import java.util.UUID;
 /**
  * {@code POST /price-revisions/{id}/cancel}: 価格改定の取り消し（御裁可 2026-09-24）。
  *
- * <p>単一 future 制限（DRAFT/PROVISIONING/PROVISION_FAILED/READY/SCHEDULED は同一商品につき1本まで）に
- * PROVISION_FAILED を含めたことで、修復できない失敗（税コードの誤記など）を抱えた revision がその商品の
- * future 枠を永久に塞ぎうる。取り消しはその出口であり、revision と全 band を {@code CANCELLED} にして
- * future 枠（{@code uk_bpv_single_future}）を解放する。</p>
+ * <p>取り消した revision と全 band を CANCELLED にし、同じ開始日時を再利用できるようにする。</p>
  *
  * <ul>
  *   <li>取り消せるのは DRAFT / READY / PROVISION_FAILED のみ。PROVISIONING（実行中）・SCHEDULED/ACTIVE/
@@ -59,7 +56,7 @@ public class PriceRevisionCancelService {
 
     @Transactional
     public PriceRevisionResponse cancel(UUID id, long lockVersion, Long actorId) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findByIdForProvisionUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (revision.getLockVersion() == null || revision.getLockVersion() != lockVersion) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);

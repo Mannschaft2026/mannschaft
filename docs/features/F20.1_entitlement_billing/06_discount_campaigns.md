@@ -1,6 +1,6 @@
 # 割引キャンペーン設計
 
-> **ステータス**: 🟢 設計完了。#6090。現行ベース `f42afef7`。独立精査2パスと実機E2E耐性の検分を実施。隔離Stripeでの実装前ゲート、実装、実機試験は未実施。
+> **ステータス**　キャンペーンの条件を #6090 で設計。JST 暦日を保つため、初回決済方式を [07 JST 暦日課金](07_calendar_day_checkout.md) で具体化した。Stripe の隔離試験結果も同文書に記録する。実アプリの受け入れ試験は未実施。
 
 ## 方針
 
@@ -8,7 +8,7 @@
 
 対象は新規契約のみ。同 scope×商品で過去または現在に支払確定済み契約がある場合、無料期間、契約切替、再契約は対象外。使用者と契約 scope を区別し、購入者の所属だけで判定しない。既存契約の割引率や計算は変更しない。施策ごとに初回請求のみか指定月数を選ぶ。初回は最初の新規発行請求1件。固定月数は適用開始から Stripe の暦 N か月内の対象請求であり N 回の請求を保証しない。日割りも対象。既に適用した条件は施策停止後も継続する。
 
-F10.1 の管理 CRUD / usages を入口とし、F20.1 を金額の正本とする。現行の見積は日割り初回と次回満額を別表示し、Checkout は継続課金の Price を受け取る。本設計では後述の Stripe Coupon を Checkout に渡し、実装着手前に既存の日割り・税を含めて三者の金額一致を確認する。
+F10.1 の管理 CRUD / usages を入口とし、F20.1 を金額の正本とする。現行の見積と同様に日割り初回と次回満額を別表示する。割引付きの新規契約は [07 JST 暦日課金](07_calendar_day_checkout.md) の初回請求で Stripe Coupon を適用し、既存の JST 暦日日割と実請求の税を反映する。
 
 ## データ・API契約
 
@@ -21,13 +21,13 @@ F10.1 の管理 CRUD / usages を入口とし、F20.1 を金額の正本とす�
 | POST `.../{id}/publish` / `.../stop` | 期待 version、冪等キー | 状態・revision。SYSTEM_ADMIN |
 | GET `...` / `.../{id}/usages` | ID（usages） | カーソル付き一覧。SYSTEM_ADMIN、監査対象 |
 | POST `/api/v1/me/billing/quotes` | 既存の有償商品・購入 scope、`Idempotency-Key` ヘッダー | 通常額・割引・税・初回／次回額、条件 revision、期限。既存 BillingAccessGuard |
-| POST `/api/v1/me/billing/checkout-sessions` | quote ID（本文）、`Idempotency-Key` ヘッダー | Checkout URL・状態。既存 BillingAccessGuard |
+| POST `/api/v1/me/billing/checkout-sessions` | quote ID（本文）、`Idempotency-Key` ヘッダー | 手段登録用 Checkout URL または初回請求の状態。既存 BillingAccessGuard。本人の最終確認と支払い画面への遷移は07を参照 |
 
 購入認可後に owner scope ID・商品・quote・contract・invoice を照合し、別 scope の usages を漏らさない。見積には条件と金額の不変スナップショットを保存する。予約時点で受付期間を判定し、Checkout 前に再検証する。既存認可エラーを維持し、新規エラーの予約番号はマージ時に再確認する。
 
 ## 決済と復旧
 
-有効 Checkout の予約を決済結果の照合前に解放しない。Stripe 成功後の通信断は結果を照合するまで保持し、期限切れ解放後に支払済み通知が届いた場合は REVIEW に移す。支払い済みの金額等が不一致なら権利発行を保留し、支払済みの事実と運営照合状態を別に記録、再課金せず復旧する。`invoice.paid` は subscription・商品・scope・税・通貨・金額・revision を照合し、既存フローの権利確定点を維持。イベント重複・順不同・再送は冪等に扱う。運営操作、予約・解放、照合、手動復旧の主体・時刻・前後状態・相関IDを監査する。
+有効 Checkout の予約を決済結果の照合前に解放しない。Stripe 成功後の通信断は結果を照合するまで保持し、期限切れ解放後に支払済み通知が届いた場合は REVIEW に移す。支払い済みの金額等が不一致なら権利発行を保留し、支払済みの事実と運営照合状態を別に記録、再課金せず復旧する。`invoice.paid` で商品・scope・税・通貨・金額・revision を照合する。初回は内部契約・初回 invoice・将来開始 schedule、開始後は subscription を関連付ける。イベント重複・順不同・再送は冪等に扱う。運営操作、予約・解放、照合、手動復旧の主体・時刻・前後状態・相関IDを監査する。
 
 ## 移行・画面・性能
 
@@ -61,11 +61,11 @@ usages 1,000万件を全件読み込まず索引付きカーソルで取得す�
 
 候補エラーのコード名は `CAMPAIGN_INVALID_INPUT`、`CAMPAIGN_FORBIDDEN`、`CAMPAIGN_INELIGIBLE`、`CAMPAIGN_EXPIRED`、`CAMPAIGN_CONFLICT`、`CAMPAIGN_RECONCILIATION_PENDING`、`CAMPAIGN_PROVIDER_UNAVAILABLE` とし、既存コード・予約済み番号をマージ時に照合して採番する: 無効入力 400 WARN、認証なし 401 INFO、権限なし 403 WARN、対象外・無効コード 422 INFO、受付終了・停止・失効済み quote 409 INFO、version / 予約競合 409 WARN、請求照合保留 409 WARN、Stripe 利用不能 503 ERROR。詳細は他 scope の存在を漏らさない。運営は発行・停止・マスク済み状況を扱い、対象 scope の課金権限保持者は見積・申込、一般メンバー・別 scope・匿名は各既存境界で拒否する。
 
-現行 Stripe の見積・Checkout・実 invoice の三者一致を立証できない場合、割引 Checkout は閉じる。対応できない条件の施策は公開を拒否し、無割引経路を誤って変更しない。実環境の確認ゲートを満たすまで実装可能と見なさない。
+見積・Stripe の支払い画面・確定請求の一致を照合できない場合、割引付きの申込を止める。対応できない条件の施策は公開を拒否する。初回の税込合計が正の最低額未満（JPY は1〜49円）の場合は、理由を表示して当該申込を止める。
 
 ## 隔離 Stripe テストの必須ゲート
 
-実装着手前に、現行 Acacia / SDK の専用隔離テスト環境で、初回・暦 N か月・月末日割り・端数・税・100%割引の0円を検証する。合格条件は、quote・Checkout 表示・確定 invoice の同一通貨最小単位の合計と、該当明細・割引・税が完全一致し、期間終了後の次請求が通常額になること。確認不能も不合格とし、Stripe で表現できない値・条件の施策は公開と割引 Checkout を拒否する。これは予定されたゲートであり、実行済みではない。
+実装前に、現行 Acacia / SDK の専用隔離テスト環境で、初回・暦 N か月・月末日割り・端数・税・100%割引の0円を検証する。固定した見積条件と Stripe 支払画面・確定 invoice の通貨最小単位、明細・割引・税が一致し、期間終了後の次請求が通常額に戻ることを確認する。実装後は同じ条件を実アプリの見積から再検証する。手段登録用の Setup Session では支払いの同意を取らない。検証したケースと未確認のケースは07に記録する。
 
 0円 invoice が Stripe 上 paid の場合も、資格消費・claim・権利をそれぞれ1回分だけ確定する。イベント欠落は外部状態を照合して復旧する。同じ所有者でも異なる適格 scope が同じ商品・同じコードを使う場合、それぞれ別の権利と invoice に正しく対応することを確認する。
 
@@ -85,7 +85,7 @@ claim は条件スナップショットと初回 invoice・確定状態を保持
 
 ## 決済方式と既存課金基盤との統合
 
-アプリ管理の共有コードを承認した後だけ、Stripe Coupon の `once` または `repeating`（指定月数）を Checkout の `discounts` に1件渡す方式を採用する。Price 自体は既存 ACTIVE 価格を使う。課金サイクル・日割り・額は既存 F20.1 の規則を保ち、同条件の Stripe 請求プレビューを経由して quote と一致を検証する。Acacia / SDK での API 互換性と実際の受理・一致は実装・リリース前ゲートであり、実証できないモード・商品は公開／割引 Checkout を閉じる。SDK は更新しない。根拠: [Stripe Coupon](https://docs.stripe.com/api/coupons/create)、[Checkout Session 作成](https://docs.stripe.com/api/checkout/sessions/create)、[Stripe 請求プレビュー](https://docs.stripe.com/api/invoices/create_preview)、[既存課金センター](05_billing_center.md)。
+アプリ管理の共有コードを承認した後に、初回用の Stripe Coupon を対象商品の日割り明細に1件適用する。暦 N か月の場合、翌月以降の適格請求は Stripe schedule に割引対象のフェーズを設定し、期限後の月初で割引を解除する。翌月以降には有効な対象 Price を使う。金額・照合・期限は07を参照する。SDK は更新しない。[Stripe Coupon](https://docs.stripe.com/api/coupons/create) ・ [Stripe 請求プレビュー](https://docs.stripe.com/api/invoices/create_preview) ・ [既存課金センター](05_billing_center.md)
 
 商品は有償 `(productKind=PLAN|ADDON, productKey)` の複合キーとし、quote と checkout はともに `Idempotency-Key` ヘッダー必須、checkout 本文は既存どおり `quoteId` のみ。既存 `ENTITLEMENT_019`（販売不可）と `ENTITLEMENT_021`（競合）を維持し、新エラーは最新 `ENTITLEMENT_041` の次の 042 以降を候補予約、マージ時に最新採番と他の予約を再照合する。
 

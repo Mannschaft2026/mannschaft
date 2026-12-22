@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "패키지 관리",
+      "notice": "패키지 판매는 현재 보류 중입니다.",
+      "billingLink": "요금제 및 기능 관리",
+      "priceRevisionsLink": "가격 개정 관리"
+    },
     "plans": {
       "title": "요금 플랜",
       "subtitle": "필요한 기능만 선택할 수 있습니다. 베타 기간 중에는 모두 무료로 체험하실 수 있습니다.",
@@ -531,7 +537,8 @@
       "cancelSuccess": "가격 개정을 취소했습니다",
       "taxPreviewTitle": "세액 미리보기 (확정 전 확인)",
       "errorOverlap": "유효 기간이 기존 가격 개정과 겹칩니다",
-      "errorFutureExists": "이미 미래 일정의 가격 개정이 존재합니다 (동시에 1건까지)",
+      "errorFutureExists": "이 날짜와 시간에는 가격 개정을 추가할 수 없습니다. 기존 예약을 확인하세요.",
+      "errorReservationOrder": "앞선 가격 개정을 먼저 확정하거나 취소하세요. 이미 확정된 예약보다 앞선 일정에는 추가할 수 없습니다.",
       "errorLockVersionConflict": "다른 작업으로 인해 업데이트되었습니다. 화면을 다시 불러와 주세요",
       "errorStateConflict": "현재 상태에서는 이 작업을 실행할 수 없습니다",
       "errorInvalidTaxCode": "지정된 세금 코드는 사용할 수 없습니다",

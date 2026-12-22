@@ -83,6 +83,30 @@ public interface BillingPriceVersionRepository
             @Param("statuses") Collection<BillingPriceVersionStatus> statuses,
             @Param("at") Instant at);
 
+    /** 期限切れの予約も遅延昇格時に履歴へ移すため、開始日時だけで判定する。 */
+    @Query("""
+            SELECT COUNT(p) FROM BillingPriceVersionEntity p
+            WHERE p.productKind = :productKind AND p.productKey = :productKey AND p.scopeKind = :scopeKind
+              AND p.deletedAt IS NULL AND p.status = com.mannschaft.app.billing.BillingPriceVersionStatus.SCHEDULED
+              AND p.effectiveFrom <= :at
+            """)
+    long countStartedScheduled(@Param("productKind") BillingProductKind productKind,
+            @Param("productKey") String productKey, @Param("scopeKind") EntitlementScopeKind scopeKind,
+            @Param("at") Instant at);
+
+    /** 系列の鍵だけを先に取得し、ロック前に Entity を永続化コンテキストに入れない。 */
+    @Query("""
+            SELECT p.productKind AS productKind, p.productKey AS productKey, p.scopeKind AS scopeKind
+            FROM BillingPriceVersionEntity p WHERE p.id = :id AND p.deletedAt IS NULL
+            """)
+    Optional<RevisionSeries> findRevisionSeries(@Param("id") UUID id);
+
+    interface RevisionSeries {
+        BillingProductKind getProductKind();
+        String getProductKey();
+        EntitlementScopeKind getScopeKind();
+    }
+
     /** 同じ商品・スコープの revision を直列化するために悲観ロックして取得する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM BillingPriceVersionEntity p "
@@ -102,7 +126,6 @@ public interface BillingPriceVersionRepository
             WHERE plan.planKey IN :planKeys AND price.scopeKind IN :scopeKinds
               AND price.productKind = :productKind AND price.status = :scheduledStatus
               AND price.deletedAt IS NULL AND price.effectiveFrom <= :at
-              AND (price.effectiveUntil IS NULL OR :at < price.effectiveUntil)
             """)
     List<LegacyPlanDueKey> findLegacyPlanDueKeys(
             @Param("planKeys") Collection<String> planKeys,
