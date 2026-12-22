@@ -127,8 +127,7 @@ public class BillingHandoverFirstPayment {
     private boolean oldSubscriptionEnded(Dispatch dispatch) {
         var request = dispatch.charge().quote().request();
         if (clock.instant().isBefore(request.oldPeriodEnd())) return false;
-        var snapshot = billing.retrieveSubscription(request.oldSubscriptionId());
-        return snapshot != null && "canceled".equals(snapshot.status());
+        return invoices.oldEndedAsApproved(request);
     }
 
     private void advanceLocked(Dispatch dispatch) {
@@ -154,9 +153,15 @@ public class BillingHandoverFirstPayment {
             billing.scheduleCancelAtPeriodEndForHandover(request.oldSubscriptionId(), charge.handoverId());
             old = billing.retrieveSubscription(request.oldSubscriptionId());
         }
-        if (old != null && (old.cancelAtPeriodEnd() || "canceled".equals(old.status()))
-                && Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) {
-            transactions.confirmOldCancellation(charge.handoverId(), charge.approvalId(), request.oldPeriodEnd());
+        if (old == null || !Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) {
+            return;
+        }
+        if ("canceled".equals(old.status())) {
+            if (invoices.oldEndedAsApproved(request)) {
+                transactions.confirmOldCancellation(charge.handoverId(), charge.approvalId(), request.oldPeriodEnd(), true);
+            }
+        } else if (old.cancelAtPeriodEnd() && now.isBefore(request.oldPeriodEnd())) {
+            transactions.confirmOldCancellation(charge.handoverId(), charge.approvalId(), request.oldPeriodEnd(), false);
         }
     }
 

@@ -216,7 +216,7 @@ class BillingHandoverFirstPaymentTx {
         return true;
     }
 
-    void confirmOldCancellation(UUID id, UUID approvalId, Instant observedPeriodEnd) {
+    void confirmOldCancellation(UUID id, UUID approvalId, Instant observedPeriodEnd, boolean verifiedEnded) {
         var handover = requireHandover(id);
         var attempt = matchingAttempt(handover, approvalId);
         if (attempt == null || handover.getOldCancelScheduledAt() != null
@@ -229,11 +229,19 @@ class BillingHandoverFirstPaymentTx {
                 || successor.getStatus() != ContractStatus.PENDING_HANDOVER) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
         }
-        slots.reserve(old, successor);
+        if (verifiedEnded) {
+            slots.recoverAfterVerifiedEnd(old, successor);
+        } else {
+            slots.reserve(old, successor);
+        }
         if (old.getStatus() == ContractStatus.ACTIVE) {
             cancels.applyRecoveredCancel(old.getId(), old.getCurrentPeriodEnd());
         }
-        grants.prepareGrace(old, successor, observedPeriodEnd);
+        if (verifiedEnded) {
+            grants.grantOnDecline(old, successor, observedPeriodEnd);
+        } else {
+            grants.prepareGrace(old, successor, observedPeriodEnd);
+        }
         handover.setOldCancelScheduledAt(clock.instant());
         handover.setStatus(PayerHandoverStatus.SWITCHING);
     }

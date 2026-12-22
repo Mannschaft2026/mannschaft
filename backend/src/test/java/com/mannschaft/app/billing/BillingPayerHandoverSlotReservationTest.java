@@ -60,6 +60,31 @@ class BillingPayerHandoverSlotReservationTest {
         assertThat(pointer.getContractId()).isEqualTo(old.getId());
     }
 
+    @Test
+    void recoversTheSlotAfterTheVerifiedEndAndAnEarlierDeletionWebhook() {
+        old.setStatus(ContractStatus.EXPIRED);
+        old.setCurrentPeriodEnd(LocalDateTime.now(CLOCK));
+        when(pointers.findBySlotForUpdate(EntitlementScopeKind.TEAM, 7L, ContractKind.PLAN, ""))
+                .thenReturn(Optional.empty());
+
+        new BillingPayerHandoverSlotReservation(pointers, CLOCK).recoverAfterVerifiedEnd(old, successor);
+
+        org.mockito.Mockito.verify(pointers).saveAndFlush(org.mockito.ArgumentMatchers.argThat(pointer ->
+                successor.getId().equals(pointer.getContractId()) && pointer.getScopeId().equals(7L)));
+    }
+
+    @Test
+    void aVerifiedEndCannotReplaceAnotherContractThatHasAcquiredTheSlot() {
+        old.setStatus(ContractStatus.EXPIRED);
+        old.setCurrentPeriodEnd(LocalDateTime.now(CLOCK));
+        var unrelated = UUID.randomUUID();
+        var pointer = pointerOwnedBy(unrelated);
+
+        assertThatThrownBy(() -> new BillingPayerHandoverSlotReservation(pointers, CLOCK)
+                .recoverAfterVerifiedEnd(old, successor)).isInstanceOf(BusinessException.class);
+        assertThat(pointer.getContractId()).isEqualTo(unrelated);
+    }
+
     private ActiveContractPointerEntity pointerOwnedBy(UUID contractId) {
         var pointer = ActiveContractPointerEntity.builder().contractId(contractId).build();
         when(pointers.findBySlotForUpdate(EntitlementScopeKind.TEAM, 7L, ContractKind.PLAN, ""))
