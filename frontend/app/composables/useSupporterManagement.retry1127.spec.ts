@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, defineComponent, h, onMounted, ref, toRef } from 'vue'
 import { useSupporterManagement } from './useSupporterManagement'
+import SupporterApplicationList from '~/components/supporter/SupporterApplicationList.vue'
 import SupporterManagementPanel from '~/components/SupporterManagementPanel.vue'
 
 /**
@@ -228,15 +229,21 @@ describe('処理中の申請と一括承認の排他（AC-31）', () => {
 })
 
 describe('再取得の失敗中は「さらに表示」を抑止する', () => {
-  it('101 件で 1 件却下 → 再取得失敗の間は追加取得できず、再試行の成功後に再開して ID 101 が抜けない', async () => {
-    mocks.getApps.mockResolvedValueOnce(page(range(1, 50), 0, 3))
+  /** 実件数から totalPages を算出する（50 件/頁）。 */
+  const pageOf = (ids: number[], p: number, total: number) =>
+    page(ids.slice(p * 50, p * 50 + 50), p, Math.ceil(total / 50))
+  const fail = () => Object.assign(new Error('503'), { statusCode: 503 })
+
+  async function loadTwoPagesThenFailAfterReject(total: number) {
+    const all = range(1, total)
+    mocks.getApps.mockResolvedValueOnce(pageOf(all, 0, total))
     const m = setup()
     await m.init()
-    mocks.getApps.mockResolvedValueOnce(page(range(51, 50), 1, 3))
+    mocks.getApps.mockResolvedValueOnce(pageOf(all, 1, total))
     await m.loadMoreApplications()
     expect(m.pendingApplications.value).toHaveLength(100)
-    mocks.getApps.mockResolvedValueOnce(page(range(1, 50), 0, 3))
-    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
+    mocks.getApps.mockResolvedValueOnce(pageOf(all, 0, total))
+    mocks.getApps.mockRejectedValueOnce(fail())
     await m.reject(1)
     await flushPromises()
     expect(m.applicationsError.value).toBe(true)
@@ -244,13 +251,31 @@ describe('再取得の失敗中は「さらに表示」を抑止する', () => {
     mocks.getApps.mockClear()
     await m.loadMoreApplications()
     expect(mocks.getApps).not.toHaveBeenCalled()
-    // 再試行（読み込み済み範囲の再取得）が成功すると、繰り上がった ID 101 も入り、さらに表示が再開できる
-    mocks.getApps.mockResolvedValueOnce(page(range(2, 50), 0, 3))
-    mocks.getApps.mockResolvedValueOnce(page(range(52, 50), 1, 3))
+    return { m, rest: all.slice(1) }
+  }
+
+  it('101 件で 1 件却下 → 失敗中は追加取得できず、再試行後は 100 件・hasMore=false・ID 101 が一覧にある', async () => {
+    const { m, rest } = await loadTwoPagesThenFailAfterReject(101)
+    mocks.getApps.mockResolvedValueOnce(pageOf(rest, 0, rest.length))
+    mocks.getApps.mockResolvedValueOnce(pageOf(rest, 1, rest.length))
     await m.retryApplications()
     expect(m.applicationsError.value).toBe(false)
     expect(m.pendingApplications.value).toHaveLength(100)
+    expect(m.pendingApplications.value.some(a => a.id === 101)).toBe(true)
+    expect(m.hasMoreApplications.value).toBe(false)
+  })
+
+  it('102 件で 1 件却下 → 再試行後は 100 件・hasMore=true で、さらに表示で ID 102 に届く', async () => {
+    const { m, rest } = await loadTwoPagesThenFailAfterReject(102)
+    mocks.getApps.mockResolvedValueOnce(pageOf(rest, 0, rest.length))
+    mocks.getApps.mockResolvedValueOnce(pageOf(rest, 1, rest.length))
+    await m.retryApplications()
+    expect(m.pendingApplications.value).toHaveLength(100)
     expect(m.hasMoreApplications.value).toBe(true)
+    mocks.getApps.mockResolvedValueOnce(pageOf(rest, 2, rest.length))
+    await m.loadMoreApplications()
+    expect(m.pendingApplications.value.some(a => a.id === 102)).toBe(true)
+    expect(m.pendingApplications.value).toHaveLength(101)
   })
 })
 
@@ -300,5 +325,47 @@ describe('パネル', () => {
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(false)
     expect(w.text()).toContain('u7')
+  })
+})
+
+describe('全選択の判定と排他（実際の一覧）', () => {
+  const stubs = {
+    Checkbox: { props: ['modelValue', 'disabled'], emits: ['change'], template: '<input type="checkbox" :checked="modelValue" :disabled="disabled" @change="$emit(\'change\')" />' },
+    Button: { props: ['label', 'disabled'], emits: ['click'], template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>' },
+    Avatar: true, Badge: true, LoadingBounce: true,
+  }
+  const mountList = (over: Record<string, unknown>) => mount(SupporterApplicationList, {
+    props: { applications: [app(1), app(2)], loading: false, selectedIds: [], processingIds: [], bulkApproving: false, ...over },
+    global: { stubs, mocks: { $t: (k: string) => k } },
+  })
+
+  it('処理中 ID を除く全件が選択済みなら、全選択のチェックは true（処理中 1 を除いて [2] 選択）', () => {
+    const w = mountList({ processingIds: [1], selectedIds: [2] })
+    expect((w.findAll('input[type="checkbox"]')[0]!.element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('却下中の全選択 → 処理中を除いて選択 → 再押下で解除', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    mocks.reject.mockReturnValueOnce(new Promise<void>(() => {}))
+    void m.reject(1)
+    m.toggleSelectAll()
+    expect(m.selectedApplicationIds.value).toEqual([2])
+    m.toggleSelectAll()
+    expect(m.selectedApplicationIds.value).toEqual([])
+  })
+
+  it('一括承認中は全選択チェックが disabled で、toggleSelectAll も拒否する', async () => {
+    const w = mountList({ bulkApproving: true })
+    expect(w.findAll('input[type="checkbox"]')[0]!.attributes('disabled')).toBeDefined()
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    mocks.bulk.mockReturnValueOnce(new Promise<void>(() => {}))
+    void m.bulkApprove()
+    m.toggleSelectAll()
+    expect(m.selectedApplicationIds.value).toEqual([1])
   })
 })

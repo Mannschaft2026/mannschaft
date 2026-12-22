@@ -24,8 +24,11 @@ const emit = defineEmits<{
   loadMore: []
 }>()
 
-/** 全選択の対象は先頭 100 件まで（一括承認の上限）。 */
-const selectableIds = computed(() => props.applications.slice(0, BULK_APPROVE_MAX).map(a => a.id))
+/** 全選択の対象は、処理中を除いた先頭 100 件まで（一括承認の上限）。composable の toggleSelectAll と同じ条件。 */
+const selectableIds = computed(() => props.applications
+  .filter(a => !props.processingIds.includes(a.id))
+  .slice(0, BULK_APPROVE_MAX)
+  .map(a => a.id))
 const allSelected = computed(() =>
   selectableIds.value.length > 0 && selectableIds.value.every(id => props.selectedIds.includes(id)))
 const bulkDisabled = computed(() => !(props.canBulkApprove ?? props.selectedIds.length > 0))
@@ -73,6 +76,7 @@ const { formatDate } = useDatetime()
         <Checkbox
           :model-value="allSelected"
           binary
+          :disabled="bulkApproving"
           @change="emit('toggleSelectAll')"
         />
         <span class="text-sm text-gray-500">すべて選択（{{ applications.length }}件）</span>

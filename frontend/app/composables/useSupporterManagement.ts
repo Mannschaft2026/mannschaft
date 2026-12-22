@@ -272,6 +272,7 @@ export function useSupporterManagement(
 
   /** 全選択は読み込み済みの PENDING の先頭 100 件まで（一括承認の上限）。選び切っていれば全解除する。 */
   function toggleSelectAll() {
+    if (bulkApproving.value) return
     const selectable = pendingApplications.value
       .filter((a) => !processingIds.value.includes(a.id))
       .slice(0, BULK_APPROVE_MAX)
