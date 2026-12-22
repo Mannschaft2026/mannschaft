@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,7 +65,12 @@ class TeamSearchSpecificationsTest extends AbstractMySqlIntegrationTest {
     private static final Long ORG_A = 1001L;
     private static final Long ORG_B = 1002L;
 
-    private final Pageable pageable = PageRequest.of(0, 50);
+    /**
+     * 全件取得（ページング無し）。同一 shard の他テストが commit 済みの teams 行を残すと、
+     * 恒真パススルー系の検証で「自分の作った行」が 1 ページ目（50 件）から押し出されるため、
+     * 結果を切り詰めない unpaged を使う。
+     */
+    private final Pageable pageable = Pageable.unpaged();
 
     @BeforeEach
     void setUp() {
