@@ -172,6 +172,7 @@ class SupporterSelfRegistrationInviteRaceIT extends AbstractSupporterScopeIT {
              PreparedStatement statement = root.prepareStatement(sql)) {
             statement.setString(1, String.valueOf(userId));
             statement.setString(2, String.valueOf(userId));
+            LockDataPageResidency.touch(root, "users", userId);
             try (ResultSet rs = statement.executeQuery()) {
                 return rs.next() && rs.getInt(1) >= 1;
             }

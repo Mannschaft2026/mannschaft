@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { type ComponentOptions, computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import OrgShell from './[slug].vue'
@@ -273,7 +273,7 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合（組織�
     const patch = deferred()
     mocks.updateOrganization.mockReturnValueOnce(patch.promise)
     // 公開範囲の変更（確認ダイアログは PATCH の完了まで開いたまま）
-    w.findComponent(q('org-visibility-select')).vm.$emit('update:modelValue', 'PRIVATE')
+    w.findComponent<ComponentOptions>(q('org-visibility-select')).vm.$emit('update:modelValue', 'PRIVATE')
     await settle()
     await w.find(q('org-visibility-save')).trigger('click')
     await settle()
