@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   reject: vi.fn(),
   bulk: vi.fn(),
   handleApiError: vi.fn(),
-  markIfDenied: vi.fn(() => false),
+  markIfDenied: vi.fn((_e?: unknown) => false),
 }))
 const markIfDenied = mocks.markIfDenied
 function api() {
