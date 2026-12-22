@@ -192,11 +192,12 @@ describe('ScopeDashboard ブログへの導線', () => {
   it.each([
     { scopeType: 'team', path: '/teams/selected-scope/blog', label: 'チームブログ' },
     { scopeType: 'organization', path: '/organizations/selected-scope/blog', label: '組織ブログ' },
-  ] as const)('$labelのリンクをウィジェットの外に表示する', ({ scopeType, path, label }) => {
+  ] as const)('$labelのカード全体をウィジェットの外にリンクとして表示する', ({ scopeType, path, label }) => {
     const wrapper = mountDashboard(scopeType, { scopeId: 'selected-scope', viewerRole: 'MEMBER' })
+    const shortcut = wrapper.get(link)
 
-    expect(wrapper.get(link).attributes('href')).toBe(path)
-    expect(wrapper.get(link).text()).toBe(label)
+    expect(shortcut.attributes('href')).toBe(path)
+    expect(shortcut.get('article').get('h3').text()).toBe(label)
     expect(wrapper.get('[data-testid="scope-dashboard-accordion"]').find(link).exists()).toBe(false)
   })
 
