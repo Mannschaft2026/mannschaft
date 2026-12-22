@@ -1632,6 +1632,7 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 **レスポンス（200 OK）** — `/hourly-rates` と同じ `HourlyRateResponse` の配列。
 未来の時給が複数ある人は、適用開始日が最も近い 1 行だけ。未来の時給が無い人は含まれない。在籍者が 0 人なら空配列。
 現在の時給と未来の時給の両方がある人も含まれる（どちらを表示するかは画面側が決める）。
+時給設定画面は、現在の時給が無い人だけに「適用開始前」と金額・開始日を出し、「編集」を開くとその金額と開始日が入る（保存すると同じ日の訂正になる）。
 
 **認可**は `/hourly-rates` と同じ（`ShiftHourlyRateFacade` が `ShiftManageAccessGate#requireHourlyRateViewOrDeny` で判定し、
 `AccessControlService#listActiveMemberIds` の在籍中メンバーに対象を限る。脱退した元メンバー・他チームの時給は返さない）。

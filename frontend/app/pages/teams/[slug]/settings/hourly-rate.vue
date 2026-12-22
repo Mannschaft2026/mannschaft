@@ -144,9 +144,10 @@ function onPage(event: { page: number }) {
 function openEdit(row: MemberRateRow) {
   if (!canManageShift.value) return
   targetRow.value = row
-  formRate.value = row.rate ? Number(row.rate.hourlyRate) : null
-  // 端末ではなくチームの今日。DatePicker にはその暦日のローカル 0:00 を渡して日がずれないようにする
-  formEffectiveFrom.value = parseDatePickerDate(teamToday())
+  const editing = row.rate ?? row.upcoming
+  formRate.value = editing ? Number(editing.hourlyRate) : null
+  // 適用開始前の時給はその開始日のまま訂正する（今日付けの別登録にしない）。それ以外は端末ではなくチームの今日。DatePicker にはその暦日のローカル 0:00 を渡して日がずれないようにする
+  formEffectiveFrom.value = parseDatePickerDate(row.upcoming?.effectiveFrom ?? teamToday())
   resetEffectiveFromValidation()
   formRateError.value = null
   history.value = []
@@ -317,8 +318,8 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
               <Column v-if="canManageShift" :header="$t('label.actions')">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <Button
-                    :label="data.rate ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
-                    :icon="data.rate ? 'pi pi-pencil' : 'pi pi-plus'"
+                    :label="data.rate || data.upcoming ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
+                    :icon="data.rate || data.upcoming ? 'pi pi-pencil' : 'pi pi-plus'"
                     size="small"
                     text
                     class="min-h-11 [&_.p-button-label]:!whitespace-nowrap"
