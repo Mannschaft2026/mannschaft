@@ -81,6 +81,11 @@ public interface BillingContractRepository
      */
     java.util.Optional<BillingContractEntity> findByPspSubscriptionRefAndDeletedAtIsNull(String pspSubscriptionRef);
 
+    /** Subscription 採番が未反映でも、専用 Stripe Customer が既知の契約だけ所有確認する。 */
+    List<BillingContractEntity> findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(
+            String pspCustomerRef);
+
+
     /**
      * 退会 purge で CANCELLED 済みだが Stripe 即時解約の成否が未確認の USER スコープ有償契約を取得する
      * （残債1: {@code BillingPurgeEventListener#retryPurge} の Stripe リトライ穴埋め用）。

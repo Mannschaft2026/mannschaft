@@ -1,7 +1,9 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Subscription;
+import com.stripe.net.RequestOptions;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -47,6 +49,29 @@ public class StripeSubscriptionMetadataVerifierImpl implements StripeSubscriptio
             log.warn("F20.1 PR5 AC-8: Subscription の取得に失敗したため所有と断定しません（再送で再判定）: sub={}",
                     subscriptionRef, e);
             return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean matchesDedicatedSubscription(String subscriptionRef, String customerRef, UUID contractId,
+                                                UUID handoverId) {
+        try {
+            var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000)
+                    .setMaxNetworkRetries(0).build();
+            Subscription subscription = Subscription.retrieve(subscriptionRef, options);
+            if (subscription == null || !subscriptionRef.equals(subscription.getId())
+                    || !customerRef.equals(subscription.getCustomer()) || subscription.getMetadata() == null) {
+                return false;
+            }
+            return contractId.toString().equals(subscription.getMetadata().get(METADATA_KEY))
+                    && handoverId.toString().equals(subscription.getMetadata().get("handoverRequestId"));
+        } catch (StripeException failure) {
+            if (Integer.valueOf(404).equals(failure.getStatusCode())) {
+                return false;
+            }
+            // ローカルで専用顧客が判明している。Stripe 側の一時障害で他の処理へ渡して消費しない。
+            log.warn("専用顧客の請求書を照合できませんでした: status={}", failure.getStatusCode());
+            throw new StripeWebhookRetryableException("専用顧客の Subscription 照合を再試行してください");
         }
     }
 }

@@ -22,4 +22,8 @@ public interface StripeSubscriptionMetadataVerifier {
      * @return 契約 ID。metadata が無い・不正・取得できない場合は {@link Optional#empty()}
      */
     Optional<UUID> resolveBillingContractId(String subscriptionRef);
+
+    /** 専用顧客の初回請求で、保存前の Subscription の識別子と引継ぎの対応を検証する。 */
+    boolean matchesDedicatedSubscription(String subscriptionRef, String customerRef, UUID contractId, UUID handoverId);
+
 }

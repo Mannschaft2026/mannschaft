@@ -1,7 +1,11 @@
 package com.mannschaft.app.billing;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
+import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
+import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService.ProjectionResult;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
 import com.mannschaft.app.payment.WebhookIdempotencyService;
@@ -25,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -257,6 +262,69 @@ class BillingSubscriptionWebhookServiceTest {
         assertThat(handled).isFalse();
         // ★冪等ゲートを消費しない（membership 側が自分の event_id ゲートを通せるように）。
         verifyNoInteractions(idempotencyService, billingContractService);
+    }
+
+    @Test
+    @DisplayName("専用顧客の先着請求は投影のみ行い、引継ぎを確定しない")
+    void dedicatedInvoiceBeforeHandoverIsProjectionOnly() {
+        var invoice = dedicatedInvoice("paid");
+        var owner = dedicatedOwner(ContractSource.DEDICATED_PROJECTION_ONLY);
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("invoice.paid", null, null, null));
+        given(invoiceProjectionService.readInvoice("p")).willReturn(Optional.of(invoice));
+        given(invoiceProjectionService.resolveOwner(invoice)).willReturn(Optional.of(owner));
+        given(idempotencyService.tryBegin(eq("evt_1"), eq("invoice.paid"), eq(false),
+                any(), any(), any(), any())).willReturn(true);
+
+        assertThat(service.handleSubscriptionEventIfBilling("p", "s")).isTrue();
+        verify(invoiceProjectionService).project(eq(invoice), eq(owner), eq("invoice.paid"), anyLong());
+        verifyNoInteractions(billingContractService, planChangeConfirmationService, payerHandoverService);
+    }
+
+    @Test
+    @DisplayName("専用顧客の継続支払では検証済み請求明細のサービス期間を延長する")
+    void dedicatedRenewalUsesVerifiedLineServicePeriod() {
+        var invoice = dedicatedInvoice("paid");
+        var owner = dedicatedOwner(ContractSource.DEDICATED_LINKED);
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("invoice.paid", null, null, PERIOD_END_EPOCH - 3600));
+        given(invoiceProjectionService.readInvoice("p")).willReturn(Optional.of(invoice));
+        given(invoiceProjectionService.resolveOwner(invoice)).willReturn(Optional.of(owner));
+        given(invoiceProjectionService.project(eq(invoice), eq(owner), eq("invoice.paid"), anyLong()))
+                .willReturn(new ProjectionResult(true, PERIOD_END_EPOCH));
+        given(idempotencyService.tryBegin(eq("evt_1"), eq("invoice.paid"), eq(false),
+                any(), any(), any(), any())).willReturn(true);
+
+        assertThat(service.handleSubscriptionEventIfBilling("p", "s")).isTrue();
+        verify(billingContractService).extendContractPeriod("sub_dedicated", PERIOD_END_LDT);
+    }
+
+    @Test
+    @DisplayName("投影より古い専用顧客の支払失敗では契約状態を戻さない")
+    void dedicatedStaleFailureDoesNotBecomePastDue() {
+        var invoice = dedicatedInvoice("open");
+        var owner = dedicatedOwner(ContractSource.DEDICATED_LINKED);
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("invoice.payment_failed", null, "sub_dedicated", PERIOD_END_EPOCH));
+        given(invoiceProjectionService.readInvoice("p")).willReturn(Optional.of(invoice));
+        given(invoiceProjectionService.resolveOwner(invoice)).willReturn(Optional.of(owner));
+        given(invoiceProjectionService.project(eq(invoice), eq(owner), eq("invoice.payment_failed"), anyLong()))
+                .willReturn(new ProjectionResult(false, PERIOD_END_EPOCH));
+        given(idempotencyService.tryBegin(eq("evt_1"), eq("invoice.payment_failed"), eq(false),
+                any(), any(), any(), any())).willReturn(true);
+
+        assertThat(service.handleSubscriptionEventIfBilling("p", "s")).isTrue();
+        verifyNoInteractions(billingContractService);
+    }
+
+    private InvoiceView dedicatedInvoice(String status) {
+        return new InvoiceView("in_dedicated", "cus_dedicated", "sub_dedicated", status,
+                "subscription_cycle", "jpy", 1000L, 0L, 0L, 1000L, null, PERIOD_END_EPOCH,
+                null, null, null, java.util.List.of(), true);
+    }
+
+    private BillingInvoiceOwner dedicatedOwner(ContractSource source) {
+        return new BillingInvoiceOwner(UUID.randomUUID(), UUID.randomUUID(), EntitlementScopeKind.TEAM, 84L, null, source);
     }
 
     @Test

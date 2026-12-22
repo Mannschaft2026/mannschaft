@@ -9,6 +9,8 @@ import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.BillingTaxBehavior;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
+import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
 import com.mannschaft.app.billing.api.BillingCustomerEntity;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
@@ -81,9 +83,9 @@ public class BillingInvoiceProjectionService {
     private String issuerName;
 
     /**
-     * payload の {@code invoice.customer} から scope 所有の Customer を解決する。
+     * payload の {@code invoice.customer} からスコープ所有の論理 Customer を解決する。
      *
-     * @return 所有者。scope 所有の Customer に一致しなければ {@link Optional#empty()}（＝billing 所有ではない）
+     * @return スコープまたは対象契約の専用 Stripe Customer に一致した所有者
      */
     public Optional<BillingInvoiceOwner> resolveOwner(String payload) {
         return parser.parseInvoice(payload).flatMap(this::resolveOwner);
@@ -94,38 +96,82 @@ public class BillingInvoiceProjectionService {
         if (invoice.customerRef() == null) {
             return Optional.empty();
         }
-        Optional<BillingCustomerEntity> customer =
-                billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
-        if (customer.isEmpty()) {
+        String subscriptionRef = invoice.subscriptionRef();
+        var known = subscriptionRef == null ? Optional.<BillingContractEntity>empty()
+                : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionRef);
+        var knownDedicated = known.filter(this::hasDedicatedCustomer);
+        if (knownDedicated.isPresent()) {
+            var contract = knownDedicated.get();
+            if (!invoice.customerRef().equals(contract.getPspCustomerRef())
+                    || dedicatedContract(invoice.customerRef()).filter(c -> c.getId().equals(contract.getId())).isEmpty()) {
+                return Optional.empty();
+            }
+            return resolveDedicatedOwner(invoice, contract, true);
+        }
+
+        var scopeCustomer = billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
+        if (scopeCustomer.isPresent()) {
+            return resolveScopeOwner(scopeCustomer.get(), subscriptionRef, known);
+        }
+        if (known.isPresent() || subscriptionRef == null) {
             return Optional.empty();
         }
-        BillingCustomerEntity c = customer.get();
 
-        // 契約は subscription ref から引く。ただし「同じ scope の契約であること」を必ず確かめる
-        // （他 scope の契約に自 scope の invoice をぶら下げない）。
-        BillingContractEntity contract = invoice.subscriptionRef() == null ? null
-                : billingContractRepository
-                        .findByPspSubscriptionRefAndDeletedAtIsNull(invoice.subscriptionRef())
-                        .filter(ct -> sameScope(ct, c))
-                        .orElse(null);
+        // 先行した Stripe Webhook で DB の Subscription ref が未設定でも、ローカルで専用顧客が
+        // 確認できる場合だけ Stripe へ照会する。通常の会費イベントでは照会しない。
+        return dedicatedContract(invoice.customerRef()).flatMap(contract -> resolveDedicatedOwner(invoice, contract, false));
+    }
 
-        // AC-8: DB 逆引きが外れたときは Stripe の Subscription metadata を厳密照合してから紐付ける。
-        // 「subscription ref が DB に無い＝無関係」と決めつけると、順不同再送で契約行に ref が
-        // まだ焼き付いていない invoice を取りこぼす。
-        if (contract == null && invoice.subscriptionRef() != null) {
-            contract = subscriptionMetadataVerifier
-                    .resolveBillingContractId(invoice.subscriptionRef())
-                    .flatMap(billingContractRepository::findByIdAndDeletedAtIsNull)
-                    .filter(ct -> sameScope(ct, c))
-                    .orElse(null);
+    private Optional<BillingContractEntity> dedicatedContract(String customerRef) {
+        var candidates = billingContractRepository
+                .findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(customerRef);
+        return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
+    }
+
+    private Optional<BillingInvoiceOwner> resolveScopeOwner(BillingCustomerEntity customer, String subscriptionRef,
+                                                            Optional<BillingContractEntity> known) {
+        var contract = known.filter(value -> sameScope(value, customer));
+        if (contract.isEmpty() && subscriptionRef != null) {
+            var metadata = subscriptionMetadataVerifier.resolveBillingContractId(subscriptionRef)
+                    .flatMap(billingContractRepository::findByIdAndDeletedAtIsNull);
+            if (metadata.filter(this::hasDedicatedCustomer).isPresent()) {
+                return Optional.empty();
+            }
+            contract = metadata.filter(value -> sameScope(value, customer));
         }
+        return Optional.of(new BillingInvoiceOwner(customer.getId(),
+                contract.map(BillingContractEntity::getId).orElse(null),
+                customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId()));
+    }
 
-        return Optional.of(new BillingInvoiceOwner(
-                c.getId(),
-                contract == null ? null : contract.getId(),
-                c.getScopeKind(),
-                c.getScopeId(),
-                c.getOrganizationId()));
+    private Optional<BillingInvoiceOwner> resolveDedicatedOwner(InvoiceView invoice, BillingContractEntity contract,
+                                                                 boolean knownSubscription) {
+        if ((contract.getScopeKind() != EntitlementScopeKind.TEAM && contract.getScopeKind() != EntitlementScopeKind.ORG)
+                || !hasDedicatedCustomer(contract) || contract.getBillingCustomerId() == null
+                || contract.getHandoverRequestId() == null
+                || !invoice.customerRef().equals(contract.getPspCustomerRef())
+                || (contract.getPspSubscriptionRef() != null
+                    && !contract.getPspSubscriptionRef().equals(invoice.subscriptionRef()))) {
+            return Optional.empty();
+        }
+        var owner = billingCustomerRepository.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
+                contract.getBillingCustomerId(), contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
+                .filter(customer -> sameScope(contract, customer)
+                        && Objects.equals(contract.getOrganizationId(), customer.getOrganizationId())
+                        && !invoice.customerRef().equals(customer.getPspCustomerRef()));
+        if (owner.isEmpty() || (!knownSubscription && !subscriptionMetadataVerifier.matchesDedicatedSubscription(
+                invoice.subscriptionRef(), invoice.customerRef(), contract.getId(), contract.getHandoverRequestId()))) {
+            return Optional.empty();
+        }
+        var source = knownSubscription
+                && (contract.getStatus() == ContractStatus.ACTIVE || contract.getStatus() == ContractStatus.PAST_DUE)
+                ? ContractSource.DEDICATED_LINKED : ContractSource.DEDICATED_PROJECTION_ONLY;
+        return owner.map(customer -> new BillingInvoiceOwner(customer.getId(), contract.getId(),
+                customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId(), source));
+    }
+
+    private boolean hasDedicatedCustomer(BillingContractEntity contract) {
+        return contract.getInitialCardRegistrationId() != null;
     }
 
     /** 契約と Customer が同一 scope に属するか（他 scope の契約へぶら下げない）。 */
@@ -146,15 +192,25 @@ public class BillingInvoiceProjectionService {
      * @param owner             scope 所有者
      * @param eventType         イベント種別（{@code invoice.finalized} 等・時刻列の決定に使う）
      * @param eventCreatedEpoch {@code event.created}（単調更新の基準）
+     * @return 適用した状態とサービス期間の末日
      * @throws BillingInvoiceProjectionRejectedException 恒久拒否（fail-closed）
      */
-    public void project(InvoiceView incoming, BillingInvoiceOwner owner, String eventType, long eventCreatedEpoch) {
+    public ProjectionResult project(InvoiceView incoming, BillingInvoiceOwner owner, String eventType, long eventCreatedEpoch) {
         // 明細に依存しないヘッダ検査（通貨・符号・金額恒等式）は repository に触れる前に済ませる。
         // ここを後ろへ動かすと「非 JPY を永続化を試みる前に拒否する」（AC-34）が崩れる。
         validateHeader(incoming);
 
         Instant eventInstant = Instant.ofEpochSecond(eventCreatedEpoch);
         Optional<BillingInvoiceEntity> existing = invoiceRepository.findByPspInvoiceRef(incoming.id());
+        if (owner.source() != ContractSource.SCOPE && existing.filter(row ->
+                !Objects.equals(row.getBillingCustomerId(), owner.billingCustomerId())
+                    || !Objects.equals(row.getContractId(), owner.contractId())
+                    || row.getScopeKind() != owner.scopeKind()
+                    || !Objects.equals(row.getScopeId(), owner.scopeId())
+                    || !Objects.equals(row.getOrganizationId(), owner.organizationId())
+                    || !Objects.equals(row.getPspSubscriptionRef(), incoming.subscriptionRef())).isPresent()) {
+            throw reject("保存済みの専用請求書の所有者が検証済みの契約と一致しません");
+        }
 
         ResolvedInvoice resolved = ResolvedInvoice.fromWebhook(incoming);
         if (existing.isPresent() && existing.get().getUpdatedAt() != null) {
@@ -162,14 +218,14 @@ public class BillingInvoiceProjectionService {
             if (appliedAt.isAfter(eventInstant)) {
                 log.info("F20.1 PR5: 投影より古い event のため適用しない（単調更新）: invoice={}, eventCreated={}",
                         incoming.id(), eventInstant);
-                return;
+                return new ProjectionResult(false, servicePeriodEnd(incoming));
             }
             if (appliedAt.equals(eventInstant)) {
                 int diff = statusRank(mapStatus(incoming.status())) - statusRank(existing.get().getStatus());
                 if (diff < 0) {
                     log.info("F20.1 PR5: 同一秒で状態が後退する event のため適用しない: invoice={}, eventCreated={}",
                             incoming.id(), eventInstant);
-                    return;
+                    return new ProjectionResult(false, servicePeriodEnd(incoming));
                 }
                 if (diff == 0) {
                     resolved = authoritativeOnTie(incoming);
@@ -180,6 +236,12 @@ public class BillingInvoiceProjectionService {
         // 以降は「全明細が揃い、検証を通った invoice」だけを扱う。
         ResolvedInvoice completed = withCompleteLines(resolved);
         final InvoiceView invoice = completed.invoice();
+
+        if (owner.source() != ContractSource.SCOPE && (!Objects.equals(incoming.id(), invoice.id())
+                || !Objects.equals(incoming.customerRef(), invoice.customerRef())
+                || !Objects.equals(incoming.subscriptionRef(), invoice.subscriptionRef()))) {
+            throw reject("取得した専用顧客の請求書が検証済みの参照と一致しません");
+        }
 
         // 差し替え後のヘッダも検証する（下の Javadoc「二重に走らせる理由」を参照）。
         validateHeader(invoice);
@@ -225,6 +287,19 @@ public class BillingInvoiceProjectionService {
 
         BillingInvoiceEntity saved = invoiceRepository.saveAndFlush(entity);
         projectLines(saved, invoice, verifiedBands);
+        return new ProjectionResult(incomingStatus.equals(mapStatus(incoming.status())), servicePeriodEnd(invoice));
+    }
+
+    /** 採用した請求書の状態と、専用契約の更新に使用できるサービス期間の終端。 */
+    public record ProjectionResult(boolean eventStateApplied, Long servicePeriodEnd) { }
+
+    private Long servicePeriodEnd(InvoiceView invoice) {
+        if (!"subscription_cycle".equals(invoice.billingReason()) || !invoice.linesComplete()) {
+            return null;
+        }
+        var ends = invoice.lines().stream().filter(line -> line.subscriptionItem() && !line.proration())
+                .map(InvoiceLineView::periodEndEpochSec).distinct().toList();
+        return ends.size() == 1 ? ends.getFirst() : null;
     }
 
     /**

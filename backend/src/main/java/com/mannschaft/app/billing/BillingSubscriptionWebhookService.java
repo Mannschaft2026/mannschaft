@@ -3,6 +3,7 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.billing.BillingPlanChangeConfirmationService.PaymentFailureDisposition;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
+import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
@@ -281,12 +282,13 @@ public class BillingSubscriptionWebhookService {
     private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event) {
         Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
         Optional<BillingInvoiceOwner> owner = invoiceView.flatMap(invoiceProjectionService::resolveOwner);
-        Optional<BillingContractEntity> bySubscription = event.subscriptionId() == null
+        String subscriptionId = invoiceView.map(InvoiceView::subscriptionRef).orElse(event.subscriptionId());
+        Optional<BillingContractEntity> bySubscription = subscriptionId == null
                 ? Optional.empty()
-                : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(event.subscriptionId());
+                : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionId);
 
         if (owner.isEmpty() && bySubscription.isEmpty()) {
-            // どちらの経路でも自分のものだと言えない → 未消費のまま F08.9 会費側へフォールバック（AC-7）。
+            // 未消費のまま F08.9 会費側へフォールバック（AC-7）。
             return false;
         }
 
@@ -299,41 +301,63 @@ public class BillingSubscriptionWebhookService {
         String invoiceRef = invoiceView.map(InvoiceView::id).orElse(null);
 
         if (owner.isEmpty()) {
-            if (invoiceView.isEmpty()) {
-                // invoice の本文が読めない（＝customer を照合しようがない）。subscription の一致だけを
-                // 根拠に従来どおり契約遷移だけ行う。投影は行わない（投影の材料が無い）。
-                BillingContractEntity contract = bySubscription.get();
+            var contract = bySubscription.orElseThrow();
+            if (invoiceView.isEmpty() && contract.getInitialCardRegistrationId() == null) {
+                // 旧経路では本文が読めない場合も登録済み Subscription の契約遷移を維持する。
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
-                        () -> applyContractTransition(event, invoiceRef, null, false, Optional.empty(),
-                                PaymentFailureDisposition.KEEP_PENDING));
+                        () -> contract.getStatus() == ContractStatus.PENDING_HANDOVER ? WebhookProcessStatus.PROCESSED
+                                : applyContractTransition(event, subscriptionId, event.currentPeriodEndEpochSec(),
+                                        invoiceRef, null, false, Optional.empty(), PaymentFailureDisposition.KEEP_PENDING));
             }
-            // subscription は billing のものだが customer が scope 所有 Customer と一致しない。
-            // 所有と断定できないので投影せず、確定もさせない（再送で customer 行が整えば成功しうる）。
             return webhookEventGate.runWithStatus(envelope, payload, invoiceRef, null, null,
                     () -> {
                         throw new IllegalStateException(
-                                "invoice.customer が scope 所有 Customer と一致しないため投影できません: invoice="
-                                        + invoiceRef + ", customer=" + invoiceView.get().customerRef());
+                                "請求書の Stripe Customer と契約の所有者を照合できません: invoice=" + invoiceRef);
                     });
         }
 
         BillingInvoiceOwner resolved = owner.get();
+        InvoiceView invoice = invoiceView.orElseThrow();
+        boolean dedicated = resolved.source() != ContractSource.SCOPE;
+        boolean projectionOnly = resolved.source() == ContractSource.DEDICATED_PROJECTION_ONLY
+                || bySubscription.filter(c -> c.getStatus() == ContractStatus.PENDING_HANDOVER).isPresent();
+
         // Stripe の補助照合は invoice の INSERT/UPDATE と行ロックより前に済ませる。
-        Optional<BillingContractChangeEntity> resolvedPlanChange =
-                planChangeConfirmationService.resolveByInvoice(invoiceRef, event.subscriptionId());
+        Optional<BillingContractChangeEntity> resolvedPlanChange = projectionOnly ? Optional.empty()
+                : planChangeConfirmationService.resolveByInvoice(invoiceRef, subscriptionId);
         return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                 resolved.contractId(), resolved.billingCustomerId(),
                 () -> {
-                    PaymentFailureDisposition paymentFailure =
-                            INVOICE_PAYMENT_FAILED.equals(event.type()) && resolvedPlanChange.isPresent()
-                                    ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
-                                    : PaymentFailureDisposition.KEEP_PENDING;
-                    invoiceProjectionService.project(
-                            invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
-                    return applyContractTransition(event, invoiceRef,
+                    boolean paymentFailed = INVOICE_PAYMENT_FAILED.equals(event.type());
+                    PaymentFailureDisposition paymentFailure = paymentFailed && resolvedPlanChange.isPresent()
+                            ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
+                            : PaymentFailureDisposition.KEEP_PENDING;
+                    var projected = invoiceProjectionService.project(
+                            invoice, resolved, event.type(), envelope.createdEpochSec());
+                    if (projectionOnly) {
+                        return WebhookProcessStatus.PROCESSED;
+                    }
+
+                    Long periodEnd = event.currentPeriodEndEpochSec();
+                    if (dedicated && resolvedPlanChange.isEmpty()) {
+                        // 専用契約の初回確定は引継ぎ専管。継続請求には Stripe 明細のサービス期間を使う。
+                        periodEnd = projected.servicePeriodEnd();
+                        if (periodEnd == null || (paymentFailed && !projected.eventStateApplied())
+                                || isPastServicePeriod(bySubscription, periodEnd, paymentFailed)) {
+                            return WebhookProcessStatus.PROCESSED;
+                        }
+                    }
+                    return applyContractTransition(event, subscriptionId, periodEnd, invoiceRef,
                             payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });
+    }
+
+    private boolean isPastServicePeriod(Optional<BillingContractEntity> contract, long periodEnd, boolean paymentFailed) {
+        return contract.map(BillingContractEntity::getCurrentPeriodEnd).map(currentEnd -> {
+            int comparison = toLdt(periodEnd).compareTo(currentEnd);
+            return comparison < 0 || (comparison == 0 && paymentFailed);
+        }).orElse(false);
     }
 
     /**
@@ -346,9 +370,9 @@ public class BillingSubscriptionWebhookService {
      * {@link BillingPlanChangeConfirmationService} が change 側だけで完結させる。</p>
      */
     private WebhookProcessStatus applyContractTransition(
-            BillingSubscriptionWebhookEventInfo event, String invoiceRef, String requestKey, boolean ownerVerified,
+            BillingSubscriptionWebhookEventInfo event, String subscriptionId, Long periodEnd,
+            String invoiceRef, String requestKey, boolean ownerVerified,
             Optional<BillingContractChangeEntity> planChange, PaymentFailureDisposition paymentFailure) {
-        String subscriptionId = event.subscriptionId();
 
         if (planChange.isPresent()) {
             return switch (event.type()) {
@@ -407,7 +431,7 @@ public class BillingSubscriptionWebhookService {
             case INVOICE_PAID -> {
                 if (subscriptionId != null) {
                     billingContractService.extendContractPeriod(
-                            subscriptionId, toLdt(event.currentPeriodEndEpochSec()));
+                            subscriptionId, toLdt(periodEnd));
                 }
                 yield WebhookProcessStatus.PROCESSED;
             }
