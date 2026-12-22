@@ -32,6 +32,9 @@ const props = withDefaults(defineProps<{
    */
   limit?: number
 }>(), {
+  scopeType: undefined,
+  scopeId: undefined,
+  limit: undefined,
   canReply: true,
   canReact: true,
 })
