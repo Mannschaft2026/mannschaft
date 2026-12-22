@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3863);   // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
+                .isEqualTo(3865);   // 3865 = 3863 + CMP-261010-1128 サポーター申請の入口 GET 2本
+                                    //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー
+                                    //   @RequireFeature(FEATURE_EXTENDED_SCOPE_ENABLED) で宣言済み、未宣言増加 0。29|40 → 29|41、30|40 → 30|41）。
+                                    // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
                                     // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
                                     //   5本ともクラス単位の閉鎖キーで宣言済み（0|2・0|3）。
                                     // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本

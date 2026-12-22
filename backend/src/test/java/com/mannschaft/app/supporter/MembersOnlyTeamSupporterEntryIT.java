@@ -198,13 +198,14 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-0159-44: 可視性ゲートを越えて呼ばれても、非公開チームへの自己フォローは SUPPORTER 在籍・PENDING 申請を作らない（403 TEAM_073）")
+    @DisplayName("AC-0159-44 / CMP-261010-1128 AC-05: 可視性ゲートを越えて呼ばれても、非公開チームへの自己フォローは SUPPORTER 在籍・PENDING 申請を作らない"
+            + "（Service 直呼びでも 403 VISIBILITY_001。TEAM_073 → VISIBILITY_001 の変換境界は SupporterService#follow）")
     void 非公開チームへの自己フォローはサービスでも拒否() {
         Long outsider = fixture.user(Actor.OUTSIDER);
 
         BusinessException e = business(() -> follow(outsider, () -> supporterService.follow(outsider, "TEAM", fixture.teamId)));
 
-        assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
+        assertThat(e.getErrorCode()).isEqualTo(VisibilityErrorCode.VISIBILITY_001);
         assertThat(activeSupporterCount(outsider)).isZero();
         Long applications = tx.execute(t -> ((Number) em.createNativeQuery("SELECT COUNT(*) FROM supporter_applications "
                         + "WHERE scope_type = 'TEAM' AND scope_id = :t AND user_id = :u")
