@@ -172,8 +172,11 @@ class StripeBillingCampaignTaxTest {
         }
     }
     @ParameterizedTest
-    @ValueSource(strings = {"ok", "price", "rate", "period", "amount", "schedule", "contract", "customer"})
+    @ValueSource(strings = {"ok", "price", "rate", "period", "amount", "schedule", "contract", "customer",
+            "inclusive-ok", "inclusive-price", "inclusive-rate", "inclusive-period", "inclusive-amount"})
     void 継続請求の税補完には紐付いた購読と該当月の見積の一致が必要(String mismatch) {
+        boolean inclusive = mismatch.startsWith("inclusive-");
+        if (inclusive) mismatch = mismatch.substring("inclusive-".length());
         UUID customerId = UUID.randomUUID(), contractId = UUID.randomUUID();
         long start = java.time.Instant.parse("2026-12-31T15:00:00Z").getEpochSecond();
         long end = java.time.Instant.parse("2027-01-31T15:00:00Z").getEpochSecond();
@@ -190,7 +193,7 @@ class StripeBillingCampaignTaxTest {
               "parent":{"subscription_details":{"subscription":"sub_fixture"}},
               "billing_reason":"subscription_create","currency":"jpy","subtotal":1000,"total":1100,
               "total_taxes":[{"amount":100,"tax_behavior":"exclusive","tax_rate_details":{"tax_rate":"%s"}}],
-              "lines":{"has_more":false,"data":[{"id":"il_renewal","quantity":1,"amount":1000,
+              "lines":{"has_more":false,"data":[{"id":"il_renewal","description":"Monthly fixture","quantity":1,"amount":1000,
                 "parent":{"type":"subscription_item_details","subscription_item_details":{"proration":false}},
                 "period":{"start":%d,"end":%d},
                 "pricing":{"price_details":{"price":"%s","product":"prod_fixture"}},
@@ -200,6 +203,12 @@ class StripeBillingCampaignTaxTest {
                     "price".equals(mismatch) ? "price_other" : "price_monthly",
                     "rate".equals(mismatch) ? "txr_other" : "txr_fixture");
         if ("amount".equals(mismatch)) snapshot = snapshot.replace("\"total\":1100", "\"total\":1101");
+        if (inclusive) {
+            event = event.replace("\"subtotal\":1000", "\"subtotal\":1100")
+                    .replace("\"amount\":1000", "\"amount\":1100").replace("exclusive", "inclusive");
+            snapshot = snapshot.replace("\"base\":1000", "\"base\":1100")
+                    .replace("\"inclusive\":false", "\"inclusive\":true");
+        }
         var purchase = CampaignPurchaseEntity.builder()
                 .contractId("contract".equals(mismatch) ? UUID.randomUUID() : contractId)
                 .status("APPLIED").scopeKind("USER").scopeId(7L).productKind("PLAN").productKey("FULL")
