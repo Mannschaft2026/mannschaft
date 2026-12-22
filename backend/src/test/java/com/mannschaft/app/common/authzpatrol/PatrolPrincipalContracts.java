@@ -20,7 +20,8 @@ import java.util.Map;
  *   <li>T9 タイムライン投稿の削除 {@code DELETE /api/v1/timeline/posts/{id}}・T11 ピン留め {@code POST /api/v1/timeline/posts/{id}/pin}:
  *       CMP-261216-0924 で区分を ADMIN から DELEGATED（ADMIN か MANAGE_POSTS 付き DEPUTY。削除は本人も）に直した。DELEGATED 区分は
  *       MEMBER・SUPPORTER・GUEST を拒否主体にしないので、ADMIN 区分のときに見ていた拒否をここで個別契約として残す:
- *       他人の（見える）投稿への MEMBER・SUPPORTER は 403、投稿が見えない GUEST は不在と同じ 404（マスター裁定 D3・AC-7〜9）。</li>
+ *       組織 A の通常投稿（{@link PatrolPrincipals#orgAPostId}。T12 と同じ）で、他人の見える投稿への MEMBER・SUPPORTER は 403、
+ *       投稿が見えない GUEST は不在と同じ 404（マスター裁定 D3・AC-7〜9）。</li>
  *   <li>T12 通常投稿へのリアクション {@code POST /api/v1/timeline/posts/{postId}/reactions}: 組織 A の通常投稿（{@link PatrolPrincipals#orgAPostId}）で、
  *       SUPPORTER 許可（2xx）・GUEST 404（不可視＝秘匿の 404。契約隊 §4.3）。</li>
  * </ul>
@@ -99,10 +100,17 @@ final class PatrolPrincipalContracts {
         }
     }
 
-    /** 個別契約の URL（T12 は組織 A の通常投稿）。ほかは行の実在スコープの URL のまま。 */
+    /**
+     * 個別契約の URL（T12・T9・T11 は組織 A の通常投稿）。ほかは行の実在スコープの URL のまま。
+     * T9・T11 を組織 A の投稿で叩くのは、SUPPORTER にも見える投稿で「見えるが資格が無い＝403」を確かめるため
+     * （巡回のチーム A は非公開で、チームの投稿は SUPPORTER に見えず 404 になり、403 の判定に届かない）。
+     */
     static String contractUrl(PatrolRow row, String real, PatrolPrincipals principals) {
         if ("POST".equals(row.method()) && T12.equals(row.path())) {
             return T12.replace("{postId}", Long.toString(principals.orgAPostId));
+        }
+        if (("DELETE".equals(row.method()) && T9.equals(row.path())) || ("POST".equals(row.method()) && T11.equals(row.path()))) {
+            return real.replaceFirst("/timeline/posts/\\d+", "/timeline/posts/" + principals.orgAPostId);
         }
         return real;
     }
