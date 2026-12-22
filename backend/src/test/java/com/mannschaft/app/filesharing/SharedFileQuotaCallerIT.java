@@ -181,26 +181,28 @@ class SharedFileQuotaCallerIT extends AbstractMySqlIntegrationTest {
     // ── AC-28a・b: 他チームの ID の直打ち ─────────────────────────────────────
 
     @Test
-    @DisplayName("AC-28a 野球部に所属しない佐藤さんが野球部のフォルダ ID で POST /api/v1/files すると 403 FILE_SHARING_015 で拒否され、野球部の容量は不変")
+    @DisplayName("AC-28a 野球部に所属しない佐藤さんが野球部のフォルダ ID で POST /api/v1/files すると、存在しないフォルダと同じ 404 FILE_SHARING_001 で拒否され、野球部の容量は不変")
     void AC28a_他チームのフォルダへの作成は拒否され容量は不変() throws Exception {
         String key = pending(sato, StorageAclScope.team(baseball), baseballFolder);
 
         MvcResult result = http(json(post("/api/v1/files"), createBody(baseballFolder, key, 50L)), sato);
 
-        assertThat(outcome(result)).isEqualTo("403 FILE_SHARING_015");
+        // 非所属者には存在しないフォルダと同じ応答にする（存在を明かさない）
+        assertThat(outcome(result)).isEqualTo("404 FILE_SHARING_001");
         assertThat(count("SELECT COUNT(*) FROM shared_files WHERE folder_id = ?", baseballFolder)).isZero();
         assertUsage(baseballSub, 0L, 0, 0);
     }
 
     @Test
-    @DisplayName("AC-28b 佐藤さんが野球部の fileId に DELETE /api/v1/files/{id} すると 403 FILE_SHARING_015 で拒否され、ファイルも野球部の used も不変")
+    @DisplayName("AC-28b 佐藤さんが野球部の fileId に DELETE /api/v1/files/{id} すると、存在しないファイルと同じ 404 FILE_SHARING_002 で拒否され、ファイルも野球部の used も不変")
     void AC28b_他チームのファイルの削除は拒否され容量は不変() throws Exception {
         long fileId = existingFile(baseballFolder, bucho, 40L);
         setLimit(baseballSub, 1_000_000L, 40L);
 
         MvcResult result = http(delete("/api/v1/files/{id}", fileId), sato);
 
-        assertThat(outcome(result)).isEqualTo("403 FILE_SHARING_015");
+        // 非所属者には存在しないファイルと同じ応答にする（存在を明かさない）
+        assertThat(outcome(result)).isEqualTo("404 FILE_SHARING_002");
         assertThat(count("SELECT COUNT(*) FROM shared_files WHERE id = ? AND deleted_at IS NULL", fileId)).isEqualTo(1);
         assertUsage(baseballSub, 40L, 0, 0);
     }
