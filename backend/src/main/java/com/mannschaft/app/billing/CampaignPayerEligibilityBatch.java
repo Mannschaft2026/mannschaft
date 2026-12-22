@@ -25,6 +25,7 @@ public class CampaignPayerEligibilityBatch {
     private final BillingContractRepository contracts;
     private final UserRewardDeliveryRunner users;
     private final BillingAccessGuard access;
+    private final BillingAccessRepository billingAccessRepository;
     private final CampaignPreStartCancelService cancel;
     private final AtomicInteger nextPage = new AtomicInteger();
 
@@ -48,6 +49,7 @@ public class CampaignPayerEligibilityBatch {
                             || lifecycle == DeliveryUserState.Lifecycle.PURGED
                             || lifecycle == DeliveryUserState.Lifecycle.ABSENT;
                     if (lifecycle == DeliveryUserState.Lifecycle.ACTIVE) {
+                        billingAccessRepository.lockAssignedPermissionGroups(payerId, contract.getScopeKind(), contract.getScopeId());
                         lost = !access.canManageByActorId(payerId, contract.getScopeKind(), contract.getScopeId());
                     }
                     if (!lost) return null;

@@ -35,7 +35,7 @@ class CampaignPayerEligibilityBatchTest {
         });
         when(access.canManageByActorId(9L, EntitlementScopeKind.ORG, 7L)).thenReturn(false);
         when(cancel.reserveForIneligiblePayer(id, 9L, EntitlementScopeKind.ORG, 7L)).thenReturn(target);
-        new CampaignPayerEligibilityBatch(purchases, contracts, users, access, cancel).run();
+        new CampaignPayerEligibilityBatch(purchases, contracts, users, access, mock(BillingAccessRepository.class), cancel).run();
         verify(cancel).execute(target);
     }
 
@@ -57,7 +57,7 @@ class CampaignPayerEligibilityBatchTest {
             Function<DeliveryUserState, ?> fn = invocation.getArgument(1);
             return fn.apply(new DeliveryUserState(DeliveryUserState.Lifecycle.WITHDRAWAL, UUID.randomUUID()));
         });
-        new CampaignPayerEligibilityBatch(purchases, contracts, users, access, cancel).run();
+        new CampaignPayerEligibilityBatch(purchases, contracts, users, access, mock(BillingAccessRepository.class), cancel).run();
         verifyNoInteractions(cancel, access);
     }
 }
