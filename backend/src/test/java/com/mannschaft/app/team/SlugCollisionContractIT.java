@@ -105,6 +105,9 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         systemAdminId = newUser();
         inTx(() -> {
             MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            // 作成者に付ける ADMIN ロール。テストのスキーマは migration を流さないため roles が空なので、
+            // 本ヘルパー経由で冪等に用意する（別の一時利用者への付与で roles 行を作る）。
+            MembershipTestHelper.insertUserRole(em, newUser(), "ADMIN", null, null);
             return null;
         });
     }

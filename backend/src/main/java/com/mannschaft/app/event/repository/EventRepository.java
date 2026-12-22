@@ -284,25 +284,4 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
             """)
     Page<EventEntity> findPublicByOrganizationId(@Param("orgId") Long orgId, Pageable pageable);
 
-    /**
-     * {@link #findMyOrganizingUndismissedExpiredEvents} の投影インターフェース。
-     *
-     * <p>Spring Data JPA の Interface-based Projection。
-     * {@code subtitle} が NULL のときの fallback (slug) は Service 層で組み立てる。</p>
-     */
-    interface DismissalReminderTargetProjection {
-        Long getEventId();
-
-        String getSubtitle();
-
-        String getSlug();
-
-        Long getTeamId();
-
-        String getTeamName();
-
-        LocalDateTime getEndAt();
-
-        Byte getReminderCount();
-    }
 }
