@@ -48,6 +48,9 @@ class BillingHandoverFirstPaymentAttempt {
     @Column(name = "first_submitted_at")
     private Instant firstSubmittedAt;
 
+    @Column(name = "paid_stripe_invoice_ref", length = 255)
+    private String paidStripeInvoiceRef;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "outcome", nullable = false, length = 24)
     private Outcome outcome;
@@ -78,15 +81,23 @@ class BillingHandoverFirstPaymentAttempt {
         return now.isBefore(firstSubmittedAt.plus(23, ChronoUnit.HOURS));
     }
 
+    void recordPaid(String stripeInvoiceRef) {
+        if (stripeInvoiceRef == null || stripeInvoiceRef.isBlank() || stripeInvoiceRef.length() > 255
+                || firstSubmittedAt == null || outcome != Outcome.AWAITING_PAYMENT) {
+            throw new IllegalStateException("照合済みの初回Stripe請求書が必要です");
+        }
+        paidStripeInvoiceRef = stripeInvoiceRef;
+        outcome = Outcome.PAID;
+    }
+
     void applyDefiniteOutcome(Outcome result, Instant now) {
         if (outcome == result) {
             return;
         }
-        if (outcome != Outcome.AWAITING_PAYMENT || result == Outcome.AWAITING_PAYMENT) {
+        if (outcome != Outcome.AWAITING_PAYMENT || result == Outcome.AWAITING_PAYMENT || result == Outcome.PAID) {
             throw new IllegalStateException("照合済みの初回支払結果は変更できません");
         }
-        if ((result == Outcome.PAID && firstSubmittedAt == null)
-                || (result == Outcome.EXPIRED && now.isBefore(deadline()))) {
+        if (result == Outcome.EXPIRED && now.isBefore(deadline())) {
             throw new IllegalStateException("初回支払をこの結果で確定できません");
         }
         outcome = result;

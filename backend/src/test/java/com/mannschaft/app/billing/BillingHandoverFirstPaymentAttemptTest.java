@@ -43,17 +43,18 @@ class BillingHandoverFirstPaymentAttemptTest {
 
         assertThat(attempt.reserveSubmission(PERIOD_END.plusSeconds(1))).isFalse();
         assertThatIllegalStateException()
-                .isThrownBy(() -> attempt.applyDefiniteOutcome(Outcome.PAID, PERIOD_END.plusSeconds(1)));
+                .isThrownBy(() -> attempt.recordPaid("in_dedicated_paid"));
     }
 
     @Test
     void aPreviouslySubmittedPaymentCanBeRecordedAfterTheWriteWindowCloses() {
         var attempt = attempt();
         assertThatIllegalStateException()
-                .isThrownBy(() -> attempt.applyDefiniteOutcome(Outcome.PAID, PERIOD_END));
+                .isThrownBy(() -> attempt.recordPaid("in_dedicated_paid"));
         assertThat(attempt.reserveSubmission(PERIOD_END)).isTrue();
 
-        attempt.applyDefiniteOutcome(Outcome.PAID, PERIOD_END.plus(7, ChronoUnit.DAYS));
+        attempt.recordPaid("in_dedicated_paid");
+        assertThat(attempt.getPaidStripeInvoiceRef()).isEqualTo("in_dedicated_paid");
         assertThat(attempt.getOutcome()).isEqualTo(Outcome.PAID);
     }
 

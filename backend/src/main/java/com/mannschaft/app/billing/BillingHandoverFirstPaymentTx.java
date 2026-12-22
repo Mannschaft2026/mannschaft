@@ -272,7 +272,7 @@ class BillingHandoverFirstPaymentTx {
         var old = requireContract(handover.getOldContractId());
         var successor = requireContract(handover.getNewContractId());
         grants.grantOnSettlement(old, successor, attempt.getOldPeriodEnd(), settlement.paidAt());
-        attempt.applyDefiniteOutcome(Outcome.PAID, now);
+        attempt.recordPaid(settlement.stripeInvoiceId());
         successor.setPspSubscriptionRef(settlement.stripeSubscriptionId());
         successor.setCurrentPeriodEnd(LocalDateTime.ofInstant(attempt.getNextPeriodStart(), clock.getZone()));
         successor.setStatus(ContractStatus.ACTIVE);
