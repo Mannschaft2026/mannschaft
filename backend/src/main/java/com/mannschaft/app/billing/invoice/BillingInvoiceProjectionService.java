@@ -226,7 +226,7 @@ public class BillingInvoiceProjectionService {
 
         // 以降は「全明細が揃い、検証を通った invoice」だけを扱う。
         ResolvedInvoice completed = withCompleteLines(resolved);
-        final InvoiceView invoice = completed.invoice();
+        final InvoiceView invoice = completeCampaignTax(completed.invoice(), owner);
 
         // 差し替え後のヘッダも検証する（下の Javadoc「二重に走らせる理由」を参照）。
         validateHeader(invoice);
@@ -272,6 +272,48 @@ public class BillingInvoiceProjectionService {
 
         BillingInvoiceEntity saved = invoiceRepository.saveAndFlush(entity);
         projectLines(saved, invoice, verifiedBands);
+    }
+
+    /** Basilは税率IDだけを通知する。確定済み単発購入の不変条件が一致した場合だけ名称・率を補う。 */
+    private InvoiceView completeCampaignTax(InvoiceView invoice, BillingInvoiceOwner owner) {
+        if (invoice.subscriptionRef() != null || owner.contractId() == null || invoice.lines().size() != 1) return invoice;
+        InvoiceLineView line = invoice.lines().getFirst();
+        if (line.taxAmount() == 0 || line.taxRateBasisPoints() != null && line.taxName() != null) return invoice;
+        if (resolveOwner(invoice).filter(owner::equals).isEmpty()) return invoice;
+        var purchase = campaignPurchaseRepository.findByStripeInvoiceId(invoice.id()).orElse(null);
+        if (purchase == null || !"APPLIED".equals(purchase.getStatus())) return invoice;
+        try {
+            var snapshot = objectMapper.readTree(purchase.getQuoteSnapshot());
+            var terms = snapshot.path("terms");
+            var first = snapshot.path("first");
+            String rate = terms.path("taxRate").asText(null);
+            String name = snapshot.path("taxName").asText(null);
+            if (rate == null || !rate.equals(line.taxRateRef()) || name == null || name.isBlank()
+                    || line.productRef() == null || !line.productRef().equals(terms.path("product").asText(null))
+                    || !snapshot.path("taxBps").isIntegralNumber()
+                    || !snapshot.path("taxBps").canConvertToInt()
+                    || snapshot.path("taxBps").asInt(-1) < 0 || snapshot.path("taxBps").asInt() > MAX_TAX_BASIS_POINTS
+                    || !terms.path("inclusive").isBoolean() || terms.path("inclusive").asBoolean() != line.taxInclusive()
+                    || first.path("base").asLong(-1) != invoice.subtotal()
+                    || first.path("discount").asLong(-1) != invoice.discount()
+                    || first.path("tax").asLong(-1) != invoice.tax()
+                    || first.path("total").asLong(-1) != invoice.total()
+                    || invoice.currency() == null || !invoice.currency().equalsIgnoreCase(first.path("currency").asText())
+                    || line.amount() != invoice.subtotal() || line.discountAmount() != invoice.discount()
+                    || line.taxAmount() != invoice.tax()) return invoice;
+            var completed = new InvoiceLineView(line.id(), line.description(), line.quantity(), line.amount(),
+                    line.discountAmount(), line.taxAmount(), line.taxInclusive(), line.proration(),
+                    line.taxRateBasisPoints() == null ? snapshot.path("taxBps").intValue() : line.taxRateBasisPoints(),
+                    line.taxName() == null ? name : line.taxName(), line.priceRef(), line.periodStartEpochSec(),
+                    line.periodEndEpochSec(), line.comparableNumbersPresent(), line.subscriptionItem(),
+                    line.taxRateRef(), line.productRef());
+            return new InvoiceView(invoice.id(), invoice.customerRef(), invoice.subscriptionRef(), invoice.status(),
+                    invoice.billingReason(), invoice.currency(), invoice.subtotal(), invoice.discount(), invoice.tax(),
+                    invoice.total(), invoice.periodStartEpochSec(), invoice.periodEndEpochSec(), invoice.customerName(),
+                    invoice.customerEmail(), invoice.customerAddressJson(), List.of(completed), invoice.linesComplete());
+        } catch (JsonProcessingException malformed) {
+            throw reject("キャンペーン購入の税スナップショットを確認できないため投影しない");
+        }
     }
 
     /**
