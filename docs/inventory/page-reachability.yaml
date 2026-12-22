@@ -176,13 +176,12 @@ pages:
     cmp: CMP-260917-0121
     reason: "2026-09-20 訂正: 旧記載（BE不在）は誤り。promotionパッケージ配下にBEが実在し、FEが叩くパスと完全一致する（TeamPromotionController/OrgPromotionController の /{scope}/{scopeId}/promotions・TeamCouponController/OrgCouponController の /coupons・TeamSegmentPresetController/OrgSegmentPresetController の /segment-presets。テーブルも既存）。旧記載は『大会限定の別物であるTournamentPromotionController』を見て『別物が見つかった＝本体は無い』と誤判定したもの（2026-09-18 CMP-260917-0121 で既に訂正済み。詳細はそちらを参照）。残作業はBE新規実装ではなく、BE/FE間の契約不一致の解消（CouponResponseのフィールド不一致・promotionsのstatus enum不一致・clickCount列の欠落 等）。契約解消まではFEが正しく動かないため、正規ナビ未公開の現状維持は妥当。分類は実務上『到達しても動かない』be-pending のまま据え置くが、cmp配下の作業内容は『契約不一致の解消』であることをtask-list側で明確化した"
   - path: /admin/packages
-    classification: be-pending
+    classification: intentional-direct-only
     cmp: CMP-260917-0122
-    reason: "/api/v1/system-admin/packages がBEに存在しないこと自体は確定（再確認済み）。一方、F20.1データモデル（01_data_model.md L331/338）は『PlanType{MODULE,PACKAGE,ORGANIZATION}はいずれもFULLへ写像（ベータ中の実害なし・要素マッピングは運用で見直し可）。Phase 2で実プランに再写像』と記載しており、『モジュールを束ねて割引価格を付けるパッケージ商品』という概念を新設計が採っていない疑いがある（確度は中——org-billingのような明示的な否定文ではなく『Phase 2で再写像』という保留表現のため断定はできない）。実装すべきか設計上不要と判断するかはマスター裁可待ち。分類はbe-pendingのまま据え置くが、実装着手前に上記の設計上の疑いをマスターへ上奏すること"
+    reason: "パッケージ販売の保留に伴い、保存済みURL向けの運営専用案内を残す。既存の機能スコープ・認証・SYSTEM_ADMIN の判定後、/system-admin/billing と /system-admin/price-revisions を案内する。"
   - path: /admin/module-pricing
-    classification: duplicate-remnant
-    replacement: /system-admin/billing
-    reason: "2026-09-20 訂正: 旧記載（BE不在・実装待ち）から変更。/api/v1/system-admin/module-pricing がBEに存在しないこと自体は確定だが、モジュール価格設定という機能はF20.1 U-6『シスアド課金マスタ管理』（/system-admin/billing、SystemAdminQuickLinks.vueから導線あり・実機到達可能）に統合済み。04_ui_i18n.md §U-6:『plans / feature_catalog / plan_features の CRUD、DRAFT price revision＋人数bands作成…直接のprice-bands上書きUIは置かず、旧管理URLは新revision作成画面へ互換遷移する』と明記されており、旧 /admin/module-pricing はこの新画面に置き換えられた重複残骸。実装ではなく削除待ち（削除自体は本PRの範囲外）"
+    classification: intentional-direct-only
+    reason: "CMP-260911-0109。旧価格設定画面を廃止し、保存済みURL向けの互換入口を残す。機能スコープが開き認証・SYSTEM_ADMIN 判定を通る場合は /system-admin/price-revisions へ遷移する。新規の画面導線は /system-admin/billing から価格改定一覧へ案内する。"
   - path: /admin/tax-settings
     classification: duplicate-remnant
     replacement: /system-admin/billing

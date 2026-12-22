@@ -13,7 +13,7 @@
       "tests": [
         {
           "name": "他テナントのADMINは削除できず403、行は残る",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         }
       ]
     },
@@ -23,7 +23,7 @@
       "tests": [
         {
           "name": "同一チームの一般メンバーは他人の時給を削除できず403、行は残る",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         }
       ]
     },
@@ -33,7 +33,7 @@
       "tests": [
         {
           "name": "存在しないIDは権限の有無にかかわらず403（存在有無を漏らさない）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         }
       ]
     },
@@ -43,15 +43,15 @@
       "tests": [
         {
           "name": "正常系: 当該チームのADMINは削除できる",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         },
         {
           "name": "正常系: 本人は自分の時給を削除できる",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         },
         {
           "name": "認可ファサードは非TX（クラスにも@Transactionalを付けない。D-3T回避の前提）",
-          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/370057bfe75349f6901b7b973f13c2bb3d165f39/backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateDeleteAuthzIT.java"
         }
       ]
     },

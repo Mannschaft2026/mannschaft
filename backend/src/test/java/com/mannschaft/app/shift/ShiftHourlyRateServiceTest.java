@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 
 /**
  * {@link ShiftHourlyRateService} の単体テスト。
- * 時給の設定・取得・削除を検証する。
+ * 時給の設定・取得を検証する。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ShiftHourlyRateService 単体テスト")

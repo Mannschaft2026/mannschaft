@@ -1,48 +1,24 @@
 package com.mannschaft.app.common;
 
-import com.mannschaft.app.common.entity.HolidayMasterEntity;
-import com.mannschaft.app.common.repository.HolidayMasterRepository;
+import com.mannschaft.app.common.annotation.TransitionalBridge;
+import com.mannschaft.app.facility.api.FacilityHolidayQueryApi;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
 
-/**
- * 祝日判定サービス。祝日マスタを参照して祝日判定を行う。
- * 結果はValkeyキャッシュで高速化する。
- */
+/** 施設所有の祝日判定への互換入口。 */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@TransitionalBridge(reason = "既存の施設料金計算の呼出を維持するため", removalLane = "L5")
 public class HolidayService {
+    private final FacilityHolidayQueryApi facilityHolidayQueryApi;
 
-    private final HolidayMasterRepository holidayMasterRepository;
-
-    /**
-     * 指定日がシステム共通の祝日か判定する。
-     */
-    @Cacheable(value = "holidays", key = "'system:' + #date")
     public boolean isSystemHoliday(LocalDate date) {
-        return holidayMasterRepository.existsByScopeTypeAndScopeIdAndHolidayDate(
-                "SYSTEM", 0L, date);
+        return facilityHolidayQueryApi.isSystemHoliday(date);
     }
 
-    /**
-     * 指定日がシステム共通またはスコープ固有の祝日か判定する。
-     */
-    @Cacheable(value = "holidays", key = "#scopeType + ':' + #scopeId + ':' + #date")
     public boolean isHoliday(LocalDate date, String scopeType, Long scopeId) {
-        return holidayMasterRepository.isHoliday(date, scopeType, scopeId);
-    }
-
-    /**
-     * 期間内の祝日一覧を取得する。
-     */
-    public List<HolidayMasterEntity> getHolidaysInRange(LocalDate from, LocalDate to,
-                                                         String scopeType, Long scopeId) {
-        return holidayMasterRepository.findHolidaysInRange(from, to, scopeType, scopeId);
+        return facilityHolidayQueryApi.isHoliday(date, scopeType, scopeId);
     }
 }

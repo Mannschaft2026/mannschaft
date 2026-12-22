@@ -4,8 +4,9 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { springPage } from '../../tests/fixtures/spring-page'
 
-/** 全Controller Pageメソッドとの32=32照合済み。要素DTO全体や認可の合格を意味しない。 */
+/** 全Controller Pageメソッドとの33=33照合済み。要素DTO全体や認可の合格を意味しない。 */
 const AUDITED_ENDPOINTS = {
+  "/api/v1/admin/moderation/person-reports": "content direct",
   "/api/v1/admin/dashboard/users": "未使用宣言",
   "/api/v1/admin/village-creation-requests": "content direct",
   "/api/v1/committees/{committeeId}/distributions": "adapter",
@@ -62,8 +63,8 @@ function assertCoverage(actual: string[], audited: string[]) {
 }
 
 describe('Spring Page公開経路の監査coverage', () => {
-  it('Spring Page32経路が登録集合と完全一致し、独自Page DTO7経路を混ぜない', () => {
-    expect(Object.keys(AUDITED_ENDPOINTS)).toHaveLength(32)
+  it('Spring Page33経路が登録集合と完全一致し、独自Page DTO7経路を混ぜない', () => {
+    expect(Object.keys(AUDITED_ENDPOINTS)).toHaveLength(33)
     assertCoverage(pageEndpoints(spec), Object.keys(AUDITED_ENDPOINTS))
   })
   it('OpenAPIへ未登録の新Page経路を加えた負例を必ず拒否する', () => {

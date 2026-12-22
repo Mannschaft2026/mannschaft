@@ -38,7 +38,9 @@ import java.time.Instant;
                 @UniqueConstraint(name = "uk_bpv_catalog_revision",
                         columnNames = {"product_kind", "product_key", "scope_kind", "catalog_revision"}),
                 @UniqueConstraint(name = "uk_bpv_single_future",
-                        columnNames = {"future_reservation_key"})
+                        columnNames = {"future_reservation_key"}),
+                @UniqueConstraint(name = "uk_bpv_future_start",
+                        columnNames = {"product_kind", "product_key", "scope_kind", "future_start_key"})
         })
 @Getter
 @Setter
@@ -74,6 +76,10 @@ public class BillingPriceVersionEntity extends UuidV7Entity {
     @Column(name = "provision_attempts", nullable = false)
     private Integer provisionAttempts;
 
+    /** PROVISIONING の現世代が最後に生存を確認した時刻。旧版の行は null。 */
+    @Column(name = "provision_heartbeat_at", columnDefinition = "DATETIME(6)")
+    private Instant provisionHeartbeatAt;
+
     @Column(name = "last_provision_error_code", length = 64)
     private String lastProvisionErrorCode;
 
@@ -83,17 +89,23 @@ public class BillingPriceVersionEntity extends UuidV7Entity {
     @Column(name = "effective_until")
     private Instant effectiveUntil;
 
-    /**
-     * 単一 future 予約制限（マスター裁可・第6版）を DB 側で強制するための生成列。
-     * {@code status} が DRAFT/PROVISIONING/PROVISION_FAILED/READY/SCHEDULED（＝future）のときのみ非 null になり、
-     * {@code uk_bpv_single_future} が同一 (product_kind, product_key, scope_kind) の
-     * 同時 future を1本に制限する。アプリからは読み取り専用。
-     */
+    /** 旧アプリの行は既定値 false のまま単一予約制約に従う。 */
+    @Column(name = "multiple_future_allowed", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
+    private boolean multipleFutureAllowed;
+
     @Column(name = "future_reservation_key", insertable = false, updatable = false,
             columnDefinition = "VARCHAR(200) GENERATED ALWAYS AS "
-                    + "(CASE WHEN status IN ('DRAFT','PROVISIONING','PROVISION_FAILED','READY','SCHEDULED') "
+                    + "(CASE WHEN multiple_future_allowed = FALSE "
+                    + "AND status IN ('DRAFT','PROVISIONING','PROVISION_FAILED','READY','SCHEDULED') "
                     + "THEN CONCAT(product_kind, '|', product_key, '|', scope_kind) ELSE NULL END) STORED")
     private String futureReservationKey;
+
+    /** 同一開始日時の未確定・予約済み版は、ローリング配備中も1本まで。 */
+    @Column(name = "future_start_key", insertable = false, updatable = false,
+            columnDefinition = "DATETIME(6) GENERATED ALWAYS AS "
+                    + "(CASE WHEN status IN ('DRAFT','PROVISIONING','PROVISION_FAILED','READY','SCHEDULED') "
+                    + "THEN effective_from ELSE NULL END) STORED")
+    private Instant futureStartKey;
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;

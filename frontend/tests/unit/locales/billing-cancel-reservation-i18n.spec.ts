@@ -32,6 +32,7 @@ const localesDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../ap
  * 関心そのものが型検査から消える）。
  */
 interface BillingManageMessages {
+  cancelReservedTitle?: string
   cancelReservationTitle?: string
   cancelReservationBody?: string
   resumeCancelCta?: string
@@ -53,6 +54,7 @@ describe('billing.json — 解約予約(cancel_at_period_end)専用キー（AC-6
     const data = loadBilling(locale)
     const manage = data.billing?.manage ?? {}
 
+    expect(manage.cancelReservedTitle, `${locale}: cancelReservedTitle が無い`).toBeTruthy()
     expect(manage.cancelReservationTitle, `${locale}: cancelReservationTitle が無い`).toBeTruthy()
     expect(manage.cancelReservationBody, `${locale}: cancelReservationBody が無い`).toBeTruthy()
     expect(manage.resumeCancelCta, `${locale}: resumeCancelCta が無い`).toBeTruthy()

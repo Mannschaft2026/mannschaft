@@ -1,18 +1,29 @@
 package com.mannschaft.app.shiftbudget.closeperiod;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.event.ShiftScheduleCloseReason;
 import com.mannschaft.app.shift.event.ShiftScheduleClosedEvent;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shiftbudget.UuidBytes;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationDeferralTargetStore;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRecordDeferralService.ReplayOutcome;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -46,9 +57,67 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("CMP-260909-2152 α 締めと記録・取消の並行、遅延記録（実DB）")
 class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
 
-    @Autowired private ApplicationEventPublisher events;
+    @Autowired private DomainEventPublisher events;
+    @Autowired private ShiftBudgetPublicationDeferralTargetStore publicationTargets;
 
     private static final int WAIT_SEC = 15;
+    private boolean ownPublicationJournal;
+
+    @BeforeEach
+    void preparePublicationJournal() throws IOException {
+        // 共有MySQL基底はFlyway無効。予約の一意制約と公開台帳には製品のDDLを適用する。
+        Integer reservationConstraint = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.table_constraints
+                WHERE constraint_schema = DATABASE() AND table_name = 'shift_publication_reservations'
+                    AND constraint_name = 'uq_shift_publication_reservations_active_schedule_id'
+                """, Integer.class);
+        if (reservationConstraint == 0) {
+            if (tableExists("shift_publication_reservations")) {
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shift_publication_reservations", Long.class))
+                        .isZero();
+                jdbc.execute("DROP TABLE shift_publication_reservations");
+            }
+            applyMigration("V290.20261208044200__create_shift_publication_reservations.sql");
+        }
+        if (!tableExists("shift_budget_publication_audit_receipts")) {
+            applyMigration("V291.20261208040000__create_shift_budget_publication_audit_receipts.sql");
+        }
+        if (!tableExists("shift_budget_publication_operations")) {
+            var migration = new ClassPathResource(
+                    "db/migration/V304.20261208044533__create_shift_budget_publication_operations.sql");
+            var ddl = migration.getContentAsString(StandardCharsets.UTF_8);
+            var tableStatements = ddl.split("-- Hibernate共有試験が適用する公開台帳DDLはここまで", 2)[0];
+            new ResourceDatabasePopulator(new ByteArrayResource(tableStatements.getBytes(StandardCharsets.UTF_8)))
+                    .execute(jdbc.getDataSource());
+            ownPublicationJournal = true;
+        }
+    }
+
+    @AfterEach
+    void cleanPublicationJournal() {
+        if (ownPublicationJournal) {
+            jdbc.execute("DROP TABLE shift_budget_publication_deferral_targets");
+            jdbc.execute("DROP TABLE shift_budget_publication_operations");
+            jdbc.execute("DROP TABLE shift_budget_publication_executions");
+        }
+        if (tableExists("shift_budget_publication_audit_receipts")) {
+            jdbc.update("""
+                    DELETE receipt FROM shift_budget_publication_audit_receipts receipt
+                    JOIN shift_schedules schedule ON receipt.shift_schedule_id = schedule.id
+                    WHERE schedule.team_id = ?
+                    """, teamId);
+        }
+    }
+
+    private void applyMigration(String name) {
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/" + name)).execute(jdbc.getDataSource());
+    }
+
+    private boolean tableExists(String name) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?
+                """, Integer.class, name) != 0;
+    }
 
     // ───────────────────────── 待ち合わせ ─────────────────────────
 
@@ -710,12 +779,18 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         aprilMay();
         Long worker2 = worker(teamId, orgId);
         long[] s = shift(teamId, d("2026-04-10"), LocalTime.of(9, 0), LocalTime.of(17, 0), workerId, worker2);
-        tx.executeWithoutResult(t -> events.publishEvent(
-                new ShiftPublishedEvent(s[0], teamId, adminId, LocalDateTime.now())));
-        drainEventPool();
-        assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");
-        assertThat(liveStatus(s[1], worker2)).isEqualTo("PLANNED");
-        assertThat(consumedAmount(allocationId)).isEqualByComparingTo("16000");
+        UUID execution = UUID.randomUUID();
+        tx.executeWithoutResult(t -> events.publish(
+                new ShiftBudgetPublicationRequestedEvent(execution, s[0], teamId, 0L, adminId, Instant.now())));
+        org.awaitility.Awaitility.await().atMost(45, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(jdbc.queryForList("""
+                    SELECT terminal_outcome FROM shift_budget_publication_executions
+                    WHERE execution_id = UUID_TO_BIN(?) AND shift_schedule_id = ? AND publication_generation = 0
+                    """, String.class, execution.toString(), s[0])).containsExactly("SUCCEEDED");
+            assertThat(liveStatus(s[1], workerId)).isEqualTo("PLANNED");
+            assertThat(liveStatus(s[1], worker2)).isEqualTo("PLANNED");
+            assertThat(consumedAmount(allocationId)).isEqualByComparingTo("16000");
+        });
     }
 
     // ───────────────────────── 試練145 AC72 ─────────────────────────
@@ -927,7 +1002,48 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         assertThat(a.get(60, TimeUnit.SECONDS)).isIn(ReplayOutcome.DISCARDED, ReplayOutcome.NOT_CLAIMED);
         assertThat(liveRows(s1[1], worker2)).as("結果は1回分").isEqualTo(1);
         assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("REPLAYED");
+        assertThat(jdbc.queryForObject("""
+                SELECT execution.terminal_outcome
+                FROM shift_budget_publication_deferral_targets target
+                JOIN shift_budget_publication_executions execution ON execution.execution_id = target.execution_id
+                WHERE target.deferral_id = ? AND target.shift_schedule_id = ?
+                """, String.class, UuidBytes.toBytes(id), s1[0])).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_publication_operations operation
+                JOIN shift_budget_publication_deferral_targets target ON target.execution_id = operation.execution_id
+                WHERE target.deferral_id = ? AND operation.operation_kind = 'SLOT'
+                    AND operation.user_id = 0 AND operation.state = 'COMMITTED' AND operation.released_at IS NOT NULL
+                """, Integer.class, UuidBytes.toBytes(id))).isEqualTo(1);
         assertCacheConsistent(allocationId);
+    }
+
+    @Test
+    @DisplayName("公開回収の世代固定後にアーカイブされた遅延行は旧実行を失効させて取消で解決する")
+    void archivedDeferralSettlesItsBoundPublicationBeforeCancelling() throws Exception {
+        aprilMay();
+        Long worker2 = worker(teamId, orgId);
+        long[] schedule = worked(d("2026-04-10"), workerId);
+        UUID deferralId = pendingDeferral(schedule, worker2);
+        byte[] id = UuidBytes.toBytes(deferralId);
+        long generation = jdbc.queryForObject(
+                "SELECT publication_generation FROM shift_schedules WHERE id = ?", Long.class, schedule[0]);
+        jdbc.update("""
+                UPDATE shift_budget_record_deferrals SET claimed_by = 'A', lease_until = NOW(6) + INTERVAL 1 MINUTE
+                WHERE id = ?
+                """, id);
+        var previous = publicationTargets.bindOrRenew(deferralId, "A", schedule[0], generation).orElseThrow();
+        jdbc.update("UPDATE shift_budget_record_deferrals SET claimed_by = NULL, lease_until = NULL WHERE id = ?", id);
+        jdbc.update("""
+                UPDATE shift_schedules SET status = 'ARCHIVED', publication_generation = publication_generation + 1
+                WHERE id = ?
+                """, schedule[0]);
+
+        assertThat(deferralService.replay(deferralId, "B")).isEqualTo(ReplayOutcome.REPLAYED);
+        assertThat(jdbc.queryForObject("""
+                SELECT terminal_outcome FROM shift_budget_publication_executions WHERE execution_id = ?
+                """, String.class, UuidBytes.toBytes(previous.executionId()))).isEqualTo("STALE");
+        assertThat(liveRows(schedule[1], workerId)).isZero();
+        assertThat(liveRows(schedule[1], worker2)).isZero();
     }
 
     @Test

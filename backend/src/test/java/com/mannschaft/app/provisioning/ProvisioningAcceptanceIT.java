@@ -1,5 +1,6 @@
 package com.mannschaft.app.provisioning;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
@@ -175,11 +176,9 @@ class ProvisioningAcceptanceIT extends AbstractMySqlIntegrationTest {
         @DisplayName("AC5: 承諾者がADMINになりスコープがACTIVEになる")
         void acceptGrantsAdminAndActivatesScope() throws Exception {
             Long orgId = insertOrganization("AC5承諾テスト組織", "PROVISIONED");
-            Long acceptorId = insertUser("ac5-acceptor-" + System.nanoTime() + "@example.com");
             // ログインユーザーのメールと招待先メールを一致させる（AC4前提の正常系）。
-            String inviteEmail = em.createNativeQuery("SELECT email FROM users WHERE id = :id")
-                    .setParameter("id", acceptorId)
-                    .getSingleResult().toString();
+            String inviteEmail = "ac5-acceptor-" + System.nanoTime() + "@example.com";
+            Long acceptorId = insertUser(inviteEmail);
 
             String plaintextToken = "ac5-plaintext-token-" + UUID.randomUUID();
             String tokenHash = sha256Hex(plaintextToken);
@@ -285,11 +284,9 @@ class ProvisioningAcceptanceIT extends AbstractMySqlIntegrationTest {
         @DisplayName("ACCEPTED済みへの本人再acceptは冪等200、他者は404")
         void reacceptByAcceptorIsIdempotentAndByOtherUserIs404() throws Exception {
             Long orgId = insertOrganization("AC9冪等再承諾テスト組織", "PROVISIONED");
-            Long acceptorId = insertUser("ac9-acceptor-" + System.nanoTime() + "@example.com");
+            String inviteEmail = "ac9-acceptor-" + System.nanoTime() + "@example.com";
+            Long acceptorId = insertUser(inviteEmail);
             Long otherUserId = insertUser("ac9-other-" + System.nanoTime() + "@example.com");
-            String inviteEmail = em.createNativeQuery("SELECT email FROM users WHERE id = :id")
-                    .setParameter("id", acceptorId)
-                    .getSingleResult().toString();
 
             String plaintextToken = "ac9-plaintext-token-" + UUID.randomUUID();
             String tokenHash = sha256Hex(plaintextToken);
@@ -421,25 +418,25 @@ class ProvisioningAcceptanceIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'Prov', 'テスト', 'Prov テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'Prov', 'テスト', 'Prov テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name, String lifecycleStatus) {

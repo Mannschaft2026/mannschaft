@@ -32,7 +32,10 @@ public enum ModerationErrorCode implements ErrorCode {
      * <p>USER / SOCIAL_PROFILE はチーム・組織に属さず宛先スコープを導出できないため受け付けない
      * （CMP-260917-1135）。</p>
      */
-    REPORT_TARGET_TYPE_NOT_SUPPORTED("MODERATION_006", "この種別のコンテンツは通報できません", Severity.WARN);
+    REPORT_TARGET_TYPE_NOT_SUPPORTED("MODERATION_006", "この種別のコンテンツは通報できません", Severity.WARN),
+
+    /** 運営宛て人通報の受付上限 */
+    REPORT_RATE_LIMITED("MODERATION_007", "通報の受付上限に達しました", Severity.WARN);
 
     private final String code;
     private final String message;
