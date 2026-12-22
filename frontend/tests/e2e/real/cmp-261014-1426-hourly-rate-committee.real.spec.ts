@@ -4,7 +4,7 @@ import { test } from '@playwright/test'
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
 import {
   API, FE, RUN, apiAs, createActor, createOrg, createTeam, expect, gotoAndHydrate, joinAsMember, must, openAs,
-  readAssets, refreshActorToken, sql, type Actor, type Scope,
+  readAssets, refreshActorToken, sql, writeAssets, type Actor, type AssetRecord, type Scope,
 } from './helpers/n1p1-world'
 import { joinDeputy } from './helpers/cmp261125-2114-world'
 
@@ -181,15 +181,21 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   test.setTimeout(300_000)
-  const failures: string[] = []
-  for (const { context } of sessions.values()) await context.close()
-  for (const record of [...readAssets(LEDGER)].reverse()) {
-    const r = await apiAs(record.owner, 'DELETE', record.path)
-    if (![200, 204, 404].includes(r.status)) failures.push(`${record.label} -> ${r.status}`)
-  }
+  // 権限の残留が最も重いので、ほかの後始末が失敗しても残らないよう最初に外す。
   // beforeAll の途中失敗でも消せるよう、この実行の合成表示名で SYSTEM_ADMIN 行を特定する
   sql(`DELETE ur FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ur.role_id=1 AND BINARY u.display_name='n1p1c1426sys${RUN}';`)
-  rmSync(LEDGER, { force: true })
+  const failures: string[] = []
+  // 消せなかった資産は台帳に残し、手で追えるようにする
+  const remaining: AssetRecord[] = []
+  for (const record of [...readAssets(LEDGER)].reverse()) {
+    const status = await apiAs(record.owner, 'DELETE', record.path).then((r) => r.status, (e: unknown) => String(e))
+    if (status === 200 || status === 204 || status === 404) continue
+    failures.push(`${record.label} -> ${status}`)
+    remaining.unshift(record)
+  }
+  if (remaining.length > 0) writeAssets(remaining, LEDGER)
+  else rmSync(LEDGER, { force: true })
+  for (const { context } of sessions.values()) await context.close()
   expect(failures, `削除失敗: ${failures.join(' / ')}`).toEqual([])
 })
 
@@ -215,8 +221,8 @@ test('A: ADMIN が画面から未来日の時給を登録すると「適用開�
   const amountInput = page.getByTestId('hourly-rate-input').locator('input')
   await expect(amountInput).toHaveValue(/1,?300/)
   await expect(page.locator('#hourly-rate-effective-from-input')).toHaveValue(FUTURE)
+  // Tab で日付欄へ移るとカレンダーが開いて保存を覆うので、入力したらそのまま保存を押す
   await amountInput.fill('1350')
-  await amountInput.press('Tab')
   await saveDialog(page, W.member, 1350, FUTURE)
   await expectMixedList(page, '1,350')
   await expect(rowOf(page, W.member)).not.toContainText('1,300')
