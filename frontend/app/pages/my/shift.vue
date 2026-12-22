@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatCalendarMonth, formatCalendarWeekday, toLocalDateString } from '~/utils/localDate'
+import { formatCalendarMonth, formatCalendarWeekday, formatShortCalendarDate, formatShortCalendarWeekday, formatShiftCalendarDay, formatShiftWeekRange, formatSpacedTimeRange, toLocalDateString } from '~/utils/localDate'
 import type { MyConfirmedSlotResponse } from '~/types/shift'
 
 /**
@@ -14,7 +14,6 @@ import type { MyConfirmedSlotResponse } from '~/types/shift'
 definePageMeta({ middleware: 'auth' })
 
 const { t, locale } = useI18n()
-const { formatCalendarDay, formatCalendarDayRange, formatLocalDateRange, formatTimeRange } = useDatetime()
 const { error: showError } = useNotification()
 const { listMyConfirmedSlots } = useMyShiftApi()
 
@@ -135,9 +134,7 @@ const periodLabel = computed(() => {
   if (viewMode.value === 'monthly') return formatCalendarMonth(dateKey(currentDate.value), locale.value)
   const end = new Date(weekStart.value)
   end.setDate(end.getDate() + 6)
-  return weekStart.value.getFullYear() === end.getFullYear()
-    ? formatCalendarDayRange(dateKey(weekStart.value), dateKey(end))
-    : formatLocalDateRange(dateKey(weekStart.value), dateKey(end))
+  return formatShiftWeekRange(dateKey(weekStart.value), dateKey(end), locale.value)
 })
 
 // ---- ナビゲーション ----
@@ -179,7 +176,7 @@ const selectedDateSlots = computed((): MyConfirmedSlotResponse[] => {
 
 const selectedDateFormatted = computed((): string => {
   if (!selectedDate.value) return ''
-  return formatCalendarDay(selectedDate.value)
+  return formatShiftCalendarDay(selectedDate.value, locale.value)
 })
 
 // ---- 交代依頼ダイアログ ----
@@ -220,12 +217,15 @@ const showGuide = ref(false)
         >
           <div class="flex w-12 shrink-0 flex-col items-center">
             <span class="text-xs font-semibold text-surface-600 dark:text-surface-300">
-              {{ formatCalendarDay(slot.slotDate) }}
+              {{ formatShortCalendarDate(slot.slotDate, locale) }}
+            </span>
+            <span class="text-[10px] text-surface-400">
+              {{ formatShortCalendarWeekday(slot.slotDate, locale) }}
             </span>
           </div>
           <div class="min-w-0 flex-1">
             <p class="text-sm font-bold text-primary">
-              {{ formatTimeRange(slot.startTime, slot.endTime) }}
+              {{ formatSpacedTimeRange(slot.startTime, slot.endTime, locale) }}
             </p>
             <p class="truncate text-xs text-surface-500 dark:text-surface-400">
               {{ slot.teamName }}<template v-if="slot.positionName"> · {{ slot.positionName }}</template>
@@ -384,7 +384,7 @@ const showGuide = ref(false)
                   class="mt-1 hidden sm:block"
                 >
                   <span class="block truncate rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary dark:bg-primary/20 dark:text-primary-300">
-                    {{ formatTimeRange(slotsByDate.get(dateKey(day))![0]!.startTime, slotsByDate.get(dateKey(day))![0]!.endTime) }}
+                    {{ formatSpacedTimeRange(slotsByDate.get(dateKey(day))![0]!.startTime, slotsByDate.get(dateKey(day))![0]!.endTime, locale) }}
                   </span>
                   <span
                     v-if="(slotsByDate.get(dateKey(day)) ?? []).length > 1"
@@ -426,7 +426,7 @@ const showGuide = ref(false)
               </span>
               <div class="min-w-0 flex-1 text-left">
                 <span class="text-sm font-medium text-surface-700 dark:text-surface-300">
-                  {{ formatCalendarDay(dateKey(day)) }}
+                  {{ formatShiftCalendarDay(dateKey(day), locale) }}
                 </span>
                 <span
                   v-if="(slotsByDate.get(dateKey(day)) ?? []).length > 0"
@@ -466,7 +466,7 @@ const showGuide = ref(false)
                         </span>
                       </div>
                       <p class="text-sm font-medium text-surface-800 dark:text-surface-200">
-                        {{ formatTimeRange(slot.startTime, slot.endTime) }}
+                        {{ formatSpacedTimeRange(slot.startTime, slot.endTime, locale) }}
                       </p>
                       <p class="mt-0.5 text-xs text-surface-500 dark:text-surface-400">
                         {{ slot.scheduleName }}
@@ -534,7 +534,7 @@ const showGuide = ref(false)
 
                   <!-- 時刻 -->
                   <p class="text-sm font-semibold text-surface-800 dark:text-surface-200">
-                    {{ formatTimeRange(slot.startTime, slot.endTime) }}
+                    {{ formatSpacedTimeRange(slot.startTime, slot.endTime, locale) }}
                   </p>
 
                   <!-- スケジュール名 -->

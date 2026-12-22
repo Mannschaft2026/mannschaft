@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import { formatCalendarDay, formatTimeRange, parseInstantStrict } from '~/utils/localDate'
+import { formatShortCalendarDay, formatSpacedTimeRange, parseInstantStrict } from '~/utils/localDate'
 import type { CalendarEventItem } from '~/composables/useCalendarEvents'
 import { useAttendanceResponder } from '~/composables/schedule/useAttendanceResponder'
 
@@ -49,7 +49,7 @@ const dateLabel = computed(() => {
   const instant = parseInstantStrict(props.event.startAt)
   if (!instant) return ''
   const date = dayjs(instant)
-  return formatCalendarDay(date.tz(userTimezone.value).format('YYYY-MM-DD'), locale.value)
+  return formatShortCalendarDay(date.tz(userTimezone.value).format('YYYY-MM-DD'), locale.value)
 })
 
 const timeLabel = computed(() => {
@@ -57,7 +57,7 @@ const timeLabel = computed(() => {
   if (!props.event.startAt) return ''
   const start = formatTime(props.event.startAt)
   const end = props.event.endAt ? formatTime(props.event.endAt) : ''
-  return end ? formatTimeRange(start, end, locale.value) : start
+  return end ? formatSpacedTimeRange(start, end, locale.value) : start
 })
 </script>
 
