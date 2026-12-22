@@ -5,9 +5,9 @@ import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,12 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class DiscountCampaignUsageService {
+    private static final int MAX_PAGE_SIZE = 100;
     private final DiscountCampaignRepository campaigns;
     private final CampaignPurchaseRepository purchases;
 
     @Transactional(readOnly = true)
     public CursorPagedResponse<DiscountCampaignUsage> list(UUID campaignId, String cursor, int limit) {
-        if (limit < 1 || limit > 100) throw new BusinessException(CommonErrorCode.COMMON_001);
+        if (limit < 1 || limit > MAX_PAGE_SIZE) throw new BusinessException(CommonErrorCode.COMMON_001);
         if (!campaigns.existsById(campaignId)) throw new BusinessException(CommonErrorCode.COMMON_005);
         UUID after = null;
         if (cursor != null) {
@@ -28,7 +29,7 @@ public class DiscountCampaignUsageService {
             catch (IllegalArgumentException ex) { throw new BusinessException(CommonErrorCode.COMMON_001); }
             if (!after.toString().equals(cursor)) throw new BusinessException(CommonErrorCode.COMMON_001);
         }
-        var page = PageRequest.of(0, limit + 1);
+        var page = PageRequests.of(0, limit + 1, MAX_PAGE_SIZE + 1);
         var rows = after == null ? purchases.findByCampaignIdOrderByIdAsc(campaignId, page)
                 : purchases.findByCampaignIdAndIdGreaterThanOrderByIdAsc(campaignId, after, page);
         boolean hasNext = rows.size() > limit;

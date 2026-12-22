@@ -155,7 +155,7 @@ erDiagram
     discount_campaign_codes {
         binary id PK
         binary revision_id FK, UK
-        char code_hash UK
+        varbinary code_hash UK
     }
     discount_campaign_lifecycle_audit {
         binary id PK
@@ -812,10 +812,10 @@ erDiagram
 | `campaign_id` | `binary(16)` | NO | （なし） |  |
 | `revision_id` | `binary(16)` | NO | （なし） |  |
 | `quote_id` | `binary(16)` | NO | （なし） |  |
-| `actor_id` | `bigint` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
 | `scope_kind` | `varchar(20)` | NO | （なし） |  |
-| `scope_id` | `bigint` | NO | （なし） |  |
-| `organization_id` | `bigint` | YES | NULL |  |
+| `scope_id` | `bigint unsigned` | NO | （なし） |  |
+| `organization_id` | `bigint unsigned` | YES | NULL |  |
 | `product_kind` | `varchar(20)` | NO | （なし） |  |
 | `product_key` | `varchar(100)` | NO | （なし） |  |
 | `status` | `varchar(20)` | NO | （なし） |  |
@@ -841,7 +841,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `revision_id` | `binary(16)` | NO | （なし） |  |
-| `code_hash` | `char(64)` | NO | （なし） |  |
+| `code_hash` | `varbinary(64)` | NO | （なし） |  |
 | `masked_code` | `varchar(16)` | NO | （なし） |  |
 | `publish_key` | `binary(16)` | NO | （なし） |  |
 | `publish_actor` | `bigint` | NO | （なし） |  |
@@ -860,7 +860,7 @@ erDiagram
 | `campaign_id` | `binary(16)` | NO | （なし） |  |
 | `revision_id` | `binary(16)` | NO | （なし） |  |
 | `operation` | `varchar(16)` | NO | （なし） |  |
-| `actor_id` | `bigint` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
 | `request_key` | `binary(16)` | NO | （なし） |  |
 | `occurred_at` | `datetime(6)` | NO | （なし） |  |
 

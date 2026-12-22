@@ -12,6 +12,9 @@ import com.mannschaft.app.billing.PlanRepository;
 import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
 import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignRepository;
+import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignCodeEntity;
+import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignCodeRepository;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +28,6 @@ import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import jakarta.persistence.EntityManager;
 
 import java.util.UUID;
@@ -38,8 +40,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
 
 /** 割引キャンペーンの運営下書きを実認可・実 MySQL に対して検証する。 */
 @AutoConfigureMockMvc
@@ -70,7 +70,8 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
     @Autowired private EntityManager entityManager;
     @Autowired private CampaignPurchaseRepository purchases;
     @Autowired private DiscountCampaignRepository campaigns;
-    @MockitoBean private DiscountCampaignPurchaseReadiness purchaseReadiness;
+    @Autowired private DiscountCampaignCodeRepository codes;
+    @Autowired private SecretTokenVault vault;
 
     @BeforeEach
     void seedDraftPrerequisites() {
@@ -210,7 +211,7 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void publicationFailsClosedThenReplayReturnsOnlyMaskedCodeAndStopReplays() throws Exception {
+    void publicationFailsClosedAndPersistedPublicationAndStopReplay() throws Exception {
         var created = createDraft();
         String path = CAMPAIGNS + "/" + created.path("id").asText();
         long version = created.path("version").asLong();
@@ -219,16 +220,20 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
         mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(publishBody))
                 .andExpect(status().isServiceUnavailable());
-        when(purchaseReadiness.canAcceptPurchases(any())).thenReturn(true);
-        mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content(publishBody))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.code").isNotEmpty())
-                .andExpect(jsonPath("$.data.maskedCode").isNotEmpty());
+        // 公開済みの購入経路を外部決済なしで再現し、API の再送と停止を実 DB で照合する。
+        var campaign = campaigns.findById(UUID.fromString(created.path("id").asText())).orElseThrow();
+        Instant publishedAt = Instant.now();
+        var token = vault.issueBase64Url();
+        codes.save(DiscountCampaignCodeEntity.builder().revisionId(campaign.getCurrentRevisionId())
+                .codeHash(token.hash()).maskedCode("***TEST").publishKey(publishKey).publishActor(1L)
+                .publishVersion(version).publishedAt(publishedAt).build());
+        campaign.changeLifecycle("DRAFT", "PUBLISHED", 1L, publishedAt);
         entityManager.flush();
         entityManager.clear();
         mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(publishBody))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.code").doesNotExist());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.code").doesNotExist())
+                .andExpect(jsonPath("$.data.maskedCode").value("***TEST"));
         mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(lifecycleBody(version, UUID.randomUUID())))
                 .andExpect(status().isConflict());
@@ -277,6 +282,25 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
                         .with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
                 .andExpect(jsonPath("$.meta.hasNext").value(false));
+    }
+
+    @Test
+    void codeHashIsStoredAsBytesAndFoundThroughJpa() throws Exception {
+        var draft = createDraft();
+        UUID campaignId = UUID.fromString(draft.path("id").asText());
+        UUID revisionId = campaigns.findById(campaignId).orElseThrow().getCurrentRevisionId();
+        String hash = "a".repeat(64);
+        codes.save(DiscountCampaignCodeEntity.builder().revisionId(revisionId).codeHash(hash)
+                .maskedCode("***aaaa").publishKey(UUID.randomUUID()).publishActor(1L)
+                .publishVersion(0L).publishedAt(Instant.now()).build());
+        entityManager.flush();
+        entityManager.clear();
+        org.junit.jupiter.api.Assertions.assertEquals(hash, codes.findByCodeHash(hash).orElseThrow().getCodeHash());
+        org.junit.jupiter.api.Assertions.assertTrue(codes.findByCodeHash("b".repeat(64)).isEmpty());
+        byte[] stored = (byte[]) entityManager.createNativeQuery(
+                "SELECT code_hash FROM discount_campaign_codes WHERE revision_id = :revision")
+                .setParameter("revision", revisionId).getSingleResult();
+        org.junit.jupiter.api.Assertions.assertArrayEquals(hash.getBytes(java.nio.charset.StandardCharsets.US_ASCII), stored);
     }
 
     private com.fasterxml.jackson.databind.JsonNode createDraft() throws Exception {

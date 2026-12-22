@@ -13,7 +13,7 @@ let confirmKey = ''
 const id = computed(() => String(route.params.id))
 async function load() {
   busy.value = true; failed.value = false
-  try { purchase.value = (await api.get(id.value)).data }
+  try { purchase.value = (await api.getCampaignPurchase(id.value)).data }
   catch { failed.value = true }
   finally { busy.value = false }
 }

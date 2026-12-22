@@ -37,7 +37,7 @@ export function useCampaignPurchaseApi() {
       api<{ data: CampaignQuote }>('/api/v1/me/billing/quotes', { method: 'POST', body, headers: { 'Idempotency-Key': key } }),
     checkout: (quoteId: string, key: string) =>
       api<{ data: { campaignPurchaseId: string | null; checkoutUrl: string | null; expiresAt: string } }>('/api/v1/me/billing/checkout-sessions', { method: 'POST', body: { quoteId }, headers: { 'Idempotency-Key': key } }),
-    get: (id: string) => api<{ data: CampaignPurchase }>(`/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}`),
+    getCampaignPurchase: (id: string) => api<{ data: CampaignPurchase }>(`/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}`),
     confirm: (id: string, key: string) => api<{ data: CampaignPurchase }>(`/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}/confirm`, { method: 'POST', headers: { 'Idempotency-Key': key } }),
   }
 }

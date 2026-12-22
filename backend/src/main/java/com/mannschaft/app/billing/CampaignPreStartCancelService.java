@@ -1,15 +1,18 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.admin.batch.BatchEndpoint;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.campaign.stripe.CampaignStripeSchedule;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.paging.PageRequests;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import lombok.extern.slf4j.Slf4j;
@@ -67,16 +70,16 @@ public class CampaignPreStartCancelService {
     }
 
     /** 外部で取消済みと確認できた操作だけを回収する。 */
-    @com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy(
-            mode = com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode.ALWAYS,
+    @BackgroundFeaturePolicy(
+            mode = BackgroundFeatureMode.ALWAYS,
             reason = "停止前に作られた決済操作を回収するため")
-    @com.mannschaft.app.admin.batch.BatchEndpoint(name = "campaign-cancel-recovery",
+    @BatchEndpoint(name = "campaign-cancel-recovery",
             description = "開始前キャンペーン解約の外部状態を照合する")
     @Scheduled(cron = "${mannschaft.billing.campaign-cancel-recovery-cron:0 */5 * * * *}", zone = "Asia/Tokyo")
     @SchedulerLock(name = "campaign_cancel_recovery", lockAtMostFor = "PT10M")
     public void recoverPending() {
         int page = recoveryPage.getAndIncrement();
-        var pending = purchases.findByCancelStartedAtIsNotNullAndCancelConfirmedAtIsNullOrderByCancelStartedAtAscIdAsc(PageRequest.of(page, 100));
+        var pending = purchases.findByCancelStartedAtIsNotNullAndCancelConfirmedAtIsNullOrderByCancelStartedAtAscIdAsc(PageRequests.of(page, 100));
         if (pending.size() < 100) recoveryPage.set(0);
         for (var purchase : pending) {
             if (purchase.getCancelStartedAt().isAfter(clock.instant().minusSeconds(600))) continue;

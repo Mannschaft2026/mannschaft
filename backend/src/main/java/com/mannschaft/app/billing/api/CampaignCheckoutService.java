@@ -39,12 +39,13 @@ import com.mannschaft.app.billing.campaign.stripe.CampaignStripeSchedule;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.paging.PageRequests;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.common.token.SecretTokenVault;
 import com.stripe.exception.StripeException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
@@ -65,7 +66,7 @@ import java.util.UUID;
 @Slf4j
 @RequiredArgsConstructor
 public class CampaignCheckoutService implements DiscountCampaignPurchaseReadiness {
-    private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
+    private static final ZoneId JST = UserZoneLocalDateTimeParser.SERVER_ZONE;
     private static final List<String> COUNTED = List.of("RESERVED", "CONFIRMED", "APPLIED", "REVIEW");
     private final CampaignPurchaseRepository purchases;
     private final DiscountCampaignRepository campaigns;
@@ -387,7 +388,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     public void releaseExpiredPurchases() {
         int page = expiryPage.getAndIncrement();
         var overdue = purchases.findByStatusInAndPayBeforeLessThanEqualOrderByPayBeforeAscIdAsc(
-                List.of("QUOTED", "RESERVED", "CONFIRMED"), clock.instant(), PageRequest.of(page, 50));
+                List.of("QUOTED", "RESERVED", "CONFIRMED"), clock.instant(), PageRequests.of(page, 50));
         if (overdue.size() < 50) expiryPage.set(0);
         for (var p : overdue) {
             try {

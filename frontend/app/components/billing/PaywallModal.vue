@@ -74,6 +74,7 @@ function close() {
 
 /** プラン一覧への導線を出してよいか。閉鎖中（範囲外）はプラン CTA を出さない（A4-2）。 */
 const canGoToPlans = computed(() => isRouteAvailable('/billing/plans'))
+const canUseCampaign = computed(() => canGoToPlans.value && isRouteAvailable('/admin/promotions'))
 
 function goToPlans() {
   if (!isRouteAvailable('/billing/plans')) return
@@ -151,8 +152,8 @@ function onPrimaryClick() {
         {{ bodyMessage }}
       </p>
     </div>
-    <label v-if="canAddon && !isBeta"><input v-model="campaignMode" type="checkbox" :disabled="campaignBusy"> {{ t('campaignPurchase.useCode') }}</label>
-    <BillingCampaignPurchaseStart v-if="campaignMode && details?.scopeKind && details?.featureKey" :scope-kind="details.scopeKind" :scope-id="details.scopeId ?? ''" product-kind="ADDON" :product-key="details.featureKey" @busy="campaignBusy = $event" />
+    <label v-if="canAddon && !isBeta && canUseCampaign" data-testid="paywall-campaign-option"><input v-model="campaignMode" type="checkbox" :disabled="campaignBusy"> {{ t('campaignPurchase.useCode') }}</label>
+    <BillingCampaignPurchaseStart v-if="campaignMode && canUseCampaign && details?.scopeKind && details?.featureKey" :scope-kind="details.scopeKind" :scope-id="details.scopeId ?? ''" product-kind="ADDON" :product-key="details.featureKey" @busy="campaignBusy = $event" />
     <template #footer>
       <Button
         :label="t('billing.paywall.close')"

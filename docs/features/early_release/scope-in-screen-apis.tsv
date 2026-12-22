@@ -1002,7 +1002,6 @@ POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdmin
 DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
 PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
 PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	11
-GET	/api/v1/me/billing/campaign-purchases/{id}	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/me/billing/checkout-sessions	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
 POST	/api/v1/me/billing/quotes	out	billing	BillingCheckoutController	A3-2	1

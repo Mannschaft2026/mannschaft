@@ -22,6 +22,7 @@ import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
 import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -66,7 +67,7 @@ public class BillingInvoiceProjectionService {
 
     /** 投影を許す唯一の通貨（設計書 05 §8・非 JPY は fail-closed）。 */
     private static final String ALLOWED_CURRENCY = "JPY";
-    private static final ZoneId CAMPAIGN_ZONE = ZoneId.of("Asia/Tokyo");
+    private static final ZoneId CAMPAIGN_ZONE = UserZoneLocalDateTimeParser.SERVER_ZONE;
 
     /** 税率の上限（100% = 10000 basis points。DDL の {@code chk_bil_tax} と一致）。 */
     private static final int MAX_TAX_BASIS_POINTS = 10_000;
@@ -575,7 +576,7 @@ public class BillingInvoiceProjectionService {
         if (invoice.subtotal() < 0 || invoice.discount() < 0 || invoice.tax() < 0 || invoice.total() < 0) {
             throw reject("金額が負の invoice は投影しない: invoice=%s".formatted(invoice.id()));
         }
-        // 通常請求の恒等式は維持する。内税の例外は所有者を確認した単発キャンペーンだけに限定する。
+        // 通常請求の恒等式は維持する。内税の例外は所有者と見積を確認したキャンペーン請求だけに限定する。
         boolean regularTotals = invoice.subtotal() - invoice.discount() + invoice.tax() == invoice.total();
         boolean campaignInclusive = !regularTotals && invoice.subtotal() - invoice.discount() == invoice.total()
                 && invoice.total() >= invoice.tax() && invoice.lines().size() == 1

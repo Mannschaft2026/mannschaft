@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.campaign.persistence;
 
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Getter;
@@ -18,7 +19,8 @@ import java.util.UUID;
 @NoArgsConstructor
 public class DiscountCampaignCodeEntity extends UuidV7Entity {
     @Column(nullable = false, updatable = false) private UUID revisionId;
-    @Column(nullable = false, updatable = false, length = 64) private String codeHash;
+    @Convert(converter = DiscountCampaignCodeHashConverter.class)
+    @Column(nullable = false, updatable = false, length = 64, columnDefinition = "VARBINARY(64)") private String codeHash;
     @Column(nullable = false, updatable = false, length = 16) private String maskedCode;
     @Column(nullable = false, updatable = false) private UUID publishKey;
     @Column(nullable = false, updatable = false) private Long publishActor;

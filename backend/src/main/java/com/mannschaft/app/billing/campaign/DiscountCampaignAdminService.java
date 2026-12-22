@@ -16,8 +16,8 @@ import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignScopeRepo
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,7 +56,7 @@ public class DiscountCampaignAdminService {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
 
-        var page = PageRequest.of(0, limit + 1);
+        var page = PageRequests.of(0, limit + 1, MAX_PAGE_SIZE + 1);
         var records = cursor == null ? campaigns.findAllByOrderByIdAsc(page)
                 : campaigns.findAllByIdGreaterThanOrderByIdAsc(readCursor(cursor), page);
         boolean hasNext = records.size() > limit;
