@@ -13,6 +13,7 @@ import com.mannschaft.app.common.BusinessException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -112,6 +113,8 @@ public class BillingPaymentActionService {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
         }
 
+        BillingPlanApprovalService.requireDedicatedPayer(actorId, contract);
+
         // AC-52: change 自体が無ければ 409（IDOR ではなく通常の競合として畳む）。
         BillingContractChangeEntity change = changeRepository.findByIdAndDeletedAtIsNull(changeId)
                 .filter(c -> c.getContractId().equals(contractId))
@@ -157,6 +160,17 @@ public class BillingPaymentActionService {
         }
 
         Instant now = clock.instant();
+        if ("hosted_invoice".equals(action.type())) {
+            if (contract.getInitialCardRegistrationId() == null || expected == null
+                    || action.clientSecret() != null || !isStripeInvoiceUrl(action.hostedInvoiceUrl())
+                    || action.expiresAt() == null || !action.expiresAt().isAfter(now)
+                    || action.expiresAt().isAfter(change.getPendingUpdateExpiresAt())) {
+                throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+            }
+        } else if (!"payment_intent".equals(action.type()) || action.hostedInvoiceUrl() != null
+                || action.clientSecret() == null || action.clientSecret().isBlank()) {
+            throw conflict();
+        }
         Instant capped = now.plus(COOKIE_MAX_LIFETIME);
         Instant chosen = (change.getPendingUpdateExpiresAt() != null
                 && change.getPendingUpdateExpiresAt().isBefore(capped))
@@ -169,7 +183,20 @@ public class BillingPaymentActionService {
                 contract.getScopeKind(), contract.getScopeId(), actorId, null, null, null, null,
                 now, chosen, UUID.randomUUID().toString()));
 
-        return new Result(action.type(), action.clientSecret(), action.expiresAt(), token, maxAgeSeconds);
+        return new Result(action.type(), action.clientSecret(), action.expiresAt(), token, maxAgeSeconds,
+                action.hostedInvoiceUrl());
+    }
+
+    private static boolean isStripeInvoiceUrl(String raw) {
+        if (raw == null) return false;
+        try {
+            URI uri = URI.create(raw);
+            return "https".equalsIgnoreCase(uri.getScheme()) && "invoice.stripe.com".equalsIgnoreCase(uri.getHost())
+                    && uri.getRawUserInfo() == null && uri.getPort() == -1 && uri.getRawFragment() == null
+                    && uri.getRawPath().startsWith("/i/") && uri.getRawPath().length() > 3;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static BillingConflictException conflict() {
@@ -183,8 +210,13 @@ public class BillingPaymentActionService {
      * @param expiresAt         追加認証の期限（Stripe 由来）
      * @param cookieToken       発行した return state token
      * @param cookieMaxAgeSeconds AC-61/62: cookie の Max-Age（token の exp と同値）
+     * @param hostedInvoiceUrl  承認済みの同一請求書への Stripe URL
      */
     public record Result(String type, String clientSecret, Instant expiresAt,
-                         String cookieToken, long cookieMaxAgeSeconds) {
+                         String cookieToken, long cookieMaxAgeSeconds, String hostedInvoiceUrl) {
+        @Override
+        public String toString() {
+            return "BillingPaymentActionResult[type=" + type + ", expiresAt=" + expiresAt + "]";
+        }
     }
 }

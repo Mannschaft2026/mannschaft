@@ -198,10 +198,10 @@ public class BillingSubscriptionWebhookService {
             return handleSubscriptionUpdatedForRecovery(event, contract, dedicated);
         }
         if (SUBSCRIPTION_PENDING_UPDATE_EXPIRED.equals(event.type())) {
-            return handlePendingUpdateExpired(event);
+            return handlePendingUpdateExpired(event, contract);
         }
         if (SUBSCRIPTION_PENDING_UPDATE_APPLIED.equals(event.type())) {
-            return handlePendingUpdateApplied(event, payload);
+            return handlePendingUpdateApplied(event, payload, contract);
         }
 
         return runGated(event, () -> switch (event.type()) {
@@ -234,7 +234,8 @@ public class BillingSubscriptionWebhookService {
      * （{@link BillingSubscriptionWebhookEventInfo#billingOperationId()}）から直接 change を
      * 解決する。upgrade の change でなければ所有を主張しない（{@code false}）。</p>
      */
-    private boolean handlePendingUpdateExpired(BillingSubscriptionWebhookEventInfo event) {
+    private boolean handlePendingUpdateExpired(BillingSubscriptionWebhookEventInfo event,
+                                               BillingContractEntity contract) {
         UUID operationId = event.billingOperationId() == null || event.billingOperationId().isBlank()
                 ? null : UUID.fromString(event.billingOperationId());
         Optional<BillingContractChangeEntity> change =
@@ -243,7 +244,10 @@ public class BillingSubscriptionWebhookService {
             return false;
         }
         return runGated(event, () -> {
-            planChangeConfirmationService.confirmFailed(change.get(), "PENDING_UPDATE_EXPIRED");
+            var target = contract.getInitialCardRegistrationId() == null ? change.get()
+                    : planChangeConfirmationService.lockDedicatedChange(change.get(), contract.getId(),
+                            event.customerId(), event.subscriptionId());
+            planChangeConfirmationService.confirmFailed(target, "PENDING_UPDATE_EXPIRED");
             return WebhookProcessStatus.PROCESSED;
         });
     }
@@ -256,7 +260,8 @@ public class BillingSubscriptionWebhookService {
      * 所有を主張しない（{@code false}）。確定条件（invoice.paid 済み・E2' の items 照合）は
      * {@link BillingPlanChangeConfirmationService#confirmAppliedIfMatchingItems} に委ねる。</p>
      */
-    private boolean handlePendingUpdateApplied(BillingSubscriptionWebhookEventInfo event, String payload) {
+    private boolean handlePendingUpdateApplied(BillingSubscriptionWebhookEventInfo event, String payload,
+                                               BillingContractEntity contract) {
         UUID operationId = event.billingOperationId() == null || event.billingOperationId().isBlank()
                 ? null : UUID.fromString(event.billingOperationId());
         Optional<BillingContractChangeEntity> change =
@@ -264,13 +269,24 @@ public class BillingSubscriptionWebhookService {
         if (change.isEmpty()) {
             return false;
         }
-        String currentItemPriceRef = payloadParser.parseSubscription(payload)
-                .map(com.mannschaft.app.billing.invoice.StripeBillingObjectView.SubscriptionView::currentItemPriceRef)
-                .orElse(null);
+        var subscription = payloadParser.parseSubscription(payload);
         return runGated(event, () -> {
-            BillingPlanChangeConfirmationService.AppliedConfirmation confirmation =
-                    planChangeConfirmationService
-                            .confirmAppliedIfMatchingItems(change.get(), currentItemPriceRef);
+            BillingPlanChangeConfirmationService.AppliedConfirmation confirmation;
+            if (contract.getInitialCardRegistrationId() == null) {
+                confirmation = planChangeConfirmationService.confirmAppliedIfMatchingItems(change.get(),
+                        subscription.map(com.mannschaft.app.billing.invoice.StripeBillingObjectView.SubscriptionView::currentItemPriceRef)
+                                .orElse(null));
+            } else {
+                var signed = subscription
+                        .filter(view -> event.subscriptionId().equals(view.id())
+                                && java.util.Objects.equals(event.customerId(), view.customerRef())
+                                && operationId.toString().equals(view.billingOperationId())
+                                && view.pendingUpdateExpiresAtEpochSec() == null)
+                        .orElseThrow(() -> new StripeWebhookRetryableException("専用プラン変更の適用通知を照合できません"));
+                var target = planChangeConfirmationService.lockDedicatedChange(change.get(), contract.getId(),
+                        signed.customerRef(), signed.id());
+                confirmation = planChangeConfirmationService.confirmDedicatedApplied(target, signed);
+            }
             if (confirmation
                     == BillingPlanChangeConfirmationService.AppliedConfirmation.AWAITING_INVOICE_PAID) {
                 // 【修繕・P1-2】applied が invoice.paid より先着した。ここで PROCESSED として
@@ -353,6 +369,21 @@ public class BillingSubscriptionWebhookService {
                     PaymentFailureDisposition paymentFailure = paymentFailed && resolvedPlanChange.isPresent()
                             ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
                             : PaymentFailureDisposition.KEEP_PENDING;
+                    Optional<BillingContractChangeEntity> currentPlanChange = resolvedPlanChange;
+                    if (dedicated && !projectionOnly) {
+                        boolean paid = INVOICE_PAID.equals(event.type());
+                        if (resolvedPlanChange.isPresent()) {
+                            // Stripe 読取は行ロックより前に済ませる。投影と変更確定は同じ operation の順番で直列化する。
+                            var evidence = paid ? planChangeConfirmationService.readDedicatedPaidInvoice(invoice) : null;
+                            var change = planChangeConfirmationService.lockDedicatedChange(resolvedPlanChange.get(),
+                                    resolved.contractId(), invoice.customerRef(), subscriptionId);
+                            if (paid) planChangeConfirmationService.verifyDedicatedPaidInvoice(change, invoice, evidence);
+                            currentPlanChange = Optional.of(change);
+                        } else if ("subscription_update".equals(invoice.billingReason())) {
+                            // 承認済み変更を確認できない差額を、通常更新として投影・期間延長しない。
+                            throw new StripeWebhookRetryableException("専用プラン変更の差額と元の操作をまだ確認できません");
+                        }
+                    }
                     var projected = invoiceProjectionService.project(
                             invoice, resolved, event.type(), envelope.createdEpochSec());
                     if (projectionOnly) {
@@ -360,7 +391,7 @@ public class BillingSubscriptionWebhookService {
                     }
 
                     Long periodEnd = event.currentPeriodEndEpochSec();
-                    if (dedicated && resolvedPlanChange.isEmpty()) {
+                    if (dedicated && currentPlanChange.isEmpty()) {
                         // 専用契約の初回確定は引継ぎ専管。継続請求には Stripe 明細のサービス期間を使う。
                         periodEnd = projected.servicePeriodEnd();
                         if (paymentFailed) {
@@ -374,7 +405,7 @@ public class BillingSubscriptionWebhookService {
                         }
                     }
                     return applyContractTransition(event, subscriptionId, periodEnd, invoiceRef,
-                            payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
+                            payloadParser.eventRequestIdempotencyKey(payload), true, currentPlanChange, paymentFailure);
                 });
     }
 

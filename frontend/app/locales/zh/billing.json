@@ -216,6 +216,7 @@
         "confirmCta": "确认此变更",
         "checkPaymentStatus": "查看付款状态",
         "resumePaymentActionCta": "继续付款",
+        "openStripeInvoiceCta": "打开 Stripe 发票（新标签页）",
         "cancelCta": "取消"
       },
       "help": {

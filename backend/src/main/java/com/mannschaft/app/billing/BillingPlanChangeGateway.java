@@ -28,6 +28,10 @@ public interface BillingPlanChangeGateway {
     default java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome>
             inspectPendingPlanChange(String subscriptionRef) { return java.util.Optional.empty(); }
 
+    /** 通知が指した同じ差額請求の決済額と明細を照合する。 */
+    default java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome>
+            inspectPlanChangeInvoice(String subscriptionRef, String invoiceRef) { return java.util.Optional.empty(); }
+
     /** 対象 invoice の読み取り。照合不能時は取消サービスがポインタを維持する。 */
     com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot inspectCancellation(
             String subscriptionRef, String invoiceRef);
@@ -91,7 +95,7 @@ public interface BillingPlanChangeGateway {
     java.util.Optional<PaymentAction> retrievePaymentAction(String subscriptionRef, String invoiceRef);
 
     /**
-     * 3DS の追加認証情報（AC-48）。
+     * 3DSの追加認証または同じ請求書でのカード再選択に必要な情報。
      *
      * <p>{@code clientSecret} は<b>短命な秘密</b>であり、URL・return state・DB・ログ・監査・
      * browser storage のいずれにも残してはならない（AC-55〜59）。</p>
@@ -99,13 +103,28 @@ public interface BillingPlanChangeGateway {
      * @param type         追加認証の種別（{@code payment_intent} 等）
      * @param clientSecret Stripe の client secret（都度取得・保存禁止）
      * @param expiresAt    追加認証の期限
+     * @param hostedInvoiceUrl カード再選択のStripe URL（都度取得・保存禁止）
      */
     record PaymentAction(String type, String clientSecret, Instant expiresAt,
                          Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
                          String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
-                         java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+                         java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines,
+                         String hostedInvoiceUrl) {
         public PaymentAction(String type, String clientSecret, Instant expiresAt) {
             this(type, clientSecret, expiresAt, null, null, null, null, null, null, null, null, null);
+        }
+
+        public PaymentAction(String type, String clientSecret, Instant expiresAt,
+                Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+                String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+                java.util.List<com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine> lines) {
+            this(type, clientSecret, expiresAt, intentAmount, intentCurrency, invoiceAmount, invoiceCurrency,
+                    customerRef, subscriptionRef, invoiceRef, operationRef, lines, null);
+        }
+
+        @Override
+        public String toString() {
+            return "PaymentAction[type=" + type + ", expiresAt=" + expiresAt + "]";
         }
     }
 

@@ -1159,12 +1159,28 @@ public interface StripePaymentProvider {
     default java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
         return java.util.Optional.empty();
     }
+
+    /** 通知が指す差額請求書を最新請求書へ置き換えず、支払額と明細まで照合する。 */
+    default java.util.Optional<PendingPlanOutcome> inspectPlanChangeInvoice(String subscriptionId, String invoiceId) {
+        return java.util.Optional.empty();
+    }
+
     record PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
                               String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
                               String invoiceStatus, String billingReason, String paymentIntentStatus,
                               Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
                               Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending,
-                              Long intentAmount, String intentCurrency) {
+                              Long intentAmount, String intentCurrency, Long invoiceAmountPaid) {
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending,
+                                  Long intentAmount, String intentCurrency) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, pending, intentAmount, intentCurrency, null);
+        }
         public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
                                   String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
                                   String invoiceStatus, String billingReason, String paymentIntentStatus,
@@ -1273,18 +1289,32 @@ public interface StripePaymentProvider {
     /**
      * Billing Center PR6b-1（AC-48）: 追加認証の情報。
      *
-     * <p>{@code clientSecret} は<b>短命な秘密</b>である。ログ・DB・URL のいずれにも残してはならない。</p>
+     * <p>クライアントシークレットと支払い用URLはStripeから都度取得し、保存やログ出力をしない。</p>
      *
      * @param type              追加認証の種別（{@code payment_intent}）
      * @param clientSecret      PaymentIntent の client secret
      * @param expiresAtEpochSec 追加認証の期限（{@code pending_update.expires_at}・null 可）
+     * @param hostedInvoiceUrl カード再選択が可能な同じStripe請求書のURL
      */
     record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
             Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
             String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
-            java.util.List<InvoicePreviewLine> lines) {
+            java.util.List<InvoicePreviewLine> lines, String hostedInvoiceUrl) {
         public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {
             this(type, clientSecret, expiresAtEpochSec, null, null, null, null, null, null, null, null, null);
+        }
+
+        public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
+                Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+                String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+                java.util.List<InvoicePreviewLine> lines) {
+            this(type, clientSecret, expiresAtEpochSec, intentAmount, intentCurrency, invoiceAmount, invoiceCurrency,
+                    customerRef, subscriptionRef, invoiceRef, operationRef, lines, null);
+        }
+
+        @Override
+        public String toString() {
+            return "SubscriptionPaymentActionInfo[type=" + type + ", expiresAtEpochSec=" + expiresAtEpochSec + "]";
         }
     }
 

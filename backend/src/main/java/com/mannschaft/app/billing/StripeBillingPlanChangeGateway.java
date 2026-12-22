@@ -71,6 +71,11 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
     }
 
     @Override
+    public Optional<StripePaymentProvider.PendingPlanOutcome> inspectPlanChangeInvoice(String subscriptionRef, String invoiceRef) {
+        return stripePaymentProvider.inspectPlanChangeInvoice(subscriptionRef, invoiceRef);
+    }
+
+    @Override
     public StripePaymentProvider.PlanChangeInvoiceSnapshot inspectCancellation(
             String subscriptionRef, String invoiceRef) {
         return stripePaymentProvider.retrievePlanChangeInvoice(subscriptionRef, invoiceRef);
@@ -165,7 +170,8 @@ public class StripeBillingPlanChangeGateway implements BillingPlanChangeGateway 
                 .map(action -> new PaymentAction(
                         action.type(), action.clientSecret(), toInstant(action.expiresAtEpochSec()),
                         action.intentAmount(), action.intentCurrency(), action.invoiceAmount(), action.invoiceCurrency(),
-                        action.customerRef(), action.subscriptionRef(), action.invoiceRef(), action.operationRef(), action.lines()));
+                        action.customerRef(), action.subscriptionRef(), action.invoiceRef(), action.operationRef(), action.lines(),
+                        action.hostedInvoiceUrl()));
     }
 
     /**

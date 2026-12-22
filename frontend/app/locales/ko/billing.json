@@ -216,6 +216,7 @@
         "confirmCta": "이 내용으로 변경하기",
         "checkPaymentStatus": "결제 상태 확인",
         "resumePaymentActionCta": "결제 재개하기",
+        "openStripeInvoiceCta": "Stripe 청구서 열기(새 탭)",
         "cancelCta": "그만두기"
       },
       "help": {

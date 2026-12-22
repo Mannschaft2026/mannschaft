@@ -48621,8 +48621,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 3DS payment-action の取得
-         * @description change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。DB には保存しない。
+         * 保留請求書の支払い継続情報を取得
+         * @description change が REQUIRES_ACTION のとき、承認済みの同一 Stripe 請求書を照合し、追加認証の clientSecret または Stripe 上で再試行する URL を返す。
          */
         get: operations["paymentAction"];
         put?: never;
@@ -90202,6 +90202,7 @@ export interface components {
             clientSecret?: string;
             /** Format: date-time */
             expiresAt?: string;
+            hostedInvoiceUrl?: string;
             type?: string;
         };
         ApiResponseBetaPerkMyPerksResponse: {

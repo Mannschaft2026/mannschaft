@@ -144,6 +144,7 @@ class BillingPlanUnknownOutcomeRecoveryService {
         BillingPlanChangePreviewService.AmountSnapshot expected;
         try { expected = mapper.readValue(preview.getAmountSnapshot(), BillingPlanChangePreviewService.AmountSnapshot.class); }
         catch (JsonProcessingException | IllegalArgumentException e) { return false; }
+        boolean dedicated = approval.authorize(actor.userId(), contractId).getInitialCardRegistrationId() != null;
         var observation = gateway.inspectPendingPlanChange(change.getStripeSubscriptionRef()).orElse(null);
         if (observation == null || !observation.pending() || observation.pendingExpiresAt() == null || observation.amountDue() == null
                 || !Instant.ofEpochSecond(observation.pendingExpiresAt()).isAfter(clock.instant())
@@ -155,7 +156,8 @@ class BillingPlanUnknownOutcomeRecoveryService {
                 || !Objects.equals(observation.pendingPriceRef(), band.getStripePriceRef())
                 || !Objects.equals(observation.pendingQuantity(), preview.getMemberCount().longValue())
                 || !"subscription_update".equals(observation.billingReason()) || !"open".equals(observation.invoiceStatus())
-                || !"requires_action".equals(observation.paymentIntentStatus())
+                || (!"requires_action".equals(observation.paymentIntentStatus())
+                    && !(dedicated && "requires_payment_method".equals(observation.paymentIntentStatus())))
                 || !Objects.equals(observation.intentAmount(), observation.amountDue())
                 || observation.intentCurrency() == null || observation.currency() == null
                 || !observation.intentCurrency().equalsIgnoreCase(observation.currency())

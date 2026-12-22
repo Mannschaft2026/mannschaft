@@ -216,6 +216,7 @@
         "confirmCta": "Diese Änderung bestätigen",
         "checkPaymentStatus": "Zahlungsstatus prüfen",
         "resumePaymentActionCta": "Zahlung fortsetzen",
+        "openStripeInvoiceCta": "Stripe-Rechnung öffnen (neuer Tab)",
         "cancelCta": "Abbrechen"
       },
       "help": {

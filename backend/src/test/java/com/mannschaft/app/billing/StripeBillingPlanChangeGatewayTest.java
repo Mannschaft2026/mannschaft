@@ -300,6 +300,27 @@ class StripeBillingPlanChangeGatewayTest {
     }
 
     @Test
+    void 同じ差額請求書のHosted情報と照合材料を運ぶ() {
+        String hostedUrl = "https://invoice.stripe.com/i/example";
+        var providerAction = new StripePaymentProvider.SubscriptionPaymentActionInfo(
+                "hosted_invoice", null, 1789003600L, 1397L, "jpy", 1397L, "jpy",
+                "cus_dedicated", SUB_REF, "in_diff", "change-1", List.of(), hostedUrl);
+        given(stripePaymentProvider.retrieveSubscriptionPaymentAction(SUB_REF, "in_diff"))
+                .willReturn(Optional.of(providerAction));
+
+        var action = gateway.retrievePaymentAction(SUB_REF, "in_diff").orElseThrow();
+
+        assertThat(action.type()).isEqualTo("hosted_invoice");
+        assertThat(action.hostedInvoiceUrl()).isEqualTo(hostedUrl);
+        assertThat(action.clientSecret()).isNull();
+        assertThat(action.customerRef()).isEqualTo("cus_dedicated");
+        assertThat(action.invoiceRef()).isEqualTo("in_diff");
+        assertThat(action.operationRef()).isEqualTo("change-1");
+        assertThat(action.invoiceAmount()).isEqualTo(1397L);
+        assertThat(action.toString()).doesNotContain(hostedUrl);
+    }
+
+    @Test
     @DisplayName("追加認証の余地が無ければ空を返す（呼び出し側が 409 にできる）")
     void 追加認証が不要なら空を返す() {
         given(stripePaymentProvider.retrieveSubscriptionPaymentAction(SUB_REF, null))

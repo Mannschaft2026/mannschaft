@@ -346,6 +346,8 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **E5' payment-action は actor 不一致も404**: `GET /me/billing/contracts/{id}/payment-action` の `BillingAccessGuard` は、他 scope の contract id を404にする既存規約（D6 と同型）に加えて、**同一 scope 内であっても actor が当該 change の作成者でない場合を404に畳む**。判定は `billing_contract_changes.created_by` と要求 actor の一致とする（同一 scope の別 DEPUTY_ADMIN が他人の 3DS confirm を横取りできないようにするため。403 ではなく 404 とし、対象 change の存在オラクルを残さない）。
 
+**引継ぎ後の有料プラン変更での差額再試行**: 現在の請求担当者がMannschaftで金額を確認・再認証した変更に紐づく未払い差額請求書は、カードが拒否された場合にStripe上で別カードによる支払いを再試行できる。正規の payment-action API は現在の権限と承認済みの請求内容を照合したうえで、同じ請求書の `hosted_invoice` 支払いページを返す。支払いページのURLは永続化せず、再試行でも差額請求書を再作成しない。引継ぎ時の初回請求と契約の既定カード変更は、それぞれの本人確認に従う。[再認証の承認方針](../../payment_reauthentication_rollout.md)
+
 **E6' `pending_if_incomplete` の意味論を一点に集約**: Stripe の `pending_if_incomplete` は、**支払いが即座に成功すれば upgrade をそのまま即時適用し、`pending_update` が返るのは支払いが失敗（3DS 要求含む）した場合だけ**である。同期的に成功した場合と 3DS で `requires_action` になった場合のどちらでも `invoice.paid` イベントは必ず後続で飛ぶため、**upgrade の権利発行（APPLIED 確定）を判定する唯一の確定点を `invoice.paid` 一点に一本化する**。同期成功時に別経路で先行 APPLIED 化する分岐は設けない。
 
 差額請求の `invoice.payment_failed` を受けた場合は、契約と照合した Stripe の最新 Invoice・Subscription・PaymentIntent を参照する。追加認証が必要なら変更を `REQUIRES_ACTION` にし、保留更新中なら既存の操作ポインタを維持する。支払済みなら確定イベントに処理を委ね、照合不能なら再送を要求する。

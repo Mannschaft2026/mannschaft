@@ -15,6 +15,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -75,9 +76,9 @@ public class BillingPlanChangePaymentActionController {
             reason = "本人の進行中プラン変更の3DS追加認証を取得可能にするため。Gate状態にかかわらず到達させる")
     @GetMapping("/{contractId}/changes/{changeId}/payment-action")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "3DS payment-action の取得",
-            description = "change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。"
-                    + "DB には保存しない。")
+    @Operation(summary = "保留請求書の支払い継続情報を取得",
+            description = "change が REQUIRES_ACTION のとき、承認済みの同一 Stripe 請求書を照合し、"
+                    + "追加認証の clientSecret または Stripe 上で再試行する URL を返す。")
     public ResponseEntity<ApiResponse<BillingPaymentActionResponse>> paymentAction(
             @PathVariable UUID contractId, @PathVariable UUID changeId,
             @RequestHeader(value = "X-Payment-Approval", required = false) UUID continuationId,
@@ -102,8 +103,9 @@ public class BillingPlanChangePaymentActionController {
                 result.cookieToken(), Duration.ofSeconds(result.cookieMaxAgeSeconds()));
 
         BillingPaymentActionResponse body = new BillingPaymentActionResponse(
-                new PaymentActionDto(result.type(), result.clientSecret(), result.expiresAt()));
+                new PaymentActionDto(result.type(), result.clientSecret(), result.expiresAt(), result.hostedInvoiceUrl()));
         return ResponseEntity.status(HttpStatus.OK)
+                .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(ApiResponse.of(body));
     }

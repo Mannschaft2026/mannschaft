@@ -356,6 +356,17 @@ public class BillingContractOperationSagaService {
         });
     }
 
+    /** 専用契約の確定前に、現在のトランザクションへ元のプラン変更 operation のロックを取得する。 */
+    public Optional<BillingOperationStatus> lockPlanChangeOutcome(UUID operationId, UUID contractId) {
+        BillingContractOperationEntity operation = entityManager.find(
+                BillingContractOperationEntity.class, operationId, LockModeType.PESSIMISTIC_WRITE);
+        if (operation == null) return Optional.empty();
+        entityManager.refresh(operation);
+        return operation.getDeletedAt() == null && operation.getKind() == BillingOperationKind.PLAN_CHANGE
+                && Objects.equals(operation.getContractId(), contractId)
+                ? Optional.of(operation.getStatus()) : Optional.empty();
+    }
+
     /**
      * Stripe 呼び出し直前に {@code CREATED -> CALLING_STRIPE} へ遷移させる（AC-10）。
      * step も kind に応じた値へ進める（AC-11）。

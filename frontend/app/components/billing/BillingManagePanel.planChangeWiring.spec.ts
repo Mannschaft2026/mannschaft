@@ -97,7 +97,9 @@ function previewResponse() {
 }
 
 /** URL でルーティングする API スタブ。想定外の URL は握りつぶさず明示的に失敗させる。 */
-function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION') {
+function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION', paymentAction: Record<string, string> | Promise<Record<string, string>> = {
+  type: 'use_stripe_sdk', clientSecret: CLIENT_SECRET, expiresAt: '2026-09-16T00:15:00Z',
+}) {
   mockApi.mockImplementation(async (url: string) => {
     if (String(url).includes('/entitlements')) {
       return {
@@ -134,7 +136,7 @@ function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION') {
     if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')
     if (String(url).includes('/changes/approvals/email/')) return { data: {} }
     if (String(url).includes('/payment-action')) {
-      return { data: { paymentAction: { type: 'use_stripe_sdk', clientSecret: CLIENT_SECRET, expiresAt: '2026-09-16T00:15:00Z' } } }
+      return { data: { paymentAction: await paymentAction } }
     }
     if (String(url).endsWith('/changes')) {
       return { data: { changeId: CHANGE_ID, status: changeStatus, effectiveAt: '2026-09-16T00:00:00Z' } }
@@ -247,5 +249,84 @@ describe('番人: REQUIRES_ACTION では payment-action を取得して 3DS を�
     expect(window.location.href).not.toContain(CLIENT_SECRET)
     expect(JSON.stringify({ ...localStorage })).not.toContain(CLIENT_SECRET)
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(CLIENT_SECRET)
+  })
+})
+
+describe('Stripe 請求書でプラン変更の支払いを続ける', () => {
+  it('承認した同じ変更の請求書だけを別タブに開き、アプリ側で支払い状況を確認できる', async () => {
+    const invoiceUrl = 'https://invoice.stripe.com/i/test_invoice'
+    installApiRouter('REQUIRES_ACTION', {
+      type: 'hosted_invoice', hostedInvoiceUrl: invoiceUrl, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    })
+    const wrapper = await openDialogAndSelectTarget('USER', '')
+
+    await confirmWithEmail(wrapper)
+
+    expect(mockApi.mock.calls.some(([url]) => url ===
+      `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes/${CHANGE_ID}/payment-action`)).toBe(true)
+    const link = wrapper.get('[data-testid="plan-change-hosted-invoice-link"]')
+    expect(link.attributes('href')).toBe(invoiceUrl)
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+    expect(link.attributes('referrerpolicy')).toBe('no-referrer')
+    expect(confirmPaymentAction).not.toHaveBeenCalled()
+    expect(wrapper.get<HTMLButtonElement>('[data-testid="plan-change-confirm-button"]').element.disabled).toBe(true)
+
+    await wrapper.get('[data-testid="plan-change-check-hosted-invoice-status"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
+    expect(mockApi.mock.calls.filter(([url]) => String(url).endsWith('/changes'))).toHaveLength(1)
+  })
+
+  it.each(['http://invoice.stripe.com/i/test', 'https://invoice.stripe.com.evil.test/i/test',
+    'https://fixture@invoice.stripe.com/i/test', 'https://invoice.stripe.com:444/i/test',
+    'https://invoice.stripe.com/portal/test', undefined])(
+    '許可外または欠落した請求書URLを拒否する (%s)', async (url) => {
+      const expiresAt = new Date(Date.now() + 600_000).toISOString()
+      installApiRouter('REQUIRES_ACTION', url ? { type: 'hosted_invoice', hostedInvoiceUrl: url, expiresAt } : { type: 'hosted_invoice', expiresAt })
+      const wrapper = await openDialogAndSelectTarget('USER', '')
+
+      await confirmWithEmail(wrapper)
+
+      expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
+      expect(confirmPaymentAction).not.toHaveBeenCalled()
+    },
+  )
+
+  it('Stripe の請求書URLが正規でも、支払期限切れなら開くボタンを表示しない', async () => {
+    installApiRouter('REQUIRES_ACTION', {
+      type: 'hosted_invoice', hostedInvoiceUrl: 'https://invoice.stripe.com/i/test_invoice',
+      expiresAt: new Date(Date.now() - 60_000).toISOString(),
+    })
+    const wrapper = await openDialogAndSelectTarget('USER', '')
+
+    await confirmWithEmail(wrapper)
+
+    expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
+    expect(confirmPaymentAction).not.toHaveBeenCalled()
+  })
+
+  it('表示対象が切り替わった後、前の変更の遅い応答を表示しない', async () => {
+    const action = Promise.withResolvers<Record<string, string>>()
+    installApiRouter('REQUIRES_ACTION', action.promise)
+    const wrapper = await openDialogAndSelectTarget('TEAM', 'team-one')
+    await confirmWithEmail(wrapper)
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/payment-action'))).toBe(true)
+
+    await wrapper.setProps({ scopeId: 'team-two' })
+    await wrapper.get('[data-testid="billing-change-plan"]').trigger('click')
+    await flushPromises()
+    action.resolve({
+      type: 'hosted_invoice', hostedInvoiceUrl: 'https://invoice.stripe.com/i/test_previous_change',
+      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="billing-plan-change-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
+    expect(confirmPaymentAction).not.toHaveBeenCalled()
   })
 })

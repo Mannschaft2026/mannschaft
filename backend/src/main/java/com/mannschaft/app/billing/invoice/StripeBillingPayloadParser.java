@@ -150,8 +150,13 @@ public class StripeBillingPayloadParser {
         return dataObject(payload, "subscription").map(node -> {
             JsonNode items = node.path("items").path("data");
             String currentItemPriceRef = null;
+            Long currentItemQuantity = null;
             if (items.isArray() && !items.isEmpty()) {
                 currentItemPriceRef = text(items.get(0).path("price"), "id");
+                if (items.size() == 1 && node.path("items").path("has_more").isBoolean()
+                        && !node.path("items").path("has_more").booleanValue()) {
+                    currentItemQuantity = longOrNull(items.get(0), "quantity");
+                }
             }
             JsonNode pendingUpdate = node.path("pending_update");
             Long pendingUpdateExpiresAt = pendingUpdate.isObject() ? longOrNull(pendingUpdate, "expires_at") : null;
@@ -163,7 +168,8 @@ public class StripeBillingPayloadParser {
                     billingOperationId,
                     longOrNull(node, "current_period_end"),
                     currentItemPriceRef,
-                    pendingUpdateExpiresAt);
+                    pendingUpdateExpiresAt,
+                    currentItemQuantity);
         });
     }
 

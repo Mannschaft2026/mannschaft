@@ -216,6 +216,7 @@
         "confirmCta": "Confirm this change",
         "checkPaymentStatus": "Check payment status",
         "resumePaymentActionCta": "Resume payment",
+        "openStripeInvoiceCta": "Open Stripe invoice (new tab)",
         "cancelCta": "Cancel"
       },
       "help": {

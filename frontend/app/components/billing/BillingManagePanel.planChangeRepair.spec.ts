@@ -152,6 +152,40 @@ describe('P1(AC-71): 再読込・別端末からでも 3DS を再開できる', 
     expect(confirmPaymentAction).toHaveBeenCalledTimes(1)
     expect(confirmPaymentAction.mock.calls[0]?.[0]).toMatchObject({ clientSecret: CLIENT_SECRET })
   })
+
+  it('支払い結果の照合後、元の変更の Stripe 請求書に戻る', async () => {
+    const invoiceUrl = 'https://invoice.stripe.com/i/test_same_invoice'
+    const path = `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes/${CHANGE_ID}/payment-action`
+    const pending = {
+      changeId: CHANGE_ID,
+      status: 'PENDING_PAYMENT',
+      effectiveAt: EFFECTIVE_AT,
+      paymentActionRequired: false,
+    }
+    mockApi.mockImplementation(async (url: string) => {
+      if (url.includes('/entitlements')) return entitlementsResponse(activePlanFixture({ pendingChange: pending }))
+      if (url === '/api/v1/billing/plans') return catalogResponse()
+      if (url === `${path}/recovery`) return { data: 'ACTION_REQUIRED' }
+      if (url === path) return { data: { paymentAction: {
+        type: 'hosted_invoice', hostedInvoiceUrl: invoiceUrl, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      } } }
+      throw new Error(`unexpected API call: ${url}`)
+    })
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-testid="billing-change-plan"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="plan-change-recover-payment-action-button"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="plan-change-resume-payment-action-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledWith(`${path}/recovery`, expect.objectContaining({ method: 'POST' }))
+    expect(mockApi.mock.calls.filter(([url]) => url === path)).toHaveLength(1)
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+    expect(confirmPaymentAction).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="plan-change-hosted-invoice-link"]').attributes('href')).toBe(invoiceUrl)
+  })
 })
 
 describe('P2-1(AC-105): 支払期限は pending_update の失効時刻であり effectiveAt ではない', () => {

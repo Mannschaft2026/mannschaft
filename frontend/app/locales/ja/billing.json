@@ -216,6 +216,7 @@
         "confirmCta": "この内容で変更する",
         "checkPaymentStatus": "支払い状況を確認する",
         "resumePaymentActionCta": "お支払いを再開する",
+        "openStripeInvoiceCta": "Stripeで請求書を開く（新しいタブ）",
         "cancelCta": "やめておく"
       },
       "help": {

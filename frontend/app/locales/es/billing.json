@@ -216,6 +216,7 @@
         "confirmCta": "Confirmar este cambio",
         "checkPaymentStatus": "Consultar el estado del pago",
         "resumePaymentActionCta": "Reanudar el pago",
+        "openStripeInvoiceCta": "Abrir factura de Stripe (nueva pestaña)",
         "cancelCta": "Cancelar"
       },
       "help": {

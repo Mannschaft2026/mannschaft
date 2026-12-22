@@ -92,7 +92,7 @@ class BillingPlanChangePreviewBandResolutionTest {
                         new BillingPriceSnapshotReader(priceVersionRepository, bandRepository)),
                 pricePromotionService, accessGuard, memberCountService, planChangeGateway,
                 new ObjectMapper().registerModule(new JavaTimeModule()),
-                Clock.fixed(NOW, ZONE));
+                Clock.fixed(NOW, ZONE), mock(BillingPlanApprovalService.class));
 
         currentBasicRevision = revision("BASIC");
         currentFullRevision = revision("FULL");

@@ -174,6 +174,38 @@ class BillingPlanChangeApprovalFlowIT extends AbstractBillingPlanChangeApiIT {
                 .andExpect(status().is4xxClientError());
         assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
     }
+    @Test void 通常契約には同一の承認済み請求書でもStripeのカード差し替えを公開しない() throws Exception {
+        UUID previewId = preview();
+        UUID transactionId = approve(previewId);
+        Instant expires = clock.instant().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        String invoiceId = "in_plan_retry_same_invoice";
+        String customer = "cus_pr6b1_" + userId;
+        String hostedInvoiceUrl = "https://invoice.stripe.com/i/test_plan_change_retry";
+        when(planChangeGateway.applyPlanChange(any())).thenReturn(new BillingPlanChangeGateway.PlanChangeApplyResult(
+                invoiceId, "open", true, expires, "{\"items\":[]}", null));
+        var accepted = execute(previewId, transactionId, newKey()).andExpect(status().isAccepted()).andReturn();
+        var change = changesOf().getFirst();
+        UUID changeId = UUID.fromString(body(accepted).path("data").path("changeId").asText());
+        long start = Instant.parse("2026-12-01T00:00:00Z").getEpochSecond();
+        long end = Instant.parse("2026-12-31T00:00:00Z").getEpochSecond();
+        var invoiceLines = List.of(new InvoicePreviewLine("jpy", 777L, 707L, 1L, start, end,
+                true, "subscription", TO_STRIPE_PRICE_REF, "Upgrade"));
+        var pending = new PendingPlanOutcome(subscriptionRef, customer, invoiceId, customer, subscriptionRef,
+                change.getOperationId().toString(), "open", "subscription_update", "requires_payment_method",
+                777L, "jpy", expires.getEpochSecond(), TO_STRIPE_PRICE_REF, 1L, invoiceLines, true, 777L, "jpy");
+        when(planChangeGateway.inspectPendingPlanChange(subscriptionRef)).thenReturn(java.util.Optional.of(pending));
+        when(planChangeGateway.retrievePaymentAction(subscriptionRef, invoiceId)).thenReturn(java.util.Optional.of(
+                new BillingPlanChangeGateway.PaymentAction("hosted_invoice", null, expires, 777L, "jpy", 777L,
+                        "jpy", customer, subscriptionRef, invoiceId, pending.operationRef(), invoiceLines, hostedInvoiceUrl)));
+
+        String path = "/api/v1/me/billing/contracts/" + contractId + "/changes/" + changeId + "/payment-action";
+        mockMvc.perform(get(path).header("Authorization", auth())).andExpect(status().is4xxClientError())
+                .andExpect(jsonPath("$.data.paymentAction.hostedInvoiceUrl").doesNotExist());
+        assertThat(planChangeCalls("retrievePaymentAction")).isZero();
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1L);
+        assertThat(changesOf()).hasSize(1);
+    }
+
     @Test void 応答喪失後は同一operationと請求明細を照合して3DSを回収する() throws Exception {
         UUID previewId = preview();
         UUID transactionId = approve(previewId);

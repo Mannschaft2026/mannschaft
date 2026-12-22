@@ -62,12 +62,17 @@ public class BillingPlanChangePreviewService {
     private final BillingPlanChangeGateway planChangeGateway;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final BillingPlanApprovalService approval;
 
     // 契約を読んだ後に別要求が価格を昇格しても、見積りは昇格後のACTIVEを参照する。
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public BillingChangePreviewResponse preview(
             long actorId, UUID contractId, BillingChangePreviewRequest request, String requestBody) {
         BillingContractEntity contract = loadManageable(actorId, contractId);
+        if (contract.getInitialCardRegistrationId() != null) {
+            BillingPlanApprovalService.requireDedicatedPayer(actorId, contract);
+            approval.requireCurrentCustomer(contract);
+        }
 
         Instant now = clock.instant();
         if (request.toProductKind() != BillingProductKind.PLAN) {

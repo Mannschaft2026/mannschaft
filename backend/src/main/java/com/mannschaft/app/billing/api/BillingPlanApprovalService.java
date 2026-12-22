@@ -10,11 +10,14 @@ import com.mannschaft.app.billing.BillingChangePreviewEntity;
 import com.mannschaft.app.billing.BillingChangePreviewRepository;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingPayerHandoverRequestRepository;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementErrorCode;
+import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.PayerHandoverStatus;
 import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.common.BusinessException;
 import java.time.Clock;
@@ -33,6 +36,7 @@ class BillingPlanApprovalService {
     private final BillingChangePreviewRepository previews;
     private final BillingPriceBandVersionRepository bands;
     private final BillingCustomerJpaRepository customers;
+    private final BillingPayerHandoverRequestRepository handovers;
     private final BillingAccessGuard access;
     private final ScopeMemberCountService members;
     private final PaymentApprovalService approvals;
@@ -62,7 +66,43 @@ class BillingPlanApprovalService {
                     ? new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN)
                     : new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
         }
+        requireDedicatedPayer(actorId, contract);
         return contract;
+    }
+
+    static void requireDedicatedPayer(long actorId, BillingContractEntity contract) {
+        if (contract.getInitialCardRegistrationId() != null && !Objects.equals(contract.getPayerUserId(), actorId)) {
+            throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
+        }
+    }
+
+    BillingCustomerEntity requireCurrentCustomer(BillingContractEntity contract) {
+        if (contract.getBillingCustomerId() == null || contract.getPspCustomerRef() == null
+                || contract.getPspCustomerRef().isBlank()) throw required();
+        var customer = customers.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
+                        contract.getBillingCustomerId(), contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
+                .filter(c -> c.getPspCustomerRef() != null && !c.getPspCustomerRef().isBlank())
+                .orElseThrow(BillingPlanApprovalService::required);
+        boolean sameCustomer = Objects.equals(customer.getPspCustomerRef(), contract.getPspCustomerRef());
+        if (contract.getInitialCardRegistrationId() == null) {
+            if (!sameCustomer) throw required();
+            return customer;
+        }
+
+        // 専用 Customer は引継ぎで作った契約にだけ属する。論理 Customer の Stripe ID で置換しない。
+        if (sameCustomer || contract.getHandoverRequestId() == null
+                || (contract.getScopeKind() != EntitlementScopeKind.TEAM
+                    && contract.getScopeKind() != EntitlementScopeKind.ORG)
+                || contract.getPayerUserId() == null || contract.getPspSubscriptionRef() == null
+                || contract.getPspSubscriptionRef().isBlank()
+                || handovers.findById(contract.getHandoverRequestId())
+                .filter(h -> h.getStatus() == PayerHandoverStatus.COMPLETED)
+                .filter(h -> Objects.equals(h.getNewContractId(), contract.getId()))
+                .filter(h -> h.getScopeKind() == contract.getScopeKind() && Objects.equals(h.getScopeId(), contract.getScopeId()))
+                .filter(h -> Objects.equals(h.getNewPayerUserId(), contract.getPayerUserId()))
+                .filter(h -> Objects.equals(h.getPspNewSubscriptionRef(), contract.getPspSubscriptionRef()))
+                .isEmpty()) throw required();
+        return customer;
     }
 
     Resolved resolve(PaymentApprovalActor actor, UUID contractId, UUID previewId) {
@@ -81,11 +121,7 @@ class BillingPlanApprovalService {
                 || contract.getPayerUserId() == null) throw required();
         Instant periodEnd = contract.getCurrentPeriodEnd() == null ? null : contract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant();
         if (!Objects.equals(preview.getPeriodEnd(), periodEnd)) throw required();
-        var customer = customers.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
-                preview.getBillingCustomerId(), contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
-                .filter(c -> c.getPspCustomerRef() != null && !c.getPspCustomerRef().isBlank())
-                .filter(c -> Objects.equals(c.getPspCustomerRef(), contract.getPspCustomerRef()))
-                .orElseThrow(BillingPlanApprovalService::required);
+        var customer = requireCurrentCustomer(contract);
         var from = bands.findByIdAndDeletedAtIsNull(preview.getFromPriceBandVersionId()).orElseThrow(BillingPlanApprovalService::required);
         var to = bands.findByIdAndDeletedAtIsNull(preview.getToPriceBandVersionId())
                 .filter(b -> b.getStatus() == BillingPriceVersionStatus.ACTIVE)
@@ -116,7 +152,7 @@ class BillingPlanApprovalService {
                 amount.invoiceTaxName(), amount.invoiceTaxRate(), amount.stripePeriodStart(), amount.stripePeriodEnd(), amount.lines(), next,
                 preview.getTaxSnapshot(), to.getPriceVersionId(),
                 preview.getPeriodStart(), preview.getPeriodEnd(), preview.getProrationAt(),
-                preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), customer.getPspCustomerRef(), contract.getPspSubscriptionRef());
+                preview.getMemberCount(), contract.getPayerUserId(), customer.getId(), contract.getPspCustomerRef(), contract.getPspSubscriptionRef());
         String contents = json(details);
         String scope = contract.getScopeKind().name() + ":" + contract.getScopeId();
         String paymentMethod = "SUBSCRIPTION:" + contract.getPspSubscriptionRef();
@@ -160,10 +196,7 @@ class BillingPlanApprovalService {
                 || (previewId != null && !Objects.equals(attempt.getPreviewId(), previewId))
                 || !Objects.equals(attempt.getBillingCustomerId(), contract.getBillingCustomerId())
                 || !Objects.equals(attempt.getStripeCustomerRef(), contract.getPspCustomerRef())) throw required();
-        customers.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(attempt.getBillingCustomerId(),
-                contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
-                .filter(c -> Objects.equals(c.getPspCustomerRef(), attempt.getStripeCustomerRef()))
-                .orElseThrow(BillingPlanApprovalService::required);
+        requireCurrentCustomer(contract);
         return attempt;
     }
 

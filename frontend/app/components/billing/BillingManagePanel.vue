@@ -462,6 +462,9 @@ const planChangeSubmitting = ref(false)
 const planChangePaymentActionRunning = ref(false)
 const planChangeRefetching = ref(false)
 const planChangeId = ref<string | null>(null)
+const planChangeHostedInvoice = ref<{ contractId: string, changeId: string, url: string, expiresAt: number } | null>(null)
+let planChangeHostedInvoiceTimer: ReturnType<typeof setTimeout> | undefined
+let planChangeDialogGeneration = 0
 /** 実行直後の `status`（次の再取得までは BE 投影の pendingChange より新しい）。 */
 const planChangeLatest = ref<BillingPendingChange | null>(null)
 
@@ -469,6 +472,14 @@ const planChangeLatest = ref<BillingPendingChange | null>(null)
 const planChangePending = computed<BillingPendingChange | null>(() =>
   planChangeLatest.value ?? planChangeTarget.value?.pendingChange ?? null,
 )
+const planChangeHostedInvoiceUrl = computed(() => {
+  const invoice = planChangeHostedInvoice.value
+  const pending = planChangePending.value
+  return invoice && planChangeDialogOpen.value && planChangeTarget.value?.contractId === invoice.contractId
+    && pending?.changeId === invoice.changeId && pending.paymentActionRequired
+    && (pending.status === 'PENDING_PAYMENT' || pending.status === 'REQUIRES_ACTION')
+    ? invoice.url : null
+})
 
 /** 契約カードに出す「支払い待ち」表示の判定（AC-104: 押す前から見える）。 */
 const activePlanPendingChange = computed<BillingPendingChange | null>(() => {
@@ -516,6 +527,7 @@ async function cancelPendingChange() {
   if (!window.confirm([confirmation, t('payment.stripeOperation.before')].join('\n\n'))) return
   cancellationSubmitting.value = true
   const changeId = change.changeId
+  if (planChangeHostedInvoice.value?.changeId === changeId) clearPlanChangeHostedInvoice()
   if (cancellationKey.value?.changeId !== changeId || cancellationKey.value.version !== version) {
     cancellationKey.value = { changeId, version, key: crypto.randomUUID() }
   }
@@ -544,7 +556,15 @@ const planChangeVersion = computed<number | undefined>(() => {
   return typeof v === 'number' ? v : undefined
 })
 
+function clearPlanChangeHostedInvoice() {
+  clearTimeout(planChangeHostedInvoiceTimer)
+  planChangeHostedInvoiceTimer = undefined
+  planChangeHostedInvoice.value = null
+}
+
 function openPlanChange(contract: BillingActiveContract) {
+  planChangeDialogGeneration++
+  clearPlanChangeHostedInvoice()
   resetPlanChangeApproval()
   planChangeTarget.value = contract
   planChangeTargetPlanKey.value = ''
@@ -558,9 +578,14 @@ function openPlanChange(contract: BillingActiveContract) {
 }
 
 function closePlanChangeDialog() {
+  planChangeDialogGeneration++
   planChangeDialogOpen.value = false
+  clearPlanChangeHostedInvoice()
   resetPlanChangeApproval()
 }
+
+watch(() => [props.scopeKind, props.scopeId, props.canManage], closePlanChangeDialog, { flush: 'sync' })
+onBeforeUnmount(closePlanChangeDialog)
 
 /**
  * 変更先候補を組み立てる。ダイアログを開いた時だけ叩く。
@@ -704,6 +729,7 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
   const contractId = planChangeTarget.value?.contractId
   const preview = planChangePreview.value
   if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId) return
+  const generation = planChangeDialogGeneration
   const version = planChangeVersion.value
   if (version === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
@@ -718,6 +744,7 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
       version,
       transactionId: approval.transactionId,
     }))
+    if (generation !== planChangeDialogGeneration) return
     const { changeId, status, effectiveAt } = res.data
     // 生成型では changeId/status/effectiveAt がすべて optional。欠けたまま「受理できた」と
     // 偽装せず、明示的に失敗として扱う（対処療法禁止・根治治療の原則）。
@@ -745,6 +772,7 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
     await afterPlanChangeAccepted(status)
   }
   catch (err) {
+    if (generation !== planChangeDialogGeneration) return
     if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') planChangeAuthorized.value = null
     // 症状を隠さない: 失敗は明示し（AC-129）、再取得の完了まで確定ボタンを解除しない（AC-130）。
     planChangeError.value = 'PLAN_CHANGE_FAILED'
@@ -776,12 +804,6 @@ async function afterPlanChangeAccepted(status: NonNullable<BillingContractChange
   await pollPlanChangeStatus()
 }
 
-/**
- * 3DS の追加認証（AC-48〜54/AC-73）。
- *
- * clientSecret はこのローカル変数の中だけで生き、`handleNextAction` へ渡した後は捨てる。
- * ログ・URL・browser storage・DOM へ一切書かない（AC-55〜59）。
- */
 function pendingPaymentChangeId() {
   return planChangeId.value ?? planChangePending.value?.changeId ?? null
 }
@@ -790,14 +812,15 @@ async function recoverPlanChangePayment() {
   const contractId = planChangeTarget.value?.contractId
   const changeId = pendingPaymentChangeId()
   if (!contractId || !changeId || planChangeSubmitting.value || planChangePaymentActionRunning.value) return
+  const generation = planChangeDialogGeneration
   planChangeSubmitting.value = true
   try {
     const { data } = await billingApi.recoverPlanChangePaymentAction(contractId, changeId)
-    if (!planChangeDialogOpen.value || planChangeTarget.value?.contractId !== contractId
+    if (generation !== planChangeDialogGeneration || !planChangeDialogOpen.value || planChangeTarget.value?.contractId !== contractId
       || pendingPaymentChangeId() !== changeId) return
     await refreshPlanChangeTarget()
     const pending = planChangePending.value
-    if (data === 'ACTION_REQUIRED' && pending?.changeId === changeId
+    if (data === 'ACTION_REQUIRED' && generation === planChangeDialogGeneration && pending?.changeId === changeId
       && planChangeTarget.value?.contractId === contractId && planChangeDialogOpen.value
       && (pending.status === 'PENDING_PAYMENT' || pending.status === 'REQUIRES_ACTION')) {
       planChangeLatest.value = { ...pending, status: 'REQUIRES_ACTION', paymentActionRequired: true }
@@ -815,6 +838,20 @@ async function resumePlanChangePayment() {
   await runPaymentAction()
 }
 
+async function checkPlanChangeInvoiceStatus() {
+  if (!planChangeHostedInvoiceUrl.value || planChangeRefetching.value) return
+  await refreshPlanChangeTarget()
+}
+
+function openPlanChangeHostedInvoice(event: MouseEvent) {
+  const invoice = planChangeHostedInvoice.value
+  if (!planChangeHostedInvoiceUrl.value || !invoice || Date.now() >= invoice.expiresAt) {
+    event.preventDefault()
+    clearPlanChangeHostedInvoice()
+  }
+}
+
+/** clientSecret は Stripe SDK に渡す一時変数としてだけ扱う（AC-55〜59）。 */
 async function runPaymentAction(approvalId?: string) {
   const contractId = planChangeTarget.value?.contractId
   // AC-71: ページ再読込・別端末では `planChangeId`（このセッションで実行した時だけ入る ref）が
@@ -822,15 +859,42 @@ async function runPaymentAction(approvalId?: string) {
   // 「支払いを再開する」が無言で何もしない no-op になる（Codex 再検分 P1）。
   const changeId = pendingPaymentChangeId()
   if (!contractId || !changeId || planChangePaymentActionRunning.value) return
-  const isCurrent = () => planChangeDialogOpen.value && planChangeTarget.value?.contractId === contractId
-    && pendingPaymentChangeId() === changeId
+  const generation = planChangeDialogGeneration
+  const isCurrent = () => generation === planChangeDialogGeneration
+    && planChangeDialogOpen.value && planChangeTarget.value?.contractId === contractId
+    && planChangePending.value?.changeId === changeId && pendingPaymentChangeId() === changeId
+    && !cancellationSubmitting.value && acceptedCancellationChangeId.value !== changeId
   if (!isCurrent()) return
 
   planChangePaymentActionRunning.value = true
+  clearPlanChangeHostedInvoice()
   try {
     const res = await billingApi.getPlanChangePaymentAction(contractId, changeId, approvalId)
     if (!isCurrent()) return
-    const clientSecret = res.data.paymentAction?.clientSecret
+    const paymentAction = res.data.paymentAction
+    if (paymentAction?.type === 'hosted_invoice') {
+      if (!paymentAction.hostedInvoiceUrl) throw new Error('billing plan change hosted invoice URL missing')
+      let invoice: URL
+      try {
+        invoice = new URL(paymentAction.hostedInvoiceUrl)
+      }
+      catch {
+        throw new Error('billing plan change hosted invoice URL invalid')
+      }
+      if (invoice.protocol !== 'https:' || invoice.hostname !== 'invoice.stripe.com'
+        || invoice.port || invoice.username || invoice.password || !invoice.pathname.startsWith('/i/')
+        || invoice.pathname.length <= '/i/'.length) {
+        throw new Error('billing plan change hosted invoice URL invalid')
+      }
+      const expiresAt = Date.parse(paymentAction.expiresAt ?? '')
+      const remaining = expiresAt - Date.now()
+      if (!Number.isFinite(remaining) || remaining <= 0) throw new Error('billing plan change hosted invoice has expired')
+      planChangeError.value = null
+      planChangeHostedInvoice.value = { contractId, changeId, url: invoice.href, expiresAt }
+      planChangeHostedInvoiceTimer = setTimeout(clearPlanChangeHostedInvoice, Math.min(remaining, 2_147_483_647))
+      return
+    }
+    const clientSecret = paymentAction?.clientSecret
     if (!clientSecret) {
       // 生成型では paymentAction/clientSecret とも optional。欠けたまま Stripe SDK へ渡さず、
       // 明示的に失敗として扱う（symptom を隠さない）。
@@ -912,9 +976,11 @@ async function pollPlanChangeStatus() {
  * **再取得に成功したかを返す**（修繕2巡目 P2-3。失敗を成功と取り違えないため）。
  */
 async function refreshPlanChangeTarget(): Promise<boolean> {
+  const generation = planChangeDialogGeneration
   planChangeRefetching.value = true
   try {
     const ok = await load()
+    if (generation !== planChangeDialogGeneration) return false
     // 失敗した再取得の結果（＝古いままの投影）で暫定状態を上書きしない。
     if (!ok) return false
     const id = planChangeTarget.value?.contractId
@@ -926,6 +992,7 @@ async function refreshPlanChangeTarget(): Promise<boolean> {
     planChangeTarget.value = updated
     // 再取得できた時点で BE 投影が真であり、自前の暫定 status は捨てる。
     planChangeLatest.value = null
+    if (!planChangeHostedInvoiceUrl.value) clearPlanChangeHostedInvoice()
     if (!updated) planChangeDialogOpen.value = false
     return true
   }
@@ -1210,6 +1277,9 @@ defineExpose({ load })
       :on-confirm="preparePlanChangeApproval"
       :on-resume-payment-action="resumePlanChangePayment"
       :on-recover-payment-action="recoverPlanChangePayment"
+      :hosted-invoice-url="planChangeHostedInvoiceUrl"
+      :on-open-hosted-invoice="openPlanChangeHostedInvoice"
+      :on-check-hosted-invoice-status="checkPlanChangeInvoiceStatus"
       @update:target-plan-key="onPlanChangeTargetSelected"
       @cancel="closePlanChangeDialog"
       @update:open="closePlanChangeDialog"

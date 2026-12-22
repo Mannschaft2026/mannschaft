@@ -19,6 +19,7 @@ import com.stripe.model.Customer;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.Invoice;
+import com.stripe.model.InvoiceLineItem;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Price;
 import com.stripe.model.Product;
@@ -52,6 +53,7 @@ import com.stripe.param.RefundListParams;
 import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceRetrieveParams;
+import com.stripe.param.InvoiceLineItemCollectionListParams;
 import com.stripe.param.InvoiceUpdateParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
@@ -64,8 +66,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -2354,6 +2358,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     /** 追加認証の種別（PaymentIntent 由来であることを示す）。 */
     private static final String PAYMENT_ACTION_TYPE_PAYMENT_INTENT = "payment_intent";
+    private static final String PAYMENT_ACTION_TYPE_HOSTED_INVOICE = "hosted_invoice";
 
     /**
      * 追加認証の余地がある PaymentIntent のステータス。
@@ -2447,12 +2452,27 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 || Boolean.TRUE.equals(preview.getLines().getHasMore())) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
-        return preview.getLines().getData().stream().map(line -> new InvoicePreviewLine(
+        return preview.getLines().getData().stream().map(this::toPreviewLine)
+                .sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
+    }
+
+    private InvoicePreviewLine toPreviewLine(InvoiceLineItem line) {
+        return new InvoicePreviewLine(
                 line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
                 line.getPeriod() == null ? null : line.getPeriod().getStart(),
                 line.getPeriod() == null ? null : line.getPeriod().getEnd(),
-                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription()))
-                .sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
+                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription());
+    }
+
+    private List<InvoicePreviewLine> completePlanChangeLines(Invoice invoice) throws StripeException {
+        var initial = invoice.getLines();
+        if (initial == null || !Boolean.TRUE.equals(initial.getHasMore())) return previewLines(invoice);
+        var all = new ArrayList<InvoicePreviewLine>();
+        var params = InvoiceLineItemCollectionListParams.builder().setLimit(100L).build();
+        for (var line : initial.list(params).autoPagingIterable()) {
+            all.add(toPreviewLine(line));
+        }
+        return all.stream().sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
     }
 
     @Override
@@ -2545,26 +2565,34 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                         targetInvoiceId, intent.getStatus());
                 return java.util.Optional.empty();
             }
-            String clientSecret = intent.getClientSecret();
-            if (clientSecret == null || clientSecret.isBlank()) {
-                log.warn("PR6b-1: PaymentIntent に client_secret が無い: invoiceId={}, status={}",
-                        targetInvoiceId, intent.getStatus());
-                return java.util.Optional.empty();
+            Subscription.PendingUpdate pendingUpdate = subscription.getPendingUpdate();
+            Long expiresAt = pendingUpdate == null ? null : pendingUpdate.getExpiresAt();
+            String actionType = PAYMENT_ACTION_TYPE_PAYMENT_INTENT;
+            String clientSecret = null;
+            String hostedInvoiceUrl = null;
+            if ("requires_payment_method".equals(intent.getStatus())) {
+                hostedInvoiceUrl = hostedPlanChangeInvoiceUrl(subscription, invoice, intent, targetInvoiceId, expiresAt);
+                if (hostedInvoiceUrl == null) return java.util.Optional.empty();
+                actionType = PAYMENT_ACTION_TYPE_HOSTED_INVOICE;
+            } else {
+                clientSecret = intent.getClientSecret();
+                if (clientSecret == null || clientSecret.isBlank()) {
+                    log.warn("PR6b-1: PaymentIntent に client_secret が無い: invoiceId={}, status={}",
+                            targetInvoiceId, intent.getStatus());
+                    return java.util.Optional.empty();
+                }
             }
 
-            Subscription.PendingUpdate pendingUpdate = subscription.getPendingUpdate();
             // clientSecret は決してログに出さない（AC-58・PCI）。status と期限だけ記録する。
-            log.info("PR6b-1: 追加認証情報を都度取得（clientSecret 非ログ）: subscriptionId={}, invoiceId={}, "
+            log.info("PR6b-1: 支払い再開情報を都度取得: subscriptionId={}, invoiceId={}, "
                             + "status={}, expiresAt={}",
-                    subscriptionId, targetInvoiceId, intent.getStatus(),
-                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt());
+                    subscriptionId, targetInvoiceId, intent.getStatus(), expiresAt);
             var subscriptionDetails = invoice.getSubscriptionDetails();
             var invoiceMetadata = subscriptionDetails == null ? null : subscriptionDetails.getMetadata();
             return java.util.Optional.of(new SubscriptionPaymentActionInfo(
-                    PAYMENT_ACTION_TYPE_PAYMENT_INTENT, clientSecret,
-                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt(), intent.getAmount(), intent.getCurrency(),
+                    actionType, clientSecret, expiresAt, intent.getAmount(), intent.getCurrency(),
                     invoice.getAmountDue(), invoice.getCurrency(), invoice.getCustomer(), invoice.getSubscription(), invoice.getId(),
-                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice)));
+                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice), hostedInvoiceUrl));
         } catch (StripeException e) {
             log.error("PR6b-1: 追加認証情報の取得失敗: subscriptionId={}, invoiceId={}",
                     subscriptionId, invoiceId, e);
@@ -2572,19 +2600,59 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
     }
 
+    private String hostedPlanChangeInvoiceUrl(Subscription subscription, Invoice invoice, PaymentIntent intent,
+                                               String targetInvoiceId, Long expiresAt) {
+        String customer = subscription.getCustomer();
+        Long amountDue = invoice.getAmountDue();
+        String currency = invoice.getCurrency();
+        if (expiresAt == null || expiresAt <= Instant.now().getEpochSecond()
+                || !targetInvoiceId.equals(subscription.getLatestInvoice()) || !targetInvoiceId.equals(invoice.getId())
+                || !"open".equals(invoice.getStatus()) || !"subscription_update".equals(invoice.getBillingReason())
+                || subscription.getId() == null || !subscription.getId().equals(invoice.getSubscription())
+                || customer == null || !customer.equals(invoice.getCustomer()) || !customer.equals(intent.getCustomer())
+                || amountDue == null || amountDue <= 0 || !amountDue.equals(invoice.getAmountRemaining())
+                || !amountDue.equals(intent.getAmount()) || currency == null || !currency.equals(intent.getCurrency())) {
+            return null;
+        }
+        String rawUrl = invoice.getHostedInvoiceUrl();
+        if (rawUrl == null) return null;
+        try {
+            URI url = URI.create(rawUrl);
+            return "https".equals(url.getScheme()) && "invoice.stripe.com".equals(url.getHost())
+                    && url.getUserInfo() == null && url.getPort() == -1 && url.getFragment() == null
+                    && url.getRawPath().startsWith("/i/") ? rawUrl : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     @Override
     public java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
+        return inspectPlanChange(subscriptionId, null);
+    }
+
+    @Override
+    public java.util.Optional<PendingPlanOutcome> inspectPlanChangeInvoice(String subscriptionId, String invoiceId) {
+        if (invoiceId == null || invoiceId.isBlank()) return java.util.Optional.empty();
+        return inspectPlanChange(subscriptionId, invoiceId);
+    }
+
+    private java.util.Optional<PendingPlanOutcome> inspectPlanChange(String subscriptionId, String explicitInvoiceId) {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);
-            var pending = subscription.getPendingUpdate();
-            if (subscription.getLatestInvoice() == null) return java.util.Optional.empty();
+            String invoiceId = explicitInvoiceId == null ? subscription.getLatestInvoice() : explicitInvoiceId;
+            if (invoiceId == null) return java.util.Optional.empty();
+            var pending = invoiceId.equals(subscription.getLatestInvoice()) ? subscription.getPendingUpdate() : null;
             var items = pending != null ? pending.getSubscriptionItems()
                     : subscription.getItems() == null ? null : subscription.getItems().getData();
             if (items == null || items.size() != 1 || (pending != null && pending.getExpiresAt() == null)) {
                 return java.util.Optional.empty();
             }
-            Invoice invoice = Invoice.retrieve(subscription.getLatestInvoice(),
+            Invoice invoice = Invoice.retrieve(invoiceId,
                     InvoiceRetrieveParams.builder().addExpand("payment_intent").build(), null);
+            if (!invoiceId.equals(invoice.getId()) || !subscriptionId.equals(invoice.getSubscription())) {
+                return java.util.Optional.empty();
+            }
             var item = items.get(0);
             var details = invoice.getSubscriptionDetails();
             var metadata = details == null ? null : details.getMetadata();
@@ -2594,8 +2662,9 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     invoice.getId(), invoice.getCustomer(), invoice.getSubscription(), metadata.get("billingOperationId"),
                     invoice.getStatus(), invoice.getBillingReason(), intent == null ? null : intent.getStatus(), invoice.getAmountDue(),
                     invoice.getCurrency(), pending == null ? null : pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(),
-                    previewLines(invoice), pending != null, intent == null ? null : intent.getAmount(),
-                    intent == null ? null : intent.getCurrency()));
+                    explicitInvoiceId == null ? previewLines(invoice) : completePlanChangeLines(invoice),
+                    pending != null, intent == null ? null : intent.getAmount(),
+                    intent == null ? null : intent.getCurrency(), invoice.getAmountPaid()));
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
