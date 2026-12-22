@@ -1,7 +1,6 @@
 package com.mannschaft.app.auth;
 
 import com.mannschaft.app.auth.service.AuditLogQueryService;
-import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.event.PaymentRequestPaidAuditEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -20,13 +19,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.IncompleteEventPublications;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class PaymentRequestPaidAuditOutboxIT extends AbstractMySqlIntegrationTest {
@@ -38,7 +33,6 @@ class PaymentRequestPaidAuditOutboxIT extends AbstractMySqlIntegrationTest {
     @Autowired private TransactionTemplate transactions;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AuditLogQueryService auditQuery;
-    @MockitoSpyBean private AuditLogService auditLogs;
 
     private final UUID advanceId = UUID.randomUUID();
     private final UUID escrowId = UUID.randomUUID();
@@ -63,14 +57,25 @@ class PaymentRequestPaidAuditOutboxIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 監査書込み失敗を再配送し同じ立替の配信が重なっても監査は一行() {
-        doThrow(new IllegalStateException("監査DB書込み失敗を注入")).doCallRealMethod()
-                .when(auditLogs).recordPaymentRequestPaidOnce(eq(advanceId), eq(51L), eq(52L), any(), eq(persistedPaidAt));
-
-        byte[] failedPublicationId = publishCommitted();
-        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-            assertThat(pendingCount()).isEqualTo(1);
-            assertThat(auditCount()).isZero();
-        });
+        jdbc.execute("""
+                CREATE TRIGGER cmp0852_payment_audit_failure
+                BEFORE INSERT ON audit_logs FOR EACH ROW
+                BEGIN
+                    IF NEW.source_event_id = UUID_TO_BIN('%s') THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261215-0852 audit failure';
+                    END IF;
+                END
+                """.formatted(advanceId));
+        byte[] failedPublicationId;
+        try {
+            failedPublicationId = publishCommitted();
+            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                assertThat(pendingFailureCount()).isEqualTo(1);
+                assertThat(auditCount()).isZero();
+            });
+        } finally {
+            jdbc.execute("DROP TRIGGER IF EXISTS cmp0852_payment_audit_failure");
+        }
 
         // 本番の5分経過条件を待たずに満たすため、この試行の発行時刻だけを戻す。
         assertThat(jdbc.update("""
@@ -137,11 +142,11 @@ class PaymentRequestPaidAuditOutboxIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    private Long pendingCount() {
+    private Long pendingFailureCount() {
         return jdbc.queryForObject("""
                 SELECT COUNT(*) FROM event_publication p
                 JOIN event_publication_attempts a ON a.publication_id = p.id
-                WHERE p.event_type = ? AND p.serialized_event LIKE ? AND a.status = 'PENDING'
+                WHERE p.event_type = ? AND p.serialized_event LIKE ? AND a.status = 'PENDING' AND a.failure_code = 'LISTENER_FAILURE'
                 """, Long.class, EVENT_TYPE, payloadMatch());
     }
 

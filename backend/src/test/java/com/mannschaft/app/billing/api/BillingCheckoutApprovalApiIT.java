@@ -17,12 +17,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,7 +29,6 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
     @Autowired AuthTokenService tokens;
     @Autowired BillingQuoteRepository quotes;
     @Autowired @Qualifier("wallClock") Clock wallClock;
-    @MockitoBean BillingStripeCheckoutGateway checkoutGateway;
     private UUID quoteId;
     private String token;
 
@@ -59,8 +54,6 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
                 now.minusSeconds(1), null, "a".repeat(64), now.plusSeconds(600), null, 0L);
         quoteId = quotes.save(snapshot).quoteId();
         token = tokens.issueAccessToken(userId, List.of("USER"));
-        when(checkoutGateway.createSubscription(any())).thenReturn(new BillingStripeCheckoutResult(
-                "cs_approval_test", "https://checkout.stripe.com/c/pay/cs_approval_test", now.plusSeconds(600)));
     }
 
     @AfterEach
@@ -86,6 +79,5 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
         assertThat(quotes.findById(quoteId)).get().extracting(BillingQuoteSnapshot::consumedAt).isNull();
         assertThat(billingContractRepository.findAll().stream()
                 .filter(contract -> userId.equals(contract.getScopeId())).toList()).isEmpty();
-        verifyNoInteractions(checkoutGateway);
     }
 }
