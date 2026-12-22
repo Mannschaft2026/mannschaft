@@ -291,7 +291,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
                   <span class="font-medium">{{ data.member.displayName }}</span>
                 </template>
               </Column>
-              <Column :header="$t('shift.hourlyRate.column.rate')">
+              <Column :header="$t('shift.hourlyRate.column.rate')" header-class="whitespace-nowrap" body-class="whitespace-nowrap">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <span v-if="data.rate" data-testid="hourly-rate-value">
                     {{ formatRate(data.rate) }}
@@ -307,7 +307,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
                   <Tag v-else severity="warn" :value="$t('shift.hourlyRate.unset')" data-testid="hourly-rate-unset" />
                 </template>
               </Column>
-              <Column :header="$t('shift.hourlyRate.column.effectiveFrom')">
+              <Column :header="$t('shift.hourlyRate.column.effectiveFrom')" header-class="whitespace-nowrap" body-class="whitespace-nowrap">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <span v-if="data.rate">{{ data.rate.effectiveFrom }}</span>
                   <span v-else-if="data.upcoming" data-testid="hourly-rate-upcoming-from">{{ data.upcoming.effectiveFrom }}</span>
@@ -321,7 +321,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
                     :icon="data.rate ? 'pi pi-pencil' : 'pi pi-plus'"
                     size="small"
                     text
-                    class="min-h-11"
+                    class="min-h-11 [&_.p-button-label]:!whitespace-nowrap"
                     :data-testid="`hourly-rate-edit-${data.member.userId}`"
                     @click="openEdit(data)"
                   />
