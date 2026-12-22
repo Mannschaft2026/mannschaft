@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Package management",
+      "notice": "Package sales are currently on hold.",
+      "billingLink": "Manage plans and features",
+      "priceRevisionsLink": "Manage price revisions"
+    },
     "plans": {
       "title": "Pricing plans",
       "subtitle": "Choose only the features you need. Everything is free during the beta period.",
@@ -531,7 +537,8 @@
       "cancelSuccess": "The price revision was cancelled",
       "taxPreviewTitle": "Tax preview (confirm before submitting)",
       "errorOverlap": "The effective period overlaps with an existing price revision",
-      "errorFutureExists": "A future price revision already exists (only one at a time is allowed)",
+      "errorFutureExists": "A price revision cannot be added for this date and time. Check the existing reservations.",
+      "errorReservationOrder": "Confirm or cancel the earlier price revision first. A revision cannot be added before a confirmed reservation.",
       "errorLockVersionConflict": "This was updated by another operation. Please reload the page",
       "errorStateConflict": "This operation cannot be performed in the current state",
       "errorInvalidTaxCode": "The specified tax code is not available",

@@ -52,7 +52,11 @@ on:
   workflow_dispatch:
     inputs:
       run_calendar_browser:
-        description: '検分後のカレンダー実ブラウザ検証を実行する'
+        description: '共有予定の詳細（CMP-260902-0058）の実ブラウザ検証を実行する'
+        type: boolean
+        default: false
+      run_calendar_color_browser:
+        description: 'カレンダーの配色（CMP-260901-1246）の実ブラウザ検証を実行する'
         type: boolean
         default: false
 
@@ -231,7 +235,7 @@ jobs:
       # 同runのAPI smokeを通ったJARだけを、ローカル隔離実機用に回収する。本番配備はしない。
       - name: Prepare verified calendar backend artifact
         id: calendar_backend_artifact
-        if: success() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser && steps.api_smoke.outcome == 'success'
+        if: success() && github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser) && steps.api_smoke.outcome == 'success'
         run: |
           set -euo pipefail
           checkout_sha="$(git rev-parse HEAD)"
@@ -252,7 +256,7 @@ jobs:
           echo "directory=$artifact_dir" >> "$GITHUB_OUTPUT"
 
       - name: Upload verified calendar backend artifact
-        if: success() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser && steps.calendar_backend_artifact.outcome == 'success'
+        if: success() && github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser) && steps.calendar_backend_artifact.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: calendar-verified-backend-${{ github.run_id }}-${{ github.run_attempt }}
@@ -264,7 +268,7 @@ jobs:
           retention-days: 7
       # PR 自動実行は従来の API smoke のみ。検分後の明示実行で本物の UI を検証する。
       - name: Install browser test dependencies
-        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         working-directory: frontend
         env:
           HUSKY: '0'
@@ -273,14 +277,14 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Build calendar frontend
-        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         working-directory: frontend
         env:
           NODE_OPTIONS: --max-old-space-size=8192
         run: npm run build
 
       - name: Start calendar frontend on 8081
-        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         working-directory: frontend
         env:
           PORT: '8081'
@@ -304,7 +308,7 @@ jobs:
           exit 1
 
       - name: Verify calendar browser CORS preflight
-        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         run: |
           set -euo pipefail
           origin='http://localhost:8081'
@@ -356,6 +360,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Run calendar color browser verification (real backend)
+        id: calendar_color_browser
+        if: github.event_name == 'workflow_dispatch' && inputs.run_calendar_color_browser
+        working-directory: frontend
+        env:
+          BASE_URL: http://localhost:8081
+          API_BASE_URL: http://localhost:8080
+          E2E_ISOLATED_DB: 'true'
+          E2E_DB_HOST: '127.0.0.1'
+          E2E_DB_PORT: '3306'
+          E2E_DB_NAME: mannschaft
+          E2E_DB_USER: mannschaft
+          E2E_DB_PASSWORD: mannschaft
+          E2E_MYSQL_CONTAINER_ID: ${{ job.services.mysql.id }}
+          MANNSCHAFT_E2E_CI_PROFILE: 'true'
+        run: npx playwright test -c playwright-cmp-260901-1246.config.ts
+
+      # 配色試練の専用出力だけを収集し、.auth と trace は含めない。
+      - name: Upload calendar color browser evidence
+        if: always() && (steps.calendar_color_browser.outcome == 'success' || steps.calendar_color_browser.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: calendar-color-browser-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            frontend/playwright-report/cmp260901-1246/
+            frontend/test-results/cmp260901-1246/
+          if-no-files-found: error
+          retention-days: 7
+
       # 失敗時のデバッグ用にバックエンドログをアップロードする
       - name: バックエンドログをアップロード（失敗時）
         if: failure()
@@ -366,7 +399,7 @@ jobs:
           retention-days: 3
 
       - name: Upload calendar frontend log (失敗時)
-        if: failure() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: failure() && github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         uses: actions/upload-artifact@v7
         with:
           name: calendar-frontend-log-${{ github.run_id }}-${{ github.run_attempt }}
@@ -375,7 +408,7 @@ jobs:
           retention-days: 3
 
       - name: Stop calendar frontend
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.run_calendar_browser
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.run_calendar_browser || inputs.run_calendar_color_browser)
         run: kill "${FRONTEND_PID:-}" 2>/dev/null || true
 
       - name: Stop backend

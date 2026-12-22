@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "套餐管理",
+      "notice": "套餐销售目前暂缓。",
+      "billingLink": "管理方案和功能",
+      "priceRevisionsLink": "管理价格调整"
+    },
     "plans": {
       "title": "资费套餐",
       "subtitle": "只需选择您需要的功能。测试期间全部可免费试用。",
@@ -531,7 +537,8 @@
       "cancelSuccess": "已取消价格修订",
       "taxPreviewTitle": "税额预览（确认前核对）",
       "errorOverlap": "有效期间与现有价格调整重叠",
-      "errorFutureExists": "已存在未来日期的价格调整（同时最多一项）",
+      "errorFutureExists": "无法在此日期和时间添加价格调整。请检查现有预约。",
+      "errorReservationOrder": "请先确认或取消较早的价格调整。无法在已确认的预约之前添加价格调整。",
       "errorLockVersionConflict": "已被其他操作更新。请重新加载页面",
       "errorStateConflict": "当前状态下无法执行此操作",
       "errorInvalidTaxCode": "指定的税码不可用",

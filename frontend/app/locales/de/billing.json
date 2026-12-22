@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Paketverwaltung",
+      "notice": "Der Paketverkauf ist derzeit ausgesetzt.",
+      "billingLink": "Tarife und Funktionen verwalten",
+      "priceRevisionsLink": "Preisänderungen verwalten"
+    },
     "plans": {
       "title": "Preise und Tarife",
       "subtitle": "Wählen Sie nur die Funktionen, die Sie brauchen. Während der Beta-Phase können Sie alles kostenlos testen.",
@@ -531,7 +537,8 @@
       "cancelSuccess": "Die Preisrevision wurde storniert",
       "taxPreviewTitle": "Steuervorschau (Prüfung vor Bestätigung)",
       "errorOverlap": "Der Gültigkeitszeitraum überschneidet sich mit einer bestehenden Preisanpassung",
-      "errorFutureExists": "Es existiert bereits eine zukünftige Preisanpassung (nur eine gleichzeitig zulässig)",
+      "errorFutureExists": "Für diesen Zeitpunkt kann keine Preisanpassung hinzugefügt werden. Prüfen Sie die vorhandenen Reservierungen.",
+      "errorReservationOrder": "Bestätigen oder stornieren Sie zuerst die frühere Preisanpassung. Vor einer bestätigten Reservierung kann keine Preisanpassung eingefügt werden.",
       "errorLockVersionConflict": "Wurde durch einen anderen Vorgang aktualisiert. Bitte laden Sie die Seite neu",
       "errorStateConflict": "Dieser Vorgang ist im aktuellen Zustand nicht möglich",
       "errorInvalidTaxCode": "Der angegebene Steuercode ist nicht verfügbar",
