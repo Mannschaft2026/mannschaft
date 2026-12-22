@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>ロールバックを DB で観測するためにテスト側トランザクションを張らず、失敗はトリガで DB に起こさせる
  * （対象の行だけに効き、後始末で撤去する）。投稿は PUBLIC にして所属の fixture を不要にしている。</p>
  */
-@DisplayName("timeline 投票の途中失敗ロールバック（CMP-261216-0923）")
+@DisplayName("timeline 投票の途中失敗ロールバック（CMP-261216-0923 AC-30）")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class TimelinePollVoteAtomicityIT extends AbstractMySqlIntegrationTest {
 
@@ -83,7 +83,7 @@ class TimelinePollVoteAtomicityIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"timeline_polls", "timeline_poll_options"})
-    @DisplayName("どちらのカウンタ更新で失敗しても、票行と両カウンタがロールバックされる")
+    @DisplayName("AC-30: どちらのカウンタ更新で失敗しても、票行と両カウンタがロールバックされる")
     void カウンタ更新の失敗は全体を戻す(String table) {
         Long rowId = table.equals("timeline_polls") ? pollId : optionId;
         jdbc.execute("CREATE TRIGGER " + TRIGGER + " BEFORE UPDATE ON " + table + " FOR EACH ROW "

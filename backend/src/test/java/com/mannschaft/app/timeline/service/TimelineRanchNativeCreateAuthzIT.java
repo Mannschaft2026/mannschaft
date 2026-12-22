@@ -9,6 +9,7 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.PostStatus;
 import com.mannschaft.app.timeline.PostedAsType;
@@ -59,6 +60,7 @@ class TimelineRanchNativeCreateAuthzIT extends AbstractMySqlIntegrationTest {
     private Long member;
     private Long supporter;
     private Long outsider;
+    private Long guest;
     private final Long team = 72_481L;
     private final Long organization = 82_481L;
     private final List<Long> ownUsers = new ArrayList<>();
@@ -74,11 +76,16 @@ class TimelineRanchNativeCreateAuthzIT extends AbstractMySqlIntegrationTest {
         join(member, ScopeType.ORGANIZATION, organization, RoleKind.MEMBER);
         join(supporter, ScopeType.TEAM, team, RoleKind.SUPPORTER);
         join(supporter, ScopeType.ORGANIZATION, organization, RoleKind.SUPPORTER);
+        // GUEST は所属（memberships）を持たず、user_roles の GUEST だけを持つ（MembershipTestHelper#insertUserRole と同じ形）
+        guest = user("guest");
+        guestRole(guest, team, null);
+        guestRole(guest, null, organization);
     }
 
     @AfterEach
     void cleanup() {
         for (Long user : ownUsers) {
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", user);
             transportRows.deleteForUser(user);
             jdbc.query("SELECT id FROM timeline_posts WHERE user_id = ?", (rs, i) -> rs.getLong(1), user)
                     .forEach(ownPosts::add);
@@ -106,6 +113,13 @@ class TimelineRanchNativeCreateAuthzIT extends AbstractMySqlIntegrationTest {
                 .joinedAt(LocalDateTime.now()).build()).getId());
     }
 
+    private void guestRole(Long userId, Long teamId, Long organizationId) {
+        RoleSeedSupport.ensureCanonical(jdbc, "GUEST");
+        Long roleId = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'GUEST'", Long.class);
+        jdbc.update("INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, NOW(), NOW())", userId, roleId, teamId, organizationId);
+    }
+
     private CreatePostRequest topLevel(String scopeType, Long scopeId) {
         return new CreatePostRequest("牧場経路の新規投稿", scopeType, scopeId, "USER", null, null, null, null, null, null);
     }
@@ -127,9 +141,9 @@ class TimelineRanchNativeCreateAuthzIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-4/AC-2 SUPPORTER・非所属は TEAM・ORG とも牧場ネイティブ経路で 403 COMMON_002・投稿行が増えない")
-    void supporter_outsider_deniedOnNativePath() {
-        for (Long actor : List.of(supporter, outsider)) {
+    @DisplayName("AC-4/AC-2 SUPPORTER・GUEST・非所属は TEAM・ORG とも牧場ネイティブ経路で 403 COMMON_002・投稿行が増えない")
+    void supporter_guest_outsider_deniedOnNativePath() {
+        for (Long actor : List.of(supporter, guest, outsider)) {
             for (var target : List.of(new Object[] {"TEAM", team}, new Object[] {"ORGANIZATION", organization})) {
                 Throwable thrown = catchThrowable(() -> operations.create(
                         topLevel((String) target[0], (Long) target[1]), (Long) target[1], actor, false));

@@ -6,6 +6,7 @@ import com.mannschaft.app.timeline.dto.PostDetailResponse;
 import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.dto.TimelineFeedResponse;
 import com.mannschaft.app.timeline.dto.UpdatePostRequest;
+import com.mannschaft.app.timeline.service.ReachableTimelinePost;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard.ManagementOperation;
 import com.mannschaft.app.timeline.service.TimelinePostService;
@@ -97,8 +98,9 @@ public class TimelinePostController {
             @PathVariable Long id,
             @Valid @RequestBody UpdatePostRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.EDIT);
-        PostResponse response = postService.updatePost(id, request, userId);
+        // 到達判定で取得した投稿をそのまま渡す（Service で取り直さない。取得は 1 回）
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.EDIT);
+        PostResponse response = postService.updatePost(post, request, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -110,8 +112,8 @@ public class TimelinePostController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePost(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.DELETE);
-        postService.deletePost(id, userId);
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.DELETE);
+        postService.deletePost(post, userId);
         return ResponseEntity.noContent().build();
     }
 
@@ -154,8 +156,8 @@ public class TimelinePostController {
             @PathVariable Long id,
             @RequestParam boolean pinned) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.PIN);
-        PostResponse response = postService.togglePin(id, pinned, userId);
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.PIN);
+        PostResponse response = postService.togglePin(post, pinned, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

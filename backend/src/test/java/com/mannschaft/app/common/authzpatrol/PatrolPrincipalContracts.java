@@ -22,6 +22,11 @@ import java.util.Map;
  *       MEMBER・SUPPORTER・GUEST を拒否主体にしないので、ADMIN 区分のときに見ていた拒否をここで個別契約として残す:
  *       組織 A の通常投稿（{@link PatrolPrincipals#orgAPostId}。T12 と同じ）で、他人の見える投稿への MEMBER・SUPPORTER は 403、
  *       投稿が見えない GUEST は不在と同じ 404（マスター裁定 D3・AC-7〜9）。</li>
+ *   <li>B58 掲示板の添付の削除 {@code DELETE /api/v1/bulletin/attachments/{id}} も CMP-261216-0925 で ADMIN から DELEGATED に直したが、
+ *       T9・T11 と同じ MEMBER・SUPPORTER・GUEST の個別契約は<b>置かない</b>。巡回は掲示板の添付の資源を作らない
+ *       （{@link PatrolResourceKind} に種別が無い）ため、実在する添付の ID で叩く入力を作れず、行は「入力生成不能」で飛ぶ。
+ *       置いても到達しない契約になるだけなので、拒否（MEMBER・SUPPORTER は 403、所属なしの GUEST は不在と同じ 404 BULLETIN_007、
+ *       既定権限だけの DEPUTY は 403）は {@code BulletinAttachmentDeleteAuthorizationIT} が固定する（docs/security/authz_matrix_patrol.md）。</li>
  *   <li>T12 通常投稿へのリアクション {@code POST /api/v1/timeline/posts/{postId}/reactions}: 組織 A の通常投稿（{@link PatrolPrincipals#orgAPostId}）で、
  *       SUPPORTER 許可（2xx）・GUEST 404（不可視＝秘匿の 404。契約隊 §4.3）。</li>
  * </ul>

@@ -335,6 +335,28 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * ADMIN、または指定 permission を<b>有効権限として持つ</b>か（{@link AccessControlService#isAdmin} と
+     * {@link AccessControlService#hasPermission} への委譲。判定は同一）。TEAM の非公開チームでは親チーム上限を AND する。
+     *
+     * <p>{@link #hasScopeAdminOrPermission} との違い: あちらの DEPUTY_ADMIN 経路は {@code role_permissions.is_default = 1}
+     * の既定権限も数えるため、本番 seed で DEPUTY_ADMIN に既定で付く権限（例: {@code MANAGE_CONTENT}）は権限グループの
+     * 付与が無くても通る。こちらは {@code RoleService#resolveEffectivePermissions} の解決どおりで、DEPUTY_ADMIN は
+     * <b>権限グループで明示的に付与された権限だけ</b>を持つ（F01.2）。掲示板のスレッド・返信の削除
+     * （{@code BulletinAccessGuard#requireManageContent}）と同じ判定を、{@code @Transactional} な入口から role の
+     * Repository へ越境せずに行うための照会（CMP-261216-0925・マスター裁定 D4）。</p>
+     */
+    public boolean hasScopeAdminOrEffectivePermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        boolean granted = accessControlService.isAdmin(userId, scopeId, scopeType)
+                || accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない
+        return granted && !isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
+    }
+
+    /**
      * 候補スコープのうち、閲覧者が ADMIN、または指定 permission を持つ DEPUTY_ADMIN で、かつ親チーム上限の内側にあるものを
      * 入力順で返す（{@link #hasScopeAdminOrPermission} の横断版。CMP-261124-0159 PR-SA）。
      *

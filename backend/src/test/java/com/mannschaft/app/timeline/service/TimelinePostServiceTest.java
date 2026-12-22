@@ -188,6 +188,24 @@ class TimelinePostServiceTest {
                 .build();
     }
 
+    /**
+     * 到達判定（判定順 1・2）を通過した投稿の結果を作る（CMP-261216-0924）。管理操作は投稿を取り直さないので、
+     * 投稿には ID を付けておく（ID は {@link #POST_ID}。既に付いていればそのまま）。
+     */
+    private static ReachableTimelinePost reachable(TimelinePostEntity post,
+                                                   TimelinePostAccessGuard.ManagementOperation operation) {
+        if (post.getId() == null) {
+            try {
+                var id = com.mannschaft.app.common.BaseEntity.class.getDeclaredField("id");
+                id.setAccessible(true);
+                id.set(post, POST_ID);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return new ReachableTimelinePost(post, operation);
+    }
+
     private PostResponse createPostResponse() {
         return PostResponse.builder()
                 .id(POST_ID)
@@ -1365,32 +1383,51 @@ class TimelinePostServiceTest {
             UpdatePostRequest req = new UpdatePostRequest("更新内容");
             PostResponse expected = createPostResponse();
 
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.updateContentIfNotDeleted(POST_ID, "更新内容")).willReturn(1);
             given(editRepository.save(any(TimelinePostEditEntity.class)))
                     .willReturn(TimelinePostEditEntity.builder().build());
             given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(expected);
 
             // when
-            PostResponse result = timelinePostService.updatePost(POST_ID, req, USER_ID);
+            PostResponse result = timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT), req, USER_ID);
 
-            // then
+            // then: 投稿は取り直さず（findById・save を呼ばない）、変える列だけを条件付きで書く
             assertThat(result).usingRecursiveComparison().isEqualTo(expected);
-            verify(editRepository).save(any(TimelinePostEditEntity.class));
+            ArgumentCaptor<TimelinePostEditEntity> edit = ArgumentCaptor.forClass(TimelinePostEditEntity.class);
+            verify(editRepository).save(edit.capture());
+            assertThat(edit.getValue().getContentBefore()).isEqualTo("テスト投稿");
+            assertThat(post.getContent()).isEqualTo("更新内容");
+            assertThat(post.getEditCount()).isEqualTo((short) 1);
+            then(postRepository).should(never()).findById(anyLong());
+            then(postRepository).should(never()).save(any(TimelinePostEntity.class));
         }
 
         @Test
-        @DisplayName("異常系: 存在しない投稿を更新しようとするとエラー")
-        void 存在しない投稿を更新しようとするとエラー() {
-            // given
-            UpdatePostRequest req = new UpdatePostRequest("更新");
-            given(postRepository.findById(POST_ID)).willReturn(Optional.empty());
+        @DisplayName("異常系: 並行して削除されていれば（条件付き UPDATE が 0 行）不在と同じ 404 で、編集履歴を残さない")
+        void 並行削除なら404() {
+            TimelinePostEntity post = createPost();
+            given(postRepository.updateContentIfNotDeleted(POST_ID, "更新")).willReturn(0);
 
-            // when & then
-            assertThatThrownBy(() -> timelinePostService.updatePost(POST_ID, req, USER_ID))
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT),
+                    new UpdatePostRequest("更新"), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
+            then(editRepository).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("異常系: 別の管理操作の到達判定の結果では編集できない（削除の判定は所属を外れた本人も通すため）")
+        void 別操作の到達判定は流用できない() {
+            TimelinePostEntity post = createPost();
+
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE),
+                    new UpdatePostRequest("更新"), USER_ID))
+                    .isInstanceOf(IllegalArgumentException.class);
+            then(postRepository).shouldHaveNoInteractions();
         }
 
         @Test
@@ -1399,13 +1436,13 @@ class TimelinePostServiceTest {
             // given
             TimelinePostEntity post = createPost();
             UpdatePostRequest req = new UpdatePostRequest("更新");
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
             // 認可根治 Wave7: 所有者判定は TimelinePostAccessGuard へ委譲されるためスタブする
             org.mockito.BDDMockito.willThrow(new BusinessException(TimelineErrorCode.NOT_POST_OWNER))
                     .given(postAccessGuard).checkCanEdit(OTHER_USER_ID, post);
 
             // when & then
-            assertThatThrownBy(() -> timelinePostService.updatePost(POST_ID, req, OTHER_USER_ID))
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT), req, OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
@@ -1417,10 +1454,10 @@ class TimelinePostServiceTest {
             // given
             TimelinePostEntity post = createPost();
             UpdatePostRequest req = new UpdatePostRequest("");
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
 
             // when & then
-            assertThatThrownBy(() -> timelinePostService.updatePost(POST_ID, req, USER_ID))
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT), req, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.EMPTY_POST_CONTENT));
@@ -1439,17 +1476,20 @@ class TimelinePostServiceTest {
         void 投稿を論理削除できる() {
             // given
             TimelinePostEntity post = createPost();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             // F13 Phase 4-γ: 添付ファイルなしの場合
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
-            // then
-            verify(postRepository).save(any(TimelinePostEntity.class));
+            // then: 投稿は取り直さず、条件付き UPDATE で論理削除する
+            verify(postRepository).softDeleteIfNotDeleted(POST_ID);
+            assertThat(post.getDeletedAt()).isNotNull();
+            assertThat(post.getStatus()).isEqualTo(PostStatus.DELETED);
+            then(postRepository).should(never()).findById(anyLong());
+            then(postRepository).should(never()).save(any(TimelinePostEntity.class));
         }
 
         @Test
@@ -1457,14 +1497,13 @@ class TimelinePostServiceTest {
         void 他人の投稿は削除できない() {
             // given
             TimelinePostEntity post = createPost();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
             // 認可根治 Wave7: 所有者判定は TimelinePostAccessGuard へ委譲される（先にスローするため
             // attachmentRepository は呼ばれない）
             org.mockito.BDDMockito.willThrow(new BusinessException(TimelineErrorCode.NOT_POST_OWNER))
                     .given(postAccessGuard).checkCanDelete(OTHER_USER_ID, post);
 
             // when & then
-            assertThatThrownBy(() -> timelinePostService.deletePost(POST_ID, OTHER_USER_ID))
+            assertThatThrownBy(() -> timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
@@ -1503,14 +1542,13 @@ class TimelinePostServiceTest {
             Long parentId = 10L;
             TimelinePostEntity reply = createReply(parentId);
             TimelinePostEntity parent = createParentWithReplyCount(1);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(reply));
             given(postRepository.findById(parentId)).willReturn(Optional.of(parent));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(reply);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(reply, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
             // then: 親の reply_count が 1 → 0 に減算され、親が保存される
             assertThat(parent.getReplyCount()).isEqualTo(0);
@@ -1520,16 +1558,20 @@ class TimelinePostServiceTest {
         @Test
         @DisplayName("AC-B: 既に削除済みの返信を再削除しても親のreply_countは二重に減らない（冪等）")
         void AC_B_削除済み返信の再削除で二重デクリメントしない() {
-            // given: @SQLRestriction("deleted_at IS NULL") により削除済み返信は findById で取得されない。
-            // よって 2 度目の削除は POST_NOT_FOUND となり、親デクリメントには到達しない。
-            given(postRepository.findById(POST_ID)).willReturn(Optional.empty());
+            // given: 到達判定の後に並行して削除された返信。条件付き UPDATE（deleted_at IS NULL）が 0 行になるので
+            // 2 度目の削除は POST_NOT_FOUND となり、親デクリメントには到達しない。
+            TimelinePostEntity reply = createReply(10L);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(0);
+            given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
+                    .willReturn(List.of());
 
             // when & then
-            assertThatThrownBy(() -> timelinePostService.deletePost(POST_ID, USER_ID))
+            assertThatThrownBy(() -> timelinePostService.deletePost(reachable(reply, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
-            // 親の save（デクリメント）は一切走らない
+            // 親の取得・save（デクリメント）は一切走らない
+            then(postRepository).should(org.mockito.Mockito.never()).findById(anyLong());
             then(postRepository).should(org.mockito.Mockito.never()).save(any(TimelinePostEntity.class));
         }
 
@@ -1538,18 +1580,18 @@ class TimelinePostServiceTest {
         void AC_C_通常投稿の削除は親デクリメントを行わない() {
             // given: parentId=null の通常投稿
             TimelinePostEntity post = createPost();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
-            // then: findById は削除対象自身の 1 回のみ（親デクリメント用の追加 lookup が無い）、
-            // save も削除対象自身の 1 回のみ
-            verify(postRepository, org.mockito.Mockito.times(1)).findById(anyLong());
-            verify(postRepository, org.mockito.Mockito.times(1)).save(any(TimelinePostEntity.class));
+            // then: findById は呼ばない（削除対象は到達判定の結果を使い、親デクリメント用の lookup も無い）、
+            // 書き込みは削除対象自身の条件付き UPDATE の 1 回のみ
+            verify(postRepository, never()).findById(anyLong());
+            verify(postRepository, never()).save(any(TimelinePostEntity.class));
+            verify(postRepository, org.mockito.Mockito.times(1)).softDeleteIfNotDeleted(POST_ID);
         }
 
         @Test
@@ -1559,14 +1601,13 @@ class TimelinePostServiceTest {
             Long parentId = 10L;
             TimelinePostEntity reply = createReply(parentId);
             TimelinePostEntity parent = createParentWithReplyCount(0);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(reply));
             given(postRepository.findById(parentId)).willReturn(Optional.of(parent));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(reply);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(reply, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
             // then: -1 にならず 0 でクランプされる
             assertThat(parent.getReplyCount()).isEqualTo(0);
@@ -1578,17 +1619,16 @@ class TimelinePostServiceTest {
             // given: 親は削除済みで findById が空を返す
             Long parentId = 10L;
             TimelinePostEntity reply = createReply(parentId);
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(reply));
             given(postRepository.findById(parentId)).willReturn(Optional.empty());
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(reply);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
-            // when & then: 例外を投げず、返信自身は削除保存される
+            // when & then: 例外を投げず、返信自身は削除される
             org.assertj.core.api.Assertions.assertThatCode(
-                    () -> timelinePostService.deletePost(POST_ID, USER_ID))
+                    () -> timelinePostService.deletePost(reachable(reply, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID))
                     .doesNotThrowAnyException();
-            verify(postRepository).save(reply);
+            verify(postRepository).softDeleteIfNotDeleted(POST_ID);
         }
     }
 
@@ -1957,15 +1997,30 @@ class TimelinePostServiceTest {
             TimelinePostEntity post = createPost();
             PostResponse expected = createPostResponse();
 
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.updatePinnedIfNotDeleted(POST_ID, true)).willReturn(1);
             given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(expected);
 
             // when
-            PostResponse result = timelinePostService.togglePin(POST_ID, true, USER_ID);
+            PostResponse result = timelinePostService.togglePin(reachable(post, TimelinePostAccessGuard.ManagementOperation.PIN), true, USER_ID);
 
-            // then
+            // then: 投稿は取り直さず、条件付き UPDATE で書く
             assertThat(result).usingRecursiveComparison().isEqualTo(expected);
+            assertThat(post.getIsPinned()).isTrue();
+            then(postRepository).should(never()).findById(anyLong());
+            then(postRepository).should(never()).save(any(TimelinePostEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 並行して削除されていれば（条件付き UPDATE が 0 行）不在と同じ 404")
+        void 並行削除なら404() {
+            TimelinePostEntity post = createPost();
+            given(postRepository.updatePinnedIfNotDeleted(POST_ID, true)).willReturn(0);
+
+            assertThatThrownBy(() -> timelinePostService.togglePin(reachable(post, TimelinePostAccessGuard.ManagementOperation.PIN), true, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
+            assertThat(post.getIsPinned()).isFalse();
         }
     }
 
@@ -2733,13 +2788,12 @@ class TimelinePostServiceTest {
         void 他人の投稿のピン留めは変更不可() {
             // given
             TimelinePostEntity post = createPost();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
             // 認可根治 Wave7: 所有者判定は TimelinePostAccessGuard へ委譲されるためスタブする
             org.mockito.BDDMockito.willThrow(new BusinessException(TimelineErrorCode.NOT_POST_OWNER))
                     .given(postAccessGuard).checkCanPin(OTHER_USER_ID, post);
 
             // when & then
-            assertThatThrownBy(() -> timelinePostService.togglePin(POST_ID, true, OTHER_USER_ID))
+            assertThatThrownBy(() -> timelinePostService.togglePin(reachable(post, TimelinePostAccessGuard.ManagementOperation.PIN), true, OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
@@ -2822,13 +2876,12 @@ class TimelinePostServiceTest {
         void 正常系_添付なし_deletePost_recordDeletionは呼ばれない() {
             // given
             TimelinePostEntity post = createPost();
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of());
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
             // then
             then(storageQuotaService).shouldHaveNoInteractions();
@@ -2856,13 +2909,12 @@ class TimelinePostServiceTest {
                 throw new RuntimeException(e);
             }
 
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of(att));
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
             // then: PERSONAL スコープ（PUBLIC はフォールバック）で recordDeletion が呼ばれる
             then(storageQuotaService).should()
@@ -2890,13 +2942,12 @@ class TimelinePostServiceTest {
                     .sortOrder((short) 0)
                     .build();
 
-            given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
-            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(post);
+            given(postRepository.softDeleteIfNotDeleted(POST_ID)).willReturn(1);
             given(attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(POST_ID))
                     .willReturn(List.of(att));
 
             // when
-            timelinePostService.deletePost(POST_ID, USER_ID);
+            timelinePostService.deletePost(reachable(post, TimelinePostAccessGuard.ManagementOperation.DELETE), USER_ID);
 
             // then: VIDEO_LINK は対象外なので recordDeletion は呼ばれない
             then(storageQuotaService).shouldHaveNoInteractions();

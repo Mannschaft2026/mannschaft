@@ -19,7 +19,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.awaitility.Awaitility;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -30,6 +33,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -59,6 +63,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
     @Autowired private StorageQuotaService storageQuotaService;
     @Autowired private StorageService realStorageService;
     @Autowired private S3ObjectDeleteEventListener deleteListener;
+    @Autowired @Qualifier("event-pool") private Executor eventPool;
 
     // 構成キーを増やさないため（番人 CMP-261111-0508）MockitoSpyBean を使わず、実 Bean の中の協力者を差し替える
     private final StorageService storageService = mock(StorageService.class);
@@ -99,8 +104,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
 
         assertThat(rowCount(id)).isEqualTo(1);
         assertThat(usageLogCount()).isZero();
-        verify(storageService, never()).deleteAll(anyList());
-        verify(storageService, never()).delete(anyString());
+        assertNoDeletionAfterAsyncPoolDrained();
     }
 
     @Test
@@ -126,8 +130,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
                 Long.class, ownerId)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions "
                 + "WHERE scope_type = 'PERSONAL' AND scope_id = ?", Long.class, ownerId)).isEqualTo(1048576L);
-        verify(storageService, never()).deleteAll(anyList());
-        verify(storageService, never()).delete(anyString());
+        assertNoDeletionAfterAsyncPoolDrained();
     }
 
     @Test
@@ -139,6 +142,20 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
 
         assertThat(rowCount(id)).isZero();
         verify(storageService, timeout(5000)).deleteAll(anyList());
+    }
+
+    /**
+     * 実体削除（{@code S3ObjectDeleteEventListener}）は {@code AFTER_COMMIT} で {@code event-pool} へ投入される非同期処理なので、
+     * 呼び出し直後の {@code never()} では後から走る分を捉えられない。投入は呼び出し元のスレッドでコミット時に行われ、
+     * {@code deleteAttachment} が戻る（例外を投げる）前に済んでいるので、戻った後に {@code event-pool} が空になる
+     * （実行中 0・待ち行列 0）まで待ってから、実体削除が一度も呼ばれていないことを確かめる。
+     */
+    private void assertNoDeletionAfterAsyncPoolDrained() {
+        ThreadPoolTaskExecutor pool = (ThreadPoolTaskExecutor) eventPool;
+        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> pool.getActiveCount() == 0
+                && pool.getThreadPoolExecutor().getQueue().isEmpty());
+        verify(storageService, never()).deleteAll(anyList());
+        verify(storageService, never()).delete(anyString());
     }
 
     private S3ObjectDeleteEventListener listenerTarget() {

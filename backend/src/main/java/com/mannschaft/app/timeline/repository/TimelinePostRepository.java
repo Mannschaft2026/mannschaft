@@ -573,4 +573,40 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
     @Query(value = "UPDATE timeline_posts SET author_real_name_snapshot = :label, updated_at = updated_at "
             + "WHERE user_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
     int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("label") String label);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿の本文を書き換え、編集回数を 1 増やす。
+     *
+     * <p>到達判定がトランザクションの外で取得した投稿をトランザクションの中で取り直さない（同じ投稿の重複取得をしない）ため、
+     * 変える列だけを条件付きで書く。他の列（リアクション数・返信数など）は読み直さないので上書きしない。
+     * 自動フラッシュ・永続化文脈の消去は呼び出し側の文脈を変えないよう行わない。時刻は JPA 経路と同じ UTC 壁時計で格納するため
+     * SQL の {@code UTC_TIMESTAMP()} で書く（Java の壁時計を束縛しない。番人 {@code RawSqlTimeColumnGuardTest}）。</p>
+     *
+     * @return 更新した行数（並行して削除されていれば 0）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET content = :content, edit_count = edit_count + 1, updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int updateContentIfNotDeleted(@Param("id") Long id, @Param("content") String content);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿のピン留め状態を書く（{@link #updateContentIfNotDeleted} と同じ理由で条件付き）。
+     *
+     * @return 更新した行数（並行して削除されていれば 0）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET is_pinned = :pinned, updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int updatePinnedIfNotDeleted(@Param("id") Long id, @Param("pinned") boolean pinned);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿を論理削除する（{@link #updateContentIfNotDeleted} と同じ理由で条件付き）。
+     * 並行した二重削除では片方だけが 1 行を得るので、返信数の二重減算を防ぐ判定にも使う。
+     *
+     * @return 更新した行数（並行して削除されていれば 0）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET deleted_at = UTC_TIMESTAMP(), status = 'DELETED', updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int softDeleteIfNotDeleted(@Param("id") Long id);
 }

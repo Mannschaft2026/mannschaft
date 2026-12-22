@@ -33,7 +33,10 @@ import org.springframework.stereotype.Service;
  * （PUBLIC の SYSTEM_ADMIN によるモデレーションは別行で扱う）。</p>
  *
  * <h2>トランザクションの外で見る理由</h2>
- * <p>判定順 1・2（{@link #requireReachableForManagement}）は Controller から書き込みトランザクションの外で呼ぶ。
+ * <p>判定順 1・2（{@link #requireReachableForManagement}）は Controller から書き込みトランザクションの外で呼び、
+ * 到達できた投稿を {@code TimelinePostService} の管理操作へ渡す（投稿の取得はこの 1 回だけ。Service はトランザクションの中で
+ * 取り直さず、変える列だけを条件付きの UPDATE で書く）。Service の管理操作を Controller 以外から呼べないことは
+ * 番人 {@code TimelinePostManagementEntryArchTest} が固定する。
  * 可視性判定は配下配信（組織階層）と村の在籍を引くため、書き込みトランザクションの中で呼ぶと、
  * 投稿の更新・削除・ピン留めの入口が他ドメインの Repository へ新たに届く（番人 D-3T の新規違反）。
  * ブログの非公開記事の管理者判定（{@code BlogScopeAccessGuard#isScopeManager}）と同じ作法である。
@@ -66,28 +69,32 @@ public class TimelinePostAccessGuard {
      * 判定順 1・2: 投稿が存在し、呼び出し者から管理操作の対象として到達できることを検証する。
      * 書き込みトランザクションの外（Controller）から呼ぶ。
      *
+     * <p>到達できた投稿をそのまま返す。呼び出し側はこれを {@code TimelinePostService} の管理操作へ渡し、
+     * 同じ投稿をトランザクションの中で取り直さない（検分の性能条件「同じ投稿の重複取得を追加しない」）。</p>
+     *
      * @param postId    投稿 ID
      * @param userId    呼び出し者
      * @param operation 管理操作
+     * @return 到達できた投稿（{@link ReachableTimelinePost}。トランザクションの外で取得したため永続化文脈から切り離されている）
      * @throws BusinessException 不在・削除済み、または見えず D3 の例外にも当たらない場合（POST_NOT_FOUND）
      */
-    public void requireReachableForManagement(Long postId, Long userId, ManagementOperation operation) {
+    public ReachableTimelinePost requireReachableForManagement(Long postId, Long userId, ManagementOperation operation) {
         TimelinePostEntity post = postRepository.findById(postId)
                 .orElseThrow(() -> new BusinessException(TimelineErrorCode.POST_NOT_FOUND));
         if (post.getDeletedAt() != null) {
             throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
         }
         if (postVisibilityGuard.isVisible(post, userId)) {
-            return;
+            return new ReachableTimelinePost(post, operation);
         }
         if (operation == ManagementOperation.DELETE && isAuthor(userId, post)) {
             // D3: 所属を外れた本人も、見えなくなった自分の投稿を削除できる
-            return;
+            return new ReachableTimelinePost(post, operation);
         }
         if (post.getStatus() == PostStatus.HIDDEN && isScopeManager(userId, post)) {
             // D3: 管理者は自スコープの HIDDEN 投稿を削除できる。到達は全操作に認め、編集は判定順 3 で 403 に、
             // ピン留めは改修前の挙動（管理者に許可）のまま判定順 3 で通す（AC-10 改2 の期待値表）
-            return;
+            return new ReachableTimelinePost(post, operation);
         }
         throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
     }

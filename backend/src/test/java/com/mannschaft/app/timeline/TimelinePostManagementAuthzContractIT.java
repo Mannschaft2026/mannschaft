@@ -81,6 +81,8 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
     private static final Long CROSS_ADMIN = 94_409L;    // TEAM_B の ADMIN
     private static final Long SYSTEM_ADMIN = 94_410L;
     private static final Long OUTSIDER = 94_411L;
+    /** TEAM_A を脱退したが user_roles の ADMIN だけが残った元管理者（ロールだけ残った元管理者）。 */
+    private static final Long ROLE_ONLY_EX_ADMIN = 94_412L;
 
     private static final Long TEAM_A = 72_401L;
     private static final Long TEAM_B = 72_402L;
@@ -88,7 +90,7 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
     @BeforeEach
     void setUp() {
         for (Long id : List.of(OWNER, LEFT_OWNER, ADMIN, DEPUTY_WITH, DEPUTY_WITHOUT, OTHER_MEMBER,
-                SUPPORTER, GUEST, CROSS_ADMIN, SYSTEM_ADMIN, OUTSIDER)) {
+                SUPPORTER, GUEST, CROSS_ADMIN, SYSTEM_ADMIN, OUTSIDER, ROLE_ONLY_EX_ADMIN)) {
             MembershipTestHelper.insertActiveUser(em, id);
         }
         member(OWNER, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
@@ -107,6 +109,9 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
         member(CROSS_ADMIN, ScopeType.TEAM, TEAM_B, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, CROSS_ADMIN, "ADMIN", TEAM_B, null);
         MembershipTestHelper.insertUserRole(em, SYSTEM_ADMIN, "SYSTEM_ADMIN", null, null);
+        member(ROLE_ONLY_EX_ADMIN, ScopeType.TEAM, TEAM_A, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, ROLE_ONLY_EX_ADMIN, "ADMIN", TEAM_A, null);
+        leave(ROLE_ONLY_EX_ADMIN, ScopeType.TEAM, TEAM_A);
         em.flush();
     }
 
@@ -594,6 +599,19 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
         }
 
         @Test
+        @DisplayName("AC-10 本人（ADMIN）の自分の HIDDEN（実測で固定）: 削除 204・編集 403・ピンは管理資格で 200")
+        void ac10_adminOwnerOnHidden_measured() {
+            // 期待値表の「HIDDEN×本人の編集・ピン 403」は MEMBER の本人の行。ピンの資格は本人性ではなく管理資格で決まる
+            // （TimelinePostAccessGuard#checkCanPin）ので、本人が ADMIN なら自分の HIDDEN もピンできる（挙動は変えない）。
+            Long id = teamPost(ADMIN, PostStatus.HIDDEN);
+            assertDenied(Op.EDIT, ADMIN, id, TimelineErrorCode.NOT_POST_OWNER);
+            assertAllowed(Op.PIN, ADMIN, id);
+            assertThat(reload(id).getIsPinned()).isTrue();
+            assertAllowed(Op.DELETE, ADMIN, id);
+            assertThat(reload(id)).isNull();
+        }
+
+        @Test
         @DisplayName("AC-10 脱退後の本人の HIDDEN への編集・ピンは、見えないので不在と同じ 404")
         void ac10_leftOwnerOnHidden_editPin_is404() {
             Long id = teamPost(LEFT_OWNER, PostStatus.HIDDEN);
@@ -669,6 +687,41 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
             assertDenied(Op.DELETE, DEPUTY_WITH, id, TimelineErrorCode.NOT_POST_OWNER);
             assertDenied(Op.PIN, DEPUTY_WITH, id, TimelineErrorCode.NOT_POST_OWNER);
             assertThat(reload(id)).isNotNull();
+        }
+
+        @Test
+        @DisplayName("AC-11 ロールだけ残った元管理者（TEAM_A を脱退し user_roles の ADMIN だけ残る）は、"
+                + "他人の公開済み・HIDDEN の投稿の削除・ピン・編集が不在と同じ 404 で、投稿は変わらない")
+        void ac11_roleOnlyFormerAdmin_is404() {
+            Long published = teamPost(OWNER, PostStatus.PUBLISHED);
+            Long hidden = teamPost(OWNER, PostStatus.HIDDEN);
+            for (Long id : List.of(published, hidden)) {
+                for (Op op : Op.values()) {
+                    assertSameAsAbsent(op, ROLE_ONLY_EX_ADMIN, id);
+                }
+                TimelinePostEntity after = reload(id);
+                assertThat(after).as("削除されていない").isNotNull();
+                assertThat(after.getIsPinned()).isFalse();
+                assertThat(after.getContent()).startsWith("契約投稿-");
+            }
+        }
+
+        @Test
+        @DisplayName("AC-11 ロールだけ残った元管理者は、配下配信で投稿が見えても管理資格が無いので編集・削除・ピンが 403")
+        void ac11_roleOnlyFormerAdmin_visibleViaDelivery_is403() {
+            Long parentOrg = org(null);
+            Long childOrg = org(parentOrg);
+            member(ROLE_ONLY_EX_ADMIN, ScopeType.ORGANIZATION, parentOrg, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, ROLE_ONLY_EX_ADMIN, "ADMIN", null, parentOrg);
+            leave(ROLE_ONLY_EX_ADMIN, ScopeType.ORGANIZATION, parentOrg);
+            member(ROLE_ONLY_EX_ADMIN, ScopeType.ORGANIZATION, childOrg, RoleKind.MEMBER);
+            Long id = orgPost(parentOrg, OWNER, PostDeliveryScope.DESCENDANTS);
+            for (Op op : Op.values()) {
+                assertDenied(op, ROLE_ONLY_EX_ADMIN, id, TimelineErrorCode.NOT_POST_OWNER);
+            }
+            TimelinePostEntity after = reload(id);
+            assertThat(after).isNotNull();
+            assertThat(after.getIsPinned()).isFalse();
         }
 
         @Test
