@@ -648,6 +648,18 @@ PR #5979 に `origin/main`（分岐後の 144 コミット）を取り込んだ�
 
 再実測（`c594dd6f0d`、再生成モード）: 試験 145 本すべて緑、違反 183 件、要求 5416 件、到達率は 5 区分すべて 80% 以上（ADMIN 90.4%・DELEGATED 87.5%・PUBLIC 96.4%・SCOPE_MEMBER 81.8%・SELF 87.6%）。集計の試験 39 本すべて緑。
 
+### 認可 P1 の是正を取り込んだ再実測（2026-12-23、CMP-261216-0922）
+
+タイムラインの新規投稿・編集・削除・ピン（CMP-261216-0922・0924）、投票の選択肢（0923）、掲示板の添付削除（0925・0926）の是正を1本に統合し、巡回の台帳類を実装に合わせて直した。
+
+- **分類台帳の区分を直した（5 行）**: T6 `POST /api/v1/timeline/posts` は DELEGATED → SCOPE_MEMBER（MEMBER 以上なら権限名なしで投稿可。マスター裁定 D1。配下配信の指定だけ管理＝BRANCH_ESCALATION）。T8 `PATCH /api/v1/timeline/posts/{id}` は DELEGATED → SCOPE_MEMBER（編集は本人のみ。D5）。T9 `DELETE /api/v1/timeline/posts/{id}`・T11 `POST /api/v1/timeline/posts/{id}/pin` は ADMIN → DELEGATED（ADMIN か `MANAGE_POSTS` 付き DEPUTY。削除は本人も。D2）。B58 `DELETE /api/v1/bulletin/attachments/{id}` は ADMIN → DELEGATED（ADMIN か `MANAGE_CONTENT` 付き DEPUTY。本人は所属を外れても可。D4）。区分は 116 行が DELEGATED になった。
+- **委譲の契約表**: T6・T8 の 2 行を外し、T9（B 型・`MANAGE_POSTS`・権限なし DEPUTY は拒否・作成者本人の経路あり）、T11（B 型・`MANAGE_POSTS`・拒否・経路なし）、B58（B 型・`MANAGE_CONTENT`・本番 seed の既定権限で許可〔DEFAULT〕・作成者本人の経路あり）を足した。作成者本人の経路の資源にタイムライン投稿を足した（`PatrolResources.AUTHOR_KINDS`。掲示板の添付は資源の種別自体が無いので「資源未対応」で飛ぶ）。
+- **子資源の要否表**: タイムラインの削除・編集・ピンと掲示板の添付削除を「秘匿済み」にし、区分の列を分類台帳に揃えた。
+- **個別契約（`PatrolPrincipalContracts`）**: T6 に MEMBER の許可、T8 に ADMIN（本人）の正常対照と MEMBER・権限なし DEPUTY・委譲 DEPUTY の 403、T9・T11 に MEMBER・SUPPORTER の 403 と GUEST の 404 を足した。DELEGATED 区分は MEMBER・SUPPORTER・GUEST を拒否主体にしないので、ADMIN 区分のときに見ていた拒否をここで残す。T9・T11 は SUPPORTER に見える組織 A の通常投稿で叩く（チーム A の投稿は SUPPORTER に見えず 404 になり、403 の判定に届かない）。
+- **例外台帳から 8 行を消した（183 行 → 175 行）**: `DELETE`・`PATCH /api/v1/timeline/posts/{id}` と `POST /api/v1/timeline/posts/{id}/pin` の `CHILD_EXISTENCE_HIDING`（別テナント管理者・非所属の 2 行ずつ。見えない投稿が不在と同じ 404 になった）、`POST /api/v1/timeline/posts` の `SUPPORTER`・`CONTRACT_DENY_2XX` と `WRITE_STATE_CHANGED`（SUPPORTER の新規投稿が 403 になり、状態も変わらない）。足した行は無い。返信添付一覧 GET の 2 行（`CHILD_EXISTENCE_HIDING`）は今回の範囲外で残る。投票（T14）は分類台帳の外。
+
+再実測（`20a5c4b5dc`、WSL2・Docker）: 巡回の試験 145 本すべて緑、違反 175 件＝例外台帳 175 行（新しい違反 0・台帳にあって出なかった 0）、要求 5426 件、到達率は 5 区分すべて 80% 以上（ADMIN 90.4%・DELEGATED 87.5%・PUBLIC 96.4%・SCOPE_MEMBER 81.8%・SELF 87.6%）、作成者本人の経路 13/13 成立（B58 の 1 行は資源未対応）、集計の検算は全件一致、集計の試験 39 本すべて緑。掲示板の添付は巡回が実在の添付を作らないので、B58 の正常対照・子資源の比較は「入力生成不能」のまま（是正の確かめは掲示板の IT による）。
+
 ### 所要（AC-23）
 
 WSL2・Docker・OpenJDK 21 で、`authzPatrolTest` の Gradle 全体（コンパイルを含む）は **8 分 36 秒**（目標 15 分以内）。検分の指摘を直した後の再実測（`--no-daemon`、`gradle-turnstile.sh` 経由、`verification-run.mjs` の検証コピー）: 1回目の修正（`0aa213176a`）は通常モード **8 分 27 秒**（140 試験すべて緑・違反 184＝台帳 184、巡回本体〔`meta millis` の 4 shard 合計〕約 123 秒）、再生成モード 10 分 15 秒（同 約 126 秒）。2回目の修正は、再生成モード 10 分 0 秒（`50f2387abb`、141 試験すべて緑）、通常モード **10 分 2 秒**（`e8fa3218fa`、141 試験すべて緑・違反 184＝台帳 184、巡回本体 約 120 秒。検査件数は再生成モードと同じ）。3回目の修正は、再生成モード 10 分 40 秒（`22782f9155`、143 試験すべて緑）、通常モード **8 分 48 秒**（`d71af09c01`、143 試験すべて緑・違反 185＝台帳 185、巡回本体 約 122 秒。作成者本人の経路の 12 要求が増えた）。5回目の指摘の修正（`33fc8ac983`）は通常モード **13 分 3 秒**（145 試験すべて緑・違反 185＝台帳 185・集計の検算は全件一致〔5 区分の到達率すべて 80% 以上、DELEGATED 14/16＝87.5%〕、巡回本体 約 148 秒）。同じ WSL で別の担当の実機 E2E（Spring Boot・Nuxt・Playwright）が並行して動いていた（load average 約 3）ための伸びで、巡回の要求数は変わっていない。main 取り込み後（2026-12-22）は、再生成モード 10 分 48 秒（`c594dd6f0d`、145 試験すべて緑）、通常モード **11 分 13 秒**（`d2f45d1574`、145 試験すべて緑・違反 183＝台帳 183・集計の検算は全件一致）。
