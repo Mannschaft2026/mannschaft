@@ -49,8 +49,6 @@ GET	/api/v1/dashboard/team/{teamPublicId}/action-required	CROSS_TENANT_ADMIN	EXI
 GET	/api/v1/dashboard/team/{teamSlug}/admin-action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/team/{teamSlug}/admin-business-alert	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/team/{teamSlug}/admin-member-stats	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/gallery/albums	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/gallery/albums	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/me/schedules/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SCHEDULE_022 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/me/schedules/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SCHEDULE_022 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{orgPublicId}/schedule-keeps	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_KEEP_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
