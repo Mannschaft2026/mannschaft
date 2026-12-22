@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
  *   <li>投稿が不在・削除済み → 404 {@link TimelineErrorCode#POST_NOT_FOUND}</li>
  *   <li>呼び出し者に見えず（{@link TimelinePostVisibilityAccessGuard#isVisible}）、D3 の例外にも当たらない → 404
  *       （不在と同じ応答にして存在を秘匿する）。例外は「本人による自分の投稿の削除（所属を外れていても）」と
- *       「ADMIN・MANAGE_POSTS 付き DEPUTY_ADMIN による自スコープの HIDDEN 投稿の削除・ピン留め」</li>
+ *       「ADMIN・MANAGE_POSTS 付き DEPUTY_ADMIN による自スコープの HIDDEN 投稿の操作（削除・ピン留めは可、編集は 3 で 403）」</li>
  *   <li>資格なし → 403 {@link TimelineErrorCode#NOT_POST_OWNER}</li>
  *   <li>努力由来の投稿の既存の操作禁止（呼び出し側の {@code TimelineEffortOperationGuard}）</li>
  * </ol>
@@ -84,9 +84,9 @@ public class TimelinePostAccessGuard {
             // D3: 所属を外れた本人も、見えなくなった自分の投稿を削除できる
             return;
         }
-        if (operation != ManagementOperation.EDIT && post.getStatus() == PostStatus.HIDDEN
-                && isScopeManager(userId, post)) {
-            // D3: 管理者は自スコープの HIDDEN 投稿を削除できる。ピン留めは改修前の挙動（管理者に許可）を維持する
+        if (post.getStatus() == PostStatus.HIDDEN && isScopeManager(userId, post)) {
+            // D3: 管理者は自スコープの HIDDEN 投稿を削除できる。到達は全操作に認め、編集は判定順 3 で 403 に、
+            // ピン留めは改修前の挙動（管理者に許可）のまま判定順 3 で通す（AC-10 改2 の期待値表）
             return;
         }
         throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);

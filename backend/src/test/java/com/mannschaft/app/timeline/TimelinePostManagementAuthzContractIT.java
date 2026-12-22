@@ -594,6 +594,14 @@ class TimelinePostManagementAuthzContractIT extends AbstractMySqlIntegrationTest
         }
 
         @Test
+        @DisplayName("AC-10 脱退後の本人の HIDDEN への編集・ピンは、見えないので不在と同じ 404")
+        void ac10_leftOwnerOnHidden_editPin_is404() {
+            Long id = teamPost(LEFT_OWNER, PostStatus.HIDDEN);
+            assertSameAsAbsent(Op.EDIT, LEFT_OWNER, id);
+            assertSameAsAbsent(Op.PIN, LEFT_OWNER, id);
+        }
+
+        @Test
         @DisplayName("AC-10 ADMIN・MANAGE_POSTS 付き DEPUTY は他人の HIDDEN を削除できる。編集は 403、ピンは実測どおり 200")
         void ac10_adminOnHidden() {
             for (Long user : List.of(ADMIN, DEPUTY_WITH)) {
