@@ -1,7 +1,10 @@
 package com.mannschaft.app.reservation;
 
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.reservation.entity.ReservationSlotTemplateEntity;
+import com.mannschaft.app.team.api.TeamTimezoneResolverApi;
 import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.repository.TeamRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -11,7 +14,11 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
@@ -19,6 +26,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 /**
  * チーム TZ 対応・日跨ぎ予約枠（CMP-260822-1730）の受け入れ条件を、
@@ -165,12 +173,14 @@ class OvernightReservationTeamTimezoneAcceptanceTest {
     @Test
     @DisplayName("AC-12: チーム TZ の DST gap/overlap 規約が決定的に検証される")
     void ac12_dstPolicyIsExplicit() {
-        Path resolver = Path.of("src/main/java/com/mannschaft/app/common/timezone/TeamTimezoneResolver.java");
-        assertThat(Files.exists(resolver)).isTrue();
-        String source = read(resolver);
-        assertThat(source).contains("gap");
-        assertThat(source).contains("overlap");
-        assertThat(source).contains("ZoneOffsetTransition");
+        var resolver = new TeamTimezoneResolver(new TeamTimezoneResolverApi(
+                new com.mannschaft.app.team.service.TeamTimezoneResolver(mock(TeamRepository.class))));
+        ZoneId newYork = ZoneId.of("America/New_York");
+
+        assertThatThrownBy(() -> resolver.toInstant(LocalDate.of(2026, 3, 8), LocalTime.of(2, 30), newYork))
+                .isInstanceOf(DateTimeException.class);
+        assertThat(resolver.toInstant(LocalDate.of(2026, 11, 1), LocalTime.of(1, 30), newYork))
+                .isEqualTo(Instant.parse("2026-11-01T05:30:00Z"));
     }
 
     @Test

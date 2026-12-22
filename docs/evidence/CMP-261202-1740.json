@@ -14,11 +14,11 @@
       "tests": [
         {
           "name": "AC-1/3/4: チーム記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9980589ad6f18a12c05548a3610e7dc6a50e762c/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "AC-2/3/4: 組織記事（論理削除済みを含む）は作者・ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・SYSTEM_ADMIN の誰が、どの状態の記事を、チーム・組織のどちらへ共有しようとしても不存在と本文まで同一の 404 CMS_001。行は増えない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9980589ad6f18a12c05548a3610e7dc6a50e762c/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "異常系(CMP-261202-1740): チーム記事は作者でも不存在と同一の404(CMS_001)。書込の門より前に落ち、save されない",
@@ -40,11 +40,11 @@
       "tests": [
         {
           "name": "AC-5: チーム・組織記事 ID＋不適格な共有先（未所属・不在）は不存在の記事 ID＋同じ共有先と同一の 404 CMS_024/025。入力の形が不正（未指定・両方指定）も不存在の記事 ID と同一の 400 COMMON_001",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9980589ad6f18a12c05548a3610e7dc6a50e762c/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "AC-6: 未ログインは個人・チーム・組織記事のいずれも不存在の記事 ID と同一の 401、行は増えない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9980589ad6f18a12c05548a3610e7dc6a50e762c/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "実機: 未ログイン・未所属の共有先・入力の形（J4c・J6・A1d・A5）",
@@ -58,7 +58,7 @@
       "tests": [
         {
           "name": "AC-7: 個人記事の回帰。作者は所属チーム・組織へ 201 で 1 行ずつ。他人（共有先チームの ADMIN を含む）は下書きなら 404 CMS_001、公開なら 403 COMMON_002 で行なし",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/9980589ad6f18a12c05548a3610e7dc6a50e762c/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "AC-6: 予約中記事は共有できず、公開コメントも受け付けない",

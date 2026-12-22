@@ -392,7 +392,8 @@ class DateTimeAndZoneGuardTest {
     // OrganizationNotificationBalanceEntity（1→0）の無引数nowを返済（1632→1630）。
     // CMP-261021-1345: 未知端末通知の是正で Auth2faService#issueTokenPair を削除し、無引数nowを返済（3→2、1630→1629）。
     // CMP-261202-1736 再取り込み: main の 1629 に本ブランチの BlogPostShareService 返済 -1 を合算（1629→1628）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1627;
+    // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その無引数nowを返済（1→0、1627→1626）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1625;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を
@@ -406,7 +407,8 @@ class DateTimeAndZoneGuardTest {
     // ParentalConsentReleaseBatchService の BATCH_ZONE（ZoneId.of("Asia/Tokyo")）を返済（1→0、45→44）。
     // CMP-261203-1211 PR-2: ShiftAutoArchiveBatchService の ZoneId リテラルを ShiftArchivePolicy.ZONE（SERVER_ZONE 共通定数）へ寄せて返済（44→43）。
     private static final int EXPECTED_FROZEN_ZONE_LITERAL = 43;
-    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2651;
+    // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その LocalDateTime フィールドを返済（1→0、2651→2650）。
+    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2650;
 
     // ────────────────────────────────────────────────────────────
     // 検出本体（package-private: スキャンロジックテストから直接呼び出す）

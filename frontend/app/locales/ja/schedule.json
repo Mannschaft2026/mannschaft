@@ -1,5 +1,8 @@
 {
   "schedule": {
+    "operation": { "update": "スケジュール更新", "create": "スケジュール作成", "detail": "予定詳細" },
+    "dayEvents": "{date} の予定",
+    "noDayEvents": "予定はありません",
     "form": {
       "createEvent": "イベントを作成",
       "editEvent": "イベントを編集",

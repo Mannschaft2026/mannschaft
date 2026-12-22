@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "checkName": "既存validator overlay宣言部分限定検査（通常validator全体ではない）",
+  "sourceHead": "7828999f8d2ca62a295249493105f2935caeff37",
+  "mergeHeadBeforeEvidence": "073d01cb8ee2731e1be4084c361cd7e30c09bf10",
+  "oldCanonicalAllFieldsPreserved": true,
+  "generatedOutsideOverlayDeepEqual": true,
+  "generatedOverlayCanonicalDeepEqual": true,
+  "syncDetails": {
+    "personas": {
+      "oldDataCount": 97,
+      "canonicalOldCount": 115,
+      "canonicalAddedIds": [
+        "ALIC-CMP1602-R1-20261202",
+        "ALIC-CMP1602-R2-20261202",
+        "ALIC-CMP1602-R3-20261202",
+        "ALIC-CMP2258-R1-20261205",
+        "ALIC-CMP2258-R2-20261205",
+        "ALIC-CMP2258-R3-20261205",
+        "ALIC-CMP2258-R4-20261205",
+        "ALIC-CMP0222-R1-20261206",
+        "ALIC-CMP0222-R2-20261206",
+        "ALIC-CMP0222-R3-20261206",
+        "ALIC-CMP1211-R1-20261209",
+        "ALIC-CMP1211-R2-20261209",
+        "ALIC-CMP1211-R3-20261209",
+        "ALIC-CMP1211-R4-20261209",
+        "ALIC-CMP1211-R5-20261209",
+        "ALIC-CMP2235-R1-20261215",
+        "ALIC-CMP2235-R2-20261215",
+        "ALIC-CMP2235-R3-20261215"
+      ],
+      "oldDataOnlyIds": [],
+      "overlappingChangedIds": [],
+      "currentAddedIds": [
+        "ALIC-CMP2609050514-R1-20261220",
+        "ALIC-CMP2609050514-R2-20261220",
+        "ALIC-CMP2609050514-R3-20261220"
+      ]
+    },
+    "journeys": {
+      "oldDataCount": 97,
+      "canonicalOldCount": 115,
+      "canonicalAddedIds": [
+        "ALIC-CMP1602-R1-20261202-J1",
+        "ALIC-CMP1602-R2-20261202-J1",
+        "ALIC-CMP1602-R3-20261202-J1",
+        "ALIC-CMP2258-R1-20261205-J1",
+        "ALIC-CMP2258-R2-20261205-J1",
+        "ALIC-CMP2258-R3-20261205-J1",
+        "ALIC-CMP2258-R4-20261205-J1",
+        "ALIC-CMP0222-R1-20261206-J1",
+        "ALIC-CMP0222-R2-20261206-J1",
+        "ALIC-CMP0222-R3-20261206-J1",
+        "ALIC-CMP1211-R1-20261209-J1",
+        "ALIC-CMP1211-R2-20261209-J1",
+        "ALIC-CMP1211-R3-20261209-J1",
+        "ALIC-CMP1211-R4-20261209-J1",
+        "ALIC-CMP1211-R5-20261209-J1",
+        "ALIC-CMP2235-R1-20261215-J1",
+        "ALIC-CMP2235-R2-20261215-J1",
+        "ALIC-CMP2235-R3-20261215-J1"
+      ],
+      "oldDataOnlyIds": [],
+      "overlappingChangedIds": [],
+      "currentAddedIds": [
+        "ALIC-CMP2609050514-R1-20261220-J1",
+        "ALIC-CMP2609050514-R2-20261220-J1",
+        "ALIC-CMP2609050514-R3-20261220-J1"
+      ]
+    },
+    "insights": {
+      "oldDataCount": 164,
+      "canonicalOldCount": 201,
+      "canonicalAddedIds": [
+        "ALIC-CMP1602-R2-20261202-I001",
+        "ALIC-CMP1602-R2-20261202-I002",
+        "ALIC-CMP1602-R2-20261202-I003",
+        "ALIC-CMP1602-R2-20261202-I004",
+        "ALIC-CMP1602-R2-20261202-I005",
+        "ALIC-CMP1602-R2-20261202-I006",
+        "ALIC-CMP1602-R2-20261202-I007",
+        "ALIC-CMP1602-R3-20261202-I008",
+        "ALIC-CMP1602-R3-20261202-I009",
+        "ALIC-CMP2258-R1-20261205-I001",
+        "ALIC-CMP2258-R1-20261205-I002",
+        "ALIC-CMP2258-R2-20261205-I001",
+        "ALIC-CMP2258-R3-20261205-I001",
+        "ALIC-CMP2258-R3-20261205-I002",
+        "ALIC-CMP2258-R3-20261205-I003",
+        "ALIC-CMP2258-R3-20261205-I004",
+        "ALIC-CMP2258-R4-20261205-I001",
+        "ALIC-CMP2258-R4-20261205-I002",
+        "ALIC-CMP2258-R4-20261205-I003",
+        "ALIC-CMP2258-R1-20261205-I003",
+        "ALIC-CMP2258-R1-20261205-I004",
+        "ALIC-CMP2258-R1-20261205-I005",
+        "ALIC-CMP2258-R3-20261205-I005",
+        "ALIC-CMP2258-R3-20261205-I006",
+        "ALIC-CMP0222-R1-20261206-I001",
+        "ALIC-CMP0222-R3-20261206-I001",
+        "ALIC-CMP0222-R2-20261206-I001",
+        "ALIC-CMP0222-R2-20261206-I002",
+        "ALIC-CMP0222-R2-20261206-I003",
+        "ALIC-CMP0222-R3-20261206-I002",
+        "ALIC-CMP0222-R3-20261206-I003",
+        "ALIC-CMP1211-R1-20261209-I001",
+        "ALIC-CMP1211-R4-20261209-I001",
+        "ALIC-CMP1211-R4-20261209-I002",
+        "ALIC-CMP1211-R4-20261209-I003",
+        "ALIC-CMP2235-R1-20261215-I001",
+        "ALIC-CMP2235-R2-20261215-I001"
+      ],
+      "oldDataOnlyIds": [],
+      "overlappingChangedIds": [],
+      "currentAddedIds": [
+        "AUTH0514-R1-TODO-LABEL",
+        "AUTH0514-R123-CLOSED-CALLS",
+        "AUTH0514-R3-SMALL-CONTROLS"
+      ]
+    }
+  },
+  "existingValidatorOverlayPart": {
+    "residentOverlayAccepted": true,
+    "emptyInsightsAccepted": true,
+    "syntheticBaselineAccepted": true,
+    "multipleSourceHeadsAndRunsAccepted": true,
+    "invalidOverlaysRejected": 10
+  },
+  "normalGenerator": {
+    "exitCode": 1,
+    "reason": "Phase2分類が現45機能と能力集合へ一致しない（既存）"
+  },
+  "normalValidator": {
+    "exitCode": 1,
+    "reason": "CMP正本行数と参照抽出数が不一致 L79（既存）"
+  },
+  "normalSelfTestOverlay": {
+    "exitCode": 1,
+    "reason": "同L79でoverlay検査到達前に停止"
+  },
+  "oldTopRunIdUnchanged": true,
+  "oldTopEnvironmentUnchanged": true,
+  "newRecordsTrustedFalse": true,
+  "coveragePassed": false,
+  "notes": "旧data97/97/164から既存正本115/115/201への同期と今回3/3/3追加を分離。共通IDの値変更0・削除0。通常生成・通常validator全体の合格ではない。"
+}

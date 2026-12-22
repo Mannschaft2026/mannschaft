@@ -72,12 +72,6 @@ interface BlogSettings {
   theme: string | null
 }
 
-interface BlogShareResponse {
-  id: number
-  platform: string
-  sharedAt: string
-}
-
 export function useBlogApi() {
   const api = useApi()
 
@@ -255,6 +249,14 @@ export function useBlogApi() {
     return api<{ data: BlogPostResponse }>(`/api/v1/blog/posts/${postId}/edit-source`)
   }
 
+  /**
+   * 自分の個人記事の名義（identity）を取る。名義（REAL_NAME / SOCIAL_PROFILE）は作者向けのこの API だけが返し、
+   * edit-source の応答には含まれない（CMP-261008-1704）。
+   */
+  async function getMyPostIdentity(postId: number) {
+    return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}`)
+  }
+
   async function createMyPost(body: BlogCreateInput) {
     return api<{ data: BlogPostResponse }>('/api/v1/users/me/blog/posts', {
       method: 'POST',
@@ -292,17 +294,6 @@ export function useBlogApi() {
 
   async function selfReviewPost(postId: number, body: Record<string, unknown>) {
     return api<{ data: BlogPostResponse }>(`/api/v1/users/me/blog/posts/${postId}/self-review`, { method: 'PATCH', body })
-  }
-
-  async function sharePost(postId: number, body: Record<string, unknown>) {
-    return api<{ data: BlogShareResponse }>(`/api/v1/users/me/blog/posts/${postId}/share`, {
-      method: 'POST',
-      body,
-    })
-  }
-
-  async function deleteShare(postId: number, shareId: number) {
-    return api(`/api/v1/users/me/blog/posts/${postId}/shares/${shareId}`, { method: 'DELETE' })
   }
 
   // === User Blog Settings ===
@@ -364,14 +355,13 @@ export function useBlogApi() {
     deleteSeries,
     getMyPosts,
     getEditablePost,
+    getMyPostIdentity,
     createMyPost,
     updateMyPost,
     patchPublicVisible,
     deleteMyPost,
     publishMyPost,
     selfReviewPost,
-    sharePost,
-    deleteShare,
     getMyBlogSettings,
     updateMyBlogSettings,
     getUserPosts,

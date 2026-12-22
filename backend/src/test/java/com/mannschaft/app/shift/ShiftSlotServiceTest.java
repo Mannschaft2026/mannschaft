@@ -13,6 +13,7 @@ import com.mannschaft.app.shift.repository.ShiftPositionRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
 import com.mannschaft.app.shift.service.ShiftSlotService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.inOrder;
@@ -69,6 +71,9 @@ class ShiftSlotServiceTest {
 
     @Mock
     private ShiftScheduleRepository scheduleRepository;
+
+    @Mock
+    private ShiftPublicationReservationService publicationReservations;
 
     @Mock
     private com.mannschaft.app.shift.repository.ShiftAssignmentRepository assignmentRepository;
@@ -106,6 +111,9 @@ class ShiftSlotServiceTest {
      */
     @BeforeEach
     void setUpParentSchedule() {
+        // 書き込みのポジション検証（所属チームのポジションか）は既定で通す。越境の拒否は ShiftSlotPositionTeamBoundaryIT が固定する
+        lenient().when(positionRepository.findByIdInAndTeamId(any(), any()))
+                .thenAnswer(inv -> List.of(createPositionEntity()));
         lenient().when(wallClock.instant()).thenReturn(Instant.parse("2026-09-29T12:00:00Z"));
         lenient().when(wallClock.getZone()).thenReturn(ZoneId.of("Asia/Tokyo"));
         lenient().when(scheduleRepository.findById(SCHEDULE_ID)).thenReturn(Optional.of(
@@ -128,10 +136,13 @@ class ShiftSlotServiceTest {
     }
 
     private ShiftPositionEntity createPositionEntity() {
-        return ShiftPositionEntity.builder()
+        ShiftPositionEntity position = ShiftPositionEntity.builder()
                 .teamId(1L)
                 .name("キッチン")
                 .build();
+        // 一括取得（findAllById）の結果は id で突き合わせるため id を持たせる
+        ReflectionTestUtils.setField(position, "id", POSITION_ID);
+        return position;
     }
 
     // ========================================
@@ -149,8 +160,8 @@ class ShiftSlotServiceTest {
             ShiftSlotEntity entity = createSlotEntity();
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
                     .willReturn(List.of(entity));
-            given(positionRepository.findById(POSITION_ID))
-                    .willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findByIdInAndTeamId(any(), any()))
+                    .willReturn(List.of(createPositionEntity()));
 
             // When
             List<ShiftSlotResponse> result = shiftSlotService.listSlots(SCHEDULE_ID, true);
@@ -278,7 +289,7 @@ class ShiftSlotServiceTest {
             ReflectionTestUtils.setField(slot, "assignedUserIds", "[7]");
             given(slotRepository.findByScheduleIdOrderBySlotDateAscStartTimeAsc(SCHEDULE_ID))
                     .willReturn(List.of(slot));
-            given(positionRepository.findById(POSITION_ID)).willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findByIdInAndTeamId(any(), any())).willReturn(List.of(createPositionEntity()));
 
             // 未公開
             given(scheduleRepository.findById(SCHEDULE_ID))
@@ -315,7 +326,7 @@ class ShiftSlotServiceTest {
                     POSITION_ID, 2, "午前シフト");
             ShiftSlotEntity savedEntity = createSlotEntity();
             given(slotRepository.save(any(ShiftSlotEntity.class))).willReturn(savedEntity);
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
@@ -374,8 +385,8 @@ class ShiftSlotServiceTest {
 
             ShiftSlotEntity savedEntity = createSlotEntity();
             given(slotRepository.saveAll(anyList())).willReturn(List.of(savedEntity, savedEntity));
-            given(positionRepository.findById(POSITION_ID))
-                    .willReturn(Optional.of(createPositionEntity()));
+            given(positionRepository.findByIdInAndTeamId(any(), any()))
+                    .willReturn(List.of(createPositionEntity()));
 
             // When
             List<ShiftSlotResponse> result = shiftSlotService.bulkCreateSlots(SCHEDULE_ID, req);
@@ -403,7 +414,7 @@ class ShiftSlotServiceTest {
                     null, LocalTime.of(10, 0), null, null, 3, null, "更新メモ");
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(entity));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willReturn(entity);
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
@@ -446,7 +457,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(entity));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willReturn(entity);
             given(assignmentRepository.findAllBySlotId(SLOT_ID)).willReturn(List.of());
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
@@ -502,7 +513,7 @@ class ShiftSlotServiceTest {
 
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
@@ -535,7 +546,7 @@ class ShiftSlotServiceTest {
 
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             // When
@@ -581,7 +592,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
             given(assignmentRepository.findAllBySlotId(SLOT_ID)).willReturn(List.of());
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
@@ -611,7 +622,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
             given(assignmentRepository.findAllBySlotId(SLOT_ID)).willReturn(List.of(history));
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
@@ -637,7 +648,7 @@ class ShiftSlotServiceTest {
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
             given(assignmentRepository.findAllBySlotId(SLOT_ID)).willReturn(List.of(history));
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(
@@ -654,7 +665,7 @@ class ShiftSlotServiceTest {
             ShiftSlotEntity existing = slotWithAssignments("[101]");
             given(slotRepository.findById(SLOT_ID)).willReturn(Optional.of(existing));
             given(slotRepository.save(any(ShiftSlotEntity.class))).willAnswer(inv -> inv.getArgument(0));
-            given(positionRepository.findById(POSITION_ID))
+            given(positionRepository.findByIdAndTeamId(eq(POSITION_ID), any()))
                     .willReturn(Optional.of(createPositionEntity()));
 
             shiftSlotService.patchSlotAssignments(

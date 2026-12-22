@@ -664,6 +664,14 @@ public class MatchStatsAggregationService {
     }
 
     /**
+     * 閲覧者が親チーム上限を越えるか（区分 (b)。SYSTEM_ADMIN も免除しない。CMP-261124-0159 PR-ALIC-BE）。
+     * 試合統計の Controller は門を注入できない（D-5 の凍結キー）ため、{@link #canViewTeamMatchContent} と同じく本サービスを経由する。
+     */
+    public boolean isViewerBeyondTeamContentCap(Long viewerUserId, Long teamId) {
+        return matchService.isViewerBeyondTeamContentCap(viewerUserId, teamId);
+    }
+
+    /**
      * 記録主体チームが非公開チームで、閲覧者が親チーム上限を越える試合を除く（CMP-261124-0159）。
      *
      * <p>統計・タイムラインの母集団（{@code findForTeamStats} / {@code findForUserStats}）は、対象チームが対戦相手である

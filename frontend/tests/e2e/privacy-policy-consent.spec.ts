@@ -7,10 +7,11 @@
  * AC-7: チェック済みで登録すると POST body に正しいフィールドが含まれる
  * AC-8: 実際に登録すると DB に同意日時が記録される
  */
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { test, expect } from '@playwright/test'
 import { waitForHydration } from './helpers/wait'
 import { fillInput, fillPassword } from './helpers/form'
+import { unverifiedFixtureEmailLookup } from './fixtures/protected-user-identity'
 
 // ─────────────────────────────────────────────
 // AC-5: /privacy ページが認証不要でアクセス可能
@@ -145,7 +146,7 @@ test.describe('AC-8: 実際に登録すると DB に privacy_policy_accepted_at 
   test('登録成功後 MySQL の privacy_policy_accepted_at が NOT NULL かつ version が 1.1.0 になる', async ({
     page,
   }) => {
-    const uniqueEmail = `e2e-ac8-${Date.now()}@example.com`
+    const uniqueEmail = `e2e-ac8-${Date.now()}@test.mannschaft.local`
 
     await page.goto('/register')
     await waitForHydration(page)
@@ -179,18 +180,19 @@ test.describe('AC-8: 実際に登録すると DB に privacy_policy_accepted_at 
       timeout: 10_000,
     })
 
-    // MySQL で当該 email の同意記録を確認
-    // WSL2 経由で docker exec
-    const escapedEmail = uniqueEmail.replace(/'/g, "\\'")
-    let dbResult: string
-    try {
-      dbResult = execSync(
-        `wsl.exe -e docker exec mannschaft-mysql mysql -u root -proot mannschaft -sN -e "SELECT CONCAT(IFNULL(privacy_policy_accepted_at,'NULL'), '|', IFNULL(privacy_policy_version,'NULL')) FROM users WHERE email='${escapedEmail}' LIMIT 1;"`,
-        { encoding: 'utf-8', timeout: 15_000 },
-      ).trim()
-    } catch (err) {
-      throw new Error(`MySQL クエリ失敗: ${String(err)}`)
+    // 未認証のためログインせず、現行の照合列でこの実行の利用者の同意記録を確認する。
+    const sql = (statement: string): string => {
+      const args = ['exec', '-i', 'mannschaft-mysql', 'mysql', '-u', 'root', '-proot',
+        '--default-character-set=utf8mb4', '--raw', '-BN', 'mannschaft']
+      return (process.platform === 'win32'
+        ? execFileSync('wsl.exe', ['-e', 'docker', ...args], { input: statement, encoding: 'utf8', timeout: 15_000 })
+        : execFileSync('docker', args, { input: statement, encoding: 'utf8', timeout: 15_000 })).trim()
     }
+    const emailLookup = unverifiedFixtureEmailLookup(sql, uniqueEmail)
+    const dbResult = sql(
+      "SELECT CONCAT(IFNULL(privacy_policy_accepted_at,'NULL'), '|', IFNULL(privacy_policy_version,'NULL')) "
+      + `FROM users WHERE email_lookup = '${emailLookup}' AND deleted_at IS NULL;`,
+    )
 
     // 結果が取得できること（行が存在すること）
     expect(dbResult).not.toBe('')

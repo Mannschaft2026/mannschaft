@@ -15,7 +15,9 @@ const router = useRouter()
 const recruitmentApi = useRecruitmentApi()
 const { resolveOrganizationNumericId } = useOrganizationNumericId()
 const { error, success } = useNotification()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+const { isAdminOrDeputy, loadPermissions, can, roleResolved, roleLoadFailed } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+// 札の作成は MANAGE_RECRUITMENTS で認可する（CMP-261005-2105）。取得中・取得失敗は不可として扱う。
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
 
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
@@ -42,6 +44,7 @@ async function loadListings() {
 }
 
 function goToCreate() {
+  if (!canCreateListing.value) return
   void router.push(routes.value.create)
 }
 
@@ -100,11 +103,11 @@ watch(
           class="mt-4"
           :label="t('market.action.post')"
           icon="pi pi-plus"
-          :disabled="!isAdminOrDeputy"
+          :disabled="!canCreateListing"
           :data-testid="`market-${scopeType}-post-link`"
           @click="goToCreate"
         />
-        <p v-if="!isAdminOrDeputy" class="mt-2 text-sm text-surface-500">
+        <p v-if="!canCreateListing" class="mt-2 text-sm text-surface-500">
           {{ t('market.management.permissionRequired') }}
         </p>
       </section>

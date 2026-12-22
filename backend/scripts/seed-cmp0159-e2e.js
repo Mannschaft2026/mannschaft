@@ -6,7 +6,7 @@
  *
  * 使い方（実行 ID は JST の YYMMDDHHmm など、実行ごとに一意の英数字）:
  *   node backend/scripts/seed-cmp0159-e2e.js users --run-id 2612121530
- *       5 区分のログインアカウント（管理者・メンバー・サポーター・ゲスト・部外者・他テナントの管理者）を作る。
+ *       ログインアカウント（管理者・メンバー・サポーター・ゲスト・部外者・他テナントの管理者・ロールだけ残った元管理者・副管理者）を作る。
  *       メールは e2e-0159-<役割>-<実行ID>@test.mannschaft.local。パスワードは E2E_PASSWORD（既定 TestPass2026!）。
  *   node backend/scripts/seed-cmp0159-e2e.js register-team --run-id 2612121530 --slug e2e-0159-2612121530-private
  *       UI / API で作った使い捨てチーム（slug は e2e-0159-<実行ID> で始まること）を記録する（チームは変更しない）。
@@ -14,6 +14,12 @@
  *       是正前データを模したフィクスチャ（(b)）。記録済みの非公開チーム（visibility = MEMBERS_AND_ABOVE）に、
  *       サポーターの在籍（memberships の role_kind = SUPPORTER・left_at IS NULL。user_roles は作らない）と
  *       ゲストのロール（user_roles の GUEST。memberships は作らない）を入れる。roles.id は名前で引く。
+ *   node backend/scripts/seed-cmp0159-e2e.js guest --run-id 2612121530 --slug e2e-0159-2612121530-pub
+ *       記録済みのチーム（公開範囲は問わない）に、guest アカウントの GUEST ロール（user_roles の GUEST だけ）を入れる。
+ *       GUEST を付与する画面の流れが無いため（招待で付与できるのは MEMBER / SUPPORTER だけ）、アリシゼーションの前提データ用。
+ *   node backend/scripts/seed-cmp0159-e2e.js stale-admin --run-id 2612121530 --slug e2e-0159-2612121530-private
+ *       在籍を失ってロールだけ残った元管理者（user_roles の ADMIN だけ。memberships は作らない）を、記録済みのチームに作る。
+ *       ユーザーは users で作った staleadmin。作った行の ID は記録の staleAdminRoleIds に残す（後始末は記録したユーザーのロールとして消える）。
  *
  * 接続先: E2E_DB_HOST（既定 127.0.0.1）/ E2E_DB_PORT（3306）/ E2E_DB_USER / E2E_DB_PASSWORD / E2E_DB_NAME（mannschaft）。
  * 記録ファイルの場所は --record <path> で変えられる（scratchpad など数日で消える場所には置かない）。
@@ -25,7 +31,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const ROLES = ["admin", "member", "supporter", "guest", "outsider", "otheradmin"];
+const ROLES = ["admin", "member", "supporter", "guest", "outsider", "otheradmin", "staleadmin", "deputy", "admin2", "supporter2"];
 /** 後始末で残すと決まっている既存のテストユーザー（触れない。2026-11-21 マスター裁定）。 */
 const PROTECTED_USER_IDS = new Set([991783, 991784]);
 // ローカル開発環境の F18 暗号鍵（seed-f087-visibility-e2e.js と同じ開発用の値。本番鍵ではない）
@@ -102,24 +108,26 @@ async function connect() {
 }
 
 async function seedUsers(conn, runId, record) {
+  const { emailLookupForTest } = require("./e2e-email-lookup");
   const bcrypt = require("bcryptjs");
   const password = bcrypt.hashSync(process.env.E2E_PASSWORD ?? "TestPass2026!", 8).replace("$2b$", "$2a$");
   for (const role of ROLES) {
     const email = emailOf(role, runId);
-    const [found] = await conn.execute("SELECT id FROM users WHERE email = ?", [email]);
+    const lookup = await emailLookupForTest(conn, email);
+    const [found] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [lookup]);
     let id;
     if (found.length > 0) {
       id = Number(found[0].id);
       if (record.users[role] !== id) {
         // 記録に無い同名の行は、このスクリプトが作ったと確かめられないので使わない（後始末の対象にもしない）
-        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + email + " id=" + id);
+        throw new Error("記録に無い既存ユーザーがある（作成元不明のため中断）: " + "id=" + id);
       }
     } else {
       const [res] = await conn.execute(
-        "INSERT INTO users (email, password_hash, last_name, first_name, display_name, is_searchable, "
+        "INSERT INTO users (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name, is_searchable, "
           + "encryption_key_version, locale, timezone, status, reporting_restricted, created_at, updated_at) "
-          + "VALUES (?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
-        [email, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
+          + "VALUES (?, ?, ?, ?, ?, ?, 0, 1, 'ja', 'Asia/Tokyo', 'ACTIVE', 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+        [encryptForTest(email), lookup, password, encryptForTest("E2E0159"), encryptForTest(role), "E2E0159 " + role + " " + runId]);
       id = Number(res.insertId);
     }
     if (PROTECTED_USER_IDS.has(id)) throw new Error("保護対象のテストユーザー ID に当たった: " + id);
@@ -182,6 +190,53 @@ async function seedFixture(conn, runId, slug, record) {
   }
 }
 
+async function seedStaleAdmin(conn, runId, slug, record) {
+  const teamId = record.teams[slug];
+  if (!teamId) throw new Error("先に register-team で記録する: " + slug);
+  const [[team]] = await conn.execute("SELECT slug FROM teams WHERE id = ?", [teamId]);
+  if (team.slug !== slug) throw new Error("記録したチーム ID の slug が変わっている: " + team.slug);
+  const userId = record.users.staleadmin;
+  if (!userId) throw new Error("先に users を実行する");
+  const [memberships] = await conn.execute(
+    "SELECT id FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ? AND left_at IS NULL", [userId, teamId]);
+  if (memberships.length > 0) throw new Error("元管理者に在籍がある（ロールだけ残った状態にならない）");
+  record.staleAdminRoleIds = record.staleAdminRoleIds ?? [];
+  const adminRoleId = await roleId(conn, "ADMIN");
+  const [roles] = await conn.execute(
+    "SELECT id FROM user_roles WHERE user_id = ? AND role_id = ? AND team_id = ?", [userId, adminRoleId, teamId]);
+  if (roles.length === 0) {
+    const [res] = await conn.execute(
+      "INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) "
+        + "VALUES (?, ?, ?, NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+      [userId, adminRoleId, teamId]);
+    record.staleAdminRoleIds.push(Number(res.insertId));
+  } else if (!roles.every((r) => record.staleAdminRoleIds.includes(Number(r.id)))) {
+    throw new Error("記録に無い元管理者のロールがある（作成元不明のため中断）");
+  }
+}
+
+async function seedGuest(conn, slug, record) {
+  const teamId = record.teams[slug];
+  if (!teamId) throw new Error("先に register-team で記録する: " + slug);
+  const [[team]] = await conn.execute("SELECT slug FROM teams WHERE id = ?", [teamId]);
+  if (team.slug !== slug) throw new Error("記録したチーム ID の slug が変わっている: " + team.slug);
+  const guestId = record.users.guest;
+  if (!guestId) throw new Error("先に users を実行する");
+  record.guestRoleIds = record.guestRoleIds ?? [];
+  const guestRoleId = await roleId(conn, "GUEST");
+  const [roles] = await conn.execute(
+    "SELECT id FROM user_roles WHERE user_id = ? AND role_id = ? AND team_id = ?", [guestId, guestRoleId, teamId]);
+  if (roles.length === 0) {
+    const [res] = await conn.execute(
+      "INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) "
+        + "VALUES (?, ?, ?, NULL, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+      [guestId, guestRoleId, teamId]);
+    record.guestRoleIds.push(Number(res.insertId));
+  } else if (!roles.every((r) => record.guestRoleIds.includes(Number(r.id)))) {
+    throw new Error("記録に無いゲストのロールがある（作成元不明のため中断）");
+  }
+}
+
 /**
  * サブコマンドを 1 トランザクションで実行する。作った行の ID を記録ファイルへ書いて確かに保存できたことを確かめてから
  * コミットする（記録に無い行を DB に残さない）。保存に失敗したら DB をロールバックし、記録も元の内容へ戻す（CMP-261124-0159 PR-Z）。
@@ -190,9 +245,12 @@ async function run(command, opts, conn, file, record) {
   const before = JSON.stringify(record);
   try {
     await conn.beginTransaction();
+    await require("./e2e-email-lookup").verifyEmailLookupState(conn);
     if (command === "users") await seedUsers(conn, opts["run-id"], record);
     if (command === "register-team") await registerTeam(conn, opts["run-id"], opts.slug, record);
     if (command === "fixture") await seedFixture(conn, opts["run-id"], opts.slug, record);
+    if (command === "stale-admin") await seedStaleAdmin(conn, opts["run-id"], opts.slug, record);
+    if (command === "guest") await seedGuest(conn, opts.slug, record);
     saveRecordVerified(file, record);
     await conn.commit();
   } catch (e) {
@@ -209,8 +267,8 @@ async function run(command, opts, conn, file, record) {
 
 async function main() {
   const { command, opts } = parseArgs(process.argv.slice(2));
-  if (!["users", "register-team", "fixture"].includes(command)) {
-    throw new Error("サブコマンドは users / register-team / fixture のどれか");
+  if (!["users", "register-team", "fixture", "stale-admin", "guest"].includes(command)) {
+    throw new Error("サブコマンドは users / register-team / fixture / stale-admin / guest のどれか");
   }
   const runId = requireRunId(opts);
   const file = recordPath(opts, runId);

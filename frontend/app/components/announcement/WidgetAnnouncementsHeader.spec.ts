@@ -29,8 +29,15 @@ const Button = defineComponent({
   template: '<button :data-label="label" :data-icon="icon" @click="$emit(\'click\')">{{ label }}</button>',
 })
 const Link = defineComponent({ props: ['to'], template: '<a :href="to" data-testid="link"><slot /></a>' })
-const stubs = { DashboardWidgetCard, Button, NuxtLink: Link, AnnouncementItem: true, PageLoading: true,
-  DashboardErrorState: true, DashboardEmptyState: true, AnnouncementDetailModal: true, Skeleton: true }
+const cardGlobal = {
+  mocks: { $t: (key: string) => key },
+  stubs: { Button, NuxtLink: Link, Skeleton: true },
+}
+const widgetGlobal = {
+  ...cardGlobal,
+  stubs: { ...cardGlobal.stubs, DashboardWidgetCard, AnnouncementItem: true, PageLoading: true,
+    DashboardErrorState: true, DashboardEmptyState: true, AnnouncementDetailModal: true },
+}
 
 let wrapper: VueWrapper | undefined
 beforeEach(() => {
@@ -47,7 +54,7 @@ describe('WidgetAnnouncements の見出し（本物の DashboardWidgetCard）', 
     api.mockResolvedValue({ data: { markedCount: 2, hasMoreUnread: false } })
     wrapper = mount(Widget, {
       props: { scopeType: 'TEAM', scopeId: '2', scopeSlug: 'alpha', initialItems: [item(1), item(2)] },
-      global: { stubs },
+      global: widgetGlobal,
     })
     expect(wrapper.find('[data-announcement-heading]').exists()).toBe(true)
     expect(wrapper.find('[data-announcement-heading]').attributes('tabindex')).toBe('-1')
@@ -69,7 +76,7 @@ describe('WidgetAnnouncements の見出し（本物の DashboardWidgetCard）', 
 describe('WidgetAnnouncements の見出し行はスマホ幅で潰れない（CMP-261011-0035）', () => {
   const mountTeam = () => mount(Widget, {
     props: { scopeType: 'TEAM', scopeId: '2', scopeSlug: 'alpha', initialItems: [item(1)] },
-    global: { stubs },
+    global: widgetGlobal,
   })
 
   it('見出し行と見出し群・ボタン群が折り返し可能（flex-wrap）', () => {
@@ -92,7 +99,7 @@ describe('WidgetAnnouncements の見出し行はスマホ幅で潰れない（CM
 describe('スマホ幅で告知一覧が潰れない構造（CMP-261011-0035）', () => {
   const mountTeam = () => mount(Widget, {
     props: { scopeType: 'TEAM', scopeId: '2', scopeSlug: 'alpha', initialItems: [item(1), item(2), item(3), item(4)] },
-    global: { stubs },
+    global: widgetGlobal,
   })
 
   it('カードの高さ上限（既定 15rem のインライン style）をスマホ幅だけ外す', () => {
@@ -119,7 +126,7 @@ describe('DashboardWidgetCard の header スロット', () => {
     wrapper = mount(DashboardWidgetCard, {
       props: { title: '無視される' },
       slots: { header: '<span data-testid="custom-header">独自見出し</span>', default: '本文' },
-      global: { stubs: { Button, NuxtLink: Link, Skeleton: true } },
+      global: cardGlobal,
     })
     expect(wrapper.find('[data-testid="custom-header"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('無視される')
@@ -129,7 +136,7 @@ describe('DashboardWidgetCard の header スロット', () => {
   it('header スロット単独（title なし）でもヘッダー行が描画される', () => {
     wrapper = mount(DashboardWidgetCard, {
       slots: { header: '<span data-testid="custom-header">独自見出し</span>', default: '本文' },
-      global: { stubs: { Button, NuxtLink: Link, Skeleton: true } },
+      global: cardGlobal,
     })
     expect(wrapper.find('[data-testid="custom-header"]').exists()).toBe(true)
   })
@@ -137,7 +144,7 @@ describe('DashboardWidgetCard の header スロット', () => {
   it('header スロット未指定で title があれば従来どおり h3 見出しを描画する', () => {
     wrapper = mount(DashboardWidgetCard, {
       props: { title: '従来の見出し' }, slots: { default: '本文' },
-      global: { stubs: { Button, NuxtLink: Link, Skeleton: true } },
+      global: cardGlobal,
     })
     expect(wrapper.find('h3').text()).toBe('従来の見出し')
   })

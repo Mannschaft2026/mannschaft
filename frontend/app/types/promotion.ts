@@ -1,24 +1,8 @@
-export type PromotionStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'PUBLISHED' | 'CANCELLED'
-export type CouponStatus = 'ACTIVE' | 'REDEEMED' | 'EXPIRED' | 'CANCELLED'
+import type { components } from '~/types/generated'
 
-export interface PromotionResponse {
-  id: number
-  scopeType: 'TEAM' | 'ORGANIZATION'
-  scopeId: string
-  title: string
-  body: string | null
-  imageUrl: string | null
-  status: PromotionStatus
-  targetSegment: Record<string, unknown> | null
-  scheduledAt: string | null
-  publishedAt: string | null
-  expiresAt: string | null
-  recipientCount: number
-  openCount: number
-  clickCount: number
-  createdBy: { id: number; displayName: string } | null
-  createdAt: string
-}
+export type PromotionResponse = components['schemas']['PromotionResponse']
+export type PromotionStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED' | 'CANCELLED'
+export type CouponStatus = 'ACTIVE' | 'REDEEMED' | 'EXPIRED' | 'CANCELLED'
 
 export interface CouponResponse {
   id: number

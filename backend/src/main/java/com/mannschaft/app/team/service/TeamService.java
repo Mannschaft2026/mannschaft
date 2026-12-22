@@ -43,6 +43,8 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
 import com.mannschaft.app.role.dto.MemberResponse;
+import org.springframework.dao.DataIntegrityViolationException;
+import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
 import com.mannschaft.app.common.util.SlugValidator;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
@@ -150,6 +152,10 @@ public class TeamService {
         // 運営アカウント（SYSTEM_ADMIN）はチームを作って所属（ADMIN）できない（戦役 Z-A PR2）。
         // 判定は TeamController が取引の外で済ませる（team の取引を role へ越境させない。D-3T）。
         PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
+        // CMP-261021-0838: 作成者 user と ADMIN 定義行のロックは、同名確認の FOR UPDATE（name_trimmed 索引の
+        // 間隙ロックを持つ）より先に取る。後から取ると、同時作成の一方がこのロックを待ちながら間隙ロックを持ち、
+        // もう一方の teams への INSERT がその間隙を待ってデッドロックする（名前が違っても起きる）。
+        Optional<Long> adminRole = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId);
         // CMP-260901-1538 柱③-A: チーム名の重複も組織と同様、409（候補一覧＋fingerprint）で
         // 確認を求める二段方式とする（従来チーム側には重複チェック自体が存在しなかった）。
         // 検分 P1-2 是正: 「候補再計算 → 作成」の全体をアドバイザリロック保持中に実行する
@@ -181,9 +187,20 @@ public class TeamService {
                             .build();
                     // F22.1 市 Phase 2 足場C: 構造化地域コードを反映（どちらも null 許容＝未指定はそのまま NULL）
                     team.updateRegionCodes(req.getPrefectureCode(), req.getCityCode());
-                    Long adminRoleId = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId)
-                            .orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_005));
-                    teamRepository.save(team);
+                    Long adminRoleId = adminRole.orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_005));
+                    try {
+                        teamRepository.save(team);
+                    } catch (DataIntegrityViolationException e) {
+                        // 並行作成で採番直後に同じ slug を取られた場合（事前確認とINSERTの間）。同一トランザクションは
+                        // 破棄されるため同一 TX 内の再採番はできない（REQUIRES_NEW で team だけ別コミットすると、後続の
+                        // 書込失敗で孤児チームが残り原子性が崩れる）。500 ではなく 409 で再試行を促す。
+                        // 指定 slug の衝突は TEAM_062、自動採番分の競合は TEAM_075。
+                        if (SlugAllocator.isUniqueViolation(e, "uq_teams_slug")) {
+                            boolean userSpecified = SlugValidator.isProvided(req.getSlug());
+                            throw new BusinessException(userSpecified ? TeamErrorCode.TEAM_062 : TeamErrorCode.TEAM_075);
+                        }
+                        throw e;
+                    }
 
                     // 作成者をADMINロールで紐付ける
                     UserRoleEntity userRole = UserRoleEntity.builder()
@@ -500,24 +517,27 @@ public class TeamService {
     /**
      * チーム名から一意スラッグを生成する。
      *
-     * <p>ベーススラッグが既に使用中の場合は数値サフィックス (-1, -2, ...) を付与して一意化する。
-     * 100 回試行しても一意にならない場合はタイムスタンプベースのサフィックスを使用する。</p>
+     * <p>ベーススラッグが使用済み（現役・論理削除済み・履歴予約。論理削除済みは永久予約）の場合は
+     * 数値サフィックス (-1, -2, ...)、それでも埋まっていればランダムサフィックスで一意化する。
+     * 日本語名など固定の {@code "team"} に落ちる名称は同時作成の衝突を避けるためランダムサフィックスを先に使う。
+     * 採番を諦める場合は {@code TEAM_075}（409）で、500 にしない。</p>
      *
      * @param name チーム名
      * @return 一意なスラッグ
+     * @throws BusinessException 採番できなかった場合（TEAM_075）
      */
     public String createUniqueSlug(String name) {
-        String base = SlugGenerator.generate(name);
-        if (!teamRepository.existsBySlugAndDeletedAtIsNull(base)) {
-            return base;
-        }
-        for (int i = 1; i <= 100; i++) {
-            String candidate = SlugGenerator.withSuffix(base, i);
-            if (!teamRepository.existsBySlugAndDeletedAtIsNull(candidate)) {
-                return candidate;
-            }
-        }
-        return SlugGenerator.withSuffix(base, (int) (System.currentTimeMillis() % 10000));
+        return SlugAllocator.allocate(SlugGenerator.generate(name), this::isSlugReserved, TeamErrorCode.TEAM_075);
+    }
+
+    /**
+     * slug が使用不可か判定する（現役・論理削除済み・PROVISIONED の使用中 slug、および他チームの履歴予約）。
+     *
+     * <p>論理削除済みチームの slug は DB の一意索引（{@code uq_teams_slug}）に残り、永久予約として再利用しない。</p>
+     */
+    private boolean isSlugReserved(String slug) {
+        return teamRepository.existsBySlugIncludingDeleted(slug)
+                || teamSlugHistoryRepository.existsByOldSlug(slug);
     }
 
     /**
@@ -561,7 +581,15 @@ public class TeamService {
                             .supporterEnabled(false)
                             .lifecycleStatus(TeamEntity.LifecycleStatus.PROVISIONED)
                             .build();
-                    teamRepository.save(team);
+                    try {
+                        teamRepository.save(team);
+                    } catch (DataIntegrityViolationException e) {
+                        // 呼び出し元（ProvisioningService）が自動採番した slug の競合。再採番は呼び出し側の再試行に委ねる。
+                        if (SlugAllocator.isUniqueViolation(e, "uq_teams_slug")) {
+                            throw new BusinessException(TeamErrorCode.TEAM_075);
+                        }
+                        throw e;
+                    }
                     return team.getId();
                 });
     }
@@ -643,7 +671,8 @@ public class TeamService {
         if (SlugValidator.isReserved(slug)) {
             throw new BusinessException(TeamErrorCode.TEAM_061);
         }
-        if (teamRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済み・PROVISIONED を含めて弾く（永久予約。uq_teams_slug の一意制約違反で 500 になるのを防ぐ）
+        if (teamRepository.existsBySlugIncludingDeleted(slug)) {
             throw new BusinessException(TeamErrorCode.TEAM_062);
         }
         // F01.2 §5.9.5: 他チームの過去 slug（履歴予約）は恒久 301 を壊さないため使用不可。
@@ -672,7 +701,8 @@ public class TeamService {
         if (SlugValidator.isReserved(slug)) {
             return new SlugAvailabilityResponse(false, "SLUG_RESERVED");
         }
-        if (teamRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済みの slug も使用中として返す（永久予約）
+        if (teamRepository.existsBySlugIncludingDeleted(slug)) {
             return new SlugAvailabilityResponse(false, "SLUG_ALREADY_TAKEN");
         }
         // F01.2 §5.9.5: 他チームの過去 slug（履歴予約）は使用不可（恒久 301 保全）
@@ -752,7 +782,8 @@ public class TeamService {
         if (SlugValidator.isReserved(slug)) {
             throw new BusinessException(TeamErrorCode.TEAM_061);
         }
-        if (teamRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済み・PROVISIONED を含めて弾く（永久予約。uq_teams_slug の一意制約違反で 500 になるのを防ぐ）
+        if (teamRepository.existsBySlugIncludingDeleted(slug)) {
             throw new BusinessException(TeamErrorCode.TEAM_062);
         }
         // 他チームの履歴に予約済みなら不可。自チームの過去 slug への戻しは許可（teamId 除外）。
@@ -1027,7 +1058,7 @@ public class TeamService {
      * <p>設計書: docs/features/F00.5_membership_basis.md §7 / §13.6.4</p>
      */
     public PagedResponse<MemberResponse> getMembers(Long teamId, Pageable pageable) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         // F00.5 Phase 3: MemberQueryDispatcher 経由で memberships 参照に完全切替
         //
@@ -1041,6 +1072,15 @@ public class TeamService {
         // ページ位置で切り出してから hydrate で表示名・アバターを 1 クエリで解決する。
         // 色解決もページ内のユーザーに限定する。API のレスポンス形状・並び順・総件数は不変。
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         long totalElements = identities.size();
         int page = pageable.isPaged() ? pageable.getPageNumber() : 0;
         int size = pageable.isPaged() ? pageable.getPageSize() : (int) totalElements;
@@ -1096,9 +1136,18 @@ public class TeamService {
      * @return チームの全メンバー（並び順は {@link #getMembers} と同一）
      */
     public List<MemberResponse> getAllMembers(Long teamId) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         var memberDtos = memberQueryDispatcher.hydrate(identities);
         var colorsByUserId = scopeMemberCalendarSettingService.resolveColors(
                 ScopeType.TEAM, teamId, memberDtos.stream().map(dto -> dto.userId()).toList());

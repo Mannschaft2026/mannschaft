@@ -96,7 +96,7 @@ public class TeamVisibilityTransitionFacade {
      *
      * <ol>
      *   <li>チーム行を {@code FOR UPDATE} で取る（ロック順の先頭）。アーカイブ済みは従来どおり {@code TEAM_002}。</li>
-     *   <li>公開範囲を指定する要求なら {@code version} を照合し、不一致は既存の楽観ロック競合（409 {@code COMMON_003}）。
+     *   <li>公開範囲か supporterEnabled を指定する要求なら {@code version} を照合し、不一致は既存の楽観ロック競合（409 {@code COMMON_003}）。
      *       同じ {@code version} の二重送信は 2 回目がここで 409 になり、後始末・通知は 1 回だけ（AC-0159-56）。</li>
      *   <li>公開側 → メンバー限定で {@code confirmSupporterRemoval} が true でなければ 409 {@code TEAM_074}（何も変えない）。</li>
      *   <li>後始末を集合演算で行い、既存の {@link TeamService#updateTeam} で公開範囲ほかを更新する（同じトランザクション）。</li>
@@ -123,9 +123,12 @@ public class TeamVisibilityTransitionFacade {
                 ? EnumInputParser.parse(TeamEntity.Visibility.class, req.getVisibility(), "visibility")
                 : null;
         boolean changesVisibility = target != null && target != current;
-        if (target != null && !Objects.equals(req.getVersion(), team.getVersion())) {
-            // 公開範囲を指定する要求の古い version（別タブでの名前変更の後・同じ version の二重送信の 2 回目）。
-            // 2 回目は既にメンバー限定で遷移しないが、送られた version が古いので 409 にして事前問い合わせからやり直させる
+        // 公開範囲かサポーター受け入れ（CMP-261010-1127 E1）を指定する要求は version を照合する。名前だけの要求は従来どおり照合しない
+        boolean versionChecked = target != null || req.getSupporterEnabled() != null;
+        if (versionChecked && !Objects.equals(req.getVersion(), team.getVersion())) {
+            // 公開範囲・受け入れを指定する要求の古い version（別タブでの変更の後・同じ version の二重送信の 2 回目）。
+            // 公開範囲の 2 回目は既にメンバー限定で遷移しないが、送られた version が古いので 409 にして事前問い合わせからやり直させる。
+            // 受け入れの変更もチーム行の FOR UPDATE の下で照合するので、同じ版の並行要求は片方だけが通る
             throw new ObjectOptimisticLockingFailureException(TeamEntity.class, teamId);
         }
         boolean toMembersOnly = changesVisibility && isTransitionToMembersOnly(current, target);
@@ -158,8 +161,10 @@ public class TeamVisibilityTransitionFacade {
                     roleTransition.cleanUpForMembersOnlyTransition(teamId, removedSupporters);
             removedGuests = role.removedGuestUserIds();
             // 在籍数は在籍の終了と GUEST の割当の削除の後に、既存の集計（recalculateMemberCounts）と同じ条件で再集計する
-            //（チーム行は先頭で FOR UPDATE 済み。反映待ちの加入の AFTER_COMMIT 再集計とも同じ値に収束する）
-            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembers(teamId));
+            //（チーム行は先頭で FOR UPDATE 済み。反映待ちの加入の AFTER_COMMIT 再集計とも同じ値に収束する）。
+            // 公開範囲の書き換え（下の updateTeam）はまだなので、遷移先の公開範囲を明示して数える。チーム行の公開範囲で数えると
+            // 変更前の公開範囲で在籍の無い元管理者まで数え、詳細・一覧と食い違う（PR-ALIC-BE。SQL の本数は同じ 1 本）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembersAs(teamId, target.name()));
             int rejectedApplications = supporterTransition.rejectPendingApplications(teamId);
             int deactivatedLinks = sharedFileLinkService.deactivateLinksForTeam(teamId);
             int deactivatedSignageTokens = signageAccessTokenService.deactivateTokensForTeam(teamId);
@@ -170,6 +175,11 @@ public class TeamVisibilityTransitionFacade {
                             + "supporterTokens={}, sharedLinks={}, signageTokens={}, chatMemberships={}", teamId, actorUserId,
                     removedSupporters.size(), removedGuests.size(), rejectedApplications,
                     role.revokedSupporterInviteTokens(), deactivatedLinks, deactivatedSignageTokens, revokedChatMemberships);
+        } else if (changesVisibility && current == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            // メンバー限定 → 公開側: 非公開の間は数えなかった在籍の無いロールだけの人（元管理者など）を、公開側の数え方へ戻す。
+            // 公開範囲の書き換え（下の updateTeam）はまだなので遷移先の公開範囲を明示して数える（PR-ALIC-BE。チーム行は先頭で
+            // FOR UPDATE 済み。非公開化の SQL の本数〔AC-0159-106〕は変わらない）
+            teamRepository.setMemberCount(teamId, teamRepository.countLiveMembersAs(teamId, target.name()));
         }
 
         TeamResponse body = withFlushedVersion(teamId, teamService.updateTeam(teamId, req).getData());

@@ -21,7 +21,7 @@ import java.util.UUID;
 @Repository
 public interface NotificationFanoutJobRepository extends JpaRepository<NotificationFanoutJob, UUID> {
 
-    /** M専用状態遷移の後続guardで使うPKロック窓口。委譲足場ではまだ呼ばない。 */
+    /** Mと公開予算通知の状態遷移・チャンク確定で使うジョブ行の排他ロック。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT job FROM NotificationFanoutJob job WHERE job.id = :id")
     Optional<NotificationFanoutJob> findByIdForUpdate(@Param("id") UUID id);

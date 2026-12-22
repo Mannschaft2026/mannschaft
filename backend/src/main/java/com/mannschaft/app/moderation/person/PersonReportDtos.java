@@ -13,6 +13,9 @@ public final class PersonReportDtos {
     public record Create(@NotBlank String targetType, @NotBlank String targetKey,
                          @NotBlank String scopeType, @NotBlank String scopeId,
                          @NotNull ReportReason reason, @Size(max = 1000) String description) { }
+    public record PlatformCreate(@NotBlank String targetType, @NotBlank String targetKey,
+                                 @NotNull ReportReason reason, @Size(max = 1000) String description) { }
+    public record PlatformOutcome(String id, String status, OffsetDateTime reviewedAt) { }
     public record Outcome(@NotBlank String status) { }
     public record ScopeOption(String scopeType, String scopeId, String name) { }
     public record Created(String id, String status) { }

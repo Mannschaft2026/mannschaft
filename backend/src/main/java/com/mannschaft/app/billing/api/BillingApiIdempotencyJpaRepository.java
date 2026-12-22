@@ -68,4 +68,17 @@ public interface BillingApiIdempotencyJpaRepository
                           @Param("newLeaseOwner") String newLeaseOwner,
                           @Param("newLeaseExpiry") Instant newLeaseExpiry,
                           @Param("now") Instant now);
+
+    /** 有効なownerだけを延長し、期限切れ後の旧workerによる復活を許さない。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update BillingApiIdempotencyEntity entity
+               set entity.leaseExpiresAt = :newLeaseExpiry
+             where entity.id = :id
+               and entity.status = com.mannschaft.app.billing.api.BillingIdempotencyStatus.PROCESSING
+               and entity.leaseOwner = :leaseOwner
+               and entity.leaseExpiresAt > :now
+            """)
+    int renewLease(@Param("id") UUID id, @Param("leaseOwner") String leaseOwner,
+                   @Param("now") Instant now, @Param("newLeaseExpiry") Instant newLeaseExpiry);
 }

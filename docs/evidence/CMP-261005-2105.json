@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261005-2105",
+  "scope": "app",
+  "implementation": {
+    "pr": 5943,
+    "sha": "b341680f16c43fd1be643ff896f869e40231d7d4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1〜4",
+      "description": "② 募集の一覧カード・詳細の日時を formatDateTime で表示し、空値は「—」（ja/Asia/Tokyo・別タイムゾーン・応募締切を含む）",
+      "tests": [
+        {
+          "name": "RecruitmentListingCard.datetime",
+          "evidence": "frontend/app/components/recruitment/RecruitmentListingCard.datetime.spec.ts"
+        },
+        {
+          "name": "詳細の日時表示",
+          "evidence": "frontend/app/components/recruitment/RecruitmentListingCard.datetime.spec.ts"
+        },
+        {
+          "name": "実機E2E ②",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5〜7,12,23",
+      "description": "⑧ 募集の作成（通常・テンプレートから、チーム・組織）は ADMIN と MANAGE_RECRUITMENTS を持つ者だけ 201。権限なし DEPUTY・MEMBER・他スコープ ADMIN・非所属 SYSTEM_ADMIN は 403、既存契約は維持",
+      "tests": [
+        {
+          "name": "RecruitmentCreatePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentCreatePermissionContractIT.java"
+        },
+        {
+          "name": "RecruitmentPolicyReferenceContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentPolicyReferenceContractIT.java"
+        },
+        {
+          "name": "実機E2E ⑧（8 主体）",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8〜11,24,25",
+      "description": "⑧ FE: 作成画面（チーム・組織）は権限のある者だけフォームを出し、読み込み中・取得失敗・権限なしを区別し、権限なしは API を呼ばない。一覧ボタン・ヘッダー・市ハブの入口も権限で出し分け、スコープ切替で前の権限を流用しない",
+      "tests": [
+        {
+          "name": "useRecruitmentCreateAccess",
+          "evidence": "frontend/app/composables/useRecruitmentCreateAccess.spec.ts"
+        },
+        {
+          "name": "TeamPageHeader.listingNew",
+          "evidence": "frontend/app/components/team/TeamPageHeader.listingNew.spec.ts"
+        },
+        {
+          "name": "OrgPageHeader.listingNew",
+          "evidence": "frontend/app/components/organization/OrgPageHeader.listingNew.spec.ts"
+        },
+        {
+          "name": "ScopeMarketHub.createGuard",
+          "evidence": "frontend/app/components/market/ScopeMarketHub.createGuard.spec.ts"
+        },
+        {
+          "name": "実機E2E ⑧ 入口と /new 直打ち",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13〜19",
+      "description": "⑦ シフト表 PDF にチーム名・氏名（退会者は「退会したユーザー」、0 人は「—」）・HH:mm（翌日終了を含む）・ポジションなしは「未設定」を出し、名前解決の失敗では PDF を作らない。枠 0 件も生成できる",
+      "tests": [
+        {
+          "name": "ShiftPdfTeamContentTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftPdfTeamContentTest.java"
+        },
+        {
+          "name": "ShiftPdfQueryCountIT（実DB の退会者）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPdfQueryCountIT.java"
+        },
+        {
+          "name": "実機E2E ⑦（実ダウンロード）",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "⑦ PDF 生成の SQL 本数が枠数に依らず一定（ポジション・氏名の一括取得）",
+      "tests": [
+        {
+          "name": "ShiftPdfQueryCountIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPdfQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "⑦ 他チーム・非所属 SYSTEM_ADMIN・不存在は同じ 404 SHIFT_001、SUPPORTER は 403、MEMBER は未公開で 404。シフト枠のポジションはスケジュールのチームに限る",
+      "tests": [
+        {
+          "name": "ShiftPdfFacadeAuthzTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftPdfFacadeAuthzTest.java"
+        },
+        {
+          "name": "ShiftSlotPositionTeamBoundaryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotPositionTeamBoundaryIT.java"
+        },
+        {
+          "name": "ShiftMyServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftMyServiceTest.java"
+        },
+        {
+          "name": "実機E2E ⑦ 他チーム直打ち",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "実機: ②⑦⑧ と ④⑪⑫ を全ロール・URL 直打ちで確認し、アリシゼーションでも範囲内の不備がない",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261005-2105-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261005-2105-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49999275827,
+      "note": "PR #5943 head b341680: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 49999275578,
+      "note": "PR #5943 head b341680: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 49999275476,
+      "note": "PR #5943 head b341680: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 49999275564,
+      "note": "PR #5943 head b341680: PR 軽量検査 success"
+    },
+    {
+      "runId": 49999275653,
+      "note": "PR #5943 head b341680: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 49999275488,
+      "note": "PR #5943 head b341680: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 49999275754,
+      "note": "PR #5943 head b341680: 型定義自動生成チェック success"
+    },
+    {
+      "runId": 49999275673,
+      "note": "PR #5943 head b341680: Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5943"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261005-2105-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261005-2105-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は権限のない DEPUTY_ADMIN がチーム・組織の募集を作成できた（ADMIN 以上の判定）",
+      "test": "RecruitmentCreatePermissionContractIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5943",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentCreatePermissionContractIT.java"
+    },
+    {
+      "description": "修正前はシフト表 PDF に担当者のユーザー ID・秒付き時刻が出て、チーム名が無く、ポジションなし枠の役割が空欄だった。枠ごとにポジションを取得する N+1 もあった",
+      "test": "ShiftPdfTeamContentTest / ShiftPdfQueryCountIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5943",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftPdfTeamContentTest.java"
+    },
+    {
+      "description": "修正前は他チームの positionId を持つ枠を作れ、そのポジション名が枠一覧・PDF・マイシフトに出た",
+      "test": "ShiftSlotPositionTeamBoundaryIT / ShiftMyServiceTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5943",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotPositionTeamBoundaryIT.java"
+    }
+  ]
+}

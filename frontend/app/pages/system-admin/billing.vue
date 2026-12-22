@@ -12,6 +12,7 @@
  * （enabled プランのみ・legacy プレフィックス除外）から可能な範囲で補完する
  * （disabled プランは下見できず空欄から編集開始になる）。
  */
+import SystemAdminPriceReconcileHolds from '~/components/system-admin/PriceReconcileHolds.vue'
 import type {
   BillingPlanAdminResponse,
   BillingFeatureAdminResponse,
@@ -26,7 +27,9 @@ const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
 
-const activeTab = ref(0)
+const route = useRoute()
+const activeTab = ref(route.query.tab === 'price-reconcile' ? 4 : 0)
+watch(() => route.query.tab, tab => { if (tab === 'price-reconcile') activeTab.value = 4 })
 const loading = ref(true)
 
 // === プラン ===
@@ -512,6 +515,9 @@ onMounted(async () => {
             </template>
           </Column>
         </DataTable>
+      </TabPanel>
+      <TabPanel :header="t('billing.admin.priceReconcile.title')" value="4">
+        <SystemAdminPriceReconcileHolds />
       </TabPanel>
     </TabView>
 

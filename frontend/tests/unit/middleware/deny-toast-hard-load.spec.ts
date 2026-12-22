@@ -122,7 +122,8 @@ describe('拒否ガードのトーストはハードロードでも表示され�
 
       await finishInitialMount()
 
-      expect(alertText()).toContain(nuxtApp.$i18n.t('adminConsole.middleware.accessDeniedBody'))
+      // 拒否の理由は出さない（AC-0159-88 / CMP-261124-0159 PR-ALIC-FE ALIC-10）。実在する非公開チームと不在 slug で見え方を同じにする。
+      expect(alertText()).toBe('')
     })
 
     it(`(AC-3) 未公開機能への直打ち拒否（${mode}）`, async () => {

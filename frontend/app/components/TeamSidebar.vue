@@ -1,12 +1,63 @@
 <script setup lang="ts">
-import type { SidebarCategory } from '~/types/sidebar'
+import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { getScopeAdminMenuItems, type ScopeAdminMenuKey } from '~/composables/useScopeAdminMenuItems'
 
 const props = defineProps<{
   teamId: string
+  teamTemplate?: string | null
+  teamNumericId?: string | number | null
   memberLensActive?: boolean
 }>()
 
+const { isRouteAvailable } = useRouteAvailability()
+const emit = defineEmits<{ tabNavigate: [item: SidebarItem] }>()
+const schoolId = computed(() => props.teamNumericId ? String(props.teamNumericId) : '')
+const schoolAccess = useAttendancePermissions(schoolId)
+const isSchool = computed(() => props.teamTemplate === 'SCHOOL' || props.teamTemplate === 'CLASS')
+const schoolEnabled = computed(() => !props.memberLensActive && isSchool.value && !!schoolId.value && isRouteAvailable(`/teams/${props.teamId}/school-attendance`))
+watch([schoolId, schoolEnabled], () => {
+  if (schoolEnabled.value) void schoolAccess.loadPermissions()
+}, { immediate: true })
+const schoolCategory = computed<SidebarCategory[]>(() => {
+  if (!schoolEnabled.value || !schoolAccess.ready.value) return []
+  const items: SidebarCategory['items'] = []
+  const item = (labelKey: string, path: string, icon: string) => ({
+    labelKey, path: `school-attendance/${path}`, icon, moduleSlug: null,
+    requiredRole: 'MEMBER' as const,
+  })
+  if (schoolAccess.canView.value) {
+    items.push(item('school.attendance.dailyRollCall.title', 'daily-roll-call', 'pi pi-check-square'))
+  }
+  if (schoolAccess.canView.value || schoolAccess.canRecordPeriod.value) {
+    items.push(item('school.attendance.period.title', 'period-attendance', 'pi pi-clock'))
+  }
+  if (schoolAccess.canView.value) {
+    items.push(item('school.transitionAlert.title', 'transition-alerts', 'pi pi-exclamation-triangle'))
+    items.push(item('school.statistics.title', 'statistics', 'pi pi-chart-bar'))
+    items.push(item('school.familyNotice.title', 'notices', 'pi pi-envelope'))
+  }
+  return items.length ? [{ key: 'school', labelKey: 'scopeLabels.template.SCHOOL', icon: 'pi pi-building', items }] : []
+})
+
+// /admin/* の管理メニュー項目は設定ハブと共通の定義から組み立てる（CMP-260902-1016）。
+// 遷移先は数値スコープ ID で動くため、所属一覧から slug で解決する（slug を scopeId に流さない）。
+// /admin/* 画面は useScopeStore().current で動くため、数値 ID が確定・変化したら current をこのスコープへ揃え、
+// 揃っていると確認できた間だけ /admin/* 項目を出す（AC-7。ルート同期の所属取得が失敗した後に別経路の取得が
+// 成功しても、current が直前の別団体のまま /admin/* へ遷移させない）。
+// 所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして出す（AC-10。Codex6 P2-b）。
+const { alignedNumericScopeId, loadError: adminMenuLoadError, retry: retryAdminMenu } = useSidebarAdminMenuScope('team', () => props.teamId)
+
+const adminMenuItems = computed(() => {
+  const scope = { scopeType: 'team' as const, slug: props.teamId, numericScopeId: alignedNumericScopeId.value }
+  return new Map(getScopeAdminMenuItems(scope, isRouteAvailable).map(item => [item.key, item]))
+})
+/** 共通定義の項目（数値 ID 未確定・current 未一致の間は無い）。 */
+function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {
+  return keys.flatMap(key => adminMenuItems.value.get(key) ?? [])
+}
+
 const categories = computed<SidebarCategory[]>(() => [
+  ...schoolCategory.value,
   {
     key: 'home',
     labelKey: 'teamSidebar.category.home',
@@ -75,6 +126,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.todos', icon: 'pi pi-check-square', path: 'todos', moduleSlug: 'todo', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.workflows', icon: 'pi pi-sitemap', path: 'workflows', moduleSlug: 'workflow', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.forms', icon: 'pi pi-file-edit', path: 'forms', moduleSlug: 'survey', requiredRole: 'MEMBER' },
+      { labelKey: 'orgSidebar.voting', icon: 'pi pi-check-square', path: 'voting', moduleSlug: 'voting', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.projects', icon: 'pi pi-folder', path: 'projects', moduleSlug: null, requiredRole: 'MEMBER' },
     ],
   },
@@ -89,8 +141,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // CMP-260907-0851: 領収書はチームスコープでも発行できる（BE ReceiptScopeType に TEAM がある）ため、
       // 組織サイドバーと同じ条件（payment モジュール有効・DEPUTY_ADMIN 以上）でチームにも導線を置く。
       // CMP-261208-1107: 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（発行者設定は従来どおり DEPUTY_ADMIN 以上）。
-      { labelKey: 'teamSidebar.item.receipts', icon: 'pi pi-receipt', path: '', absolutePath: '/admin/receipts', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN', access: 'receipt-manage' },
-      { labelKey: 'teamSidebar.item.receiptSettings', icon: 'pi pi-id-card', path: '', absolutePath: '/admin/receipt-settings', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('receipts'),
+      ...adminItems('receipt-settings'),
       // F09.17 Phase 11-d-4: チーム広告主機能（チーム ADMIN のみ表示。
       // moduleSlug は組織版と同じ 'ad_display' を流用し、有効化判定を統一する）。
       { labelKey: 'teamSidebar.item.advertiser', icon: 'pi pi-megaphone', path: 'advertiser', moduleSlug: 'ad_display', requiredRole: 'ADMIN' },
@@ -113,7 +165,7 @@ const categories = computed<SidebarCategory[]>(() => [
       // モジュールが持つ相見積もりカンバンで使う業者台帳。スコープをクエリで受け取る実装のため
       // absolutePath にクエリを付けて渡す（BaseSidebar が itemLinkTo() でそのまま使う）。
       // 閲覧は checkMembership・作成/更新/削除は checkAdminOrAbove（VendorController 参照）のため DEPUTY_ADMIN。
-      { labelKey: 'teamSidebar.item.vendors', icon: 'pi pi-briefcase', path: '', absolutePath: `/admin/vendors?scope=teams&scopeId=${props.teamId}`, moduleSlug: 'repair_longterm_plan', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('vendors'),
     ],
   },
   {
@@ -136,7 +188,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'teamSidebar.item.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'teamSidebar.item.memberPermissions', icon: 'pi pi-user-edit', path: '', absolutePath: '/admin/member-permissions', moduleSlug: null, requiredRole: 'ADMIN' },
+      ...adminItems('member-permissions'),
       { labelKey: 'teamSidebar.item.shiftSettings', icon: 'pi pi-sliders-h', path: 'settings/shift', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'shift-manage' },
       // CMP-260910-1555: 時給を登録する入口が画面に無く、シフトを公開しても予算の消化額が
       // 0 円のままになっていたため新設。金銭情報なので閲覧は ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・
@@ -150,31 +202,54 @@ const categories = computed<SidebarCategory[]>(() => [
       // F20.1: 課金・プラン管理（閲覧はメンバー可・操作はADMIN限定。ナビはメンバー以上に表示）
       { labelKey: 'teamSidebar.item.billing', icon: 'pi pi-credit-card', path: 'settings/billing', moduleSlug: null, requiredRole: 'MEMBER' },
       // CMP-260909-1141 Phase 3: /admin/line-settings・/admin/sns-settings・/admin/schedule-settings・
-      // /admin/bulletin-categories はスコープ横断ルートだが、実装は useScopeStore().current を読むため
-      // absolutePath の素のパスで足りる（vendors のようなクエリ受け取りは不要）。
+      // /admin/bulletin-categories はスコープ横断ルートで、実装は useScopeStore().current を読む。リンクは共通定義が
+      // 対象スコープをクエリ（scope / scopeId）で付け、遷移先の admin-scope-query ミドルウェアが current を揃える（CMP-260902-1016 AC-7）。
       // LINE 連携・SNS フィード連携はモジュール定義に対応スラッグが無い（module_definitions に存在しない）ため moduleSlug: null。
       // 権限は LineBotConfigService/SnsFeedConfigService の checkAdminOrAbove（作成/更新/削除）に合わせ DEPUTY_ADMIN。
-      { labelKey: 'teamSidebar.item.lineSettings', icon: 'pi pi-comment', path: '', absolutePath: '/admin/line-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'teamSidebar.item.snsSettings', icon: 'pi pi-share-alt', path: '', absolutePath: '/admin/sns-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('line-settings'),
+      ...adminItems('sns-settings'),
       // EventCategoryCommonController.checkCategoryScopeAdminAccess は checkAdminOrAbove。schedule モジュールは
       // 全レベル常時有効（V2.024/CLAUDE.md）のため moduleSlug: 'schedule' を付けても実害はないが、
       // カテゴリ管理自体はモジュール可否と無関係の設定画面なので他の設定項目と同じく null とする。
-      { labelKey: 'teamSidebar.item.scheduleSettings', icon: 'pi pi-calendar-times', path: '', absolutePath: '/admin/schedule-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('schedule-settings'),
       // BulletinCategoryService はカテゴリの作成・更新・削除で checkMembership に加えて
       // requireManageContent を呼ぶ（BulletinAccessGuard:150）。この権限は DEPUTY_ADMIN 付与判定に
       // 使われるものなので、一般 MEMBER に項目を出しても操作は 403 になる。
-      { labelKey: 'teamSidebar.item.bulletinCategories', icon: 'pi pi-tags', path: '', absolutePath: '/admin/bulletin-categories', moduleSlug: 'bulletin', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('bulletin-categories'),
     ],
   },
 ])
 </script>
 
 <template>
-  <BaseSidebar
-    :key="props.teamId"
-    scope-type="team"
-    :scope-id="props.teamId"
-    :categories="categories"
-    :member-lens-active="props.memberLensActive"
-  />
+  <div>
+    <PageLoading v-if="schoolEnabled && !schoolAccess.ready.value && !schoolAccess.loadFailed.value" class="!min-h-0 py-4" />
+    <DashboardErrorState
+      v-if="schoolEnabled && schoolAccess.loadFailed.value"
+      :title="$t('school.attendance.permissionError.title')"
+      :message="$t('school.attendance.permissionError.message')"
+      testid="school-sidebar-permission-error"
+      @retry="schoolAccess.loadPermissions"
+    />
+    <BaseSidebar
+      :key="props.teamId"
+      scope-type="team"
+      :scope-id="props.teamId"
+      :categories="categories"
+      :member-lens-active="props.memberLensActive"
+      @tab-navigate="emit('tabNavigate', $event)"
+    >
+      <template #notices>
+        <DashboardErrorState
+          v-if="adminMenuLoadError !== null"
+          :error="adminMenuLoadError"
+          :title="$t('adminConsole.sidebarAdminMenu.loadError.title')"
+          :message="$t('adminConsole.sidebarAdminMenu.loadError.message')"
+          :show-retry="true"
+          testid="scope-sidebar-admin-menu-error"
+          @retry="retryAdminMenu"
+        />
+      </template>
+    </BaseSidebar>
+  </div>
 </template>

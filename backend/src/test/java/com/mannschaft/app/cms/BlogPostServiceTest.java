@@ -7,8 +7,6 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.RevisionResponse;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostTagEntity;
@@ -111,6 +109,13 @@ class BlogPostServiceTest {
     /** 複製タイトルの接尾辞の解決（CMP-261206-2114）。 */
     @Mock
     private org.springframework.context.MessageSource messageSource;
+
+    /** CMP-261207-0834: 掲載元の個人記事の削除の連動。 */
+
+    @Mock
+
+    private com.mannschaft.app.cms.service.BlogPublicationCascadeService publicationCascadeService;
+
 
     @InjectMocks
     private BlogPostService service;
@@ -1023,7 +1028,7 @@ class BlogPostServiceTest {
 
     // ========================================
     // listRevisions / restoreRevision / issuePreviewToken / revokePreviewToken
-    // sharePost / revokeShare — ファサードの委譲動作のみ確認。
+    // — ファサードの委譲動作のみ確認（旧共有の委譲は CMP-261216-1649 で撤去）。
     // 詳細な振る舞いテストは BlogPostRevisionServiceTest / BlogPostShareServiceTest を参照。
     // ========================================
 
@@ -1057,7 +1062,7 @@ class BlogPostServiceTest {
     }
 
     @Nested
-    @DisplayName("共有・プレビュー系委譲")
+    @DisplayName("プレビュー系委譲")
     class ShareDelegation {
 
         @Test
@@ -1079,27 +1084,6 @@ class BlogPostServiceTest {
             service.revokePreviewToken(POST_ID, USER_ID);
 
             verify(shareService).revokePreviewToken(POST_ID, USER_ID);
-        }
-
-        @Test
-        @DisplayName("sharePost: shareService に委譲される")
-        void 共有_委譲() {
-            SharePostRequest req = new SharePostRequest(2L, null);
-            SharePostResponse expected = new SharePostResponse(1L, POST_ID, 2L, null);
-            given(shareService.sharePost(POST_ID, USER_ID, req)).willReturn(expected);
-
-            SharePostResponse result = service.sharePost(POST_ID, USER_ID, req);
-
-            assertThat(result).isSameAs(expected);
-            verify(shareService).sharePost(POST_ID, USER_ID, req);
-        }
-
-        @Test
-        @DisplayName("revokeShare: shareService に委譲される")
-        void 共有取消_委譲() {
-            service.revokeShare(POST_ID, 5L, USER_ID);
-
-            verify(shareService).revokeShare(POST_ID, 5L, USER_ID);
         }
     }
 
