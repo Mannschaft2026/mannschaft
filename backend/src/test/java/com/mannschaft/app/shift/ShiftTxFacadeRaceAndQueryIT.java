@@ -733,7 +733,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
      *       canView 固有の「在籍する管理者以上か」（{@code isActiveAdminOrAbove}）の 5 本が足される。canManage は
      *       秘匿ゲートの評価結果を後段の {@code requireManageOrConceal} へ渡して再評価しない。</li>
      *   <li>変更依頼の作成: 未公開は秘匿ゲートの閲覧判定のあと本体が 409（INSERT しない）、公開は秘匿ゲートを通らず
-     *       INSERT するため本体の形が違う。</li>
+     *       INSERT するため本体の形が違う。秘匿ゲートの評価結果（ViewAccess）を在籍の判定へ渡すので、閲覧者の在籍を
+     *       読み直さない（交代申請の作成と同じ。渡す前の実測は ADMIN×未公開 15 本、渡して 13 本。CMP-260903-0701 Codex P2）。</li>
      * </ul>
      */
     private static final Map<ConcealedRead, long[]> EXPECTED_STATEMENTS = Map.of(
@@ -742,7 +743,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             ConcealedRead.ASSIGNMENT_RUNS, new long[]{13, 8, 6},
             ConcealedRead.STATUS_IMPACT, new long[]{11, 6, 6},
             ConcealedRead.CHANGE_REQUEST_LIST, new long[]{13, 13, 5},
-            ConcealedRead.CHANGE_REQUEST_CREATE, new long[]{15, 7, 6});
+            ConcealedRead.CHANGE_REQUEST_CREATE, new long[]{13, 7, 6});
 
     @ParameterizedTest(name = "AC-18b: {0}")
     @EnumSource(ConcealedRead.class)

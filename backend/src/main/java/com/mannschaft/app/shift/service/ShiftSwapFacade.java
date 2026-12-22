@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * MANAGE_SHIFTS 無しの DEPUTY    切替OFF=一般メンバーと同じ／閲覧切替ON=一覧のみ全件。承認/却下・他人の取消は常に 403 COMMON_002
  * 申請者本人                    200            -                (自己承諾は 400 SWAP_SELF_REQUEST) - 204(PENDING のみ。親の存在に依存しない)
  * SYSTEM_ADMIN(チームロール無し) 一覧 403／承認・取消は部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない）
- * user_roles のみの ADMIN       200(全件)      403 COMMON_002   403 COMMON_002    200(状態次第)     204(状態次第)
+ * user_roles のみの ADMIN       403 COMMON_002 403 COMMON_002    403 COMMON_002    403 COMMON_002    403 COMMON_002
  * 対象不在(swap/slot)           (n/a)          404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 親が不在(枠/スケジュール)     (n/a)          404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005(本人以外)
  * DB 変更: 拒否・不在はすべて変更なし。承認はswap・枠の担当・割当履歴を同時更新する。
@@ -45,6 +45,10 @@ import java.util.stream.Stream;
  * <p>※作成資格はPUBLISHEDかつ現在のassigned_user_idsに本人を含むこと。スコープ認可通過後の業務TXで
  * 状態を先に確認し、非PUBLISHEDは409 SHIFT_012、本人外・未割当は403 SHIFT_019とする。
  * 管理者のスコープ認可バイパスも、この業務資格を免除しない。個別指名・全体募集とも同じ条件である。</p>
+ * <p>user_roles のみの ADMIN（在籍の無い所属者）は、シフトが在籍を要求するため管理者の形にならず、全 EP で所属者向けの
+ * 403 {@code COMMON_002}（CMP-261125-2114。{@link ShiftManageAccessGate#canManage}・{@code canView} は在籍を AND する）。
+ * 以前この表は一覧 200・承認/却下 200・取消 204 と書いていたが、Gate の方針変更後の実装・IT（{@code ShiftSwapScopeContractIT}
+ * AC-3）と食い違っていたので訂正した（CMP-260903-0701）。</p>
  * <p>親の不在・論理削除も入力リソースの不在コードへ畳む（CMP-260903-0657）。
  * スコープ解決とtx内の読み直しで同じ応答を返し、SYSTEM_ADMINにも親削除後の子の実在を漏らさない。
  * 本人取消だけは従来どおり親の存在に依存しない。</p>
