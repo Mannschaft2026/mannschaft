@@ -11,6 +11,7 @@ import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.bulletin.service.BulletinAccessGuard;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -206,6 +207,31 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
             assertThat(code(result)).isEqualTo("COMMON_002");
         }
         assertThat(exists(id)).isTrue();
+    }
+
+    @Test
+    @DisplayName("AC-16（D4）: 本番 seed 相当の既定権限 DEPUTY_ADMIN×MANAGE_CONTENT（is_default=1）があっても、"
+            + "権限グループの無い DEPUTY は TEAM・ORG とも他人の添付を削除できない（403）。スレッド削除と同じ判定")
+    void ac16_既定権限だけのDEPUTYは403() throws Exception {
+        // 試験用 DB は flyway 無効（ddl-auto create）で role_permissions が空のため、本番 V70.017 の既定行を入れて再現する。
+        // テストのトランザクションごと巻き戻るので、ほかの IT へ漏れない。
+        grantDefaultRolePermission("DEPUTY_ADMIN", BulletinAccessGuard.MANAGE_CONTENT);
+        Long teamAttachment = attachmentOn(TargetType.THREAD, author);
+        Long orgThread = thread(ScopeType.ORGANIZATION, orgId, null, orgAdmin);
+        Long orgAttachment = attachment(TargetType.THREAD, orgThread, orgMember, StorageAclScope.organization(orgId));
+
+        for (Long[] actorAndAttachment : List.of(
+                new Long[] {deputyWithoutPermission, teamAttachment},
+                new Long[] {orgDeputyWithoutPermission, orgAttachment})) {
+            MvcResult result = perform(actorAndAttachment[0],
+                    delete("/api/v1/bulletin/attachments/" + actorAndAttachment[1]));
+            assertThat(result.getResponse().getStatus()).as("actor=%d", actorAndAttachment[0]).isEqualTo(403);
+            assertThat(code(result)).isEqualTo("COMMON_002");
+            assertThat(exists(actorAndAttachment[1])).isTrue();
+        }
+        // 権限グループで明示的に付与された DEPUTY は従来どおり削除できる
+        assertDeleted(deputyWithPermission, teamAttachment);
+        assertDeleted(orgDeputyWithPermission, orgAttachment);
     }
 
     @Test
@@ -498,6 +524,28 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
         return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM storage_usage_logs "
                         + "WHERE reference_type = 'bulletin_attachments' AND reference_id = :id AND action = 'DELETE'")
                 .setParameter("id", attachmentId).getSingleResult()).longValue();
+    }
+
+    /**
+     * 本番 seed（V70.017）と同じ「ロールの既定権限」行を入れる。test スキーマには本番の UNIQUE (role_id, permission_id)
+     * が無いので、無いときだけ入れ、既定フラグは UPDATE で揃える（AdminScopeControllersAuthzContractIT と同じ作法）。
+     */
+    private void grantDefaultRolePermission(String roleName, String permissionName) {
+        com.mannschaft.app.support.test.RoleSeedSupport.ensureCanonical(em, roleName);
+        Long roleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :n")
+                .setParameter("n", roleName).getSingleResult()).longValue();
+        em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                        + "SELECT :n, :n, 'TEAM', NOW(6), NOW(6) FROM DUAL "
+                        + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :n)")
+                .setParameter("n", permissionName).executeUpdate();
+        Long permissionId = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
+                .setParameter("n", permissionName).getSingleResult()).longValue();
+        em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                        + "SELECT :r, :p, 1, NOW(6) FROM DUAL WHERE NOT EXISTS "
+                        + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
+                .setParameter("r", roleId).setParameter("p", permissionId).executeUpdate();
+        em.createNativeQuery("UPDATE role_permissions SET is_default = 1 WHERE role_id = :r AND permission_id = :p")
+                .setParameter("r", roleId).setParameter("p", permissionId).executeUpdate();
     }
 
     private void leave(Long userId) {
