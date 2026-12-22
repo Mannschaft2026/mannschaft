@@ -3,6 +3,7 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { defineComponent, nextTick } from 'vue'
+import { createMemoryHistory } from 'vue-router'
 import type { MembershipApprovalPreview } from '~/types/membershipSubscription'
 
 /**
@@ -114,6 +115,7 @@ const mockRouterReplace = vi.fn().mockResolvedValue(undefined)
 // useRouter は Nuxt 内部プラグイン（chunk-reload, navigation-repaint 等）が
 // afterEach/beforeResolve 等を使うため、これらすべてを vi.fn() として含むモックを返す。
 mockNuxtImport('useRouter', () => () => ({
+  options: { history: createMemoryHistory() },
   replace: (...args: unknown[]) => mockRouterReplace(...args),
   push: vi.fn().mockResolvedValue(undefined),
   go: vi.fn(),
@@ -241,6 +243,7 @@ function errorText(wrapper: Wrapper): string {
 }
 
 describe('pages/payments/subscribe/[itemId].vue', () => {
+  // この試練で初めてカード登録の確認ダイアログを描画するため、Nuxtの初回読み込みを含めて待つ。
   it('SUB-001: 次へ → カード登録の本人確認 → createSetupIntent → カード欄', async () => {
     const wrapper = await mountWith()
     await flush()
@@ -252,7 +255,7 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
 
     expect(mockCreateSetupIntent).toHaveBeenCalledExactlyOnceWith(cardApprovalId)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
-  })
+  }, 20_000)
 
   it('SUB-002/003: カードの確認 → 加入の本人確認 → 本人ID・冪等キー・承認IDを送る', async () => {
     const wrapper = await mountWith()
