@@ -88,6 +88,8 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
     private final List<String> keys = new ArrayList<>();
     private Long teamId;
     private Long adminId;
+    /** AC-47c/d: サッカー部に所属しない部外者。 */
+    private Long outsiderId;
     private Long folderId;
     private Long existingFileId;
     private Long planId;
@@ -169,6 +171,9 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
             }
             if (planId != null) {
                 jdbc.update("DELETE FROM storage_plans WHERE id = ?", planId);
+            }
+            if (outsiderId != null) {
+                jdbc.update("DELETE FROM users WHERE id = ?", outsiderId);
             }
             if (adminId != null) {
                 jdbc.update("DELETE FROM user_roles WHERE user_id = ?", adminId);
@@ -351,7 +356,76 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
                 otherSubscriptionId)).isZero();
     }
 
+    @Test
+    @DisplayName("AC-47c サッカー部に所属しない部外者の版の追加が、ファイル行のロックを待つ間に移動と競合しても、存在しないファイルと同じ 404 FILE_SHARING_002（409 にして存在を明かさない）。版・ACL・両チームの容量は不変")
+    void AC47c_部外者の版の追加は移動と競合しても404() throws Exception {
+        prepareOtherTeam();
+        prepareOutsider();
+        String key = pending();
+        assertNotFoundLikeAbsentFile(() -> versionService.createVersion(Long.MAX_VALUE, outsiderId, versionRequest(key)));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Future<?> version;
+        try (Mover mover = new Mover(pool)) {
+            version = pool.submit(() -> versionService.createVersion(existingFileId, outsiderId, versionRequest(key)));
+            awaitLockWait("shared_files", 1, version);
+            mover.moveTo(otherFolderId);
+
+            await().atMost(Duration.ofSeconds(60)).until(version::isDone);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertBusinessError(version, FileSharingErrorCode.FILE_NOT_FOUND);
+        assertThat(count("SELECT COUNT(*) FROM shared_file_versions WHERE file_id = ?", existingFileId)).isEqualTo(1);
+        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", existingFileId)).isEqualTo(1);
+        assertThat(aclStatus(key)).isEqualTo("PENDING");
+        assertThat(usedBytes()).isEqualTo(EXISTING_BYTES);
+        assertThat(otherUsedBytes()).isZero();
+        assertThat(count("SELECT COUNT(*) FROM storage_usage_logs WHERE subscription_id IN (?, ?)", subscriptionId,
+                otherSubscriptionId)).isZero();
+    }
+
+    @Test
+    @DisplayName("AC-47d サッカー部に所属しない部外者のファイル削除が、ファイル行のロックを待つ間に移動と競合しても、存在しないファイルと同じ 404 FILE_SHARING_002（409 にして存在を明かさない）。ファイル・ACL・両チームの容量は不変")
+    void AC47d_部外者の削除は移動と競合しても404() throws Exception {
+        prepareOtherTeam();
+        prepareOutsider();
+        assertNotFoundLikeAbsentFile(() -> fileService.deleteFile(Long.MAX_VALUE, outsiderId));
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Future<?> delete;
+        try (Mover mover = new Mover(pool)) {
+            delete = pool.submit(() -> fileService.deleteFile(existingFileId, outsiderId));
+            awaitLockWait("shared_files", 1, delete);
+            mover.moveTo(otherFolderId);
+
+            await().atMost(Duration.ofSeconds(60)).until(delete::isDone);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertBusinessError(delete, FileSharingErrorCode.FILE_NOT_FOUND);
+        assertThat(count("SELECT COUNT(*) FROM shared_files WHERE id = ? AND deleted_at IS NULL", existingFileId))
+                .isEqualTo(1);
+        assertThat(aclStatus(existingKey)).isEqualTo("CLAIMED");
+        assertThat(usedBytes()).isEqualTo(EXISTING_BYTES);
+        assertThat(otherUsedBytes()).isZero();
+        assertThat(count("SELECT COUNT(*) FROM storage_usage_logs WHERE subscription_id IN (?, ?)", subscriptionId,
+                otherSubscriptionId)).isZero();
+    }
+
     // ── 準備と観測 ────────────────────────────────────────────────────────
+
+    /** AC-47c/d: サッカー部にも野球部にも所属しない部外者（有効なユーザーだけ作る）。 */
+    private void prepareOutsider() {
+        outsiderId = adminId + 1;
+        new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                MembershipTestHelper.insertActiveUser(em, outsiderId));
+    }
+
+    /** 存在しないファイル ID への同じ操作が FILE_NOT_FOUND であること（部外者の応答と同一であることの対照）。 */
+    private static void assertNotFoundLikeAbsentFile(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", FileSharingErrorCode.FILE_NOT_FOUND);
+    }
 
     /** 契約行を FOR UPDATE で握る門番の取引。{@link #release()} か close で解放してコミットする。 */
     private final class Gate implements AutoCloseable {
