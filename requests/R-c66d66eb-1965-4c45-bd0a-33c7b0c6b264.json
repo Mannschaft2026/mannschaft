@@ -1,0 +1,11 @@
+{
+  "id": "R-c66d66eb-1965-4c45-bd0a-33c7b0c6b264",
+  "from": {
+    "cmp": "CMP-261222-2306",
+    "owner": "54fd4f7f-c6ba-48b9-b73a-d7b6ffc0144b"
+  },
+  "to": "CMP-260905-2214",
+  "text": "実origin確認の依頼",
+  "state": "open",
+  "createdAt": "2026-12-22T14:24:26.164Z"
+}
