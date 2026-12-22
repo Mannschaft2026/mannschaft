@@ -107,6 +107,8 @@ public class SharedFileVersionService {
         entityManager.detach(found);
         SharedFileEntity fileEntity = fileRepository.findByIdForUpdate(fileId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
+        // CMP-261217-0206 AC-47: 待つ間に別のフォルダへ移っていたら、ロックしたフォルダで認可・ACL・容量を扱わずに中止する
+        SharedFileService.requireStillInFolder(fileEntity, folder);
         // CMP-261222-1336: 書き込み認可はファイルの作成・削除と同一の判定（ファイル ID 起点なので秘匿は FILE_NOT_FOUND）。
         folderAccessGuard.authorizeFileWrite(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;

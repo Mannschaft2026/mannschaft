@@ -689,8 +689,8 @@ class SharedFolderQueryServiceTest {
             SharedFileVersionEntity v2 = SharedFileVersionEntity.builder().fileId(202L)
                     .versionNumber(1).fileKey("k202").fileSize(20L).build();
             ReflectionTestUtils.setField(v2, "id", 302L);
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(201L)).willReturn(List.of(v1));
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(202L)).willReturn(List.of(v2));
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(201L)).willReturn(List.of(v1));
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(202L)).willReturn(List.of(v2));
 
             service.deleteFolder(FOLDER_ID, USER_ID);
 

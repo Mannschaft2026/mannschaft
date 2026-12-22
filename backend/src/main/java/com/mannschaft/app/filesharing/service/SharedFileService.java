@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -385,6 +386,21 @@ public class SharedFileService {
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
     }
 
+    /**
+     * CMP-261217-0206 AC-47: ロック後に読み直したファイルが、先にロックしたフォルダにまだ属しているかを確かめる。
+     *
+     * <p>最初の読み取りからファイル行のロックまでの間にフォルダの移動（{@link #updateFile}）がコミットされると、読み直した
+     * ファイルは移動先にあるのに、認可・ACL の登録・容量の計上には移動元のフォルダが使われてしまう。不一致なら中止し、
+     * 楽観ロックの競合と同じ 409 {@code COMMON_003}（「他のユーザーがデータを更新しました。最新の内容を確認して再度お試しください」）
+     * を返す。detach と取り直しを入れる前は、この競合は {@code @Version} の食い違いで同じ 409 になっていたので、応答の契約を
+     * 変えない。</p>
+     */
+    static void requireStillInFolder(SharedFileEntity locked, SharedFolderEntity lockedFolder) {
+        if (!Objects.equals(locked.getFolderId(), lockedFolder.getId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_003);
+        }
+    }
+
     static StorageAclScope aclScope(FileScopeType type, Long scopeId, Long ownerId) {
         return switch (type) {
             case TEAM -> StorageAclScope.team(scopeId);
@@ -511,6 +527,7 @@ public class SharedFileService {
         // CMP-261217-0206 S-6（B6）: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE（削除状態を確かめ直す）→ 論理削除 → 減算
         SharedFolderEntity folder = lockFolderForShare(found.getFolderId());
         SharedFileEntity entity = lockFileForUpdate(fileId, found);
+        requireStillInFolder(entity, folder);
         long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
         folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
 
@@ -533,7 +550,8 @@ public class SharedFileService {
     }
 
     private void releaseAllVersions(SharedFileEntity file) {
-        versionRepository.findByFileIdOrderByVersionNumberDesc(file.getId()).forEach(version ->
+        // CMP-261217-0206 AC-48: ロック待ちの間にコミットされた版も含めて解放する（ロックを掛けた読み取りで最新を取る）
+        versionRepository.findByFileIdForShareOrderByVersionNumberDesc(file.getId()).forEach(version ->
                 storageAclService.releaseClaimed(version.getFileKey(),
                         new StorageAclAttachmentBinding("SHARED_FILE_VERSION", version.getId().toString())));
     }

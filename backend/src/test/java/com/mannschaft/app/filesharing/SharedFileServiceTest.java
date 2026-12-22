@@ -334,7 +334,7 @@ class SharedFileServiceTest {
             SharedFolderEntity folder = buildFolder();
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
             givenLocked(entity, folder);
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(FILE_ID)).willReturn(List.of(v2, v1));
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(FILE_ID)).willReturn(List.of(v2, v1));
 
             sharedFileService.deleteFile(FILE_ID, USER_ID);
 

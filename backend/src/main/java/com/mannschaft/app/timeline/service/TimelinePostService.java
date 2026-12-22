@@ -1737,6 +1737,19 @@ public class TimelinePostService {
         // CMP-261217-0206: 計上対象の合計を、契約行のロック後の値で判定して一括で加算する（取引ごと・スコープごとに 1 回）。
         // 対象が 0 件なら容量 API を呼ばない（ロックも取らない）。超過は 409 で、投稿・添付・ACL の claim ごと巻き戻る。
         if (!usages.isEmpty()) {
+            // CMP-261217-0206 AC-22b: 申告サイズ（上限の無い Long）の合計が long をあふれる要求は、どの上限にも収まらないので、
+            // 容量 API を呼ぶ前に容量超過と同じ 409 にする（一括 API の集計の ArithmeticException を 500 にしない）
+            long total = 0L;
+            for (StorageQuotaService.UploadUsage usage : usages) {
+                try {
+                    total = Math.addExact(total, usage.fileSizeBytes());
+                } catch (ArithmeticException e) {
+                    log.info("タイムライン添付クォータ超過（合計の桁あふれ）: postId={}, userId={}, scope={}/{}",
+                            postId, userId, scope.scopeType(), scope.scopeId());
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "ストレージ容量が不足しているためアップロードできません");
+                }
+            }
             try {
                 storageQuotaService.recordUploadsWithinQuota(scope.scopeType(), scope.scopeId(), usages,
                         StorageFeatureType.TIMELINE, REFERENCE_TYPE, userId);

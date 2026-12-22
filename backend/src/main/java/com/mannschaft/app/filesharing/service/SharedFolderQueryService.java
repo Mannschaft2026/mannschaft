@@ -327,7 +327,8 @@ public class SharedFolderQueryService {
     }
 
     private void releaseAllVersions(SharedFileEntity file) {
-        versionRepository.findByFileIdOrderByVersionNumberDesc(file.getId()).forEach(version ->
+        // CMP-261217-0206 AC-48: ロック待ちの間にコミットされた版も含めて解放する（ロックを掛けた読み取りで最新を取る）
+        versionRepository.findByFileIdForShareOrderByVersionNumberDesc(file.getId()).forEach(version ->
                 storageAclService.releaseClaimed(version.getFileKey(),
                         new StorageAclAttachmentBinding("SHARED_FILE_VERSION", version.getId().toString())));
     }
