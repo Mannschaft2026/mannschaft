@@ -211,6 +211,64 @@ class EscrowWebhookServiceRefundTest {
     }
 
     @Test
+    void 受取者負担の個別返金とそれに紐づく元送金の巻戻しを確認して確定する() {
+        var refund = approvedRefund(ESCROW_ID);
+        var attempt = recordedPayeeAttempt(refund);
+        var event = refundEvent("evt_payee_succeeded", null, 3_160L, 10_250L);
+        givenIncompleteChargeEvent(event, refund, attempt);
+        given(stripePaymentProvider.retrieveEscrowRefund("re_approved")).willReturn(
+                payeeRefundEvidence(attempt, 3_160L, "trr_linked", EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt)));
+        given(stripePaymentProvider.retrieveEscrowReversal("tr_original", "trr_linked")).willReturn(
+                new StripePaymentProvider.EscrowReversalDetails("trr_linked", "tr_original", 3_160L, "jpy",
+                        java.util.Map.of(), "re_approved"));
+        given(stripePaymentProvider.retrieveTransferDestination("tr_original")).willReturn("acct_original");
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+        verify(refundRepository).save(refund);
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.PROCESSED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"different_attempt", "missing_reversal", "different_gross", "different_source_refund"})
+    void 受取者負担の証拠が同じ承認と元送金に紐づかなければ保留する(String mismatch) {
+        var refund = approvedRefund(ESCROW_ID);
+        var attempt = recordedPayeeAttempt(refund);
+        var event = refundEvent("evt_payee_incomplete", null, 3_160L, 10_250L);
+        givenIncompleteChargeEvent(event, refund, attempt);
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(
+                "different_attempt".equals(mismatch) ? attempt.toBuilder().id(UUID.randomUUID()).build() : attempt);
+        long gross = "different_gross".equals(mismatch) ? 3_000L : 3_160L;
+        String reversalId = "missing_reversal".equals(mismatch) ? null : "trr_linked";
+        given(stripePaymentProvider.retrieveEscrowRefund("re_approved")).willReturn(
+                payeeRefundEvidence(attempt, gross, reversalId, metadata));
+        if ("different_source_refund".equals(mismatch)) {
+            given(stripePaymentProvider.retrieveEscrowReversal("tr_original", "trr_linked")).willReturn(
+                    new StripePaymentProvider.EscrowReversalDetails("trr_linked", "tr_original", 3_160L, "jpy",
+                            java.util.Map.of(), "re_other"));
+        }
+
+        assertThat(service.handleChargeRefunded("payload", "sig")).isTrue();
+
+        assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
+        verify(refundRepository, never()).save(any());
+        verify(stripePaymentProvider, never()).retrieveTransferDestination(any());
+        verify(idempotencyService).markProcessed(event.eventId(), WebhookProcessStatus.IGNORED);
+    }
+
+    private EscrowRefundAttempt recordedPayeeAttempt(RefundEntity refund) {
+        return recordedPayerAttempt(refund).toBuilder().approvalId(UUID.randomUUID()).feeBearer(FeeBearer.PAYEE)
+                .stripeRefundAmount(3_160L).payerDispatchStage(null).stripeTransferReversalId(null).build();
+    }
+
+    private StripePaymentProvider.EscrowRefundDetails payeeRefundEvidence(EscrowRefundAttempt attempt, long gross,
+            String reversalId, java.util.Map<String, String> metadata) {
+        return new StripePaymentProvider.EscrowRefundDetails("re_approved", "succeeded", attempt.getStripePaymentIntentId(),
+                attempt.getStripeChargeId(), gross, "jpy", reversalId, metadata);
+    }
+
+    @Test
     void 保存した元Chargeと異なるStripe返金は確定しない() {
         var refund = approvedRefund(ESCROW_ID);
         var attempt = recordedPayerAttempt(refund);

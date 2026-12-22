@@ -1345,7 +1345,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                 throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             }
             var metadata = reversal.getMetadata() == null ? Map.<String, String>of() : Map.copyOf(reversal.getMetadata());
-            return new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(), reversal.getCurrency(), metadata);
+            return new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(),
+                    reversal.getCurrency(), metadata, reversal.getSourceRefund());
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }

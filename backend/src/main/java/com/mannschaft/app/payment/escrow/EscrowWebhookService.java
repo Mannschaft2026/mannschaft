@@ -111,7 +111,7 @@ public class EscrowWebhookService {
      * {@code event_id} 冪等ゲートを消費する（会費側 charge.refunded のゲートと競合させない）。</p>
      *
      * <p>返金APIと同じエスクロー行をロックし、待機中に確定した返金行を READ COMMITTED で読む。
-     * Chargeに個別Refundが含まれない場合は、保存された支払者負担のRefund参照と元取引をStripeで照合する。</p>
+     * Chargeに個別Refundが含まれない場合は、保存されたRefund参照と元取引をStripeで照合する。</p>
      *
      * @param payload   生リクエストボディ
      * @param sigHeader {@code Stripe-Signature} ヘッダー
@@ -196,7 +196,7 @@ public class EscrowWebhookService {
             if (refund.getStatus() != RefundStatus.PENDING || refund.getEscrowRefundAttemptId() == null) continue;
 
             var attempt = refundAttempts.findByIdForUpdate(refund.getEscrowRefundAttemptId()).orElse(null);
-            if (attempt == null || attempt.getFeeBearer() != FeeBearer.PAYER
+            if (attempt == null || attempt.getFeeBearer() == null
                     || !escrow.getId().equals(attempt.getEscrowId())
                     || !escrow.getStripePaymentIntentId().equals(attempt.getStripePaymentIntentId())
                     || !Objects.equals(refund.getRefundedByUserId(), attempt.getActorUserId())
@@ -209,9 +209,12 @@ public class EscrowWebhookService {
             if (destination == null || destination.isBlank()) continue;
 
             try {
-                var evidence = EscrowRefundWithdrawalEvidenceService.readSucceeded(
-                        stripePaymentProvider, attempt, refund.getStripeRefundId());
-                if (evidence.isPresent() && destination.equals(
+                boolean succeeded = switch (attempt.getFeeBearer()) {
+                    case PAYER -> EscrowRefundWithdrawalEvidenceService.readSucceeded(
+                            stripePaymentProvider, attempt, refund.getStripeRefundId()).isPresent();
+                    case PAYEE -> hasSucceededPayeeRefund(attempt, refund.getStripeRefundId());
+                };
+                if (succeeded && destination.equals(
                         stripePaymentProvider.retrieveTransferDestination(attempt.getStripeTransferId()))) {
                     recordRefundSucceeded(escrow, refund);
                     processed = true;
@@ -222,6 +225,31 @@ public class EscrowWebhookService {
             }
         }
         return processed ? WebhookProcessStatus.PROCESSED : WebhookProcessStatus.IGNORED;
+    }
+
+    /** 受取者負担の個別返金と元送金の紐付きを確認する。手数料や未記帳試行の確認には使わない。 */
+    private boolean hasSucceededPayeeRefund(EscrowRefundAttempt attempt, String refundId) {
+        if (refundId == null || refundId.isBlank() || attempt.getApprovalId() == null
+                || attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED || !"REFUND".equals(attempt.getOperation())
+                || attempt.getDispatchStartedAt() == null || attempt.getActorUserId() == null
+                || attempt.getRefundSequence() == null || attempt.getStripeRefundAmount() == null
+                || attempt.getStripeRefundAmount() <= 0 || attempt.getStripeChargeId() == null
+                || attempt.getStripeChargeId().isBlank() || attempt.getStripeTransferId() == null
+                || attempt.getStripeTransferId().isBlank()) return false;
+
+        var refund = stripePaymentProvider.retrieveEscrowRefund(refundId);
+        if (refund == null || !refundId.equals(refund.refundId()) || !"succeeded".equals(refund.status())
+                || !attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
+                || !attempt.getStripeChargeId().equals(refund.chargeId())
+                || !attempt.getCurrency().equalsIgnoreCase(refund.currency())
+                || attempt.getStripeRefundAmount() != refund.amountMinor()
+                || !EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt).equals(refund.metadata())
+                || refund.transferReversalId() == null || refund.transferReversalId().isBlank()) return false;
+
+        var reversal = stripePaymentProvider.retrieveEscrowReversal(attempt.getStripeTransferId(), refund.transferReversalId());
+        return reversal != null && refund.transferReversalId().equals(reversal.reversalId())
+                && refundId.equals(reversal.sourceRefundId()) && attempt.getStripeTransferId().equals(reversal.transferId())
+                && attempt.getCurrency().equalsIgnoreCase(reversal.currency());
     }
 
     /** エスクロー行をロックし、個別成功を確認した呼出元が既存の結果を反映する。 */
