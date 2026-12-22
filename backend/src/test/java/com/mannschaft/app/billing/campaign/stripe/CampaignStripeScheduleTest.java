@@ -33,5 +33,12 @@ class CampaignStripeScheduleTest {
     }
     @Test void invalidPeriodFailsClosed() {
         assertThrows(IllegalArgumentException.class, () -> CampaignStripeSchedule.scheduleParams(new CampaignStripeSchedule.Schedule("c", "p", "p", "t", "c", 100, 100, Map.of())));
+        assertThrows(IllegalArgumentException.class, () -> CampaignStripeSchedule.scheduleParams(new CampaignStripeSchedule.Schedule("c", "p", "p", "t", null, 100, 99, Map.of())));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> CampaignStripeSchedule.scheduleParams(new CampaignStripeSchedule.Schedule("c", "p", "p", "t", null, 100, 100, Map.of())));
+    }
+
+    @Test void nearBoundaryCancelFailsBeforeExternalCall() {
+        assertThrows(IllegalStateException.class, () -> new CampaignStripeSchedule().cancelPendingSchedule(
+                "sub_sched_test", "cus_test", java.time.Instant.now().plusSeconds(60), "operation"));
     }
 }

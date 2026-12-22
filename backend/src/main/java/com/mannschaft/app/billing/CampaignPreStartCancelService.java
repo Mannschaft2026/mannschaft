@@ -1,0 +1,103 @@
+package com.mannschaft.app.billing;
+
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
+import com.mannschaft.app.billing.campaign.stripe.CampaignStripeSchedule;
+import com.mannschaft.app.common.BusinessException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.annotation.Scheduled;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import lombok.extern.slf4j.Slf4j;
+
+/** 初回支払済み・更新開始前の解約。外部不明時は操作を検疫して保持する。 */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class CampaignPreStartCancelService {
+    private final CampaignPurchaseRepository purchases;
+    private final BillingContractRepository contracts;
+    private final BillingContractOperationSagaService saga;
+    private final BillingContractCancelService cancelService;
+    private final CampaignStripeSchedule stripe;
+    private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
+    private final java.util.concurrent.atomic.AtomicInteger recoveryPage = new java.util.concurrent.atomic.AtomicInteger();
+
+    private record Target(String schedule, String customer, Instant end, UUID operationId) {}
+
+    /** 外部で取消済みと確認できた操作だけを回収する。 */
+    @com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy(
+            mode = com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode.ALWAYS,
+            reason = "停止前に作られた決済操作を回収するため")
+    @com.mannschaft.app.admin.batch.BatchEndpoint(name = "campaign-cancel-recovery",
+            description = "開始前キャンペーン解約の外部状態を照合する")
+    @Scheduled(cron = "${mannschaft.billing.campaign-cancel-recovery-cron:0 */5 * * * *}", zone = "Asia/Tokyo")
+    @SchedulerLock(name = "campaign_cancel_recovery", lockAtMostFor = "PT10M")
+    public void recoverPending() {
+        int page = recoveryPage.getAndIncrement();
+        var pending = purchases.findByCancelStartedAtIsNotNullAndCancelConfirmedAtIsNullOrderByCancelStartedAtAscIdAsc(PageRequest.of(page, 100));
+        if (pending.size() < 100) recoveryPage.set(0);
+        for (var purchase : pending) {
+            if (purchase.getCancelStartedAt().isAfter(clock.instant().minusSeconds(600))) continue;
+            try {
+                var contract = contracts.findByIdAndDeletedAtIsNull(purchase.getContractId()).orElseThrow();
+                var facts = stripe.retrieveSchedule(purchase.getStripeScheduleId());
+                if (!"canceled".equals(facts.status()) || !facts.customer().equals(contract.getPspCustomerRef())
+                        || purchase.getCancelOperationId() == null || contract.getCurrentPeriodEnd() == null) continue;
+                var end = contract.getCurrentPeriodEnd();
+                UUID operationId = purchase.getCancelOperationId();
+                UUID contractId = purchase.getContractId();
+                saga.applyAndFinalize(operationId, () -> {
+                    var locked = purchases.findByContractIdForUpdate(contractId).orElseThrow();
+                    if (!operationId.equals(locked.getCancelOperationId())) throw new IllegalStateException("解約操作が一致しません");
+                    locked.confirmCancel(clock.instant());
+                    purchases.save(locked);
+                    return cancelService.applyRecoveredCancel(contractId, end);
+                }, () -> cancelService.viewOf(contractId));
+            } catch (Exception ex) {
+                log.warn("キャンペーン解約の照合を継続します purchaseId={}", purchase.getId(), ex);
+            }
+        }
+    }
+
+    public BillingContractCancelService.CancelView cancel(UUID contractId, Long version, Long actorId) {
+        Target target = transactionTemplate.execute(tx -> {
+                var purchase = purchases.findByContractIdForUpdate(contractId).orElseThrow();
+                var reservation = saga.reserve(new BillingContractOperationSagaService.ReserveCommand(contractId,
+                        BillingOperationKind.CANCEL, version, BillingOperationActorKind.USER, actorId, null));
+                UUID operationId = reservation.operationId();
+                var contract = contracts.findByIdForUpdate(contractId).orElseThrow();
+                if (!"APPLIED".equals(purchase.getStatus()) || purchase.getStripeScheduleId() == null
+                        || contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
+                        || contract.getPspSubscriptionRef() != null || contract.getPspCustomerRef() == null
+                        || contract.getCurrentPeriodEnd() == null) {
+                    throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+                }
+                purchase.startCancel(clock.instant(), operationId);
+                purchases.save(purchase);
+                return new Target(purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
+                        contract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant(), operationId);
+            });
+        UUID operationId = target.operationId();
+        saga.markCallingStripe(operationId);
+        try {
+            stripe.cancelPendingSchedule(target.schedule(), target.customer(), target.end(), operationId.toString());
+        } catch (Exception ex) {
+            saga.quarantine(operationId, "CAMPAIGN_CANCEL_UNCERTAIN");
+            throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, ex);
+        }
+        return saga.applyAndFinalize(operationId, () -> {
+            var purchase = purchases.findByContractIdForUpdate(contractId).orElseThrow();
+            if (!operationId.equals(purchase.getCancelOperationId())) throw new IllegalStateException("解約操作が一致しません");
+            purchase.confirmCancel(clock.instant());
+            purchases.save(purchase);
+            return cancelService.applyRecoveredCancel(contractId,
+                    java.time.LocalDateTime.ofInstant(target.end(), clock.getZone()));
+        }, () -> cancelService.viewOf(contractId));
+    }
+}

@@ -48,6 +48,8 @@ public class BillingContractCancelApplicationService {
     private final AuditLogService auditLogService;
     /** AC-101: CHANGE_CONFLICT が「upgrade の支払い待ち」由来かを判別するための逆引き。 */
     private final BillingContractChangeRepository billingContractChangeRepository;
+    private final com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository campaignPurchaseRepository;
+    private final com.mannschaft.app.billing.CampaignPreStartCancelService campaignPreStartCancelService;
 
     /** AC-101 の判別対象（支払い待ちの2状態）。 */
     private static final List<BillingContractChangeStatus> PENDING_PAYMENT_STATUSES =
@@ -96,6 +98,14 @@ public class BillingContractCancelApplicationService {
         audit(AuditEventType.BILLING_CANCEL_REQUESTED, actorId, contract, null);
 
         try {
+            // 更新開始前の有償契約は subscription 未紐付けでも無償契約ではない。
+            // 専用の外部スケジュール解約が完成するまで、即時失効経路を通さない。
+            if (contract.getPspSubscriptionRef() == null
+                    && campaignPurchaseRepository.findByContractId(contractId).isPresent()) {
+                BillingContractCancelResponse response = toResponse(campaignPreStartCancelService.cancel(contractId, version, actorId));
+                audit(AuditEventType.BILLING_CANCEL_APPLIED, actorId, contract, null);
+                return response;
+            }
             // AC-25: 無償契約（PSP 紐付なし）は従来どおり即時失効。期末解約の Saga には載せない（D2・AC-15）。
             BillingContractCancelResponse response;
             if (contract.getPspSubscriptionRef() == null || contract.getPriceJpySnapshot() == null) {

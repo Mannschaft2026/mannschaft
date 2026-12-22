@@ -37,7 +37,48 @@ public class CampaignPurchaseEntity extends UuidV7Entity {
     private String stripeSessionId;
     private String stripeInvoiceId;
     private String stripeScheduleId;
+    private Instant cancelStartedAt;
+    private Instant cancelConfirmedAt;
+    private UUID cancelOperationId;
     @Column(nullable = false) private Instant createdAt;
     @Column(nullable = false) private Instant updatedAt;
     @Version private long version;
+
+    public void reserve(UUID contract, Instant now) {
+        if (!"QUOTED".equals(status)) throw new IllegalStateException("見積状態が不正です");
+        contractId = contract;
+        transition("RESERVED", now);
+    }
+
+    public void attachSetup(String session, Instant now) {
+        if (!"RESERVED".equals(status) || (stripeSessionId != null && !stripeSessionId.equals(session))) {
+            throw new IllegalStateException("決済手段の登録状態が不正です");
+        }
+        stripeSessionId = session;
+        updatedAt = now;
+    }
+
+    public void transition(String next, Instant now) {
+        status = next;
+        updatedAt = now;
+    }
+
+    public void apply(String schedule, Instant now) {
+        if (!"CONFIRMED".equals(status) || (stripeScheduleId != null && !stripeScheduleId.equals(schedule))) {
+            throw new IllegalStateException("権利確定の状態が不正です");
+        }
+        stripeScheduleId = schedule;
+        transition("APPLIED", now);
+    }
+
+    public void startCancel(Instant now, UUID operationId) {
+        if (cancelStartedAt != null && !operationId.equals(cancelOperationId)) throw new IllegalStateException("解約処理が進行中です");
+        cancelStartedAt = now;
+        cancelOperationId = operationId;
+    }
+
+    public void confirmCancel(Instant now) {
+        if (cancelStartedAt == null) throw new IllegalStateException("解約予約がありません");
+        cancelConfirmedAt = now;
+    }
 }
