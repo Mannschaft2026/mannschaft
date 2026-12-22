@@ -125,9 +125,12 @@ class AdCampaignDeliveryDispatcherAgeExclusionIT extends AbstractMySqlIntegratio
         flushValkey();
         users = new AdAgeTestUsers(jdbc, encryptionService);
         campaign = persistCampaign();
-        channelRepository.saveAndFlush(AdMessagingCampaignChannel.builder()
-                .campaignId(campaign.getId()).channelType(AdChannelType.BANNER).locale("ja")
-                .bodyMarkdown("CMP-1823 banner").bannerCreativeId(1L).build());
+        for (AdChannelType type : AdChannelType.values()) {
+            channelRepository.saveAndFlush(AdMessagingCampaignChannel.builder()
+                    .campaignId(campaign.getId()).channelType(type).locale("ja")
+                    .bodyMarkdown("CMP-1823 " + type)
+                    .bannerCreativeId(type == AdChannelType.BANNER ? 1L : null).build());
+        }
         createDispatcher();
     }
 
@@ -152,25 +155,31 @@ class AdCampaignDeliveryDispatcherAgeExclusionIT extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("AC-3: deliverForUser で17歳には配信されない（BANNER予約・チャネル送信なし、結果は非配信）。成人には従来どおり配信される")
-    void ac3_17歳には実配信しない() {
+    @DisplayName("AC-3: deliverForUser は4チャネル登録でも17歳・年齢不明にはどのチャネルも呼ばない。成人には4チャネルとも配信される")
+    void ac3_17歳と年齢不明には実配信しない() {
         LocalDate today = LocalDate.now(TOKYO);
         Long minor = users.withBirthDate(today.minusYears(17).minusDays(10), "Asia/Tokyo", null);
+        Long noInfo = users.withoutBirthInfo(null);
         Long adult = users.withBirthDate(today.minusYears(30), "Asia/Tokyo", null);
         acceptAll(minor);
+        acceptAll(noInfo);
         acceptAll(adult);
 
-        AdDeliveryOutcome minorOutcome = dispatcher.deliverForUser(campaign, minor);
+        for (Long excluded : new Long[] {minor, noInfo}) {
+            assertThat(dispatcher.deliverForUser(campaign, excluded)).as("userId=%d は非配信", excluded)
+                    .isNotEqualTo(AdDeliveryOutcome.DELIVERED);
+            assertThat(countBannerDeliveries(excluded)).as("BANNER 予約は作られない").isZero();
+            verify(announcementTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(excluded));
+            verify(emailTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(excluded));
+            verify(pushTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(excluded));
+            verify(pushTripwire, never()).requestDelivery(Mockito.any(), Mockito.any(), Mockito.eq(excluded));
+        }
 
-        assertThat(minorOutcome).as("17歳は非配信").isNotEqualTo(AdDeliveryOutcome.DELIVERED);
-        assertThat(countBannerDeliveries(minor)).as("17歳の BANNER 予約は作られない").isZero();
-        verify(announcementTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(minor));
-        verify(emailTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(minor));
-        verify(pushTripwire, never()).deliver(Mockito.any(), Mockito.any(), Mockito.eq(minor));
-        verify(pushTripwire, never()).requestDelivery(Mockito.any(), Mockito.any(), Mockito.eq(minor));
-
-        assertThat(dispatcher.deliverForUser(campaign, adult)).as("成人は配信される（試験の前提）")
+        assertThat(dispatcher.deliverForUser(campaign, adult)).as("成人は配信される（陽性対照）")
                 .isEqualTo(AdDeliveryOutcome.DELIVERED);
+        verify(announcementTripwire).deliver(Mockito.any(), Mockito.any(), Mockito.eq(adult));
+        verify(emailTripwire).deliver(Mockito.any(), Mockito.any(), Mockito.eq(adult));
+        verify(pushTripwire).requestDelivery(Mockito.any(), Mockito.any(), Mockito.eq(adult));
         assertThat(countBannerDeliveries(adult)).isEqualTo(1);
     }
 

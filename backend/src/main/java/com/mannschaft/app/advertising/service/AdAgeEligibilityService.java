@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  * 広告配信の年齢判定の窓口（CMP-261216-1823）。
  *
  * <p>18歳未満の利用者と、年齢を確定できない利用者（{@code users.birth_year} が NULL、または
- * {@code users.birth_date} が無い・解析できない）を、ターゲティング広告の配信対象から必ず外す
+ * {@code users.birth_date} が無い・復号できない・解析できない）を、ターゲティング広告の配信対象から必ず外す
  * （マスター裁可: 年齢不明は fail-closed で外す）。メッセージ型（F09.17）・運用型（F09.19）・
  * プロモーション（F09.2）の配信経路は、本クラスを通して配信可否を決める（番人
  * {@code AdAgeEligibilityGateArchTest}）。</p>
@@ -32,7 +32,8 @@ import java.util.stream.Collectors;
  * <p>年齢判定は {@code AgeGroupCalculator#isMinorInUserZone}（利用者 TZ の暦日）を唯一の算出元とし、
  * 本クラスで二重実装しない。取得は二段構えで行う。平文の {@code birth_year} で明らかな未成年と
  * 年齢不明を除き、残りを {@code birth_date} の復号値で確定する。生年が十分古くても、
- * {@code birth_date} が無い・解析できない利用者は年齢不明として外す。取得は auth の
+ * {@code birth_date} が無い・復号できない・解析できない利用者は年齢不明として外す
+ * （復号は1件ずつ行うので、1人の失敗は他の利用者に影響しない）。取得は auth の
  * {@link UserAgeProfileQueryService} を通し、chunk 単位に行う。</p>
  */
 @Slf4j

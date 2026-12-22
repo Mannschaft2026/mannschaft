@@ -140,6 +140,18 @@ class AdAgeEligibilityServiceIT extends AbstractMySqlIntegrationTest {
                 .isLessThanOrEqualTo(7);
     }
 
+    @Test
+    @DisplayName("AC-13: 復号できない利用者だけが外れ、他は止まらない（窓口）")
+    void ac13_復号できない利用者だけが外れ他は止まらない() {
+        Long adultA = users.withBirthDate(ADULT_BIRTH, "Asia/Tokyo", null);
+        Long corrupted = users.withCorruptedBirthDate(1990, null);
+        Long adultB = users.withBirthDate(ADULT_BIRTH, "Asia/Tokyo", null);
+
+        assertThat(eligibility.filterEligibleAt(List.of(adultA, corrupted, adultB), FIXED_NOW))
+                .containsExactly(adultA, adultB);
+        assertThat(eligibility.isEligibleAt(corrupted, FIXED_NOW)).as("復号できなければ年齢不明").isFalse();
+    }
+
     // ------------------------------------------------------------------
 
     private record Population(List<Long> all, Set<Long> adults) {

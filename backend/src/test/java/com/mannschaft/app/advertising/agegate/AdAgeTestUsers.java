@@ -54,6 +54,18 @@ public final class AdAgeTestUsers {
         return insert(birthYear, encryptionService.encrypt("not-a-date"), "Asia/Tokyo", cityCode);
     }
 
+    /** 復号できない利用者: birth_year は成人だが、birth_date の暗号文が1文字壊れている。 */
+    public Long withCorruptedBirthDate(int birthYear, String cityCode) {
+        return insert(birthYear, corrupt(encryptionService.encrypt(birthYear + "-01-01")), "Asia/Tokyo", cityCode);
+    }
+
+    /** 正しい暗号文の途中の1文字を別の Base64 文字に差し替える（形は暗号文のまま、GCM 認証だけ失敗する）。 */
+    public static String corrupt(String ciphertext) {
+        char[] chars = ciphertext.toCharArray();
+        chars[20] = chars[20] == 'A' ? 'B' : 'A';
+        return new String(chars);
+    }
+
     /** 投入した利用者 ID（後始末用）。 */
     public List<Long> created() {
         return List.copyOf(created);

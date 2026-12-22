@@ -70,7 +70,8 @@ class SpotlightAgeExclusionIT extends AbstractSpotlightIT {
 
         assertThat(items).as("HOUSE（予約バナー・運用型）は1件も返らない")
                 .noneMatch(i -> "HOUSE".equals(i.source()));
-        assertThat(items).as("アフィリエイト fallback は返ってよい（候補として用意済み）")
+        assertThat(items).as("アフィリエイト fallback は返る（候補として用意済み）")
+                .isNotEmpty()
                 .allMatch(i -> "AFFILIATE".equals(i.source()));
     }
 
@@ -87,8 +88,9 @@ class SpotlightAgeExclusionIT extends AbstractSpotlightIT {
             insertUserAdPreferences(viewer, true, "[]");
             arrangeAllSources(viewer);
             List<SpotlightItem> items = serve(viewer);
-            assertThat(items).as("userId=%d に HOUSE は返らない", viewer)
-                    .noneMatch(i -> "HOUSE".equals(i.source()));
+            assertThat(items).as("userId=%d にはアフィリエイト fallback だけが返る", viewer)
+                    .isNotEmpty()
+                    .allMatch(i -> "AFFILIATE".equals(i.source()));
         }
     }
 
@@ -105,6 +107,22 @@ class SpotlightAgeExclusionIT extends AbstractSpotlightIT {
         assertThat(items.get(0).house().deliveryId()).as("予約バナーが先頭").isEqualTo(reservation.deliveryId());
         assertThat(items.get(1).house().deliveryId()).as("2件目は運用型（予約ではない）").isNull();
         assertThat(items.get(1).house().campaignId()).as("運用型キャンペーン").isNotNull();
+    }
+
+    @Test
+    @DisplayName("AC-13: 復号できない利用者だけが外れ、他は止まらない（serveContent は例外にせず fallback を返す）")
+    void ac13_復号できない利用者にはアフィリエイトだけが返る() {
+        Long viewer = viewerWithBirthDate(todayTokyo.minusYears(30));
+        String broken = AdAgeTestUsers.corrupt(
+                AdAgeTestUsers.encryptedBirthDate(encryptionService, todayTokyo.minusYears(30)));
+        em.createNativeQuery("UPDATE users SET birth_date = :d WHERE id = :id")
+                .setParameter("d", broken).setParameter("id", viewer).executeUpdate();
+        arrangeAllSources(viewer);
+        em.clear();
+
+        List<SpotlightItem> items = serve(viewer);
+
+        assertThat(items).isNotEmpty().allMatch(i -> "AFFILIATE".equals(i.source()));
     }
 
     // ------------------------------------------------------------------

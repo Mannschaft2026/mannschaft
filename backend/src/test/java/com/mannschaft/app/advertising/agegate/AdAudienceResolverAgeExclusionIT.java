@@ -80,8 +80,8 @@ class AdAudienceResolverAgeExclusionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-2: countCandidates（INCLUDE 1件の高速経路）は17歳・年齢不明を数えない")
-    void ac2_件数_高速経路は未成年と年齢不明を数えない() {
+    @DisplayName("AC-2: countCandidates（単一 INCLUDE セグメント）は17歳・年齢不明を数えない")
+    void ac2_件数_単一セグメントは未成年と年齢不明を数えない() {
         String city = AdAgeTestUsers.randomCityCode();
         users.withBirthDate(adultBirth(), "Asia/Tokyo", city);
         users.withBirthDate(age17Birth(), "Asia/Tokyo", city);
@@ -93,8 +93,8 @@ class AdAudienceResolverAgeExclusionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-2: countCandidates（複数セグメントの通常経路）は17歳・年齢不明を数えない")
-    void ac2_件数_通常経路は未成年と年齢不明を数えない() {
+    @DisplayName("AC-2: countCandidates（複数セグメント）は17歳・年齢不明を数えない")
+    void ac2_件数_複数セグメントは未成年と年齢不明を数えない() {
         String cityA = AdAgeTestUsers.randomCityCode();
         String cityB = otherCity(cityA);
         Long adultA = users.withBirthDate(adultBirth(), "Asia/Tokyo", cityA);
@@ -140,7 +140,7 @@ class AdAudienceResolverAgeExclusionIT extends AbstractMySqlIntegrationTest {
 
         assertThat(stream(campaign)).as("対象者は成人だけ")
                 .contains(adult).doesNotContain(noInfo, yearOnly, unparsable);
-        assertThat(resolver.countCandidates(campaign)).as("件数（高速経路）も成人だけ").isEqualTo(1L);
+        assertThat(resolver.countCandidates(campaign)).as("件数も成人だけ").isEqualTo(1L);
     }
 
     @Test
@@ -158,7 +158,7 @@ class AdAudienceResolverAgeExclusionIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-10: 全員が未成年・年齢不明のキャンペーンは例外にならず、対象者は空・件数は0（高速経路・通常経路とも）")
+    @DisplayName("AC-10: 全員が未成年・年齢不明のキャンペーンは例外にならず、対象者は空・件数は0（単一・複数セグメントとも）")
     void ac10_全員除外のキャンペーンは空と0() {
         String cityA = AdAgeTestUsers.randomCityCode();
         String cityB = otherCity(cityA);
@@ -171,10 +171,23 @@ class AdAudienceResolverAgeExclusionIT extends AbstractMySqlIntegrationTest {
 
         assertThatCode(() -> stream(single)).doesNotThrowAnyException();
         assertThat(stream(single)).as("対象者は空").isEmpty();
-        assertThat(resolver.countCandidates(single)).as("高速経路は0").isZero();
+        assertThat(resolver.countCandidates(single)).as("単一セグメントは0").isZero();
         assertThat(stream(multi)).isEmpty();
-        assertThat(resolver.countCandidates(multi)).as("通常経路は0").isZero();
+        assertThat(resolver.countCandidates(multi)).as("複数セグメントは0").isZero();
         assertThat(resolver.estimateReach(single).range()).isEqualTo(EstimatedReachRange.UNDER_100);
+    }
+
+    @Test
+    @DisplayName("AC-13: 復号できない利用者だけが外れ、他は止まらない（対象者解決・件数）")
+    void ac13_復号できない利用者だけが外れ対象者解決は止まらない() {
+        String city = AdAgeTestUsers.randomCityCode();
+        Long adultA = users.withBirthDate(adultBirth(), "Asia/Tokyo", city);
+        users.withCorruptedBirthDate(adultBirth().getYear(), city);
+        Long adultB = users.withBirthDate(adultBirth(), "Asia/Tokyo", city);
+        UUID campaign = campaignWithCities(city);
+
+        assertThat(stream(campaign)).containsExactlyInAnyOrder(adultA, adultB);
+        assertThat(resolver.countCandidates(campaign)).isEqualTo(2L);
     }
 
     // ------------------------------------------------------------------

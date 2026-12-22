@@ -69,9 +69,12 @@ public class AdCampaignDeliveryDispatcher {
     /**
      * 1 ユーザーへの配信処理を実行する。
      *
-     * <p>REQUIRES_NEW なので呼び出し元のトランザクションから独立。
-     * 例外はキャッチして {@link AdDeliveryOutcome#SKIPPED} を返し、
-     * 上位ワーカーが次ユーザーに進めるようにする。</p>
+     * <p>REQUIRES_NEW なので呼び出し元のトランザクションから独立。</p>
+     *
+     * <p>年齢判定（{@link AdAgeEligibilityService#isEligible}）は例外を捕捉しない。生年月日を復号できない
+     * 利用者は例外にならず年齢不明として {@link AdDeliveryOutcome#SKIPPED} になるが、DB 例外などは
+     * 呼び出し元へ伝播する。この時点では受信設定・FreqCap・claim のいずれにも触れていないので、
+     * 中途半端なデータは残らない。受信設定の取得と FreqCap 判定の例外は捕捉して非配信を返す。</p>
      *
      * <p>DB claim（{@link AdCampaignDeliveryClaimService#tryClaim}）確保後は、その claim 行が
      * 別の {@code REQUIRES_NEW} トランザクションで既にコミットされているため、この

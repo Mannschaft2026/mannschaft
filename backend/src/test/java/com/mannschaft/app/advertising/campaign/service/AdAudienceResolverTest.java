@@ -220,7 +220,7 @@ class AdAudienceResolverTest {
     }
 
     @Test
-    @DisplayName("countCandidates: INCLUDE + EXCLUDE がある場合は高速経路を使わず正しい差集合件数を返す")
+    @DisplayName("countCandidates: INCLUDE + EXCLUDE がある場合は正しい差集合件数を返す")
     void countCandidates_includeAndExclude_usesResolveUserIds() {
         UUID campaignId = UUID.randomUUID();
         AdAudienceSegment localeInclude = segment(campaignId, AdSegmentType.LOCALE, AdSegmentInclusionMode.INCLUDE);
