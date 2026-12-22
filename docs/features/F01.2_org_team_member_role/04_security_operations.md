@@ -88,7 +88,7 @@ slug は既存 BIGINT 主キーテーブル（`teams` / `organizations`）上の
   出さない（表示名は利用者入力のため。docs/security/05 §7）。監査は `TEAM_/ORGANIZATION_INVITE_REISSUED`（metadata `{pending_id, token_id}`）と
   `TEAM_/ORGANIZATION_INVITE_REISSUE_DECLINED`（metadata `{pending_id}`）で、表示名とハッシュは載せない。監査の失敗は主処理を止めない
 - **ブロック済みユーザーの招待参加防止**: `POST /invite/{token}/join` では有効性チェック → アーカイブチェック → ブロック済みチェックの順で検証する。`team_blocks` / `organization_blocks` に対象ユーザーのエントリが存在する場合は 403 を返し、招待トークンを保持していてもブロックをバイパスして参加できないようにする
-- **フォロー登録の公開制限**: チーム/組織フォローはいずれも `visibility = PUBLIC` かつ `supporter_enabled = TRUE` のエンティティのみ受け付ける。条件を満たさない場合は 403
+- **フォロー登録の公開制限**: チーム/組織フォローは `supporter_enabled = TRUE` のエンティティだけが受け付ける。`visibility = PUBLIC` は従来どおり（自動承認の設定に従う）。限定公開（チーム GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE／組織 PRIVATE）は**申請**として受け付け、常に手動承認（PENDING）。メンバー限定（MEMBERS_AND_ABOVE）と受け入れ OFF は 403 `VISIBILITY_001`（限定公開）／`MEMBERSHIP_SUPPORTER_DISABLED`（PUBLIC）。ブロック済みは限定公開 403 `VISIBILITY_001`・PUBLIC 403 `TEAM_004`（CMP-261010-1128。[02_api_design.md](02_api_design.md)・[03_business_logic.md](03_business_logic.md)）
 - **レートリミット**: 以下のエンドポイントに Bucket4j を適用する
 
   | エンドポイント | 制限 | 単位 | 認証 | 目的 |
@@ -100,6 +100,7 @@ slug は既存 BIGINT 主キーテーブル（`teams` / `organizations`）上の
   | `POST /organizations/{slug}/invite-tokens` | 10 req/hour | per user | 必要 | 同上 |
   | `POST /teams/{slug}/follow` | 10 req/min | per user | 必要 | フォロー操作の乱用防止 |
   | `POST /organizations/{slug}/follow` | 10 req/min | per user | 必要 | フォロー操作の乱用防止 |
+  | `GET /teams/{slug}/supporter-entry`・`GET /organizations/{slug}/supporter-entry` と上の 2 本の `POST …/follow`（**共通の 1 枠**） | **30 回／1 時間** | per user | 必要 | 入口の名前の総当たり列挙の抑止（CMP-261010-1128。チーム・組織を合わせて数え、未認証は消費せず 401。`SupporterEntryRateLimitFilter`。docs/security/06 §4.3.1） |
   | `PATCH /organizations/{slug}/profile` | 10 req/min | per user | 必要 | プロフィール連続更新の乱用防止（`PATCH /teams/{slug}/profile` も同じ制限）|
   | `POST/PATCH/DELETE/PUT /organizations/{slug}/officers` 系 | 30 req/min | per user | 必要 | 役員 CRUD の乱用防止（`/teams/{slug}/officers` 系も同じ制限）|
   | `POST/PATCH/DELETE/PUT /organizations/{slug}/custom-fields` 系 | 30 req/min | per user | 必要 | カスタムフィールド CRUD の乱用防止 |
@@ -374,6 +375,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
 
 | 日付 | 変更内容 |
 |------|---------|
+| 2026-12-23 | **限定公開へのサポーター申請（CMP-261010-1128・マスター御裁可）**: ① チーム GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE／組織 PRIVATE でも `supporter_enabled = TRUE` なら申請を受け付ける（常に手動承認。A1）② 入口 `GET {teams\|organizations}/{slug}/supporter-entry` を新設（資格なしは不在 slug と同一の 404。B1）③ ブロック時の応答（C1。限定公開は資格なしと同一、PUBLIC は 403 `TEAM_004`。F00.5 の 422 を 403 に改訂）④ 承認時の在籍済み（D1）⑤ 入口 GET と `follow` の共通レート制限 30 回／1 時間・利用者単位（E1）⑥ 承認・一括承認・却下・取消の READ COMMITTED とロック順 ⑦ 招待プレビューに `targetSlug`。詳細は 02「CMP-261010-1128」・03「限定公開へのサポーター申請」 |
 | 2026-07-18 | **オーナー委譲の承諾型化（マスター御裁可）**: 旧即時 `POST /{scope}/{slug}/transfer-ownership`（承諾なし即時昇格・降格）を廃止し、承諾型オファーの 2 ステップ API に置換。① 新テーブル `ownership_transfer_offers`（UUIDv7・原則6 / クロスドメイン FK なし・原則1 / `chk_oto_scope` XOR）を 01_db_design に追加。② 02_api_design のエンドポイント表・詳細節を `transfer-ownership-offers`（打診/accept/decline/DELETE）に改訂。③ 03_business_logic に「オーナー委譲 承諾フロー（2ステップ）」を新設（状態機械 PENDING→ACCEPTED/DECLINED/EXPIRED/CANCELLED・宛先照合による IDOR 防止）。④ 06 セキュリティに宛先照合・監査イベント（`*_OWNERSHIP_TRANSFER_OFFERED`/`_DECLINED`/`_CANCELLED`）を追記。⑤ Flyway に `create_ownership_transfer_offers_table` を追加。`account_purge_last_admin_succession.md` §10.11（指名先承諾欠如）が本改修で解消。既知課題として「降格先ロール DEPUTY_ADMIN↔MEMBER 不一致」「FE-BE パラメータ `newAdminUserId`↔`targetUserId` 不一致」を実装時統一事項として記録。関連: [F04.12 チャットからの承諾型招待](../F04.12_chat_membership_invite.md)（共通の承諾型オファー思想）|
 | 2026-04-15 | 組織・チーム拡張プロフィール機能を追加: ① `organizations`/`teams` に `homepage_url` / `established_date` / `established_date_precision` / `philosophy` / `profile_visibility` JSON の5カラムを追加。② 新テーブル `organization_officers` / `team_officers`（役員一覧・最大50件）、`organization_custom_fields` / `team_custom_fields`（フリー記述項目・最大20件）を追加。③ 全項目に ON/OFF 公開可否フラグを搭載（`profile_visibility` JSON + 個別行の `is_visible`）。④ 対応API 23本を追加（プロフィール一括更新 PATCH、officers/custom-fields の CRUD + reorder）。⑤ セキュリティ考慮事項に「URL スキーム検証（case insensitive）」「XSS プレーンテキスト強制」「可視性の Service 層強制チェック6ステップ」「監査ログ 10 種追加・GDPR REDACTED 方針」「Valkey キャッシュ無効化」「N+1対策」「エラーコード `ORG_040`〜`ORG_049`」を追記。⑥ Flyway V3.131〜V3.135 を追加 |
 | 2026-04-25 | 組織階層の表示用エンドポイントを追加: ① `GET /api/v1/organizations/{id}/ancestors` 上位組織チェーン取得（root → 親順・`hierarchy_visibility` と `visibility` を尊重・閲覧不可な祖先は `{id, hidden:true}` プレースホルダで返す・最大深度は `app.org.max-depth`）② `GET /api/v1/organizations/{id}/children` 直近の子組織一覧（visibility フィルタ・カーソルページネーション・`archived` フラグ含む）。これによりフロントエンドで「上位組織パンくず」「下位組織一覧」が単一API呼び出しで構築可能になる。既存の `parent_organization_id` カラム・`hierarchy_visibility` ENUM・`app.org.max-depth` 設定をそのまま活用する読み取り専用追加 |

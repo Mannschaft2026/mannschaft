@@ -75,6 +75,8 @@
 
 > **例外（CMP-261010-1127・マスター御裁可 2026-12-22 の B1）**: チーム・組織の公開範囲と supporterEnabled（サポーター受け入れ）の変更、およびサポーター申請の管理は、「設定変更は権限グループ保有時のみ」の原則の例外として、ADMIN と DEPUTY_ADMIN の全員に許す（BE は `checkAdminOrAbove`。SYSTEM_ADMIN 単独は含まない）。理由はチームの公開範囲（F01.2 AC-0159-60）と揃えるため。委任制への寄せ直しは別行で検討する。
 
+> **限定公開の注記（CMP-261010-1128・マスター御裁可 2026-12-23）**: 設定欄と管理パネルに次を出す。① サポーター受け入れスイッチ（チームの `TeamDetailInfo.vue`・組織の `OrgInfoTab.vue`）は、公開範囲が限定公開（チーム `GUESTS_AND_ABOVE`・`SUPPORTERS_AND_ABOVE`／組織 `PRIVATE`）のとき「受け入れると、閲覧できない人にもチーム名（組織名）と申請の入口が表示されます。申請は承認が必要です」を添える（入口は受け入れ ON の限定公開で、閲覧できない人にも名前と申請の入口を見せるため。A1: 限定公開の申請は常に手動承認）。② 管理パネル（`SupporterManagementPanel.vue`）の自動承認スイッチは、限定公開 3 種のとき「限定公開では常に承認が必要です」を添える（`autoApprove` は限定公開では効かない。PUBLIC は従来どおり）。③ 承認の失敗は理由を出して一覧を取り直す: 403 `TEAM_004`（申請者がブロックされた）・409 `MEMBERSHIP_ACTIVE_EXISTS`（申請者が MEMBER 等の正規在籍を既に持つ。却下で片付ける）。申請者が既に SUPPORTER 在籍を持つ承認は 204 の成功として一覧から消える（D1）。権限は 1127 の例外と同じ（ADMIN・DEPUTY_ADMIN の全員。SYSTEM_ADMIN 単独は含まない）。文言は 6 言語（ja/en/zh/ko/es/de）。詳細: F01.2 [02_api_design.md](../F01.2_org_team_member_role/02_api_design.md)「CMP-261010-1128」。
+
 ### 4.2 実装ゲート
 
 - **組織スコープ**: `accessControlService.checkAdminOrHasPermission(userId, orgId, "ORGANIZATION", "BUDGET_VIEW")`（ADMIN 無条件・DEPUTY は権限保有時）。これは既存メソッド（R7 で ORGANIZATION 専用と確認）。

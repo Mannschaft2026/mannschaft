@@ -194,7 +194,7 @@
 
 | 区分 | 対象 | 閉鎖中の挙動 |
 |---|---|---|
-| 閉じる（メソッド単位 `@RequireFeature`。[`scope-in-method-closures.txt`](scope-in-method-closures.txt)） | `TeamController`・`OrganizationController` の `POST/DELETE /{slug}/follow`、`GET /{slug}/follow/status`、`GET /{slug}/supporters`、`GET /{slug}/supporter-applications`、`POST …/supporter-applications/{id}/approve｜reject`、`POST …/bulk-approve`、`GET/PUT /{slug}/supporter-settings`（各 10 本） | 403 `FEATURE_GATE_001`（権限の有無・他テナントに関わらず業務判定より先） |
+| 閉じる（メソッド単位 `@RequireFeature`。[`scope-in-method-closures.txt`](scope-in-method-closures.txt)） | `TeamController`・`OrganizationController` の `POST/DELETE /{slug}/follow`、`GET /{slug}/follow/status`、`GET /{slug}/supporters`、`GET /{slug}/supporter-applications`、`POST …/supporter-applications/{id}/approve｜reject`、`POST …/bulk-approve`、`GET/PUT /{slug}/supporter-settings`、`GET /{slug}/supporter-entry`（CMP-261010-1128。各 11 本） | 403 `FEATURE_GATE_001`（権限の有無・他テナントに関わらず業務判定より先） |
 | 閉じる | `GET /api/v1/users/me/followed-teams`（自分がフォローしているチーム一覧） | 同上 |
 | 閉じる | `AdminSupporterNameDisclosureController` の 4 本（サポーター氏名開示モードの切替 PATCH ×2・変更履歴 GET ×2） | 同上 |
 | 閉じる（種別で分岐。判定は `FollowController` の 1 箇所） | `/api/v1/social/follows` のうち対象種別が `TEAM`・`ORGANIZATION` のもの: `POST`・`DELETE`・`GET /check` は 403 `FEATURE_GATE_001`。`GET /following`・`/followers` は TEAM・ORGANIZATION 宛て／発の関係を結果から除く（`ExtendedScopeGate`） | `USER` 宛て（ソーシャルプロフィール）は範囲内なので従来どおり。一覧は USER の関係だけを返す |
@@ -210,6 +210,7 @@
 - **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細はキャッシュ（`team-detail`）を通った後ろの層（`TeamClosurePolicy`。Controller から適用）で 0 にするため、開放中に温めた値が残っていても閉鎖中は 0 を返す。組織は `OrganizationDetailFacade`。
 - 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。**閉鎖中に新規の応援者は発生しない。既存の応援者は対象外**（本番に既存の応援者は無い。既存の SUPPORTER が限定コンテンツ・告知を受け取ること、メンバー一覧に表示されることは本陣では扱わず、既知の許容事項とする。検分 L1・L2）。
 - **受け入れの切替・自己登録の関所（CMP-261010-1127）**: スイッチ（チーム・組織の supporterEnabled）は閉鎖中は出さない（操作欄だけ隠す）。`PATCH`（公開範囲・supporterEnabled・version 照合）は範囲内で、閉鎖中も使える。自己登録の関所（`MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`）は follow 経由のみで、閉鎖中の follow は従来どおり 403 `FEATURE_GATE_001`。申請一覧の `status` はゲートの対象（閉鎖中は 403）。詳細は F01.2 の 02・03。
+- **限定公開へのサポーター申請の入口（CMP-261010-1128）**: `TeamController#getSupporterEntry`・`OrganizationController#getSupporterEntry`（`GET /{slug}/supporter-entry`）を**メソッド単位で閉じる 2 本**として [`scope-in-method-closures.txt`](scope-in-method-closures.txt) に載せた（A3-4 の閉じるメソッドは各 10 本から各 11 本。`EarlyReleaseClosureGuardTest` (b)(h) が台帳と完全一致で照合する）。閉鎖中は 403 `FEATURE_GATE_001`（応答の優先順位は 未認証 401 → 上限超過 429 → 閉鎖中 403 → 資格なし 404／資格あり 200）。FE は閉鎖中（未取得・取得失敗を含む）に入口 API・`follow/status` を**一切呼ばず**従来の「見つかりません」を出す（`useSupporterEntry.closure.spec.ts`）。呼ぶ部品 `composables/useSupporterEntry.ts` は `extract_screen_api_deps.py` の `CLOSURE_GUARDED_SOURCES`、名前の衝突で親ページ（`pages/teams/[slug].vue`・`pages/organizations/[slug].vue`）に届く分は `CLOSURE_GUARDED_CALLS` に理由付きで登録し、[`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) を再生成しても新 GET の行が出ない（既知の失敗台帳・観測不能一覧は増やさない。巡回 IT `ExtendedScopeInScopePatrolIT` と `test_screen_api_deps.py` が緑）。実機番人 `cmp-261201-2347-closed-links.real.spec.ts` の `CLOSED_APIS` にも `supporter-entry` を足した。限定公開への申請は閉鎖中は成立せず、本番はサポーター閉鎖中なので新しい挙動は開放後に初めて現れる。詳細は F01.2 の 02・03。
 
 ## A4-1（範囲外ルートの閉鎖）
 

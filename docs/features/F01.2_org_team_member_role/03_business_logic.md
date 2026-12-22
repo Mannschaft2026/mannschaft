@@ -655,21 +655,29 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 ### サポーター登録フロー（フォロー）
 
 ```
-1. POST /api/v1/teams/{id}/follow を受付
-2. チームが存在・未削除・未アーカイブか確認
-3. teams.visibility = 'PUBLIC' か確認（ORGANIZATION_ONLY / PRIVATE は 403）
-4. teams.supporter_enabled = TRUE か確認 → FALSE で 403
-5. team_blocks に user_id が存在するか確認 → 存在すれば 403（ブロック済み）
-6. memberships に当該チームのアクティブエントリがあるか確認（left_at IS NULL） → 存在すれば 409（既に何らかのロールで所属済み）
-7. memberships に (user_id=リクエスト者, scope_type='TEAM', scope_id=チームID, role_kind='SUPPORTER', joined_at=NOW()) を INSERT（F00.5 Phase 2 以降）
-8. audit_logs に TEAM_MEMBER_JOINED を記録（metadata: {"join_method": "FOLLOW"}）
-9. 200 OK を返す
+1. POST /api/v1/teams/{slug}/follow を受付
+2. 閲覧検査: 閲覧できる、または入口資格（下の「限定公開へのサポーター申請（CMP-261010-1128）」）がある → 続行。どちらでもなければ 403 VISIBILITY_001
+3. teams.supporter_enabled = TRUE か確認 → FALSE で 403 MEMBERSHIP_SUPPORTER_DISABLED
+4. 運営アカウント（SYSTEM_ADMIN 単独）→ 403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN
+5. memberships に当該チームのアクティブエントリがあるか確認（left_at IS NULL） → 存在すれば 409 SUPPORTER_002（既に何らかのロールで所属済み）
+6. 関所（users FOR UPDATE → teams FOR SHARE。判定結果の enum を返す）:
+   不在 404 TEAM_001 / アーカイブ 403 VISIBILITY_001 / メンバー限定 403 VISIBILITY_001 /
+   team_blocks に user_id が存在（ブロック済み）→ 限定公開は 403 VISIBILITY_001、PUBLIC は 403 TEAM_004 /
+   受け入れ OFF → 限定公開は 403 VISIBILITY_001、PUBLIC は 403 MEMBERSHIP_SUPPORTER_DISABLED
+7. 在籍をロック後に非ロック読みで再確認 → 在籍済みなら 409 SUPPORTER_002。申請済み（状態不問）なら 409 SUPPORTER_001
+8. 限定公開（GUESTS_AND_ABOVE / SUPPORTERS_AND_ABOVE）: autoApprove に関わらず supporter_applications に PENDING を INSERT（在籍は作らない。管理者の承認待ち）
+   PUBLIC: autoApprove = TRUE なら memberships に (role_kind='SUPPORTER', joined_at=NOW()) を INSERT して即時承認（F00.5 Phase 2 以降）、FALSE なら PENDING
+9. 即時承認のときは audit_logs に TEAM_MEMBER_JOINED を記録（metadata: {"join_method": "FOLLOW"}）
+10. 201 Created を返す（status は PENDING または APPROVED）
 ```
+
+> 条件の変遷: 以前は「PUBLIC のみ」で限定公開は 403 だったが、CMP-261010-1128 で限定公開への**申請**を足した（上の 2・6・8）。メンバー限定（MEMBERS_AND_ABOVE）は不変条件（サポーター 0 人）のため対象外で、403 VISIBILITY_001。
 
 ### フォロー解除フロー
 
 ```
-1. DELETE /api/v1/teams/{id}/follow を受付
+1. DELETE /api/v1/teams/{id}/follow を受付（READ COMMITTED）
+1b. users（本人）を FOR UPDATE → teams を FOR SHARE（読むだけ。メンバー限定・OFF・アーカイブを理由に拒否しない。行が無ければ既存の処理に任せる）。承認・自己登録と同じロック順（CMP-261010-1128）
 2. memberships に SUPPORTER ロールのアクティブエントリが存在するか確認（scope_type='TEAM' AND scope_id=X AND role_kind='SUPPORTER' AND left_at IS NULL） → なければ PENDING の申請（supporter_applications）を確認し、それも無ければ 404（SUPPORTER_007）。MEMBER・ADMIN 等の所属と user_roles には触れない（CMP-261001-0835）
 3. memberships を UPDATE SET left_at=NOW()（F00.5 Phase 2 以降）
 4. audit_logs に TEAM_MEMBER_REMOVED を記録（metadata: {"reason": "UNFOLLOW"}）
@@ -734,21 +742,25 @@ ADMIN/DEPUTY_ADMIN/GUEST/SYSTEM_ADMIN（承諾では `ROLE_009`＝`UNAVAILABLE` 
 ### 組織サポーター登録フロー（フォロー）
 
 ```
-1. POST /api/v1/organizations/{id}/follow を受付
-2. 組織が存在・未削除・未アーカイブか確認
-3. organizations.visibility = 'PUBLIC' か確認（PRIVATE は 403）
-4. organizations.supporter_enabled = TRUE か確認 → FALSE で 403
-5. organization_blocks に user_id が存在するか確認 → 存在すれば 403（ブロック済み）
-6. memberships に当該組織のアクティブエントリがあるか確認（left_at IS NULL） → 存在すれば 409
-7. memberships に (user_id=リクエスト者, scope_type='ORGANIZATION', scope_id=組織ID, role_kind='SUPPORTER', joined_at=NOW()) を INSERT（F00.5 Phase 2 以降）
-8. audit_logs に ORGANIZATION_MEMBER_JOINED を記録（metadata: {"join_method": "FOLLOW"}）
-9. 200 OK を返す
+1. POST /api/v1/organizations/{slug}/follow を受付
+2. 閲覧検査: 閲覧できる、または入口資格がある → 続行。どちらでもなければ 403 VISIBILITY_001
+3. organizations.supporter_enabled = TRUE か確認 → FALSE で 403 MEMBERSHIP_SUPPORTER_DISABLED
+4. 運営アカウント → 403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN
+5. memberships に当該組織のアクティブエントリがあるか確認（left_at IS NULL） → 存在すれば 409 SUPPORTER_002
+6. 関所（users FOR UPDATE → organizations FOR SHARE）: 不在 404 ORG_001 / アーカイブ 403 VISIBILITY_001 /
+   organization_blocks に user_id が存在 → PRIVATE は 403 VISIBILITY_001、PUBLIC は 403 TEAM_004 /
+   受け入れ OFF → PRIVATE は 403 VISIBILITY_001、PUBLIC は 403 MEMBERSHIP_SUPPORTER_DISABLED
+7. 在籍の再確認（409 SUPPORTER_002）・申請済み（409 SUPPORTER_001）
+8. PRIVATE: autoApprove に関わらず PENDING を INSERT。PUBLIC: autoApprove = TRUE なら memberships に SUPPORTER を INSERT（即時承認）、FALSE なら PENDING
+9. 即時承認のときは audit_logs に ORGANIZATION_MEMBER_JOINED を記録（metadata: {"join_method": "FOLLOW"}）
+10. 201 Created を返す
 ```
 
 ### 組織フォロー解除フロー
 
 ```
-1. DELETE /api/v1/organizations/{id}/follow を受付
+1. DELETE /api/v1/organizations/{id}/follow を受付（READ COMMITTED）
+1b. users（本人）を FOR UPDATE → organizations を FOR SHARE（上のチームと同じ）
 2. memberships に当該組織の SUPPORTER アクティブエントリが存在するか確認（scope_type='ORGANIZATION' AND role_kind='SUPPORTER' AND left_at IS NULL） → なければ PENDING の申請（supporter_applications）を確認し、それも無ければ 404（SUPPORTER_007）。MEMBER・ADMIN 等の所属と user_roles には触れない（CMP-261001-0835）
 3. memberships を UPDATE SET left_at=NOW()（F00.5 Phase 2 以降）
 4. audit_logs に ORGANIZATION_MEMBER_REMOVED を記録（metadata: {"reason": "UNFOLLOW"}）
@@ -1353,9 +1365,9 @@ WHERE o.archived_at IS NULL
 
 - `MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`（`SupporterService#follow` から呼ぶ）。supporter ドメインから team・organization の Repository は使わず、ネイティブクエリで読む。
 - ロック順: 申請者の `users`（`FOR UPDATE`）→ `teams` / `organizations`（`WHERE id = ? AND deleted_at IS NULL FOR SHARE`）→ 申請・在籍の書き込み。組織でも users を先に取る。判定はロックして読んだ値だけで行う。
-- 判定順: 不在 404（`TEAM_001`／`ORG_001`）→ アーカイブ 403 `VISIBILITY_001` → チームのメンバー限定 403 `TEAM_073` → PUBLIC 以外 403 `VISIBILITY_001` → OFF 403 `MEMBERSHIP_SUPPORTER_DISABLED`。
-- follow 全体の順は、閲覧検査 → 受け入れ検査 → 運営アカウント → 既存在籍 409 `SUPPORTER_002`（関所より前。在籍付きの GUEST も 409）→ 関所。
-- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本。実測の増分は自己登録 1 件あたり チーム +1・組織 +3（下の追補の在籍の再確認を含む）。
+- 判定順: 不在 404（`TEAM_001`／`ORG_001`）→ アーカイブ 403 `VISIBILITY_001` → チームのメンバー限定 → ブロック → OFF → 許可。（1127 時点の「メンバー限定 403 `TEAM_073`」「PUBLIC 以外 403 `VISIBILITY_001`」は CMP-261010-1128 で改めた。関所は判定結果の enum を返し、外部応答はメンバー限定 403 `VISIBILITY_001`、限定公開 × ON は申請として許可、ブロック・OFF は限定公開 403 `VISIBILITY_001`／PUBLIC は 403 `TEAM_004`・`MEMBERSHIP_SUPPORTER_DISABLED`。下の「限定公開へのサポーター申請（CMP-261010-1128）」が正本。）
+- follow 全体の順は、閲覧検査（閲覧できる、または入口資格。CMP-261010-1128 で緩めた）→ 受け入れ検査 → 運営アカウント → 既存在籍 409 `SUPPORTER_002`（関所より前。在籍付きの GUEST も 409）→ 関所。
+- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ。承認の排他は CMP-261010-1128 で改めた）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本。実測の増分は自己登録 1 件あたり チーム +1・組織 +3（下の追補の在籍の再確認を含む）。
 
 #### 自己登録の取引と競合の扱い（追補・BE コミット 6743baa4 / 448d274c / c9174472 / 93d7e4ba）
 
@@ -1382,6 +1394,87 @@ WHERE o.archived_at IS NULL
 #### 受け入れ条件（要点）
 
 - **AC-1127-A**: OFF にしたスコープへの follow は 403 `MEMBERSHIP_SUPPORTER_DISABLED`。既存の在籍者は 409 `SUPPORTER_002`、閲覧資格の無い人は 403 `VISIBILITY_001`。いずれも行は作られない。
-- **AC-1127-B**: 限定公開（チームの SUPPORTERS_AND_ABOVE 等・組織の PRIVATE）への自己登録は、公開範囲の変更と同時に届いても作られない（関所で 403）。
+- **AC-1127-B**: 公開範囲の変更と同時に届いた自己登録は、ロックして読んだ公開範囲で判定される。メンバー限定・受け入れ OFF・削除・アーカイブへの変更が先なら作られない（関所で拒否）。（CMP-261010-1128 で改訂: 1127 時点の「限定公開への自己登録は作られない」は、限定公開 3 種 × 受け入れ ON なら PENDING の申請として作られる、に変わった。）
 - **AC-1127-C**: 組織 PATCH で古い `version` は 409 `COMMON_003`（何も変えない）。成功時の応答の版は確定後の値。
 - **AC-1127-D**: 申請一覧は `status` で絞れ、不正値は 400 `COMMON_001`。並びは `created_at DESC, id DESC`。
+
+### 限定公開へのサポーター申請（CMP-261010-1128・2026-12-23 マスター御裁可）
+
+> API は [02_api_design.md](02_api_design.md)「CMP-261010-1128」節。陣立て書は第7版。御裁可: A1・B1・C1・D1 修正版・E1（下の各項）。
+
+#### 用語と入口資格
+
+- **限定公開（申請可の段）**: チーム `GUESTS_AND_ABOVE`・`SUPPORTERS_AND_ABOVE`、組織 `PRIVATE`（以下「限定公開 3 種」）。
+- **メンバー限定**: チーム `MEMBERS_AND_ABOVE`。不変条件（サポーター・ゲスト・PENDING・SUPPORTER 招待が 0 件。上の 0159）があるので 1128 の対象外で、入口も申請も成立しない。
+- **入口資格**: 未削除・未アーカイブ・プロビジョニング済み・`supporter_enabled = 1`・メンバー限定でない・呼び出し者がブロックされていない。限定公開での名前の開示は、**管理者が限定公開のまま受け入れを ON にしたこと**を根拠とする（F00 §20.4 の「拒否応答に段を載せない」とは別の、資格ありの応答）。資格の判定は common の `SupporterEntryAccessGate`（固定の問い合わせ。`lifecycle_status` を条件に含め、プロビジョニング前を 404 にする）。
+- 入口の出し方（B1）: slug の直リンク（親・子ルート）で詳細が拒否されたログイン済みの利用者にだけ入口カードを出す。**検索・一覧・公開ページには出さない**（検索は PUBLIC のみのまま。名前の列挙を管理者が ON にした範囲に限る）。レート制限（E1。30 回／1 時間・利用者単位。入口 GET と申請 POST の共通枠）で速度を抑える。時間をかけた総当たりは残るので、受け入れスイッチの注意書きで管理者に知らせる。
+
+#### 申請の流れ（A1）
+
+1. 利用者が URL を直打ちして詳細が拒否される → 入口 API が 200 → 入口カードの「サポーター申請」→ `POST …/follow`。
+2. 限定公開 3 種 × 受け入れ ON の申請は **`autoApprove`（既定 ON）を見ずに常に PENDING**（在籍なし。設定の取得も省く）。理由: 完了条件「管理者の承認で閲覧可能になる」と整合させ、既定 ON による事故（管理者が意図せず限定公開の中身を見せる）を防ぐ。PUBLIC は従来どおり `autoApprove` に従う。
+3. 管理者（ADMIN・DEPUTY_ADMIN）が管理パネルで承認（個別・一括）すると SUPPORTER 在籍ができ、申請者の詳細 GET が 403 → 200 になる。各子コンテンツは各自の公開範囲で判定される（SUPPORTERS_AND_ABOVE の記事は見え、MEMBERS_ONLY の記事は見えない）。却下では閲覧できないまま。
+4. PENDING の間は中身の API（詳細・メンバー一覧・掲示板など）は部外者と同一の拒否のまま。
+5. 本人は `DELETE …/follow` で取り消せる（受け入れ OFF の後も。FE は入口 404 かつ状態 PENDING のとき名前を出さない**取消カード**を出す）。
+6. 招待リンク（管理者が発行する SUPPORTER 招待）の経路は BE を変えない: 限定公開 3 種でも SUPPORTER 招待の発行・承諾 → 閲覧可（受け入れ OFF でも成立。招待の発行・承諾は `supporterEnabled` に依らない）。参加後の着地は招待プレビューの `targetSlug`。
+
+#### 検査の順と応答の優先順位
+
+- 入口 GET: 未認証 401 → レート制限 429 → 閉鎖中 403 `FEATURE_GATE_001` → 資格なし 404（不在 slug と同一）／資格あり 200。
+- 申請 POST: 閲覧検査（閲覧できる、または入口資格）→ 受け入れ検査 → 運営アカウント → 在籍 409 → 関所（enum）→ 重複 409 `SUPPORTER_001` → INSERT。外部応答への変換は `SupporterService#follow` の一箇所（表は 02「`follow` の外部応答」。内部の理由は関所の判定結果（`NOT_FOUND`・`ARCHIVED`・`MEMBERS_ONLY`・`BLOCKED`・`DISABLED`・`ALLOW_RESTRICTED`・`ALLOW_PUBLIC` 等の enum）で持ち、メンバー限定の `TEAM_073` を外へ出さない）。承認・一括承認・招待の `TEAM_073`（0159 の関所。`lockUsersThenAssertSupporterEntryAllowed` 等）は変えない。
+
+#### ブロック（C1）
+
+- ブロックの照会は関所の中で、users のロックの後に `team_blocks`／`organization_blocks` を固定 1 本で読む。`blockUser` は対象の users を先に `FOR UPDATE` で取るので、申請とブロックは直列化され、ブロック先行なら申請は下の応答・行なし、申請先行なら PENDING が残る。
+- 申請前からのブロック: **限定公開**は入口資格なしと同一（入口 404・申請 403 `VISIBILITY_001`。限定公開の部外者にブロックの事実も名前も渡さない）、**PUBLIC** は招待経路と同じ 403 `TEAM_004`（自動承認 ON・OFF とも行なし）。1704 の裁可（F04.1。ブロックされた側への応答は存在しない ID と同じ 404）は USER→USER のブロックが対象で、チーム・組織のブロックへの適用は 1128 の新しい裁可。F00.5 の 422 `MEMBERSHIP_BLOCKED` は 403 `TEAM_004` に改めた。
+- PENDING の後にブロックした場合: 承認・一括承認は管理者向けの 403 `TEAM_004`（申請は PENDING のまま・在籍なし。一括は全体を巻き戻す）。却下はできる。ブロック（`blockUser`）は申請行に触れない。
+
+#### 承認・一括承認・却下・取消の排他（両スコープ）
+
+- **分離レベル**: `approve`・`bulkApprove`・`reject`・`unfollow` は READ COMMITTED。users のロック待ちの後の**非ロック読み**（ブロック・在籍）が、待っている間にコミットされたブロック・招待承諾を確実に見る（REPEATABLE READ では最初の読みの snapshot が残る）。在籍・ブロックの行をロック読みにするとギャップロックを取って別利用者の INSERT とデッドロックしうるので、ロック読みにしない。
+- **申請者の投影**: 投影は `(applicationId, userId)` の組で、**要求のスコープで絞る**（`WHERE a.id IN :ids AND a.scopeType = :t AND a.scopeId = :s`。スカラー投影）。承認・一括承認は Controller が取引の外で投影を 1 回だけ取り（従来のスコープで絞らない `findApplicantUserIds` を置き換える）、その userId 集合で運営アカウントを判定し（`runJudged`）、**同じ投影を Service に渡す**。判定した申請者と処理する申請者が構成上一致する。却下は Service が取引の中の最初の読みとして投影を取る。**投影に無い要求 ID**（不在・他スコープ・投影の後にコミットされた申請）は処理せず 404 `SUPPORTER_003`（ロック・書き込みなし。一括は全体を拒否）。
+- **手順**（各取引の中で、この順。最初の書き込みより前に 1〜3 を終える）:
+
+  | # | 内容 |
+  |---|---|
+  | 1 | 投影と要求の照合。投影に無い ID があれば 404 `SUPPORTER_003`。**この判定は users・スコープ行のロックより前なので、投影欠落とメンバー限定（`TEAM_073`）が重なれば 404 `SUPPORTER_003` が優先する** |
+  | 2 | 申請者の users を **ID 昇順で `FOR UPDATE`**（重複を除く。**組織でも行う**）。承認・一括承認のチームだけ続けてチーム行を `FOR SHARE` で読み、メンバー限定なら 403 `TEAM_073`（0159）。**却下にはチーム行の判定をかけない**（メンバー限定のチームに残った PENDING も却下できる） |
+  | 3 | 申請行を**ロック読みで確定**（`SELECT … WHERE id IN (:投影の ID) AND scope_type = :t AND scope_id = :s ORDER BY id FOR UPDATE` の 1 本）。処理は要求の並び順に 1 件ずつ、ID → 行の対応表で引く。行なしは 404 `SUPPORTER_003`、PENDING でなければ 409 `SUPPORTER_004`（同じ ID の 2 回目は 1 回目で APPROVED にした行を見て 409。一括は 1 件でも該当すれば全体を巻き戻す）。この手順の前に同じ取引で申請の実体を読まない（Hibernate が古い実体を返してロック読みの結果を上書きしないため） |
+  | 3b | 承認だけ: 確定した承認対象の**全員**に運営アカウントの拒否（`PlatformAccountAffiliationPolicy#assertJudgedAffiliatable`）。1 人でもいれば 403 `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`（一括は全体を拒否）。4・5 の在籍分岐より前なので、在籍の有無にかかわらず拒否が効く |
+  | 4 | 承認だけ: ブロックを最新値で確定 → ブロック済みなら 403 `TEAM_004` |
+  | 5 | 承認だけ: 在籍を最新値で確定 → なし: `join` で SUPPORTER 在籍を作る／アクティブな **SUPPORTER** 在籍あり: 在籍は作らず申請を APPROVED（D1）／ **MEMBER 等の正規在籍**あり: 409 `MEMBERSHIP_ACTIVE_EXISTS` |
+  | 6 | 申請の状態を更新（承認 APPROVED・却下 REJECTED） |
+
+- **D1（承認時に申請者が既に在籍しているとき。PENDING の後で招待を承諾した場合など）**: SUPPORTER 在籍があれば 204（個別・一括とも。在籍は 1 人 1 行のまま。状態取得は在籍優先で APPROVED なので表示と食い違わない）。MEMBER 等の正規在籍があれば 409 `MEMBERSHIP_ACTIVE_EXISTS`（`SUPPORTER_002` は文言が合わないので使わない。申請は PENDING のまま。一括は全体を巻き戻し、管理者は却下で片付ける）。処理済み（APPROVED・REJECTED）の再承認は D1 に関係なく 409 `SUPPORTER_004`。
+- **本人の取消**: users（本人）→ スコープ行 `FOR SHARE`（チーム・組織とも。読むだけ）→ 在籍・PENDING の読み。**正規所属（MEMBER・ADMIN 等）があれば 404 `SUPPORTER_007` で何も変えない既存の判定は、ロックの後の読みで最初に行う**。SUPPORTER 在籍があれば退会し、PENDING の申請も消す（`followStatus` は NONE）。承認が先に APPROVED にしていれば、取消は SUPPORTER 在籍を終え申請行（APPROVED）は残す（PENDING だけを消す既存どおり）。
+- **ロック順**: users → スコープ行 → 申請・在籍（自己登録・ブロック・招待承諾・解除・承認と同じ。新しい循環を作らない）。
+- **競合の帰結**:
+  - ブロックが先に users を握る → 承認は待ち、ブロックのコミット後に 4 で 403 `TEAM_004`。
+  - 招待承諾が先に users を握る → 承認は待ち、5 で SUPPORTER 在籍を見て D1（在籍は 1 行のまま）。承認が先 → 招待承諾は在籍済みで 409 `TEAM_003`（確保した使用回数は戻る）。
+  - 却下が先 → 承認は待ち、3 で REJECTED を見て 409 `SUPPORTER_004`（上書きしない）。承認が先 → 却下が 409 `SUPPORTER_004`。
+  - 本人の取消が先 → 承認は 3 で行なしを見て 404 `SUPPORTER_003`。
+  - メンバー限定化が先にチーム行を握る → 承認は 2 の `FOR SHARE` で待ち、コミット後に 403 `TEAM_073`（申請は変更側が却下済み）。承認が先 → 変更は待ち、承認の後で SUPPORTER 在籍を終える。メンバー限定化と解除・取消も同様に、変更が先なら解除は 404 `SUPPORTER_007`。
+  - 公開範囲の変更との競合: 自己登録はロックして読んだ公開範囲で決まる（限定公開なら PENDING、PUBLIC なら即時承認）。限定公開の値を読んだ申請が即時承認されることはない。受け入れ OFF が先なら申請は 403 `VISIBILITY_001`（限定公開）で行なし、申請が先なら PENDING が残り承認・取消ができる。削除が先なら 404、アーカイブが先なら 403 `VISIBILITY_001`、申請が先なら PENDING が残りその後の削除・アーカイブは申請行を変えない（後始末は別行）。
+  - いずれも 500・`MEMBERSHIP_ALREADY_LEFT`・デッドロックを起こさない（競合は実 MySQL の試験で両順序を固定）。
+
+#### 招待プレビューの `targetSlug`
+
+`valid` を計算した同じ判定結果が true のときだけ `targetSlug` を返し、false（失効・期限切れ・使用回数上限到達・招待先のアーカイブ・削除・プロビジョニング前・閉鎖世代の不一致）なら `null`。トークン不在は 404 `ROLE_002`。FE は参加後に `targetSlug` のページへ遷移する（`null` なら `/dashboard`）。
+
+#### 権限・SYSTEM_ADMIN
+
+SYSTEM_ADMIN には新しい分岐を足さない。入口 API は部外者と同一の応答で、申請・SUPPORTER 招待の承諾は 403 `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`（行なし・使用回数は戻る）。承認・却下・招待発行は従来どおり ADMIN・DEPUTY_ADMIN。
+
+#### 別行に回した事項（1128 の完了条件に含めない）
+
+却下・承認後解除の**再申請**（永久に 409 `SUPPORTER_001`。状態取得が REJECTED を NONE と返す契約を含む）、申請・承認・却下の**通知**、申請者が自分の申請を追う一覧の導線、招待発行 UI のロール ID 直書き、削除・アーカイブされたスコープに残る PENDING の片付け、招待プレビューの仕様（未認証可）と実装（認証必須）の食い違い。台帳に別行で起票する。
+
+#### 受け入れ条件（要点）
+
+- **AC-1128-A**: 限定公開 3 種 × 受け入れ ON の部外者の申請は 201 PENDING（`autoApprove` が既定・true 明示でも）。承認で SUPPORTER 在籍ができ詳細が 403 → 200、却下では 403 のまま。PUBLIC は従来どおり即時承認。
+- **AC-1128-B**: 入口 API は資格ありで 200（キーは `scopeType`・`name`・`followStatus` のみ）、資格なしの全パターン（不在・削除・アーカイブ・メンバー限定・限定公開 × OFF・PUBLIC × OFF・プロビジョニング前・ブロック済み）で不在 slug と同一の 404。優先順位は 401 → 429 → 403 `FEATURE_GATE_001` → 404／200。
+- **AC-1128-C**: レート制限は 30 回目まで通常の応答、31 回目が 429（`Retry-After` 付き。Controller は実行されない）。未認証は消費しない。入口 GET と申請 POST・チームと組織を合わせて同じ枠。
+- **AC-1128-D**: ブロック済みの申請は、限定公開で入口 404・申請 403 `VISIBILITY_001`、PUBLIC で 403 `TEAM_004`（行なし）。PENDING の後のブロックは承認 403 `TEAM_004`（一括は全体を巻き戻す）で、却下はできる。
+- **AC-1128-E**: D1（SUPPORTER 在籍済みの承認は 204・在籍 1 行のまま、MEMBER 等は 409 `MEMBERSHIP_ACTIVE_EXISTS`・PENDING のまま）、投影の後に作られた申請と投影欠落は 404 `SUPPORTER_003`（メンバー限定でも `TEAM_073` より先）、運営アカウントは在籍の有無にかかわらず 403 `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`、一括の重複 ID は 409 `SUPPORTER_004` で全件巻き戻し。
+- **AC-1128-F**: 招待プレビューの `targetSlug` は `valid=true` のときだけ。SUPPORTER 招待の発行・承諾は限定公開 3 種で成立し（受け入れ OFF でも）、招待で在籍済みの人の申請は 409 `SUPPORTER_002`。
+- **AC-1128-G**（FE）: 詳細が拒否された 3 経路（シェル・親の `childNotFound`・子自身のゲート）で入口カード、入口 404 かつ PENDING で取消カード、それ以外・閉鎖中は「見つかりません」（閉鎖中は入口・状態を呼ばない）。存在秘匿の画面が不在 slug と同一。
