@@ -62,6 +62,21 @@ class BillingPayerHandoverFirstPaymentGrantsTest {
     }
 
     @Test
+    void preparedGrantStartsAtPeriodEndEvenIfRecordedEarlier() {
+        oldContract.setStatus(ContractStatus.ACTIVE);
+        when(entitlements.findFeatureKeysEffectiveImmediatelyBefore(
+                EntitlementSourceKind.PLAN, oldId, GRACE_START)).thenReturn(List.of("paid.feature"));
+
+        serviceAt(PERIOD_END.minusSeconds(3600)).prepareGrace(oldContract, newContract, PERIOD_END);
+
+        var grant = savedGrant();
+        assertThat(grant.isActiveAt(GRACE_START.minusSeconds(1))).isFalse();
+        assertThat(grant.isActiveAt(GRACE_START)).isTrue();
+        assertThat(grant.isActiveAt(GRACE_END)).isFalse();
+        assertThat(oldContract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+    }
+
+    @Test
     void lateDeclineCannotStartNewGraceWindow() {
         assertThat(serviceAt(PERIOD_END.plusSeconds(7 * 86400))
                 .grantOnDecline(oldContract, newContract, PERIOD_END)).isEmpty();

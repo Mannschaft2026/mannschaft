@@ -31,6 +31,17 @@ class BillingPayerHandoverFirstPaymentGrants {
     private final EntitlementIssuanceService issuanceService;
     private final Clock clock;
 
+    /** 旧契約の終了予約を確かめた後、期末到達前に開始時刻付きの猶予を用意する。 */
+    public List<String> prepareGrace(
+            BillingContractEntity oldContract, BillingContractEntity newContract, Instant verifiedPeriodEnd) {
+        LocalDateTime periodEnd = requireConsistentTransfer(oldContract, newContract, verifiedPeriodEnd);
+        if (!clock.instant().isBefore(verifiedPeriodEnd)) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+        }
+        return grantAt(oldContract, newContract, periodEnd, periodEnd,
+                LocalDateTime.ofInstant(verifiedPeriodEnd.plus(GRACE_DAYS, ChronoUnit.DAYS), clock.getZone()));
+    }
+
     /** 確定した初回不成立への付与。返り値は新規に付与した機能。再試行で付与期限は延長しない。 */
     public List<String> grantOnDecline(
             BillingContractEntity oldContract, BillingContractEntity newContract, Instant verifiedPeriodEnd) {

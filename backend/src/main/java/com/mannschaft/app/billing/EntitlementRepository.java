@@ -42,6 +42,24 @@ public interface EntitlementRepository extends AbstractTenantAwareRepository<Ent
             @Param("featureKey") String featureKey,
             @Param("now") LocalDateTime now);
 
+    /** 同じ半開区間条件で、許可をキャッシュできる期限まで取得する。 */
+    @Query("SELECT COUNT(e) AS grantCount, COUNT(e.validUntil) AS boundedCount, MAX(e.validUntil) AS latestEnd "
+            + "FROM EntitlementEntity e "
+            + "WHERE e.scopeKind = :scopeKind AND e.scopeId = :scopeId AND e.featureKey = :featureKey "
+            + "AND e.revokedAt IS NULL AND e.validFrom <= :now "
+            + "AND (e.validUntil IS NULL OR :now < e.validUntil)")
+    ActiveGrantWindow activeGrantWindow(
+            @Param("scopeKind") EntitlementScopeKind scopeKind,
+            @Param("scopeId") Long scopeId,
+            @Param("featureKey") String featureKey,
+            @Param("now") LocalDateTime now);
+
+    interface ActiveGrantWindow {
+        long getGrantCount();
+        long getBoundedCount();
+        LocalDateTime getLatestEnd();
+    }
+
     /**
      * スコープ×機能の現時点で有効な権利行を全件取得する（権利サマリ EP・AC-23 の
      * {@code entitledFeatures} 合成に使用予定）。
