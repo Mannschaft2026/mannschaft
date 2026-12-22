@@ -19,6 +19,8 @@ import com.mannschaft.app.tournament.service.TournamentContactSpaceAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
+
 /**
  * 大会/ディビジョン連絡スペース（F08.7.1）の掲示板に対する、存在秘匿つきの認可門（CMP-261116-0726）。
  *
@@ -253,12 +255,18 @@ public class BulletinTournamentScopeAccessGuard {
     }
 
     /**
-     * 添付の削除を要求する。添付の拒否・不在は 404 {@code BULLETIN_007}（添付対象の欠落は {@code BULLETIN_025}）。
-     * 作成者本人は閲覧のみ要求し、本人以外は投稿・管理権を要求する。
+     * 添付の削除を要求する。添付の拒否・不在・親の欠落は 404 {@code BULLETIN_007}。
+     * 作成者本人は、親が削除済み・不在・閲覧不可でも所属・参加資格を失っていても削除できる（CMP-261216-0925。
+     * 範囲外スコープの閉鎖中だけは塞ぐ）。本人以外は投稿・管理権を要求する。
      */
     public void checkAttachmentDelete(Long attachmentId, Long userId) {
         BulletinAttachmentEntity attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.ATTACHMENT_NOT_FOUND));
+        if (isSameUser(attachment.getCreatedBy(), userId)) {
+            findAttachmentThreadIncludingDeleted(attachment)
+                    .ifPresent(t -> scopeGate.requireOpenForViewer(t, userId, attachment.getCreatedBy()));
+            return;
+        }
         // 添付 ID 指定の EP なので、対象・親の欠落も添付の不在コードにそろえる
         BulletinThreadEntity thread = resolveAttachmentTarget(attachment.getTargetType(), attachment.getTargetId(),
                 BulletinErrorCode.ATTACHMENT_NOT_FOUND);
@@ -267,14 +275,20 @@ public class BulletinTournamentScopeAccessGuard {
             return;
         }
         contactSpaceAccessGate.requireAuthorOrPost(toContactScope(thread.getScopeType()), thread.getScopeId(),
-                ContactSpaceKind.BULLETIN, userId, isSameUser(attachment.getCreatedBy(), userId),
-                BulletinErrorCode.ATTACHMENT_NOT_FOUND);
+                ContactSpaceKind.BULLETIN, userId, false, BulletinErrorCode.ATTACHMENT_NOT_FOUND);
         scopeGate.requireOpenForViewer(thread, userId, attachment.getCreatedBy());
     }
 
     // ========================================================================
     // 共通
     // ========================================================================
+
+    private Optional<BulletinThreadEntity> findAttachmentThreadIncludingDeleted(BulletinAttachmentEntity attachment) {
+        Optional<Long> threadId = attachment.getTargetType() == TargetType.REPLY
+                ? replyRepository.findThreadIdByIdIncludingDeleted(attachment.getTargetId())
+                : Optional.of(attachment.getTargetId());
+        return threadId.flatMap(threadRepository::findByIdIncludingDeleted);
+    }
 
     /** bulletin の scope_type が大会/ディビジョン連絡スペースか。 */
     public static boolean isTournamentScope(ScopeType scopeType) {
