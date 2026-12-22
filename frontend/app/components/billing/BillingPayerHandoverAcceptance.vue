@@ -29,7 +29,7 @@ interface PaymentStatus {
 
 const props = defineProps<{ scopeKind: 'TEAM' | 'ORG', scopeId: number, requestId: string }>()
 const { t, locale } = useI18n()
-const { formatDate } = useDatetime()
+const { formatDate, formatDateTime } = useDatetime()
 const { handleApiError } = useErrorHandler()
 const { run } = useStripeOperationNotice()
 const api = useApi()
@@ -145,7 +145,7 @@ function amount(value: number) {
       {{ t(`billing.manage.handover.phase.${status.paymentPhase}`) }}
     </p>
     <p v-if="status?.paymentPhase === 'REAPPROVAL_REQUIRED' && status.graceExpiresAt">
-      {{ t('billing.manage.handover.retryBy', { date: formatDate(status.graceExpiresAt) }) }}
+      {{ t('billing.manage.handover.retryBy', { date: formatDateTime(status.graceExpiresAt) }) }}
     </p>
     <template v-if="canApprove">
       <p v-if="registeredCard">{{ t('billing.manage.contractPaymentMethod.maskedCard', { brand: registeredCard.brand, last4: registeredCard.last4 }) }}</p>

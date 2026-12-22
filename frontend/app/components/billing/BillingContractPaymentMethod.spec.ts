@@ -30,7 +30,10 @@ function openComponent() {
   return mountSuspended(BillingContractPaymentMethod, {
     props: { contractId, scopeKind: 'TEAM', scopeId: 42 },
     global: {
-      stubs: { Dialog: { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' } },
+      stubs: {
+        Dialog: { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' },
+        BillingCardSetupForm: { template: `<button data-testid="test-card-confirm" @click="$emit('confirmed')">Confirm</button>` },
+      },
     },
   })
 }
@@ -89,6 +92,35 @@ describe('BillingContractPaymentMethod', () => {
     expect(wrapper.get('[role="status"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('4444')
     expect(wrapper.text()).not.toContain('4242')
+  })
+
+  it('専用契約へのカード登録後は候補を取り直し、再認証するまでは適用しない', async () => {
+    const registerable = { ...preview, canRegisterCard: true }
+    const intent = 'seti_test'
+    api.mockResolvedValueOnce({ data: registerable })
+      .mockResolvedValueOnce({ data: { setupIntentId: intent, clientSecret: 'test-secret', status: 'requires_payment_method' } })
+      .mockResolvedValueOnce({ data: replacementCard })
+      .mockResolvedValueOnce({ data: registerable })
+    const wrapper = await openComponent()
+
+    await wrapper.get('[data-testid="billing-contract-card-open"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="billing-contract-register-card"]').trigger('click')
+    await wrapper.get('[data-testid="billing-contract-register-start"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="test-card-confirm"]').trigger('click')
+    await flushPromises()
+
+    const registrationId = api.mock.calls[1]?.[1]?.body.registrationId
+    expect(registrationId).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(api.mock.calls).toEqual([
+      [path],
+      [`${path}/setup-intents`, { method: 'POST', body: { registrationId } }],
+      [`${path}/setup-intents/confirm`, { method: 'POST', body: { registrationId, setupIntentId: intent } }],
+      [path],
+    ])
+    expect(wrapper.text()).toContain('4242')
+    expect(wrapper.get('[data-testid="billing-contract-card-select"]').exists()).toBe(true)
   })
 
   it('通信断の再試行では同じ契約・カード・承認だけで結果を取得する', async () => {

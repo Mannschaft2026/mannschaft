@@ -82,7 +82,7 @@ async function confirm() {
       <p v-if="failed" role="alert">{{ t('billing.manage.handover.registrationFailed') }}</p>
       <template v-if="!setup">
         <StripeOperationNotice phase="before" />
-        <Button :label="t('billing.manage.handover.registerCard')" :loading="busy" @click="create" />
+        <Button :label="t('billing.manage.handover.registerCard')" :loading="busy" data-testid="billing-contract-register-start" @click="create" />
       </template>
       <BillingCardSetupForm v-else-if="!pendingConfirmation" :client-secret="setup.clientSecret" @confirmed="confirm" />
       <Button v-else-if="failed" :label="t('billing.manage.handover.finalizeCard')" @click="confirm" />
