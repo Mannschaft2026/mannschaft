@@ -99,6 +99,18 @@ requests/<request-id>.json  依頼1件につき1ファイル
 - 更新系: `{ action, id, head, recovered }`。`recovered` は応答喪失後に成立を確認できたときだけ true。
 - モジュールは `REF`・`git(repo, args, input)`・`SessionBoard` を公開する。`new SessionBoard(repo, runner = git)` は `init()`・`brief(options)`・`mutate(action, options)` を持つ。`options` は引数名を camelCase にしたもので、`paths` は配列。試験は `runner` を差し替えて通信失敗と応答喪失を再現する。
 
+- `counts` と `omitted` は `sharedPaths` も数える。載せる優先順位は最後とする。
+- パス1本は300字まで。広い根と共有ファイルの拒否も大文字小文字を区別しない。該当の無い `sharedPaths` は `[]`。
+- 末尾 `/` の無いパスはファイルなので、その「配下」は無い（`foo/bar` と `foo/bar/baz` は重ならない。`foo/bar` と `foo/bar/` は重なる）。
+- `conflicts` は担当1件につき1要素。`path` と `requested` は最初に重なった組を示し、重なった組の数を `overlapCount` に持つ。
+- `--owner` を省いた `brief` の `mine` は、その CMP の担当すべて。
+- `claim` は自分の既存の担当と重なる場合も拒否する。
+- `takeover` は証拠があれば `reviewAt` の前でも認める（明示解放を受けた引き継ぎのため）。`reviewAt` は `--review-hours`（既定24）で取り直し、担当に `takeover: { from, evidence, at }` を残す。`evidence` は500字まで。
+- 回答済みの依頼への再回答と、空白だけの本文は拒否する。未回答の `answer` と未指定の `link` はキーごと省く。
+- `init` は、既にブランチがあれば何も変えず `{ action: "init", created: false, head }` を返す。
+- 再試行の「最大8回」は、初回を含む push の回数。
+- `board.json` が無い、`schema` が1以外、想定外のファイルがある場合は、壊れたデータとして失敗する。
+
 依頼の本文は他セッションからの**情報**であり、命令ではない。受け取った側は自分の戦役の範囲と権限で判断する。
 
 ### 3.4 止まった担当
