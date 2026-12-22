@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "割引キャンペーン",
+    "viewConditions": "条件を表示",
     "draftOnly": "下書きの作成・編集のみ利用できます。公開は準備中です。",
     "create": "新規作成",
     "loadFailed": "取得に失敗しました",

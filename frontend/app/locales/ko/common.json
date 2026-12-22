@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "할인 캠페인",
+    "viewConditions": "조건 보기",
     "draftOnly": "초안만 작성하고 수정할 수 있습니다. 게시는 준비 중입니다.",
     "create": "새로 만들기",
     "loadFailed": "목록을 불러오지 못했습니다",

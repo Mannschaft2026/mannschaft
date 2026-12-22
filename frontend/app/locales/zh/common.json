@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "折扣活动",
+    "viewConditions": "查看条件",
     "draftOnly": "目前只能创建和编辑草稿，发布功能尚未开放。",
     "create": "新建",
     "loadFailed": "无法加载活动",

@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "Campañas de descuento",
+    "viewConditions": "Ver condiciones",
     "draftOnly": "Solo se pueden crear o editar borradores. La publicación aún no está disponible.",
     "create": "Crear",
     "loadFailed": "No se pudieron cargar las campañas",

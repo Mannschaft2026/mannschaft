@@ -16,6 +16,7 @@ const pending = ref<Pending | null>(null)
 const saveUnknown = computed(() => pending.value !== null)
 const refreshed = ref<DiscountCampaignResponse | null>(null)
 const selected = ref<DiscountCampaignResponse | null>(null)
+const conditions = ref<DiscountCampaignResponse | null>(null)
 const lifecycle = ref<{ kind: 'publish' | 'stop'; id: string; version: number; key: string } | null>(null)
 const publication = ref<{ code: string | null; maskedCode: string } | null>(null)
 const usageCampaign = ref<string | null>(null)
@@ -169,6 +170,7 @@ onMounted(() => load())
       <Column field="status" :header="t('campaigns.status')" />
       <Column field="discountBps" :header="t('campaigns.bps')" />
       <Column :header="t('campaigns.actions')"><template #body="{ data }">
+        <Button :label="t('campaigns.viewConditions')" outlined @click="conditions = data" />
         <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.edit')" :disabled="saveUnknown || !!lifecycle" @click="open(data)" />
         <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.publish')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('publish', data)" />
         <Button v-if="data.status === 'PUBLISHED'" :label="t('campaigns.stop')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('stop', data)" />
@@ -182,6 +184,37 @@ onMounted(() => load())
       <DataTable v-else :value="usageRows" data-key="id"><template #empty>{{ t('campaigns.emptyUsages') }}</template><Column field="scopeKind" :header="t('campaigns.scope')" /><Column field="scopeId" :header="t('campaigns.scopeId')" /><Column field="productKey" :header="t('campaigns.productKey')" /><Column field="status" :header="t('campaigns.status')" /><Column field="expectedAmount" :header="t('campaigns.amount')" /><Column field="currency" :header="t('campaigns.currency')" /><Column field="createdAt" :header="t('campaigns.createdAt')" /></DataTable>
       <Button v-if="usageCursor && !usageFailed" :label="t('campaigns.more')" :disabled="usageLoading" @click="loadUsages(usageCampaign, usageCursor)" />
     </section>
+    <Dialog
+      :visible="conditions !== null"
+      :header="t('campaigns.viewConditions')"
+      modal
+      :draggable="false"
+      :style="{ width: 'min(560px, 95vw)' }"
+      @update:visible="conditions = $event ? conditions : null"
+    >
+      <dl v-if="conditions" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+        <dt>{{ t('campaigns.name') }}</dt>
+        <dd>{{ conditions.name }}</dd>
+        <dt>{{ t('campaigns.productKey') }}</dt>
+        <dd>
+          <ul>
+            <li v-for="product in conditions.products" :key="`${product.productKind}:${product.productKey}`">
+              {{ product.productKind }} / {{ product.productKey }}
+            </li>
+          </ul>
+        </dd>
+        <dt>{{ t('campaigns.scope') }}</dt>
+        <dd>{{ conditions.scopeKinds.join(', ') }}</dd>
+        <dt>{{ t('campaigns.startsAt') }}</dt>
+        <dd>{{ asJst(conditions.startsAt).replace('T', ' ') }}</dd>
+        <dt>{{ t('campaigns.endsAt') }}</dt>
+        <dd>{{ asJst(conditions.endsAt).replace('T', ' ') }}</dd>
+        <dt>{{ t('campaigns.bps') }}</dt>
+        <dd>{{ conditions.discountBps }} ({{ conditions.discountBps / 100 }}%)</dd>
+        <dt>{{ t('campaigns.duration') }}</dt>
+        <dd>{{ conditions.duration === 'FIRST_INVOICE' ? t('campaigns.firstInvoice') : `${t('campaigns.months')}: ${conditions.months}` }}</dd>
+      </dl>
+    </Dialog>
     <Dialog v-model:visible="visible" :header="t('campaigns.draft')" modal :draggable="false" :style="{ width: 'min(560px, 95vw)' }">
       <div class="flex flex-col gap-3">
         <label>{{ t('campaigns.name') }} <InputText v-model="form.name" class="w-full" /></label>

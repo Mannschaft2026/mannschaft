@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "Discount campaigns",
+    "viewConditions": "View conditions",
     "draftOnly": "Only drafts can be created or edited. Publishing is not yet available.",
     "create": "Create",
     "loadFailed": "Could not load campaigns",

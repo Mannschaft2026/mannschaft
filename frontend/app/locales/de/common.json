@@ -3979,6 +3979,7 @@
   },
   "campaigns": {
     "title": "Rabattkampagnen",
+    "viewConditions": "Bedingungen anzeigen",
     "draftOnly": "Nur Entwürfe können erstellt oder bearbeitet werden. Die Veröffentlichung ist noch nicht verfügbar.",
     "create": "Erstellen",
     "loadFailed": "Kampagnen konnten nicht geladen werden",
