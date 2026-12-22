@@ -818,6 +818,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Ihre Berechtigungen konnten nicht geprüft werden, daher werden keine Aktionen angezeigt",
     "refresh": "Aktualisieren",
     "detail": {
       "back": "Zurück",

@@ -7,7 +7,10 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, isScopeAdmin, canManageScope, can, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
+/** 他人の添付の削除は ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE と同じ資格）。 */
+const canDeleteOthersAttachments = computed(() =>
+  isScopeAdmin.value || (canManageScope.value && can('MANAGE_CONTENT')))
 
 const selectedThread = ref<BulletinThreadResponse | null>(null)
 const showCreateDialog = ref(false)
@@ -71,7 +74,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
     <PageLoading v-if="linkLoading" />
     <DashboardErrorState v-else-if="linkError" :error="linkError" @retry="loadLinkedThread" />
     <div v-else-if="selectedThread" class="mx-auto max-w-3xl">
-      <BulletinThreadDetail :thread-id="selectedThread.id" :can-manage="isAdminOrDeputy" @back="selectedThread = null" />
+      <BulletinThreadDetail :thread-id="selectedThread.id" :can-manage="isAdminOrDeputy" :can-delete-others-attachments="canDeleteOthersAttachments" @back="selectedThread = null" />
     </div>
     <template v-else>
       <!-- 一覧 / 保管庫 タブ切替 -->
