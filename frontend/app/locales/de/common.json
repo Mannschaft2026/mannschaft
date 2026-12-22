@@ -4046,6 +4046,16 @@
     "regular": "Regulärer Gesamtbetrag",
     "discountLabel": "Rabatt",
     "tax": "Steuer",
-    "total": "Gesamtbetrag"
+    "total": "Gesamtbetrag",
+    "belowMinimum": "Der erste Betrag nach Rabatt liegt unter 50 ¥ und kann nicht bezahlt werden. Entfernen Sie den Gutschein und fordern Sie ein neues Angebot an.",
+    "states": {
+      "SETUP_REQUIRED": "Zahlungsmethode erforderlich",
+      "CONSENT_REQUIRED": "Bestätigung erforderlich",
+      "PAYMENT_REQUIRED": "Zahlung erforderlich",
+      "APPLIED": "Aktiviert",
+      "EXPIRED": "Abgelaufen",
+      "REVIEW": "Prüfung erforderlich",
+      "PENDING": "In Bearbeitung"
+    }
   }
 }

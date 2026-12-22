@@ -4046,6 +4046,16 @@
     "regular": "Total habitual",
     "discountLabel": "Descuento",
     "tax": "Impuestos",
-    "total": "Total"
+    "total": "Total",
+    "belowMinimum": "El primer cargo con descuento es inferior a 50 ¥ y no se puede pagar. Quita el cupón y solicita un nuevo presupuesto.",
+    "states": {
+      "SETUP_REQUIRED": "Configurar pago",
+      "CONSENT_REQUIRED": "Confirmación requerida",
+      "PAYMENT_REQUIRED": "Pago requerido",
+      "APPLIED": "Aplicado",
+      "EXPIRED": "Caducado",
+      "REVIEW": "Revisión requerida",
+      "PENDING": "En proceso"
+    }
   }
 }

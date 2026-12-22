@@ -4046,6 +4046,16 @@
     "regular": "通常額（税込）",
     "discountLabel": "割引額",
     "tax": "税額",
-    "total": "合計（税込）"
+    "total": "合計（税込）",
+    "belowMinimum": "割引後の初回請求額が50円未満のため決済できません。クーポンを外して再見積りしてください。",
+    "states": {
+      "SETUP_REQUIRED": "決済手段の登録待ち",
+      "CONSENT_REQUIRED": "金額の確認待ち",
+      "PAYMENT_REQUIRED": "決済待ち",
+      "APPLIED": "適用済み",
+      "EXPIRED": "期限切れ",
+      "REVIEW": "確認が必要",
+      "PENDING": "処理中"
+    }
   }
 }

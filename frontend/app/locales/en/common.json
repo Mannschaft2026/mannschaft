@@ -4046,6 +4046,16 @@
     "regular": "Regular total",
     "discountLabel": "Discount",
     "tax": "Tax",
-    "total": "Total"
+    "total": "Total",
+    "belowMinimum": "The discounted initial charge is below ¥50 and cannot be paid. Remove the coupon and request a new quote.",
+    "states": {
+      "SETUP_REQUIRED": "Payment setup required",
+      "CONSENT_REQUIRED": "Confirmation required",
+      "PAYMENT_REQUIRED": "Payment required",
+      "APPLIED": "Applied",
+      "EXPIRED": "Expired",
+      "REVIEW": "Review required",
+      "PENDING": "Processing"
+    }
   }
 }
