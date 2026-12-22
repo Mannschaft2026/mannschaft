@@ -29,7 +29,7 @@ public class CampaignPreStartCancelService {
     private final Clock clock;
     private final java.util.concurrent.atomic.AtomicInteger recoveryPage = new java.util.concurrent.atomic.AtomicInteger();
 
-    private record Target(String schedule, String customer, Instant end, UUID operationId) {}
+    public record Target(UUID contractId, String schedule, String customer, Instant end, UUID operationId) {}
 
     /** 退会の一括消去前に、開始前の外部課金を確認して停止する。 */
     public boolean cancelUserSchedulesForPurge(Long userId) {
@@ -113,23 +113,46 @@ public class CampaignPreStartCancelService {
     }
 
     public BillingContractCancelService.CancelView cancel(UUID contractId, Long version, Long actorId) {
-        Target target = transactionTemplate.execute(tx -> {
+        Target target = reserve(contractId, version, actorId, null, null, null);
+        return execute(target);
+    }
+
+    /** 呼出元が payer の users 行をロックし資格を検証した transaction 内で予約する。 */
+    public Target reserveForIneligiblePayer(UUID contractId, Long expectedPayerId,
+            EntitlementScopeKind expectedScope, Long expectedScopeId) {
+        return reserve(contractId, null, null, expectedPayerId, expectedScope, expectedScopeId);
+    }
+
+    private Target reserve(UUID contractId, Long version, Long actorId, Long expectedPayerId,
+            EntitlementScopeKind expectedScope, Long expectedScopeId) {
+        return transactionTemplate.execute(tx -> {
                 var purchase = purchases.findByContractIdForUpdate(contractId).orElseThrow();
                 var reservation = saga.reserve(new BillingContractOperationSagaService.ReserveCommand(contractId,
-                        BillingOperationKind.CANCEL, version, BillingOperationActorKind.USER, actorId, null));
+                        BillingOperationKind.CANCEL, version,
+                        expectedPayerId == null ? BillingOperationActorKind.USER : BillingOperationActorKind.SYSTEM,
+                        actorId, null));
                 UUID operationId = reservation.operationId();
                 var contract = contracts.findByIdForUpdate(contractId).orElseThrow();
                 if (!"APPLIED".equals(purchase.getStatus()) || purchase.getStripeScheduleId() == null
                         || contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
                         || contract.getPspSubscriptionRef() != null || contract.getPspCustomerRef() == null
-                        || contract.getCurrentPeriodEnd() == null) {
+                        || contract.getCurrentPeriodEnd() == null
+                        || (expectedPayerId != null && (!expectedPayerId.equals(contract.getPayerUserId())
+                            || contract.getScopeKind() == EntitlementScopeKind.USER
+                            || contract.getScopeKind() != expectedScope
+                            || !java.util.Objects.equals(contract.getScopeId(), expectedScopeId)))) {
                     throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
                 }
                 purchase.startCancel(clock.instant(), operationId);
                 purchases.save(purchase);
-                return new Target(purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
+                return new Target(contractId, purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
                         contract.getCurrentPeriodEnd().atZone(clock.getZone()).toInstant(), operationId);
             });
+    }
+
+    /** 予約を commit した後、外部停止を実行する。 */
+    public BillingContractCancelService.CancelView execute(Target target) {
+        UUID contractId = target.contractId();
         UUID operationId = target.operationId();
         saga.markCallingStripe(operationId);
         try {
