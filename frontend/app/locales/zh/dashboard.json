@@ -111,6 +111,10 @@
       "communication": "联络与共享",
       "results_members": "成绩与成员"
     },
+    "scope_blog_link": {
+      "team": "团队博客",
+      "organization": "组织博客"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "解散通知提醒",
       "notices": "通知",

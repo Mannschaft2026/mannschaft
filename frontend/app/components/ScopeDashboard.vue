@@ -116,6 +116,12 @@ const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget =>
   featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
 ))
 const ready = computed(() => widgetsReady.value && featureVisibility.ready.value)
+const scopeBlogLink = computed(() => {
+  if (!basePath.value || !ready.value) return undefined
+  if (!visibleWidgets.value.some(widget => widget.key === 'blog')) return undefined
+  return linkTo('blog')
+})
+
 function reorder(from: number, to: number) {
   const source = sortedWidgets.value[from]
   const target = sortedWidgets.value[to]
@@ -322,13 +328,22 @@ function onDragEnd() {
       {{ $t('activity.accessGuideLink') }}
     </GuardedLink>
 
-    <!-- ウィジェット設定ボタン -->
-    <div class="flex justify-end">
+    <div class="flex flex-wrap items-center gap-x-3">
+      <GuardedLink
+        v-if="scopeBlogLink"
+        :to="scopeBlogLink"
+        class="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
+        data-testid="scope-blog-shortcut"
+      >
+        <i class="pi pi-book" aria-hidden="true" />
+        {{ $t(scopeType === 'team' ? 'dashboard.scope_blog_link.team' : 'dashboard.scope_blog_link.organization') }}
+      </GuardedLink>
       <Button
         :label="$t('dashboard.widget_settings.config_button')"
         icon="pi pi-cog"
         text
         size="small"
+        class="ms-auto"
         @click="showConfig = true"
       />
     </div>
