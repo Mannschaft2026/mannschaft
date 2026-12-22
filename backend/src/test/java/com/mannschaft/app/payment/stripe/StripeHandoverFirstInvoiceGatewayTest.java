@@ -91,6 +91,17 @@ class StripeHandoverFirstInvoiceGatewayTest {
     }
 
     @Test
+    void Stripeが決済を繰り越すJPYの最低額未満はStripeへ送信しない() {
+        var smallCharge = new QuoteRequest(REGISTRATION, "sub_old", "cus_dedicated", "pm_approved",
+                "price_monthly", 49L, 3300L, OLD_END, NEXT_START);
+        try (var customers = mockStatic(Customer.class); var stripeSubscriptions = mockStatic(Subscription.class)) {
+            assertThatThrownBy(() -> gateway.prepareQuote(smallCharge)).isInstanceOf(BusinessException.class);
+            customers.verifyNoInteractions();
+            stripeSubscriptions.verifyNoInteractions();
+        }
+    }
+
+    @Test
     void 未確定明細がある専用顧客へ請求見積を出さない() throws Exception {
         var customer = ownedCustomer(REGISTRATION);
         customer.setBalance(0L);

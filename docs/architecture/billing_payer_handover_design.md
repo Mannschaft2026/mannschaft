@@ -150,7 +150,7 @@ Stripe公式ドキュメント（`docs.stripe.com/api/subscriptions/create`・`d
 
 同じ Stripe Customer に別の請求の未確定明細や請求残高があると、`Subscription.create` の初回確定で承認額と異なる請求が発生し得る。引継ぎ専用の Stripe Customer をカード登録にひも付け、他の請求や入金と共用しない。決済前には登録の所有、専用顧客の請求残高・未確定明細・請求履歴の有無、承認済みカードを確認する。初回の税込額と内税は Stripe の請求書プレビューで確かめる。旧契約上の内税率を使い、有効な月額 Price と同一商品の初回明細を渡す。自動税・外税・割引をそのまま引き継ぐ必要がある旧契約や、条件に合う現行の月額 Price がない旧契約は送信前に保留する。[Stripe Subscription Create](https://docs.stripe.com/api/subscriptions/create) [Stripe Customer Invoice Balance](https://docs.stripe.com/billing/customer/balance)
 
-旧契約が予定した時刻に Stripe 上でも終了してから、承認したカードを指定し、`error_if_incomplete` で初回請求と後継契約を同一要求にまとめる。送信開始時刻は呼出元で記録し、同じ承認の同じ Stripe 冪等キーで再送できるのは23時間以内かつ旧期末から7日以内とする。Stripe の応答を取得できなかったときは、専用顧客の同じ承認に対応する後継契約と実際の初回決済を読んで結果を確かめる。請求の有無を確定できない間は次の承認から課金を始めない。[Stripe Idempotent Requests](https://docs.stripe.com/api/idempotent_requests)
+旧契約が予定した時刻に Stripe 上でも終了してから、承認したカードを指定し、`error_if_incomplete` で初回請求と後継契約を同一要求にまとめる。JPY の最低請求額50円未満は見積の時点で止める。送信開始時刻は呼出元で記録し、同じ承認の同じ Stripe 冪等キーで再送できるのは23時間以内かつ旧期末から7日以内とする。Stripe の応答を取得できなかったときは、専用顧客の同じ承認に対応する後継契約と実際の初回決済を読んで結果を確かめる。請求の有無を確定できない間は次の承認から課金を始めない。[Stripe Idempotent Requests](https://docs.stripe.com/api/idempotent_requests) [Stripe の最低請求額](https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts)
 
 ---
 

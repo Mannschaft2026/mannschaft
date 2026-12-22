@@ -42,6 +42,7 @@ public class StripeHandoverFirstInvoiceGateway {
     private static final Duration SAFE_IDEMPOTENCY_WINDOW = Duration.ofHours(23);
     private static final String ATTEMPT = "billingHandoverCardAttemptId";
     private static final String JPY = "jpy";
+    private static final long MINIMUM_JPY_CHARGE = 50L;
     private static final Set<String> REAPPROVABLE_ERRORS =
             Set.of("card_declined", "subscription_payment_intent_requires_action");
 
@@ -93,6 +94,7 @@ public class StripeHandoverFirstInvoiceGateway {
     }
 
     public Quote prepareQuote(QuoteRequest request) {
+        requireChargeableAmounts(request);
         try {
             requireDedicatedCustomer(request);
             require(findSubscription(request, null).isEmpty());
@@ -154,6 +156,7 @@ public class StripeHandoverFirstInvoiceGateway {
                         ? Status.WAITING_FOR_OLD_CONTRACT : Status.RECONCILIATION_REQUIRED);
             }
             require(oldEndedAsApproved(request, oldSubscription));
+            requireChargeableAmounts(request);
             if (!command.quote().equals(preview(request, oldSubscription))) {
                 // 再送の前に条件が変わっても、先行した送信の結果が不明な間は別の承認を通さない。
                 return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
@@ -310,6 +313,13 @@ public class StripeHandoverFirstInvoiceGateway {
         require(totalTax <= request.firstAmountJpy()
                 && Objects.equals(invoice.getTotalExcludingTax(), request.firstAmountJpy() - totalTax));
         return new Quote(request, monthlyPrice.getProduct(), taxes);
+    }
+
+    private static void requireChargeableAmounts(QuoteRequest request) {
+        // Stripe は最低額未満をカードで回収せず、請求残高へ繰り越す場合がある。
+        if (request.firstAmountJpy() < MINIMUM_JPY_CHARGE || request.monthlyAmountJpy() < MINIMUM_JPY_CHARGE) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
+        }
     }
 
     static SubscriptionCreateParams subscriptionParams(ApprovedCharge command) {
