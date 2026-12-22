@@ -2,6 +2,7 @@ import { useShiftHourlyRateApi } from '~/composables/shift/useShiftHourlyRateApi
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import type { MemberResponse } from '~/types/member'
 import type { ShiftHourlyRateResponse } from '~/types/shift'
+import { isScopeNotFound } from '~/utils/loadError'
 
 /** 時給設定画面の 1 行（メンバーと、その時点で有効な時給）。 */
 export interface MemberRateRow {
@@ -65,6 +66,7 @@ export function useHourlyRateMemberPage() {
   /**
    * チーム全員と、その基準日時点の時給・適用開始前の時給を取得する。
    * 3 本のどれかが失敗したら全体を失敗にする（欠けた一覧は「未設定」と誤読される）。
+   * 投げるのは、到着順によらず 403/404（{@link isScopeNotFound}）を優先し、無ければ最初の失敗。
    *
    * @param teamSlug チームの slug（メンバー一覧 API 用）
    * @param teamId   数値のチームID（時給 API 用）
@@ -75,11 +77,21 @@ export function useHourlyRateMemberPage() {
     teamId: number,
     date: string,
   ): Promise<HourlyRateMemberList> {
-    const [membersRes, rates, upcomingRates] = await Promise.all([
-      getAllMembers(teamSlug),
-      getTeamEffectiveRates(teamId, date),
-      getTeamUpcomingRates(teamId, date),
-    ])
+    // 失敗を到着順に控える。Promise.all の最初の失敗で確定すると、後から届く 403/404 を取りこぼす。
+    const failures: unknown[] = []
+    const track = <T>(request: Promise<T>): Promise<T> =>
+      request.catch((error: unknown) => {
+        failures.push(error)
+        throw error
+      })
+    const requests = [
+      track(getAllMembers(teamSlug)),
+      track(getTeamEffectiveRates(teamId, date)),
+      track(getTeamUpcomingRates(teamId, date)),
+    ] as const
+    await Promise.allSettled(requests)
+    if (failures.length > 0) throw failures.find(isScopeNotFound) ?? failures[0]
+    const [membersRes, rates, upcomingRates] = await Promise.all(requests)
     const members = membersRes.data
     // 時給が未設定のメンバーは時給 API の結果に含まれないため、突き合わせは Map で行う。
     const rateByUserId = new Map<number, ShiftHourlyRateResponse>()

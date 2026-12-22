@@ -15,6 +15,7 @@ import {
 } from '~/composables/shift/useShiftHourlyRateApi'
 import type { ShiftHourlyRateResponse } from '~/types/shift'
 import { todayInTimezone } from '~/utils/calendarWeek'
+import { classifyLoadError } from '~/utils/loadError'
 import { parseDatePickerDate } from '~/utils/localDate'
 
 /**
@@ -127,7 +128,8 @@ async function loadRows() {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(error)) return
     loadError.value = error
-    notification.error(t('shift.hourlyRate.loadFailed'))
+    // 5xx のトーストは useApi が一元的に出すので重ねない
+    if (classifyLoadError(error) !== 'server') notification.error(t('shift.hourlyRate.loadFailed'))
   }
   finally {
     loading.value = false
