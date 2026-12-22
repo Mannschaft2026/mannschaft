@@ -224,7 +224,7 @@ class BillingHandoverFirstPaymentTx {
         var attempt = matchingAttempt(handover, approvalId);
         if (attempt == null || handover.getOldCancelScheduledAt() != null
                 || attempt.getOutcome() != Outcome.AWAITING_PAYMENT
-                || !clock.instant().plusSeconds(120).isBefore(attempt.getOldPeriodEnd())) {
+                || !clock.instant().isBefore(attempt.getOldPeriodEnd())) {
             return false;
         }
         var old = requireContract(handover.getOldContractId());

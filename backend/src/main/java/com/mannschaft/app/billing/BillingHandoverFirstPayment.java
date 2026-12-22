@@ -9,6 +9,7 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.billing.BillingHandoverFirstPaymentTx.Dispatch;
 import com.mannschaft.app.billing.BillingHandoverFirstPaymentTx.Terms;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.stripe.StripeHandoverCancellation;
 import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway;
 import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.QuoteRequest;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +28,7 @@ public class BillingHandoverFirstPayment {
     private final BillingHandoverFirstPaymentTx transactions;
     private final BillingHandoverCardEvidence cards;
     private final StripeHandoverFirstInvoiceGateway invoices;
-    private final BillingPaymentGateway billing;
+    private final StripeHandoverCancellation cancellations;
     private final ObjectMapper mapper;
     private final Clock clock;
 
@@ -153,18 +154,21 @@ public class BillingHandoverFirstPayment {
             return;
         }
         if (!transactions.reserveOldCancellation(command.handoverId(), command.approvalId())) return;
-        billing.scheduleCancelAtPeriodEndForHandover(request.oldSubscriptionId(), command.handoverId());
-        observeCancellation(dispatch);
+        var cancellation = cancellations.schedule(request.oldSubscriptionId(), request.oldPeriodEnd(), command.handoverId());
+        confirmObservedCancellation(dispatch, cancellation);
     }
 
     private boolean observeCancellation(Dispatch dispatch) {
+        var request = dispatch.charge().quote().request();
+        return confirmObservedCancellation(dispatch, cancellations.inspect(request.oldSubscriptionId(), request.oldPeriodEnd()));
+    }
+
+    private boolean confirmObservedCancellation(Dispatch dispatch, StripeHandoverCancellation.State cancellation) {
         var command = dispatch.charge();
-        var request = command.quote().request();
-        var old = billing.retrieveSubscription(request.oldSubscriptionId());
-        if (old == null || !Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) return false;
-        boolean ended = "canceled".equals(old.status()) && invoices.oldEndedAsApproved(request);
-        if (ended || (old.cancelAtPeriodEnd() && clock.instant().isBefore(request.oldPeriodEnd()))) {
-            transactions.confirmOldCancellation(command.handoverId(), command.approvalId(), request.oldPeriodEnd(), ended);
+        var expectedEnd = command.quote().request().oldPeriodEnd();
+        boolean ended = cancellation == StripeHandoverCancellation.State.ENDED;
+        if (ended || (cancellation == StripeHandoverCancellation.State.SCHEDULED && clock.instant().isBefore(expectedEnd))) {
+            transactions.confirmOldCancellation(command.handoverId(), command.approvalId(), expectedEnd, ended);
             return true;
         }
         return false;
