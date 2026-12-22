@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import RequestList from './index.vue'
 import RequestDetail from './[id].vue'
 import Advances from '../payments/advances.vue'
+
+enableAutoUnmount(afterEach)
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), report: vi.fn() }))
 const params = reactive({ slug: 'team-a', id: 'request-a' })
@@ -32,6 +34,11 @@ const privateTitle = 'private invoice'
 const privatePayer = 'private payer'
 const detail = { id: 'request-a', title: privateTitle, faceAmount: 12345, currency: 'JPY', status: 'SENT' }
 function respond(url: string) {
+  if (/^\/api\/v1\/teams\/team-[ab]$/.test(url)) return Promise.resolve({ data: { slug: url.split('/').at(-1) } })
+  if (url.endsWith('/approvals/prepare')) return Promise.resolve({
+    data: { transactionId: 'approval-team-a', title: privateTitle, payeeName: 'Team', amount: 12345, currency: 'JPY' },
+  })
+  if (url.endsWith('/approvals/email/verify')) return Promise.resolve({ data: {} })
   if (url.endsWith('/me/permissions')) {
     if (permissionError) return Promise.reject(new Error('permissions unavailable'))
     return Promise.resolve({ data: { roleName: role, permissions: [] } })
@@ -51,6 +58,11 @@ const options = { global: { stubs: {
   DashboardEmptyState: { template: '<div data-testid="empty" />' },
   Message: { template: '<div><slot /></div>' },
   Button: true, Tag: true, ConfirmDialog: true, PaymentRequestPaymentDialog: true,
+  PurchaseReauthDialog: {
+    props: ['open', 'authenticateEmail'],
+    emits: ['authenticated'],
+    template: '<button v-if="open" data-testid="approve-payment" @click="authenticateEmail(\'123456\').then(ok => ok && $emit(\'authenticated\'))">approve</button>',
+  },
   NuxtLink: { template: '<a><slot /></a>' },
 } } }
 
@@ -59,6 +71,7 @@ describe.each([
 ] as const)('%sの権限と取得状態', (_name, Page) => {
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
     params.slug = 'team-a'
     params.id = 'request-a'
     role = 'ADMIN'
@@ -170,6 +183,15 @@ describe.each([
     const wrapper = mount(Page, options)
     await flushPromises()
     await wrapper.get('[data-testid="payment-request-pay"]').trigger('click')
+    await flushPromises()
+    const payUrl = '/api/v1/teams/1/payment-requests/request-a/pay'
+    expect(mocks.api).not.toHaveBeenCalledWith(payUrl, expect.anything())
+    await wrapper.get('[data-testid="approve-payment"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith(payUrl, expect.objectContaining({
+      body: { approvalId: 'approval-team-a' },
+      headers: { 'Idempotency-Key': expect.any(String) },
+    }))
     role = 'MEMBER'
     params.slug = 'team-b'
     await flushPromises()

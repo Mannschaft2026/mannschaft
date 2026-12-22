@@ -3,6 +3,7 @@ import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice
 import type { PayableDueItem } from '~/types/payment'
 import type { WebAuthnReauthenticateBeginResponse } from '~/types/auth'
 import type { BatchPrepared, BatchSelection } from '~/composables/usePayableDuesApi'
+import { getApiErrorCode, getLoadErrorHttpStatus } from '~/utils/loadError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 /**
@@ -204,6 +205,7 @@ async function processNext() {
   }
   processing.value = true
   const key = makeKey(next.beneficiaryUserId, next.paymentItemId)
+  let openingLine = false
   try {
     const approval = approvedCheckout.value
     if (!approval) throw new Error('approval_not_prepared')
@@ -212,6 +214,7 @@ async function processNext() {
     const line = opened.data.lines.find(item => item.paymentItemId === next.paymentItemId
       && item.beneficiaryUserId === next.beneficiaryUserId)
     if (!line) throw new Error('approved_line_not_found')
+    openingLine = true
     const res = await runStripeOperation(() => payableDuesApi.checkoutBatchLine(selection, approval.transactionId, line.lineId))
     if (!res.data.clientSecret) {
       replaceRunStatus(key, 'FAILED')
@@ -230,23 +233,40 @@ async function processNext() {
       memberPaymentId: res.data.memberPaymentId,
     }
   } catch (error) {
-    replaceRunStatus(key, 'FAILED')
+    const code = getApiErrorCode(error)
+    if (openingLine && getLoadErrorHttpStatus(error) === 404 && code === 'PAYMENT_001') {
+      // 明細APIの対象外は、その承認済み明細に限定される。
+      replaceRunStatus(key, 'FAILED')
+      selected.value = new Set([...selected.value].filter(selectedKey => selectedKey !== key))
+      pendingQueue.value = pendingQueue.value.slice(1)
+      persistBatch()
+      if (pendingQueue.value.length > 0) {
+        await processNext()
+        return
+      }
+      approvedCheckout.value = null
+      sessionStorage.removeItem(APPROVED_STORAGE_KEY)
+    } else if (code === 'PAYMENT_001' || code === 'PAYMENT_APPROVAL_001') {
+      // バッチ全体の再検証エラーを現在の明細に帰属させない。
+      approvedCheckout.value = null
+      pendingQueue.value = []
+      selected.value = new Set()
+      sessionStorage.removeItem(APPROVED_STORAGE_KEY)
+    } else {
+      replaceRunStatus(key, 'FAILED')
+    }
     await stopRun(mapCheckoutError(error))
   }
 }
 
-function errorCodeOf(error: unknown): string | undefined {
-  return (error as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
-}
-
 /**
- * 起票（POST /payment-items/{id}/checkout）の失敗を利用者向け文言へ写像する。
+ * 承認済みバッチを開くか、明細を起票するときの失敗を利用者向け文言へ写像する。
  *   - PAYMENT_001（404）: 受益者がこの項目のスコープに所属していない／項目が無い（BE は区別せず同一応答）
  *   - MEMBERSHIP_BILLING_001（403）: 払い手に受益者分を支払う権原がない
  * 上記以外は従来どおり、Error ならそのメッセージ、それ以外は汎用文言を出す（握りつぶさない）。
  */
 function mapCheckoutError(error: unknown): string {
-  const code = errorCodeOf(error)
+  const code = getApiErrorCode(error)
   if (code === 'PAYMENT_001') return t('payment.guardianBulkPayment.itemUnavailable')
   if (code === 'MEMBERSHIP_BILLING_001') return t('payment.guardianBulkPayment.payerNotAuthorized')
   return error instanceof Error ? error.message : t('payment.guardianBulkPayment.paymentError')
@@ -713,7 +733,12 @@ onMounted(async () => {
       :authenticate-email="authenticateEmail"
       @cancel="prepared = null"
       @authenticated="finishApproval"
-    />
+    >
+      <p v-if="prepared && prepared.items.length > 1" class="text-sm text-surface-600 dark:text-surface-300">
+        {{ $t('payment.guardianBulkPayment.confirmCount', { count: prepared.items.length }) }}
+        {{ $t('payment.guardianBulkPayment.confirmDisclosure') }}
+      </p>
+    </PurchaseReauthDialog>
 
     <Dialog :visible="Boolean(activeCheckout)" modal :closable="false" :header="$t('payment.guardianBulkPayment.paymentTitle')" :style="{ width: '32rem' }">
       <p v-if="activeCheckout" class="mb-3">{{ activeCheckout.item.itemName }} — {{ activeCheckout.item.beneficiaryDisplayName ?? activeCheckout.item.beneficiaryUserId }}</p>
