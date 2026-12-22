@@ -24,12 +24,12 @@ class BillingPayerHandoverSlotReservation {
      * pointer を在籍中に新契約へ付け替えることで、旧Webhookの契約ID付き削除による穴を作らない。
      * 初回支払が未照合の間は、猶予が満了しても呼び出し側で占有を維持する。
      */
-    public void reserve(BillingContractEntity oldContract, BillingContractEntity successor) {
+    void reserve(BillingContractEntity oldContract, BillingContractEntity successor) {
         reserve(oldContract, successor, false);
     }
 
     /** Stripe で承認した期末どおりに終了したことを確認済みの場合だけ、失効処理後に予約を回収する。 */
-    public void recoverAfterVerifiedEnd(BillingContractEntity oldContract, BillingContractEntity successor) {
+    void recoverAfterVerifiedEnd(BillingContractEntity oldContract, BillingContractEntity successor) {
         reserve(oldContract, successor, true);
     }
 

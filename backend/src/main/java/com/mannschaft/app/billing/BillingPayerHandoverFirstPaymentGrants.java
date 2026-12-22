@@ -32,7 +32,7 @@ class BillingPayerHandoverFirstPaymentGrants {
     private final Clock clock;
 
     /** 旧契約の終了予約を確かめた後、期末到達前に開始時刻付きの猶予を用意する。 */
-    public List<String> prepareGrace(
+    List<String> prepareGrace(
             BillingContractEntity oldContract, BillingContractEntity newContract, Instant verifiedPeriodEnd) {
         LocalDateTime periodEnd = requireConsistentTransfer(oldContract, newContract, verifiedPeriodEnd);
         if (!clock.instant().isBefore(verifiedPeriodEnd)) {
@@ -43,7 +43,7 @@ class BillingPayerHandoverFirstPaymentGrants {
     }
 
     /** 確定した初回不成立への付与。返り値は新規に付与した機能。再試行で付与期限は延長しない。 */
-    public List<String> grantOnDecline(
+    List<String> grantOnDecline(
             BillingContractEntity oldContract, BillingContractEntity newContract, Instant verifiedPeriodEnd) {
         LocalDateTime periodEnd = requireConsistentTransfer(oldContract, newContract, verifiedPeriodEnd);
         Instant graceEnd = verifiedPeriodEnd.plus(GRACE_DAYS, ChronoUnit.DAYS);
@@ -56,7 +56,7 @@ class BillingPayerHandoverFirstPaymentGrants {
     }
 
     /** 課金成功の確認後、切替と同じトランザクションで通常の契約由来の権利を発行する。 */
-    public List<String> grantOnSettlement(
+    List<String> grantOnSettlement(
             BillingContractEntity oldContract, BillingContractEntity newContract,
             Instant verifiedPeriodEnd, Instant submittedAt, Instant verifiedPaidAt) {
         LocalDateTime periodEnd = requireConsistentTransfer(oldContract, newContract, verifiedPeriodEnd);
