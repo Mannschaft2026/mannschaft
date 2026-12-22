@@ -13,7 +13,9 @@ import com.mannschaft.app.payment.service.MembershipCardApprovalService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -21,13 +23,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,8 +58,22 @@ class PaymentMethodSelfScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        stubApprovalRedis();
         owner = createSession();
         other = createSession();
+    }
+
+    private void stubApprovalRedis() {
+        var counters = new HashMap<String, Long>();
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                argThat(keys -> keys.size() == 1 && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
+                .thenAnswer(call -> counters.merge(call.<List<String>>getArgument(1).getFirst(), 1L, Long::sum));
+        var approvals = new HashMap<String, String>();
+        var values = redisTemplate.opsForValue();
+        when(values.setIfAbsent(startsWith("mannschaft:payment-approval:"), any(String.class), any(Duration.class)))
+                .thenAnswer(call -> approvals.putIfAbsent(call.getArgument(0), call.getArgument(1)) == null);
+        when(values.get(startsWith("mannschaft:payment-approval:")))
+                .thenAnswer(call -> approvals.get(call.getArgument(0)));
     }
 
     @AfterEach

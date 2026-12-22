@@ -41,8 +41,8 @@ public class MembershipApprovalAttemptStore {
             throw new IllegalArgumentException("invalid membership attempt");
         }
         jdbc.update("INSERT INTO membership_approval_attempts "
-                        + "(id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, snapshot, stage) "
-                        + "VALUES (UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "(id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, snapshot, stage, created_at, updated_at) "
+                        + "VALUES (UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",
                 attempt.id().toString(), attempt.approvalId().toString(), attempt.operation(), attempt.itemId(),
                 attempt.beneficiaryId(), attempt.actorId(), attempt.tokenHash(), attempt.snapshot(), attempt.stage());
     }

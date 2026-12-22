@@ -27,14 +27,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -48,7 +50,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** CMP-261215-0852: カード登録・継続課金を行うAPIの本人確認境界（AC-03、AC-04、AC-08、AC-10）。 */
-@Transactional
 class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     private static final String CUSTOMER = "cus_membership_approval_fixture";
     private static final String ORIGINAL_METHOD = "pm_membership_original";
@@ -62,13 +63,24 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private MembershipCardSetupRepository cardSetups;
     @Autowired private ConnectAccountRepository connectAccounts;
     @PersistenceContext private EntityManager em;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TransactionTemplate fixtures;
     @MockitoBean private StripePaymentProvider stripe;
 
     private Long actor;
     private String authorization;
+    private Long teamId;
+    private Long itemId;
 
     @BeforeEach
     void setUp() {
+        fixtures.executeWithoutResult(ignored -> createUser());
+        customers.saveAndFlush(StripeCustomerEntity.builder()
+                .userId(actor).stripeCustomerId(CUSTOMER).defaultPaymentMethod(ORIGINAL_METHOD).build());
+        authorization = "Bearer " + accessTokens.issueAccessToken(actor, List.of("USER"));
+    }
+
+    private void createUser() {
         var emailColumns = MembershipTestHelper.userEmailColumns(em, EMAIL);
         em.createNativeQuery("""
                 INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status,
@@ -84,9 +96,23 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("lookup", emailColumns.lookup())
                 .executeUpdate();
         actor = MembershipTestHelper.findUserIdByEmail(em, EMAIL);
-        customers.saveAndFlush(StripeCustomerEntity.builder()
-                .userId(actor).stripeCustomerId(CUSTOMER).defaultPaymentMethod(ORIGINAL_METHOD).build());
-        authorization = "Bearer " + accessTokens.issueAccessToken(actor, List.of("USER"));
+    }
+
+    @AfterEach
+    void cleanFixtures() {
+        if (actor == null) return;
+        jdbc.update("DELETE FROM membership_card_setups WHERE user_id = ?", actor);
+        jdbc.update("DELETE FROM stripe_customers WHERE user_id = ?", actor);
+        if (itemId != null) {
+            jdbc.update("DELETE FROM membership_subscriptions WHERE payment_item_id = ?", itemId);
+            items.deleteById(itemId);
+        }
+        if (teamId != null) {
+            jdbc.update("DELETE FROM connect_accounts WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
+            jdbc.update("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = ? AND user_id = ?", teamId, actor);
+            jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+        }
+        jdbc.update("DELETE FROM users WHERE id = ?", actor);
     }
 
     @Test
@@ -114,7 +140,6 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
 
         verifyNoInteractions(stripe);
-        em.clear();
         assertThat(customers.findByUserId(actor).orElseThrow().getDefaultPaymentMethod())
                 .isEqualTo(ORIGINAL_METHOD);
     }
@@ -139,8 +164,6 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
 
         verify(stripe).inspectMembershipSetupIntent("seti_membership_fixture");
         verify(stripe).setApprovedMembershipDefault(CUSTOMER, confirmed, "membership-card-default-" + approval);
-        em.flush();
-        em.clear();
         assertThat(customers.findByUserId(actor).orElseThrow().getDefaultPaymentMethod()).isEqualTo(confirmed);
     }
 
@@ -182,7 +205,6 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
 
         verifyNoInteractions(stripe);
-        em.clear();
         assertThat(subscriptions.findById(id).orElseThrow().getSkipUntil()).isEqualTo(skipUntil);
     }
 
@@ -218,18 +240,24 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private PaymentItemEntity recurringItem() {
+        return fixtures.execute(ignored -> createRecurringItem());
+    }
+
+    private PaymentItemEntity createRecurringItem() {
         em.createNativeQuery("""
                 INSERT INTO teams (name, slug, visibility, supporter_enabled, version, member_count,
                     created_at, updated_at)
                 VALUES ('再認証試験', 'membership-approval-team', 'PUBLIC', 1, 0, 0, NOW(), NOW())
                 """).executeUpdate();
-        long team = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = 'membership-approval-team'")
+        teamId = ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = 'membership-approval-team'")
                 .getSingleResult()).longValue();
-        MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, team, RoleKind.MEMBER);
-        return items.saveAndFlush(PaymentItemEntity.builder()
-                .teamId(team).name("月会費").type(PaymentItemType.MONTHLY_FEE)
+        MembershipTestHelper.insertMembership(em, actor, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        var item = items.saveAndFlush(PaymentItemEntity.builder()
+                .teamId(teamId).name("月会費").type(PaymentItemType.MONTHLY_FEE)
                 .amount(BigDecimal.valueOf(3_000)).currency("JPY")
                 .isRecurring(true).billingInterval(BillingInterval.MONTHLY).build());
+        itemId = item.getId();
+        return item;
     }
 
     private UUID approvedCardSetup() {
