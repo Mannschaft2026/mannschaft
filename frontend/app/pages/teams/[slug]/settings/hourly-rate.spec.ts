@@ -281,6 +281,20 @@ describe('CMP-261014-1426 一覧の取得失敗', () => {
     wrapper.unmount()
   })
 
+  it('5xx は共通クライアントがトーストを出すので、画面側では出さない', async () => {
+    mocks.loadAll.mockRejectedValue(httpError(500))
+    const wrapper = await mountPage()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('通信断は画面側で 1 回だけトーストを出し、取得失敗の表示も出す', async () => {
+    mocks.loadAll.mockRejectedValue(Object.assign(new Error('Failed to fetch'), { name: 'FetchError' }))
+    const wrapper = await mountPage()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+  })
+
   it.each([403, 404])('%s は共通の「見つかりません」へ渡し、取得失敗の表示もトーストも出さない', async (status) => {
     const error = httpError(status)
     mocks.loadAll.mockRejectedValue(error)

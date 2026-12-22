@@ -244,3 +244,69 @@ describe('shouldShowPaginator', () => {
     expect(shouldShowPaginator(5000)).toBe(true)
   })
 })
+
+describe('CMP-261014-1426 複数の取得が失敗したときに投げるエラー', () => {
+  const PATHS = ['/members', '/hourly-rates?', '/hourly-rates/upcoming'] as const
+  const httpError = (statusCode: number, code?: string) =>
+    Object.assign(new Error(String(statusCode)), { statusCode, data: { error: { code } } })
+
+  beforeEach(() => {
+    mockFetch.mockReset()
+  })
+
+  /** 3 本の応答を保留し、テストが決めた順に確定させる。 */
+  function deferAll() {
+    const settle = new Map<string, { resolve: () => void, reject: (error: unknown) => void }>()
+    mockFetch.mockImplementation((url: string) => new Promise((resolve, reject) => {
+      const path = PATHS.find(p => String(url).includes(p))!
+      const body = path === '/members' ? membersResponse(1) : ratesResponse([])
+      settle.set(path, { resolve: () => resolve(body), reject })
+    }))
+    return settle
+  }
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  /** 1 本目 → 2 本目の順に失敗させ、残りは成功させて、loadAll が投げたエラーを返す。 */
+  async function failInOrder(first: [string, unknown], second: [string, unknown]) {
+    const settle = deferAll()
+    const thrown = useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+      .then(() => { throw new Error('成功してはならない') }, (error: unknown) => error)
+    await tick()
+    settle.get(first[0])!.reject(first[1])
+    await tick()
+    settle.get(second[0])!.reject(second[1])
+    await tick()
+    for (const path of PATHS) settle.get(path)!.resolve()
+    return thrown
+  }
+
+  const pairs = PATHS.flatMap(a => PATHS.filter(b => b !== a).map(b => [a, b] as const))
+
+  describe.each([403, 404])('%s', (status) => {
+    it.each(pairs)('HRP-212: %s が先に 500、%s が後から拒否なら、拒否を投げる', async (serverPath, deniedPath) => {
+      const denied = httpError(status)
+      expect(await failInOrder([serverPath, httpError(500)], [deniedPath, denied])).toBe(denied)
+    })
+
+    it.each(pairs)('HRP-213: %s が先に拒否、%s が後から 500 なら、拒否を投げる', async (deniedPath, serverPath) => {
+      const denied = httpError(status)
+      expect(await failInOrder([deniedPath, denied], [serverPath, httpError(500)])).toBe(denied)
+    })
+  })
+
+  it('HRP-214: 拒否が無ければ最初に失敗したものを投げる（閉鎖の 403 は優先しない）', async () => {
+    const server = httpError(500)
+    expect(await failInOrder(
+      ['/hourly-rates/upcoming', server],
+      ['/members', httpError(403, 'FEATURE_GATE_001')],
+    )).toBe(server)
+  })
+
+  it('HRP-215: 3 本がどの順で成功しても一覧を返す', async () => {
+    const settle = deferAll()
+    const result = useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+    await tick()
+    for (const path of [...PATHS].reverse()) settle.get(path)!.resolve()
+    expect((await result).rows).toHaveLength(1)
+  })
+})
