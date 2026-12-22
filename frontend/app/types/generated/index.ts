@@ -16503,13 +16503,13 @@ export interface paths {
         };
         /**
          * 公開投稿コメント一覧取得（未ログイン公開）
-         * @description 未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。
+         * @description 未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。 応答に作者のユーザー ID は含めず、閲覧者が有効な投稿者本人かどうかを mine で返す（未ログイン・他人・退会者の投稿は false）。
          */
         get: operations["getComments"];
         put?: never;
         /**
          * 公開投稿コメント投稿（ログイン必須）
-         * @description ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。
+         * @description ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。応答に作者のユーザー ID は含めず、mine=true を返す。
          */
         post: operations["postComment"];
         delete?: never;
@@ -69213,14 +69213,21 @@ export interface components {
         PublicPostCommentRequest: {
             content?: string;
         };
+        /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
-            authorDisplayName?: string;
-            /** Format: int64 */
-            authorId?: number;
-            commentId?: string;
-            content?: string;
-            /** Format: date-time */
-            createdAt?: string;
+            /** @description 投稿者の表示名（退会者は「退会済みユーザー」） */
+            authorDisplayName: string;
+            /** @description コメント UUID */
+            commentId: string;
+            /** @description コメント本文 */
+            content: string;
+            /**
+             * Format: date-time
+             * @description 作成日時
+             */
+            createdAt: string;
+            /** @description 閲覧者が有効な（退会していない）投稿者本人なら true。未ログイン・他人・退会者の投稿は false */
+            mine: boolean;
         };
         CreateSessionRequest: {
             description?: string;
