@@ -22,8 +22,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -87,10 +89,6 @@ public class StripeHandoverFirstInvoiceGateway {
             return taxAmounts;
         }
 
-        long initialUnitJpy() {
-            return taxBehavior == TaxBehavior.INCLUSIVE ? request.firstAmountJpy()
-                    : request.firstAmountJpy() - taxAmounts.values().stream().reduce(0L, Math::addExact);
-        }
     }
 
     public record ApprovedCharge(UUID approvalId, UUID handoverId, UUID contractId, Quote quote) {
@@ -145,10 +143,9 @@ public class StripeHandoverFirstInvoiceGateway {
             requireDedicatedCustomer(request);
             var existing = findSubscription(request, command.approvalId());
             if (existing.isPresent()) {
-                return readSettlement(command, existing.get());
+                return readSettlement(command, existing.get(), firstSubmittedAt);
             }
-            if (firstSubmittedAt == null && (!now.isBefore(request.oldPeriodEnd().plus(GRACE))
-                    || !now.isBefore(request.nextPeriodStart()))) {
+            if (firstSubmittedAt == null && !now.isBefore(deadline(request))) {
                 return CollectionResult.of(Status.EXPIRED);
             }
         } catch (StripeException | BusinessException e) {
@@ -158,23 +155,26 @@ public class StripeHandoverFirstInvoiceGateway {
     }
 
     public CollectionResult collect(ApprovedCharge command, Instant firstSubmittedAt, Instant now) {
+        return collect(command, firstSubmittedAt, Clock.fixed(now, ZoneOffset.UTC));
+    }
+
+    public CollectionResult collect(ApprovedCharge command, Instant firstSubmittedAt, Clock clock) {
         var request = command.quote().request();
         try {
             requireDedicatedCustomer(request);
             var existing = findSubscription(request, command.approvalId());
             if (existing.isPresent()) {
-                return readSettlement(command, existing.get());
+                return readSettlement(command, existing.get(), firstSubmittedAt);
             }
             var oldSubscription = Subscription.retrieve(request.oldSubscriptionId());
-            if (now.isBefore(request.oldPeriodEnd())) {
+            var now = clock.instant();
+            if (now.getEpochSecond() <= request.oldPeriodEnd().getEpochSecond()) {
                 return CollectionResult.of(Status.WAITING_FOR_OLD_CONTRACT);
             }
-            if (!now.isBefore(request.oldPeriodEnd().plus(GRACE)) || !now.isBefore(request.nextPeriodStart())) {
+            if (!now.isBefore(deadline(request))) {
                 return CollectionResult.of(firstSubmittedAt == null ? Status.EXPIRED : Status.RECONCILIATION_REQUIRED);
             }
-            if (firstSubmittedAt == null || firstSubmittedAt.isAfter(now)
-                    || firstSubmittedAt.isBefore(request.oldPeriodEnd())
-                    || !now.isBefore(firstSubmittedAt.plus(SAFE_IDEMPOTENCY_WINDOW))) {
+            if (!maySubmit(request, firstSubmittedAt, now)) {
                 return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
             }
             if (!"canceled".equals(oldSubscription.getStatus())) {
@@ -189,20 +189,40 @@ public class StripeHandoverFirstInvoiceGateway {
                 return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
             }
             Subscription subscription;
+            if (!maySubmit(request, firstSubmittedAt, clock.instant())) {
+                return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
+            }
             try {
                 subscription = Subscription.create(subscriptionParams(command), RequestOptions.builder()
-                        .setIdempotencyKey("billing-handover-card-subscription-" + command.approvalId()).build());
+                        .setIdempotencyKey("billing-handover-card-subscription-" + command.approvalId())
+                        .setMaxNetworkRetries(0).build());
             } catch (StripeException e) {
-                return recover(command, e);
+                return recover(command, firstSubmittedAt, e);
             }
-            return readSettlement(command, subscription.getId());
+            return readSettlement(command, subscription.getId(), firstSubmittedAt);
         } catch (StripeException | BusinessException e) {
             LOG.warn("引継ぎ初回請求のStripe照合を保留 approvalId={}", command.approvalId());
             return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
         }
     }
 
-    private CollectionResult recover(ApprovedCharge command, StripeException failure) {
+    private static Instant deadline(QuoteRequest request) {
+        var grace = request.oldPeriodEnd().plus(GRACE);
+        return grace.isBefore(request.nextPeriodStart()) ? grace : request.nextPeriodStart();
+    }
+
+    private static boolean validSubmission(QuoteRequest request, Instant firstSubmittedAt) {
+        return firstSubmittedAt != null && !firstSubmittedAt.isBefore(request.oldPeriodEnd())
+                && firstSubmittedAt.isBefore(deadline(request));
+    }
+
+    private static boolean maySubmit(QuoteRequest request, Instant firstSubmittedAt, Instant now) {
+        return validSubmission(request, firstSubmittedAt) && !firstSubmittedAt.isAfter(now)
+                && now.getEpochSecond() > request.oldPeriodEnd().getEpochSecond()
+                && now.isBefore(deadline(request)) && now.isBefore(firstSubmittedAt.plus(SAFE_IDEMPOTENCY_WINDOW));
+    }
+
+    private CollectionResult recover(ApprovedCharge command, Instant firstSubmittedAt, StripeException failure) {
         LOG.warn("引継ぎ初回請求のStripe応答を照合 approvalId={} requestId={} status={}",
                 command.approvalId(), failure.getRequestId(), failure.getStatusCode());
         try {
@@ -210,7 +230,7 @@ public class StripeHandoverFirstInvoiceGateway {
             requireDedicatedCustomer(request);
             var existing = findSubscription(request, command.approvalId());
             if (existing.isPresent()) {
-                return readSettlement(command, existing.get());
+                return readSettlement(command, existing.get(), firstSubmittedAt);
             }
             if (Objects.equals(failure.getStatusCode(), 402) && failure.getCode() != null
                     && REAPPROVABLE_ERRORS.contains(failure.getCode()) && !hasInvoice(request.customerId())) {
@@ -270,9 +290,8 @@ public class StripeHandoverFirstInvoiceGateway {
                 && isMonthlyPrice(activePrice, taxBehavior) && isMonthlyPrice(originalPrice, taxBehavior)
                 && activePrice.getUnitAmount().equals(originalPrice.getUnitAmount())
                 && activePrice.getProduct() != null && activePrice.getProduct().equals(originalPrice.getProduct())
-                && (taxBehavior == TaxBehavior.INCLUSIVE
-                        ? Objects.equals(activePrice.getUnitAmount(), request.monthlyAmountJpy())
-                        : request.firstAmountJpy() == request.monthlyAmountJpy()));
+                && (taxBehavior == TaxBehavior.EXCLUSIVE
+                        || Objects.equals(activePrice.getUnitAmount(), request.monthlyAmountJpy())));
         var rates = !empty(originalItem.getTaxRates()) ? originalItem.getTaxRates() : old.getDefaultTaxRates();
         if (empty(rates)) {
             require(taxBehavior == TaxBehavior.INCLUSIVE);
@@ -328,19 +347,28 @@ public class StripeHandoverFirstInvoiceGateway {
         boolean inclusive = "inclusive".equals(monthlyPrice.getTaxBehavior());
         var taxBehavior = inclusive ? TaxBehavior.INCLUSIVE : TaxBehavior.EXCLUSIVE;
         var taxRates = requireOldPlan(request, old, monthlyPrice, taxBehavior);
-        long initialUnitJpy = inclusive ? request.firstAmountJpy() : monthlyPrice.getUnitAmount();
-        var item = InvoiceCreatePreviewParams.InvoiceItem.builder()
-                .setPriceData(InvoiceCreatePreviewParams.InvoiceItem.PriceData.builder()
-                        .setProduct(monthlyPrice.getProduct()).setCurrency(JPY).setUnitAmount(initialUnitJpy)
-                        .setTaxBehavior(inclusive ? InvoiceCreatePreviewParams.InvoiceItem.PriceData.TaxBehavior.INCLUSIVE
-                                : InvoiceCreatePreviewParams.InvoiceItem.PriceData.TaxBehavior.EXCLUSIVE).build())
-                .setQuantity(1L).addAllTaxRate(taxRates).build();
+        var details = InvoiceCreatePreviewParams.SubscriptionDetails.builder()
+                .addItem(InvoiceCreatePreviewParams.SubscriptionDetails.Item.builder()
+                        .setPrice(request.monthlyPriceId()).setQuantity(1L).build())
+                .addAllDefaultTaxRate(taxRates).setStartDate(request.oldPeriodEnd().getEpochSecond())
+                .setBillingCycleAnchor(request.nextPeriodStart().getEpochSecond())
+                .setProrationBehavior(InvoiceCreatePreviewParams.SubscriptionDetails.ProrationBehavior.CREATE_PRORATIONS)
+                .build();
         var invoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setCustomer(request.customerId())
-                .addInvoiceItem(item).build());
+                .setSubscriptionDetails(details).build());
         require(JPY.equals(invoice.getCurrency()) && Objects.equals(invoice.getTotal(), request.firstAmountJpy())
                 && Objects.equals(invoice.getAmountDue(), request.firstAmountJpy())
                 && Objects.equals(invoice.getStartingBalance(), 0L)
                 && invoice.getTotalTaxAmounts() != null);
+        var lines = invoice.getLines();
+        require(lines != null && Boolean.FALSE.equals(lines.getHasMore())
+                && lines.getData() != null && lines.getData().size() == 1);
+        var line = lines.getData().getFirst();
+        require(JPY.equals(line.getCurrency()) && Objects.equals(line.getAmount(), monthlyPrice.getUnitAmount())
+                && Objects.equals(line.getQuantity(), 1L) && line.getPrice() != null
+                && request.monthlyPriceId().equals(line.getPrice().getId()) && line.getPeriod() != null
+                && Objects.equals(line.getPeriod().getStart(), request.oldPeriodEnd().getEpochSecond())
+                && Objects.equals(line.getPeriod().getEnd(), request.nextPeriodStart().getEpochSecond()));
         var taxes = new TreeMap<String, Long>();
         taxRates.forEach(rate -> taxes.put(rate, 0L));
         for (var tax : invoice.getTotalTaxAmounts()) {
@@ -355,8 +383,8 @@ public class StripeHandoverFirstInvoiceGateway {
     }
 
     private static void requireChargeableAmounts(QuoteRequest request) {
-        // Stripe は最低額未満をカードで回収せず、請求残高へ繰り越す場合がある。
-        if (request.firstAmountJpy() < MINIMUM_JPY_CHARGE || request.monthlyAmountJpy() < MINIMUM_JPY_CHARGE) {
+        // 旧期末から1か月分の税を含む額を、Stripe が確実にカードで回収できる場合だけ扱う。
+        if (request.firstAmountJpy() != request.monthlyAmountJpy() || request.firstAmountJpy() < MINIMUM_JPY_CHARGE) {
             throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
         }
     }
@@ -364,41 +392,37 @@ public class StripeHandoverFirstInvoiceGateway {
     static SubscriptionCreateParams subscriptionParams(ApprovedCharge command) {
         var quote = command.quote();
         var request = quote.request();
-        boolean inclusive = quote.taxBehavior() == TaxBehavior.INCLUSIVE;
         var taxRates = quote.taxAmounts().keySet().stream().sorted().toList();
-        var first = SubscriptionCreateParams.AddInvoiceItem.builder()
-                .setPriceData(SubscriptionCreateParams.AddInvoiceItem.PriceData.builder()
-                        .setProduct(quote.productId()).setCurrency(JPY).setUnitAmount(quote.initialUnitJpy())
-                        .setTaxBehavior(inclusive ? SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.INCLUSIVE
-                                : SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.EXCLUSIVE).build())
-                .setQuantity(1L).addAllTaxRate(taxRates).build();
         return SubscriptionCreateParams.builder().setCustomer(request.customerId())
                 .setDefaultPaymentMethod(request.paymentMethodId()).setOffSession(true)
                 .setPaymentBehavior(SubscriptionCreateParams.PaymentBehavior.ERROR_IF_INCOMPLETE)
                 .setCollectionMethod(SubscriptionCreateParams.CollectionMethod.CHARGE_AUTOMATICALLY)
-                .setTrialEnd(request.nextPeriodStart().getEpochSecond())
-                .setProrationBehavior(SubscriptionCreateParams.ProrationBehavior.NONE)
-                .setTrialSettings(SubscriptionCreateParams.TrialSettings.builder()
-                        .setEndBehavior(SubscriptionCreateParams.TrialSettings.EndBehavior.builder()
-                                .setMissingPaymentMethod(
-                                        SubscriptionCreateParams.TrialSettings.EndBehavior.MissingPaymentMethod.CANCEL)
-                                .build()).build())
+                .setBackdateStartDate(request.oldPeriodEnd().getEpochSecond())
+                .setBillingCycleAnchor(request.nextPeriodStart().getEpochSecond())
+                .setProrationBehavior(SubscriptionCreateParams.ProrationBehavior.CREATE_PRORATIONS)
                 .addItem(SubscriptionCreateParams.Item.builder().setPrice(request.monthlyPriceId()).setQuantity(1L).build())
-                .addAllDefaultTaxRate(taxRates).addAddInvoiceItem(first)
+                .addAllDefaultTaxRate(taxRates)
                 .putMetadata(ATTEMPT, command.approvalId().toString())
+                .putMetadata(StripeHandoverFirstInvoiceEvidence.FIRST_INVOICE_MODE,
+                        StripeHandoverFirstInvoiceEvidence.BACKDATED_MONTH)
                 .putMetadata("handoverRequestId", command.handoverId().toString())
                 .putMetadata("billingContractId", command.contractId().toString()).build();
     }
 
-    private static CollectionResult readSettlement(ApprovedCharge command, String subscriptionId) {
+    private static CollectionResult readSettlement(
+            ApprovedCharge command, String subscriptionId, Instant firstSubmittedAt) {
         var quote = command.quote();
         var r = quote.request();
+        if (!validSubmission(r, firstSubmittedAt)) {
+            return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
+        }
         var terms = new StripeHandoverFirstInvoiceEvidence.Terms(subscriptionId, r.oldSubscriptionId(),
                 r.customerId(), r.paymentMethodId(), command.approvalId().toString(), command.handoverId().toString(),
                 command.contractId().toString(), quote.productId(), r.monthlyPriceId(), r.firstAmountJpy(),
                 r.monthlyAmountJpy(), r.oldPeriodEnd().getEpochSecond(), r.nextPeriodStart().getEpochSecond(),
                 quote.taxAmounts(), quote.taxBehavior() == TaxBehavior.INCLUSIVE);
         return StripeHandoverFirstInvoiceEvidence.read(terms)
+                .filter(evidence -> evidence.paidAt() >= firstSubmittedAt.getEpochSecond())
                 .map(evidence -> new CollectionResult(Status.PAID, new Settlement(subscriptionId, evidence.invoiceId(),
                         evidence.paymentIntentId(), Instant.ofEpochSecond(evidence.paidAt()))))
                 .orElseGet(() -> CollectionResult.of(Status.RECONCILIATION_REQUIRED));

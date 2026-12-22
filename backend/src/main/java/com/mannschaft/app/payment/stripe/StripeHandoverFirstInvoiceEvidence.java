@@ -22,6 +22,8 @@ import java.util.Optional;
  * この照合は Stripe を読み取るだけで、課金額の事前固定や権利切替の代わりにはならない。
  */
 final class StripeHandoverFirstInvoiceEvidence {
+    static final String FIRST_INVOICE_MODE = "billingHandoverFirstInvoiceMode";
+    static final String BACKDATED_MONTH = "backdated-month";
     private static final String AUTO_CHARGE = "charge_automatically";
     private static final String FIRST_INVOICE = "subscription_create";
     private static final String JPY = "jpy";
@@ -58,6 +60,9 @@ final class StripeHandoverFirstInvoiceEvidence {
     }
 
     record VerifiedInvoice(String invoiceId, String paymentIntentId, long paidAt) {
+    }
+
+    private record InvoicePeriod(long start, boolean backdated) {
     }
 
     static Optional<VerifiedInvoice> read(Terms terms) {
@@ -100,12 +105,12 @@ final class StripeHandoverFirstInvoiceEvidence {
 
     static VerifiedInvoice requirePaidInvoice(
             Terms terms, Subscription subscription, Invoice invoice, PaymentIntent intent, Charge charge) {
-        var trialStart = requireSubscription(terms, subscription);
-        requireInvoice(terms, invoice, trialStart);
+        var period = requireSubscription(terms, subscription);
+        requireInvoice(terms, invoice, period);
         return verifyPayment(terms, invoice, intent, charge);
     }
 
-    private static long requireSubscription(Terms terms, Subscription subscription) {
+    private static InvoicePeriod requireSubscription(Terms terms, Subscription subscription) {
         var metadata = subscription.getMetadata();
         require(terms.subscriptionId().equals(subscription.getId())
                 && terms.customerId().equals(subscription.getCustomer())
@@ -116,17 +121,7 @@ final class StripeHandoverFirstInvoiceEvidence {
                 && terms.approvalId().equals(metadata.get("billingHandoverCardAttemptId"))
                 && terms.handoverId().equals(metadata.get("handoverRequestId"))
                 && terms.contractId().equals(metadata.get("billingContractId")));
-        var start = subscription.getTrialStart();
-        require(start != null && terms.oldPeriodEnd() <= start && start < terms.nextPeriodStart()
-                && Objects.equals(subscription.getTrialEnd(), terms.nextPeriodStart())
-                && Objects.equals(subscription.getBillingCycleAnchor(), terms.nextPeriodStart()));
-        var currentStart = subscription.getCurrentPeriodStart();
-        var currentEnd = subscription.getCurrentPeriodEnd();
-        boolean initialPeriod = "trialing".equals(subscription.getStatus()) && Objects.equals(currentStart, start)
-                && Objects.equals(currentEnd, terms.nextPeriodStart());
-        boolean renewedPeriod = "active".equals(subscription.getStatus()) && currentStart != null && currentEnd != null
-                && currentStart >= terms.nextPeriodStart() && currentEnd > currentStart;
-        require(initialPeriod || renewedPeriod);
+        require(Objects.equals(subscription.getBillingCycleAnchor(), terms.nextPeriodStart()));
         var items = subscription.getItems();
         require(items != null && Boolean.FALSE.equals(items.getHasMore())
                 && items.getData() != null && items.getData().size() == 1);
@@ -136,10 +131,33 @@ final class StripeHandoverFirstInvoiceEvidence {
         var rates = subscription.getDefaultTaxRates();
         var rateIds = rates == null ? List.<String>of() : rates.stream().map(rate -> rate.getId()).distinct().toList();
         require(rateIds.size() == terms.taxAmounts().size() && terms.taxAmounts().keySet().containsAll(rateIds));
-        return start;
+
+        var currentStart = subscription.getCurrentPeriodStart();
+        var currentEnd = subscription.getCurrentPeriodEnd();
+        boolean active = "active".equals(subscription.getStatus());
+        boolean renewedPeriod = active && currentStart != null && currentEnd != null
+                && currentStart >= terms.nextPeriodStart() && currentEnd > currentStart;
+        String mode = metadata.get(FIRST_INVOICE_MODE);
+        if (BACKDATED_MONTH.equals(mode)) {
+            boolean initialPeriod = active && currentStart != null && currentStart >= terms.oldPeriodEnd()
+                    && currentStart < terms.nextPeriodStart() && Objects.equals(currentEnd, terms.nextPeriodStart());
+            require(terms.firstAmountJpy() == terms.monthlyAmountJpy()
+                    && Objects.equals(subscription.getStartDate(), terms.oldPeriodEnd())
+                    && subscription.getTrialStart() == null && subscription.getTrialEnd() == null
+                    && (initialPeriod || renewedPeriod));
+            return new InvoicePeriod(terms.oldPeriodEnd(), true);
+        }
+        // 過去に記録された trial 方式の決済証拠も回収する。新規送信では backdated 方式だけを使う。
+        var trialStart = subscription.getTrialStart();
+        boolean initialTrial = "trialing".equals(subscription.getStatus()) && Objects.equals(currentStart, trialStart)
+                && Objects.equals(currentEnd, terms.nextPeriodStart());
+        require(mode == null && trialStart != null && terms.oldPeriodEnd() <= trialStart
+                && trialStart < terms.nextPeriodStart() && Objects.equals(subscription.getTrialEnd(), terms.nextPeriodStart())
+                && (initialTrial || renewedPeriod));
+        return new InvoicePeriod(trialStart, false);
     }
 
-    private static void requireInvoice(Terms terms, Invoice invoice, long trialStart) {
+    private static void requireInvoice(Terms terms, Invoice invoice, InvoicePeriod period) {
         long amount = terms.firstAmountJpy();
         long unitAmount = terms.unitAmountJpy(amount);
         require(present(invoice.getId()) && present(invoice.getInvoicePdf()) && present(invoice.getNumber())
@@ -158,20 +176,29 @@ final class StripeHandoverFirstInvoiceEvidence {
                         || terms.paymentMethodId().equals(invoice.getDefaultPaymentMethod())));
         var transitions = invoice.getStatusTransitions();
         require(transitions != null && transitions.getFinalizedAt() != null && transitions.getPaidAt() != null
-                && transitions.getFinalizedAt() >= trialStart
+                && transitions.getFinalizedAt() >= period.start()
                 && transitions.getPaidAt() >= transitions.getFinalizedAt()
                 && transitions.getPaidAt() < terms.nextPeriodStart());
         var lines = invoice.getLines();
+        if (period.backdated()) {
+            require(lines != null && Boolean.FALSE.equals(lines.getHasMore())
+                    && lines.getData() != null && lines.getData().size() == 1);
+            var line = lines.getData().getFirst();
+            requireMatchingPeriod(terms, period.start(), line);
+            require("invoiceitem".equals(line.getType()) && Boolean.TRUE.equals(line.getProration())
+                    && Objects.equals(line.getAmount(), unitAmount));
+            requireMonthlyPrice(terms, line.getPrice());
+            requireTaxes(terms, invoice, line, null);
+            return;
+        }
         require(lines != null && Boolean.FALSE.equals(lines.getHasMore())
                 && lines.getData() != null && lines.getData().size() == 2);
 
         InvoiceLineItem initial = null;
         InvoiceLineItem recurring = null;
         for (var line : lines.getData()) {
-            require(terms.subscriptionId().equals(line.getSubscription()) && JPY.equals(line.getCurrency())
-                    && Boolean.FALSE.equals(line.getProration()) && Objects.equals(line.getQuantity(), 1L)
-                    && line.getPeriod() != null && Objects.equals(line.getPeriod().getStart(), trialStart)
-                    && Objects.equals(line.getPeriod().getEnd(), terms.nextPeriodStart()));
+            requireMatchingPeriod(terms, period.start(), line);
+            require(Boolean.FALSE.equals(line.getProration()));
             if ("invoiceitem".equals(line.getType()) && initial == null) {
                 initial = line;
             } else if ("subscription".equals(line.getType()) && recurring == null) {
@@ -188,20 +215,29 @@ final class StripeHandoverFirstInvoiceEvidence {
         requireTaxes(terms, invoice, initial, recurring);
     }
 
+    private static void requireMatchingPeriod(Terms terms, long start, InvoiceLineItem line) {
+        require(terms.subscriptionId().equals(line.getSubscription()) && JPY.equals(line.getCurrency())
+                && Objects.equals(line.getQuantity(), 1L) && line.getPeriod() != null
+                && Objects.equals(line.getPeriod().getStart(), start)
+                && Objects.equals(line.getPeriod().getEnd(), terms.nextPeriodStart()));
+    }
+
     private static void requireTaxes(Terms terms, Invoice invoice, InvoiceLineItem initial, InvoiceLineItem recurring) {
         var invoiceTaxes = new HashMap<String, Long>();
         var initialTaxes = new HashMap<String, Long>();
-        require(invoice.getTotalTaxAmounts() != null && initial.getTaxAmounts() != null
-                && recurring.getTaxAmounts() != null);
+        require(invoice.getTotalTaxAmounts() != null && initial.getTaxAmounts() != null);
         for (var tax : invoice.getTotalTaxAmounts()) {
             addTax(invoiceTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive(), terms.taxInclusive());
         }
         for (var tax : initial.getTaxAmounts()) {
             addTax(initialTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive(), terms.taxInclusive());
         }
-        for (var tax : recurring.getTaxAmounts()) {
-            require(Objects.equals(tax.getAmount(), 0L) && Objects.equals(tax.getInclusive(), terms.taxInclusive())
-                    && terms.taxAmounts().containsKey(tax.getTaxRate()));
+        if (recurring != null) {
+            require(recurring.getTaxAmounts() != null);
+            for (var tax : recurring.getTaxAmounts()) {
+                require(Objects.equals(tax.getAmount(), 0L) && Objects.equals(tax.getInclusive(), terms.taxInclusive())
+                        && terms.taxAmounts().containsKey(tax.getTaxRate()));
+            }
         }
         var approvedTaxes = new HashMap<>(terms.taxAmounts());
         approvedTaxes.values().removeIf(amount -> amount == 0L);

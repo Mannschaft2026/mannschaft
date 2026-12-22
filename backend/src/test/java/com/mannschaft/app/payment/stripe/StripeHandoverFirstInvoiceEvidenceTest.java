@@ -145,6 +145,50 @@ class StripeHandoverFirstInvoiceEvidenceTest {
                 "in_first", "pi_first", FIRST_AT));
     }
 
+    @Test
+    void ACTIVE方式は旧期末から翌月までの有償明細1件を初回の証拠とする() {
+        var terms = new StripeHandoverFirstInvoiceEvidence.Terms(
+                "sub_next", "sub_old", "cus_next", "pm_approved", "approval", "handover", "contract",
+                "prod_plan", "price_monthly", 3300L, 3300L, OLD_END, NEXT_AT, Map.of("txr_vat", 300L));
+        var subscription = object(SUBSCRIPTION);
+        change(subscription, "status", "\"active\"");
+        change(subscription, "metadata.billingHandoverFirstInvoiceMode", "\"backdated-month\"");
+        change(subscription, "start_date", Long.toString(OLD_END));
+        subscription.remove(List.of("trial_start", "trial_end"));
+
+        var invoice = object(INVOICE);
+        for (String field : List.of("amount_due", "amount_paid", "subtotal", "total")) {
+            change(invoice, field, "3300");
+        }
+        change(invoice, "total_excluding_tax", "3000");
+        change(invoice, "total_tax_amounts.0.amount", "300");
+        change(invoice, "lines.data.0", invoice.path("lines").path("data").get(1).toString());
+        ((com.fasterxml.jackson.databind.node.ArrayNode) invoice.path("lines").path("data")).remove(1);
+        change(invoice, "lines.data.0.type", "\"invoiceitem\"");
+        change(invoice, "lines.data.0.proration", "true");
+        change(invoice, "lines.data.0.amount", "3300");
+        change(invoice, "lines.data.0.period.start", Long.toString(OLD_END));
+        change(invoice, "lines.data.0.tax_amounts.0.amount", "300");
+        var intent = decode(INTENT, PaymentIntent.class);
+        intent.setAmount(3300L);
+        intent.setAmountReceived(3300L);
+        var charge = decode(CHARGE, Charge.class);
+        charge.setAmount(3300L);
+        charge.setAmountCaptured(3300L);
+
+        var current = decode(subscription.toString(), Subscription.class);
+        var expected = new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice("in_first", "pi_first", FIRST_AT);
+        assertThat(StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(terms, current,
+                decode(invoice.toString(), Invoice.class), intent, charge)).isEqualTo(expected);
+        current.setCurrentPeriodStart(NEXT_AT);
+        current.setCurrentPeriodEnd(NEXT_AT + (31 * 86400));
+        assertThat(StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(terms, current,
+                decode(invoice.toString(), Invoice.class), intent, charge)).isEqualTo(expected);
+        change(invoice, "lines.data.0.period.start", Long.toString(FIRST_AT));
+        assertThatThrownBy(() -> StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(terms, current,
+                decode(invoice.toString(), Invoice.class), intent, charge)).isInstanceOf(BusinessException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "subscription|customer|\"cus_other\"",

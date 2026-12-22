@@ -43,9 +43,9 @@ class StripeHandoverFirstInvoiceGatewayTest {
     private static final UUID HANDOVER = new UUID(3L, 3L);
     private static final UUID CONTRACT = new UUID(4L, 4L);
     private static final QuoteRequest REQUEST = new QuoteRequest(REGISTRATION, "sub_old", "cus_dedicated",
-            "pm_approved", "price_monthly", 1277L, 3300L, OLD_END, NEXT_START);
+            "pm_approved", "price_monthly", 3300L, 3300L, OLD_END, NEXT_START);
     private static final ApprovedCharge CHARGE = new ApprovedCharge(APPROVAL, HANDOVER, CONTRACT,
-            new Quote(REQUEST, "prod_plan", Map.of("txr_vat", 116L)));
+            new Quote(REQUEST, "prod_plan", Map.of("txr_vat", 300L)));
     private final StripeHandoverFirstInvoiceGateway gateway = new StripeHandoverFirstInvoiceGateway();
 
     @Test
@@ -56,37 +56,32 @@ class StripeHandoverFirstInvoiceGatewayTest {
         assertThat(params.getOffSession()).isTrue();
         assertThat(params.getPaymentBehavior()).isEqualTo(SubscriptionCreateParams.PaymentBehavior.ERROR_IF_INCOMPLETE);
         assertThat(params.getCollectionMethod()).isEqualTo(SubscriptionCreateParams.CollectionMethod.CHARGE_AUTOMATICALLY);
-        assertThat(params.getTrialEnd()).isEqualTo(NEXT_START.getEpochSecond());
+        assertThat(params.getBackdateStartDate()).isEqualTo(OLD_END.getEpochSecond());
+        assertThat(params.getBillingCycleAnchor()).isEqualTo(NEXT_START.getEpochSecond());
+        assertThat(params.getProrationBehavior()).isEqualTo(SubscriptionCreateParams.ProrationBehavior.CREATE_PRORATIONS);
+        assertThat(params.getTrialEnd()).isNull();
+        assertThat(params.getAddInvoiceItems()).isNull();
         assertThat(params.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getPrice()).isEqualTo("price_monthly");
             assertThat(item.getQuantity()).isEqualTo(1L);
         });
-        assertThat(params.getAddInvoiceItems()).singleElement().satisfies(item -> {
-            assertThat(item.getTaxRates()).isEqualTo(List.of("txr_vat"));
-            assertThat(item.getPriceData().getCurrency()).isEqualTo("jpy");
-            assertThat(item.getPriceData().getProduct()).isEqualTo("prod_plan");
-            assertThat(item.getPriceData().getUnitAmount()).isEqualTo(1277L);
-            assertThat(item.getPriceData().getTaxBehavior())
-                    .isEqualTo(SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.INCLUSIVE);
-        });
+        assertThat(params.getDefaultTaxRates()).isEqualTo(List.of("txr_vat"));
         assertThat(params.getMetadata()).isEqualTo(Map.of("billingHandoverCardAttemptId", APPROVAL.toString(),
+                "billingHandoverFirstInvoiceMode", "backdated-month",
                 "handoverRequestId", HANDOVER.toString(), "billingContractId", CONTRACT.toString()));
     }
 
     @Test
-    void 外税の初回請求には確認済みのStripe税率と税抜額を渡す() {
+    void 外税の初回請求には税抜額を持つStripe月額Priceと確認済み税率を渡す() {
         var request = new QuoteRequest(REGISTRATION, "sub_old", "cus_dedicated", "pm_approved",
                 "price_monthly", 1100L, 1100L, OLD_END, NEXT_START);
         var quote = new Quote(request, "prod_plan", Map.of("txr_vat", 100L), TaxBehavior.EXCLUSIVE);
         var params = StripeHandoverFirstInvoiceGateway.subscriptionParams(
                 new ApprovedCharge(APPROVAL, HANDOVER, CONTRACT, quote));
 
-        assertThat(params.getAddInvoiceItems()).singleElement().satisfies(item -> {
-            assertThat(item.getTaxRates()).isEqualTo(List.of("txr_vat"));
-            assertThat(item.getPriceData().getUnitAmount()).isEqualTo(1000L);
-            assertThat(item.getPriceData().getTaxBehavior())
-                    .isEqualTo(SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.EXCLUSIVE);
-        });
+        assertThat(params.getAddInvoiceItems()).isNull();
+        assertThat(params.getItems()).singleElement().satisfies(item ->
+                assertThat(item.getPrice()).isEqualTo("price_monthly"));
         assertThat(params.getDefaultTaxRates()).isEqualTo(List.of("txr_vat"));
         assertThatThrownBy(() -> new Quote(request, "prod_plan", Map.of(), TaxBehavior.EXCLUSIVE))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -113,7 +108,7 @@ class StripeHandoverFirstInvoiceGatewayTest {
     @Test
     void Stripeが決済を繰り越すJPYの最低額未満はStripeへ送信しない() {
         var smallCharge = new QuoteRequest(REGISTRATION, "sub_old", "cus_dedicated", "pm_approved",
-                "price_monthly", 49L, 3300L, OLD_END, NEXT_START);
+                "price_monthly", 49L, 49L, OLD_END, NEXT_START);
         try (var customers = mockStatic(Customer.class); var stripeSubscriptions = mockStatic(Subscription.class)) {
             assertThatThrownBy(() -> gateway.prepareQuote(smallCharge)).isInstanceOf(BusinessException.class);
             customers.verifyNoInteractions();
