@@ -1,10 +1,13 @@
 # 子資源の存在秘匿の要否（主体隊・AC-12/AC-13）。生成元: docs/security/authz_matrix_patrol_stage2_contracts.md §3.7（PR #5970）。両主体（別テナント管理者・非所属）で同じ結論。
 # 列: method / path / 区分 / 資源変数 / 資源種別 / 要否（要・不要・未確認）/ 現状（調査時点）
+# 追補（main 取り込み・2026-12-22）: 範囲内に新たに入った 4 行（GET /activities/{activityId}/attachments・同 /{fileId}/download-url〔#5935〕、GET /users/me/blog/posts/{id}・GET /users/{userId}/follow-state〔#6018〕）は §3.7 に無いので、製品コードを読んで足した（活動記録は GET /activities/{id} と同じ所属検証＝非所属 403・不在 404 で未是正、本人の記事は著者との複合一致で秘匿済み、フォロー状態は不在・ブロックを同じ 200 UNAVAILABLE に畳むので秘匿済み）
 #method	path	classification	var	kind	required	status
 GET	/api/v1/teams/{teamId}/members/{memberId}/action-memos	ADMIN	memberId	行動メモ（メンバー別・管理者ダッシュボード）	要	秘匿済み
 GET	/api/v1/activities/{id}	SCOPE_MEMBER	id	活動記録	要	未是正
 PUT	/api/v1/activities/{id}	ADMIN	id	活動記録	要	未是正
 POST	/api/v1/activities/{id}/publish	ADMIN	id	活動記録	要	未是正
+GET	/api/v1/activities/{activityId}/attachments	SCOPE_MEMBER	activityId	活動記録の添付	要	未是正
+GET	/api/v1/activities/{activityId}/attachments/{fileId}/download-url	SCOPE_MEMBER	activityId,fileId	活動記録の添付	要	未是正
 DELETE	/api/v1/activity-templates/{id}	ADMIN	id	活動テンプレート	要	未是正
 PUT	/api/v1/activity-templates/{id}	ADMIN	id	活動テンプレート	要	未是正
 POST	/api/v1/activity-templates/{id}/duplicate	ADMIN	id	活動テンプレート	要	未是正
@@ -140,11 +143,13 @@ DELETE	/api/v1/blog/tags/{id}	ADMIN	id	ブログ タグ	要	未是正
 PUT	/api/v1/blog/tags/{id}	ADMIN	id	ブログ タグ	要	未是正
 GET	/api/v1/public/blog-posts/preview/{token}	PUBLIC	token	ブログ プレビュートークン	不要	未確認
 DELETE	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+GET	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
 PUT	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
 PATCH	/api/v1/users/me/blog/posts/{id}/publish	SELF	id	個人ブログ記事（本人）	要	秘匿済み
 PATCH	/api/v1/users/me/blog/posts/{id}/self-review	SELF	id	個人ブログ記事（本人）	要	秘匿済み
 GET	/api/v1/users/{userId}/blog/posts	SCOPE_MEMBER	userId	個人ブログ一覧（userId）	不要	未確認
 GET	/api/v1/users/{userId}/blog/posts/{slug}	SCOPE_MEMBER	userId	個人ブログ記事（slug）	要	秘匿済み
+GET	/api/v1/users/{userId}/follow-state	SELF	userId	フォロー状態（相手ユーザー）	要	秘匿済み
 DELETE	/api/v1/contact-invite-tokens/{id}	SELF	id	連絡先招待トークン（本人管理行）	要	秘匿済み
 GET	/api/v1/contact-invite/{token}	PUBLIC	token	連絡先招待トークン（token）	不要	未確認
 POST	/api/v1/contact-invite/{token}/accept	SELF	token	連絡先招待トークン（token）	不要	未確認
