@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,7 @@ import java.security.NoSuchAlgorithmException;
 @RestController
 @RequiredArgsConstructor
 @RequireFeature({"FEATURE_EXTENDED_SCOPE_ENABLED", "FEATURE_PROMOTION_ENABLED"})
+@PreAuthorize("hasRole('SYSTEM_ADMIN')")
 @RequestMapping("/api/v1/system-admin/discount-campaigns")
 public class DiscountCampaignAdminController {
     private final DiscountCampaignAdminService service;
