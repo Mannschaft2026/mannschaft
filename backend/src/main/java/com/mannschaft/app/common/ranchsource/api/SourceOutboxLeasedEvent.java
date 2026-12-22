@@ -9,9 +9,9 @@ import java.util.UUID;
 public record SourceOutboxLeasedEvent(RanchRewardSourceType sourceType,UUID eventId,UUID leaseToken,
         Instant leaseExpiresAt,RanchRewardEnvelope envelope,int attemptCount) {
     public SourceOutboxLeasedEvent {
-        SourceOutboxDeliveryInputs.time(leaseExpiresAt);
+        SourceOutboxDeliveryDelay.time(leaseExpiresAt);
         if(sourceType==null || eventId==null || leaseToken==null || envelope==null || attemptCount<=0
                 || sourceType!=envelope.sourceType() || !eventId.equals(envelope.eventId()))
-            throw SourceOutboxDeliveryInputs.invalid();
+            throw SourceOutboxDeliveryDelay.invalid();
     }
 }

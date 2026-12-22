@@ -1,6 +1,5 @@
 package com.mannschaft.app.filesharing.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
@@ -83,11 +82,15 @@ public class SharedFileService {
     private final FolderScopeAccessGuard folderScopeAccessGuard;
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
-    private final AccessControlService accessControlService;
     /** CMP-261217-0206 S-6: フォルダ行の共有ロック。 */
     private final SharedFolderRepository folderRepository;
     /** CMP-261217-0206 S-6: ガードが読んだ古いファイルを外してからロック付きで取り直す。 */
     private final EntityManager entityManager;
+    /**
+     * 書き込み（アップロード URL 発行・作成・名前変更・移動・削除）の認可（CMP-261222-1336）。
+     * 判定は {@link SharedFolderAccessGuard#authorizeFileWrite} の 1 か所に置く。
+     */
+    private final SharedFolderAccessGuard folderAccessGuard;
 
     /**
      * ファイルアップロード用の Presigned PUT URL を発行する。
@@ -108,7 +111,7 @@ public class SharedFileService {
         folderScopeAccessGuard.checkFolderPostByFolderId(folderId, actorId);
         // 1. フォルダ取得
         SharedFolderEntity folder = folderService.findFolderOrThrow(folderId);
-        checkManageFilesPermission(folder, actorId);
+        folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FOLDER_NOT_FOUND);
 
         // 2. クォータ事前チェック
         long fileSize = req.fileSize() != null ? req.fileSize() : 0L;
@@ -319,7 +322,7 @@ public class SharedFileService {
         folderScopeAccessGuard.checkFolderPostByFolderId(request.getFolderId(), userId);
         // CMP-261217-0206 S-6: フォルダ行を共有ロックで取り直す（削除済みなら FOLDER_NOT_FOUND で何も計上しない）
         SharedFolderEntity folder = lockFolderForShare(request.getFolderId());
-        checkManageFilesPermission(folder, userId);
+        folderAccessGuard.authorizeFileWrite(folder, userId, FileSharingErrorCode.FOLDER_NOT_FOUND);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;
 
         SharedFileEntity entity = SharedFileEntity.builder()
@@ -462,10 +465,10 @@ public class SharedFileService {
         }
         SharedFileEntity entity = findFileOrThrow(fileId);
         SharedFolderEntity sourceFolder = folderService.findFolderOrThrow(entity.getFolderId());
-        checkManageFilesPermission(sourceFolder, actorId);
+        folderAccessGuard.authorizeFileWrite(sourceFolder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
         if (request.getFolderId() != null && !request.getFolderId().equals(entity.getFolderId())) {
             SharedFolderEntity targetFolder = folderService.findFolderOrThrow(request.getFolderId());
-            checkManageFilesPermission(targetFolder, actorId);
+            folderAccessGuard.authorizeFileWrite(targetFolder, actorId, FileSharingErrorCode.FOLDER_NOT_FOUND);
         }
         if (request.getName() != null) {
             entity.changeName(request.getName());
@@ -509,7 +512,7 @@ public class SharedFileService {
         SharedFolderEntity folder = lockFolderForShare(found.getFolderId());
         SharedFileEntity entity = lockFileForUpdate(fileId, found);
         long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
-        checkManageFilesPermission(folder, actorId);
+        folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
 
         releaseAllVersions(entity);
         entity.softDelete();
@@ -527,25 +530,6 @@ public class SharedFileService {
     public SharedFileEntity findFileOrThrow(Long fileId) {
         return fileRepository.findById(fileId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
-    }
-
-    void checkManageFilesPermission(SharedFolderEntity folder, Long userId) {
-        String scopeType;
-        Long scopeId;
-        if (folder.getScopeType() == FileScopeType.TEAM) {
-            scopeType = "TEAM";
-            scopeId = folder.getTeamId();
-        } else if (folder.getScopeType() == FileScopeType.ORGANIZATION) {
-            scopeType = "ORGANIZATION";
-            scopeId = folder.getOrganizationId();
-        } else {
-            return;
-        }
-        if (!accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
-                && "MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
-                && !accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES")) {
-            throw new BusinessException(FileSharingErrorCode.INSUFFICIENT_PERMISSION);
-        }
     }
 
     private void releaseAllVersions(SharedFileEntity file) {
