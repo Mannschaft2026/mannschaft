@@ -428,6 +428,8 @@ test('E: スマホ幅 390x844 でも適用開始前の表示が読め、ペー�
     await expectSingleLine(rowOf(page, W.depMng).getByTestId('hourly-rate-value'), '現在の金額')
     await expectSingleLine(rowOf(page, W.depMng).locator('td').nth(2), '現在の開始日')
     await expectSingleLine(table.locator('thead th').filter({ hasText: '適用開始日' }), '見出し「適用開始日」')
+    await expectSingleLine(member.getByTestId(`hourly-rate-edit-${W.member.id}`), '操作ボタン「設定」')
+    await expectSingleLine(rowOf(page, W.depMng).getByTestId(`hourly-rate-edit-${W.depMng.id}`), '操作ボタン「編集」')
     await rowOf(page, W.member).getByTestId('hourly-rate-upcoming-from').scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(EVID_DIR, 'e2-mobile-row.png') })
   } finally {
