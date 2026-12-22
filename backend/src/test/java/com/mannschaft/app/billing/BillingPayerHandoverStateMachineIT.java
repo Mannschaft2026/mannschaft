@@ -5,6 +5,7 @@ import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.UserOperationErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.Binding;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.support.test.RoleSeedSupport;
@@ -17,6 +18,7 @@ import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdent
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -50,6 +52,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,7 +119,8 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext private EntityManager entityManager;
 
     @MockitoBean private BillingPaymentGateway billingPaymentGateway;
-    @MockitoBean private PaymentApprovalService paymentApprovals;
+    @Autowired private PaymentApprovalService paymentApprovals;
+    @Autowired private PaymentApprovalStore approvalStore;
 
     private Long oldPayerUserId;
     private Long adminAUserId;
@@ -267,11 +271,12 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 .requireQuotedTerms();
         var binding = new Binding(adminAUserId.toString(), "session", "handover", "TEAM:" + TEAM_ID,
                 handoverId.toString(), terms.monthlyJpy(), "JPY", "terms", "method");
-        var approval = new BillingPayerHandoverTxService.ApprovedAcceptance(UUID.randomUUID(), binding, terms,
-                cardExists ? new SavedPaymentIdentity(customerId, "pm_before") : null);
+        var observedConsumptions = new AtomicInteger();
 
-        try (var competingWriter = Executors.newSingleThreadExecutor()) {
-            Mockito.doAnswer(call -> {
+        try (var valkey = PaymentApprovalValkeyFixture.start();
+             var competingWriter = Executors.newSingleThreadExecutor()) {
+            valkey.installOn(redisTemplate, () -> {
+                observedConsumptions.incrementAndGet();
                 Future<?> waiting = competingWriter.submit(() -> jdbc.execute((ConnectionCallback<Void>) connection -> {
                     int priorTimeout;
                     try (var query = connection.createStatement();
@@ -313,8 +318,12 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                     return null;
                 }));
                 waiting.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                return null;
-            }).when(paymentApprovals).consume(approval.approvalId(), binding);
+            });
+
+            UUID approvalId = paymentApprovals.prepare(binding);
+            assertThat(approvalStore.verify(approvalId.toString(), binding)).isTrue();
+            var approval = new BillingPayerHandoverTxService.ApprovedAcceptance(approvalId, binding, terms,
+                    cardExists ? new SavedPaymentIdentity(customerId, "pm_before") : null);
 
             if (cardExists) {
                 actorOperations.transitionToAccepted(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId, approval);
@@ -322,9 +331,11 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 actorOperations.transitionToRequiresPaymentMethod(
                         EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId, approval);
             }
+            assertThat(approvalStore.isConsumed(approvalId.toString(), binding)).isTrue();
         }
 
-        Mockito.verify(paymentApprovals).consume(approval.approvalId(), binding);
+        assertThat(observedConsumptions).as("実承認の単回消費直前に利用者行とカード行のロックを観測する")
+                .hasValue(1);
         var expected = cardExists ? PayerHandoverStatus.ACCEPTED : PayerHandoverStatus.REQUIRES_PAYMENT_METHOD;
         assertThat(reloadHandover(handoverId).getStatus()).isEqualTo(expected);
     }

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -51,13 +52,20 @@ public final class PaymentApprovalValkeyFixture implements AutoCloseable {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public void installOn(StringRedisTemplate redisTemplate) {
+        installOn(redisTemplate, () -> {});
+    }
+
+    /** 付帯ロックを観測する場合だけ、検証済み承認を実Valkeyで消費する直前に同期で呼ぶ。 */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void installOn(StringRedisTemplate redisTemplate, Executable beforeApprovalConsumption) {
         doReturn(template.opsForValue()).when(redisTemplate).opsForValue();
         doAnswer(invocation -> {
             Object[] arguments = invocation.getRawArguments();
-            return template.execute((RedisScript) arguments[0], (List<String>) arguments[1],
-                    (Object[]) arguments[2]);
+            List<String> keys = (List<String>) arguments[1];
+            Object[] scriptArguments = (Object[]) arguments[2];
+            if (isApprovalConsumption(keys, scriptArguments)) beforeApprovalConsumption.execute();
+            return template.execute((RedisScript) arguments[0], keys, scriptArguments);
         }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
         doAnswer(invocation -> template.hasKey(invocation.getArgument(0, String.class)))
                 .when(redisTemplate).hasKey(anyString());
@@ -72,6 +80,13 @@ public final class PaymentApprovalValkeyFixture implements AutoCloseable {
                 .when(redisTemplate).expire(anyString(), anyLong(), any(TimeUnit.class));
         doAnswer(invocation -> template.getExpire(invocation.getArgument(0), invocation.getArgument(1)))
                 .when(redisTemplate).getExpire(anyString(), any(TimeUnit.class));
+    }
+
+    private static boolean isApprovalConsumption(List<String> keys, Object[] arguments) {
+        return keys.size() == 1 && keys.getFirst().startsWith("mannschaft:payment-approval:")
+                && arguments != null && arguments.length == 2
+                && arguments[0] instanceof String verified && verified.startsWith("V:")
+                && arguments[1] instanceof String consumed && consumed.equals("C:" + verified.substring(2));
     }
 
     @Override
