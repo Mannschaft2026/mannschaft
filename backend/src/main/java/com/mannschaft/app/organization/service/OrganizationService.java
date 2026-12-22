@@ -125,6 +125,10 @@ public class OrganizationService {
         PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         OrganizationEntity.OrgType orgType = parseOrgType(req.getOrgType());
 
+        // CMP-261021-0838: 作成者 user と ADMIN 定義行のロックは、同名確認の FOR UPDATE（name_trimmed 索引の
+        // 間隙ロックを持つ）より先に取る。後から取ると、同時作成の一方がこのロックを待ちながら間隙ロックを持ち、
+        // もう一方の organizations への INSERT がその間隙を待ってデッドロックする（名前が違っても起きる）。
+        Optional<Long> adminRole = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId);
         // CMP-260901-1538 柱③-A: 組織名の重複は一律ブロックせず、同名候補があれば
         // 409（候補一覧＋fingerprint）で確認を求める二段方式に切り替える（ORG_002 一律ブロックは撤去）。
         // 検分 P1-2 是正: 「候補再計算 → 作成」の全体をアドバイザリロック保持中に実行する
@@ -156,8 +160,7 @@ public class OrganizationService {
                             .parentOrganizationId(req.getParentOrganizationId())
                             .supporterEnabled(false)
                             .build();
-                    Long adminRoleId = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId)
-                            .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_005));
+                    Long adminRoleId = adminRole.orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_005));
                     try {
                         organizationRepository.save(org);
                     } catch (DataIntegrityViolationException e) {

@@ -152,6 +152,10 @@ public class TeamService {
         // 運営アカウント（SYSTEM_ADMIN）はチームを作って所属（ADMIN）できない（戦役 Z-A PR2）。
         // 判定は TeamController が取引の外で済ませる（team の取引を role へ越境させない。D-3T）。
         PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
+        // CMP-261021-0838: 作成者 user と ADMIN 定義行のロックは、同名確認の FOR UPDATE（name_trimmed 索引の
+        // 間隙ロックを持つ）より先に取る。後から取ると、同時作成の一方がこのロックを待ちながら間隙ロックを持ち、
+        // もう一方の teams への INSERT がその間隙を待ってデッドロックする（名前が違っても起きる）。
+        Optional<Long> adminRole = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId);
         // CMP-260901-1538 柱③-A: チーム名の重複も組織と同様、409（候補一覧＋fingerprint）で
         // 確認を求める二段方式とする（従来チーム側には重複チェック自体が存在しなかった）。
         // 検分 P1-2 是正: 「候補再計算 → 作成」の全体をアドバイザリロック保持中に実行する
@@ -183,8 +187,7 @@ public class TeamService {
                             .build();
                     // F22.1 市 Phase 2 足場C: 構造化地域コードを反映（どちらも null 許容＝未指定はそのまま NULL）
                     team.updateRegionCodes(req.getPrefectureCode(), req.getCityCode());
-                    Long adminRoleId = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId)
-                            .orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_005));
+                    Long adminRoleId = adminRole.orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_005));
                     try {
                         teamRepository.save(team);
                     } catch (DataIntegrityViolationException e) {
