@@ -1,19 +1,19 @@
 package com.mannschaft.app.common.ranchsource;
 
+import com.mannschaft.app.common.annotation.TransitionalBridge;
+import com.mannschaft.app.ranch.api.SourceRewardLinkTelemetryApi;
 import com.mannschaft.app.ranch.reward.RanchRewardSourceType;
-import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-/** 源リンクの既知停止を固定分類だけで記録する。本文・ID・例外messageは渡さない。 */
+/** 源リンクの既知停止を ranch 所有の計測へ委譲する互換入口。 */
 @Service
 @RequiredArgsConstructor
-@Slf4j
+@TransitionalBridge(reason = "既存の源リンク提供元を移行するまで呼出契約を維持するため", removalLane = "L5")
 public class SourceRewardLinkTelemetry {
-    private final MeterRegistry meters;
+    private final SourceRewardLinkTelemetryApi api;
+
     public void unavailable(RanchRewardSourceType source) {
-        try { meters.counter("ranch.source.link.unavailable", "source", source.name()).increment(); }
-        catch (RuntimeException ignored) { log.warn("SOURCE_LINK_TELEMETRY_FAILED"); }
+        api.unavailable(source == null ? null : source.name());
     }
 }
