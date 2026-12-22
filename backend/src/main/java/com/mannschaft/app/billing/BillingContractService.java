@@ -2,6 +2,8 @@ package com.mannschaft.app.billing;
 
 import com.mannschaft.app.billing.BillingContractOperationSagaService.PreparedCustomerLink;
 import com.mannschaft.app.common.BusinessException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -84,6 +86,7 @@ public class BillingContractService {
      * 1 リクエストが接続を 2 本（外側 TX ＋ 読み取りの REQUIRES_NEW）同時に握りプール枯渇で詰まる。
      */
     private final PlatformTransactionManager transactionManager;
+    private final EntityManager entityManager;
 
     /**
      * 契約変更操作の結果（API 層 DTO 組み立て用・付与/取消 feature_key 集合を含む）。
@@ -697,8 +700,7 @@ public class BillingContractService {
      */
     @Transactional
     public void markContractPastDue(String pspSubscriptionRef) {
-        BillingContractEntity contract = billingContractRepository
-                .findByPspSubscriptionRefAndDeletedAtIsNull(pspSubscriptionRef).orElse(null);
+        BillingContractEntity contract = lockInvoiceContract(pspSubscriptionRef);
         if (contract == null || contract.getStatus() != ContractStatus.ACTIVE) {
             return;
         }
@@ -707,23 +709,40 @@ public class BillingContractService {
     }
 
     /**
-     * 各サイクルの入金成立（{@code invoice.paid}）: {@code current_period_end} 延長・PAST_DUE→ACTIVE 回復（AC-37）。
-     * entitlements は無期限（valid_until=NULL）のまま継続する。<b>冪等</b>。
+     * 各サイクルの入金成立（{@code invoice.paid}）で、契約期間を延長して回復する。
+     * 到着順が逆でも終了済み契約や引継先を書き換えず、現行期間より古い入金では支払い状態を変更しない。
      */
     @Transactional
     public void extendContractPeriod(String pspSubscriptionRef, LocalDateTime currentPeriodEnd) {
-        BillingContractEntity contract = billingContractRepository
-                .findByPspSubscriptionRefAndDeletedAtIsNull(pspSubscriptionRef).orElse(null);
-        if (contract == null) {
+        BillingContractEntity contract = lockInvoiceContract(pspSubscriptionRef);
+        if (contract == null || currentPeriodEnd == null
+                || (contract.getStatus() != ContractStatus.ACTIVE && contract.getStatus() != ContractStatus.PAST_DUE
+                    && contract.getStatus() != ContractStatus.PENDING)
+                || (contract.getCurrentPeriodEnd() != null && currentPeriodEnd.isBefore(contract.getCurrentPeriodEnd()))) {
             return;
         }
-        if (currentPeriodEnd != null) {
-            contract.setCurrentPeriodEnd(currentPeriodEnd);
+        boolean recover = contract.getStatus() == ContractStatus.PAST_DUE;
+        if (!recover && currentPeriodEnd.equals(contract.getCurrentPeriodEnd())) {
+            return;
         }
-        if (contract.getStatus() == ContractStatus.PAST_DUE) {
+        contract.setCurrentPeriodEnd(currentPeriodEnd);
+        if (recover) {
             contract.setStatus(ContractStatus.ACTIVE);
         }
         billingContractRepository.save(contract);
+    }
+
+    private BillingContractEntity lockInvoiceContract(String subscriptionRef) {
+        BillingContractEntity contract = billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionRef)
+                .map(BillingContractEntity::getId)
+                .flatMap(billingContractRepository::findByIdForUpdate).orElse(null);
+        if (contract == null) {
+            return null;
+        }
+        // 境界の所有解決で同じ Entity が読み込まれていても、ロック後の確定値で判定する。
+        entityManager.refresh(contract, LockModeType.PESSIMISTIC_WRITE);
+        return contract.getDeletedAt() == null && subscriptionRef.equals(contract.getPspSubscriptionRef())
+                ? contract : null;
     }
 
     /**

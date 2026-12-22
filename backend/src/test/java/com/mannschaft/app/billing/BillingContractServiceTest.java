@@ -1,6 +1,7 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.common.BusinessException;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ class BillingContractServiceTest {
     /** PR6a: 旧経路の pointer ガード（AC-20/21）・D3 の検疫貫通で新たに必要になった協調相手。 */
     @Mock private BillingContractOperationSagaService billingContractOperationSagaService;
     @Mock private PlatformTransactionManager transactionManager;
+    @Mock private EntityManager entityManager;
 
     private BillingContractService service;
 
@@ -69,7 +71,7 @@ class BillingContractServiceTest {
                 planRepository, planFeatureRepository, featureCatalogRepository,
                 scopeMemberCountService, cacheEvictor, FIXED_CLOCK, billingPaymentGateway,
                 billingPriceResolver, issuanceService, billingOperationAuthorizer,
-                billingContractOperationSagaService, transactionManager);
+                billingContractOperationSagaService, transactionManager, entityManager);
     }
 
     private PlanEntity plan(String key, boolean enabled) {

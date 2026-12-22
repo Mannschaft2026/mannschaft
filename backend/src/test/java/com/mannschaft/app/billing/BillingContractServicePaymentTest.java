@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.common.BusinessException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,9 +29,12 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -70,6 +75,7 @@ class BillingContractServicePaymentTest {
     /** PR6a: 旧経路の pointer ガード（AC-20/21）・D3 の検疫貫通で新たに必要になった協調相手。 */
     @Mock private BillingContractOperationSagaService billingContractOperationSagaService;
     @Mock private PlatformTransactionManager transactionManager;
+    @Mock private EntityManager entityManager;
 
     private BillingContractService service;
 
@@ -83,7 +89,7 @@ class BillingContractServicePaymentTest {
                 planRepository, planFeatureRepository, featureCatalogRepository,
                 scopeMemberCountService, cacheEvictor, FIXED_CLOCK, billingPaymentGateway,
                 billingPriceResolver, issuanceService, billingOperationAuthorizer,
-                billingContractOperationSagaService, transactionManager);
+                billingContractOperationSagaService, transactionManager, entityManager);
     }
 
     // ============================================================
@@ -472,8 +478,7 @@ class BillingContractServicePaymentTest {
     void ac37_paymentFailed_pastDue_keepsEntitlements() {
         UUID id = UUID.randomUUID();
         BillingContractEntity paid = contract(id, ContractStatus.ACTIVE, 2000, "sub_1");
-        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_1"))
-                .willReturn(Optional.of(paid));
+        givenLockedInvoiceContract(paid);
         given(billingContractRepository.save(any(BillingContractEntity.class))).willAnswer(inv -> inv.getArgument(0));
 
         service.markContractPastDue("sub_1");
@@ -489,8 +494,7 @@ class BillingContractServicePaymentTest {
     void ac37_invoicePaid_recovers() {
         UUID id = UUID.randomUUID();
         BillingContractEntity pastDue = contract(id, ContractStatus.PAST_DUE, 2000, "sub_1");
-        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_1"))
-                .willReturn(Optional.of(pastDue));
+        givenLockedInvoiceContract(pastDue);
         given(billingContractRepository.save(any(BillingContractEntity.class))).willAnswer(inv -> inv.getArgument(0));
 
         LocalDateTime nextEnd = PERIOD_END.plusMonths(1);
@@ -504,12 +508,86 @@ class BillingContractServicePaymentTest {
     @DisplayName("AC-37 冪等: PENDING/CANCELLED への markContractPastDue は no-op（ACTIVE のみ遷移）")
     void ac37_pastDue_onlyFromActive() {
         UUID id = UUID.randomUUID();
-        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_1"))
-                .willReturn(Optional.of(contract(id, ContractStatus.CANCELLED, 2000, "sub_1")));
+        givenLockedInvoiceContract(contract(id, ContractStatus.CANCELLED, 2000, "sub_1"));
 
         service.markContractPastDue("sub_1");
 
         verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void lateInvoiceAfterSubscriptionDeletionCannotRewriteTheOldContractPeriod() {
+        UUID id = UUID.randomUUID();
+        BillingContractEntity old = contract(id, ContractStatus.ACTIVE, 2000, "sub_1");
+        old.setCurrentPeriodEnd(PERIOD_END);
+        givenLockedInvoiceContract(old);
+        service.expireSubscriptionContract("sub_1", PERIOD_END);
+        clearInvocations(billingContractRepository);
+
+        service.extendContractPeriod("sub_1", PERIOD_END.minusMonths(1));
+
+        assertThat(old.getStatus()).isEqualTo(ContractStatus.EXPIRED);
+        assertThat(old.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+        verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void paidInvoiceUsesTheContractStateRefreshedAfterLocking() {
+        BillingContractEntity previous = contract(UUID.randomUUID(), ContractStatus.ACTIVE, 2000, "sub_1");
+        givenLockedInvoiceContract(previous);
+        doAnswer(invocation -> {
+            previous.setStatus(ContractStatus.EXPIRED);
+            previous.setCurrentPeriodEnd(PERIOD_END);
+            return null;
+        }).when(entityManager).refresh(previous, LockModeType.PESSIMISTIC_WRITE);
+
+        service.extendContractPeriod("sub_1", PERIOD_END.plusMonths(1));
+
+        assertThat(previous.getStatus()).isEqualTo(ContractStatus.EXPIRED);
+        assertThat(previous.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+        verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void stalePaidInvoiceDoesNotRecoverPastDueButCurrentPeriodPaymentDoes() {
+        UUID id = UUID.randomUUID();
+        BillingContractEntity pastDue = contract(id, ContractStatus.PAST_DUE, 2000, "sub_1");
+        pastDue.setCurrentPeriodEnd(PERIOD_END);
+        givenLockedInvoiceContract(pastDue);
+
+        service.extendContractPeriod("sub_1", PERIOD_END.minusDays(1));
+        assertThat(pastDue.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
+        assertThat(pastDue.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+
+        service.extendContractPeriod("sub_1", PERIOD_END);
+        assertThat(pastDue.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+        assertThat(pastDue.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+        verify(entityManager, times(2)).refresh(pastDue, LockModeType.PESSIMISTIC_WRITE);
+        verify(billingContractRepository).save(pastDue);
+    }
+
+    @Test
+    void unknownOrTerminalPaidInvoiceCannotChangeTheHandoverPeriod() {
+        UUID id = UUID.randomUUID();
+        BillingContractEntity contract = contract(id, ContractStatus.PAST_DUE, 2000, "sub_1");
+        contract.setCurrentPeriodEnd(PERIOD_END);
+        givenLockedInvoiceContract(contract);
+
+        service.extendContractPeriod("sub_1", null);
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
+        for (var status : List.of(ContractStatus.CANCELLED, ContractStatus.EXPIRED, ContractStatus.PENDING_HANDOVER)) {
+            contract.setStatus(status);
+            service.extendContractPeriod("sub_1", PERIOD_END.plusMonths(1));
+            assertThat(contract.getStatus()).isEqualTo(status);
+            assertThat(contract.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+        }
+        verify(billingContractRepository, never()).save(any());
+    }
+
+    private void givenLockedInvoiceContract(BillingContractEntity contract) {
+        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_1"))
+                .willReturn(Optional.of(contract));
+        given(billingContractRepository.findByIdForUpdate(contract.getId())).willReturn(Optional.of(contract));
     }
 
     // ============================================================
