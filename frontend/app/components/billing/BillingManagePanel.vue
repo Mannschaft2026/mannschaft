@@ -366,6 +366,7 @@ interface PlanChangePreviewView {
   previewId: string
   kind: string
   amountDueNow: number
+  currency: string
   taxSnapshot: { amountInclTax: number; amountExclTax: number; taxAmount: number; taxRate: number }
   effectiveAt: string
   expiresAt: string
@@ -394,8 +395,6 @@ interface PlanChangeApprovalTerms {
   nextAmount: number
   nextAt: string
   expiresAt: string
-  paymentMethodBrand: string
-  paymentMethodLast4: string
   lines: PlanChangeApprovalLine[]
   nextLines: PlanChangeApprovalLine[]
 }
@@ -446,10 +445,16 @@ function dismissPlanChangeApproval() {
 function validPlanChangeTerms(data: PlanChangeApprovalTerms) {
   return !!data.transactionId && Number.isSafeInteger(data.amount) && data.amount >= 0
     && Number.isSafeInteger(data.nextAmount) && data.nextAmount >= 0 && data.currency === 'JPY'
-    && typeof data.paymentMethodBrand === 'string' && data.paymentMethodBrand.trim().length > 0
-    && typeof data.paymentMethodLast4 === 'string' && /^\d{4}$/.test(data.paymentMethodLast4)
+    && typeof data.fromPlan === 'string' && !!data.fromPlan.trim()
+    && typeof data.toPlan === 'string' && !!data.toPlan.trim()
+    && Number.isFinite(Date.parse(data.nextAt)) && Number.isFinite(Date.parse(data.expiresAt))
     && Array.isArray(data.lines) && Array.isArray(data.nextLines)
-    && [...data.lines, ...data.nextLines].every(line => Number.isSafeInteger(line.amount) && line.currency === data.currency)
+    && [...data.lines, ...data.nextLines].every(line => Number.isSafeInteger(line?.amount)
+      && typeof line.currency === 'string' && line.currency.toUpperCase() === data.currency)
+}
+
+function planChangeTermsMatchPreview(terms: PlanChangeApprovalTerms, preview: PlanChangePreviewView) {
+  return terms.amount === preview.amountDueNow && terms.currency === preview.currency
 }
 
 function planChangeAmount(amount: number, currency: string) {
@@ -647,6 +652,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
     if (
       !previewId || !kind || !effectiveAt || !expiresAt
       || money?.amountIncludingTax == null || money?.amountExcludingTax == null || money?.taxAmount == null
+      || typeof money.currency !== 'string' || money.currency.toUpperCase() !== 'JPY'
     ) {
       planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
       handleApiError(
@@ -660,6 +666,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
       kind,
       // 税込を主表示にする（AC-127）。税率は BE のベーシスポイントを率へ直すだけで金額計算はしない。
       amountDueNow: money.amountIncludingTax,
+      currency: money.currency.toUpperCase(),
       taxSnapshot: {
         amountInclTax: money.amountIncludingTax,
         amountExclTax: money.amountExcludingTax,
@@ -694,10 +701,13 @@ async function preparePlanChangeApproval() {
     const { data } = await planChangeApprovalFlow.prepare<PlanChangeApprovalQuote>()
     if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
       || preview.previewId !== planChangePreview.value?.previewId) return
-    if (data.contractId !== contractId || data.previewId !== preview.previewId || !validPlanChangeTerms(data)) {
+    if (data.contractId !== contractId || data.previewId !== preview.previewId || !validPlanChangeTerms(data)
+      || data.fromPlan !== planChangeTarget.value?.planKey || data.toPlan !== planChangeTargetPlanKey.value
+      || !planChangeTermsMatchPreview(data, preview)) {
       planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
       return
     }
+    planChangePreviewError.value = null
     planChangeApproval.value = data
   }
   catch (err) {
@@ -728,7 +738,8 @@ async function confirmPlanChangeApproval() {
 async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
   const contractId = planChangeTarget.value?.contractId
   const preview = planChangePreview.value
-  if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId) return
+  if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId
+    || !planChangeTermsMatchPreview(approval, preview)) return
   const generation = planChangeDialogGeneration
   const version = planChangeVersion.value
   if (version === undefined) {
@@ -764,6 +775,7 @@ async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
       status,
       effectiveAt,
       paymentActionRequired: status === 'REQUIRES_ACTION',
+      toPlanKey: approval.toPlan,
       // 実行応答は期限を返さない（`POST …/changes` は changeId/status/effectiveAt のみ・AC-25）。
       // 分からないものを埋めず未設定のままにし、期限の誤表示を作らない
       // （生成型は `string | undefined` のため null ではなく undefined を保つ）。
@@ -927,7 +939,11 @@ async function runPaymentAction(approvalId?: string) {
       try {
         const { data } = await planChangeResumeFlow.prepare<PlanChangeResumeQuote>()
         if (!isCurrent()) return
-        if (data.contractId !== contractId || data.changeId !== changeId || !validPlanChangeTerms(data)) {
+        const targetPlan = planChangePending.value?.toPlanKey
+        const preview = planChangeId.value === changeId ? planChangePreview.value : null
+        if (data.contractId !== contractId || data.changeId !== changeId || !validPlanChangeTerms(data)
+          || data.fromPlan !== planChangeTarget.value?.planKey || (targetPlan && data.toPlan !== targetPlan)
+          || (preview && !planChangeTermsMatchPreview(data, preview))) {
           throw new Error('billing plan change resume response did not match the pending change')
         }
         planChangeResume.value = data
@@ -1231,9 +1247,8 @@ defineExpose({ load })
       stripe-notice
       v-if="displayedPlanChangeApproval"
       :open="true"
-      :item="displayedPlanChangeApproval.toPlan"
+      :item="t('billing.manage.contractPaymentMethod.contract', { product: displayedPlanChangeApproval.fromPlan, id: displayedPlanChangeApproval.contractId })"
       :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"
-      :payment-method="`${displayedPlanChangeApproval.paymentMethodBrand} •••• ${displayedPlanChangeApproval.paymentMethodLast4}`"
       :passkey-available="displayedPlanChangeFlow.passkeyAvailable.value"
       :email-available="true"
       :authenticate-passkey="() => displayedPlanChangeFlow.passkey(displayedPlanChangeApproval!.transactionId)"
@@ -1242,6 +1257,7 @@ defineExpose({ load })
       @cancel="dismissPlanChangeApproval"
       @authenticated="confirmPlanChangeApproval"
     >
+      <p>{{ t('billing.manage.planChange.targetPlanLabel') }} {{ displayedPlanChangeApproval.toPlan }}</p>
       <section v-for="group in planChangeApprovalBreakdown" :key="group.key" class="mt-3 text-sm">
         <h3 class="font-medium">{{ group.label }}</h3>
         <p v-if="group.key === 'next'">

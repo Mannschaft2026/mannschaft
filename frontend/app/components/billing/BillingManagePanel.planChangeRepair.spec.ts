@@ -274,10 +274,8 @@ describe('P2-3(AC-135): 再取得が失敗しても暫定状態を捨てず監�
           nextAmount: 2000,
           nextAt: '2026-10-01T00:00:00Z',
           expiresAt: '2026-09-16T00:10:00Z',
-          paymentMethodBrand: 'Visa',
-          paymentMethodLast4: '0042',
-          lines: [{ amount: 1500, currency: 'JPY', description: '変更分' }],
-          nextLines: [{ amount: 2000, currency: 'JPY', description: '次月分' }],
+          lines: [{ amount: 1500, currency: 'jpy', description: '変更分' }],
+          nextLines: [{ amount: 2000, currency: 'jpy', description: '次月分' }],
         } }
       }
       if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')

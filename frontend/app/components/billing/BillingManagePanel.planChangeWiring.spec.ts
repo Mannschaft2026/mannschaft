@@ -56,6 +56,7 @@ const CONTRACT_ID = '00000000-0000-7000-8000-000000000001'
 const PREVIEW_ID = '00000000-0000-7000-8000-000000000010'
 const CHANGE_ID = '00000000-0000-7000-8000-000000000020'
 const APPROVAL_ID = '00000000-0000-7000-8000-000000000030'
+const CONTINUATION_APPROVAL_ID = '00000000-0000-7000-8000-000000000040'
 const CLIENT_SECRET = 'pi_test_secret_value'
 
 function activePlanFixture(overrides: Record<string, unknown> = {}) {
@@ -83,7 +84,7 @@ function previewResponse() {
       previewId: PREVIEW_ID,
       kind: 'UPGRADE',
       amountDueNow: {
-        currency: 'JPY',
+        currency: 'jpy',
         amountIncludingTax: 1500,
         amountExcludingTax: 1364,
         taxAmount: 136,
@@ -96,11 +97,20 @@ function previewResponse() {
   }
 }
 
+function preparedTerms() {
+  return {
+    contractId: CONTRACT_ID, fromPlan: 'BASIC', toPlan: 'FULL', amount: 1500, currency: 'JPY', nextAmount: 2000,
+    nextAt: '2026-10-01T00:00:00Z', expiresAt: '2026-09-16T00:10:00Z',
+    lines: [{ amount: 1500, currency: 'jpy', description: '変更分' }],
+    nextLines: [{ amount: 2000, currency: 'jpy', description: '次月分' }],
+  }
+}
+
 /** URL でルーティングする API スタブ。想定外の URL は握りつぶさず明示的に失敗させる。 */
 function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION', paymentAction: Record<string, string> | Promise<Record<string, string>> = {
   type: 'use_stripe_sdk', clientSecret: CLIENT_SECRET, expiresAt: '2026-09-16T00:15:00Z',
-}) {
-  mockApi.mockImplementation(async (url: string) => {
+}, options: { approval?: Partial<ReturnType<typeof preparedTerms>>, requireContinuation?: boolean } = {}) {
+  mockApi.mockImplementation(async (url: string, request?: { headers?: Record<string, string> }) => {
     if (String(url).includes('/entitlements')) {
       return {
         data: {
@@ -124,18 +134,20 @@ function installApiRouter(changeStatus: 'APPLIED' | 'REQUIRES_ACTION', paymentAc
     }
     if (String(url).includes('/change-previews')) return previewResponse()
     if (String(url).endsWith('/changes/approvals/prepare')) {
-      return { data: {
-        transactionId: APPROVAL_ID, contractId: CONTRACT_ID, previewId: PREVIEW_ID, fromPlan: 'BASIC', toPlan: 'FULL',
-        amount: 1500, currency: 'JPY', nextAmount: 2000, nextAt: '2026-10-01T00:00:00Z',
-        expiresAt: '2026-09-16T00:10:00Z',
-        paymentMethodBrand: 'Visa', paymentMethodLast4: '0042',
-        lines: [{ amount: 1500, currency: 'JPY', description: '変更分' }],
-        nextLines: [{ amount: 2000, currency: 'JPY', description: '次月分' }],
-      } }
+      return { data: { ...preparedTerms(), ...options.approval, transactionId: APPROVAL_ID, previewId: PREVIEW_ID } }
     }
-    if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')
-    if (String(url).includes('/changes/approvals/email/')) return { data: {} }
+    if (String(url).endsWith('/payment-action/approvals/prepare') && options.requireContinuation) {
+      return { data: { ...preparedTerms(), transactionId: CONTINUATION_APPROVAL_ID, changeId: CHANGE_ID } }
+    }
+    if (String(url).endsWith('/approvals/passkey/begin')) throw new Error('fixture without a passkey')
+    if (String(url).includes('/approvals/email/')) return { data: {} }
     if (String(url).includes('/payment-action')) {
+      if (options.requireContinuation && request?.headers?.['X-Payment-Approval'] !== CONTINUATION_APPROVAL_ID) {
+        throw Object.assign(new Error('Payment approval is required'), {
+          status: 409,
+          data: { error: { code: 'PAYMENT_APPROVAL_001' } },
+        })
+      }
       return { data: { paymentAction: await paymentAction } }
     }
     if (String(url).endsWith('/changes')) {
@@ -166,8 +178,15 @@ async function confirmWithEmail(wrapper: Awaited<ReturnType<typeof openDialogAnd
   await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
   await flushPromises()
   expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
-  expect(wrapper.text()).toContain('Visa •••• 0042')
+  expect(wrapper.text()).toContain(CONTRACT_ID)
+  expect(wrapper.text()).toContain('変更分')
+  expect(wrapper.text()).toContain('次月分')
+  expect(wrapper.text()).toContain('2026-10-01T00:00:00Z')
+  expect(wrapper.text()).not.toContain('payment.purchaseReauth.paymentMethod')
+  await authenticateWithEmail(wrapper)
+}
 
+async function authenticateWithEmail(wrapper: Awaited<ReturnType<typeof openDialogAndSelectTarget>>) {
   const passkey = wrapper.find('[data-testid="passkey"]')
   if (passkey.exists()) {
     await passkey.trigger('click')
@@ -186,6 +205,44 @@ beforeEach(() => {
   mockApi.mockReset()
   confirmPaymentAction.mockReset()
   confirmPaymentAction.mockResolvedValue({ status: 'succeeded', paymentIntentStatus: 'succeeded' })
+})
+
+describe('Stripe 正本の承認内容との照合', () => {
+  it.each([
+    { amount: 1501 },
+    { lines: [{ amount: 1500, currency: 'usd', description: '別通貨' }] },
+  ])('承認内容が見積りと整合しない場合は認証も契約変更も行わない (%j)', async (approval) => {
+    installApiRouter('APPLIED', undefined, { approval })
+    const wrapper = await openDialogAndSelectTarget('USER', '')
+
+    await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('billing.manage.planChange.previewFailed')
+    expect(wrapper.find('[data-testid="email"]').exists()).toBe(false)
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+  })
+
+  it('同じ差額の継続承認はカード表示なしでOTPを通り、その変更のStripe請求書を取得する', async () => {
+    const invoiceUrl = 'https://invoice.stripe.com/i/test_continuation'
+    installApiRouter('REQUIRES_ACTION', {
+      type: 'hosted_invoice', hostedInvoiceUrl: invoiceUrl, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    }, { requireContinuation: true })
+    const wrapper = await openDialogAndSelectTarget('USER', '')
+
+    await confirmWithEmail(wrapper)
+    expect(wrapper.text()).toContain(CONTRACT_ID)
+    expect(wrapper.text()).toContain('次月分')
+    expect(wrapper.text()).not.toContain('payment.purchaseReauth.paymentMethod')
+    expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
+
+    await authenticateWithEmail(wrapper)
+
+    const paymentAction = `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes/${CHANGE_ID}/payment-action`
+    expect(mockApi).toHaveBeenCalledWith(`${paymentAction}/approvals/prepare`, expect.anything())
+    expect(mockApi).toHaveBeenCalledWith(paymentAction, { headers: { 'X-Payment-Approval': CONTINUATION_APPROVAL_ID } })
+    expect(wrapper.get('[data-testid="plan-change-hosted-invoice-link"]').attributes('href')).toBe(invoiceUrl)
+  })
 })
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -290,7 +347,7 @@ describe('Stripe 請求書でプラン変更の支払いを続ける', () => {
       await confirmWithEmail(wrapper)
 
       expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
-      expect(wrapper.get('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
       expect(confirmPaymentAction).not.toHaveBeenCalled()
     },
   )
@@ -305,7 +362,7 @@ describe('Stripe 請求書でプラン変更の支払いを続ける', () => {
     await confirmWithEmail(wrapper)
 
     expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="plan-change-failed-notice"]').exists()).toBe(true)
     expect(confirmPaymentAction).not.toHaveBeenCalled()
   })
 
@@ -325,7 +382,7 @@ describe('Stripe 請求書でプラン変更の支払いを続ける', () => {
     })
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="billing-plan-change-dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="billing-plan-change-dialog"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="plan-change-hosted-invoice-link"]').exists()).toBe(false)
     expect(confirmPaymentAction).not.toHaveBeenCalled()
   })
