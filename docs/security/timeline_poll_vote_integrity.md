@@ -76,3 +76,4 @@ ORDER BY p.id;
 
 | 日付 | 対象 | cross_poll_votes | option_count_mismatch | poll_total_mismatch |
 |---|---|---|---|---|
+| 2026-12-22 | 開発DB（WSL の mannschaft-mysql、`mannschaft`。投票 0 件・選択肢 0 件・票 0 件） | 0 | 0 | 0 |

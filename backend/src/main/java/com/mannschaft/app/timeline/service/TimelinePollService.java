@@ -95,7 +95,10 @@ public class TimelinePollService {
             throw new BusinessException(TimelineErrorCode.POLL_ALREADY_VOTED);
         }
 
+        // optionId は本文の自己申告値。この投票の選択肢でなければ、不在と同じ応答に倒して存在を秘匿する
+        // （他テナントを含む他投票の得票数を増やせないようにする。CMP-261216-0923）。
         TimelinePollOptionEntity option = optionRepository.findById(optionId)
+                .filter(candidate -> poll.getId().equals(candidate.getTimelinePollId()))
                 .orElseThrow(() -> new BusinessException(TimelineErrorCode.POLL_NOT_FOUND));
 
         TimelinePollVoteEntity vote = TimelinePollVoteEntity.builder()
