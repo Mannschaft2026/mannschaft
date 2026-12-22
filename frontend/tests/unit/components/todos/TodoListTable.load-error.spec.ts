@@ -15,12 +15,13 @@ import { useScopeNotFound } from '~/composables/useScopeNotFound'
  *   AC-6 一覧取得が重複したら、最後に始めた取得の結果だけを反映する
  */
 
-const { listTodos, notification } = vi.hoisted(() => ({
+const { listTodos, bulkChangeTodoStatus, notification } = vi.hoisted(() => ({
   listTodos: vi.fn(),
+  bulkChangeTodoStatus: vi.fn(),
   notification: { success: vi.fn(), warn: vi.fn(), error: vi.fn(), info: vi.fn(), showError: vi.fn() },
 }))
 
-mockNuxtImport('useTodoApi', () => () => ({ listTodos }))
+mockNuxtImport('useTodoApi', () => () => ({ listTodos, bulkChangeTodoStatus }))
 mockNuxtImport('useNotification', () => () => notification)
 
 const EMPTY_TEXT = 'TODOはありません'
@@ -56,6 +57,7 @@ async function mountTable(scopeType: 'team' | 'organization') {
 
 beforeEach(() => {
   listTodos.mockReset()
+  bulkChangeTodoStatus.mockReset()
   for (const f of Object.values(notification)) f.mockReset()
   useScopeNotFound().reset()
 })
@@ -279,6 +281,53 @@ describe.each(['team', 'organization'] as const)('TodoListTable の取得失敗�
 
     expect(useScopeNotFound().notFound.value).toBe(false)
     expect(w.text()).toContain('TODO 1')
+    w.unmount()
+  })
+
+  /** 全行を選んで一括完了する。id=2 はロック中でスキップされる */
+  async function bulkComplete(w: Awaited<ReturnType<typeof mountTable>>) {
+    bulkChangeTodoStatus.mockResolvedValue({ data: [{ id: 1 }], skippedLockedIds: [2] })
+    w.findComponent({ name: 'DataTable' }).vm.$emit('update:selection', todoRows)
+    await flush()
+    const button = w.findAll('button').find((b) => b.text() === '完了にする')
+    await button!.trigger('click')
+    await flush()
+    expect(listTodos).toHaveBeenCalledTimes(2)
+  }
+
+  for (const outcome of ['成功', '失敗'] as const) {
+    it(`AC-6: 一括変更後の古い再取得が後から${outcome}しても、最新の一覧で選び直した選択を残す`, async () => {
+      const reload = deferred()
+      const latestRows = [{ id: 3, content: { title: 'TODO 3' }, assignees: [] }]
+      listTodos
+        .mockResolvedValueOnce(success())
+        .mockReturnValueOnce(reload.promise)
+        .mockResolvedValue(success(latestRows))
+      const w = await mountTable(scopeType)
+      await bulkComplete(w)
+
+      w.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'PRIORITY')
+      await flush()
+      const table = w.findComponent({ name: 'DataTable' })
+      table.vm.$emit('update:selection', latestRows)
+      await flush()
+
+      if (outcome === '成功') reload.resolve(success())
+      else reload.reject(httpError(500))
+      await flush()
+
+      expect(table.props('selection')).toEqual(latestRows)
+      w.unmount()
+    })
+  }
+
+  it('AC-4: 一括変更後の再取得が失敗したら、選択を復元しない', async () => {
+    listTodos.mockResolvedValueOnce(success()).mockRejectedValue(httpError(500))
+    const w = await mountTable(scopeType)
+    await bulkComplete(w)
+
+    expect(w.find(ERROR).exists()).toBe(true)
+    expect(w.text()).not.toContain('件選択中')
     w.unmount()
   })
 })
