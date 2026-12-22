@@ -167,4 +167,29 @@ public class ShiftAvailabilityController {
                 .listEffectiveRatesForTeam(teamId, date, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
+
+    /**
+     * チーム全員ぶんの、基準日より後に適用が始まる直近の時給を一括取得する（CMP-261014-1426）。
+     *
+     * <p>時給設定画面が、現在の時給が無く未来の時給がある人を「適用開始前」と表示するための経路。
+     * {@code GET /hourly-rates} の「含まれない＝基準日時点で有効な時給が無い」契約は変えないため別の EP にする。</p>
+     *
+     * <p><b>認可:</b> {@code GET /hourly-rates} と同じ。per-scope 認可は
+     * {@code ShiftHourlyRateFacade#listUpcomingRatesForTeam} で強制する。違反時は 403。</p>
+     */
+    @GetMapping("/hourly-rates/upcoming")
+    @Operation(summary = "チーム適用開始前時給一括取得（認可はチーム時給一括取得と同じ）",
+            description = "基準日より後に適用が始まる時給のうち最も近いものを、チーム全員ぶん 1 レスポンスで返す。"
+                    + "基準日当日の時給は含まない。未来の時給が無いメンバーは含まれない。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
+            description = "当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない"
+                    + "（チームロールの無い SYSTEM_ADMIN を含む）")
+    public ResponseEntity<ApiResponse<List<HourlyRateResponse>>> listTeamUpcomingHourlyRates(
+            @RequestParam Long teamId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<HourlyRateResponse> responses = hourlyRateFacade
+                .listUpcomingRatesForTeam(teamId, date, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(responses));
+    }
 }

@@ -70,6 +70,7 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
         EXCLUDED.put("GET " + SHIFTS + "/availability", "本人の勤務可能時間。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/hourly-rate", "時給。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/hourly-rates", "チームの時給一括。シフト表に依存しない");
+        EXCLUDED.put("GET " + SHIFTS + "/hourly-rates/upcoming", "チームの適用開始前の時給一括。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints", "勤務制約。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints/members/{userId}", "勤務制約。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints/default", "勤務制約の既定。シフト表に依存しない");
