@@ -265,7 +265,7 @@ class SupporterSelfRegistrationGuardIT extends AbstractSupporterScopeIT {
 
     @ParameterizedTest
     @EnumSource(Scope.class)
-    @DisplayName("AC-1127-24: 自己登録の関所は、申請者の users のロック 1 本と対象スコープの共有ロック 1 本（チームは現行と同じ・組織は 2 本増える）")
+    @DisplayName("AC-1127-24: 自己登録の関所は、申請者の users のロック 1 本と対象スコープの共有ロック 1 本、在籍の判定は非ロック読み 2 本（1127 による SQL の増分はチーム +1・組織 +3）")
     void 関所のロックの本数(Scope scope) throws Exception {
         setAutoApprove(scope, false);
         Long applicant = newUser();

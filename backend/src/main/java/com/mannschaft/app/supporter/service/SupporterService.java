@@ -352,6 +352,14 @@ public class SupporterService {
      */
     @Transactional
     public void reject(Long applicationId, String scopeType, Long scopeId) {
+        // 申請者の users 行を申請行の更新より先に FOR UPDATE で取る（CMP-261010-1127 第3回検分）。ロック順を自己登録
+        // （users → スコープ行 → 申請・在籍）・承認（users → teams → 申請・在籍）と同じ users → 申請 にそろえ、自己登録と
+        // 直列化する（自己登録が users を握った後に却下が PENDING → REJECTED をコミットすると、READ COMMITTED の自己登録の
+        // 重複検査が PENDING を見失い、申請の一意制約違反で 500 になる）。申請行は非ロックで読んで申請者を知るだけ。
+        // 対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない。存在・帰属・状態の検証は従来どおり後で行う）。
+        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
+                .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
+        membersOnlyTeamEntryGuard.lockUsersInIdOrder(applicantIds);
         SupporterApplicationEntity app = findPendingApplicationOrThrow(applicationId, scopeType, scopeId);
         app.updateStatus(SupporterApplicationStatus.REJECTED);
         log.info("サポーター却下: applicationId={}, userId={}", applicationId, app.getUserId());

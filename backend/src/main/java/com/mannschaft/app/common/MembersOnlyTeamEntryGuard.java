@@ -100,6 +100,21 @@ public class MembersOnlyTeamEntryGuard {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockUsersThenAssertSupporterEntryAllowed(Long teamId, Long... userIds) {
+        lockUsersInIdOrder(userIds);
+        assertSupporterEntryAllowed(teamId);
+    }
+
+    /**
+     * 対象ユーザーの users 行を ID 昇順で {@code FOR UPDATE} ロックするだけ（判定はしない）。
+     *
+     * <p>サポーター申請の却下（{@code SupporterService#reject}）が申請行より先に申請者の users 行を取り、自己登録
+     * （users → スコープ行 → 申請・在籍）とロック順 users → 申請 をそろえて直列化するために使う（CMP-261010-1127 第3回検分）。
+     * 退会済み（論理削除）の行も含めて {@link #lockUsersThenAssertSupporterEntryAllowed} と同じ SQL でロックする。</p>
+     *
+     * @param userIds 対象ユーザー ID（null・重複は無視。空なら何もしない）
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUsersInIdOrder(Long... userIds) {
         List<Long> sorted = userIds == null ? List.of()
                 : java.util.Arrays.stream(userIds).filter(java.util.Objects::nonNull).distinct().sorted().toList();
         if (!sorted.isEmpty()) {
@@ -109,7 +124,6 @@ public class MembersOnlyTeamEntryGuard {
                     .addSynchronizedQuerySpace("users")
                     .getResultList();
         }
-        assertSupporterEntryAllowed(teamId);
     }
 
     /**
