@@ -549,6 +549,30 @@ class BillingContractServicePaymentTest {
     }
 
     @Test
+    void dedicatedRenewalFailureUsesThePaidPeriodRefreshedAfterLocking() {
+        BillingContractEntity contract = contract(UUID.randomUUID(), ContractStatus.ACTIVE, 2000, "sub_1");
+        contract.setInitialCardRegistrationId(UUID.randomUUID());
+        contract.setCurrentPeriodEnd(PERIOD_END.minusMonths(1));
+        givenLockedInvoiceContract(contract);
+        doAnswer(invocation -> {
+            contract.setCurrentPeriodEnd(PERIOD_END);
+            return null;
+        }).when(entityManager).refresh(contract, LockModeType.PESSIMISTIC_WRITE);
+
+        service.markDedicatedContractPastDue("sub_1", PERIOD_END.minusDays(1));
+        service.markDedicatedContractPastDue("sub_1", PERIOD_END);
+
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+        verify(billingContractRepository, never()).save(any());
+
+        service.markDedicatedContractPastDue("sub_1", PERIOD_END.plusMonths(1));
+
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(PERIOD_END);
+        verify(billingContractRepository).save(contract);
+    }
+
+    @Test
     void stalePaidInvoiceDoesNotRecoverPastDueButCurrentPeriodPaymentDoes() {
         UUID id = UUID.randomUUID();
         BillingContractEntity pastDue = contract(id, ContractStatus.PAST_DUE, 2000, "sub_1");

@@ -700,7 +700,22 @@ public class BillingContractService {
      */
     @Transactional
     public void markContractPastDue(String pspSubscriptionRef) {
+        markLockedContractPastDue(lockInvoiceContract(pspSubscriptionRef));
+    }
+
+    /** 専用契約の継続請求は、ロック後の契約期間より先の支払失敗だけを反映する。 */
+    @Transactional
+    public void markDedicatedContractPastDue(String pspSubscriptionRef, LocalDateTime failedPeriodEnd) {
         BillingContractEntity contract = lockInvoiceContract(pspSubscriptionRef);
+        if (contract == null || contract.getInitialCardRegistrationId() == null
+                || failedPeriodEnd == null || contract.getCurrentPeriodEnd() == null
+                || !failedPeriodEnd.isAfter(contract.getCurrentPeriodEnd())) {
+            return;
+        }
+        markLockedContractPastDue(contract);
+    }
+
+    private void markLockedContractPastDue(BillingContractEntity contract) {
         if (contract == null || contract.getStatus() != ContractStatus.ACTIVE) {
             return;
         }

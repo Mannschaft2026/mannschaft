@@ -363,8 +363,13 @@ public class BillingSubscriptionWebhookService {
                     if (dedicated && resolvedPlanChange.isEmpty()) {
                         // 専用契約の初回確定は引継ぎ専管。継続請求には Stripe 明細のサービス期間を使う。
                         periodEnd = projected.servicePeriodEnd();
-                        if (periodEnd == null || (paymentFailed && !projected.eventStateApplied())
-                                || isPastServicePeriod(bySubscription, periodEnd, paymentFailed)) {
+                        if (paymentFailed) {
+                            if (periodEnd != null && projected.eventStateApplied()) {
+                                billingContractService.markDedicatedContractPastDue(subscriptionId, toLdt(periodEnd));
+                            }
+                            return WebhookProcessStatus.PROCESSED;
+                        }
+                        if (periodEnd == null || isPastServicePeriod(bySubscription, periodEnd)) {
                             return WebhookProcessStatus.PROCESSED;
                         }
                     }
@@ -373,11 +378,10 @@ public class BillingSubscriptionWebhookService {
                 });
     }
 
-    private boolean isPastServicePeriod(Optional<BillingContractEntity> contract, long periodEnd, boolean paymentFailed) {
-        return contract.map(BillingContractEntity::getCurrentPeriodEnd).map(currentEnd -> {
-            int comparison = toLdt(periodEnd).compareTo(currentEnd);
-            return comparison < 0 || (comparison == 0 && paymentFailed);
-        }).orElse(false);
+    private boolean isPastServicePeriod(Optional<BillingContractEntity> contract, long periodEnd) {
+        return contract.map(BillingContractEntity::getCurrentPeriodEnd)
+                .map(currentEnd -> toLdt(periodEnd).isBefore(currentEnd))
+                .orElse(false);
     }
 
     /**

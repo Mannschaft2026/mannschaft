@@ -335,6 +335,24 @@ class BillingSubscriptionWebhookServiceTest {
     }
 
     @Test
+    void dedicatedRenewalFailureUsesTheVerifiedPeriodAtTheContractLock() {
+        var invoice = dedicatedInvoice("open");
+        var owner = dedicatedOwner(ContractSource.DEDICATED_LINKED);
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("invoice.payment_failed", null, "sub_dedicated", PERIOD_END_EPOCH - 3600));
+        given(invoiceProjectionService.readInvoice("p")).willReturn(Optional.of(invoice));
+        given(invoiceProjectionService.resolveOwner(invoice)).willReturn(Optional.of(owner));
+        given(invoiceProjectionService.project(eq(invoice), eq(owner), eq("invoice.payment_failed"), anyLong()))
+                .willReturn(new ProjectionResult(true, PERIOD_END_EPOCH));
+        given(idempotencyService.tryBegin(eq("evt_1"), eq("invoice.payment_failed"), eq(false),
+                any(), any(), any(), any())).willReturn(true);
+
+        assertThat(service.handleSubscriptionEventIfBilling("p", "s")).isTrue();
+        verify(billingContractService).markDedicatedContractPastDue("sub_dedicated", PERIOD_END_LDT);
+        verify(billingContractService, never()).markContractPastDue(any());
+    }
+
+    @Test
     @DisplayName("投影より古い専用顧客の支払失敗では契約状態を戻さない")
     void dedicatedStaleFailureDoesNotBecomePastDue() {
         var invoice = dedicatedInvoice("open");
