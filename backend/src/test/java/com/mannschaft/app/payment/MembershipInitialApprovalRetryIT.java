@@ -108,7 +108,7 @@ class MembershipInitialApprovalRetryIT extends AbstractMySqlIntegrationTest {
             if (itemId != 0L) {
                 em.createNativeQuery("DELETE FROM member_payments WHERE payment_item_id = :item")
                         .setParameter("item", itemId).executeUpdate();
-                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE payment_item_id = :item")
+                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE item_id = :item")
                         .setParameter("item", itemId).executeUpdate();
                 em.createNativeQuery("DELETE FROM membership_subscriptions WHERE payment_item_id = :item")
                         .setParameter("item", itemId).executeUpdate();

@@ -175,7 +175,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                 }
             }
             for (Long id : createdItems) {
-                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE payment_item_id = :id")
+                em.createNativeQuery("DELETE FROM membership_approval_attempts WHERE item_id = :id")
                         .setParameter("id", id).executeUpdate();
                 em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
                         .executeUpdate();
