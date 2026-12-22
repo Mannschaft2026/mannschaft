@@ -113,7 +113,10 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
             try (var capture = BoundSqlCapture.open()) {
                 preview(userId, contractId, TO_PLAN_KEY, contractVersion(), newKey())
                         .andExpect(MockMvcResultMatchers.status().isCreated());
-                assertThat(ledgerStatements(capture)).as("正規の見積りは冪等台帳へアクセスする").isNotEmpty();
+                assertThat(tableStatements(capture, "billing_change_previews"))
+                        .as("正規の見積りは見積り行を作る")
+                        .anySatisfy(sql -> assertThat(sql).containsIgnoringCase("insert into billing_change_previews"));
+                assertThat(ledgerStatements(capture)).as("見積りは冪等台帳を使わない").isEmpty();
             }
         }
 
@@ -126,7 +129,9 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
                 preview(fx.actorId(), fx.contractId(), TO_PLAN_KEY, 0L, newKey())
                         .andExpect(MockMvcResultMatchers.status().isForbidden());
                 assertThat(ledgerStatements(capture)).isEmpty();
+                assertThat(tableStatements(capture, "billing_change_previews")).isEmpty();
             }
+            assertThat(planChangeCalls("previewPlanChange")).isZero();
             cleanupScopeOf(fx.actorId());
             // PR6b-1 残務①②の番人拡張で billing_contracts.uk_bc_psp_subscription が test profile の
             // schema にも再現されるようになったため、teamContractWithRole が固定 TEAM_ID・固定
@@ -156,7 +161,9 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
                 preview(stranger.userId(), contractId, TO_PLAN_KEY, contractVersion(), newKey())
                         .andExpect(MockMvcResultMatchers.status().isNotFound());
                 assertThat(ledgerStatements(capture)).isEmpty();
+                assertThat(tableStatements(capture, "billing_change_previews")).isEmpty();
             }
+            assertThat(planChangeCalls("previewPlanChange")).isZero();
         }
     }
 
@@ -266,8 +273,12 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
     // ================================================================
 
     private static List<String> ledgerStatements(BoundSqlCapture.Window capture) {
+        return tableStatements(capture, "billing_api_idempotencies");
+    }
+
+    private static List<String> tableStatements(BoundSqlCapture.Window capture, String table) {
         return capture.statements().stream()
-                .filter(sql -> sql.toLowerCase(Locale.ROOT).contains("billing_api_idempotencies"))
+                .filter(sql -> sql.toLowerCase(Locale.ROOT).contains(table))
                 .toList();
     }
 
