@@ -285,6 +285,11 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
         return stripePaymentProvider.previewCancelResume(subscriptionRef, customerRef);
     }
 
+    @Override
+    public StripePaymentProvider.CancelResumeQuote previewDedicatedCancelResume(String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.previewDedicatedCancelResume(subscriptionRef, customerRef);
+    }
+
 
     @Override
     public java.util.Optional<StripePaymentProvider.BillingContractCards> readContractCards(

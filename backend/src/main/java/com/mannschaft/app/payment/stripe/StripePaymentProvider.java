@@ -1453,6 +1453,10 @@ public interface StripePaymentProvider {
     /** 解約撤回時の次回請求を Stripe から読み取る。見積り以外の変更は行わない。 */
     CancelResumeQuote previewCancelResume(String subscriptionId, String customerId);
 
+    default CancelResumeQuote previewDedicatedCancelResume(String subscriptionId, String customerId) {
+        throw new UnsupportedOperationException("専用契約のカードを固定した復帰見積に対応していません");
+    }
+
     /** Stripe が保管するカードの参照と画面表示に必要な情報。 */
     record BillingContractCard(String reference, String brand, String last4) { }
 

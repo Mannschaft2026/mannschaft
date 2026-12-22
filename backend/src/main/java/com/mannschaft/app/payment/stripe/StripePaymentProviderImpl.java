@@ -2977,20 +2977,32 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     @Override
     public CancelResumeQuote previewCancelResume(String subscriptionId, String customerId) {
+        return previewCancelResume(subscriptionId, customerId, false);
+    }
+
+    @Override
+    public CancelResumeQuote previewDedicatedCancelResume(String subscriptionId, String customerId) {
+        return previewCancelResume(subscriptionId, customerId, true);
+    }
+
+    private CancelResumeQuote previewCancelResume(String subscriptionId, String customerId, boolean dedicated) {
         try {
             Subscription subscription = Subscription.retrieve(subscriptionId);
-            if (!customerId.equals(subscription.getCustomer()) || !Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+            if (!subscriptionId.equals(subscription.getId()) || !customerId.equals(subscription.getCustomer())
+                    || !Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
                     || !("active".equals(subscription.getStatus()) || "past_due".equals(subscription.getStatus()))
                     || subscription.getSchedule() != null || subscription.getPendingUpdate() != null) {
                 throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             }
-            Customer customer = Customer.retrieve(customerId);
             String methodId = subscription.getDefaultPaymentMethod();
-            if (methodId == null && subscription.getDefaultSource() != null) {
-                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
-            }
-            if (methodId == null && customer.getInvoiceSettings() != null) {
-                methodId = customer.getInvoiceSettings().getDefaultPaymentMethod();
+            if (methodId == null) {
+                if (dedicated || subscription.getDefaultSource() != null) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                Customer customer = Customer.retrieve(customerId);
+                if (customer.getInvoiceSettings() != null) {
+                    methodId = customer.getInvoiceSettings().getDefaultPaymentMethod();
+                }
             }
             if (methodId == null || methodId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             PaymentMethod method = PaymentMethod.retrieve(methodId);

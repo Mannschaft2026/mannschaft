@@ -350,6 +350,11 @@ public interface BillingPaymentGateway {
     com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewCancelResume(
             String subscriptionRef, String customerRef);
 
+    default com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewDedicatedCancelResume(
+            String subscriptionRef, String customerRef) {
+        throw new UnsupportedOperationException("専用契約のカードを固定した復帰見積に対応していません");
+    }
+
     java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCards>
             readContractCards(String subscriptionRef, String customerRef);
 
