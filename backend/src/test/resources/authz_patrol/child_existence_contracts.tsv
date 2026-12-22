@@ -1,0 +1,459 @@
+# 子資源の存在秘匿の要否（主体隊・AC-12/AC-13）。生成元: docs/security/authz_matrix_patrol_stage2_contracts.md §3.7（PR #5970）。両主体（別テナント管理者・非所属）で同じ結論。
+# 列: method / path / 区分 / 資源変数 / 資源種別 / 要否（要・不要・未確認）/ 現状（調査時点）
+# 追補（main 取り込み・2026-12-22）: 範囲内に新たに入った 4 行（GET /activities/{activityId}/attachments・同 /{fileId}/download-url〔#5935〕、GET /users/me/blog/posts/{id}・GET /users/{userId}/follow-state〔#6018〕）は §3.7 に無いので、製品コードを読んで足した（活動記録は GET /activities/{id} と同じ所属検証＝非所属 403・不在 404 で未是正、本人の記事は著者との複合一致で秘匿済み、フォロー状態は不在・ブロックを同じ 200 UNAVAILABLE に畳むので秘匿済み）
+#method	path	classification	var	kind	required	status
+GET	/api/v1/teams/{teamId}/members/{memberId}/action-memos	ADMIN	memberId	行動メモ（メンバー別・管理者ダッシュボード）	要	秘匿済み
+GET	/api/v1/activities/{id}	SCOPE_MEMBER	id	活動記録	要	未是正
+PUT	/api/v1/activities/{id}	ADMIN	id	活動記録	要	未是正
+POST	/api/v1/activities/{id}/publish	ADMIN	id	活動記録	要	未是正
+GET	/api/v1/activities/{activityId}/attachments	SCOPE_MEMBER	activityId	活動記録の添付	要	未是正
+GET	/api/v1/activities/{activityId}/attachments/{fileId}/download-url	SCOPE_MEMBER	activityId,fileId	活動記録の添付	要	未是正
+DELETE	/api/v1/activity-templates/{id}	ADMIN	id	活動テンプレート	要	未是正
+PUT	/api/v1/activity-templates/{id}	ADMIN	id	活動テンプレート	要	未是正
+POST	/api/v1/activity-templates/{id}/duplicate	ADMIN	id	活動テンプレート	要	未是正
+GET	/api/v1/public/activities/{id}	PUBLIC	id	公開活動記録	要	秘匿済み
+DELETE	/api/v1/system-admin/activity-template-presets/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PUT	/api/v1/system-admin/activity-template-presets/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/admin/feedbacks/{id}/respond	ADMIN	id	フィードバック（テナント）	要	秘匿済み
+PATCH	/api/v1/admin/feedbacks/{id}/status	ADMIN	id	フィードバック（テナント）	要	秘匿済み
+DELETE	/api/v1/admin/permission-groups/{id}	ADMIN	id	権限グループ（admin経路）	要	秘匿済み
+PUT	/api/v1/admin/permission-groups/{id}	ADMIN	id	権限グループ（admin経路）	要	秘匿済み
+PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	ADMIN	id,userId	権限グループ割当（id＋対象userId）	要	未確認
+POST	/api/v1/admin/permission-groups/{id}/duplicate	ADMIN	id	権限グループ（admin経路）	要	秘匿済み
+DELETE	/api/v1/system-admin/announcements/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PUT	/api/v1/system-admin/announcements/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/announcements/{id}/publish	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/batch/{name}/history	ADMIN	name	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/batch/{name}/status	ADMIN	name	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/batch/{name}/trigger	ADMIN	name	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/email-outbox/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/email-outbox/{id}/cancel	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/email-outbox/{id}/retry	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PUT	/api/v1/system-admin/feature-flags/{flagKey}	ADMIN	flagKey	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/feedbacks/{id}/respond	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/feedbacks/{id}/status	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/gdpr/purge-status/{userId}	ADMIN	userId	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/gdpr/purge-status/{userId}/retry/{domainName}	ADMIN	userId,domainName	運営（system-admin）資源	不要	秘匿済み
+DELETE	/api/v1/system-admin/maintenance-schedules/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/maintenance-schedules/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PUT	/api/v1/system-admin/maintenance-schedules/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/maintenance-schedules/{id}/activate	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/maintenance-schedules/{id}/complete	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/auth/oauth/{provider}	PUBLIC	provider	OAuthプロバイダ名	不要	未確認
+DELETE	/api/v1/auth/sessions/{id}	SELF	id	ログインセッション（本人）	要	秘匿済み
+DELETE	/api/v1/auth/webauthn/credentials/{id}	SELF	id	WebAuthn 資格情報（本人）	要	秘匿済み
+PATCH	/api/v1/auth/webauthn/credentials/{id}	SELF	id	WebAuthn 資格情報（本人）	要	秘匿済み
+GET	/api/v1/me/guardianship/children/{childUserId}/announcements	SCOPE_MEMBER	childUserId	保護者ビュー: 子のお知らせ	要	未確認
+GET	/api/v1/me/guardianship/children/{childUserId}/attendance/stats	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+POST	/api/v1/me/guardianship/children/{childUserId}/handover/initiate	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+GET	/api/v1/me/guardianship/children/{childUserId}/independence-status	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+GET	/api/v1/me/guardianship/children/{childUserId}/memberships	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+GET	/api/v1/me/guardianship/children/{childUserId}/proxy-actions	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+GET	/api/v1/me/guardianship/children/{childUserId}/schedules	UNDETERMINED	childUserId	保護者ビュー: 子（childUserId）	要	秘匿済み
+DELETE	/api/v1/parental-consent/children/{linkId}	SELF	linkId	保護者同意リンク（本人）	要	秘匿済み
+DELETE	/api/v1/parental-consent/invitations/{linkId}	SELF	linkId	保護者同意リンク（本人）	要	秘匿済み
+DELETE	/api/v1/parental-consent/parents/{linkId}	SELF	linkId	保護者同意リンク（本人）	要	秘匿済み
+GET	/api/v1/users/me/oauth/link/{provider}/auth-url	SELF	provider	OAuthプロバイダ名	不要	未確認
+DELETE	/api/v1/users/me/oauth/{provider}	SELF	provider	OAuthプロバイダ名	不要	未確認
+DELETE	/api/v1/bulletin/attachments/{id}	ADMIN	id	掲示板 添付	要	未是正
+GET	/api/v1/bulletin/attachments/{id}/download-url	SCOPE_MEMBER	id	掲示板 添付	要	未是正
+DELETE	/api/v1/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	未是正
+PUT	/api/v1/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	未是正
+DELETE	/api/v1/bulletin/replies/{replyId}	DELEGATED	replyId	掲示板 返信	要	未是正
+PUT	/api/v1/bulletin/replies/{replyId}	SCOPE_MEMBER	replyId	掲示板 返信	要	未是正
+GET	/api/v1/bulletin/replies/{replyId}/attachments	SCOPE_MEMBER	replyId	掲示板 添付（返信）	要	未是正
+POST	/api/v1/bulletin/replies/{replyId}/replies	SCOPE_MEMBER	replyId	掲示板 返信	要	未是正
+DELETE	/api/v1/bulletin/threads/{threadId}	DELEGATED	threadId	掲示板 スレッド	要	未是正
+GET	/api/v1/bulletin/threads/{threadId}	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+PUT	/api/v1/bulletin/threads/{threadId}	ADMIN	threadId	掲示板 スレッド	要	未是正
+POST	/api/v1/bulletin/threads/{threadId}/archive	DELEGATED	threadId	掲示板 スレッド	要	未是正
+GET	/api/v1/bulletin/threads/{threadId}/attachments	SCOPE_MEMBER	threadId	掲示板 添付（スレッド）	要	秘匿済み
+PATCH	/api/v1/bulletin/threads/{threadId}/lock	DELEGATED	threadId	掲示板 スレッド	要	未是正
+PATCH	/api/v1/bulletin/threads/{threadId}/pin	DELEGATED	threadId	掲示板 スレッド	要	未是正
+PATCH	/api/v1/bulletin/threads/{threadId}/priority	DELEGATED	threadId	掲示板 スレッド	要	未是正
+POST	/api/v1/bulletin/threads/{threadId}/read	SCOPE_MEMBER	threadId	掲示板 スレッド	要	未是正
+GET	/api/v1/bulletin/threads/{threadId}/readers	SCOPE_MEMBER	threadId	掲示板 スレッド	要	未是正
+GET	/api/v1/bulletin/threads/{threadId}/replies	SCOPE_MEMBER	threadId	掲示板 スレッド	要	未是正
+POST	/api/v1/bulletin/threads/{threadId}/replies	SCOPE_MEMBER	threadId	掲示板 スレッド	要	未是正
+DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/archive/folders/{folderId}	DELEGATED	folderId	掲示板 アーカイブフォルダ	要	秘匿済み
+PUT	/api/v1/{scopeType}/{scopeId}/bulletin/archive/folders/{folderId}	DELEGATED	folderId	掲示板 アーカイブフォルダ	要	秘匿済み
+PATCH	/api/v1/{scopeType}/{scopeId}/bulletin/archive/threads/{threadId}/folder	DELEGATED	threadId	掲示板 スレッド	要	秘匿済み
+DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	秘匿済み
+GET	/api/v1/{scopeType}/{scopeId}/bulletin/categories/{categoryId}	SCOPE_MEMBER	categoryId	掲示板 カテゴリ	要	秘匿済み
+PUT	/api/v1/{scopeType}/{scopeId}/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	秘匿済み
+DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}	DELEGATED	threadId	掲示板 スレッド	要	秘匿済み
+GET	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+PUT	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}	ADMIN	threadId	掲示板 スレッド	要	秘匿済み
+POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/archive	DELEGATED	threadId	掲示板 スレッド	要	秘匿済み
+POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/lock	DELEGATED	threadId	掲示板 スレッド	要	秘匿済み
+POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/pin	DELEGATED	threadId	掲示板 スレッド	要	秘匿済み
+GET	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/read-status	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/read-status	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+GET	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies	SCOPE_MEMBER	threadId	掲示板 スレッド	要	秘匿済み
+DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies/{replyId}	DELEGATED	threadId,replyId	掲示板 返信	要	秘匿済み
+PUT	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies/{replyId}	SCOPE_MEMBER	threadId,replyId	掲示板 返信	要	秘匿済み
+DELETE	/api/v1/chat/bookmarks/{messageId}	SELF	messageId	チャット ブックマーク（本人）	要	未確認
+DELETE	/api/v1/chat/channels/{channelId}	ADMIN	channelId	チャット チャンネル	要	秘匿済み
+GET	/api/v1/chat/channels/{channelId}	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+PATCH	/api/v1/chat/channels/{channelId}	ADMIN	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/archive	ADMIN	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/invite-to-zimmer	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/join	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/members	ADMIN	channelId	チャット チャンネル	要	秘匿済み
+PATCH	/api/v1/chat/channels/{channelId}/members/me	SELF	channelId	チャット チャンネル	要	秘匿済み
+DELETE	/api/v1/chat/channels/{channelId}/members/{userId}	ADMIN	channelId,userId	チャット チャンネル	要	秘匿済み
+PATCH	/api/v1/chat/channels/{channelId}/members/{userId}/role	ADMIN	channelId,userId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/membership-invite	DELEGATED	channelId	チャット チャンネル（会員招待）	要	未確認
+GET	/api/v1/chat/channels/{channelId}/messages	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/messages	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+GET	/api/v1/chat/channels/{channelId}/messages/search	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+POST	/api/v1/chat/channels/{channelId}/read	SELF	channelId	チャット チャンネル	要	秘匿済み
+PATCH	/api/v1/chat/channels/{channelId}/settings	SELF	channelId	チャット チャンネル	要	秘匿済み
+GET	/api/v1/chat/channels/{channelId}/threads	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+GET	/api/v1/chat/files/{fileKey}/download-url	SCOPE_MEMBER	fileKey	チャット 添付ファイル（fileKey）	要	秘匿済み
+POST	/api/v1/chat/messages/{id}/migrate-to-board	SCOPE_MEMBER	id	チャット メッセージ	要	秘匿済み
+DELETE	/api/v1/chat/messages/{messageId}	ADMIN	messageId	チャット メッセージ	要	秘匿済み
+PATCH	/api/v1/chat/messages/{messageId}	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+POST	/api/v1/chat/messages/{messageId}/forward	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+POST	/api/v1/chat/messages/{messageId}/pin	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+DELETE	/api/v1/chat/messages/{messageId}/reactions	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+POST	/api/v1/chat/messages/{messageId}/reactions	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+GET	/api/v1/chat/messages/{messageId}/thread	SCOPE_MEMBER	messageId	チャット メッセージ	要	秘匿済み
+GET	/api/v1/circulations/{documentId}/attachments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
+GET	/api/v1/circulations/{documentId}/comments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
+POST	/api/v1/circulations/{documentId}/comments	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
+GET	/api/v1/circulations/{documentId}/recipients	SCOPE_MEMBER	documentId	回覧	要	秘匿済み
+POST	/api/v1/circulations/{documentId}/recipients/{userId}/skip	ADMIN	documentId,userId	回覧 あて先（スキップ）	要	未是正
+POST	/api/v1/circulations/{documentId}/stamp	SELF	documentId	回覧 押印	要	未是正
+POST	/api/v1/circulations/{documentId}/stamp/skip	SELF	documentId	回覧 押印	要	未是正
+POST	/api/v1/blog/media/{mediaId}/complete	DELEGATED	mediaId	ブログ メディア	要	未確認
+DELETE	/api/v1/blog/posts/{id}	DELEGATED	id	ブログ記事（書込）	要	秘匿済み
+PUT	/api/v1/blog/posts/{id}	DELEGATED	id	ブログ記事（書込）	要	秘匿済み
+PATCH	/api/v1/blog/posts/{id}/auto-save	DELEGATED	id	ブログ記事（書込）	要	秘匿済み
+POST	/api/v1/blog/posts/{id}/duplicate	DELEGATED	id	ブログ記事（書込）	要	秘匿済み
+GET	/api/v1/blog/posts/{id}/edit-source	DELEGATED	id	ブログ記事（編集元）	要	未確認
+DELETE	/api/v1/blog/posts/{id}/preview-token	DELEGATED	id	ブログ記事（プレビュートークン・公開可否）	要	秘匿済み
+POST	/api/v1/blog/posts/{id}/preview-token	DELEGATED	id	ブログ記事（プレビュートークン・公開可否）	要	秘匿済み
+PATCH	/api/v1/blog/posts/{id}/public-visible	DELEGATED	id	ブログ記事（プレビュートークン・公開可否）	要	秘匿済み
+PATCH	/api/v1/blog/posts/{id}/publish	DELEGATED	id	ブログ記事（書込）	要	秘匿済み
+DELETE	/api/v1/blog/posts/{postId}/reactions	SCOPE_MEMBER	postId	ブログ記事（みたよ）	要	秘匿済み
+POST	/api/v1/blog/posts/{postId}/reactions	SCOPE_MEMBER	postId	ブログ記事（みたよ）	要	秘匿済み
+DELETE	/api/v1/blog/tags/{id}	ADMIN	id	ブログ タグ	要	未是正
+PUT	/api/v1/blog/tags/{id}	ADMIN	id	ブログ タグ	要	未是正
+GET	/api/v1/public/blog-posts/preview/{token}	PUBLIC	token	ブログ プレビュートークン	不要	未確認
+DELETE	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+GET	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+PUT	/api/v1/users/me/blog/posts/{id}	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+PATCH	/api/v1/users/me/blog/posts/{id}/publish	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+PATCH	/api/v1/users/me/blog/posts/{id}/self-review	SELF	id	個人ブログ記事（本人）	要	秘匿済み
+GET	/api/v1/users/{userId}/blog/posts	SCOPE_MEMBER	userId	個人ブログ一覧（userId）	不要	未確認
+GET	/api/v1/users/{userId}/blog/posts/{slug}	SCOPE_MEMBER	userId	個人ブログ記事（slug）	要	秘匿済み
+GET	/api/v1/users/{userId}/follow-state	SELF	userId	フォロー状態（相手ユーザー）	要	秘匿済み
+DELETE	/api/v1/contact-invite-tokens/{id}	SELF	id	連絡先招待トークン（本人管理行）	要	秘匿済み
+GET	/api/v1/contact-invite/{token}	PUBLIC	token	連絡先招待トークン（token）	不要	未確認
+POST	/api/v1/contact-invite/{token}/accept	SELF	token	連絡先招待トークン（token）	不要	未確認
+DELETE	/api/v1/contact-request-blocks/{blockedUserId}	SELF	blockedUserId	連絡先ブロック（相手userId）	要	未確認
+DELETE	/api/v1/contact-requests/{requestId}	SELF	requestId	連絡先申請	要	秘匿済み
+POST	/api/v1/contact-requests/{requestId}/accept	SELF	requestId	連絡先申請	要	秘匿済み
+POST	/api/v1/contact-requests/{requestId}/reject	SELF	requestId	連絡先申請	要	秘匿済み
+DELETE	/api/v1/contacts/{userId}	SELF	userId	連絡先（相手userId）	要	未確認
+GET	/api/v1/users/contact-handle/{handle}	SELF	handle	連絡先ハンドル検索	不要	未確認
+DELETE	/api/v1/timeline-digest/{id}	ADMIN	id	タイムラインダイジェスト	要	未是正
+POST	/api/v1/timeline-digest/{id}/publish	DELEGATED	id	タイムラインダイジェスト	要	未是正
+POST	/api/v1/timeline-digest/{id}/regenerate	ADMIN	id	タイムラインダイジェスト	要	未是正
+DELETE	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
+GET	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
+PUT	/api/v1/effort-records/me/{id}	SELF	id	努力記録（本人）	要	秘匿済み
+DELETE	/api/v1/effort-records/me/{id}/team-share	SELF	id	努力記録のチーム共有（本人起点）	要	秘匿済み
+PUT	/api/v1/effort-records/me/{id}/team-share	SCOPE_MEMBER	id	努力記録のチーム共有（本人起点）	要	秘匿済み
+POST	/api/v1/effort-records/me/{id}/team-share/preview	SCOPE_MEMBER	id	努力記録のチーム共有（本人起点）	要	秘匿済み
+POST	/api/v1/effort-records/me/{id}/team-share/retry	SCOPE_MEMBER	id	努力記録のチーム共有（本人起点）	要	秘匿済み
+GET	/api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	ADMIN	templateId	努力記録テンプレート設定	未確認	未確認
+PUT	/api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	ADMIN	templateId	努力記録テンプレート設定	未確認	未確認
+DELETE	/api/v1/teams/{teamId}/effort-records/{shareId}	ADMIN	shareId	努力記録のチーム共有（管理削除）	要	未確認
+GET	/api/v1/teams/{teamId}/effort-records/{shareId}	SCOPE_MEMBER	shareId	努力記録のチーム共有（閲覧）	要	秘匿済み
+GET	/api/v1/system-admin/error-reports/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/error-reports/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/error-reports/{id}/ai-analyses	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/error-reports/{id}/ai-analyses	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/error-reports/{id}/assignee	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/error-reports/{id}/comments	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+POST	/api/v1/system-admin/error-reports/{id}/github-issue	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/system-admin/error-reports/{id}/timeline	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/error-reports/{id}/workflow-stage	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/care-links/invitations/{token}	SELF	token	ケアリンク招待（token）	不要	未確認
+POST	/api/v1/care-links/invitations/{token}/accept	SELF	token	ケアリンク招待（token）	不要	未確認
+POST	/api/v1/care-links/invitations/{token}/reject	SELF	token	ケアリンク招待（token）	不要	未確認
+DELETE	/api/v1/me/care-links/{linkId}	SELF	linkId	ケアリンク（本人）	要	未確認
+PATCH	/api/v1/me/care-links/{linkId}	SELF	linkId	ケアリンク（本人）	要	未確認
+DELETE	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	SELF	careLinkId	ケア上書き（careLinkId）	要	未是正
+GET	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	SELF	careLinkId	ケア上書き（careLinkId）	要	未是正
+PUT	/api/v1/teams/{teamId}/care-overrides/{careLinkId}	SELF	careLinkId	ケア上書き（careLinkId）	要	未是正
+DELETE	/api/v1/files/multipart/{uploadId}	SELF	uploadId	分割アップロード（uploadId）	未確認	未是正
+POST	/api/v1/files/multipart/{uploadId}/complete	SELF	uploadId	分割アップロード（uploadId）	未確認	未是正
+POST	/api/v1/files/multipart/{uploadId}/part-url	SELF	uploadId	分割アップロード（uploadId）	未確認	未是正
+DELETE	/api/v1/inbox/labels/{labelId}	SELF	labelId	受信箱ラベル（本人）	要	秘匿済み
+PUT	/api/v1/inbox/labels/{labelId}	SELF	labelId	受信箱ラベル（本人）	要	秘匿済み
+DELETE	/api/v1/inbox/labels/{labelId}/assign	SELF	labelId	受信箱ラベル（本人）	要	秘匿済み
+POST	/api/v1/inbox/labels/{labelId}/assign	SCOPE_MEMBER	labelId	受信箱ラベル割当	要	秘匿済み
+POST	/api/v1/organizations/{organizationId}/join-requests/{id}/approve	ADMIN	id	参加申請	要	秘匿済み
+POST	/api/v1/organizations/{organizationId}/join-requests/{id}/reject	ADMIN	id	参加申請	要	秘匿済み
+POST	/api/v1/organizations/{organizationId}/join-requests/{id}/withdraw	SELF	id	参加申請	要	秘匿済み
+POST	/api/v1/teams/{teamId}/join-requests/{id}/approve	ADMIN	id	参加申請	要	秘匿済み
+POST	/api/v1/teams/{teamId}/join-requests/{id}/reject	ADMIN	id	参加申請	要	秘匿済み
+POST	/api/v1/teams/{teamId}/join-requests/{id}/withdraw	SELF	id	参加申請	要	秘匿済み
+GET	/api/v1/master/prefectures/{code}/cities	PUBLIC	code	都道府県マスタ（code）	不要	未確認
+DELETE	/api/v1/team/member-fields/{id}	ADMIN	id	メンバー紹介 項目定義	要	秘匿済み
+PUT	/api/v1/team/member-fields/{id}	ADMIN	id	メンバー紹介 項目定義	要	秘匿済み
+DELETE	/api/v1/team/members/{id}	DELEGATED	id	メンバー紹介 プロフィール	要	秘匿済み
+GET	/api/v1/team/members/{id}	SCOPE_MEMBER	id	メンバー紹介 プロフィール	要	秘匿済み
+PUT	/api/v1/team/members/{id}	ADMIN	id	メンバー紹介 プロフィール	要	秘匿済み
+GET	/api/v1/team/members/{id}/photo	SCOPE_MEMBER	id	メンバー紹介 プロフィール	要	秘匿済み
+POST	/api/v1/team/members/{id}/photo	SCOPE_MEMBER	id	メンバー紹介 プロフィール	要	秘匿済み
+PATCH	/api/v1/team/members/{id}/self	SCOPE_MEMBER	id	メンバー紹介 プロフィール	要	秘匿済み
+DELETE	/api/v1/team/pages/{id}	ADMIN	id	メンバー紹介 ページ	要	秘匿済み
+GET	/api/v1/team/pages/{id}	SCOPE_MEMBER	id	メンバー紹介 ページ	要	秘匿済み
+POST	/api/v1/team/pages/{id}/copy-members	ADMIN	id	メンバー紹介 ページ	要	秘匿済み
+PATCH	/api/v1/team/pages/{id}/publish	ADMIN	id	メンバー紹介 ページ	要	秘匿済み
+PATCH	/api/v1/team/pages/{id}/self-edit	ADMIN	id	メンバー紹介 ページ（自己編集設定）	要	未確認
+DELETE	/api/v1/teams/{teamId}/member-info/fields/{fieldId}	ADMIN	fieldId	メンバー情報 項目	要	秘匿済み
+PUT	/api/v1/teams/{teamId}/member-info/fields/{fieldId}	ADMIN	fieldId	メンバー情報 項目	要	秘匿済み
+POST	/api/v1/teams/{teamId}/member-info/responses/{targetUserId}/remind	ADMIN	targetUserId	メンバー情報 督促（対象userId）	要	秘匿済み
+GET	/api/v1/member-cards/{id}	ADMIN	id	会員証	要	秘匿済み
+GET	/api/v1/member-cards/{id}/checkins	ADMIN	id	会員証	要	秘匿済み
+GET	/api/v1/member-cards/{id}/qr	SELF	id	会員証 QR（本人）	要	未確認
+PATCH	/api/v1/member-cards/{id}/reactivate	ADMIN	id	会員証	要	秘匿済み
+POST	/api/v1/member-cards/{id}/regenerate	SCOPE_MEMBER	id	会員証	要	秘匿済み
+PATCH	/api/v1/member-cards/{id}/suspend	ADMIN	id	会員証	要	秘匿済み
+DELETE	/api/v1/organizations/{orgPublicId}/members/{memberUserId}/calendar-color	ADMIN	memberUserId	カレンダー色（対象メンバー）	要	未確認
+PATCH	/api/v1/organizations/{orgPublicId}/members/{memberUserId}/calendar-color	ADMIN	memberUserId	カレンダー色（対象メンバー）	要	未確認
+DELETE	/api/v1/teams/{teamId}/checkin-locations/{locationId}	ADMIN	locationId	チェックイン場所	要	秘匿済み
+PUT	/api/v1/teams/{teamId}/checkin-locations/{locationId}	ADMIN	locationId	チェックイン場所	要	秘匿済み
+DELETE	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	ADMIN	memberUserId	カレンダー色（対象メンバー）	要	未確認
+PATCH	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	ADMIN	memberUserId	カレンダー色（対象メンバー）	要	未確認
+POST	/api/v1/mentions/{id}/read	SELF	id	メンション（本人宛）	要	秘匿済み
+DELETE	/api/v1/system-admin/nav-features/{key}	ADMIN	key	運営（system-admin）資源	不要	秘匿済み
+PUT	/api/v1/system-admin/nav-features/{key}	ADMIN	key	運営（system-admin）資源	不要	秘匿済み
+GET	/api/v1/me/confirmable-notifications/{notificationId}	SELF	notificationId	確認通知（本人の受信行）	要	秘匿済み
+POST	/api/v1/me/confirmable-notifications/{notificationId}/confirm	SELF	notificationId	確認通知 確認（本人）	要	未確認
+POST	/api/v1/notifications/{notificationId}/read	SELF	notificationId	通知（本人）	要	秘匿済み
+POST	/api/v1/notifications/{notificationId}/snooze	SELF	notificationId	通知（本人）	要	秘匿済み
+POST	/api/v1/notifications/{notificationId}/unread	SELF	notificationId	通知（本人）	要	秘匿済み
+DELETE	/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}	DELEGATED	templateId	確認通知テンプレート	要	秘匿済み
+PUT	/api/v1/organizations/{orgId}/confirmable-notification-templates/{templateId}	DELEGATED	templateId	確認通知テンプレート	要	秘匿済み
+GET	/api/v1/organizations/{orgId}/confirmable-notifications/drafts/{draftId}	DELEGATED	draftId	確認通知 下書き	要	未確認
+PUT	/api/v1/organizations/{orgId}/confirmable-notifications/drafts/{draftId}	DELEGATED	draftId	確認通知 下書き	要	未確認
+GET	/api/v1/organizations/{orgId}/confirmable-notifications/{notificationId}	SCOPE_MEMBER	notificationId	確認通知	要	秘匿済み
+PATCH	/api/v1/organizations/{orgId}/confirmable-notifications/{notificationId}/cancel	DELEGATED	notificationId	確認通知	要	秘匿済み
+POST	/api/v1/organizations/{orgId}/confirmable-notifications/{notificationId}/confirm	SELF	notificationId	確認通知 確認（本人）	要	未確認
+GET	/api/v1/organizations/{orgId}/confirmable-notifications/{notificationId}/recipients/page	SCOPE_MEMBER	notificationId	確認通知	要	秘匿済み
+POST	/api/v1/organizations/{orgId}/confirmable-notifications/{notificationId}/resend-reminder	DELEGATED	notificationId	確認通知	要	秘匿済み
+DELETE	/api/v1/organizations/{orgId}/confirmable-recipient-groups/{groupId}	DELEGATED	groupId	確認通知 宛先グループ	要	未確認
+PUT	/api/v1/organizations/{orgId}/confirmable-recipient-groups/{groupId}	DELEGATED	groupId	確認通知 宛先グループ	要	未確認
+DELETE	/api/v1/teams/{teamId}/confirmable-notification-templates/{templateId}	DELEGATED	templateId	確認通知テンプレート	要	秘匿済み
+PUT	/api/v1/teams/{teamId}/confirmable-notification-templates/{templateId}	DELEGATED	templateId	確認通知テンプレート	要	秘匿済み
+GET	/api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}	DELEGATED	draftId	確認通知 下書き	要	未確認
+PUT	/api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}	DELEGATED	draftId	確認通知 下書き	要	未確認
+GET	/api/v1/teams/{teamId}/confirmable-notifications/{notificationId}	SCOPE_MEMBER	notificationId	確認通知	要	秘匿済み
+PATCH	/api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/cancel	DELEGATED	notificationId	確認通知	要	秘匿済み
+POST	/api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/confirm	SELF	notificationId	確認通知 確認（本人）	要	未確認
+GET	/api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/recipients/page	SCOPE_MEMBER	notificationId	確認通知	要	秘匿済み
+POST	/api/v1/teams/{teamId}/confirmable-notifications/{notificationId}/resend-reminder	DELEGATED	notificationId	確認通知	要	秘匿済み
+DELETE	/api/v1/teams/{teamId}/confirmable-recipient-groups/{groupId}	DELEGATED	groupId	確認通知 宛先グループ	要	未確認
+PUT	/api/v1/teams/{teamId}/confirmable-recipient-groups/{groupId}	DELEGATED	groupId	確認通知 宛先グループ	要	未確認
+DELETE	/api/v1/organizations/{slug}/custom-fields/{fieldId}	ADMIN	fieldId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/organizations/{slug}/custom-fields/{fieldId}	ADMIN	fieldId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	ADMIN	tokenId	招待トークン（管理・tokenId）	要	未是正
+DELETE	/api/v1/organizations/{slug}/members/{userId}	ADMIN	userId	メンバー（除名・ロール変更の対象userId）	要	秘匿済み
+PUT	/api/v1/organizations/{slug}/members/{userId}/permission-groups	ADMIN	userId	メンバー（権限グループ割当の対象userId）	要	未確認
+PATCH	/api/v1/organizations/{slug}/members/{userId}/role	ADMIN	userId	メンバー（除名・ロール変更の対象userId）	要	秘匿済み
+DELETE	/api/v1/organizations/{slug}/officers/{officerId}	ADMIN	officerId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/organizations/{slug}/officers/{officerId}	ADMIN	officerId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	ADMIN	groupId	権限グループ（スコープ経路）	要	秘匿済み
+DELETE	/api/v1/organizations/{slug}/team-affiliation-restrictions/{restrictionId}	ADMIN	restrictionId	組織のチーム加盟（制限・申請・チームグループ）	要	未確認
+POST	/api/v1/organizations/{slug}/team-applications/{membershipId}/approve	ADMIN	membershipId	組織のチーム加盟（制限・申請・チームグループ）	要	未確認
+POST	/api/v1/organizations/{slug}/team-applications/{membershipId}/reject	ADMIN	membershipId	組織のチーム加盟（制限・申請・チームグループ）	要	未確認
+DELETE	/api/v1/organizations/{slug}/team-groups/{groupId}	ADMIN	groupId	組織のチーム加盟（制限・申請・チームグループ）	要	未確認
+PATCH	/api/v1/organizations/{slug}/team-groups/{groupId}	ADMIN	groupId	組織のチーム加盟（制限・申請・チームグループ）	要	未確認
+PUT	/api/v1/organizations/{orgId}/profile-media/{role}	ADMIN	role	プロフィール画像の種別（role）	不要	未確認
+POST	/api/v1/organizations/{orgId}/profile-media/{role}/upload-url	ADMIN	role	プロフィール画像の種別（role）	不要	未確認
+PUT	/api/v1/teams/{teamId}/profile-media/{role}	ADMIN	role	プロフィール画像の種別（role）	不要	未確認
+POST	/api/v1/teams/{teamId}/profile-media/{role}/upload-url	ADMIN	role	プロフィール画像の種別（role）	不要	未確認
+PUT	/api/v1/users/me/profile-media/{role}	SELF	role	プロフィール画像の種別（role）	不要	未確認
+POST	/api/v1/users/me/profile-media/{role}/upload-url	SELF	role	プロフィール画像の種別（role）	不要	未確認
+PATCH	/api/v1/proxy-input-consents/{id}/approve	DELEGATED	id	代理入力同意	要	秘匿済み
+PATCH	/api/v1/proxy-input-consents/{id}/revoke	ADMIN	id	代理入力同意	要	秘匿済み
+GET	/api/v1/public/blog-posts/{postId}/comments	PUBLIC	postId	公開ブログ記事のコメント	要	秘匿済み
+POST	/api/v1/public/blog-posts/{postId}/comments	SELF	postId	公開ブログ記事のコメント	要	秘匿済み
+DELETE	/api/v1/public/blog-posts/{postId}/comments/{commentId}	SELF	postId,commentId	公開ブログ記事のコメント（削除）	要	未確認
+GET	/api/v1/public/organizations/{slug}/posts/{postId}	PUBLIC	postId	公開ページの記事	要	未確認
+GET	/api/v1/public/teams/{teamId}/posts/{postId}	PUBLIC	postId	公開ページの記事	要	未確認
+GET	/api/v1/public/users/{userId}	PUBLIC	userId	公開ユーザー	要	未確認
+GET	/api/v1/public/users/{userId}/posts	PUBLIC	userId	公開ユーザー	要	未確認
+DELETE	/api/v1/me/tags/{tagId}	SELF	tagId	タグ（個人）	要	秘匿済み
+PUT	/api/v1/me/tags/{tagId}	SELF	tagId	タグ（個人）	要	秘匿済み
+DELETE	/api/v1/organizations/{orgId}/tags/{tagId}	ADMIN	tagId	タグ（組織・チーム）	要	秘匿済み
+PUT	/api/v1/organizations/{orgId}/tags/{tagId}	ADMIN	tagId	タグ（組織・チーム）	要	秘匿済み
+DELETE	/api/v1/quick-memos/{id}	SELF	id	クイックメモ（本人）	要	秘匿済み
+GET	/api/v1/quick-memos/{id}	SELF	id	クイックメモ（本人）	要	秘匿済み
+PUT	/api/v1/quick-memos/{id}	SELF	id	クイックメモ（本人）	要	秘匿済み
+PATCH	/api/v1/quick-memos/{id}/archive	SELF	id	クイックメモ（本人）	要	秘匿済み
+POST	/api/v1/quick-memos/{id}/convert-to-todo	SELF	id	クイックメモ（本人）	要	秘匿済み
+PATCH	/api/v1/quick-memos/{id}/restore	SELF	id	クイックメモ（本人）	要	秘匿済み
+POST	/api/v1/quick-memos/{id}/undelete	SELF	id	クイックメモ（本人）	要	秘匿済み
+DELETE	/api/v1/teams/{teamId}/tags/{tagId}	ADMIN	tagId	タグ（組織・チーム）	要	秘匿済み
+PUT	/api/v1/teams/{teamId}/tags/{tagId}	ADMIN	tagId	タグ（組織・チーム）	要	秘匿済み
+POST	/api/v1/invite/invitations/{tokenId}/accept	SELF	tokenId	招待（宛先指定・tokenId）	要	未確認
+POST	/api/v1/invite/invitations/{tokenId}/decline	SELF	tokenId	招待（宛先指定・tokenId）	要	未確認
+GET	/api/v1/invite/{token}	SELF	token	招待トークン（token）	不要	未確認
+POST	/api/v1/invite/{token}/join	SELF	token	招待トークン（token）	不要	未確認
+POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	DELEGATED	id	招待再発行依頼	要	秘匿済み
+POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	DELEGATED	id	招待再発行依頼	要	秘匿済み
+DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	ADMIN	offerId	オーナー移譲オファー（取消）	要	未是正
+POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/accept	SCOPE_MEMBER	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
+POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/decline	SELF	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
+POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline	DELEGATED	id	招待再発行依頼	要	秘匿済み
+POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue	DELEGATED	id	招待再発行依頼	要	秘匿済み
+DELETE	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}	ADMIN	offerId	オーナー移譲オファー（取消）	要	未是正
+POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept	SCOPE_MEMBER	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
+POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline	SELF	offerId	オーナー移譲オファー（承諾・辞退）	要	未確認
+POST	/api/v1/safety-checks/{safetyCheckId}/close	ADMIN	safetyCheckId	安否確認	要	未是正
+POST	/api/v1/safety-checks/{safetyCheckId}/remind	ADMIN	safetyCheckId	安否確認	要	未是正
+GET	/api/v1/safety-checks/{safetyCheckId}/results	ADMIN	safetyCheckId	安否確認	要	未是正
+DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	ADMIN	presetId	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/safety-checks/presets/{presetId}	ADMIN	presetId	運営（system-admin）資源	不要	秘匿済み
+DELETE	/api/v1/system-admin/safety-checks/templates/{templateId}	ADMIN	templateId	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/safety-checks/templates/{templateId}	ADMIN	templateId	運営（system-admin）資源	不要	秘匿済み
+DELETE	/api/v1/me/schedule-keeps/{keepId}	SELF	keepId	予定キープ（個人）	要	秘匿済み
+PATCH	/api/v1/me/schedule-keeps/{keepId}	SELF	keepId	予定キープ（個人）	要	秘匿済み
+POST	/api/v1/me/schedule-keeps/{keepId}/archive	SELF	keepId	予定キープ（個人）	要	秘匿済み
+POST	/api/v1/me/schedule-keeps/{keepId}/convert	SELF	keepId	予定キープ（個人）	要	秘匿済み
+POST	/api/v1/me/schedule-keeps/{keepId}/restore	SELF	keepId	予定キープ（個人）	要	秘匿済み
+POST	/api/v1/me/schedule-keeps/{keepId}/revert	SELF	keepId	予定キープ（個人）	要	秘匿済み
+DELETE	/api/v1/me/schedules/{id}	SELF	id	個人予定（本人）	要	未是正
+GET	/api/v1/me/schedules/{id}	SELF	id	個人予定（本人）	要	未是正
+PATCH	/api/v1/me/schedules/{id}	SELF	id	個人予定（本人）	要	未是正
+DELETE	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+PATCH	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}/archive	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}/convert	SCOPE_MEMBER	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}/restore	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/organizations/{orgPublicId}/schedule-keeps/{keepId}/revert	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities	SCOPE_MEMBER	scheduleId	予定の活動連携	要	秘匿済み
+POST	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activity-sync-preview	DELEGATED	scheduleId	予定の活動連携	要	秘匿済み
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown	ADMIN	scheduleId	予定の出欠内訳（組織）	要	未確認
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown/export	ADMIN	scheduleId	予定の出欠内訳（組織）	要	未確認
+GET	/api/v1/schedules/{scheduleId}/comments	SCOPE_MEMBER	scheduleId	予定コメント	要	秘匿済み
+POST	/api/v1/schedules/{scheduleId}/comments	SCOPE_MEMBER	scheduleId	予定コメント	要	秘匿済み
+GET	/api/v1/schedules/{scheduleId}/comments/mention-candidates	SCOPE_MEMBER	scheduleId	予定コメント	要	秘匿済み
+GET	/api/v1/schedules/{scheduleId}/comments/meta	SCOPE_MEMBER	scheduleId	予定コメント	要	秘匿済み
+PATCH	/api/v1/schedules/{scheduleId}/comments/settings	ADMIN	scheduleId	予定コメント設定	要	未確認
+DELETE	/api/v1/schedules/{scheduleId}/comments/{commentId}	DELEGATED	scheduleId,commentId	予定コメント	要	秘匿済み
+PATCH	/api/v1/schedules/{scheduleId}/comments/{commentId}	SCOPE_MEMBER	scheduleId,commentId	予定コメント	要	秘匿済み
+GET	/api/v1/schedules/{scheduleId}/comments/{commentId}/replies	SCOPE_MEMBER	scheduleId,commentId	予定コメント	要	秘匿済み
+GET	/api/v1/schedules/{scheduleId}/delegations	ADMIN	scheduleId	予定（ID指定の管理・集計）	要	未是正
+POST	/api/v1/schedules/{scheduleId}/remind	ADMIN	scheduleId	予定（ID指定の管理・集計）	要	未是正
+PATCH	/api/v1/schedules/{scheduleId}/responses	SCOPE_MEMBER	scheduleId	予定の出欠回答	要	未確認
+GET	/api/v1/schedules/{scheduleId}/stats	SCOPE_MEMBER	scheduleId	予定（ID指定の管理・集計）	要	未是正
+POST	/api/v1/teams/{teamId}/schedule-invitations/{invitationId}/confirm	ADMIN	invitationId	予定の相互招待（確認）	要	未是正
+DELETE	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+PATCH	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}/archive	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}/convert	SCOPE_MEMBER	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}/restore	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+POST	/api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}/revert	ADMIN	keepId	予定キープ（組織・チーム）	要	秘匿済み
+GET	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities	SCOPE_MEMBER	scheduleId	予定の活動連携	要	秘匿済み
+POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview	DELEGATED	scheduleId	予定の活動連携	要	秘匿済み
+PATCH	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/attendances/bulk	ADMIN	scheduleId	予定（ID指定の管理・集計）	要	未是正
+POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite	ADMIN	scheduleId	予定（ID指定の管理・集計）	要	未是正
+DELETE	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/cross-invite/{invitationId}	ADMIN	scheduleId,invitationId	予定（ID指定の管理・集計）	要	未是正
+DELETE	/api/v1/me/scope-folders/{folderId}	SELF	folderId	スコープフォルダ（本人）	要	秘匿済み
+PUT	/api/v1/me/scope-folders/{folderId}	SELF	folderId	スコープフォルダ（本人）	要	秘匿済み
+POST	/api/v1/me/scope-folders/{folderId}/items	SCOPE_MEMBER	folderId	スコープフォルダ（本人）	要	秘匿済み
+DELETE	/api/v1/me/scope-folders/{folderId}/items/{scopeId}	SELF	folderId	スコープフォルダ（本人）	要	秘匿済み
+GET	/api/v1/users/{userId}/seals	SELF	userId	印鑑（userId）	要	秘匿済み
+POST	/api/v1/users/{userId}/seals/regenerate	SELF	userId	印鑑（userId）	要	秘匿済み
+DELETE	/api/v1/organizations/{orgId}/announcements/{id}	ADMIN	id	お知らせ（解除・ピン留め）	要	未是正
+PATCH	/api/v1/organizations/{orgId}/announcements/{id}/pin	ADMIN	id	お知らせ（解除・ピン留め）	要	未是正
+POST	/api/v1/organizations/{orgId}/announcements/{id}/read	SCOPE_MEMBER	id	お知らせ（既読）	要	秘匿済み
+GET	/api/v1/organizations/{scopeId}/announcements/{feedId}/preview	SCOPE_MEMBER	feedId	お知らせ（本文プレビュー）	要	秘匿済み
+GET	/api/v1/social/profiles/handle/{handle}	SELF	handle	ソーシャルプロフィール（handle）	不要	未確認
+DELETE	/api/v1/teams/{id}/friend-feed/forwards/{forwardId}	DELEGATED	forwardId	フレンド転送（取消）	要	未確認
+POST	/api/v1/teams/{id}/friend-feed/{postId}/forward	DELEGATED	postId	フレンド転送（転送元投稿）	要	秘匿済み
+DELETE	/api/v1/teams/{id}/friend-folders/{folderId}	DELEGATED	folderId	フレンドフォルダ	要	秘匿済み
+PUT	/api/v1/teams/{id}/friend-folders/{folderId}	DELEGATED	folderId	フレンドフォルダ	要	秘匿済み
+POST	/api/v1/teams/{id}/friend-folders/{folderId}/members	DELEGATED	folderId	フレンドフォルダ	要	秘匿済み
+DELETE	/api/v1/teams/{id}/friend-folders/{folderId}/members/{teamFriendId}	DELEGATED	folderId,teamFriendId	フレンドフォルダ	要	秘匿済み
+DELETE	/api/v1/teams/{id}/friends/follow/{targetTeamId}	DELEGATED	targetTeamId	フレンドのフォロー解除（相手チーム）	未確認	未確認
+PATCH	/api/v1/teams/{id}/friends/{teamFriendId}/visibility	ADMIN	teamFriendId	フレンド関係の公開設定	要	秘匿済み
+GET	/api/v1/teams/{scopeId}/announcements/{feedId}/preview	SCOPE_MEMBER	feedId	お知らせ（本文プレビュー）	要	秘匿済み
+DELETE	/api/v1/teams/{teamId}/announcements/{id}	ADMIN	id	お知らせ（解除・ピン留め）	要	未是正
+PATCH	/api/v1/teams/{teamId}/announcements/{id}/pin	ADMIN	id	お知らせ（解除・ピン留め）	要	未是正
+POST	/api/v1/teams/{teamId}/announcements/{id}/read	SCOPE_MEMBER	id	お知らせ（既読）	要	秘匿済み
+POST	/api/v1/surveys/{surveyId}/remind	DELEGATED	surveyId	アンケート（督促・ID指定）	要	未是正
+POST	/api/v1/surveys/{surveyId}/responses	SCOPE_MEMBER	surveyId	アンケート（回答・結果・スレッド・ID指定）	要	未確認
+GET	/api/v1/surveys/{surveyId}/responses/me	SELF	surveyId	アンケート 自分の回答	要	未確認
+GET	/api/v1/surveys/{surveyId}/results	SCOPE_MEMBER	surveyId	アンケート（回答・結果・スレッド・ID指定）	要	未確認
+GET	/api/v1/surveys/{surveyId}/results/team-breakdown	DELEGATED	surveyId	アンケート（回答・結果・スレッド・ID指定）	要	未確認
+GET	/api/v1/surveys/{surveyId}/thread	SCOPE_MEMBER	surveyId	アンケート（回答・結果・スレッド・ID指定）	要	未確認
+DELETE	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	SCOPE_MEMBER	surveyId	アンケート（スコープ経路）	要	未確認
+PATCH	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/close	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/publish	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	DELEGATED	surveyId	アンケート（スコープ経路）	要	未確認
+DELETE	/api/v1/teams/{slug}/custom-fields/{fieldId}	ADMIN	fieldId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/teams/{slug}/custom-fields/{fieldId}	ADMIN	fieldId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	ADMIN	tokenId	招待トークン（管理・tokenId）	要	未是正
+DELETE	/api/v1/teams/{slug}/members/{userId}	ADMIN	userId	メンバー（除名・ロール変更の対象userId）	要	秘匿済み
+PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	ADMIN	userId	メンバー（権限グループ割当の対象userId）	要	未確認
+PATCH	/api/v1/teams/{slug}/members/{userId}/role	ADMIN	userId	メンバー（除名・ロール変更の対象userId）	要	秘匿済み
+DELETE	/api/v1/teams/{slug}/officers/{officerId}	ADMIN	officerId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/teams/{slug}/officers/{officerId}	ADMIN	officerId	拡張プロフィール（カスタム項目・役員）	要	秘匿済み
+PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	ADMIN	groupId	権限グループ（スコープ経路）	要	秘匿済み
+DELETE	/api/v1/teams/{teamSlug}/org-affiliation-restrictions/{restrictionId}	DELEGATED	restrictionId	チームの組織加盟（制限・申請・招待）	要	未確認
+DELETE	/api/v1/teams/{teamSlug}/org-applications/{membershipId}	DELEGATED	membershipId	チームの組織加盟（制限・申請・招待）	要	未確認
+POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/accept	DELEGATED	membershipId	チームの組織加盟（制限・申請・招待）	要	未確認
+POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/reject	DELEGATED	membershipId	チームの組織加盟（制限・申請・招待）	要	未確認
+GET	/api/v1/system-admin/modules/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/modules/{id}/active	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/modules/{id}/level-availability	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/modules/{id}/paid-plan	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+DELETE	/api/v1/system-admin/templates/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+PATCH	/api/v1/system-admin/templates/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
+DELETE	/api/v1/timeline/bookmarks/{postId}	SELF	postId	タイムライン ブックマーク（本人）	要	秘匿済み
+POST	/api/v1/timeline/bookmarks/{postId}	SCOPE_MEMBER	postId	タイムライン ブックマーク	要	秘匿済み
+DELETE	/api/v1/timeline/posts/{id}	ADMIN	id	タイムライン投稿（削除）	要	未是正
+GET	/api/v1/timeline/posts/{id}	SCOPE_MEMBER	id	タイムライン投稿	要	秘匿済み
+PATCH	/api/v1/timeline/posts/{id}	DELEGATED	id	タイムライン投稿（更新）	要	未是正
+POST	/api/v1/timeline/posts/{id}/pin	ADMIN	id	タイムライン投稿（ピン留め）	要	未是正
+GET	/api/v1/timeline/posts/{id}/replies	SCOPE_MEMBER	id	タイムライン投稿（返信一覧）	要	秘匿済み
+DELETE	/api/v1/timeline/posts/{postId}/reactions	SCOPE_MEMBER	postId	タイムライン リアクション	要	秘匿済み
+POST	/api/v1/timeline/posts/{postId}/reactions	SCOPE_MEMBER	postId	タイムライン リアクション	要	秘匿済み
+DELETE	/api/v1/organizations/{orgId}/todo-status-labels/{labelId}	ADMIN	labelId	TODO ステータスラベル（組織・チーム）	要	未是正
+PUT	/api/v1/organizations/{orgId}/todo-status-labels/{labelId}	ADMIN	labelId	TODO ステータスラベル（組織・チーム）	要	未是正
+DELETE	/api/v1/organizations/{slug}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+GET	/api/v1/organizations/{slug}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+PUT	/api/v1/organizations/{slug}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+DELETE	/api/v1/teams/{teamId}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+GET	/api/v1/teams/{teamId}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+PUT	/api/v1/teams/{teamId}/projects/{id}	SCOPE_MEMBER	id	プロジェクト（組織・チーム）	要	未是正
+DELETE	/api/v1/teams/{teamId}/todo-status-labels/{labelId}	ADMIN	labelId	TODO ステータスラベル（組織・チーム）	要	未是正
+PUT	/api/v1/teams/{teamId}/todo-status-labels/{labelId}	ADMIN	labelId	TODO ステータスラベル（組織・チーム）	要	未是正
+DELETE	/api/v1/todos/{id}	SELF	id	TODO（個人）	要	秘匿済み
+GET	/api/v1/todos/{id}	SELF	id	TODO（個人）	要	秘匿済み
+PATCH	/api/v1/todos/{id}	SELF	id	TODO（個人）	要	秘匿済み
+PUT	/api/v1/todos/{id}	SELF	id	TODO（個人）	要	秘匿済み
+POST	/api/v1/todos/{id}/restore	SELF	id	TODO（個人）	要	秘匿済み
+PATCH	/api/v1/todos/{id}/status	SELF	id	TODO（個人）	要	秘匿済み
+PATCH	/api/v1/todos/{id}/toggle	SELF	id	TODO（個人）	要	秘匿済み
+DELETE	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	秘匿済み
+GET	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	秘匿済み
+PUT	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	秘匿済み
+DELETE	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
+PUT	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
+PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	ADMIN	id	コンテンツ翻訳（組織）	要	未確認
+PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	SCOPE_MEMBER	id	コンテンツ翻訳（組織）	要	未確認
+DELETE	/api/v1/visibility-templates/{id}	SELF	id	公開範囲テンプレート（本人）	要	秘匿済み
