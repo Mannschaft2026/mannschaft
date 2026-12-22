@@ -65063,7 +65063,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント一覧取得（未ログイン公開）",
-        "description": "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible\u003dtrue・visibility\u003dPUBLIC・status\u003dPUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。",
+        "description": "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible\u003dtrue・visibility\u003dPUBLIC・status\u003dPUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。 それ以外は不存在と同一の 404（PUBLIC_008）。 応答に作者のユーザー ID は含めず、閲覧者が有効な投稿者本人かどうかを mine で返す（未ログイン・他人・退会者の投稿は false）。",
         "operationId": "getComments",
         "parameters": [
           {
@@ -65102,7 +65102,7 @@
           "公開投稿コメント API (F19.1 Phase 6-B)"
         ],
         "summary": "公開投稿コメント投稿（ログイン必須）",
-        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。",
+        "description": "ログイン済みユーザーのみ実行可能。 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。 未ログインの場合は 401。応答に作者のユーザー ID は含めず、mine\u003dtrue を返す。",
         "operationId": "postComment",
         "parameters": [
           {
@@ -210561,25 +210561,37 @@
       },
       "PublicPostCommentResponse": {
         "type": "object",
+        "description": "公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。",
         "properties": {
           "authorDisplayName": {
-            "type": "string"
-          },
-          "authorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": "string",
+            "description": "投稿者の表示名（退会者は「退会済みユーザー」）"
           },
           "commentId": {
-            "type": "string"
+            "type": "string",
+            "description": "コメント UUID"
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "コメント本文"
           },
           "createdAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "作成日時"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "閲覧者が有効な（退会していない）投稿者本人なら true。未ログイン・他人・退会者の投稿は false"
           }
-        }
+        },
+        "required": [
+          "authorDisplayName",
+          "commentId",
+          "content",
+          "createdAt",
+          "mine"
+        ]
       },
       "CreateSessionRequest": {
         "type": "object",

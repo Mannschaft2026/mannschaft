@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   role: 'ADMIN',
   scopeAdmin: undefined as boolean | undefined,
   shift: false,
+  recruitment: true,
   loaded: true,
   closure: 'open' as 'open' | 'closed' | 'unknown',
   permissions: vi.fn(),
@@ -51,7 +52,7 @@ mockNuxtImport('useFeatureFlagStore', () => () => ({
   get publicLoaded() {
     return state.loaded
   },
-  isEnabled: () => state.shift,
+  isEnabled: (key: string) => (key === 'FEATURE_RECRUITMENT_ENABLED' ? state.recruitment : state.shift),
   loadPublicFlags: state.loadFlags,
 }))
 mockNuxtImport('useScopeTabApi', () => () => ({ getAdminActionRequired: state.probe }))
@@ -82,6 +83,7 @@ describe('既存設定の集約ハブ', () => {
     state.role = 'ADMIN'
     state.scopeAdmin = undefined
     state.shift = false
+    state.recruitment = true
     state.loaded = true
     state.closure = 'open'
     state.permissions.mockReset().mockResolvedValue({ ok: true })

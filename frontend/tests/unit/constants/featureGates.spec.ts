@@ -98,10 +98,10 @@ describe('featureGates 定数と純関数', () => {
     const dynamic = all.filter((p) => p.includes('*'))
     const staticOnly = all.filter((p) => !p.includes('*'))
 
-    // main の募集管理で動的 3 経路、子ども別学校出欠で静的 1 経路を追加する。
-    expect(all).toHaveLength(100)
+    // main の募集管理で動的 3 経路、子ども別学校出欠で静的 1 経路、無断欠席・ペナルティ管理（CMP-261005-2103）で動的 2 経路を追加する。
+    expect(all).toHaveLength(102)
     expect(staticOnly).toHaveLength(48)
-    expect(dynamic).toHaveLength(52)
+    expect(dynamic).toHaveLength(54)
 
     const rules = buildGateRouteRules()
     // 静的プレフィクスは 1 件につき `/x` と `/x/**` の 2 エントリを生む。
