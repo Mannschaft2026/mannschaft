@@ -12,6 +12,9 @@ import com.mannschaft.app.billing.BillingOperationKind;
 import com.mannschaft.app.billing.BillingOperationStatus;
 import com.mannschaft.app.billing.BillingOperationStep;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -23,7 +26,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 /**
@@ -75,6 +78,9 @@ abstract class AbstractBillingPaymentActionApiIT extends AbstractBillingPlanChan
 
     @Autowired protected BillingContractChangeRepository changeRepository;
     @Autowired protected ActiveBillingContractOperationPointerRepository pointerRepository;
+    @Autowired private PaymentApprovalService paymentApprovals;
+    @Autowired private BillingPlanContinuationApprovalService continuation;
+    private Instant actionExpiry;
 
     // ============================================================
     // リクエスト
@@ -84,7 +90,54 @@ abstract class AbstractBillingPaymentActionApiIT extends AbstractBillingPlanChan
     protected ResultActions paymentAction(long actorId, UUID targetContractId, UUID changeId)
             throws Exception {
         return mockMvc.perform(get(String.format(PAYMENT_ACTION_PATH, targetContractId, changeId))
-                .with(user(String.valueOf(actorId))));
+                .header("Authorization", authorization(actorId)));
+    }
+
+    protected ResultActions paymentActionFromNewSession(UUID changeId, boolean approved) throws Exception {
+        String token = planChangeTokens.issueAccessToken(userId, List.of("USER"));
+        var request = get(String.format(PAYMENT_ACTION_PATH, contractId, changeId))
+                .header("Authorization", "Bearer " + token);
+        if (approved) {
+            var actor = paymentActor(userId, token);
+            var prepared = continuation.prepare(actor, contractId, changeId);
+            var binding = continuation.resolve(actor, contractId, changeId).binding();
+            assertThat(planChangeApprovalStore.verify(prepared.transactionId().toString(), binding)).isTrue();
+            request.header("X-Payment-Approval", prepared.transactionId());
+        }
+        return mockMvc.perform(request);
+    }
+
+    private PaymentApprovalActor paymentActor(long actorId, String token) {
+        return new PaymentApprovalActor(actorId, com.mannschaft.app.common.util.SessionHashUtil.hash(
+                planChangeTokens.parseAccessToken(token).getId()));
+    }
+
+    protected UUID insertApprovedChange(Instant expiresAt) throws Exception {
+        UUID previewId = createPreviewId();
+        Instant stripeExpiry = expiresAt.truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        UUID operationId = insertPlanChangeOperationWithoutPointer();
+        UUID changeId = insertChange(operationId, BillingContractChangeStatus.REQUIRES_ACTION, userId, stripeExpiry);
+        var actor = paymentActor(userId, accessToken(userId));
+        var terms = planChangeApprovals.resolve(actor, contractId, previewId);
+        UUID approvalId = confirmedPreviewApproval(previewId);
+        paymentApprovals.consume(approvalId, terms.binding());
+        transactionTemplate.executeWithoutResult(tx -> planChangeApprovals.record(
+                actor, approvalId, previewId, contractId, changeId, terms.details()));
+
+        var amount = terms.details().initialAmount();
+        var currency = terms.details().currency();
+        String stripeCustomer = terms.details().stripeCustomer();
+        String invoice = reloadChange(changeId).getStripeInvoiceRef();
+        org.mockito.BDDMockito.given(planChangeGateway.inspectPendingPlanChange(subscriptionRef))
+                .willReturn(Optional.of(new PendingPlanOutcome(subscriptionRef, stripeCustomer, invoice,
+                        stripeCustomer, subscriptionRef, operationId.toString(), "open", "subscription_update",
+                        "requires_action", amount, currency, stripeExpiry.getEpochSecond(), TO_STRIPE_PRICE_REF,
+                        reloadPreview(previewId).getMemberCount().longValue(), terms.details().lines(), true, amount, currency)));
+        org.mockito.BDDMockito.given(planChangeGateway.retrievePaymentAction(subscriptionRef, invoice))
+                .willReturn(Optional.of(new BillingPlanChangeGateway.PaymentAction("payment_intent", CLIENT_SECRET, actionExpiry,
+                        amount, currency, amount, currency, stripeCustomer, subscriptionRef, invoice,
+                        operationId.toString(), terms.details().lines())));
+        return changeId;
     }
 
     // ============================================================
@@ -105,6 +158,7 @@ abstract class AbstractBillingPaymentActionApiIT extends AbstractBillingPlanChan
 
     /** 3DS の client secret を Stripe が返す検体を仕込む。 */
     protected void stubPaymentAction(Instant expiresAt) {
+        actionExpiry = expiresAt;
         org.mockito.BDDMockito.given(planChangeGateway.retrievePaymentAction(
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .willReturn(Optional.of(new BillingPlanChangeGateway.PaymentAction(

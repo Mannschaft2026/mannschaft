@@ -84,6 +84,7 @@ public class BillingPlanChangePaymentActionController {
             HttpServletRequest servletRequest) {
         long actorId = SecurityUtils.getCurrentUserId();
         PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
+        paymentActionService.validateAvailable(actorId, contractId, changeId);
         var attempt = planApproval.requireOwnedAttempt(actor, contractId, changeId, null, null);
         String approvedInvoice = null;
         if (!java.util.Objects.equals(attempt.getSessionHash(), actor.sessionHash())) {

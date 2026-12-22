@@ -120,9 +120,9 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
     @MockitoBean protected BillingPlanChangeGateway planChangeGateway;
 
     @Autowired protected MockMvc mockMvc;
-    @Autowired private AuthTokenService planChangeTokens;
-    @Autowired private BillingPlanApprovalService planChangeApprovals;
-    @Autowired private PaymentApprovalStore planChangeApprovalStore;
+    @Autowired protected AuthTokenService planChangeTokens;
+    @Autowired protected BillingPlanApprovalService planChangeApprovals;
+    @Autowired protected PaymentApprovalStore planChangeApprovalStore;
     @Autowired protected BillingContractRepository billingContractRepository;
     @Autowired protected BillingChangePreviewRepository changePreviewRepository;
     @Autowired protected BillingContractOperationRepository operationRepository;
@@ -308,7 +308,7 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
         return "Bearer " + accessToken(actorId);
     }
 
-    private String accessToken(long actorId) {
+    protected String accessToken(long actorId) {
         return accessTokens.computeIfAbsent(actorId, id -> planChangeTokens.issueAccessToken(id, List.of("USER")));
     }
 
@@ -324,6 +324,10 @@ abstract class AbstractBillingPlanChangeApiIT extends AbstractMySqlIntegrationTe
         var binding = planChangeApprovals.resolve(actor, targetContractId, previewId).binding();
         assertThat(planChangeApprovalStore.verify(transactionId.toString(), binding)).isTrue();
         confirmations.put(previewId, transactionId);
+    }
+
+    protected UUID confirmedPreviewApproval(UUID previewId) {
+        return java.util.Objects.requireNonNull(confirmations.get(previewId));
     }
 
 

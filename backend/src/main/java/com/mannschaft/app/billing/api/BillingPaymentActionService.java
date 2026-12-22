@@ -82,6 +82,28 @@ public class BillingPaymentActionService {
     Result retrieve(long actorId, UUID contractId, UUID changeId, UUID expectedCustomerId,
                     String expectedCustomerRef, String approvedInvoice,
                     BillingPlanContinuationApprovalService.Resolved expected) {
+        var target = requireAvailable(actorId, contractId, changeId);
+        var contract = target.contract();
+        var change = target.change();
+
+        // 承認した Customer・invoice と一致しない決済情報は取得しない。
+        if (expectedCustomerId != null && (!expectedCustomerId.equals(change.getBillingCustomerId())
+                || !expectedCustomerId.equals(contract.getBillingCustomerId())
+                || !java.util.Objects.equals(expectedCustomerRef, contract.getPspCustomerRef())
+                || (approvedInvoice != null && !approvedInvoice.equals(change.getStripeInvoiceRef())))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+
+        return retrieveApprovedAction(actorId, expected, contract, change);
+    }
+
+    void validateAvailable(long actorId, UUID contractId, UUID changeId) {
+        requireAvailable(actorId, contractId, changeId);
+    }
+
+    private record ActionTarget(BillingContractEntity contract, BillingContractChangeEntity change) { }
+
+    private ActionTarget requireAvailable(long actorId, UUID contractId, UUID changeId) {
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
 
@@ -101,21 +123,17 @@ public class BillingPaymentActionService {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND);
         }
 
-        // 承認した Customer・invoice と一致しない決済情報は取得しない。
-        if (expectedCustomerId != null && (!expectedCustomerId.equals(change.getBillingCustomerId())
-                || !expectedCustomerId.equals(contract.getBillingCustomerId())
-                || !java.util.Objects.equals(expectedCustomerRef, contract.getPspCustomerRef())
-                || (approvedInvoice != null && !approvedInvoice.equals(change.getStripeInvoiceRef())))) {
-            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
-        }
-
         // AC-49〜51: REQUIRES_ACTION 以外は 409。
         if (change.getStatus() != BillingContractChangeStatus.REQUIRES_ACTION
                 || change.getPendingUpdateExpiresAt() == null
                 || !change.getPendingUpdateExpiresAt().isAfter(clock.instant())) {
             throw conflict();
         }
+        return new ActionTarget(contract, change);
+    }
 
+    private Result retrieveApprovedAction(long actorId, BillingPlanContinuationApprovalService.Resolved expected,
+                                          BillingContractEntity contract, BillingContractChangeEntity change) {
         // AC-48/54: Stripe から都度取得する（DB には一切保存しない）。
         BillingPlanChangeGateway.PaymentAction action = planChangeGateway
                 .retrievePaymentAction(change.getStripeSubscriptionRef(), change.getStripeInvoiceRef())
