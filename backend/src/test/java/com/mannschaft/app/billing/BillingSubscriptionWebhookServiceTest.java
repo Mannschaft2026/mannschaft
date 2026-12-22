@@ -84,7 +84,8 @@ class BillingSubscriptionWebhookServiceTest {
                 payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK,
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
                 org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class));
+                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class));
     }
 
     private BillingSubscriptionWebhookEventInfo event(

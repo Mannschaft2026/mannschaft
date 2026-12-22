@@ -6,4 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface DiscountCampaignCodeRepository extends JpaRepository<DiscountCampaignCodeEntity, UUID> {
     Optional<DiscountCampaignCodeEntity> findByRevisionId(UUID revisionId);
+
+    Optional<DiscountCampaignCodeEntity> findByCodeHash(String codeHash);
 }

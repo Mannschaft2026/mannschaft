@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
@@ -15,6 +17,8 @@ import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceLineEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineJpaRepository;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import lombok.RequiredArgsConstructor;
@@ -72,6 +76,8 @@ public class BillingInvoiceProjectionService {
     private final StripeSubscriptionMetadataVerifier subscriptionMetadataVerifier;
     /** 部分 payload の全件取得と、同一秒・同一状態の同着裁定に使う（いずれも稀な経路）。 */
     private final StripeInvoiceRetriever invoiceRetriever;
+    private final CampaignPurchaseRepository campaignPurchaseRepository;
+    private final ObjectMapper objectMapper;
 
     /**
      * 請求書の発行者名（プラットフォーム＝運営）。請求先（利用者）の氏名ではない（AC-40）。
@@ -120,6 +126,10 @@ public class BillingInvoiceProjectionService {
                     .orElse(null);
         }
 
+        if (invoice.subscriptionRef() == null) {
+            contract = resolveCampaignContract(invoice, c).orElse(null);
+        }
+
         return Optional.of(new BillingInvoiceOwner(
                 c.getId(),
                 contract == null ? null : contract.getId(),
@@ -132,6 +142,43 @@ public class BillingInvoiceProjectionService {
     private boolean sameScope(BillingContractEntity contract, BillingCustomerEntity customer) {
         return contract.getScopeKind() == customer.getScopeKind()
                 && java.util.Objects.equals(contract.getScopeId(), customer.getScopeId());
+    }
+
+    /**
+     * 単発請求は Subscription metadata を持たないため、確定済み購入のDB相関だけを使う。
+     * 同じCustomerの別商品や、未確定購入の契約へ請求を付け替えない。
+     */
+    private Optional<BillingContractEntity> resolveCampaignContract(InvoiceView invoice, BillingCustomerEntity customer) {
+        if (invoice.id() == null || invoice.id().isBlank()) {
+            return Optional.empty();
+        }
+        return campaignPurchaseRepository.findByStripeInvoiceId(invoice.id())
+                .filter(purchase -> "APPLIED".equals(purchase.getStatus()) && purchase.getContractId() != null)
+                .filter(purchase -> invoice.id().equals(purchase.getStripeInvoiceId())
+                        && customer.getScopeKind().name().equals(purchase.getScopeKind())
+                        && Objects.equals(customer.getScopeId(), purchase.getScopeId())
+                        && invoice.total() == purchase.getExpectedAmount()
+                        && invoice.currency() != null && invoice.currency().equalsIgnoreCase(purchase.getCurrency()))
+                .filter(purchase -> matchesCampaignCustomer(purchase, invoice.customerRef()))
+                .flatMap(purchase -> billingContractRepository.findByIdAndDeletedAtIsNull(purchase.getContractId())
+                        .filter(contract -> sameScope(contract, customer)
+                                && Objects.equals(customer.getId(), contract.getBillingCustomerId())
+                                && Objects.equals(invoice.customerRef(), contract.getPspCustomerRef())
+                                && contract.getContractKind().name().equals(purchase.getProductKind())
+                                && Objects.equals(purchase.getProductKey(), contract.getContractKind() == ContractKind.PLAN
+                                        ? contract.getPlanKey() : contract.getFeatureKey())));
+    }
+
+    private boolean matchesCampaignCustomer(CampaignPurchaseEntity purchase, String customerRef) {
+        if (purchase.getQuoteSnapshot() == null) {
+            return false;
+        }
+        try {
+            var snapshot = objectMapper.readTree(purchase.getQuoteSnapshot());
+            return snapshot != null && Objects.equals(customerRef, snapshot.path("customer").asText(null));
+        } catch (JsonProcessingException malformed) {
+            throw reject("キャンペーン購入の保存済み見積を確認できないため投影しない");
+        }
     }
 
     /** payload から invoice を読む（呼び出し元の所有判定用）。 */

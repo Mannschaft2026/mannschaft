@@ -2,6 +2,7 @@ package com.mannschaft.app.billing;
 
 import com.mannschaft.app.billing.BillingPlanChangeConfirmationService.PaymentFailureDisposition;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
+import com.mannschaft.app.billing.api.CampaignCheckoutService;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -80,6 +81,7 @@ public class BillingSubscriptionWebhookService {
     private final ApplicationEventPublisher eventPublisher;
     private final BillingCustomerJpaRepository billingCustomers;
     private final BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
+    private final CampaignCheckoutService campaignCheckout;
 
     /**
      * {@code checkout.session.completed} を処理する（billing 所有＝metadata に billingContractId あり）。
@@ -280,6 +282,11 @@ public class BillingSubscriptionWebhookService {
 
     private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event) {
         Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
+        boolean campaignInvoice = INVOICE_PAID.equals(event.type()) && invoiceView
+                .filter(invoice -> invoice.id() != null && invoice.customerRef() != null)
+                .map(invoice -> campaignCheckout.observePaid(invoice.id(), invoice.subscriptionRef(),
+                        invoice.customerRef(), event.livemode()))
+                .orElse(false);
         Optional<BillingInvoiceOwner> owner = invoiceView.flatMap(invoiceProjectionService::resolveOwner);
         Optional<BillingContractEntity> bySubscription = event.subscriptionId() == null
                 ? Optional.empty()
@@ -287,7 +294,7 @@ public class BillingSubscriptionWebhookService {
 
         if (owner.isEmpty() && bySubscription.isEmpty()) {
             // どちらの経路でも自分のものだと言えない → 未消費のまま F08.9 会費側へフォールバック（AC-7）。
-            return false;
+            return campaignInvoice;
         }
 
         long eventCreated = payloadParser.parseEnvelope(payload)

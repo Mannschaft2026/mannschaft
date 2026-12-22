@@ -110,7 +110,8 @@ class BillingPlanChangeConfirmationOrderingTest {
                 confirmationService, FIXED_CLOCK,
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                mock(BillingContractPriceReconcileRequestRecorder.class));
+                mock(BillingContractPriceReconcileRequestRecorder.class),
+                mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class));
 
         // Saga は PR6a 資産。ここでは「reflection を1回実行して結果を返す」ことだけを模す。
         given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {

@@ -20,9 +20,13 @@ CREATE TABLE campaign_purchases (
     stripe_session_id VARCHAR(255) NULL,
     stripe_invoice_id VARCHAR(255) NULL,
     stripe_schedule_id VARCHAR(255) NULL,
+    cancel_started_at DATETIME(6) NULL,
+    cancel_operation_id BINARY(16) NULL,
+    cancel_confirmed_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     version BIGINT NOT NULL DEFAULT 0,
+    CONSTRAINT uq_campaign_purchase_contract UNIQUE (contract_id),
     CONSTRAINT uq_campaign_purchase_quote UNIQUE (quote_id),
     CONSTRAINT uq_campaign_purchase_operation UNIQUE (operation_key),
     CONSTRAINT uq_campaign_purchase_session UNIQUE (stripe_session_id),
@@ -33,9 +37,14 @@ CREATE TABLE campaign_purchases (
     CONSTRAINT chk_campaign_purchase_scope CHECK (scope_kind IN ('USER', 'TEAM', 'ORG')),
     CONSTRAINT chk_campaign_purchase_org CHECK ((scope_kind = 'ORG' AND organization_id IS NOT NULL AND organization_id = scope_id) OR (scope_kind <> 'ORG' AND organization_id IS NULL)),
     CONSTRAINT chk_campaign_purchase_product CHECK (product_kind IN ('PLAN', 'ADDON')),
-    CONSTRAINT chk_campaign_purchase_status CHECK (status IN ('RESERVED', 'APPLIED', 'RELEASED', 'REVIEW')),
+    CONSTRAINT chk_campaign_purchase_status CHECK (status IN ('QUOTED', 'RESERVED', 'CONFIRMED', 'APPLIED', 'RELEASED', 'REVIEW')),
+    CONSTRAINT chk_campaign_purchase_cancel CHECK (
+        cancel_confirmed_at IS NULL OR
+        (cancel_started_at IS NOT NULL AND cancel_confirmed_at >= cancel_started_at)),
     CONSTRAINT chk_campaign_purchase_amount CHECK (expected_amount >= 0),
     INDEX idx_campaign_purchase_count (campaign_id, status),
+    INDEX idx_campaign_purchase_history (campaign_id, id),
     INDEX idx_campaign_purchase_scope_product (scope_kind, scope_id, product_kind, product_key),
-    INDEX idx_campaign_purchase_expiry (status, pay_before)
+    INDEX idx_campaign_purchase_expiry (status, pay_before),
+    INDEX idx_campaign_purchase_cancellation (cancel_confirmed_at, cancel_started_at)
 );
