@@ -29134,7 +29134,7 @@ export interface paths {
         head?: never;
         /**
          * チーム更新（ADMIN/DEPUTY のみ）
-         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す
+         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す。公開範囲か supporterEnabled を指定した要求は version を照合する（CMP-261010-1127。名前だけの要求は照合しない）。応答の metadata.version は更新後の版
          */
         patch: operations["updateTeam"];
         trace?: never;
@@ -30718,7 +30718,10 @@ export interface paths {
         delete: operations["deleteOrganization"];
         options?: never;
         head?: never;
-        /** 組織更新（ADMIN/DEPUTY のみ） */
+        /**
+         * 組織更新（ADMIN/DEPUTY のみ）
+         * @description 指定した項目だけを変える（null・未指定は変えない）。visibility は PUBLIC / PRIVATE、supporterEnabled はサポーターの自己登録の受け付け。要求全体で version を照合し、古ければ何も変えずに 409（CMP-261010-1127）。応答の metadata.version は更新後の版（値が変わらなければ版は進まない）
+         */
         patch: operations["updateOrganization"];
         trace?: never;
     };
@@ -38468,7 +38471,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** サポーター申請一覧（全ステータス） */
+        /**
+         * サポーター申請一覧（status 省略時は全ステータス）
+         * @description status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない
+         */
         get: operations["getSupporterApplications"];
         put?: never;
         post?: never;
@@ -42696,7 +42702,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** サポーター申請一覧（全ステータス） */
+        /**
+         * サポーター申請一覧（status 省略時は全ステータス）
+         * @description status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない
+         */
         get: operations["getSupporterApplications_1"];
         put?: never;
         post?: never;
@@ -152180,7 +152189,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamResponse"];
                 };
             };
-            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
+            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲・supporterEnabled を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -155121,8 +155130,26 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
                 };
             };
+            /** @description version が無い、または visibility などの値が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
+                };
+            };
             /** @description 当該組織の ADMIN/DEPUTY でない */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
+                };
+            };
+            /** @description version が古い（COMMON_003）。何も変更しない */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -168040,6 +168067,8 @@ export interface operations {
     getSupporterApplications: {
         parameters: {
             query: {
+                /** @description 絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -168052,6 +168081,15 @@ export interface operations {
         responses: {
             /** @description 取得成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSupporterApplicationResponse"];
+                };
+            };
+            /** @description status が定義されていない値（COMMON_001） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -173887,6 +173925,8 @@ export interface operations {
     getSupporterApplications_1: {
         parameters: {
             query: {
+                /** @description 絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -173899,6 +173939,15 @@ export interface operations {
         responses: {
             /** @description 取得成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSupporterApplicationResponse"];
+                };
+            };
+            /** @description status が定義されていない値（COMMON_001） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

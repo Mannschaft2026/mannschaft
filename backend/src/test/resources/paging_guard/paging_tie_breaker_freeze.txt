@@ -160,7 +160,6 @@ com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository#findBySched
 com.mannschaft.app.service.repository.ServiceRecordRepository#findByTeamIdOrderByServiceDateDesc×1
 com.mannschaft.app.service.repository.ServiceRecordRepository#findMyRecords×1
 com.mannschaft.app.social.repository.TeamFriendRepository#findVisibleByTeamAIdOrTeamBId×1
-com.mannschaft.app.supporter.repository.SupporterApplicationRepository#findByScopeTypeAndScopeIdOrderByCreatedAtDesc×1
 com.mannschaft.app.survey.repository.SurveyRepository#findVisibleByScope×1
 com.mannschaft.app.survey.repository.SurveyRepository#findVisibleByScopeAndStatus×1
 com.mannschaft.app.sync.repository.OfflineSyncConflictRepository#findByUserIdAndResolutionIsNullOrderByCreatedAtDesc×1

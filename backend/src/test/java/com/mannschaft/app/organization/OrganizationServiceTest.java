@@ -422,8 +422,8 @@ class OrganizationServiceTest {
         @DisplayName("正常更新_指定フィールドのみ更新される")
         void 正常更新_指定フィールドのみ更新される() {
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
-            given(organizationRepository.save(any(OrganizationEntity.class)))
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.saveAndFlush(any(OrganizationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
             given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(3L);
 
@@ -444,8 +444,8 @@ class OrganizationServiceTest {
         void 更新_既存エンティティをUPDATE_id不変かつ新規行を作らない() {
             // Given: createOrganization() は id=ORG_ID を採番済み（findById 取得の managed entity を模す）
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
-            given(organizationRepository.save(any(OrganizationEntity.class)))
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.saveAndFlush(any(OrganizationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
             given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(3L);
 
@@ -455,11 +455,11 @@ class OrganizationServiceTest {
             // When
             organizationService.updateOrganization(ORG_ID, req);
 
-            // Then: save に渡るのは findById で取得した「まさにその」managed entity（別インスタンスではない）。
+            // Then: saveAndFlush に渡るのは findByIdForUpdate で取得した「まさにその」managed entity（別インスタンスではない）。
             // id が保持されているので save は UPDATE になり、新規 INSERT（id=null・slug 一意制約違反500）は起きない。
             ArgumentCaptor<OrganizationEntity> captor =
                     ArgumentCaptor.forClass(OrganizationEntity.class);
-            verify(organizationRepository).save(captor.capture());
+            verify(organizationRepository).saveAndFlush(captor.capture());
             OrganizationEntity saved = captor.getValue();
             assertThat(saved).isSameAs(org);
             assertThat(saved.getId()).isEqualTo(ORG_ID); // id 欠落（INSERT 化）が起きていない
@@ -471,7 +471,7 @@ class OrganizationServiceTest {
         @DisplayName("アーカイブ済み組織_ORG_003例外")
         void アーカイブ済み組織_ORG_003例外() {
             OrganizationEntity org = createArchivedOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
 
             UpdateOrganizationRequest req = new UpdateOrganizationRequest(
                     "更新", null, null, null, null, null, null, null, null, 0L);
@@ -485,7 +485,7 @@ class OrganizationServiceTest {
         @Test
         @DisplayName("正常系: 組織不在でORG_001例外")
         void 組織不在_ORG_001例外() {
-            given(organizationRepository.findById(999L)).willReturn(Optional.empty());
+            given(organizationRepository.findByIdForUpdate(999L)).willReturn(Optional.empty());
 
             UpdateOrganizationRequest req = new UpdateOrganizationRequest(
                     "更新", null, null, null, null, null, null, null, null, 0L);
@@ -497,11 +497,26 @@ class OrganizationServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261010-1127: 古い version は楽観ロック競合（409 COMMON_003）で、どの項目も変えない")
+        void 古い版は何も変えない() {
+            OrganizationEntity org = createOrganization();
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
+
+            UpdateOrganizationRequest req = new UpdateOrganizationRequest(
+                    "古い版の名前", null, null, null, null, null, "PRIVATE", null, false, 7L);
+
+            assertThatThrownBy(() -> organizationService.updateOrganization(ORG_ID, req))
+                    .isInstanceOf(org.springframework.orm.ObjectOptimisticLockingFailureException.class);
+            assertThat(org.getName()).isNotEqualTo("古い版の名前");
+            verify(organizationRepository, never()).saveAndFlush(any(OrganizationEntity.class));
+        }
+
+        @Test
         @DisplayName("正常系: 全フィールド更新")
         void 全フィールド更新() {
             OrganizationEntity org = createOrganization();
-            given(organizationRepository.findById(ORG_ID)).willReturn(Optional.of(org));
-            given(organizationRepository.save(any(OrganizationEntity.class)))
+            given(organizationRepository.findByIdForUpdate(ORG_ID)).willReturn(Optional.of(org));
+            given(organizationRepository.saveAndFlush(any(OrganizationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
             given(userRoleRepository.countByOrganizationId(ORG_ID)).willReturn(3L);
 

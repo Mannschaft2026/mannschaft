@@ -50,6 +50,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -768,18 +769,30 @@ public class OrganizationService {
     }
 
     /**
-     * 組織を更新する。
+     * 組織を更新する（{@code PATCH /organizations/{slug}}）。
+     *
+     * <p>CMP-261010-1127 E1: 組織行を {@code FOR UPDATE} で取り（ロック後に未アーカイブを確認）、要求の {@code version} を
+     * 行の版と照合する。不一致は楽観ロック競合（409 {@code COMMON_003}）で、どの項目も変えない。照合は項目を問わず要求全体に
+     * 当てる（お気に入りからの名前の変更を含む）。値が変わる場合だけ版が進み、応答の {@code metadata.version} は flush して
+     * 確定した版を返す（応答の版で続けて更新できる。チームの {@code TeamVisibilityTransitionFacade} と同じ作法）。</p>
+     *
+     * <p>組織行のロックは自己登録の関所（{@code SupporterSelfRegistrationGuard} の組織行の {@code FOR SHARE}）と直列化され、
+     * 公開範囲・受け入れの変更と同時に届いた自己登録が変更前の値で成り立つ窓を閉じる。本メソッドは users を取らないので、
+     * 関所のロック順（users → 組織行）と循環しない。</p>
      */
     @Transactional
     @CacheEvict(value = "org-detail", allEntries = true)
     public ApiResponse<OrganizationResponse> updateOrganization(Long orgId, UpdateOrganizationRequest req) {
-        OrganizationEntity org = findOrganizationOrThrow(orgId);
+        OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
         checkNotArchived(org);
+        if (!java.util.Objects.equals(req.getVersion(), org.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(OrganizationEntity.class, orgId);
+        }
 
         // 直接ミューテートで UPDATE を発行する（PR #1643 と同型）。
         // toBuilder().build()→save は継承フィールド id を引き継がず INSERT 化し、
         // slug 一意制約違反で 500 になるため使わない。enum 解決は本層の責務。
-        // 楽観ロック用バージョンチェックはJPAの@Versionで自動処理。
         OrganizationEntity.Visibility visibility = req.getVisibility() != null
                 ? EnumInputParser.parse(OrganizationEntity.Visibility.class, req.getVisibility(), "visibility")
                 : null;
@@ -796,7 +809,8 @@ public class OrganizationService {
                 visibility,
                 hierarchyVisibility,
                 req.getSupporterEnabled());
-        organizationRepository.save(org);
+        // flush して楽観ロックの版の加算を確定させ、応答に更新後の版を入れる（値が変わらなければ UPDATE は出ず版も進まない）
+        organizationRepository.saveAndFlush(org);
 
         int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
         log.info("組織更新完了: orgId={}", orgId);
