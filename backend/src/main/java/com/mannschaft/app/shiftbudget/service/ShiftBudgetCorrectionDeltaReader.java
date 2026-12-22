@@ -6,7 +6,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * CMP-260909-2152 割当の月次締め後訂正の差額合計を、budget から値で受け取る読取口。
@@ -28,6 +31,19 @@ public class ShiftBudgetCorrectionDeltaReader {
     public BigDecimal totalOf(Long allocationId) {
         return queryService.correctionDeltas(List.of(allocationId))
                 .getOrDefault(allocationId, ShiftBudgetCorrectionDelta.ZERO).exact();
+    }
+
+    /** {@link #totalOf} の複数割当版（訂正の無い割当は 0。割当数に依らず1回の読取）。 */
+    public Map<Long, BigDecimal> totalsOf(Collection<Long> allocationIds) {
+        if (allocationIds == null || allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ShiftBudgetCorrectionDelta> deltas = queryService.correctionDeltas(allocationIds);
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        for (Long id : allocationIds) {
+            totals.put(id, deltas.getOrDefault(id, ShiftBudgetCorrectionDelta.ZERO).exact());
+        }
+        return totals;
     }
 
 }

@@ -294,16 +294,43 @@ public class ShiftBudgetConsumptionService {
     @Transactional(propagation = Propagation.MANDATORY)
     public RecordResult recordReservedConsumptionInCurrentTransaction(
             Long allocationId, Long shiftScheduleId, Long slotId, Long userId,
-            BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate, long reservedGeneration) {
+            BigDecimal hourlyRate, BigDecimal hours, LocalDate workDate, long reservedGeneration,
+            ShiftBudgetSlotCorrectionState corrections) {
         if (reservedGeneration < 0) {
             throw new IllegalArgumentException("予約済みの公開世代は0以上である必要があります");
         }
+        Objects.requireNonNull(corrections, "corrections");
         var record = budgetRecord(allocationId, shiftScheduleId, slotId, userId,
                 hourlyRate, hours, workDate, reservedGeneration);
-        // 予約経路は予算所有の行だけを扱う（シフトの表にも他ドメインの Repository にも触れない）ため、締め後訂正
-        // （CMP-260909-2152）の勤務枠の直列化と訂正行の読み直しは行わない（listener 経路の recordSingleConsumption だけが行う）
+        // 締め後訂正（CMP-260909-2152）の状態は、呼出側（予約の非TX窓口が開いた予算 TX）が割当・消化行より前に
+        // 共有ロック付きで読んだ値を受け取る（このメソッドは予算所有の行だけを扱い、他ドメインを呼ばない）。
+        // 判定は listener 経路（recordSingleConsumption）と同じ: 生存する締め後追加（ADD）のある勤務枠×人は計上済み、
+        // 訂正で取り消した原明細は計上済みとみなさない
+        if (hasLiveAdd(corrections, slotId, userId)) {
+            return RecordResult.SKIPPED_COUNTED;
+        }
         var rows = lockRecordRows(allocationId, shiftScheduleId, slotId, userId);
-        return writeLockedBudgetRecord(record, rows, Set.of());
+        return writeLockedBudgetRecord(record, rows, corrections.cancelledOriginals());
+    }
+
+    /** 生存する締め後追加（ADD）がある勤務枠×人か（listener 経路・未計上一覧・ADD の重複検査と同じ判定の結果を使う）。 */
+    private static boolean hasLiveAdd(ShiftBudgetSlotCorrectionState corrections, Long slotId, Long userId) {
+        for (ShiftBudgetSlotCorrectionState.LiveAdd add : corrections.liveAdds()) {
+            if (Objects.equals(add.slotId(), slotId) && Objects.equals(add.userId(), userId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 割当の訂正後の消化額（閾値判定と同じ式。{@link ThresholdAlertEvaluationService#correctedConsumed}）。
+     * 呼出側の予算 TX の中で、割当をロックした後に呼ぶ。訂正差額（丸め前）は TX に入る前に読んだ値を受け取る。
+     */
+    public BigDecimal correctedLockedConsumedAmount(long allocationId, BigDecimal correctionDelta) {
+        BigDecimal cache = allocationRepository.readLockedConsumedAmount(allocationId).orElseThrow();
+        return ThresholdAlertEvaluationService.correctedConsumed(consumptionRepository, allocationId, cache,
+                correctionDelta == null ? BigDecimal.ZERO : correctionDelta);
     }
 
     /** 予約で保護した勤務枠の担当者と確定済み時給。 */
@@ -333,12 +360,14 @@ public class ShiftBudgetConsumptionService {
     @Transactional(propagation = Propagation.MANDATORY)
     public ReservedSlotConsumption recordReservedSlotInCurrentTransaction(
             long allocationId, long shiftScheduleId, long slotId, BigDecimal hours, LocalDate workDate,
-            long reservedGeneration, List<ReservedConsumptionInput> inputs) {
+            long reservedGeneration, List<ReservedConsumptionInput> inputs,
+            ShiftBudgetSlotCorrectionState corrections, BigDecimal correctionDelta) {
         if (allocationId <= 0 || shiftScheduleId <= 0 || slotId <= 0 || reservedGeneration < 0) {
             throw new IllegalArgumentException("予約済み勤務枠の対象が不正です");
         }
         Objects.requireNonNull(hours, "hours");
         Objects.requireNonNull(workDate, "workDate");
+        Objects.requireNonNull(corrections, "corrections");
         List<BudgetRecord> records = List.copyOf(inputs).stream()
                 .map(input -> budgetRecord(allocationId, shiftScheduleId, slotId, input.userId(),
                         input.hourlyRate(), hours, workDate, reservedGeneration))
@@ -377,11 +406,14 @@ public class ShiftBudgetConsumptionService {
         Map<RecordResult, Integer> counts = new EnumMap<>(RecordResult.class);
         Map<Integer, BigDecimal> firstThresholdAmounts = new HashMap<>();
         for (BudgetRecord record : records) {
-            // 予約経路は締め後訂正（CMP-260909-2152）の状態を読まない（予算所有の行だけを扱うため。単一記録の予約経路と同じ）
-            RecordResult result = writeLockedBudgetRecord(record, rowsByUser.get(record.userId()), Set.of());
+            // 締め後訂正（CMP-260909-2152）: 呼出側が割当より前に共有ロック付きで読んだ状態で、listener 経路と同じく
+            // ADD 済みの勤務枠×人は計上済みとし、訂正で取り消した原明細は計上済みとみなさない
+            RecordResult result = hasLiveAdd(corrections, slotId, record.userId()) ? RecordResult.SKIPPED_COUNTED
+                    : writeLockedBudgetRecord(record, rowsByUser.get(record.userId()), corrections.cancelledOriginals());
             counts.merge(result, 1, Integer::sum);
             if (result == RecordResult.RECORDED) {
-                BigDecimal consumed = allocationRepository.readLockedConsumedAmount(allocationId).orElseThrow();
+                // 閾値は訂正後の消化額で判定する（閾値判定・reader と同じ式。差額は TX の前に整合読取で得た値）
+                BigDecimal consumed = correctedLockedConsumedAmount(allocationId, correctionDelta);
                 for (int threshold : ThresholdAlertEvaluationService.reachedThresholds(allocatedAmount, consumed)) {
                     firstThresholdAmounts.putIfAbsent(threshold, consumed);
                 }
@@ -673,10 +705,11 @@ public class ShiftBudgetConsumptionService {
     @Transactional(propagation = Propagation.MANDATORY)
     public CancelOutcome cancelReservedDeferralInCurrentTransaction(
             long shiftScheduleId, long reservedGeneration, Set<Long> enabledOrganizationIds,
-            Set<ReservedAssignee> currentAssignees) {
+            Set<ReservedAssignee> currentAssignees, ShiftBudgetSlotCorrectionState corrections) {
         if (shiftScheduleId <= 0 || reservedGeneration < 0) {
             throw new IllegalArgumentException("予約済みのシフト親または公開世代が不正です");
         }
+        Objects.requireNonNull(corrections, "corrections");
         Set<Long> organizations = Set.copyOf(enabledOrganizationIds);
         if (organizations.isEmpty()) {
             return CancelOutcome.none();
@@ -685,16 +718,17 @@ public class ShiftBudgetConsumptionService {
         for (ReservedAssignee assignee : Set.copyOf(currentAssignees)) {
             currentPairs.add(assignee.slotId() + ":" + assignee.userId());
         }
-        var locked = lockCancellationRows(shiftScheduleId);
-        if (locked.isEmpty()) {
-            return CancelOutcome.none();
-        }
         List<FailureNote> notes = new ArrayList<>();
         var scope = new CancelScope(reservedGeneration, null, organizations);
-        // 締め後訂正の状態は読まない（予約経路はシフトの表に触れず、勤務枠の一覧を引けないため。CMP-260909-2152 の
-        // 取消済み原明細の除外・締め後追加の取消依頼は cancelOnce の整合取消だけが行う）
-        var outcome = cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
-                currentPairs, null, ShiftBudgetSlotCorrectionState.EMPTY, 0, notes);
+        // 締め後訂正の状態（CMP-260909-2152）は、呼出側が割当・消化行のロックより前に共有ロック付きで読んだ値を受け取る。
+        // cancelOnce の整合取消と同じく、訂正で取り消した原明細には締め後の取消を促さず、締め後追加（ADD）だけで計上した
+        // 勤務には促す（予約で保護した現在の担当に残る勤務枠×人は対象外）
+        int afterClose = noteLiveAddsAfterClose(shiftScheduleId, scope, true, currentPairs, null, corrections, notes);
+        var locked = lockCancellationRows(shiftScheduleId);
+        CancelOutcome outcome = locked.isEmpty()
+                ? (afterClose == 0 ? CancelOutcome.none() : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of()))
+                : cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
+                        currentPairs, null, corrections, afterClose, notes);
         for (FailureNote note : notes) {
             failedEventService.recordFailureInCurrentTransaction(note.organizationId(),
                     ShiftBudgetFailedEventType.MONTHLY_CLOSE, note.allocationId(), note.payload(), note.message());
@@ -925,6 +959,16 @@ public class ShiftBudgetConsumptionService {
         }
         return consumptionRepository.findPlannedCancellationRows(shiftScheduleId, publicationGeneration - 1).stream()
                 .map(ShiftBudgetConsumptionRepository.PlannedCancellationRow::getOrganizationId).distinct().toList();
+    }
+
+    /** スケジュールの生存する消化（予定・確定）の勤務枠（予約経路の整合取消が締め後訂正の状態を読む範囲。ロックしない）。 */
+    public List<Long> findLiveSlotIdsOfShift(long shiftScheduleId) {
+        return consumptionRepository.findLiveSlotIdsByShift(shiftScheduleId);
+    }
+
+    /** スケジュールの生存する消化の割当（予約経路の清掃の閾値判定に使う訂正差額を TX の前に読む範囲。ロックしない）。 */
+    public List<Long> findLiveAllocationIdsOfShift(long shiftScheduleId) {
+        return consumptionRepository.findLiveAllocationIdsByShift(shiftScheduleId);
     }
 
     /** 締め待ち回収の整合取消前に、生存する消化の組織の機能状態を解決するための入力を返す。 */

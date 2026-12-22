@@ -234,18 +234,28 @@ public class ThresholdAlertEvaluationService {
         if (allocation.getConsumedAmount() == null) {
             return null;
         }
-        BigDecimal liveConfirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocation.getId())).stream()
+        return correctedConsumed(consumptionRepository, allocation.getId(), allocation.getConsumedAmount(),
+                correctionDelta);
+    }
+
+    /**
+     * {@link #correctedConsumed(ShiftBudgetAllocationEntity, BigDecimal)} の式そのもの（予約経路の公開の記録・清掃が、
+     * 予算 TX の中でロック済みの消化額キャッシュから同じ式で訂正後の値を出すために共有する。CMP-260909-2152）。
+     */
+    static BigDecimal correctedConsumed(ShiftBudgetConsumptionRepository consumptionRepository, Long allocationId,
+                                        BigDecimal consumedCache, BigDecimal correctionDelta) {
+        BigDecimal liveConfirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationId)).stream()
                 .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
                 .filter(java.util.Objects::nonNull)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
-        BigDecimal liveConfirmedYen = consumptionRepository.aggregateLiveConfirmedYen(List.of(allocation.getId()))
+        BigDecimal liveConfirmedYen = consumptionRepository.aggregateLiveConfirmedYen(List.of(allocationId))
                 .stream()
                 .map(ShiftBudgetConsumptionRepository.ConfirmedYenRow::getConfirmedYen)
                 .filter(java.util.Objects::nonNull)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
-        return CorrectedAmounts.consumedOver(allocation.getConsumedAmount(), liveConfirmedYen,
+        return CorrectedAmounts.consumedOver(consumedCache, liveConfirmedYen,
                 CorrectedAmounts.confirmed(liveConfirmed, correctionDelta));
     }
 

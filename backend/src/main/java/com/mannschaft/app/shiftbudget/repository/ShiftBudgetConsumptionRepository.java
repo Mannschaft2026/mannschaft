@@ -228,6 +228,15 @@ public interface ShiftBudgetConsumptionRepository
             + "com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED)")
     List<Long> findLiveAllocationIdsByShift(@Param("shiftId") Long shiftId);
 
+    /**
+     * シフトの生存 PLANNED／CONFIRMED の勤務枠 ID（CMP-260909-2152: 予約経路の整合取消が、シフトの表に触れずに
+     * 締め後訂正の状態を読む勤務枠の範囲を決める。ロックしない）。
+     */
+    @Query("SELECT DISTINCT c.slotId FROM ShiftBudgetConsumptionEntity c WHERE c.shiftId = :shiftId "
+            + "AND c.deletedAt IS NULL AND c.status IN (com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.PLANNED, "
+            + "com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus.CONFIRMED)")
+    List<Long> findLiveSlotIdsByShift(@Param("shiftId") Long shiftId);
+
     /** シフトの生存 PLANNED／CONFIRMED を ID 昇順で {@code FOR UPDATE}（取消の割当→消化のロック順）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM ShiftBudgetConsumptionEntity c WHERE c.shiftId = :shiftId AND c.deletedAt IS NULL "
