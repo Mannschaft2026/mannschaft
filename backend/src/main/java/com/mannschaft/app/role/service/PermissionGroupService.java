@@ -429,9 +429,8 @@ public class PermissionGroupService {
                 && !groupIds.isEmpty()) {
             throw new BusinessException(RoleErrorCode.ROLE_006);
         }
-        List<PermissionGroupEntity> scopeGroups = findByScope(scopeId, scopeType);
-        List<Long> scopeGroupIds = scopeGroups.stream()
-                .map(PermissionGroupEntity::getId).toList();
+        // ID の射影で取る（Entity を先に載せると、後のロックのクエリが最新の対象ロールを反映しない）。
+        List<Long> scopeGroupIds = scopeGroupIds(scopeId, scopeType);
         List<Long> currentScopeGroupIds = userPermissionGroupRepository.findByUserId(userId).stream()
                 .map(UserPermissionGroupEntity::getGroupId)
                 .filter(scopeGroupIds::contains)
@@ -520,7 +519,8 @@ public class PermissionGroupService {
     public void addUserPermissionGroup(Long groupId, Long userId, Long scopeId, String scopeType, Long assignedBy) {
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(assignedBy, userId);
         accessControlService.checkAdminOrAbove(assignedBy, scopeId, scopeType);
-        List<Long> scopeGroupIds = findByScope(scopeId, scopeType).stream().map(PermissionGroupEntity::getId).toList();
+        // ID の射影で取る（Entity を先に載せると、後のロックのクエリが最新の対象ロールを反映しない）。
+        List<Long> scopeGroupIds = scopeGroupIds(scopeId, scopeType);
         if (!scopeGroupIds.contains(groupId)) {
             throw new BusinessException(RoleErrorCode.ROLE_006);
         }
@@ -580,7 +580,8 @@ public class PermissionGroupService {
     public void removeUserPermissionGroup(Long groupId, Long userId, Long scopeId, String scopeType, Long actorUserId) {
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(actorUserId, userId);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
-        List<Long> scopeGroupIds = findByScope(scopeId, scopeType).stream().map(PermissionGroupEntity::getId).toList();
+        // ID の射影で取る（Entity を先に載せると、後のロックのクエリが最新の対象ロールを反映しない）。
+        List<Long> scopeGroupIds = scopeGroupIds(scopeId, scopeType);
         if (!scopeGroupIds.contains(groupId)) {
             throw new BusinessException(RoleErrorCode.ROLE_006);
         }
@@ -789,6 +790,16 @@ public class PermissionGroupService {
     /**
      * スコープに応じてパーミッショングループを検索する。
      */
+    /**
+     * スコープの権限グループ ID（Entity を読み込まない射影）。割当系はこれで範囲を確かめてから、グループ行をロックして最新を読む。
+     */
+    private List<Long> scopeGroupIds(Long scopeId, String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            return permissionGroupRepository.findIdsByTeamId(scopeId);
+        }
+        return permissionGroupRepository.findIdsByOrganizationId(scopeId);
+    }
+
     private List<PermissionGroupEntity> findByScope(Long scopeId, String scopeType) {
         if ("TEAM".equals(scopeType)) {
             return permissionGroupRepository.findByTeamId(scopeId);

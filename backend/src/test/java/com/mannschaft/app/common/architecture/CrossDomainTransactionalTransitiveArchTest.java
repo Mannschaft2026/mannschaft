@@ -177,6 +177,7 @@ class CrossDomainTransactionalTransitiveArchTest {
 
     /**
      * CMP-261217-2355 陣 A4-7 T3a: 管理用の権限グループ単件割当・解除（{@code AdminPermissionGroupController} の assign / unassign）。
+     * 到達先をこの 3 Repository に限ることを条件に、オーナー裁可済み（2026-12-22）。
      *
      * <p>従来は全件置換（{@code assignUserPermissionGroups}。D-3T の凍結済み負債）に {@code List.of(id)}／{@code List.of()} を
      * 渡していたため、ほかの割当が消える欠陥があった。変わる行だけを書く差分操作として入口を分けた。各入口は全件置換と同じ

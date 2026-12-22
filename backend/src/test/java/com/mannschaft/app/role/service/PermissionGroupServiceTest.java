@@ -106,6 +106,13 @@ class PermissionGroupServiceTest {
                 .thenAnswer(invocation -> ((List<Long>) invocation.getArgument(0)).stream()
                         .map(id -> createGroupEntity(id, "locked-" + id)).toList());
         delegateFindByGroupIdInToFindByGroupId();
+        // 割当系はスコープのグループ ID を射影で取る（Entity を先に載せない）。既存試験の findByTeamId/OrganizationId のスタブを流用する。
+        lenient().when(permissionGroupRepository.findIdsByTeamId(anyLong()))
+                .thenAnswer(invocation -> permissionGroupRepository.findByTeamId(invocation.getArgument(0)).stream()
+                        .map(PermissionGroupEntity::getId).toList());
+        lenient().when(permissionGroupRepository.findIdsByOrganizationId(anyLong()))
+                .thenAnswer(invocation -> permissionGroupRepository.findByOrganizationId(invocation.getArgument(0)).stream()
+                        .map(PermissionGroupEntity::getId).toList());
     }
 
     /** 割当系は権限の紐付けを findByGroupIdIn でまとめて取る。既存試験の findByGroupId のスタブを流用する（reset 後も呼び直す）。 */
@@ -535,7 +542,7 @@ class PermissionGroupServiceTest {
             // Then
             InOrder lockOrder = inOrder(userRowLockService, permissionGroupRepository);
             lockOrder.verify(userRowLockService).lockAll(CREATED_BY, USER_ID);
-            lockOrder.verify(permissionGroupRepository).findByTeamId(SCOPE_ID);
+            lockOrder.verify(permissionGroupRepository).findIdsByTeamId(SCOPE_ID);
             verify(permissionGroupRepository)
                     .findByIdInForUpdateOrderByIdAsc(List.of(GROUP_ID));
             verify(userPermissionGroupRepository).deleteByUserIdAndGroupIdIn(USER_ID, List.of(GROUP_ID));

@@ -107,7 +107,7 @@ public void createSchedule(...) { ... }
 
 原子性が要る理由: F04.1・F04.4 の不変条件「ブロック関係とフォロー関係は併存しない」をコミットの時点で成立させるため。ブロックとフォローの削除を別取引に分けると、途中失敗でブロックだけが残ってフォローと併存する（FOLLOWERS_ONLY の記事が読める）か、フォローだけが消える。フォロー側も users 行のロックの下でブロックを確かめないと、並行するブロックの直後にフォローが作られて併存する。退会申請・取消・即時匿名化も同じ users 行のロックを取るため、すべての操作が同じ順序で直列化される。
 
-CMP-261217-2355（陣 A4-7 T3a）では、管理用の権限グループ単件割当・解除の 2 入口を加えた（要オーナー裁可）。
+CMP-261217-2355（陣 A4-7 T3a）では、管理用の権限グループ単件割当・解除の 2 入口を加えた（到達先を 3 Repository に限ることを条件にオーナー裁可済み（2026-12-22））。
 
 - `PermissionGroupService#addUserPermissionGroup`・`#removeUserPermissionGroup`（→ `auth.repository.UserRepository`・`membership.repository.MembershipRepository`・`auth.repository.AuditLogRepository`）: 操作者と対象の users 行を `UserRowLockService#lockAll` でロックし、ロックの下で在籍・実効ロールを `AccessControlService` で読み、課金権限グループの割当の拒否・成功を `BillingPermissionGroupGuard` が `AuditLogService` で監査する。書き込みは自ドメインの user_permission_groups だけ。(user_id, group_id) に一意制約が無いため、ロックの下で割当の有無を確かめて重複行を作らない（全件置換の入口と同じ型。全件置換の入口は凍結済みの負債のままで、免除しない）。
 
