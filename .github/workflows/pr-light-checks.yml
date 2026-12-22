@@ -107,6 +107,7 @@ jobs:
           scripts/harness-benchmark.test.mjs
           scripts/completion-evidence.test.mjs
           scripts/guard-coverage.test.mjs
+          scripts/authz-matrix-patrol-aggregate.test.mjs
           backend/scripts/cmp0159-e2e-scripts.test.cjs
           scripts/boundary-coordination.test.mjs
           scripts/unicode-checkout.test.mjs
