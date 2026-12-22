@@ -6,6 +6,7 @@ import com.mannschaft.app.bulletin.repository.BulletinAttachmentRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.bulletin.service.BulletinAttachmentService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.storage.S3ObjectDeleteEventListener;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
@@ -20,7 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,7 +37,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -53,8 +56,12 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
     @Autowired private BulletinAttachmentRepository attachmentRepository;
     @Autowired private StorageAclService storageAclService;
     @Autowired private JdbcTemplate jdbc;
-    @MockitoSpyBean private StorageQuotaService storageQuotaService;
-    @MockitoSpyBean private StorageService storageService;
+    @Autowired private StorageQuotaService storageQuotaService;
+    @Autowired private StorageService realStorageService;
+    @Autowired private S3ObjectDeleteEventListener deleteListener;
+
+    // 構成キーを増やさないため（番人 CMP-261111-0508）MockitoSpyBean を使わず、実 Bean の中の協力者を差し替える
+    private final StorageService storageService = mock(StorageService.class);
 
     private final long ownerId = 9_200_000_000L + (System.nanoTime() % 1_000_000L);
     private final List<Long> threadIds = new ArrayList<>();
@@ -69,11 +76,13 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
                 .readTrackingMode(ReadTrackingMode.COUNT_ONLY).build()).getId();
         threadIds.add(threadId);
         BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", ownerId);
-        doNothing().when(storageService).deleteAll(anyList());
+        ReflectionTestUtils.setField(listenerTarget(), "storageService", storageService);
     }
 
     @AfterEach
     void cleanUp() {
+        ReflectionTestUtils.setField(listenerTarget(), "storageService", realStorageService);
+        ReflectionTestUtils.setField(serviceTarget(), "storageQuotaService", storageQuotaService);
         attachmentIds.forEach(id -> jdbc.update("DELETE FROM bulletin_attachments WHERE id = ?", id));
         threadIds.forEach(id -> jdbc.update("DELETE FROM bulletin_threads WHERE id = ?", id));
         jdbc.update("DELETE FROM storage_acls WHERE owner_id = ?", ownerId);
@@ -98,11 +107,16 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC-31: 使用量記録の後で失敗すると添付行・claim・使用量が元に戻り、実体削除は走らない")
     void ac31_使用量記録の失敗はロールバックする() {
         Long id = attachment(true);
+        StorageQuotaService failing = mock(StorageQuotaService.class);
         doAnswer(invocation -> {
-            invocation.callRealMethod();
+            // 使用量を実際に記録してから失敗させ、記録もロールバックされることを確かめる
+            storageQuotaService.recordDeletion(invocation.getArgument(0), invocation.getArgument(1),
+                    invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4),
+                    invocation.getArgument(5), invocation.getArgument(6));
             throw new IllegalStateException("AC-31 注入");
-        }).when(storageQuotaService).recordDeletion(any(), any(), org.mockito.ArgumentMatchers.anyLong(),
+        }).when(failing).recordDeletion(any(), any(), org.mockito.ArgumentMatchers.anyLong(),
                 any(), any(), any(), any());
+        ReflectionTestUtils.setField(serviceTarget(), "storageQuotaService", failing);
 
         assertThatThrownBy(() -> service.deleteAttachment(id, ownerId)).isInstanceOf(IllegalStateException.class);
 
@@ -114,6 +128,25 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
                 + "WHERE scope_type = 'PERSONAL' AND scope_id = ?", Long.class, ownerId)).isEqualTo(1048576L);
         verify(storageService, never()).deleteAll(anyList());
         verify(storageService, never()).delete(anyString());
+    }
+
+    @Test
+    @DisplayName("AC-31 対照: 成功した削除ではコミット後に実体削除が走る")
+    void ac31_成功時は実体削除が走る() {
+        Long id = attachment(true);
+
+        service.deleteAttachment(id, ownerId);
+
+        assertThat(rowCount(id)).isZero();
+        verify(storageService, timeout(5000)).deleteAll(anyList());
+    }
+
+    private S3ObjectDeleteEventListener listenerTarget() {
+        return AopTestUtils.getUltimateTargetObject(deleteListener);
+    }
+
+    private BulletinAttachmentService serviceTarget() {
+        return AopTestUtils.getUltimateTargetObject(service);
     }
 
     private Long attachment(boolean claimed) {

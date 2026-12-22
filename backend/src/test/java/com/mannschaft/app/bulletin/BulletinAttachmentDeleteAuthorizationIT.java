@@ -364,11 +364,11 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    @DisplayName("AC-20: 未知 scopeType は返信一覧・一括既読でも 400 COMMON_001")
+    @DisplayName("AC-20: 未知 scopeType は返信一覧・既読化でも 400 COMMON_001")
     void ac20_返信と既読も400() throws Exception {
         for (MockHttpServletRequestBuilder request : List.of(
                 get("/api/v1/unknown/" + teamId + "/bulletin/threads/" + threadId + "/replies"),
-                post("/api/v1/unknown/" + teamId + "/bulletin/threads/read-all"))) {
+                post("/api/v1/unknown/" + teamId + "/bulletin/threads/" + threadId + "/read-status"))) {
             MvcResult result = perform(admin, request);
             assertThat(result.getResponse().getStatus()).isEqualTo(400);
             assertThat(code(result)).isEqualTo("COMMON_001");
