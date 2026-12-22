@@ -189,6 +189,7 @@ erDiagram
 | [billing](billing.md) | `billing_contract_operations` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `billing_contracts` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `billing_contracts` | `payer_user_id` | ID参照 | `users` |
+| [billing](billing.md) | `billing_handover_card_setups` | `user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_payer_handover_requests` | `cleanup_revert_approver_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_payer_handover_requests` | `new_payer_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_payer_handover_requests` | `old_payer_user_id` | ID参照 | `users` |

@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 27
+- テーブル数: 29
 - ビュー数: 0
 
 ## ER 図
@@ -80,6 +80,19 @@ erDiagram
         binary id PK
         bigint organization_id "ID参照"
         varchar psp_customer_ref UK
+    }
+    billing_handover_card_setups {
+        binary id PK
+        binary approval_id UK
+        binary handover_id FK
+        bigint user_id "ID参照"
+        varchar stripe_customer_id UK
+        varchar setup_intent_id UK
+    }
+    billing_handover_first_payment_attempts {
+        binary id PK
+        binary approval_id UK
+        binary handover_request_id FK
     }
     billing_invoice_adjustments {
         binary id PK
@@ -201,6 +214,9 @@ erDiagram
     users |o..o{ billing_contracts : "ID参照(FKなし) created_by"
     users |o..o{ billing_contracts : "ID参照(FKなし) payer_user_id"
     organizations |o..o{ billing_customers : "ID参照(FKなし) organization_id"
+    billing_payer_handover_requests ||--o{ billing_handover_card_setups : "handover_id"
+    users ||..o{ billing_handover_card_setups : "ID参照(FKなし) user_id"
+    billing_payer_handover_requests ||--o{ billing_handover_first_payment_attempts : "handover_request_id"
     billing_contract_operations |o--o{ billing_invoice_adjustments : "operation_id"
     billing_invoices ||--o{ billing_invoice_adjustments : "invoice_id"
     organizations |o..o{ billing_invoice_adjustments : "ID参照(FKなし) organization_id"
@@ -257,11 +273,18 @@ erDiagram
 | `billing_checkout_reconciliations` | `idempotency_id` | 参照先テーブルを特定できない |
 | `billing_contract_operations` | `target_change_id` | 参照先テーブルを特定できない |
 | `billing_contracts` | `handover_request_id` | 参照先テーブルを特定できない |
+| `billing_contracts` | `initial_card_registration_id` | 参照先テーブルを特定できない |
 | `billing_contracts` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_customers` | `scope_id` | 参照先テーブルを特定できない |
+| `billing_handover_card_setups` | `approval_id` | 参照先テーブルを特定できない |
+| `billing_handover_card_setups` | `payment_method_id` | 参照先テーブルを特定できない |
+| `billing_handover_card_setups` | `setup_intent_id` | 参照先テーブルを特定できない |
+| `billing_handover_card_setups` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
+| `billing_handover_first_payment_attempts` | `approval_id` | 参照先テーブルを特定できない |
 | `billing_invoices` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `checkout_approval_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `cleanup_revert_approval_id` | 参照先テーブルを特定できない |
+| `billing_payer_handover_requests` | `first_payment_approval_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `new_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `old_contract_id` | 参照先テーブルを特定できない |
 | `billing_payer_handover_requests` | `open_old_contract_id` | 参照先テーブルを特定できない |
@@ -502,6 +525,7 @@ erDiagram
 | `price_reconcile_reason` | `varchar(64)` | YES | NULL |  |
 | `price_reconcile_checked_at` | `datetime(6)` | YES | NULL |  |
 | `price_reconcile_requested_at` | `datetime(6)` | YES | NULL |  |
+| `initial_card_registration_id` | `binary(16)` | YES | NULL |  |
 
 ### `billing_customers`
 
@@ -521,6 +545,40 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+
+### `billing_handover_card_setups`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `binary(16)` | NO | （なし） |  |
+| `handover_id` | `binary(16)` | NO | （なし） |  |
+| `user_id` | `bigint unsigned` | NO | （なし） |  |
+| `session_hash` | `char(64)` | NO | （なし） |  |
+| `stripe_customer_id` | `varchar(100)` | YES | NULL |  |
+| `setup_intent_id` | `varchar(100)` | YES | NULL |  |
+| `payment_method_id` | `varchar(100)` | YES | NULL |  |
+| `brand` | `varchar(32)` | YES | NULL |  |
+| `last4` | `char(4)` | YES | NULL |  |
+| `confirmed_at` | `timestamp(6)` | YES | NULL |  |
+| `expires_at` | `timestamp(6)` | NO | （なし） |  |
+
+### `billing_handover_first_payment_attempts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `binary(16)` | NO | （なし） |  |
+| `handover_request_id` | `binary(16)` | NO | （なし） |  |
+| `approved_terms` | `json` | NO | （なし） |  |
+| `approved_at` | `timestamp(6)` | NO | （なし） |  |
+| `old_period_end` | `timestamp(6)` | NO | （なし） |  |
+| `next_period_start` | `timestamp(6)` | NO | （なし） |  |
+| `old_cancel_submitted_at` | `timestamp(6)` | YES | NULL |  |
+| `first_submitted_at` | `timestamp(6)` | YES | NULL |  |
+| `declined_at` | `timestamp(6)` | YES | NULL |  |
+| `expired_at` | `timestamp(6)` | YES | NULL |  |
+| `paid_stripe_invoice_ref` | `varchar(255)` | YES | NULL |  |
 
 ### `billing_invoice_adjustments`
 
@@ -634,6 +692,8 @@ erDiagram
 | `cleanup_revert_reapproval_required` | `tinyint(1)` | YES | NULL |  |
 | `cleanup_revert_next_charge_at` | `datetime(6)` | YES | NULL |  |
 | `cleanup_revert_approver_user_id` | `bigint unsigned` | YES | NULL |  |
+| `first_payment_approval_id` | `binary(16)` | YES | NULL |  |
+| `first_payment_declined_at` | `timestamp(6)` | YES | NULL |  |
 
 ### `billing_plan_approval_attempts`
 
