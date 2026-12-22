@@ -97,6 +97,15 @@ public class SupporterService {
         // Controller の事前検査と変更との競合の窓を閉じる。ロック順は users → スコープ行 → 申請・在籍の書き込み。
         // 在籍中の 409 SUPPORTER_002 は従来どおりこの関所より前で返す（既存の契約）。承認・一括承認には当てない。
         membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(scopeType, scopeId, userId);
+        // 在籍の再確認（CMP-261010-1127 検分 高）: 冒頭の在籍判定は users 行のロックより前の非ロック読みで、招待承諾
+        // （users 行 → 在籍を作る）がその間にコミットすると見落とす。users 行・スコープ行をロックした後に、在籍行を
+        // ロック付き（FOR UPDATE＝最新のコミット済み行を読む。REPEATABLE READ の非ロック読みは取引開始時点のスナップショットを
+        // 読むので使えない）で読み直し、在籍済みなら 409 SUPPORTER_002 にする（在籍と PENDING を併存させない）。
+        // ロック順は users → teams/organizations → memberships で、招待承諾（users → claim → teams → user_roles・memberships）・
+        // 承認（users → teams → 申請・在籍）・非公開化（teams → memberships）と同じ向き（ロック順の規則 teams → memberships）。
+        if (membershipService.isActiveMemberForUpdate(userId, scope, scopeId)) {
+            throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
+        }
 
         boolean autoApprove = getSettings(scopeType, scopeId).autoApprove();
 

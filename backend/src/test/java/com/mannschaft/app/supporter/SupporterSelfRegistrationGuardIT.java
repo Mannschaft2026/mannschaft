@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -241,11 +242,23 @@ class SupporterSelfRegistrationGuardIT extends AbstractSupporterScopeIT {
         for (MockHttpServletRequestBuilder request : closed) {
             Actor actor = request == closed.get(0) ? Actor.OUTSIDER : Actor.ADMIN;
             Resp resp = perform(request, scope, actor);
+            assertThat(resp.status()).as("%s", resp).isEqualTo(403);
             assertThat(resp.code()).as("%s", resp).isEqualTo("FEATURE_GATE_001");
         }
         assertThat(pendingApplications(scope)).as("閉鎖中に何も再開しない").isEqualTo(1);
         Resp detail = perform(get(base), scope, Actor.ADMIN);
         assertThat(detail.data().path("social").path("supporterCount").asLong()).isZero();
+
+        // 再開（管理 API で閉鎖キーを ON。キャッシュが落ちる）すると、閉鎖中に保存した ON がフォローに効く。
+        setAutoApprove(scope, true);
+        Resp reopen = performAs(put("/api/v1/system-admin/feature-flags/" + ExtendedScopeClosed.CLOSURE_KEY)
+                .with(user(String.valueOf(fixture.user(scope, Actor.SYSTEM_ADMIN))).roles("SYSTEM_ADMIN"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"isEnabled\":true}"), null);
+        assertThat(reopen.status()).as("%s", reopen).isEqualTo(200);
+        Long applicant = newUser();
+        Resp follow = performAs(post(base + "/follow"), applicant);
+        assertThat(follow.status()).as("再開後は閉鎖中に保存した ON が効く: %s", follow).isEqualTo(201);
+        assertThat(activeMemberships(scope, applicant)).isEqualTo(1);
     }
 
     // ───────── AC-24 関所の本数 ─────────
