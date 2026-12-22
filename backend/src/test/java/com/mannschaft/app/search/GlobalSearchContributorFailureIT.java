@@ -62,7 +62,10 @@ class GlobalSearchContributorFailureIT extends AbstractGlobalSearchIT {
                 @Override
                 public Object postProcessAfterInitialization(Object bean, String beanName) {
                     if (bean instanceof UserStatusLookupService real) {
-                        return Mockito.mock(UserStatusLookupService.class, Mockito.withSettings()
+                        // 本体が Spring のプロキシ（CGLIB サブクラス）になっていても spy できるよう、実体の型で mock する
+                        @SuppressWarnings("unchecked")
+                        Class<UserStatusLookupService> type = (Class<UserStatusLookupService>) real.getClass();
+                        return Mockito.mock(type, Mockito.withSettings()
                                 .spiedInstance(real)
                                 .defaultAnswer(invocation -> {
                                     if (FAIL_USER_STATUS_LOOKUP) {
