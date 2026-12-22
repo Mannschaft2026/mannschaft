@@ -1,14 +1,16 @@
 package com.mannschaft.app.payment.stripe;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.common.BusinessException;
 import com.stripe.model.Charge;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceCollection;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Subscription;
-import com.stripe.net.ApiResource;
+import com.stripe.model.StripeObject;
 import com.stripe.param.InvoiceListParams;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +28,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 class StripeHandoverFirstInvoiceEvidenceTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final long OLD_END = 1797906700L;
     private static final long FIRST_AT = 1797906732L;
     private static final long NEXT_AT = 1799116330L;
@@ -225,21 +228,28 @@ class StripeHandoverFirstInvoiceEvidenceTest {
     }
 
     private static <T> T decode(String json, Class<T> type) {
-        return ApiResource.GSON.fromJson(json, type);
+        return StripeObject.deserializeStripeObject(json, type, null);
     }
 
-    private static JsonObject object(String json) {
-        return JsonParser.parseString(json).getAsJsonObject();
+    private static ObjectNode object(String json) {
+        return (ObjectNode) parse(json);
     }
 
-    private static void change(JsonObject root, String path, String value) {
+    private static JsonNode parse(String json) {
+        try {
+            return JSON.readTree(json);
+        } catch (JsonProcessingException e) {
+            throw new AssertionError("Stripe の応答 fixture が不正です", e);
+        }
+    }
+
+    private static void change(ObjectNode root, String path, String value) {
         String[] keys = path.split("\\.");
-        var parent = (com.google.gson.JsonElement) root;
+        JsonNode parent = root;
         for (int index = 0; index < keys.length - 1; index++) {
             String key = keys[index];
-            parent = parent.isJsonArray() ? parent.getAsJsonArray().get(Integer.parseInt(key))
-                    : parent.getAsJsonObject().get(key);
+            parent = parent.isArray() ? parent.get(Integer.parseInt(key)) : parent.get(key);
         }
-        parent.getAsJsonObject().add(keys[keys.length - 1], JsonParser.parseString(value));
+        ((ObjectNode) parent).set(keys[keys.length - 1], parse(value));
     }
 }
