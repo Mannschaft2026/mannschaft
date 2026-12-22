@@ -89,8 +89,7 @@ class EscrowWebhookServiceRefundTest {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))
                 .willReturn(refundEvent("evt_r1", "re_1", 9_750L, 10_250L));
         // 存在判定（非ロック）→ escrow あり → 冪等ゲート消費。
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
-                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin("evt_r1", "charge.refunded", false)).willReturn(true);
         // 行ロックで escrow を取得（二重処理防止）。
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc"))
@@ -120,8 +119,7 @@ class EscrowWebhookServiceRefundTest {
     void partialRefund_partiallyRefunded() {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))
                 .willReturn(refundEvent("evt_r2", "re_2", 3_000L, 10_250L));
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
-                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin("evt_r2", "charge.refunded", false)).willReturn(true);
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc"))
                 .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
@@ -290,7 +288,7 @@ class EscrowWebhookServiceRefundTest {
         var event = refundEvent("evt_no_refund_reference", null, 3_000L, 10_250L);
         var escrow = escrow(EscrowStatus.CAPTURED);
         given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc")).willReturn(Optional.of(escrow));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin(event.eventId(), event.type(), false)).willReturn(true);
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc")).willReturn(Optional.of(escrow));
         given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
@@ -323,7 +321,7 @@ class EscrowWebhookServiceRefundTest {
             RefundEntity refund, EscrowRefundAttempt attempt) {
         var escrow = escrow(EscrowStatus.PARTIALLY_REFUNDED);
         given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc")).willReturn(Optional.of(escrow));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin(event.eventId(), event.type(), false)).willReturn(true);
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc")).willReturn(Optional.of(escrow));
         given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of(refund));
@@ -362,8 +360,7 @@ class EscrowWebhookServiceRefundTest {
 
     private void givenRefundEvent(StripePaymentProvider.EscrowWebhookEventInfo event, RefundEntity refund) {
         given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
-                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin(event.eventId(), "charge.refunded", false)).willReturn(true);
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc"))
                 .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
@@ -375,13 +372,13 @@ class EscrowWebhookServiceRefundTest {
     void duplicateEvent_noOp() {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))
                 .willReturn(refundEvent("evt_r1", "re_1", 10_000L, 10_250L));
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
-                .willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin("evt_r1", "charge.refunded", false)).willReturn(false);
 
         boolean handled = service.handleChargeRefunded("payload", "sig");
 
         assertThat(handled).isTrue();
+        verify(escrowTransactionRepository, never()).findByStripePaymentIntentId(any());
         verify(escrowTransactionRepository, never()).findByStripePaymentIntentIdForUpdate(any());
         verify(refundRepository, never()).save(any());
         verify(idempotencyService, never()).markProcessed(any(), any());
@@ -392,8 +389,7 @@ class EscrowWebhookServiceRefundTest {
     void alreadySucceeded_noOp() {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))
                 .willReturn(refundEvent("evt_r3", "re_3", 10_000L, 10_250L));
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc"))
-                .willReturn(Optional.of(escrow(EscrowStatus.REFUNDED)));
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(true);
         given(idempotencyService.tryBegin("evt_r3", "charge.refunded", false)).willReturn(true);
         given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_abc"))
                 .willReturn(Optional.of(escrow(EscrowStatus.REFUNDED)));
@@ -414,7 +410,7 @@ class EscrowWebhookServiceRefundTest {
     void noEscrow_returnsFalseForFallback() {
         given(stripePaymentProvider.constructEscrowEvent(any(), any()))
                 .willReturn(refundEvent("evt_r4", "re_4", 5_000L, 5_000L));
-        given(escrowTransactionRepository.findByStripePaymentIntentId("pi_abc")).willReturn(Optional.empty());
+        given(escrowTransactionRepository.existsByStripePaymentIntentId("pi_abc")).willReturn(false);
 
         boolean handled = service.handleChargeRefunded("payload", "sig");
 

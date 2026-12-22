@@ -124,7 +124,7 @@ public class EscrowWebhookService {
 
         // 対象 escrow が無ければ会費側へフォールバック（冪等ゲートは消費しない）。
         if (event.paymentIntentId() == null
-                || escrowTransactionRepository.findByStripePaymentIntentId(event.paymentIntentId()).isEmpty()) {
+                || !escrowTransactionRepository.existsByStripePaymentIntentId(event.paymentIntentId())) {
             log.info("charge.refunded だが対象 escrow なし。会費側へフォールバック: piId={}", event.paymentIntentId());
             return false;
         }
