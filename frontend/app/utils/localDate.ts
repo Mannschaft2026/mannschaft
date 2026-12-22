@@ -309,3 +309,17 @@ export function formatNumericLocalDateRange(
   const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
   return `${s}${sep}${e}`
 }
+
+/** 暦日の月をロケールに応じて表示する。 */
+export function formatCalendarMonth(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の曜日を表示する。 */
+export function formatCalendarWeekday(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { weekday: 'short', timeZone: 'UTC' }).format(d)
+}

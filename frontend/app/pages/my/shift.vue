@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { formatCalendarMonth, formatCalendarWeekday, toLocalDateString } from '~/utils/localDate'
 import type { MyConfirmedSlotResponse } from '~/types/shift'
 
 /**
@@ -13,8 +13,8 @@ import type { MyConfirmedSlotResponse } from '~/types/shift'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
-const { userTimezone } = useDatetime()
+const { t, locale } = useI18n()
+const { formatCalendarDay, formatCalendarDayRange, formatLocalDateRange, formatTimeRange } = useDatetime()
 const { error: showError } = useNotification()
 const { listMyConfirmedSlots } = useMyShiftApi()
 
@@ -90,18 +90,11 @@ const slotsByDate = computed(() => {
 
 // ---- 日付ユーティリティ ----
 function dateKey(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+  return toLocalDateString(d)
 }
 
 function todayKey(): string {
   return dateKey(new Date())
-}
-
-function formatTime(timeStr: string): string {
-  return timeStr.substring(0, 5)
 }
 
 // ---- 月次カレンダー生成 ----
@@ -139,14 +132,12 @@ const weekDates = computed((): Date[] => {
 
 // ---- ラベル ----
 const periodLabel = computed(() => {
-  if (viewMode.value === 'monthly') {
-    return dayjs.tz(currentDate.value, userTimezone.value).format('YYYY年M月')
-  }
-  const start = weekStart.value
-  const end = new Date(start)
+  if (viewMode.value === 'monthly') return formatCalendarMonth(dateKey(currentDate.value), locale.value)
+  const end = new Date(weekStart.value)
   end.setDate(end.getDate() + 6)
-  const fmt = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
-  return `${fmt(start)} 〜 ${fmt(end)}`
+  return weekStart.value.getFullYear() === end.getFullYear()
+    ? formatCalendarDayRange(dateKey(weekStart.value), dateKey(end))
+    : formatLocalDateRange(dateKey(weekStart.value), dateKey(end))
 })
 
 // ---- ナビゲーション ----
@@ -188,7 +179,7 @@ const selectedDateSlots = computed((): MyConfirmedSlotResponse[] => {
 
 const selectedDateFormatted = computed((): string => {
   if (!selectedDate.value) return ''
-  return dayjs.tz(selectedDate.value, userTimezone.value).format('M月D日 (ddd)')
+  return formatCalendarDay(selectedDate.value)
 })
 
 // ---- 交代依頼ダイアログ ----
@@ -206,7 +197,7 @@ function onSwapSubmitted() {
 }
 
 // ---- 週次の曜日ヘッダー ----
-const DOW_KEYS = ['月', '火', '水', '木', '金', '土', '日'] as const
+const weekdays = computed(() => weekDates.value.map(day => formatCalendarWeekday(dateKey(day), locale.value)))
 
 // ---- 使い方モーダル ----
 const showGuide = ref(false)
@@ -229,15 +220,12 @@ const showGuide = ref(false)
         >
           <div class="flex w-12 shrink-0 flex-col items-center">
             <span class="text-xs font-semibold text-surface-600 dark:text-surface-300">
-              {{ dayjs.tz(slot.slotDate, userTimezone).format('M/D') }}
-            </span>
-            <span class="text-[10px] text-surface-400">
-              {{ dayjs.tz(slot.slotDate, userTimezone).format('(ddd)') }}
+              {{ formatCalendarDay(slot.slotDate) }}
             </span>
           </div>
           <div class="min-w-0 flex-1">
             <p class="text-sm font-bold text-primary">
-              {{ formatTime(slot.startTime) }} 〜 {{ formatTime(slot.endTime) }}
+              {{ formatTimeRange(slot.startTime, slot.endTime) }}
             </p>
             <p class="truncate text-xs text-surface-500 dark:text-surface-400">
               {{ slot.teamName }}<template v-if="slot.positionName"> · {{ slot.positionName }}</template>
@@ -347,10 +335,10 @@ const showGuide = ref(false)
           <!-- 曜日ヘッダー -->
           <div class="mb-1 grid grid-cols-7 text-center">
             <div
-              v-for="dow in DOW_KEYS"
+              v-for="(dow, index) in weekdays"
               :key="dow"
               class="py-1 text-xs font-medium"
-              :class="dow === '土' ? 'text-blue-500' : dow === '日' ? 'text-red-500' : 'text-surface-500 dark:text-surface-400'"
+              :class="index === 5 ? 'text-blue-500' : index === 6 ? 'text-red-500' : 'text-surface-500 dark:text-surface-400'"
             >
               {{ dow }}
             </div>
@@ -396,9 +384,7 @@ const showGuide = ref(false)
                   class="mt-1 hidden sm:block"
                 >
                   <span class="block truncate rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary dark:bg-primary/20 dark:text-primary-300">
-                    {{ formatTime(slotsByDate.get(dateKey(day))![0]!.startTime) }}
-                    〜
-                    {{ formatTime(slotsByDate.get(dateKey(day))![0]!.endTime) }}
+                    {{ formatTimeRange(slotsByDate.get(dateKey(day))![0]!.startTime, slotsByDate.get(dateKey(day))![0]!.endTime) }}
                   </span>
                   <span
                     v-if="(slotsByDate.get(dateKey(day)) ?? []).length > 1"
@@ -440,7 +426,7 @@ const showGuide = ref(false)
               </span>
               <div class="min-w-0 flex-1 text-left">
                 <span class="text-sm font-medium text-surface-700 dark:text-surface-300">
-                  {{ dayjs.tz(day, userTimezone).format('M月D日 (ddd)') }}
+                  {{ formatCalendarDay(dateKey(day)) }}
                 </span>
                 <span
                   v-if="(slotsByDate.get(dateKey(day)) ?? []).length > 0"
@@ -480,7 +466,7 @@ const showGuide = ref(false)
                         </span>
                       </div>
                       <p class="text-sm font-medium text-surface-800 dark:text-surface-200">
-                        {{ formatTime(slot.startTime) }} 〜 {{ formatTime(slot.endTime) }}
+                        {{ formatTimeRange(slot.startTime, slot.endTime) }}
                       </p>
                       <p class="mt-0.5 text-xs text-surface-500 dark:text-surface-400">
                         {{ slot.scheduleName }}
@@ -548,7 +534,7 @@ const showGuide = ref(false)
 
                   <!-- 時刻 -->
                   <p class="text-sm font-semibold text-surface-800 dark:text-surface-200">
-                    {{ formatTime(slot.startTime) }} 〜 {{ formatTime(slot.endTime) }}
+                    {{ formatTimeRange(slot.startTime, slot.endTime) }}
                   </p>
 
                   <!-- スケジュール名 -->

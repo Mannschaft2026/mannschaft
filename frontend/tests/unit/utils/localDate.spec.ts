@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
+import { formatCalendarMonth, formatCalendarWeekday, toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -165,5 +165,19 @@ describe('formatNumericLocalDateRange（暦日の範囲を年付きの数値日�
   it('どちらかが空・不正なら空文字', () => {
     expect(formatNumericLocalDateRange('2026-02-30', '2026-03-01', 'ja')).toBe('')
     expect(formatNumericLocalDateRange(null, '2026-03-01', 'ja')).toBe('')
+  })
+})
+
+
+describe('シフトの暦日表示', () => {
+  it('端末TZに依らず年末の月と曜日を表示する', () => {
+    expect(formatCalendarMonth('2026-12-31', 'ja')).toBe('2026年12月')
+    expect(formatCalendarMonth('2026-12-31', 'en')).toBe('December 2026')
+    expect(formatCalendarWeekday('2026-12-31', 'ja')).toBe('木')
+    expect(formatCalendarWeekday('2026-12-31', 'en')).toBe('Thu')
+  })
+  it('不正な暦日は空文字を返す', () => {
+    expect(formatCalendarMonth('2026-02-30', 'ja')).toBe('')
+    expect(formatCalendarWeekday('', 'en')).toBe('')
   })
 })

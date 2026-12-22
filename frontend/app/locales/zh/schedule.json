@@ -1,5 +1,8 @@
 {
   "schedule": {
+    "operation": { "update": "更新日程", "create": "创建日程", "detail": "日程详情" },
+    "dayEvents": "{date}的日程",
+    "noDayEvents": "没有日程",
     "form": {
       "createEvent": "创建活动",
       "editEvent": "编辑活动",
