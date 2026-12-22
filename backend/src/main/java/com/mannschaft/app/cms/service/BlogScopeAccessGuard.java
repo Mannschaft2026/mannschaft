@@ -34,6 +34,8 @@ public class BlogScopeAccessGuard {
     private final ContentVisibilityChecker contentVisibilityChecker;
     /** スコープ管理者の判定（CMP-261202-1047。書込の門 {@code BlogPostViewAccessGuard#canWrite} と同じ判定）。 */
     private final AccessControlService accessControlService;
+    /** 個人ブログの持ち主の実在確認（CMP-261218-1621。退会者・不存在を同一 404 に畳む）。 */
+    private final com.mannschaft.app.auth.service.UserStatusLookupService userStatusLookupService;
 
     /** 詳細用に解決したスコープ。チーム・組織のどちらか一方、または両方 null（個人記事）。 */
     public record ResolvedScope(Long teamId, Long organizationId) {
@@ -92,6 +94,23 @@ public class BlogScopeAccessGuard {
             throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
         }
         return id;
+    }
+
+    /**
+     * 個人ブログ（一覧・詳細・{@code ?userId=} の詳細）の持ち主が退会していない実在ユーザーであることを確かめる
+     * （CMP-261218-1621 裁可 3）。
+     *
+     * <p>退会者（users 行なし＝パージ済み・論理削除済み＝退会受付中・ID 0）と不存在ユーザーは、3経路とも同一の
+     * {@link CmsErrorCode#POST_NOT_FOUND}（404）に畳む（存在秘匿。退会前の記事を旧 ID から辿らせない）。凍結など
+     * 未退会のユーザーは対象外。照会は1回（{@link com.mannschaft.app.auth.service.UserStatusLookupService#exists}）。</p>
+     *
+     * @param ownerUserId 個人ブログの持ち主のユーザー ID
+     * @throws BusinessException 退会者・不存在（{@link CmsErrorCode#POST_NOT_FOUND}、404）
+     */
+    public void assertPersonalBlogOwnerExists(Long ownerUserId) {
+        if (!userStatusLookupService.exists(ownerUserId)) {
+            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+        }
     }
 
     /**

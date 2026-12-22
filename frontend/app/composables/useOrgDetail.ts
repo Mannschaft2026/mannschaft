@@ -38,6 +38,12 @@ export interface OrgDetail {
   description?: string | null
 }
 
+/**
+ * 詳細の取り直し結果（CMP-261010-1127 AC-27。チームの fetchTeam と同形）。
+ *  ok 反映した / denied 403・404 で詳細を閉じた / failed その他の失敗（例外は投げない） / stale 後発・別スコープに追い越された
+ */
+export type OrgFetchResult = 'ok' | 'denied' | 'failed' | 'stale'
+
 export function useOrgDetail(orgId: Ref<string>) {
   const orgApi = useOrganizationApi()
   const notification = useNotification()
@@ -90,7 +96,7 @@ export function useOrgDetail(orgId: Ref<string>) {
    * - AC-11: 取得失敗が 403（権限喪失）のときは org を null にして保護された詳細表示を閉じる。
    */
   let fetchOrgSeq = 0
-  async function fetchOrg() {
+  async function fetchOrg(): Promise<OrgFetchResult> {
     const seq = ++fetchOrgSeq
     const requestedId = orgId.value
     const isCurrent = () => seq === fetchOrgSeq && orgId.value === requestedId
@@ -98,20 +104,22 @@ export function useOrgDetail(orgId: Ref<string>) {
     if (!quiet) loading.value = true
     try {
       const result = await orgApi.getOrganization(requestedId)
-      if (!isCurrent()) return
+      if (!isCurrent()) return 'stale'
       org.value = result.data as OrgDetail
       detailDenied.value = false
+      return 'ok'
     } catch (error) {
-      if (!isCurrent()) return
+      if (!isCurrent()) return 'stale'
       // 403/404 は共通の「見つかりません」表示（CMP-261125-1108）。トーストは出さない。
       // 404 の旧 slug（MOVED）解決は呼び出し側（loadShellData）が org=null を見て先に試す。
       if (isScopeNotFound(error)) {
         org.value = null
         detailDenied.value = true
-        return
+        return 'denied'
       }
       detailDenied.value = false
       handleApiError(error, '組織詳細取得')
+      return 'failed'
     } finally {
       // 後発の要求が無いときだけ解く（後発がある場合はその要求の完了で解く）
       if (seq === fetchOrgSeq) loading.value = false

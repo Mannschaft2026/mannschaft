@@ -42,6 +42,7 @@ R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#list
 R-aud-17	AUD	listActiveMemberIds	com.mannschaft.app.corkboard.ws.CorkboardStompAccess#filterPermitted	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-aud-18	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#restrictToTeamContentAudience	宛先	PR-N	TeamContentAudienceEquivalenceIT	移行済み
 R-aud-19	AUD	listActiveMemberIds	com.mannschaft.app.common.ScopeContentAccessGate#listActiveTeamStaffIds	対象外	PR-N	TeamContentAudienceCoverageTest	移行済み
+R-aud-20	AUD	listActiveMemberIds	com.mannschaft.app.common.ScopeContentAccessGate#filterOrganizationMembersWithoutExemption	対象外	PR-N	TeamContentAudienceCoverageTest	移行済み
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z4	BillingApiRuntimeAuthorizationTest	移行済み
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z4	BillingAuthorizationAnnotationTest	移行済み

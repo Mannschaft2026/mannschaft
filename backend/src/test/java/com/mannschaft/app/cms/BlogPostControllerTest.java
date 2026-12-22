@@ -74,6 +74,10 @@ class BlogPostControllerTest {
     @Mock
     private com.mannschaft.app.cms.service.BlogPostDuplicateService duplicateService;
 
+    /** 版の履歴の退会者 ID 秘匿（CMP-261218-1621 PR3）。 */
+    @Mock
+    private com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
+
     @InjectMocks
     private BlogPostController controller;
 

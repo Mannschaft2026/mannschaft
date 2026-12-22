@@ -419,7 +419,9 @@
         "record": "기록하기",
         "review": "돌아보기"
       }
-    }
+    },
+    "widgetExpand": "위젯 펼치기",
+    "widgetCollapse": "위젯 접기"
   },
   "swipeWidgets": {
     "preview": {
@@ -502,5 +504,32 @@
       "bulletinEmpty": "게시판 스레드가 없습니다",
       "unread": "읽지 않음"
     }
+  },
+  "timelineDashboard": {
+    "empty": "아직 게시물이 없습니다",
+    "loadMore": "더 불러오기",
+    "pin": "고정",
+    "unpin": "고정 해제",
+    "delete": "삭제",
+    "edited": " · 수정됨",
+    "originalDeleted": "원본 게시물이 삭제되었습니다",
+    "readMore": "더 읽기",
+    "watchVideo": "동영상 보기",
+    "votes": "{count}표",
+    "closed": " · 종료",
+    "until": " · {time}까지",
+    "repost": "재게시",
+    "repostConfirm": "이 게시물을 재게시할까요?",
+    "cancel": "취소",
+    "repostAction": "재게시하기",
+    "loadError": "타임라인을 불러오지 못했습니다",
+    "bookmarkError": "북마크하지 못했습니다",
+    "unpinned": "고정이 해제되었습니다",
+    "pinned": "고정되었습니다",
+    "pinError": "고정 작업에 실패했습니다",
+    "deleted": "게시물이 삭제되었습니다",
+    "deleteError": "삭제하지 못했습니다",
+    "reposted": "재게시했습니다",
+    "repostError": "재게시하지 못했습니다"
   }
 }

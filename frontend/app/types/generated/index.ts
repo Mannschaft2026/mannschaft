@@ -15781,6 +15781,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMonthlyCloseCorrectionHistory"];
+        put?: never;
+        post: operations["createMonthlyCloseCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections/{correctionId}/reversals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reverseMonthlyCloseCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -29134,7 +29166,7 @@ export interface paths {
         head?: never;
         /**
          * チーム更新（ADMIN/DEPUTY のみ）
-         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す
+         * @description 公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す。公開範囲か supporterEnabled を指定した要求は version を照合する（CMP-261010-1127。名前だけの要求は照合しない）。応答の metadata.version は更新後の版
          */
         patch: operations["updateTeam"];
         trace?: never;
@@ -30718,7 +30750,10 @@ export interface paths {
         delete: operations["deleteOrganization"];
         options?: never;
         head?: never;
-        /** 組織更新（ADMIN/DEPUTY のみ） */
+        /**
+         * 組織更新（ADMIN/DEPUTY のみ）
+         * @description 指定した項目だけを変える（null・未指定は変えない）。visibility は PUBLIC / PRIVATE、supporterEnabled はサポーターの自己登録の受け付け。要求全体で version を照合し、古ければ何も変えずに 409（CMP-261010-1127）。応答の metadata.version は更新後の版（値が変わらなければ版は進まない）
+         */
         patch: operations["updateOrganization"];
         trace?: never;
     };
@@ -38474,7 +38509,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** サポーター申請一覧（全ステータス） */
+        /**
+         * サポーター申請一覧（status 省略時は全ステータス）
+         * @description status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない
+         */
         get: operations["getSupporterApplications"];
         put?: never;
         post?: never;
@@ -42702,7 +42740,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** サポーター申請一覧（全ステータス） */
+        /**
+         * サポーター申請一覧（status 省略時は全ステータス）
+         * @description status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない
+         */
         get: operations["getSupporterApplications_1"];
         put?: never;
         post?: never;
@@ -53242,8 +53283,11 @@ export interface components {
             tags?: components["schemas"]["TagSummary"][];
         };
         BlogPostScopeDto: {
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID（投稿者が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）
+             */
+            authorId?: number | null;
             /** Format: int64 */
             organizationId?: number;
             /** @description 組織記事の組織 slug（組織記事以外・論理削除済み組織は null） */
@@ -53252,8 +53296,11 @@ export interface components {
             teamId?: number;
             /** @description チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null） */
             teamSlug: string | null;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。CMP-261218-1621）
+             */
+            userId?: number | null;
         };
         BlogPostSeriesDto: {
             /** Format: int64 */
@@ -57251,6 +57298,7 @@ export interface components {
             /** Format: int64 */
             confirmed_consumption_count?: number;
             consumed_amount?: number;
+            correction_delta_total?: number;
             /** Format: date-time */
             created_at?: string;
             /** Format: int64 */
@@ -59651,8 +59699,11 @@ export interface components {
         BlogSeriesResponse: {
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者の場合は null
+             */
+            createdBy: number | null;
             description?: string;
             /** Format: int64 */
             id?: number;
@@ -68780,6 +68831,77 @@ export interface components {
             released_amount?: number;
             /** Format: int32 */
             released_count?: number;
+        };
+        MonthlyCloseCorrectionRequest: {
+            added_line_id?: string;
+            command_id?: string;
+            /** Format: int64 */
+            consumption_id?: number;
+            content?: string;
+            /** Format: int64 */
+            expected_revision?: number;
+            hourly_rate?: number;
+            hours?: number;
+            kind?: string;
+            line_kind?: string;
+            reason?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: date */
+            work_date?: string;
+        };
+        ApiResponseShiftBudgetCorrectionView: {
+            data?: components["schemas"]["ShiftBudgetCorrectionView"];
+        };
+        ShiftBudgetCorrectionView: {
+            /** Format: int64 */
+            actor_user_id?: number;
+            /** Format: uuid */
+            added_line_id?: string;
+            after_amount?: number;
+            after_hourly_rate?: number;
+            after_hours?: number;
+            after_line_status?: string;
+            before_amount?: number;
+            before_hourly_rate?: number;
+            before_hours?: number;
+            before_line_status?: string;
+            /** Format: int64 */
+            budget_transaction_id?: number;
+            /** Format: int64 */
+            consumption_id?: number;
+            content?: string;
+            /** Format: date-time */
+            created_at?: string;
+            exact_delta?: number;
+            /** Format: uuid */
+            id?: string;
+            kind?: string;
+            line_kind?: string;
+            posted_delta?: number;
+            reason?: string;
+            /** Format: uuid */
+            reverses_correction_id?: string;
+            /** Format: int64 */
+            revision?: number;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: date */
+            work_date?: string;
+        };
+        MonthlyCloseReversalRequest: {
+            command_id?: string;
+            /** Format: int64 */
+            expected_revision?: number;
+            reason?: string;
         };
         AlertAcknowledgeRequest: {
             comment?: string;
@@ -84029,10 +84151,16 @@ export interface components {
             data?: components["schemas"]["UncountedShiftListResponse"];
         };
         UncountedShiftItem: {
+            add_available?: boolean;
+            hourly_rate?: number;
+            hours?: number;
+            /** Format: int64 */
+            shift_id?: number;
             /** Format: int64 */
             shift_schedule_id?: number;
             /** Format: int64 */
             slot_id?: number;
+            unavailable_reason?: string;
             /** Format: int64 */
             user_id?: number;
             /** Format: date */
@@ -84040,6 +84168,8 @@ export interface components {
         };
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
+            /** Format: int64 */
+            revision?: number;
         };
         ConsumptionSummaryResponse: {
             alerts?: components["schemas"]["AlertResponse"][];
@@ -84051,18 +84181,25 @@ export interface components {
             confirmed_amount?: number;
             consumed_amount?: number;
             consumption_rate?: number;
+            correction_delta_total?: number;
             flags?: string[];
             planned_amount?: number;
             remaining_amount?: number;
             status?: string;
         };
         HourlyRateConsumptionDto: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
             amount?: number;
             currency?: string;
             hourly_rate_snapshot?: number;
             hours?: number;
         };
         UserConsumptionDto: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
             amount?: number;
             currency?: string | null;
             hours?: number;
@@ -84109,6 +84246,36 @@ export interface components {
             items?: components["schemas"]["ConfirmedConsumptionItem"][];
             posted_amount?: number;
             releasable?: boolean;
+        };
+        ApiResponseShiftBudgetCorrectionHistoryView: {
+            data?: components["schemas"]["ShiftBudgetCorrectionHistoryView"];
+        };
+        ShiftBudgetCloseView: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
+            close_actor_kind?: string;
+            /** Format: int64 */
+            close_actor_user_id?: number;
+            /** Format: date-time */
+            closed_at?: string;
+            correction_delta_total?: number;
+            original_amount?: number;
+            /** Format: int32 */
+            original_line_count?: number;
+            posted_total?: number;
+            /** Format: int64 */
+            revision?: number;
+        };
+        ShiftBudgetCorrectionHistoryView: {
+            close?: components["schemas"]["ShiftBudgetCloseView"];
+            items?: components["schemas"]["ShiftBudgetCorrectionView"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
         };
         ApiResponseShiftBudgetAllocationOptionsResponse: {
             data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
@@ -84200,10 +84367,13 @@ export interface components {
             url?: string;
         };
         SearchHitAuthor: {
-            avatarUrl?: string;
-            displayName?: string;
-            /** Format: int64 */
-            id?: number;
+            avatarUrl: string | null;
+            displayName: string | null;
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）
+             */
+            id: number | null;
         };
         SearchHitScope: {
             /** Format: int64 */
@@ -89436,8 +89606,11 @@ export interface components {
             changeSummary?: string;
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
-            editorId?: number;
+            /**
+             * Format: int64
+             * @description 編集者のユーザー ID。退会者の場合は null
+             */
+            editorId: number | null;
             /** Format: int64 */
             id?: number;
             /** Format: int32 */
@@ -127125,6 +127298,93 @@ export interface operations {
             };
         };
     };
+    listMonthlyCloseCorrectionHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionHistoryView"];
+                };
+            };
+        };
+    };
+    createMonthlyCloseCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonthlyCloseCorrectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionView"];
+                };
+            };
+        };
+    };
+    reverseMonthlyCloseCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+                correctionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonthlyCloseReversalRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionView"];
+                };
+            };
+        };
+    };
     acknowledgeAlert: {
         parameters: {
             query?: never;
@@ -152331,7 +152591,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamResponse"];
                 };
             };
-            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
+            /** @description メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲・supporterEnabled を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -155289,8 +155549,26 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
                 };
             };
+            /** @description version が無い、または visibility などの値が不正（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
+                };
+            };
             /** @description 当該組織の ADMIN/DEPUTY でない */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseOrganizationResponse"];
+                };
+            };
+            /** @description version が古い（COMMON_003）。何も変更しない */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -168259,6 +168537,8 @@ export interface operations {
     getSupporterApplications: {
         parameters: {
             query: {
+                /** @description 絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -168271,6 +168551,15 @@ export interface operations {
         responses: {
             /** @description 取得成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSupporterApplicationResponse"];
+                };
+            };
+            /** @description status が定義されていない値（COMMON_001） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -174106,6 +174395,8 @@ export interface operations {
     getSupporterApplications_1: {
         parameters: {
             query: {
+                /** @description 絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態 */
+                status?: "PENDING" | "APPROVED" | "REJECTED";
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -174118,6 +174409,15 @@ export interface operations {
         responses: {
             /** @description 取得成功 */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSupporterApplicationResponse"];
+                };
+            };
+            /** @description status が定義されていない値（COMMON_001） */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

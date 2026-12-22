@@ -37,7 +37,8 @@ export interface SearchResult {
   /** 例 `{ title: [start, end] }`（プレーンテキスト基準） */
   highlights: Record<string, [number, number]>
   relevance: number | null
-  author: { id: number; displayName: string; avatarUrl: string | null } | null
+  /** 作者が退会者（受付中・パージ済み）のときは id・displayName・avatarUrl がすべて null（旧 ID は返らない） */
+  author: { id: number | null; displayName: string | null; avatarUrl: string | null } | null
   scope: { type: string; id: number; name: string } | null
   createdAt: string | null
   /** 遷移先の FE ルート。リンク不可は null */

@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "자동 축소 중"
-    }
+    },
+    "ariaLabel": "전체 탐색"
   }
 }

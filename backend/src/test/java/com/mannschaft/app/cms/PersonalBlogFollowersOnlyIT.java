@@ -454,7 +454,9 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
             updateUser("UPDATE users SET deleted_at = NOW() WHERE id = :id", a);
             assertThat(countUserFollows(f, a)).as("退会申請中もフォロー行は残す").isEqualTo(1);
             assertThat(status(userDetail(f, a, p.getSlug()))).isEqualTo(404);
-            assertThat(slugs(okList(f, a, 0, 20))).doesNotContain(p.getSlug());
+            // CMP-261218-1621: 退会受付中の作者の個人ブログ一覧は 404（CMS_001）。退会者の ID・記事を一覧で返さない
+            assertThat(mockMvc.perform(get(USER_LIST, a).param("page", "0").param("size", "20")
+                    .with(user(f.toString()))).andReturn().getResponse().getStatus()).isEqualTo(404);
 
             updateUser("UPDATE users SET deleted_at = NULL WHERE id = :id", a);
             assertThat(status(userDetail(f, a, p.getSlug()))).isEqualTo(200);
