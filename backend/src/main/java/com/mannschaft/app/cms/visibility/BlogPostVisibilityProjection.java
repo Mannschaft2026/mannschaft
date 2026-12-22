@@ -28,6 +28,7 @@ import com.mannschaft.app.common.visibility.VisibilityProjection;
  * @param visibilityTemplateId visibility_template_id（CUSTOM_TEMPLATE 用、null 可）
  * @param visibility           {@link Visibility} 値
  * @param status               {@link PostStatus} 値（status 軸ガード用）
+ * @param socialProfileId      social_profile_id（匿名名義の記事なら非 null。FOLLOWERS_ONLY を PRIVATE に倒す判定用）
  */
 public record BlogPostVisibilityProjection(
         Long id,
@@ -36,7 +37,8 @@ public record BlogPostVisibilityProjection(
         Long authorUserId,
         Long visibilityTemplateId,
         Visibility visibility,
-        PostStatus status) implements VisibilityProjection {
+        PostStatus status,
+        Long socialProfileId) implements VisibilityProjection {
 
     /**
      * {@code teamId / organizationId} 生値からスコープ種別を導出するファクトリ。
@@ -52,6 +54,7 @@ public record BlogPostVisibilityProjection(
      * @param visibilityTemplateId visibility_template_id
      * @param visibility           {@link Visibility} 値
      * @param status               {@link PostStatus} 値
+     * @param socialProfileId      social_profile_id（null 可）
      * @return scopeType / scopeId が導出された Projection
      */
     public static BlogPostVisibilityProjection of(
@@ -61,12 +64,13 @@ public record BlogPostVisibilityProjection(
             Long authorUserId,
             Long visibilityTemplateId,
             Visibility visibility,
-            PostStatus status) {
+            PostStatus status,
+            Long socialProfileId) {
         String scopeType = teamId != null ? "TEAM"
                 : (organizationId != null ? "ORGANIZATION" : null);
         Long scopeId = teamId != null ? teamId : organizationId;
         return new BlogPostVisibilityProjection(
                 id, scopeType, scopeId,
-                authorUserId, visibilityTemplateId, visibility, status);
+                authorUserId, visibilityTemplateId, visibility, status, socialProfileId);
     }
 }

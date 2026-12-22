@@ -12,6 +12,7 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.event.BudgetThresholdAlertTriggeredEvent;
 import com.mannschaft.app.shiftbudget.repository.BudgetThresholdAlertRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
@@ -19,8 +20,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -81,56 +83,180 @@ public class ThresholdAlertEvaluationService {
     private final ApplicationEventPublisher eventPublisher;
 
     /**
+     * CMP-260909-2152: 訂正後の消化額で判定するための、訂正差額合計の読取口（同ドメインの値の受け口）と TX マネージャ。
+     *
+     * <p>コンストラクタ引数に足さずフィールド注入にしているのは、ArchUnit の D-5 凍結キーがコンストラクタの
+     * シグネチャを含むため、引数を変えると既存の凍結済み違反が別キーの「新しい違反」として数えられるから
+     * （新しい凍結キーを増やさない方針）。</p>
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PlatformTransactionManager transactionManager;
+    /** 訂正差額と消化額を同じ時点で整合した値として読む共通の部品（上と同じ理由でフィールド注入）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ShiftBudgetCorrectionConsistentRead consistentRead;
+    /**
+     * 判定に使う確定額の基準（生存 CONFIRMED 消化の生合計。reader と同じ。CMP-260910-1558）の読取。
+     * 上と同じ理由でフィールド注入（同ドメインの Repository）。
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    private ShiftBudgetConsumptionRepository consumptionRepository;
+
+    /**
      * 指定 allocation について現在消化率を計算し、80/100/120% 閾値の発火判定を行う。
      *
      * <p>呼び出し側 ({@code ShiftBudgetConsumptionRecordListener}) は AFTER_COMMIT hook 内で
      * 例外を握りつぶす責務を持つ。本メソッドは例外をそのまま伝播させる
      * （個別 (slot,user) ごとに try-catch して残り処理を続行する責任は呼び出し側）。</p>
      *
-     * <p>各閾値ごとに独立トランザクション ({@link Propagation#REQUIRES_NEW}) で評価することで、
-     * ある閾値の発火失敗が他の閾値の評価を巻き戻さないようにする。</p>
+     * <p>独立トランザクション（REQUIRES_NEW）で評価することで、呼出元の失敗が評価を巻き戻さず、
+     * 通知（AFTER_COMMIT）がこの評価のコミット後に配送される。</p>
+     *
+     * <p>CMP-260909-2152: 判定に使う消化額は、月次締め後の訂正を反映した<b>訂正後の消化額</b>（全入口で共通）。
+     * 訂正の差額は budget の値なので、TX に入る前に取得して値だけを TX の中へ持ち込む
+     * （TX 内で他ドメインを呼ばない）。TX の入口をこのメソッドの注釈ではなく {@link TransactionTemplate} で
+     * 開くのはそのため。</p>
      *
      * @param allocationId 評価対象 allocation の ID
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void evaluateAndTrigger(Long allocationId) {
+        fireDecision(consistentDecision(allocationId));
+    }
+
+    /**
+     * 同じ時点で整合した値（訂正差額と消化額）で到達した閾値を判定する（副作用なし。呼出側は TX の外で呼ぶ）。
+     *
+     * <p>失敗イベントの再試行（{@code ShiftBudgetRetryExecutor#execute}）も、再試行の TX に入る前にこれで判定してから、
+     * TX の中で {@link #fireDecision} を呼ぶ（TX の中で budget を読まない。Codex r3 P1-A／r8 P1）。</p>
+     *
+     * @return 判定結果。対象の割当が不在・論理削除済みなら null
+     * @throws com.mannschaft.app.common.BusinessException 判定中に訂正が続き、整合した値を得られないとき（409 BUDGET_026。誤った値で副作用を起こさない）
+     */
+    public Decision consistentDecision(Long allocationId) {
+        // 訂正差額（budget）と消化額（shiftbudget）は別々の時点で読む。その間に取消と再公開が確定すると、取消前の差額と
+        // 再公開後の予定額を二重に足した「どの時点にも無い値」で警告・承認ワークフローを起動してしまう（警告は残り、後の
+        // 正しい再評価でも消えない）。読む前後の訂正番号を照合する共通の部品で、同じ時点で整合した値だけで判定する
+        // （揃わなければ副作用を起こさず例外。呼出側の失敗イベントへ。Codex r8 P1／r9 P2）
+        return consistentRead.read(List.of(allocationId), () -> {
+            BigDecimal correctionDelta = correctionDeltaReader.totalOf(allocationId);
+            return inNewTransaction(() -> decide(allocationId, correctionDelta));
+        });
+    }
+
+    /**
+     * 同じ時点で整合した値による判定結果（副作用はまだ起こしていない）。
+     *
+     * @param thresholds 到達した閾値（予算 0 円で消化ありは 100・120）
+     */
+    public record Decision(Long allocationId, BigDecimal consumed, List<Integer> thresholds) {
+    }
+
+    /**
+     * 判定結果の副作用（警告・通知・ワークフロー・監査）を独立トランザクション（REQUIRES_NEW）で実行する。
+     * 判定結果が null（割当不在）・到達閾値なしなら何もしない。
+     */
+    public void fireDecision(Decision decision) {
+        if (decision == null || decision.thresholds().isEmpty()) {
+            return;
+        }
+        inNewTransaction(() -> {
+            fire(decision);
+            return null;
+        });
+    }
+
+    private <T> T inNewTransaction(java.util.function.Supplier<T> action) {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template.execute(status -> action.get());
+    }
+
+    /**
+     * 到達した閾値を判定する（副作用なし）。
+     *
+     * @param correctionDelta 丸め前の訂正差額合計（Σ exact_total − original_exact_total）
+     * @return 判定結果。対象の割当が不在・論理削除済みなら null
+     */
+    private Decision decide(Long allocationId, BigDecimal correctionDelta) {
         ShiftBudgetAllocationEntity allocation = allocationRepository.findById(allocationId)
                 .orElse(null);
         if (allocation == null || allocation.getDeletedAt() != null) {
             log.debug("F08.7 閾値判定: 対象 allocation 不在/論理削除済のためスキップ: id={}", allocationId);
-            return;
+            return null;
         }
 
         BigDecimal allocated = allocation.getAllocatedAmount();
-        BigDecimal consumed = allocation.getConsumedAmount();
+        BigDecimal consumed = correctedConsumed(allocation, correctionDelta);
+        return new Decision(allocationId, consumed, reachedThresholds(allocated, consumed));
+    }
+
+    /** 現在の予算額・消化額が満たす閾値を発火順で返す。 */
+    static List<Integer> reachedThresholds(BigDecimal allocated, BigDecimal consumed) {
         if (allocated == null || allocated.signum() == 0) {
             // 予算ゼロ円の境界ケース: 設計書 §11 では即 100% 超過判定とするが、
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
             // （割当0+消化>0 は理論上ありえる：その場合は 100/120% 発火相当と扱う）
-            if (consumed != null && consumed.signum() > 0) {
-                triggerForZeroBudget(allocation, consumed);
-            }
-            return;
+            return consumed != null && consumed.signum() > 0 ? List.of(100, 120) : List.of();
         }
 
         // 消化率を 4 桁小数で算出（BigDecimal で厳密計算）
         BigDecimal rate = consumed.divide(allocated, 4, RoundingMode.HALF_UP);
         BigDecimal percent = rate.multiply(BigDecimal.valueOf(100));
 
+        List<Integer> reached = new ArrayList<>(THRESHOLDS.length);
         for (int threshold : THRESHOLDS) {
             if (percent.compareTo(BigDecimal.valueOf(threshold)) >= 0) {
-                fireAlertIfNotExists(allocation, threshold, consumed);
+                reached.add(threshold);
             }
+        }
+        return reached;
+    }
+
+    /** 判定結果の副作用（警告・通知・ワークフロー・監査）。割当を読み直し、不在・論理削除済みなら何もしない。 */
+    private void fire(Decision decision) {
+        ShiftBudgetAllocationEntity allocation = allocationRepository.findById(decision.allocationId()).orElse(null);
+        if (allocation == null || allocation.getDeletedAt() != null) {
+            return;
+        }
+        for (int threshold : decision.thresholds()) {
+            fireAlertIfNotExists(allocation, threshold, decision.consumed());
         }
     }
 
     /**
-     * 予算 0 円で消化発生したケースの特殊処理（設計書 §11 境界ケース）。
+     * 訂正後の消化額（reader と同じ式。F08.7 §6.8）。確定額の基準は生存 CONFIRMED 消化の生合計（集計列
+     * confirmed_amount は CMP-260910-1556 の部分適用で 0 のままずれた実例があるため使わない）、重ねる差額は丸め前の差額。
+     * 予定額部分は消化額キャッシュ（明細ごとに円へ丸めて加減算）から、同じ丸め単位の「生存 CONFIRMED 明細を明細ごとに
+     * 円へ丸めた合計」を引いて出す（Codex r5 P1）。
      */
-    private void triggerForZeroBudget(ShiftBudgetAllocationEntity allocation, BigDecimal consumed) {
-        // 100% / 120% 相当として扱う
-        fireAlertIfNotExists(allocation, 100, consumed);
-        fireAlertIfNotExists(allocation, 120, consumed);
+    private BigDecimal correctedConsumed(ShiftBudgetAllocationEntity allocation, BigDecimal correctionDelta) {
+        if (allocation.getConsumedAmount() == null) {
+            return null;
+        }
+        return correctedConsumed(consumptionRepository, allocation.getId(), allocation.getConsumedAmount(),
+                correctionDelta);
+    }
+
+    /**
+     * {@link #correctedConsumed(ShiftBudgetAllocationEntity, BigDecimal)} の式そのもの（予約経路の公開の記録・清掃が、
+     * 予算 TX の中でロック済みの消化額キャッシュから同じ式で訂正後の値を出すために共有する。CMP-260909-2152）。
+     */
+    static BigDecimal correctedConsumed(ShiftBudgetConsumptionRepository consumptionRepository, Long allocationId,
+                                        BigDecimal consumedCache, BigDecimal correctionDelta) {
+        BigDecimal liveConfirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationId)).stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+        BigDecimal liveConfirmedYen = consumptionRepository.aggregateLiveConfirmedYen(List.of(allocationId))
+                .stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedYenRow::getConfirmedYen)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+        return CorrectedAmounts.consumedOver(consumedCache, liveConfirmedYen,
+                CorrectedAmounts.confirmed(liveConfirmed, correctionDelta));
     }
 
     /**

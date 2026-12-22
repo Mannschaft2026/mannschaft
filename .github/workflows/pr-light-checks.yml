@@ -12,7 +12,7 @@
 # 検査の中身・バージョン固定・起動範囲は従来のまま（弱めていない）。
 #
 # 起動範囲（従来と同一）:
-#   - 秘密情報スキャン（gitleaks）: 全 PR
+#   - 秘密情報スキャン（gitleaks）: 全 PR・全 merge group。必須チェックにするため独立ジョブ「Secret Scan (gitleaks)」（secret-scan）に分けた（2026-12-16）
 #   - Harness / Worktree guard / FE lockfile: main 向け PR のみ（それ以外は step を skip し、ジョブは成功）
 #   - FE lockfile の重い検査は frontend/package-lock.json か frontend/package.json に変更があるときだけ
 #   paths フィルタを使わない理由は docs/development/ci_required_check_paths_filter_trap.md を参照。
@@ -80,7 +80,7 @@ jobs:
       TARGETS_MAIN: ${{ (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
 
     steps:
-      # 全検査が使う唯一の checkout。lockfile の base 比較と gitleaks の範囲指定が全履歴を要するため
+      # このジョブの全検査が使う唯一の checkout。lockfile の base 比較が全履歴を要するため
       # fetch-depth: 0 に揃える（Harness / Worktree guard は従来の浅い checkout でも同じ結果になる）。
       - name: Checkout PR merge result（履歴を含めて取得）
         uses: actions/checkout@v4
@@ -107,6 +107,7 @@ jobs:
           scripts/harness-benchmark.test.mjs
           scripts/completion-evidence.test.mjs
           scripts/guard-coverage.test.mjs
+          scripts/authz-matrix-patrol-aggregate.test.mjs
           backend/scripts/cmp0159-e2e-scripts.test.cjs
           scripts/boundary-coordination.test.mjs
           scripts/unicode-checkout.test.mjs
@@ -198,74 +199,7 @@ jobs:
           python3 docs/features/early_release/scripts/scope_in_closed_links.py --check
           python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_scope_in_closed_links.py' -v
 
-      # -----------------------------------------------------------------------
-      # 秘密情報スキャン（gitleaks）PR 差分（全 PR が対象）
-      # バイナリ・レポートをワークスペース直下に置くため、Harness / Worktree guard の後に走らせる。
-      # -----------------------------------------------------------------------
-      - name: "[gitleaks] バイナリを取得"
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          curl -sSL -o gitleaks.tar.gz \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          tar -xzf gitleaks.tar.gz gitleaks
-          chmod +x gitleaks
-          ./gitleaks version
-
-      - name: "[gitleaks] 秘密情報スキャンの実Git回帰試験"
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: python3 scripts/test-secret-scan.py ./gitleaks
-
-      # pull_request は PR の base..head（PR のコミット）、merge_group は merge_group.base_sha..head_sha（このエントリ自身の差分）。
-      - name: "[gitleaks] 走査範囲を決定（ベース〜HEAD 差分）"
-        if: ${{ !cancelled() }}
-        id: range
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          case "$EVENT_NAME" in
-            pull_request|merge_group) ;;
-            *) echo "::error::想定外のイベント ${EVENT_NAME} では走査範囲を決められない"; exit 1 ;;
-          esac
-          # 空・不正な SHA で範囲を作ると走査が空振りしうるため、40桁の SHA でなければ赤にする。
-          for name in BASE_SHA HEAD_SHA; do
-            if ! [[ "${!name}" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::${name} が40桁の SHA ではない（${EVENT_NAME}）"
-              exit 1
-            fi
-          done
-          echo "log_opts=${BASE_SHA}..${HEAD_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: "[gitleaks] 実行（差分スキャン・ログに秘密を出力しない）"
-        if: ${{ !cancelled() }}
-        id: gitleaks
-        run: |
-          set -euo pipefail
-          # gitleaks 8.28.0はgit logの不正revisionを成功扱いするため、範囲だけを先に検証する。
-          git log --format= --max-count=0 "${{ steps.range.outputs.log_opts }}" > /dev/null
-          mkdir -p reports
-          ./gitleaks detect \
-            --source . \
-            --config .gitleaks.toml \
-            --log-opts="--diff-merges=first-parent ${{ steps.range.outputs.log_opts }}" \
-            --redact \
-            --report-format sarif \
-            --report-path reports/gitleaks-diff.sarif \
-            --exit-code 1 \
-            --verbose
-
-      - name: "[gitleaks] スキャンレポートをアップロード"
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: gitleaks-diff-report-${{ github.run_number }}
-          path: reports/gitleaks-diff.sarif
-          retention-days: 30
-          if-no-files-found: ignore
+      # 秘密情報スキャン（gitleaks）は必須チェック化のため独立ジョブ secret-scan（「Secret Scan (gitleaks)」）へ移した（下）。
 
       # -----------------------------------------------------------------------
       # FE lockfile 検証（CMP-260822-1006。main 向け PR で lockfile / package.json に変更があるときだけ）
@@ -440,3 +374,93 @@ jobs:
           node -v
           npm -v
           npm ci
+
+  # ===========================================================================
+  # 秘密情報スキャン（gitleaks）— main の必須チェック「Secret Scan (gitleaks)」（2026-12-16 マスター裁可）
+  # ===========================================================================
+  # 経緯: 従来は上の「PR 軽量検査」ジョブの一 step だったが、「PR 軽量検査」は必須チェックではないため、
+  # 秘密情報スキャンが赤の PR（#5721）がそのまま main に入り、後続 PR が巻き込まれた。必須チェックにするため
+  # 独立ジョブに切り出した（PR 軽量検査の他の検査は必須にしない）。
+  # - pull_request と merge_group の両方で、paths フィルタ・job-level if 無しで必ず走り結果を返す
+  #   （必須チェックが報告されないと PR・merge queue が永久 pending になる。docs/development/ci_required_check_paths_filter_trap.md）。
+  # - 走査範囲は pull_request が PR の base..head、merge_group が merge_group.base_sha..head_sha（このエントリ自身の差分）。
+  # - check 名「Secret Scan (gitleaks)」は main の Ruleset の required status checks と結び付いている。改名は全 PR の恒久ブロックになる。
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # gitleaks の範囲指定（base..head）が全履歴を要するため fetch-depth: 0。
+      - name: Checkout PR merge result（履歴を含めて取得）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # -----------------------------------------------------------------------
+      # 秘密情報スキャン（gitleaks）PR 差分（全 PR・全 merge group が対象）
+      # -----------------------------------------------------------------------
+      - name: "[gitleaks] バイナリを取得"
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          curl -sSL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          tar -xzf gitleaks.tar.gz gitleaks
+          chmod +x gitleaks
+          ./gitleaks version
+
+      - name: "[gitleaks] 秘密情報スキャンの実Git回帰試験"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: python3 scripts/test-secret-scan.py ./gitleaks
+
+      # pull_request は PR の base..head（PR のコミット）、merge_group は merge_group.base_sha..head_sha（このエントリ自身の差分）。
+      - name: "[gitleaks] 走査範囲を決定（ベース〜HEAD 差分）"
+        if: ${{ !cancelled() }}
+        id: range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request|merge_group) ;;
+            *) echo "::error::想定外のイベント ${EVENT_NAME} では走査範囲を決められない"; exit 1 ;;
+          esac
+          # 空・不正な SHA で範囲を作ると走査が空振りしうるため、40桁の SHA でなければ赤にする。
+          for name in BASE_SHA HEAD_SHA; do
+            if ! [[ "${!name}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::${name} が40桁の SHA ではない（${EVENT_NAME}）"
+              exit 1
+            fi
+          done
+          echo "log_opts=${BASE_SHA}..${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: "[gitleaks] 実行（差分スキャン・ログに秘密を出力しない）"
+        if: ${{ !cancelled() }}
+        id: gitleaks
+        run: |
+          set -euo pipefail
+          # gitleaks 8.28.0はgit logの不正revisionを成功扱いするため、範囲だけを先に検証する。
+          git log --format= --max-count=0 "${{ steps.range.outputs.log_opts }}" > /dev/null
+          mkdir -p reports
+          ./gitleaks detect \
+            --source . \
+            --config .gitleaks.toml \
+            --log-opts="--diff-merges=first-parent ${{ steps.range.outputs.log_opts }}" \
+            --redact \
+            --report-format sarif \
+            --report-path reports/gitleaks-diff.sarif \
+            --exit-code 1 \
+            --verbose
+
+      - name: "[gitleaks] スキャンレポートをアップロード"
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gitleaks-diff-report-${{ github.run_number }}
+          path: reports/gitleaks-diff.sarif
+          retention-days: 30
+          if-no-files-found: ignore

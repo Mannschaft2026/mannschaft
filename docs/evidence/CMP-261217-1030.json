@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-1030",
+  "scope": "app",
+  "implementation": {
+    "pr": 5933,
+    "sha": "b73d4c6453e8eefd1b50c4cc7cbd1aa36b3d4a2d",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 49960753596,
+        "baseEvidenceRunIds": [49974286372],
+        "fixPr": 5941,
+        "reason": "npm audit ステップは success（vite 7.3.8 で critical 解消）。落ちたのは後続の Unit test (vitest) で、main 由来の既存の赤 4 ファイル: チャット 3 本（#5915 以降、CMP-261217-1236、#5941 で修正）と settings-index-calendar-sync-link.spec.ts（CMP-261217-0858、#5920 で修正）。#5933 は vite の版上げだけ。照合に使う fixPr は #5941 で、カレンダー連携 spec の赤は #5920 で直っている。main の push run 49974286372（d8e9634625、#5920・#5933 を含み #5941 を含まない）が同じステップでチャット 3 本だけで落ち、#5941 のマージ後の main run 49977053326 で緑"
+      },
+      {
+        "check": "Smoke E2E (F15.4 + F22.1 + 拡大予定)",
+        "failedRunId": 49960753580,
+        "baseEvidenceRunIds": [49958847531, 49962612516],
+        "fixPr": 5920,
+        "reason": "F22.1-11 だけが落ちた（main 由来、CMP-261217-0858、#5920 で修正）"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "vite（直接依存。推移依存も同じ 1 本に集約）を修正版 7.3.8 以上（同じメジャー内）へ引き上げ、除外を足さずに node scripts/audit-with-exemption.mjs が通り、FE の Install ジョブの npm audit が緑になる",
+      "tests": [
+        {
+          "name": "npm ls vite（全経路 7.3.8）/ node scripts/audit-with-exemption.mjs（high/critical 0 件）/ Frontend CI Install の npm audit ステップ（PR run 49960753596・main run 49977053326 で success）",
+          "evidence": "docs/evidence/CMP-261217-1030-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "FE の lint・vitest・build が通る",
+      "tests": [
+        {
+          "name": "Frontend CI Install（vitest）・Docker ビルド検証（本番イメージの起動と HTTP 応答）が main run 49977053326 で success、Lighthouse CI（本番相当の build）が PR head で success",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49977053326"
+        },
+        {
+          "name": "vite 7.3.8 の nuxt build（本番 .output）と実 BE での画面確認 13 観点（遷移・動的 import・SSR 再読込・i18n ja/en/de・PWA/Service Worker・404・ロール横断・390px）",
+          "evidence": "docs/evidence/CMP-261217-1030-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49960753730 },
+    { "runId": 49960753564 },
+    { "runId": 49960753658 },
+    { "runId": 49960753480 },
+    { "runId": 49960753496 },
+    { "runId": 49960753536 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5933"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1030-real.md",
+      "summary": "2026-12-17、origin/main ccb6b89772（#5933 を含む、vite 7.3.8）を npm ci・nuxt build した本番 .output を node で起動し、実 BE（専用 MySQL/Valkey）と組み合わせて Playwright で 13 観点を確認。未ログイン・ADMIN・MEMBER・他チーム ADMIN のログイン・遷移・動的 import・SSR 再読込・URL 直打ち・i18n（ja/en/de）・PWA（manifest・SW 登録と制御・precache 1,771 件）・404・390px で、資産の失敗・5xx・例外なし。閉鎖キー OFF で出た 403 は版上げと無関係の既存課題として CMP-261217-1504 に起票。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1030-exploratory.md",
+      "summary": "版上げ前後のビルド出力（ファイル数・サイズ分布が一致）、nuxt dev のループバック起動・HMR・エラー画面・CSP を探索。版上げ起因の異常なし。dev の待受が広い既存の構成（server HMR が 0.0.0.0:24678、allowedHosts: true、既定 host '::'）を CMP-261217-1503 に起票。脆弱性の悪用試験は行わない。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "vite 7.3.7 に critical の GHSA-p4f5-76q4-ffq7 が公開され、Frontend CI の npm audit を「許可されない脆弱性: critical vite」で失敗させる",
+      "test": "node scripts/audit-with-exemption.mjs / Frontend CI Install（npm audit ステップ）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49959441483",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49977053326"
+    }
+  ]
+}

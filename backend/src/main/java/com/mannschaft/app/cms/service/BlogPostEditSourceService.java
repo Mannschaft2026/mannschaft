@@ -7,6 +7,7 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -47,7 +48,9 @@ public class BlogPostEditSourceService {
     public BlogPostResponse getEditablePostById(Long postId, Long userId) {
         BlogPostEntity entity = postRepository.findById(postId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        // 読取の経路なので写しの書込封鎖（409 CMS_008）は掛けない（書込の門の判定だけを使う）
+        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, entity, userId,
+                BlogPostViewAccessGuard.canWrite(accessControlService, entity, userId), CommonErrorCode.COMMON_002);
         return cmsMapper.toBlogPostResponse(entity);
     }
 }

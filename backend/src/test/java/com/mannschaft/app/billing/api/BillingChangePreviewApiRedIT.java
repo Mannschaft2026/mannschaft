@@ -1,20 +1,31 @@
 package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingChangePreviewEntity;
+import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
+import com.mannschaft.app.billing.BillingPricePromotionService;
+import com.mannschaft.app.billing.BillingPriceVersionEntity;
+import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.BillingProductKind;
+import com.mannschaft.app.billing.EntitlementScopeKind;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,6 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("PR6b-1 事前見積り API（A群 AC-1〜24・試練 red）")
 class BillingChangePreviewApiRedIT extends AbstractBillingPlanChangeApiIT {
 
+    @Autowired private BillingPricePromotionService promotionService;
+    @Autowired private BillingPriceVersionRepository priceVersions;
+    @Autowired private JdbcTemplate jdbcTemplate;
+
     @BeforeEach
     void setUp() {
         seedUpgradableContract("preview");
@@ -40,6 +55,48 @@ class BillingChangePreviewApiRedIT extends AbstractBillingPlanChangeApiIT {
     @AfterEach
     void tearDown() {
         cleanupScope();
+    }
+
+    @Test
+    void previewSeesPromotionCommittedAfterItsContractRead() throws Exception {
+        transactionTemplate.executeWithoutResult(tx -> {
+            BillingPriceBandVersionEntity band = entityManager.find(BillingPriceBandVersionEntity.class, toBandId);
+            BillingPriceVersionEntity version =
+                    entityManager.find(BillingPriceVersionEntity.class, band.getPriceVersionId());
+            version.setStatus(BillingPriceVersionStatus.SCHEDULED);
+            band.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        });
+
+        long expectedContractVersion = contractVersion();
+        String idempotencyKey = newKey();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var pending = transactionTemplate.execute(tx -> {
+                priceVersions.findAllForUpdate(BillingProductKind.PLAN, TO_PLAN_KEY, EntitlementScopeKind.USER);
+                Long blockerConnection = jdbcTemplate.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                var worker = executor.submit(() ->
+                        preview(userId, contractId, TO_PLAN_KEY, expectedContractVersion, idempotencyKey)
+                                .andExpect(status().isCreated()).andReturn());
+
+                // 見積りが契約を読んで価格行を待つ間に、別トランザクションの昇格を確定する。
+                await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(25)).until(() ->
+                        jdbcTemplate.queryForObject("""
+                                SELECT EXISTS(
+                                    SELECT 1 FROM performance_schema.data_lock_waits waits
+                                    JOIN performance_schema.threads blocker
+                                      ON blocker.THREAD_ID = waits.BLOCKING_THREAD_ID
+                                    WHERE blocker.PROCESSLIST_ID = ?
+                                )
+                                """, Boolean.class, blockerConnection));
+                assertThat(promotionService.promoteDue(
+                        BillingProductKind.PLAN, TO_PLAN_KEY, EntitlementScopeKind.USER, clock.instant()))
+                        .isTrue();
+                return worker;
+            });
+            MvcResult result = pending.get(10L, TimeUnit.SECONDS);
+
+            UUID previewId = UUID.fromString(body(result).path("data").path("previewId").asText());
+            assertThat(reloadPreview(previewId).getToPriceBandVersionId()).isEqualTo(toBandId);
+        }
     }
 
     // ═════════ AC-1 / AC-3: 正常系（陽性対照そのもの） ═════════

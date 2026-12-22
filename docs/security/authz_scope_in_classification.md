@@ -1,7 +1,7 @@
 # 認可の5区分 分類台帳（範囲内 API 全行）
 
 > 戦役: CMP-261216-0851「認可の根治 第一陣」
-> 台帳本体: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（624 行）
+> 台帳本体: [`authz_scope_in_classification.tsv`](authz_scope_in_classification.tsv)（988 行。陣 A4-5 T1 の抽出是正で 373 行を追加・10 行を削除）
 > 検査: `node scripts/authz-scope-in-classification-check.mjs [--strict]`
 > 区分の定義: 絵図隊の `docs/security/authz_entry_contract_map.md` §1（PR #5860）。**本書と台帳は、その定義が main に入っていることを前提にする。**
 
@@ -22,6 +22,7 @@
 
 1. `MARKER`: `SecurityConfig` の `permitAll()` に一致、または `@IntentionallyPublic` → `PUBLIC`。`@SelfScopedEndpoint` → `SELF`。`hasRole('SYSTEM_ADMIN')`（`SecurityConfig` または `@PreAuthorize`）→ `ADMIN`。`@PreAuthorize` の `isScopeAdmin`・`adminRoleChecker` → `ADMIN`。
 2. `CODE_READ`: 残りの行は、Controller から Service・門まで呼び出しをたどって、権限名を引数に取る判定（`hasPermission` 系）→ `DELEGATED`、ロール ADMIN（権限名なし）を要求する門 → `ADMIN`、在籍・ロール下限・資源の可視性だけの門 → `SCOPE_MEMBER`、`SecurityUtils.getCurrentUserId()` だけで自分の行に絞るもの → `SELF` とした。機械走査で候補の門を洗い出したあと、型ごとに代表の Service・門を読んで確かめた。`SELF` かつ `CODE_READ` の111行は、ハンドラから Service・門まで呼び出しをたどって所属・在籍・ロールの検査が無いことを確かめ、根拠欄の末尾に `;VERIFIED` を付けた（確認の結果、所属検査があった6行は `SCOPE_MEMBER` に直した）。`SCOPE_MEMBER`・`ADMIN`・`DELEGATED` の `CODE_READ` 行は機械走査と代表読みまでで、`VERIFIED` は付けていない。巡回試験で食い違いが出たら台帳側を疑うこと。
+   - 陣 A4-5 T1（CMP-261201-2347）の抽出是正で範囲内に新たに出た 373 行も同じ手順で CODE_READ（一部 MARKER・MAP）で分類した。`;VERIFIED` は同じ規則で `SELF` かつ `CODE_READ` の行（42 行）にだけ付け、他の区分の行からは外した。
 3. `MAP`: 掲示板・タイムラインは、絵図隊の対応表（`authz_entry_contract_map.md` §2）の区分をそのまま採った。
 
 ### 区分を当てはめるときの取り決め

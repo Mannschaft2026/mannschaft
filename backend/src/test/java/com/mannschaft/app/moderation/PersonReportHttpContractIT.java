@@ -46,6 +46,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     private static final long ACTOR = 9312301L;
     private static final long TARGET = 9312302L;
     private long teamId;
+    private String platformReportId;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired AuthTokenService tokens;
@@ -79,6 +80,12 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         new TransactionTemplate(txManager).executeWithoutResult(status -> {
             Number table = (Number) em.createNativeQuery("select count(*) from information_schema.tables where table_schema = database() and table_name = 'person_reports'").getSingleResult();
             if (table.longValue() != 0) {
+                if (platformReportId != null) {
+                    em.createNativeQuery("delete from person_report_history where report_id = UNHEX(REPLACE(:id, '-', ''))")
+                        .setParameter("id", platformReportId).executeUpdate();
+                    em.createNativeQuery("delete from person_reports where id = UNHEX(REPLACE(:id, '-', ''))")
+                        .setParameter("id", platformReportId).executeUpdate();
+                }
                 em.createNativeQuery("delete from person_report_history where report_id in (select id from person_reports where scope_type = 'TEAM' and scope_id = :team)")
                     .setParameter("team", teamId).executeUpdate();
                 em.createNativeQuery("delete from person_reports where scope_type = 'TEAM' and scope_id = :team")
@@ -139,15 +146,27 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test @DisplayName("通報先行は退会がロックを待ち受付後に匿名化される")
-    void reportBeforeWithdrawal() throws Exception {
+    void reportBeforeWithdrawal() throws Exception { assertReportBeforeWithdrawal("TEAM", teamId); }
+
+    @Test @DisplayName("運営受付先行は退会がロックを待ち受付後に双方と本文を匿名化")
+    void platformReportBeforeWithdrawal() throws Exception { assertReportBeforeWithdrawal("PLATFORM", 0L); }
+
+    /** 共通のユーザー行ロックと、本番の宛先別受付トランザクションで commit の両順序を観測する。 */
+    private void assertReportBeforeWithdrawal(String scopeType, long scopeId) throws Exception {
+        var createdId = new java.util.concurrent.atomic.AtomicReference<String>();
         var holding = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var connection = new java.util.concurrent.atomic.AtomicLong();
         try (var pool = Executors.newFixedThreadPool(2)) {
             var report = pool.submit(() -> userOperations.withActiveUsers(ACTOR, TARGET, () -> {
                 connection.set(jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class));
-                var created = reportTransaction.create(ACTOR, TARGET, "TEAM", teamId,
-                        new PersonReportDtos.Create("USER", String.valueOf(TARGET), "TEAM", String.valueOf(teamId), ReportReason.HARASSMENT, "補足"));
+                var created = "PLATFORM".equals(scopeType)
+                        ? reportTransaction.createPlatform(ACTOR, TARGET,
+                            new PersonReportDtos.PlatformCreate("USER", String.valueOf(TARGET), ReportReason.HARASSMENT, "補足"))
+                        : reportTransaction.create(ACTOR, TARGET, scopeType, scopeId,
+                            new PersonReportDtos.Create("USER", String.valueOf(TARGET), scopeType, String.valueOf(scopeId), ReportReason.HARASSMENT, "補足"));
+                createdId.set(created.id());
+                if ("PLATFORM".equals(scopeType)) platformReportId = created.id();
                 holding.countDown();
                 try { if (!release.await(60, TimeUnit.SECONDS)) throw new AssertionError("release timeout"); }
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new RuntimeException(e); }
@@ -162,7 +181,7 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
                 withdrawal.get(30, TimeUnit.SECONDS);
             } finally { release.countDown(); }
         }
-        var row = jdbc.queryForMap("SELECT reporter_user_id, target_user_id, reason, description, status FROM person_reports WHERE scope_type='TEAM' AND scope_id=?", teamId);
+        var row = jdbc.queryForMap("SELECT reporter_user_id, target_user_id, reason, description, status FROM person_reports WHERE id=UNHEX(REPLACE(?, '-', ''))", createdId.get());
         assertThat(row.get("reporter_user_id")).isNull();
         assertThat(row.get("target_user_id")).isNull();
         assertThat(row.get("reason")).isNull();
@@ -170,12 +189,21 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
         assertThat(row.get("status")).isEqualTo("WITHDRAWN");
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM person_report_history h JOIN person_reports r ON r.id = h.report_id
-                WHERE r.scope_type = 'TEAM' AND r.scope_id = ? AND h.action = 'WITHDRAWN' AND h.actor_user_id IS NULL
-                """, Integer.class, teamId)).isEqualTo(1);
+                WHERE r.id=UNHEX(REPLACE(?, '-', '')) AND h.action = 'WITHDRAWN' AND h.actor_user_id IS NULL
+                """, Integer.class, createdId.get())).isEqualTo(1);
     }
 
     @Test @DisplayName("退会先行は通報HTTPがロックを待ち個人情報を残さない")
-    void withdrawalBeforeReport() throws Exception {
+    void withdrawalBeforeReport() throws Exception { assertWithdrawalBeforeReport("TEAM", teamId); }
+
+    @Test @DisplayName("退会先行は運営受付HTTPがロックを待ち404で個人情報を残さない")
+    void withdrawalBeforePlatformReport() throws Exception { assertWithdrawalBeforeReport("PLATFORM", 0L); }
+
+    private void assertWithdrawalBeforeReport(String scopeType, long scopeId) throws Exception {
+        String endpoint = "/api/v1/person-reports" + ("PLATFORM".equals(scopeType) ? "/platform" : "");
+        String request = "PLATFORM".equals(scopeType)
+                ? mapper.writeValueAsString(new PersonReportDtos.PlatformCreate("USER", String.valueOf(TARGET), ReportReason.HARASSMENT, "補足"))
+                : body();
         var holding = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var connection = new java.util.concurrent.atomic.AtomicLong();
@@ -190,15 +218,15 @@ class PersonReportHttpContractIT extends AbstractMySqlIntegrationTest {
             }));
             try {
                 assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
-                var report = pool.submit(() -> mvc.perform(post("/api/v1/person-reports").header("Authorization", authorization)
-                        .contentType(MediaType.APPLICATION_JSON).content(body())).andReturn().getResponse().getStatus());
+                var report = pool.submit(() -> mvc.perform(post(endpoint).header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(request)).andReturn().getResponse().getStatus());
                 awaitLockWait(connection.get());
                 release.countDown();
                 withdrawal.get(30, TimeUnit.SECONDS);
                 assertThat(report.get(30, TimeUnit.SECONDS)).isEqualTo(404);
             } finally { release.countDown(); }
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM person_reports WHERE scope_type='TEAM' AND scope_id=?", Integer.class, teamId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM person_reports WHERE scope_type=? AND scope_id=? AND reporter_user_id=?", Integer.class, scopeType, scopeId, ACTOR)).isZero();
     }
 
     private String token() { return token(ACTOR); }

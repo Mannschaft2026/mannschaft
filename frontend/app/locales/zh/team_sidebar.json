@@ -65,5 +65,22 @@
       "signage": "数字标牌",
       "blogSettings": "博客设置"
     }
+  },
+  "teamDetail": {
+    "name": "团队名称",
+    "nameKana": "团队名称（假名）",
+    "nickname1": "昵称1",
+    "nickname2": "昵称2",
+    "genre": "类别",
+    "location": "所在地",
+    "unset": "未设置",
+    "visibility": "公开设置",
+    "memberCount": "成员数",
+    "supporterFeature": "支持者功能",
+    "enabled": "启用",
+    "disabled": "禁用",
+    "description": "说明",
+    "peopleCount": "{count}人 | {count}人 | {count}人",
+    "teamsCount": "{count}个团队 | {count}个团队 | {count}个团队"
   }
 }

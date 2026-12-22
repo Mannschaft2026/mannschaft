@@ -102,9 +102,9 @@ com/mannschaft/app/facility/service/FacilityAccessGuard.java	isBeyondTeamContent
 com/mannschaft/app/family/service/RoleAliasService.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/faq/service/FaqAdminService.java	isSystemAdmin( @ checkScopeAdminAccess	1
 com/mannschaft/app/filesharing/service/SharedFileSearchContributor.java	"SYSTEM_ADMIN" @ levelsFor	1
-com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java	isSystemAdmin( @ applyMinVisibleRole	1
 com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java	isSystemAdmin( @ authorizeDownload	1
 com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java	isSystemAdmin( @ resolveVisibleFileLevels	1
+com/mannschaft/app/filesharing/service/SharedFolderAccessGuard.java	isSystemAdmin( @ satisfiesMinVisibleRole	1
 com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( @ createPreset	1
 com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( @ deletePreset	1
 com/mannschaft/app/forms/controller/FormPresetController.java	checkSystemAdmin( @ getPreset	1

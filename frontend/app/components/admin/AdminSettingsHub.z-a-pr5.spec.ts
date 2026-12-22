@@ -29,12 +29,32 @@ const state = vi.hoisted(() => ({
   permissions: vi.fn(),
   loadFlags: vi.fn(),
   probe: vi.fn(),
+  ensureNumericId: vi.fn(),
+  teamModules: vi.fn(),
 }))
 mockNuxtImport('useRoleAccess', () => () => ({
   roleName: ref(state.role),
   isScopeAdmin: ref(state.scopeAdmin),
+  can: () => false,
   loadPermissions: state.permissions,
 }))
+// 管理メニュー化（main CMP-260902-1016）で増えた依存。この spec の関心は運営アカウントの導線なので、API・ストア境界は空で固定する
+// （AdminSettingsHub.spec.ts と同じ。/admin/* 項目・モジュール取得は AdminSettingsHub.menu.spec.ts が本物の経路で検証する）。
+mockNuxtImport('useAlignedScopeNumericId', () => () => ({
+  numericScopeId: ref(null),
+  alignedNumericScopeId: ref(null),
+  scopeName: ref(''),
+  loadError: ref(null),
+  ensureLoaded: state.ensureNumericId,
+  align: () => {},
+}))
+mockNuxtImport('useScopeStore', () => () => ({
+  current: { type: 'personal', id: null, name: '' },
+  setTeamScope: vi.fn(),
+  setOrganizationScope: vi.fn(),
+}))
+mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: state.teamModules }))
+mockNuxtImport('useOrganizationModuleApi', () => () => ({ getOrganizationModules: async () => [] }))
 mockNuxtImport('useFeatureFlagStore', () => () => ({
   // 閉鎖状態は取得済み・開いている（main #5688 以後、設定リンクの案内は閉鎖判定の共通部品 isRouteAvailable を通る）
   closureState: 'open',
@@ -69,6 +89,8 @@ describe('AdminSettingsHub — 戦役Z-A PR5 AC9', () => {
     state.loadFlags.mockReset().mockResolvedValue(undefined)
     // 兼任 DEPUTY を「確認できた」応答。呼ばれたら救済分岐が残っている証拠になる。
     state.probe.mockReset().mockResolvedValue({})
+    state.ensureNumericId.mockReset().mockResolvedValue({ ok: true })
+    state.teamModules.mockReset().mockResolvedValue({ data: [] })
   })
 
   for (const scopeType of ['team', 'organization'] as const) {

@@ -35,7 +35,10 @@
         "comment_placeholder": "Stempelkommentar (optional)",
         "submit": "Abstempeln",
         "success": "Abgestempelt",
-        "failed": "Abstempeln fehlgeschlagen"
+        "failed": "Abstempeln fehlgeschlagen",
+        "seal_load_failed": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen.",
+        "go_to_seal_settings": "Zu den Siegeleinstellungen",
+        "comment_failed": "Der Stempel wurde gesetzt, aber der Kommentar konnte nicht gespeichert werden."
       },
       "comment": {
         "placeholder": "Kommentar eingeben",

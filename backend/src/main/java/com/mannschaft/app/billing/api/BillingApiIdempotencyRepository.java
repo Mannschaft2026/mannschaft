@@ -19,4 +19,6 @@ interface BillingApiIdempotencyRepository {
 
     int recoverStaleLease(UUID id, String previousLeaseOwner, Instant observedExpiry,
                           String newLeaseOwner, Instant newLeaseExpiry, Instant now);
+
+    int renewLease(UUID id, String leaseOwner, Instant now, Instant newLeaseExpiry);
 }

@@ -104,6 +104,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final UserRowLockService userRowLockService;
+    private final UserEmailRotationState userEmailRotationState;
     private final EmailChangeTokenRepository emailChangeTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final OAuthAccountRepository oauthAccountRepository;
@@ -185,6 +186,36 @@ public class UserService {
         for (UserEntity user : userRepository.findAllById(ids)) {
             result.put(user.getId(), new FullNameAndEmail(
                     user.getLastName() + " " + user.getFirstName(), user.getEmail()));
+        }
+        return result;
+    }
+
+    /** {@link #getFullNamesAndAvatarUrls} の戻り値。他ドメインへ {@link UserEntity} を漏らさない最小値（D-1）。 */
+    public record FullNameAndAvatarUrl(String fullName, String avatarUrl) {
+    }
+
+    /**
+     * 氏名（姓 + " " + 名）と表示用のアイコン URL を一括取得する（N+1 防止。{@code findAllById} 1 回。CMP-261010-1127:
+     * サポーター申請一覧の申請者）。
+     *
+     * <p>見つからないユーザー（退会者は {@code @SQLRestriction} で取得できない）は結果の Map に含めない。
+     * 呼び出し側で既定の表示に置き換えること。</p>
+     *
+     * @param userIds ユーザーID集合（null・重複は無視）
+     * @return userId をキーとする氏名・アイコン URL（アイコンが無ければ null）
+     */
+    public Map<Long, FullNameAndAvatarUrl> getFullNamesAndAvatarUrls(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, FullNameAndAvatarUrl> result = new LinkedHashMap<>();
+        for (UserEntity user : userRepository.findAllById(ids)) {
+            result.put(user.getId(), new FullNameAndAvatarUrl(user.getLastName() + " " + user.getFirstName(),
+                    mediaUrlResolver.resolve(user.getAvatarUrl())));
         }
         return result;
     }
@@ -776,6 +807,8 @@ public class UserService {
         // 唯一の SYSTEM_ADMIN であれば退会をブロック（role ドメイン参照は AccessControlService 経由に集約）
         accessControlService.checkNotLastSystemAdmin(userId);
 
+        // バックフィルと同じ順序で照合状態を先に固定する。
+        userEmailRotationState.lockForWriter();
         userRowLockService.lock(userId);
         UserEntity user = findUserOrThrow(userId);
 

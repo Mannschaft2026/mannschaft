@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1407",
+  "scope": "app",
+  "implementation": {
+    "pr": 5835,
+    "sha": "8ed8dfa07453af277cd8e6c52aa4f6c20d711c54"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト4表（shift_assignments・shift_assignment_runs・shift_change_requests・shift_swap_requests）の version を SIGNED BIGINT・NOT NULL・既定0・非負CHECKへ移行し、旧UINT32既存行の全列保全、UINT32超の増分、古いwriterの拒否、Long上限のrollback、4 Entity の型validateが通ること",
+      "tests": [
+        {
+          "name": "FlywayFromScratchMigrationTest（シフトversion BIGINT 移行5件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        },
+        {
+          "name": "ShiftVersionBigintMigrationFixture",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/ShiftVersionBigintMigrationFixture.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "変更依頼の審査 API が 2^31 以上の version を Long で受け付け、古い版は 409 SHIFT_018 で依頼の全列・関連割当履歴が不変、版欠落は 400 で書き込まないこと。既存の認可を維持すること",
+      "tests": [
+        {
+          "name": "ShiftChangeRequestVersionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftChangeRequestVersionContractIT.java"
+        },
+        {
+          "name": "ShiftChangeRequestServiceAuthzTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftChangeRequestServiceAuthzTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機（実BE・実FE・複製DB、モックなし。2026-12-17）: 起動時に V296 が複製DBへ当たり4列が bigint になること、変更依頼の作成→承認・却下が画面から通ること、古い版の審査で 409 と案内・再読込、2^31/2^32 超の版の変更依頼・交代依頼・自動割当が更新できること、一般メンバー・他テナントは審査できないことが 7/7 合格",
+      "tests": [
+        {
+          "name": "実機E2E 7/7（frontend/tests/e2e/real/cmp-261008-1407-shift-version-bigint.real.spec.ts）",
+          "evidence": "docs/evidence/CMP-261008-1407-jikki-alicization-20261217.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "アリシゼーション（審査者・申請者・交代相手の3住民）で変更依頼・交代依頼の導線を探索し、本PR起因の確定不備がないこと",
+      "tests": [
+        {
+          "name": "アリシゼーション3住民と裏取り",
+          "evidence": "docs/evidence/CMP-261008-1407-jikki-alicization-20261217.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49497522066
+    },
+    {
+      "runId": 49497522163
+    },
+    {
+      "runId": 49497521881
+    },
+    {
+      "runId": 49497521940
+    },
+    {
+      "runId": 49497521972
+    },
+    {
+      "runId": 49497522137
+    },
+    {
+      "runId": 49497521952
+    },
+    {
+      "runId": 49497521956
+    },
+    {
+      "runId": 49497521930
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5835"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1407-jikki-alicization-20261217.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1407-jikki-alicization-20261217.md"
+    }
+  },
+  "regressions": []
+}

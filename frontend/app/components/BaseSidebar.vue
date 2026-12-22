@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { featureForSidebar } from '~/constants/featureDisplay'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
-import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receiptAccess'
+import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -63,43 +62,26 @@ const { getTeamModules } = useModuleApi()
 
 const { isRouteAvailable } = useRouteAvailability()
 
-// 項目表示判定
+// 項目表示判定。判定本体は管理メニュー（設定ハブ）と共有する純関数 isSidebarItemVisible（CMP-260902-1016）。
+// 運営の素通しはサイドバーでも持たない（operatorBypass は常に false。戦役 Z-A PR5）。
 function isItemVisible(item: SidebarItem): boolean {
-  const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, props.scopeType) : undefined
-  if (!featureVisibility.isVisible(feature)) return false
-  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は出さない（fail-closed）。
-  // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない。判定はスコープの絶対パスを組み立てて共通部品に委ねる
-  // （先行リリース A4-2。CMP-261201-2347）。access による個別判定（シフト設定等）より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
-  if (isLinkItem(item) && !isRouteAvailable(itemLinkTo(item))) return false
-  if (item.access === 'scope-admin') return !props.memberLensActive && isScopeAdmin.value
-  // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ（MEMBER に付いていても BE が 403 のため出さない）。SYSTEM_ADMIN は特別扱いしない。
-  if (item.access === 'shift-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_SHIFTS')))
-  // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。SYSTEM_ADMIN は特別扱いしない。
-  if (item.access === 'content-manage') return !props.memberLensActive && (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_CONTENT')))
-  // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。見えない人に行き止まりの導線を出さない。
-  if (item.access === 'shift-hourly-rate') return !props.memberLensActive && shiftPermission(deputyHourlyRateViewEnabled.value).canViewHourlyRate
-  if (item.access === 'loyalty-operate') return !props.memberLensActive && loyaltyAccess.allowed.value
-  // 領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ。BE（ReceiptManageAccessGuard）は
-  // MEMBER に付いた RECEIPT_MANAGE も、スコープの管理者でない SYSTEM_ADMIN も 403 にするため出さない。モジュール判定は残す。
-  if (item.access === 'receipt-manage') {
-    if (props.memberLensActive) return false
-    if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
-    return resolveReceiptManage({
-      isScopeAdmin: isScopeAdmin.value,
-      roleName: roleName.value,
-      permissions: can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
-    })
-  }
-  if (!isMember.value) return false
-  if (item.moduleSlug !== null && !enabledSlugs.value.has(item.moduleSlug)) return false
-  if (props.memberLensActive) {
-    // レンズ=メンバー: 実ロールに関わらず ADMIN/DEPUTY_ADMIN 項目は隠す（狭める方向のみ）。
-    if (item.requiredRole === 'DEPUTY_ADMIN' || item.requiredRole === 'ADMIN') return false
-    return true
-  }
-  if (item.requiredRole === 'DEPUTY_ADMIN' && !isAdminOrDeputy.value) return false
-  if (item.requiredRole === 'ADMIN' && !isAdmin.value) return false
-  return true
+  return isSidebarItemVisible(item, {
+    scopeType: props.scopeType,
+    roleName: roleName.value,
+    isScopeAdmin: isScopeAdmin.value,
+    isAdmin: isAdmin.value,
+    isAdminOrDeputy: isAdminOrDeputy.value,
+    can,
+    enabledModuleSlugs: enabledSlugs.value,
+    memberLensActive: !!props.memberLensActive,
+    // 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）
+    operatorBypass: false,
+    deputyHourlyRateViewEnabled: deputyHourlyRateViewEnabled.value,
+    loyaltyAllowed: loyaltyAccess.allowed.value,
+    isFeatureVisible: featureVisibility.isVisible,
+    isRouteAvailable: to => isRouteAvailable(to),
+    linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null),
+  })
 }
 
 // カテゴリ表示判定（全項目が非表示なら隠す）
@@ -216,7 +198,8 @@ function isLinkItem(item: SidebarItem): boolean {
 
 function isItemActive(item: SidebarItem): boolean {
   if (!isLinkItem(item)) return false
-  return route.path.startsWith(itemLinkTo(item))
+  // 管理メニューの /admin/* 項目は対象スコープをクエリで運ぶ（CMP-260902-1016 AC-7）。照合はパス部分で行う。
+  return route.path.startsWith(itemLinkTo(item).split('?')[0] ?? '')
 }
 </script>
 
@@ -233,6 +216,8 @@ function isItemActive(item: SidebarItem): boolean {
   <nav v-else-if="isMember" class="flex flex-col gap-0.5 py-2 px-1">
     <PageLoading v-if="featureVisibility.loading.value" class="!min-h-0 py-4" />
     <DashboardErrorState v-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
+    <!-- 呼び出し元（Team/OrganizationSidebar）固有の取得失敗（例: /admin/* 項目用の所属一覧）を箇所ごとに出す枠 -->
+    <slot name="notices" />
     <template v-for="category in categories" :key="category.key">
       <div v-if="isCategoryVisible(category)">
         <!-- カテゴリヘッダー（クリックで展開/折り畳み） -->

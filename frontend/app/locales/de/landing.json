@@ -178,7 +178,9 @@
         "0": {
           "title": "Sportteams",
           "desc": "Training- & Spielpläne, Schichtkoordination, Anwesenheit und Ranglisten.",
+          "desc_closed": "Training- & Spielpläne und Anwesenheit. Schichtkoordination und Ranglisten sind im Aufbau.",
           "detail": "Von der Verwaltung von Training- und Spielplänen bis zur Anwesenheitsbestätigung und Beitragserhebung – alles was ein Sportteam braucht.",
+          "detail_closed": "Von der Verwaltung von Training- und Spielplänen bis zur Anwesenheitsbestätigung. Die Beitragserhebung ist im Aufbau.",
           "benefits": [
             "Einfache Freigabe von Trainings- & Spielplänen",
             "Kommunikationsaufwand durch Anwesenheitserinnerungen reduzieren",
@@ -194,6 +196,7 @@
         "1": {
           "title": "Lokale Gemeinschaften",
           "desc": "Zentralisiere Veranstaltungsankündigungen, Rundschreiben und Gebührenverwaltung online. Auch ideal für Klassentreffen, Nachbarschaftsvereine und Freiwilligengruppen.",
+          "desc_closed": "Zentralisiere Veranstaltungsankündigungen und Rundschreiben online. Auch ideal für Klassentreffen, Nachbarschaftsvereine und Freiwilligengruppen. Die Gebührenverwaltung ist im Aufbau.",
           "detail": "Digitale Unterstützung für lokale Verbindungen wie Nachbarschaftsvereine, Bürgergruppen und Freiwilligenorganisationen. Von Ankündigungen bis zu Aktivitätsaufzeichnungen.",
           "benefits": [
             "Zentralisierte Ankündigungen und Kommunikation",
@@ -210,7 +213,9 @@
         "2": {
           "title": "Unternehmen & Arbeitsplatz",
           "desc": "Abteilungsübergreifendes Projektmanagement, Genehmigungs-Workflows und interne Kommunikation. Auch ideal für kleine Unternehmen wie Friseursalons und Praxen.",
+          "desc_closed": "Abteilungsübergreifender Informationsaustausch und interne Kommunikation. Genehmigungs-Workflows sind im Aufbau.",
           "detail": "Von abteilungsübergreifendem Informationsaustausch bis zur Schichtplanung. Ein flexibles Organisationsverwaltungstool für Unternehmen jeder Größe.",
+          "detail_closed": "Informationsaustausch auf Abteilungs- und Projektebene. Ein flexibles Organisationsverwaltungstool für Unternehmen jeder Größe. Die Schichtplanung ist im Aufbau.",
           "benefits": [
             "Abteilungs- & teamübergreifender Informationsaustausch",
             "Digitalisierung von Schicht- & Anwesenheitsverwaltung",
@@ -246,11 +251,13 @@
       "items": {
         "0": {
           "q": "Ist es kostenlos?",
-          "a": "Die Grundfunktionen sind kostenlos. Für größere Teams bieten wir auch kostenpflichtige Pläne an."
+          "a": "Die Grundfunktionen sind kostenlos. Für größere Teams bieten wir auch kostenpflichtige Pläne an.",
+          "a_closed": "Die Grundfunktionen werden derzeit kostenlos angeboten. Bezahlpläne sind im Aufbau."
         },
         "1": {
           "q": "Wie viele Mitglieder kann ich einladen?",
-          "a": "Auch im kostenlosen Plan kannst du mehrere Mitglieder einladen. Für große Teams empfehlen wir unsere dedizierten Pläne."
+          "a": "Auch im kostenlosen Plan kannst du mehrere Mitglieder einladen. Für große Teams empfehlen wir unsere dedizierten Pläne.",
+          "a_closed": "Die Grundfunktionen sind derzeit kostenlos, und du kannst mehrere Mitglieder einladen. Bezahlpläne sind im Aufbau."
         },
         "2": {
           "q": "Kann ich es auf dem Smartphone nutzen?",
@@ -569,7 +576,9 @@
       "title": "Mannschaft - All-in-One-Team-Management-Plattform",
       "description": "Mannschaft ist eine All-in-One-Management-Plattform für Sportteams, Gemeinschaften und Unternehmen – Mitgliederverwaltung, Termine, Chat, Zahlungen und mehr.",
       "og_title": "Mannschaft - Maximiere das Potenzial deines Teams",
-      "og_description": "Alles für die Teamverwaltung an einem Ort. Mitglieder, Termine, Chat und Zahlungen."
+      "og_description": "Alles für die Teamverwaltung an einem Ort. Mitglieder, Termine, Chat und Zahlungen.",
+      "description_closed": "Mannschaft ist eine All-in-One-Management-Plattform für Sportteams, Gemeinschaften und Unternehmen – Mitgliederverwaltung, Termine, Chat und mehr.",
+      "og_description_closed": "Alles für die Teamverwaltung an einem Ort. Mitglieder, Termine und Chat."
     },
     "era_themes": {
       "switcher": {
@@ -597,6 +606,10 @@
         "made_with": "♦ Made with Notepad ♦",
         "welcome_message": "★ Willkommen bei Mannschaft! Die Plattform zur Maximierung Ihrer Teamkraft ★"
       }
+    },
+    "under_construction": {
+      "badge": "Im Aufbau",
+      "note": "Mit „Im Aufbau“ markierte Funktionen werden veröffentlicht, sobald sie bereit sind."
     },
     "v2": {
       "seo_title": "Mannschaft — Welcher Eingang ist deiner?",
@@ -809,6 +822,10 @@
         "pricing_note_segments": [
           "Die Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf — viele auf einmal können einen Bezahltarif erfordern."
         ],
+        "pricing_note_closed_segments": [
+          "Die Grundfunktionen werden derzeit kostenlos angeboten. ",
+          "Bezahlpläne sind im Aufbau."
+        ],
         "growing_title": "Mannschaft wächst noch.",
         "growing_note_segments": [
           "Die Funktionen wachsen weiter — geprägt von den Stimmen der Menschen, die sie nutzen."
@@ -843,7 +860,8 @@
         "faq": {
           "0": {
             "q": "Ist die Nutzung kostenlos?",
-            "a": "Persönliche Konten und Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf; viele auf einmal können einen Bezahltarif erfordern."
+            "a": "Persönliche Konten und Grundfunktionen sind kostenlos. Zusatzmodule wählst du nach Bedarf; viele auf einmal können einen Bezahltarif erfordern.",
+            "a_closed": "Die Grundfunktionen werden derzeit kostenlos angeboten. Bezahlpläne sind im Aufbau."
           },
           "1": {
             "q": "Kann ich es auf dem Handy nutzen?",
@@ -876,12 +894,14 @@
           "8": {
             "q": "Können auch Personen unter 18 Jahren es nutzen?",
             "a": "Personen unter 18 Jahren können den Dienst erst nutzen, nachdem sie mit dem Konto eines Elternteils (gesetzlichen Vertreters) verknüpft wurden und dessen Einwilligung erhalten haben. Bis zum Abschluss der Verknüpfung ist die Nutzung nicht möglich. Insbesondere Kinder im Grundschulalter oder jünger (vor dem Eintritt in die Mittelschule) fallen unter den „Begleitmodus“, bei dem ein Elternteil ihre Termine, Anwesenheit, Zugehörigkeiten und Ankündigungen einsehen kann, um sie zu begleiten, und Mitgliedsbeiträge in ihrem Namen bezahlen kann (dies endet automatisch mit dem Eintritt in die Mittelschule).",
+            "a_closed": "Personen unter 18 Jahren können den Dienst erst nutzen, nachdem sie mit dem Konto eines Elternteils (gesetzlichen Vertreters) verknüpft wurden und dessen Einwilligung erhalten haben. Bis zum Abschluss der Verknüpfung ist die Nutzung nicht möglich. Insbesondere Kinder im Grundschulalter oder jünger (vor dem Eintritt in die Mittelschule) fallen unter den „Begleitmodus“, bei dem ein Elternteil ihre Termine, Anwesenheit, Zugehörigkeiten und Ankündigungen einsehen kann, um sie zu begleiten (dies endet automatisch mit dem Eintritt in die Mittelschule). Das Bezahlen von Mitgliedsbeiträgen in ihrem Namen ist derzeit im Aufbau.",
             "a_terms_note": "Einzelheiten finden Sie in {link}.",
             "a_terms_link": "Artikel 4 der Nutzungsbedingungen"
           },
           "9": {
             "q": "Kann ich ein älteres Familienmitglied im Blick behalten?",
-            "a": "Ja. Mit der Einwilligung der Person oder ihrer Familie können Sie eine „begleitende Person“ registrieren, und ihre Familie wird automatisch über Anwesenheit, Ankunft und Verlassen bei Veranstaltungen sowie über eine Abwesenheitswarnung benachrichtigt, wenn jemand, der teilnehmen soll, nicht als angekommen bestätigt werden kann. Es gibt keine automatische Registrierung nach Alter; sie erfolgt stets auf Grundlage der Einwilligung der Person und ihrer Familie."
+            "a": "Ja. Mit der Einwilligung der Person oder ihrer Familie können Sie eine „begleitende Person“ registrieren, und ihre Familie wird automatisch über Anwesenheit, Ankunft und Verlassen bei Veranstaltungen sowie über eine Abwesenheitswarnung benachrichtigt, wenn jemand, der teilnehmen soll, nicht als angekommen bestätigt werden kann. Es gibt keine automatische Registrierung nach Alter; sie erfolgt stets auf Grundlage der Einwilligung der Person und ihrer Familie.",
+            "a_closed": "Ja. Mit der Einwilligung der Person oder ihrer Familie können Sie eine „begleitende Person“ registrieren. Automatische Benachrichtigungen über Ankunft und Verlassen bei Veranstaltungen sowie Abwesenheitswarnungen, wenn jemand, der teilnehmen soll, nicht als angekommen bestätigt werden kann, sind derzeit im Aufbau. Es gibt keine automatische Registrierung nach Alter; sie erfolgt stets auf Grundlage der Einwilligung der Person und ihrer Familie."
           }
         },
         "retro_hint": "🎮 Manchmal wird der Bildschirm retro … vielleicht?",

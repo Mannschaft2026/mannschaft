@@ -20,6 +20,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -494,24 +495,37 @@ class AbstractContentVisibilityResolverTest {
         }
 
         @Test
-        @DisplayName("FOLLOWERS_ONLY は followBatchService に委譲")
+        @DisplayName("FOLLOWERS_ONLY（個人記事）は followBatchService の一括照会に委譲")
         void followersOnly() {
-            FakeProjection p = projection(1L, "TEAM", 100L, 999L,
+            FakeProjection p = projection(1L, null, null, 999L,
                     FakeVisibility.FOLLOWERS_ONLY);
             resolver.projections = List.of(p);
             when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
                     .thenReturn(UserScopeRoleSnapshot.empty());
-            when(followBatchService.isFollower(5L, 999L)).thenReturn(true);
-            when(followBatchService.isFollower(6L, 999L)).thenReturn(false);
+            when(followBatchService.findReadableAuthorIds(eq(5L), anyCollection())).thenReturn(Set.of(999L));
+            when(followBatchService.findReadableAuthorIds(eq(6L), anyCollection())).thenReturn(Set.of());
 
             assertThat(resolver.filterAccessible(List.of(1L), 5L)).containsExactly(1L);
             assertThat(resolver.filterAccessible(List.of(1L), 6L)).isEmpty();
         }
 
         @Test
+        @DisplayName("FOLLOWERS_ONLY（TEAM 記事）はフォロワーにも拒否され、照会も発行されない")
+        void followersOnly_team_closedWithoutQuery() {
+            FakeProjection p = projection(1L, "TEAM", 100L, 999L,
+                    FakeVisibility.FOLLOWERS_ONLY);
+            resolver.projections = List.of(p);
+            when(membershipBatchQueryService.snapshotForUser(any(), anySet(), anySet()))
+                    .thenReturn(UserScopeRoleSnapshot.empty());
+
+            assertThat(resolver.filterAccessible(List.of(1L), 5L)).isEmpty();
+            verifyNoInteractions(followBatchService);
+        }
+
+        @Test
         @DisplayName("FOLLOWERS_ONLY で followBatchService が null なら fail-closed")
         void followersOnly_noService_failClosed() {
-            FakeProjection p = projection(1L, "TEAM", 100L, 999L,
+            FakeProjection p = projection(1L, null, null, 999L,
                     FakeVisibility.FOLLOWERS_ONLY);
             resolver.projections = List.of(p);
             FakeResolver noFollow = new FakeResolver(

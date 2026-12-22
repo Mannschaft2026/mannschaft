@@ -84,10 +84,17 @@ nightly と deploy の上限は上記の既存値を維持する。
   `verifyShardCoverage` のログと番人の予測 max/avg 比もこの関数で求める。
 - **限界**: shard 内では `forkEvery`（180 クラス/ワーカー）ごとに JVM を作り直すため、同じ構成でも JVM の数だけ読み直す
   （全 IT 共通の構成は shard あたり 7〜12 回）。割り当てではこれは減らない。
-- **再生成**: `regen-shard-weights.sh` の最後で `scripts/regen-shard-context-groups.py` が**同じ run** の各 shard ジョブのログの
-  `[ci-ctx]` 行から作り直す（単独でも `cd backend && GITHUB_REPOSITORY=owner/repo python3 scripts/regen-shard-context-groups.py`。
-  既定で重み表ヘッダーの `run=` を使う）。重み表と対応表の run が違うと `scripts/test_regen_shard_context_groups.py`
-  （`WeightsAndGroupsSameRunTest`、CI の detect が実行）が赤になる。
+- **再生成**: `regen-shard-weights.sh` は新しい重み表をいったん一時ファイルへ書き、それを来歴に
+  `scripts/regen-shard-context-groups.py --weights <一時ファイル>` が**同じ run・同じ attempt** の各 shard ジョブのログ
+  （attempt 指定の jobs API。別 attempt・別 head のジョブが混じれば拒否）の `[ci-ctx]` 行から対応表を一時ファイルへ作る。
+  **両方の生成が成功してから**対応表・重み表の順に置換し、どちらかが失敗したら既存の両表は変わらない
+  （単独でも `cd backend && GITHUB_REPOSITORY=owner/repo python3 scripts/regen-shard-context-groups.py`。既定で重み表ヘッダーの
+  `# run=<ID> head=<SHA> attempt=<N>` を使う）。対応表にも同じ形の来歴行を書き、重み表と run・head・attempt のどれかが違うと
+  `scripts/test_regen_shard_context_groups.py`（`WeightsAndGroupsSameRunTest`、CI の detect が実行）が赤になる。
+- **再生成の防御**: 部分再実行の attempt（step 名の「/ N」とジョブ数が合わない）と、形の合わない来歴行は拒否する。
+  重み表の置換が失敗したら対応表を元の版へ戻す（`scripts/test_regen_shard_context_groups.py` の `RegenWeightsShellTest` が確認）。
+- **load を載せるクラス**: `load.<FQCN>` は対応表に載せる（構成キーが 1 つの）クラスだけ。複数キーのクラスは単独割当で構成の
+  `cost` が足し戻されないため、読み込みを差し引くと予測が過小になる（2026-12-16 Codex 検分の指摘。実例 5 クラス）。
 - 単体テスト: `build-logic/src/test/kotlin/ShardContextGroupsTest.kt`（従来経路との一致・寄せる・大きな構成の分割・決定性・
   予測秒・不正値の拒否・実データで (shard, 構成) の組が減り偏り比が上限内）。
 

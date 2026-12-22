@@ -20,7 +20,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * CMP-028 Phase B — {@link PhotoAlbumRepository#findByTeamIdAndVisibilityInOrderByEventDateDesc}
+ * CMP-028 Phase B — {@link PhotoAlbumRepository#findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc}
  * 結合テスト。
  *
  * <p>受け入れ条件 AC-6（歯抜けゼロ）・AC-7（総件数正確）・AC-9（fail-closed 維持）を
@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("PhotoAlbumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc — 結合テスト")
+@DisplayName("PhotoAlbumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc — 結合テスト")
 class PhotoAlbumRepositoryVisibilityInTest extends AbstractMySqlIntegrationTest {
 
     @Autowired
@@ -61,7 +61,7 @@ class PhotoAlbumRepositoryVisibilityInTest extends AbstractMySqlIntegrationTest 
     @Test
     @DisplayName("AC-6: 可視行20件+不可視行混在でも size=20 で必ず20件返る（歯抜けゼロ）")
     void 歯抜けゼロ() {
-        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                 TEAM_ID, Set.of(AlbumVisibility.ALL_MEMBERS), PageRequest.of(0, 20));
 
         assertThat(page.getContent()).hasSize(20);
@@ -74,7 +74,7 @@ class PhotoAlbumRepositoryVisibilityInTest extends AbstractMySqlIntegrationTest 
     @Test
     @DisplayName("AC-7: 総件数は実可視件数と一致する（上界近似ではない）")
     void 総件数は実可視件数と一致() {
-        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                 TEAM_ID, Set.of(AlbumVisibility.ALL_MEMBERS), PageRequest.of(0, 5));
 
         assertThat(page.getTotalElements()).isEqualTo(20L);
@@ -86,7 +86,7 @@ class PhotoAlbumRepositoryVisibilityInTest extends AbstractMySqlIntegrationTest 
     @Test
     @DisplayName("AC-9（拒否側）: MEMBER相当の閲覧者にADMIN_ONLY行は漏れない")
     void 機微な行は漏れない() {
-        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                 TEAM_ID, Set.of(AlbumVisibility.ALL_MEMBERS), PageRequest.of(0, 100));
 
         assertThat(page.getContent()).noneMatch(a -> a.getVisibility() == AlbumVisibility.ADMIN_ONLY);
@@ -99,7 +99,7 @@ class PhotoAlbumRepositoryVisibilityInTest extends AbstractMySqlIntegrationTest 
     @Test
     @DisplayName("AC-9（許可側）: ADMIN相当の閲覧者にはADMIN_ONLY行が含まれる")
     void ADMIN相当なら含まれる() {
-        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+        Page<PhotoAlbumEntity> page = albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                 TEAM_ID, Set.of(AlbumVisibility.ALL_MEMBERS, AlbumVisibility.ADMIN_ONLY),
                 PageRequest.of(0, 100));
 

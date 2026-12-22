@@ -66,11 +66,27 @@ test('on: に pull_request と merge_group（types: [checks_requested]）があ�
   assert.equal(on[index + 1].trim(), 'types: [checks_requested]');
 });
 
-test('check 名「PR 軽量検査」のジョブは1つだけで、job-level if を持たない（merge_group でも同名で報告される）', () => {
+test('check 名「PR 軽量検査」と「Secret Scan (gitleaks)」のジョブは各1つだけで、job-level if を持たない（merge_group でも同名で報告される）', () => {
   const jobs = topLevelBlock('jobs');
-  assert.deepEqual(jobs.filter((line) => /^ {2}[^\s#]/.test(line)), ['  light-checks:']);
+  assert.deepEqual(jobs.filter((line) => /^ {2}[^\s#]/.test(line)), ['  light-checks:', '  secret-scan:']);
   assert.equal(jobs.filter((line) => line === '    name: PR 軽量検査').length, 1);
+  // 必須チェック（main Ruleset の required status checks）に登録した名前。改名すると全 PR が恒久ブロックされる。
+  assert.equal(jobs.filter((line) => line === '    name: Secret Scan (gitleaks)').length, 1);
   assert.equal(jobs.filter((line) => /^ {4}if:/.test(line)).length, 0, 'job-level if は skipped の check を生む');
+});
+
+test('gitleaks の step はすべて独立ジョブ secret-scan にあり、PR 軽量検査ジョブには残っていない（必須チェック化。2026-12-16）', () => {
+  const jobs = topLevelBlock('jobs');
+  const split = jobs.indexOf('  secret-scan:');
+  assert.ok(split > 0);
+  const light = jobs.slice(0, split).join('\n');
+  const scan = jobs.slice(split).join('\n');
+  assert.doesNotMatch(light, /gitleaks detect/);
+  assert.doesNotMatch(light, /name: "\[gitleaks\]/);
+  for (const marker of ['[gitleaks] バイナリを取得', '[gitleaks] 秘密情報スキャンの実Git回帰試験', '[gitleaks] 走査範囲を決定（ベース〜HEAD 差分）', '[gitleaks] 実行（差分スキャン・ログに秘密を出力しない）', '[gitleaks] スキャンレポートをアップロード']) {
+    assert.ok(scan.includes(`      - name: "${marker}"`), marker);
+  }
+  assert.match(scan, /uses: actions\/checkout@v4\n {8}with:\n {10}fetch-depth: 0/);
 });
 
 test('concurrency group は PR 番号 → github.ref にフォールバックする（merge_group には PR 番号が無い）', () => {

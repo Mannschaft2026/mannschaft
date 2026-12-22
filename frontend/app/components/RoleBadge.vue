@@ -22,5 +22,5 @@ const label = computed(() => getLabel(props.role))
 </script>
 
 <template>
-  <Tag :value="label" :severity="severity" />
+  <Tag class="whitespace-nowrap" :value="label" :severity="severity" />
 </template>

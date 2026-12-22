@@ -27,8 +27,9 @@ class NotificationTypeTest {
         //       ＋ CMP-261107-1833 招待付き新規登録の保留承認の INVITE_REISSUE_REQUESTED（招待権限者への再発行依頼、1種）
         //       ＋ CMP-261107-1833 PR3 依頼者への INVITE_REISSUED / INVITE_REISSUE_DECLINED（2種）
         //       ＋ C09 の欠席免除結果と運営反復通知（2種）
-        //       = 計 55 種別。
-        assertThat(NotificationType.values()).hasSize(55);
+        //       ＋ CMP-261207-0834 ブログの掲載申請（申請・即掲載・承認・却下の 4種）
+        //       = 計 59 種別。
+        assertThat(NotificationType.values()).hasSize(59);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -37,6 +38,10 @@ class NotificationTypeTest {
                         NotificationType.OWNERSHIP_TRANSFER_DECLINED,
                         NotificationType.ADMIN_SUCCESSION_FORCED,
                         NotificationType.JOIN_REQUEST_RECEIVED,
+                        NotificationType.BLOG_PUBLICATION_REQUESTED,
+                        NotificationType.BLOG_PUBLICATION_AUTO_PUBLISHED,
+                        NotificationType.BLOG_PUBLICATION_APPROVED,
+                        NotificationType.BLOG_PUBLICATION_REJECTED,
                         NotificationType.JOIN_REQUEST_APPROVED,
                         NotificationType.JOIN_REQUEST_REJECTED,
                         NotificationType.NEW_DEVICE_LOGIN,

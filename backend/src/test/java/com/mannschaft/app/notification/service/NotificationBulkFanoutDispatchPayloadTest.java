@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.service;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.entity.NotificationEntity;
+import com.mannschaft.app.notification.fanout.NotificationFanoutJobRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -38,7 +39,8 @@ class NotificationBulkFanoutDispatchPayloadTest {
         PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
 
         NotificationBulkFanoutService sut =
-                new NotificationBulkFanoutService(jdbcTemplate, dispatchService, txManager);
+                new NotificationBulkFanoutService(jdbcTemplate, dispatchService, txManager,
+                        mock(NotificationFanoutJobRepository.class));
 
         LocalDateTime before = LocalDateTime.now();
         sut.insertAndDispatchChunk(

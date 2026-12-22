@@ -219,3 +219,9 @@ admin06-02は権限初期設定dialog後の操作期限切れで目的未達・�
 - insight 4件は本戦役の差分外の未実証の気づき（ステッパーにアーカイブの段が無い、公開通知の本文からどの表か分からない、ダッシュボードの 44px 未満のタップ領域、マイシフトのカードで枠名が切れる）。全て `registrationSource` アリシゼーションテスト・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。タップ領域は既存の ALIC-CMP2258-R3-20261205-I002 の再観測、ステッパーは台帳 CMP-261203-1215 に近い内容で、いずれも別エントリとして残した。確定して #5575 で修正した欠陥 ALIC-1〜3 は insight に含めない。観測者の割当（ステッパーを r1 とする等）はスクリーンショットの出所からの推定。
 - 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
 - 検証: `validateRunOverlay` を抜き出して累積 overlay に適用し、109/109/195 の受理と ID 一意を確かめた。通常 validator（`validate-beta-inventory-board.mjs`）の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。
+
+## CMP-260905-0514 ログイン後の独立3住民観測（2026-12-20）
+
+累積正本の旧115 persona /115 journey /201 insight・31 runの全fieldとトップrunId/environmentを保持し、3/3/3・1runを追記して118/118/204・32runとする。元runは`cmp0514-alicization-261220-run4`、sourceは`7828999f8d2ca62a295249493105f2935caeff37`。原resident IDを保持し、persona/journey IDだけ登録時付与。選別正本は`docs/evidence/CMP-260905-0514/resident-observations-20261220.json`。秘密・本人値・画面rawを公開せず、root実見済み6画像と原reportのhashで来歴を結ぶ。
+
+全3ログイン目的の達成と未実証観測3件の状態を分離し、`actual-resident-artifacts / trusted=false / observed-unverified / coveragePassed=false`を維持する。旧sourceの押印エラーはmain #5967で解消済み。TODOラベル・小control・他403は仕様/現main未照合で確定不具合にしない。生成dataは既存global snapshotを更新せず`b0RunOverlay`だけを同期する。通常generatorは既存Phase2分類が現45機能・能力集合と不一致でexit1。通常生成成功とは扱わず、既存dataのglobal値を保持して正本overlayだけを同期した。通常validatorと自己検証全体は既存CMP正本行数不一致（L79）で各exit1、既知snapshot不一致より手前で停止した。合格へ換算しない。既存validatorのoverlay宣言部分限定検査はexit0・不正10例拒否。通常validator全体の合格とは別名で記録する。旧dataは97/97/164で、既存正本との差18/18/37件を同期してから今回3/3/3件を追加した。共通IDの既存値変更0・削除0・trust昇格0、data overlay外はdeepEqual。ボードUI再試験や現mergehead製品実機を行ったとは主張しない。

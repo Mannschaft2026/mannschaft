@@ -23,7 +23,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
  * {@link BlogPostService} はクラス既定が {@code @Transactional(readOnly = true)} のため、書込サービス
  * （委譲先の {@code @Transactional} は REQUIRED で外側の readOnly 取引に参加する）へ委譲する public メソッドが
  * 自身に書込可能な {@code @Transactional} を持たないと、書込時に「Connection is read-only」で 500 になる
- * （restoreRevision・sharePost で実機再現）。委譲先が書込可能な取引メソッドなら、呼び出す側にも
+ * （restoreRevision と、撤去した旧共有 API で実機再現）。委譲先が書込可能な取引メソッドなら、呼び出す側にも
  * {@code @Transactional}（readOnly でない）を要求する。
  */
 @Tag(ArchUnitTestTag.ARCHUNIT)

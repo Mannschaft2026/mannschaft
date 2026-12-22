@@ -47,9 +47,13 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
     /**
      * 孤立メディアのクリーンアップ用。
      * blog_post_id IS NULL かつ created_at が cutoff より古いレコードを返す。
+     *
+     * <p>掲載申請が固定しているキー（{@code blog_post_publication_request_media}）は除く（CMP-261207-0834）。
+     * 申請後に作者が個人側の本文から画像を外しても、審査中のスナップショットの画像を消さないため。</p>
      */
     @Query("SELECT m FROM BlogMediaUploadEntity m WHERE m.createdAt < :cutoff "
-            + "AND (m.blogPostId IS NULL OR (m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING'))")
+            + "AND (m.blogPostId IS NULL OR (m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING')) "
+            + "AND NOT EXISTS (SELECT 1 FROM BlogPostPublicationRequestMediaEntity pm WHERE pm.s3Key = m.s3Key)")
     List<BlogMediaUploadEntity> findByBlogPostIdIsNullAndCreatedAtBefore(@Param("cutoff") LocalDateTime cutoff);
 
     /**
@@ -61,11 +65,15 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
      * {@code used_bytes} が過少になるが、条件付き DELETE は行ロックで直列化されるため
      * 2 回目以降は必ず 0 行となり、この二重減算が構造的に起こらない。</p>
      *
+     * <p>選定の後・削除の直前に掲載申請が固定したキーも消さないよう、削除条件にも「固定表に無い」を含める
+     * （CMP-261207-0834）。</p>
+     *
      * @param id 対象メディアID
      * @return 実際に削除できた行数（0 なら他の実行が処理済み）
      */
     @Modifying(flushAutomatically = true)
-    @Query("DELETE FROM BlogMediaUploadEntity m WHERE m.id = :id AND m.blogPostId IS NULL")
+    @Query("DELETE FROM BlogMediaUploadEntity m WHERE m.id = :id AND m.blogPostId IS NULL "
+            + "AND NOT EXISTS (SELECT 1 FROM BlogPostPublicationRequestMediaEntity pm WHERE pm.s3Key = m.s3Key)")
     int deleteOrphanById(@Param("id") Long id);
 
     /** 完了処理との競合で READY になった未完了画像を削除しない条件付き claim。 */
@@ -73,6 +81,30 @@ public interface BlogMediaUploadRepository extends JpaRepository<BlogMediaUpload
     @Query("DELETE FROM BlogMediaUploadEntity m WHERE m.id = :id "
             + "AND m.mediaType = 'IMAGE' AND m.processingStatus = 'UPLOADING'")
     int deleteUnconfirmedImageById(@Param("id") Long id);
+
+    /**
+     * 記事に紐づくメディアの紐付けを一括で外す（CMP-261207-0834。掲載の取り下げ・連動で写しの複製画像を孤立掃除へ回す）。
+     * 記事の件数に比例しない 1 本の UPDATE。外れた行は既存の孤立判定（{@code created_at} 基準）で回収され、容量が 1 回だけ減る。
+     *
+     * @param postIds 記事 ID（空にしないこと）
+     * @return 紐付けを外した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogMediaUploadEntity m SET m.blogPostId = NULL WHERE m.blogPostId IN :postIds")
+    int unlinkFromPosts(@Param("postIds") Collection<Long> postIds);
+
+    /**
+     * 記事に紐づくメディアのうち、残すキー以外の紐付けを外す（CMP-261207-0834。再申請の承認で、新しい本文・カバーに
+     * 無い旧版の複製キーを孤立掃除へ回す）。
+     *
+     * @param postId 記事 ID
+     * @param keep   残すキー（空にしないこと。空なら {@link #unlinkFromPosts} を使う）
+     * @return 紐付けを外した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogMediaUploadEntity m SET m.blogPostId = NULL WHERE m.blogPostId = :postId "
+            + "AND m.s3Key NOT IN :keep")
+    int unlinkFromPostExcept(@Param("postId") Long postId, @Param("keep") Collection<String> keep);
 
     /** 記事内のメディア数カウント（種別別）。 */
     int countByBlogPostIdAndMediaType(Long blogPostId, String mediaType);

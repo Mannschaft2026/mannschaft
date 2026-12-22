@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * {@link SharedFileQuotaService} の単体テスト。
@@ -178,66 +180,8 @@ class SharedFileQuotaServiceTest {
         }
     }
 
-    // ========================================
-    // recordFileUpload
-    // ========================================
-
-    @Nested
-    @DisplayName("recordFileUpload")
-    class RecordFileUploadTests {
-
-        @Test
-        @DisplayName("正常_recordUploadが呼ばれる")
-        void 正常_recordUploadが呼ばれる() {
-            SharedFolderEntity folder = SharedFolderEntity.builder()
-                    .scopeType(FileScopeType.TEAM).teamId(TEAM_ID).name("f").build();
-
-            sharedFileQuotaService.recordFileUpload(folder, FILE_ID, 1024L, ACTOR_ID);
-
-            verify(storageQuotaService).recordUpload(
-                    StorageScopeType.TEAM, TEAM_ID, 1024L,
-                    StorageFeatureType.FILE_SHARING,
-                    SharedFileQuotaService.REFERENCE_TYPE_FILE, FILE_ID, ACTOR_ID);
-        }
-
-        @Test
-        @DisplayName("サイズ0以下_recordUploadを呼ばない")
-        void サイズ0以下_recordUploadを呼ばない() {
-            SharedFolderEntity folder = SharedFolderEntity.builder()
-                    .scopeType(FileScopeType.TEAM).teamId(TEAM_ID).name("f").build();
-
-            sharedFileQuotaService.recordFileUpload(folder, FILE_ID, 0L, ACTOR_ID);
-
-            verify(storageQuotaService, org.mockito.Mockito.never())
-                    .recordUpload(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(),
-                            org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
-                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(),
-                            org.mockito.ArgumentMatchers.anyLong());
-        }
-    }
-
-    // ========================================
-    // recordVersionUpload
-    // ========================================
-
-    @Nested
-    @DisplayName("recordVersionUpload")
-    class RecordVersionUploadTests {
-
-        @Test
-        @DisplayName("正常_recordUploadがshared_file_versionsで呼ばれる")
-        void 正常_recordUploadがバージョン参照で呼ばれる() {
-            SharedFolderEntity folder = SharedFolderEntity.builder()
-                    .scopeType(FileScopeType.ORGANIZATION).organizationId(ORG_ID).name("f").build();
-
-            sharedFileQuotaService.recordVersionUpload(folder, VERSION_ID, 2048L, ACTOR_ID);
-
-            verify(storageQuotaService).recordUpload(
-                    StorageScopeType.ORGANIZATION, ORG_ID, 2048L,
-                    StorageFeatureType.FILE_SHARING,
-                    SharedFileQuotaService.REFERENCE_TYPE_VERSION, VERSION_ID, ACTOR_ID);
-        }
-    }
+    // CMP-261217-0206: 上限判定の無い旧窓口 recordFileUpload / recordVersionUpload は削除した（呼び出し元は
+    // within-quota の窓口へ移った）。その単体テストも本節から外し、窓口の試練は WithinQuotaWindow に置く。
 
     // ========================================
     // recordFileDeletion
@@ -274,6 +218,107 @@ class SharedFileQuotaServiceTest {
                             org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(),
                             org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(),
                             org.mockito.ArgumentMatchers.anyLong());
+        }
+    }
+
+    // ========================================
+    // CMP-261217-0206 S-5 within-quota の窓口（ロック後の値で判定して加算し、FILE_SHARING_016 へ変換）
+    // ========================================
+
+    @Nested
+    @DisplayName("CMP-261217-0206 S-5 recordFileUploadWithinQuota / recordVersionUploadWithinQuota")
+    // D-1（Service API に Entity を出さない）に合わせ、窓口はフォルダの Entity ではなく解決済みのスコープ（ScopeResolution）を
+    // 受け取る。スコープの解決（大会フォルダは主催 ORGANIZATION）は resolveScope で行い、判定・期待値は変えない（本陣の裁定 D-1 (b)）。
+    class WithinQuotaWindow {
+
+        private SharedFolderEntity teamFolder() {
+            return SharedFolderEntity.builder()
+                    .scopeType(FileScopeType.TEAM)
+                    .teamId(TEAM_ID)
+                    .name("チームフォルダ")
+                    .build();
+        }
+
+        private SharedFolderEntity tournamentFolder() {
+            return SharedFolderEntity.builder()
+                    .scopeType(FileScopeType.TOURNAMENT)
+                    .organizationId(ORG_ID)
+                    .scopeRefId(77L)
+                    .name("大会フォルダ")
+                    .build();
+        }
+
+        @Test
+        @DisplayName("AC-13d ファイル作成の窓口は 0 バイトなら容量 API を一切呼ばない（使用量・件数・ログを増やさず、ロックも取らない）")
+        void AC13d_ファイル作成の0バイトは記録しない() {
+            sharedFileQuotaService.recordFileUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), FILE_ID, 0L, ACTOR_ID);
+            verifyNoInteractions(storageQuotaService);
+        }
+
+        @Test
+        @DisplayName("AC-13d 版追加の窓口も 0 バイト・負のサイズなら容量 API を一切呼ばない")
+        void AC13d_版追加の0バイトは記録しない() {
+            sharedFileQuotaService.recordVersionUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), VERSION_ID, 0L, ACTOR_ID);
+            sharedFileQuotaService.recordVersionUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), VERSION_ID, -1L, ACTOR_ID);
+            verifyNoInteractions(storageQuotaService);
+        }
+
+        @Test
+        @DisplayName("ファイル作成の窓口は TEAM スコープの単発 within-quota へ shared_files・fileId で委ね、上限判定の無い recordUpload は呼ばない")
+        void ファイル作成は単発withinQuotaへ委ねる() {
+            sharedFileQuotaService.recordFileUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), FILE_ID, 1024L, ACTOR_ID);
+
+            verify(storageQuotaService).recordUploadWithinQuota(StorageScopeType.TEAM, TEAM_ID, 1024L,
+                    StorageFeatureType.FILE_SHARING, SharedFileQuotaService.REFERENCE_TYPE_FILE, FILE_ID, ACTOR_ID);
+            verifyNoMoreInteractions(storageQuotaService);
+        }
+
+        @Test
+        @DisplayName("版追加の窓口は shared_file_versions・versionId で委ねる。大会フォルダは主催 ORGANIZATION に計上する")
+        void 版追加は主催組織の単発withinQuotaへ委ねる() {
+            sharedFileQuotaService.recordVersionUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(tournamentFolder()), VERSION_ID, 2048L, ACTOR_ID);
+
+            verify(storageQuotaService).recordUploadWithinQuota(StorageScopeType.ORGANIZATION, ORG_ID, 2048L,
+                    StorageFeatureType.FILE_SHARING, SharedFileQuotaService.REFERENCE_TYPE_VERSION, VERSION_ID,
+                    ACTOR_ID);
+            verifyNoMoreInteractions(storageQuotaService);
+        }
+
+        @Test
+        @DisplayName("ファイル作成の窓口は容量超過を FILE_SHARING_016（STORAGE_QUOTA_EXCEEDED）に変え、元の例外を原因に持つ")
+        void ファイル作成の容量超過はFILE_SHARING_016に変える() {
+            StorageQuotaExceededException exceeded =
+                    new StorageQuotaExceededException(StorageScopeType.TEAM, TEAM_ID, 1024L, 100L, 120L);
+            willThrow(exceeded).given(storageQuotaService).recordUploadWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    1024L, StorageFeatureType.FILE_SHARING, SharedFileQuotaService.REFERENCE_TYPE_FILE, FILE_ID,
+                    ACTOR_ID);
+
+            assertThatThrownBy(() ->
+                    sharedFileQuotaService.recordFileUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), FILE_ID, 1024L, ACTOR_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED)
+                    .hasCause(exceeded);
+        }
+
+        @Test
+        @DisplayName("版追加の窓口も容量超過を FILE_SHARING_016 に変える")
+        void 版追加の容量超過はFILE_SHARING_016に変える() {
+            willThrow(new StorageQuotaExceededException(StorageScopeType.TEAM, TEAM_ID, 1024L, 100L, 120L))
+                    .given(storageQuotaService).recordUploadWithinQuota(StorageScopeType.TEAM, TEAM_ID, 1024L,
+                            StorageFeatureType.FILE_SHARING, SharedFileQuotaService.REFERENCE_TYPE_VERSION,
+                            VERSION_ID, ACTOR_ID);
+
+            assertThatThrownBy(() ->
+                    sharedFileQuotaService.recordVersionUploadWithinQuota(
+                    sharedFileQuotaService.resolveScope(teamFolder()), VERSION_ID, 1024L, ACTOR_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED);
         }
     }
 }

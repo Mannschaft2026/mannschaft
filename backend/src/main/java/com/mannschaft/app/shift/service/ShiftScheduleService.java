@@ -3,12 +3,14 @@ package com.mannschaft.app.shift.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.shift.ShiftArchivePolicy;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
 import com.mannschaft.app.shift.ShiftPeriodType;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
 import com.mannschaft.app.shift.dto.ShiftScheduleSummaryResponse;
@@ -369,6 +371,7 @@ public class ShiftScheduleService {
             eventPublisher.publish(new ShiftPublishedEvent(
                     entity.getId(), entity.getTeamId(), userId, entity.getPublishedAt(),
                     entity.getPublicationGeneration()));
+            requestBudgetPublication(entity, userId);
         }
 
         // CMP-260909-1445: 手動アーカイブでも ShiftArchivedEvent を発行する。
@@ -433,9 +436,16 @@ public class ShiftScheduleService {
         // イベント発行は save() 後（AFTER_COMMIT リスナーがコミット済みデータを参照するため）
         eventPublisher.publish(new ShiftUnarchivedEvent(
                 entity.getId(), entity.getTeamId(), userId, entity.getPublicationGeneration()));
+        requestBudgetPublication(entity, userId);
 
         log.info("シフトスケジュールのアーカイブ解除: id={}, generation={}", id, entity.getPublicationGeneration());
         return shiftMapper.toScheduleResponse(entity);
+    }
+
+    /** 公開変更と同じ TX で業務実行 ID を採番し、確実配信の再送では同じ ID を使う。 */
+    private void requestBudgetPublication(ShiftScheduleEntity entity, Long userId) {
+        eventPublisher.publish(new ShiftBudgetPublicationRequestedEvent(UuidV7.generate(), entity.getId(),
+                entity.getTeamId(), entity.getPublicationGeneration(), userId, wallClock.instant()));
     }
 
     /**

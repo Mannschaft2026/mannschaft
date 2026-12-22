@@ -73,7 +73,8 @@ class BackgroundFeatureSkipRecorderTest {
         // 書き込み: 成功したら直近 1 行が入れ替わる（本番と同じ因果）。
         stubSuccessfulWrite();
 
-        recorder = new BackgroundFeatureSkipRecorder(batchJobLogService);
+        recorder = new BackgroundFeatureSkipRecorder(new com.mannschaft.app.admin.api.BackgroundFeatureSkipRecorderApi(
+                new com.mannschaft.app.admin.service.BackgroundFeatureSkipRecorder(batchJobLogService)));
     }
 
     private void stubSuccessfulWrite() {

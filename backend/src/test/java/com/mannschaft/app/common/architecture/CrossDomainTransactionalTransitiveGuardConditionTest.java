@@ -168,10 +168,12 @@ class CrossDomainTransactionalTransitiveGuardConditionTest {
     }
 
     @Test
-    void 認可境界は共通の門の1クラスだけを完全修飾名で指す() {
+    void 認可境界は裁定済みの読み取り専用ポート3件を完全修飾名で指す() {
+        // CMP-261008-1704 マスター御裁可（最終）1: IF の FollowBatchService を読取側境界の 3 件目に加える（試練）
         assertThat(CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES)
             .containsExactlyInAnyOrder(ScopeContentAccessGate.class.getName(),
-                "com.mannschaft.app.common.featuregate.ExtendedScopeGate")
+                "com.mannschaft.app.common.featuregate.ExtendedScopeGate",
+                "com.mannschaft.app.common.visibility.FollowBatchService")
             .noneMatch(name -> name.contains("*") || name.endsWith(".."));
     }
 

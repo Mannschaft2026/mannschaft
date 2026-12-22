@@ -39,6 +39,14 @@ describe('useRouteAvailability().isRouteAvailable', () => {
     },
   )
 
+  // 先行リリース A4-5 T9（AC-0d・AC-3k）: 印鑑の画面は範囲内。回覧板の「印鑑の設定へ」の誘導は閉鎖中も出る。隣の範囲外ルートは閉じたまま
+  it.each<ClosureState>(['unknown', 'closed', 'open'])('/settings/seals は閉鎖状態 %s によらず出る（対照の閉鎖先は閉鎖中は出ない）', (state) => {
+    setClosure(state)
+    const { isRouteAvailable } = useRouteAvailability()
+    expect(isRouteAvailable('/settings/seals')).toBe(true)
+    expect(isRouteAvailable(CLOSED_ONLY)).toBe(state === 'open')
+  })
+
   it('(AC-4) 閉鎖状態が未取得（取得失敗で unknown のままを含む）なら閉鎖先を隠す', () => {
     setClosure('unknown')
     const { isRouteAvailable } = useRouteAvailability()

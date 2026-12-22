@@ -42,7 +42,6 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -177,7 +176,8 @@ public class PublicPostQueryService {
         ScopeRef scope = ScopeRef.ofTeam(teamId);
         ScopeSettings settings = scopeSettingsOfTeam(team);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofTeam(teamId, team.getName());
-        UserEntity author = post.getAuthorId() != null
+        // 作者 ID が null・0 なら照会しない。論理削除済み（退会受付中）は UserEntity の @SQLRestriction で引けず null になる
+        UserEntity author = isPositive(post.getAuthorId())
                 ? userRepository.findById(post.getAuthorId()).orElse(null)
                 : null;
         return toDetail(post, author, scope, settings, scopeRefDto, viewerContext);
@@ -200,7 +200,8 @@ public class PublicPostQueryService {
         ScopeRef scope = ScopeRef.ofOrganization(orgId);
         ScopeSettings settings = scopeSettingsOfOrganization(org);
         PublicScopeRef scopeRefDto = PublicScopeRef.ofOrganization(orgId, org.getName());
-        UserEntity author = post.getAuthorId() != null
+        // 作者 ID が null・0 なら照会しない。論理削除済み（退会受付中）は UserEntity の @SQLRestriction で引けず null になる
+        UserEntity author = isPositive(post.getAuthorId())
                 ? userRepository.findById(post.getAuthorId()).orElse(null)
                 : null;
         return toDetail(post, author, scope, settings, scopeRefDto, viewerContext);
@@ -210,18 +211,30 @@ public class PublicPostQueryService {
     // 内部ヘルパ
     // ────────────────────────────────────────────────────────────
 
+    /**
+     * ページの作者を1回の照会で引く。null・0 以下の ID は照会しない（全員 null・0 なら照会しない。CMP-261218-1621 AC-11）。
+     * 論理削除済み（退会受付中）・物理削除済み（パージ済み）の作者は結果に含まれない（UserEntity の @SQLRestriction）。
+     *
+     * <p>戻り値は常に {@link HashMap}（null キーの {@code get} が null を返す）。作者 ID が null の記事で
+     * {@code get(null)} を呼ぶため、{@code Map.of()}（{@code get(null)} で NPE）を返してはならない
+     * （全作者 null のページが 500 になっていた。CMP-261218-1621 AC-7）。</p>
+     */
     private Map<Long, UserEntity> bulkLoadAuthors(Collection<Long> authorIds) {
         Set<Long> nonNull = authorIds.stream()
-                .filter(Objects::nonNull)
+                .filter(PublicPostQueryService::isPositive)
                 .collect(Collectors.toSet());
         if (nonNull.isEmpty()) {
-            return Map.of();
+            return new HashMap<>();
         }
         Map<Long, UserEntity> result = new HashMap<>();
         for (UserEntity u : userRepository.findByIdIn(nonNull)) {
             result.put(u.getId(), u);
         }
         return result;
+    }
+
+    private static boolean isPositive(Long id) {
+        return id != null && id > 0;
     }
 
     private ScopeSettings scopeSettingsOfTeam(TeamEntity team) {
@@ -360,10 +373,14 @@ public class PublicPostQueryService {
                                                   ViewerContext viewerContext) {
         String fullName = buildFullName(author);
         boolean isMinor = author != null && CareCategory.MINOR == author.getCareCategory();
+        // 作者のユーザー行が引けない（退会受付中＝論理削除済み・パージ済み＝物理削除）なら退会者として扱い、
+        // 作者 ID を null にして「退会済みユーザー」固定にする。本名スナップショットも旧 ID 由来のハッシュも出さない
+        // （CMP-261218-1621 裁可 4・AC-5。DB の作者列の孤児 ID は残すが、表示の判定には使わない）。
+        boolean withdrawn = author == null;
         PostAuthor postAuthor = new PostAuthor(
-                post.getAuthorId(),
-                author != null ? author.getDisplayName() : null,
-                post.getAuthorRealNameSnapshot(),
+                withdrawn ? null : post.getAuthorId(),
+                withdrawn ? null : author.getDisplayName(),
+                withdrawn ? null : post.getAuthorRealNameSnapshot(),
                 fullName,
                 // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決してから識別解決へ渡す
                 author != null ? mediaUrlResolver.resolve(author.getAvatarUrl()) : null,

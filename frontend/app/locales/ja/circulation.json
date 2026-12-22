@@ -35,7 +35,10 @@
         "comment_placeholder": "押印コメント（任意）",
         "submit": "押印",
         "success": "押印しました",
-        "failed": "押印に失敗しました"
+        "failed": "押印に失敗しました",
+        "seal_load_failed": "印鑑を取得できませんでした。押印はできませんが、スキップはできます。",
+        "go_to_seal_settings": "印鑑の設定へ",
+        "comment_failed": "押印は完了しましたが、コメントを保存できませんでした"
       },
       "comment": {
         "placeholder": "コメントを入力",

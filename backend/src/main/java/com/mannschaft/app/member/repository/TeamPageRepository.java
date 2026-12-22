@@ -7,6 +7,8 @@ import com.mannschaft.app.member.entity.TeamPageEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
@@ -24,6 +26,13 @@ public interface TeamPageRepository extends JpaRepository<TeamPageEntity, Long> 
      * 組織別ページ一覧をページング取得する。
      */
     Page<TeamPageEntity> findByOrganizationIdOrderBySortOrder(Long organizationId, Pageable pageable);
+
+    /** 年度ページの下書きを除外して組織ページを取得する。件数も同じ条件で算出する。 */
+    @Query("SELECT p FROM TeamPageEntity p WHERE p.organizationId = :organizationId "
+            + "AND NOT (p.pageType = :pageType AND p.status = :status) ORDER BY p.sortOrder, p.id")
+    Page<TeamPageEntity> findOrganizationPagesExcludingTypeAndStatus(
+            @Param("organizationId") Long organizationId, @Param("pageType") PageType pageType,
+            @Param("status") PageStatus status, Pageable pageable);
 
     /**
      * チーム内でステータス指定のページ一覧を取得する。

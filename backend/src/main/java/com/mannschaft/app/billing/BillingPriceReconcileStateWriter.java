@@ -5,11 +5,14 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.dto.PriceRevisionBandResponse;
 import com.mannschaft.app.billing.api.dto.PriceRevisionResponse;
 import com.mannschaft.app.common.BusinessException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -22,9 +25,9 @@ import java.util.UUID;
  * reconcile-provision の DB 側（読み取り・結果反映）だけを担う Bean（AC-69・AC-96〜AC-103）。
  *
  * <p>{@link BillingPriceProvisionRecoveryService} は Stripe へ Price を照会する。その間 DB トランザクション
- * （と band 行の {@code FOR UPDATE}）を開いたままにしないよう、DB 操作を2つの独立トランザクションに分ける:</p>
+ * （と band 行の {@code FOR UPDATE}）を開いたままにしないよう、DB 操作を通信前後の短いトランザクションに分ける:</p>
  * <ol>
- *   <li>{@link #begin}: CAS の後、回収対象（PROVISIONING の band）の snapshot 値を読んで commit する。</li>
+ *   <li>{@link #begin}: 親行をロックし、CAS・停滞を確認して世代claimとsnapshot読取りをcommitする。</li>
  *   <li>（呼び出し元がトランザクション外で Stripe を照会し、全属性を照合する）</li>
  *   <li>{@link #complete}: begin 時点の lockVersion のままであることを確かめてから（楽観ロック）、
  *       照合結果を反映し revision を終局状態にして commit する。</li>
@@ -43,14 +46,31 @@ public class BillingPriceReconcileStateWriter {
     private final BillingPriceVersionRepository versionRepository;
     private final BillingPriceBandVersionRepository bandRepository;
     private final AuditLogService auditLogService;
+    private final Clock clock;
+    private final boolean heartbeatEnabled;
 
+    /** 既存の手動生成テストdoubleとの互換入口。 */
     public BillingPriceReconcileStateWriter(
             BillingPriceVersionRepository versionRepository,
             BillingPriceBandVersionRepository bandRepository,
             AuditLogService auditLogService) {
+        this(versionRepository, bandRepository, auditLogService, Clock.systemUTC(), false);
+    }
+
+    public BillingPriceReconcileStateWriter(BillingPriceVersionRepository versionRepository,
+            BillingPriceBandVersionRepository bandRepository, AuditLogService auditLogService, Clock clock) {
+        this(versionRepository, bandRepository, auditLogService, clock, true);
+    }
+
+    @Autowired
+    public BillingPriceReconcileStateWriter(BillingPriceVersionRepository versionRepository,
+            BillingPriceBandVersionRepository bandRepository, AuditLogService auditLogService, Clock clock,
+            @Value("${mannschaft.billing.price-revision-heartbeat-enabled:false}") boolean heartbeatEnabled) {
         this.versionRepository = versionRepository;
         this.bandRepository = bandRepository;
         this.auditLogService = auditLogService;
+        this.clock = clock;
+        this.heartbeatEnabled = heartbeatEnabled;
     }
 
     /** 回収の対象（begin の commit 時点の snapshot）。 */
@@ -67,19 +87,20 @@ public class BillingPriceReconcileStateWriter {
     }
 
     /**
-     * CAS（AC-103）と状態検査の後、停滞した PROVISIONING の band を回収対象として返す（DB は変更しない）。
+     * 親行を先にロックしてCAS・停滞を検査し、回収世代をclaimしてband snapshotを返す。
      *
      * <ul>
      *   <li>revision が PROVISIONING 以外（DRAFT/PROVISION_FAILED/READY/SCHEDULED/ACTIVE/RETIRED 等）は409
      *       {@code STATE_CONFLICT}。PROVISION_FAILED の再実行は retry-provision の責務（AC-95 の対）。</li>
-     *   <li>PROVISIONING の band のうち1件でも {@code updated_at >= staleBefore}（＝staleThreshold 未満）なら、
+     *   <li>heartbeat導入済みの行は親の生存時刻、それ以外は全PROVISIONING bandの更新時刻で判定する。
+     *       判定時刻が {@code staleBefore} 以上（＝staleThreshold 未満）なら、
      *       進行中の provision/retry とみなし409 {@code PROVISION_IN_PROGRESS}（AC-100: 横取りしない）。</li>
      *   <li>回収対象は古い順（updated_at 昇順）・最大 {@link #MAX_RECONCILE_BANDS} 件（AC-99）。</li>
      * </ul>
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public ReconcilePlan begin(UUID id, long lockVersion, Instant staleBefore) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findByIdForProvisionUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (!Objects.equals(revision.getLockVersion(), lockVersion)) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);
@@ -88,16 +109,22 @@ public class BillingPriceReconcileStateWriter {
             throw new BusinessException(PriceRevisionErrorCode.STATE_CONFLICT);
         }
 
+        boolean useBandClock = !heartbeatEnabled || revision.getProvisionHeartbeatAt() == null;
+        if (!useBandClock && !revision.getProvisionHeartbeatAt().isBefore(staleBefore)) {
+            throw new BusinessException(PriceRevisionErrorCode.PROVISION_IN_PROGRESS);
+        }
+
         List<BillingPriceBandVersionEntity> provisioning = new ArrayList<>();
         for (BillingPriceBandVersionEntity band : bandRepository.findAllByPriceVersionIdForUpdate(id)) {
             if (band.getStatus() == BillingPriceVersionStatus.PROVISIONING) {
-                if (band.getUpdatedAt() == null || !band.getUpdatedAt().isBefore(staleBefore)) {
+                if (useBandClock && (band.getUpdatedAt() == null || !band.getUpdatedAt().isBefore(staleBefore))) {
                     throw new BusinessException(PriceRevisionErrorCode.PROVISION_IN_PROGRESS);
                 }
                 provisioning.add(band);
             }
         }
-        provisioning.sort(Comparator.comparing(BillingPriceBandVersionEntity::getUpdatedAt));
+        provisioning.sort(Comparator.comparing(BillingPriceBandVersionEntity::getUpdatedAt,
+                Comparator.nullsFirst(Comparator.naturalOrder())));
 
         List<ReconcileTarget> targets = new ArrayList<>();
         for (BillingPriceBandVersionEntity band : provisioning.subList(0,
@@ -105,17 +132,28 @@ public class BillingPriceReconcileStateWriter {
             targets.add(new ReconcileTarget(band.getId(), band.getProductKind(), band.getProductKey(),
                     band.getInputAmount(), band.getTaxBehavior(), band.getTaxMasterSnapshot()));
         }
-        return new ReconcilePlan(revision.getId(), lockVersion, targets);
+        if (heartbeatEnabled) {
+            Instant heartbeatAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            // DB精度でも必ずdirtyにし、同一時刻にclaimしても @Version が世代を進める。
+            if (revision.getProvisionHeartbeatAt() != null
+                    && !heartbeatAt.isAfter(revision.getProvisionHeartbeatAt())) {
+                heartbeatAt = revision.getProvisionHeartbeatAt().plus(1, ChronoUnit.MICROS);
+            }
+            revision.setProvisionHeartbeatAt(heartbeatAt);
+            versionRepository.save(revision);
+            versionRepository.flush();
+        }
+        return new ReconcilePlan(revision.getId(), revision.getLockVersion(), targets);
     }
 
     /**
      * 照合結果を反映し revision を終局状態にして commit する。begin の後に revision が更新されていれば
      * （lockVersion が進んでいれば）409 とし、結果は反映しない。
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public PriceRevisionResponse complete(UUID id, long expectedLockVersion, List<ReconcileOutcome> outcomes,
             Long actorId) {
-        BillingPriceVersionEntity revision = versionRepository.findByIdAndDeletedAtIsNull(id)
+        BillingPriceVersionEntity revision = versionRepository.findByIdForProvisionUpdate(id)
                 .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.REVISION_NOT_FOUND));
         if (!Objects.equals(revision.getLockVersion(), expectedLockVersion)) {
             throw new BusinessException(PriceRevisionErrorCode.LOCK_VERSION_CONFLICT);
@@ -153,6 +191,7 @@ public class BillingPriceReconcileStateWriter {
         }
         bandRepository.saveAll(bands);
 
+        revision.setProvisionHeartbeatAt(null);
         revision.setStatus(allReady ? BillingPriceVersionStatus.READY : BillingPriceVersionStatus.PROVISION_FAILED);
         revision.setLastProvisionErrorCode(allReady ? null : firstErrorCode);
         versionRepository.save(revision);

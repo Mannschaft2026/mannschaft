@@ -1,6 +1,9 @@
 package com.mannschaft.app.role.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
@@ -50,6 +53,8 @@ public class OwnershipTransferOfferController {
     private final OwnershipTransferOfferService offerService;
     private final TeamService teamService;
     private final OrganizationService organizationService;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールを管理者扱いしない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // 受信インボックス（自分宛オファー）
@@ -97,8 +102,14 @@ public class OwnershipTransferOfferController {
     public ResponseEntity<ApiResponse<List<TransferOwnershipOfferResponse>>> listPendingTeamOffers(
             @PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
-        return ResponseEntity.ok(ApiResponse.of(offerService.listPendingOffersInScope(
-                id, SCOPE_TEAM, SecurityUtils.getCurrentUserId())));
+        Long userId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: サービスの isAdmin は user_roles だけを見るため、非公開チームでは
+        // 在籍を失ってロールだけが残った元管理者にも打診（相手・発行者の利用者 ID）を返していた。親チーム上限（区分 (b)。
+        // docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を越える人には部外者と同じ 403 COMMON_002。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, id, SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        return ResponseEntity.ok(ApiResponse.of(offerService.listPendingOffersInScope(id, SCOPE_TEAM, userId)));
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,

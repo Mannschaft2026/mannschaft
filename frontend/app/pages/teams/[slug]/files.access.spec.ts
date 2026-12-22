@@ -29,7 +29,7 @@ const Browser = defineComponent({
 
 function mountPage() {
   return mount(FilesPage, {
-    global: { stubs: { PageHeader: true, LoadingBounce: true, ScopeNotFound: NotFound, FileBrowser: Browser } },
+    global: { mocks: { $t: (key: string) => key }, stubs: { PageHeader: true, LoadingBounce: true, ScopeNotFound: NotFound, FileBrowser: Browser } },
   })
 }
 

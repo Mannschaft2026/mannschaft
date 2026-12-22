@@ -35,7 +35,10 @@
         "comment_placeholder": "盖章评论（可选）",
         "submit": "盖章",
         "success": "已盖章",
-        "failed": "盖章失败"
+        "failed": "盖章失败",
+        "seal_load_failed": "无法获取印章。目前无法盖章，但可以跳过。",
+        "go_to_seal_settings": "前往印章设置",
+        "comment_failed": "盖章已完成，但评论未能保存。"
       },
       "comment": {
         "placeholder": "输入评论",
