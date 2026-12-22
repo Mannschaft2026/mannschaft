@@ -394,6 +394,9 @@ public class SharedFileService {
      * 楽観ロックの競合と同じ 409 {@code COMMON_003}（「他のユーザーがデータを更新しました。最新の内容を確認して再度お試しください」）
      * を返す。detach と取り直しを入れる前は、この競合は {@code @Version} の食い違いで同じ 409 になっていたので、応答の契約を
      * 変えない。</p>
+     *
+     * <p>呼び出し元は、ロックした移動元のフォルダで書き込みの認可を<b>先に</b>行ってから呼ぶこと。移動元を閲覧できない人に
+     * 409 を返すと、ファイルの存在が分かってしまう（存在秘匿。AC-47c/d）。</p>
      */
     static void requireStillInFolder(SharedFileEntity locked, SharedFolderEntity lockedFolder) {
         if (!Objects.equals(locked.getFolderId(), lockedFolder.getId())) {
@@ -527,9 +530,10 @@ public class SharedFileService {
         // CMP-261217-0206 S-6（B6）: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE（削除状態を確かめ直す）→ 論理削除 → 減算
         SharedFolderEntity folder = lockFolderForShare(found.getFolderId());
         SharedFileEntity entity = lockFileForUpdate(fileId, found);
+        // 認可を移動の照合より先に行う（移動元を閲覧できない人には、移動と競合しても存在しない ID と同じ 404 を返す。AC-47d）
+        folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
         requireStillInFolder(entity, folder);
         long fileSize = entity.getFileSize() != null ? entity.getFileSize() : 0L;
-        folderAccessGuard.authorizeFileWrite(folder, actorId, FileSharingErrorCode.FILE_NOT_FOUND);
 
         releaseAllVersions(entity);
         entity.softDelete();
