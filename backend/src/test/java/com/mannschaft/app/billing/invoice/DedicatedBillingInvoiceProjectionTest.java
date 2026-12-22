@@ -1,7 +1,9 @@
 package com.mannschaft.app.billing.invoice;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -60,6 +62,7 @@ class DedicatedBillingInvoiceProjectionTest {
 
     @Test
     void renewalUsesLogicalScopeOwnerAndDoesNotLetOlderFailureUndoPaidInvoice() {
+        allowOwnerLock();
         when(contracts.findByPspSubscriptionRefAndDeletedAtIsNull(SUBSCRIPTION)).thenReturn(Optional.of(contract));
         when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(DEDICATED))
                 .thenReturn(List.of(contract));
@@ -87,6 +90,10 @@ class DedicatedBillingInvoiceProjectionTest {
         assertThat(stored.get().getBillingCustomerId()).isEqualTo(logicalCustomerId);
         assertThat(stored.get().getContractId()).isEqualTo(contractId);
         assertThat(stored.get().getPaidAt()).isEqualTo(Instant.ofEpochSecond(200));
+        var order = inOrder(contracts, invoices);
+        order.verify(contracts).lockDedicatedInvoiceProjection(contractId, logicalCustomerId, DEDICATED, SUBSCRIPTION);
+        order.verify(invoices).findByPspInvoiceRef(INVOICE);
+        order.verify(invoices).saveAndFlush(any());
         verifyNoInteractions(metadata);
     }
 
@@ -108,6 +115,7 @@ class DedicatedBillingInvoiceProjectionTest {
 
     @Test
     void paidEventSupersedesOpenSnapshotRetrievedInSameStripeSecond() {
+        allowOwnerLock();
         var prior = BillingInvoiceEntity.builder().pspInvoiceRef(INVOICE).pspSubscriptionRef(SUBSCRIPTION)
                 .billingCustomerId(logicalCustomerId).contractId(contractId).scopeKind(EntitlementScopeKind.ORG)
                 .scopeId(OWNER_SCOPE).organizationId(OWNER_SCOPE).status("OPEN")
@@ -125,6 +133,7 @@ class DedicatedBillingInvoiceProjectionTest {
 
     @Test
     void basilPaidInvoiceProjectsExactTaxBeforeDedicatedSubscriptionBinding() {
+        allowOwnerLock();
         contract.setPspSubscriptionRef(null);
         contract.setStatus(ContractStatus.PENDING_HANDOVER);
         when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(DEDICATED))
@@ -171,6 +180,22 @@ class DedicatedBillingInvoiceProjectionTest {
         assertThat(captured.getValue().getSubtotalAmount()).isEqualTo(2727L);
         assertThat(captured.getValue().getTaxAmount()).isEqualTo(273L);
         assertThat(captured.getValue().getTotalAmount()).isEqualTo(3000L);
+    }
+
+    @Test
+    void ownerChangeBeforeLockPreventsInvoiceLookupAndWrites() {
+        var owner = new BillingInvoiceOwner(logicalCustomerId, contractId, EntitlementScopeKind.ORG,
+                OWNER_SCOPE, OWNER_SCOPE, ContractSource.DEDICATED_LINKED);
+
+        assertThatThrownBy(() -> service.project(invoice(DEDICATED, "paid"), owner, "invoice.paid", 200L))
+                .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
+        verify(contracts).lockDedicatedInvoiceProjection(contractId, logicalCustomerId, DEDICATED, SUBSCRIPTION);
+        verifyNoInteractions(invoices, lines, retriever);
+    }
+
+    private void allowOwnerLock() {
+        when(contracts.lockDedicatedInvoiceProjection(contractId, logicalCustomerId, DEDICATED, SUBSCRIPTION))
+                .thenReturn(Optional.of(0L));
     }
 
     @Test
