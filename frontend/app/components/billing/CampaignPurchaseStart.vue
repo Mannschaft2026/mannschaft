@@ -16,9 +16,10 @@ watch(busy, value => emit('busy', value))
 let quoteKey = ''
 let checkoutKey = ''
 let generation = 0
-const storageKey = computed(() => `campaign-quote:${props.scopeKind}:${props.scopeId}:${props.productKind}:${props.productKey}`)
+const storageKey = computed(() => `campaign-quote:${auth.user?.id ?? 'unknown'}:${props.scopeKind}:${props.scopeId}:${props.productKind}:${props.productKey}`)
 onMounted(() => {
   try {
+    if (!auth.user?.id) return
     const saved = sessionStorage.getItem(storageKey.value)
     if (saved) {
       const state = JSON.parse(saved) as { quote: CampaignQuote; checkoutKey: string }
