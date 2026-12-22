@@ -22,6 +22,7 @@ public class CampaignPreStartCancelService {
     private final CampaignPurchaseRepository purchases;
     private final BillingContractRepository contracts;
     private final BillingContractOperationSagaService saga;
+    private final BillingContractOperationRepository operations;
     private final BillingContractCancelService cancelService;
     private final CampaignStripeSchedule stripe;
     private final TransactionTemplate transactionTemplate;
@@ -47,11 +48,23 @@ public class CampaignPreStartCancelService {
             try {
                 var contract = contracts.findByIdAndDeletedAtIsNull(purchase.getContractId()).orElseThrow();
                 var facts = stripe.retrieveSchedule(purchase.getStripeScheduleId());
-                if (!"canceled".equals(facts.status()) || !facts.customer().equals(contract.getPspCustomerRef())
+                if (!java.util.Objects.equals(facts.customer(), contract.getPspCustomerRef())
                         || purchase.getCancelOperationId() == null || contract.getCurrentPeriodEnd() == null) continue;
                 var end = contract.getCurrentPeriodEnd();
                 UUID operationId = purchase.getCancelOperationId();
                 UUID contractId = purchase.getContractId();
+                var operation = operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow();
+                if (!contractId.equals(operation.getContractId()) || operation.getKind() != BillingOperationKind.CANCEL) continue;
+                if ("not_started".equals(facts.status())) {
+                    if (operation.getStatus() == BillingOperationStatus.CREATED) saga.markCallingStripe(operationId);
+                    else if (operation.getStatus() != BillingOperationStatus.CALLING_STRIPE
+                            && operation.getStatus() != BillingOperationStatus.RECONCILIATION_REQUIRED) continue;
+                    facts = stripe.cancelPendingSchedule(purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
+                            end.atZone(clock.getZone()).toInstant(), operationId.toString());
+                } else if (operation.getStatus() == BillingOperationStatus.CREATED) {
+                    continue;
+                }
+                if (!"canceled".equals(facts.status())) continue;
                 saga.applyAndFinalize(operationId, () -> {
                     var locked = purchases.findByContractIdForUpdate(contractId).orElseThrow();
                     if (!operationId.equals(locked.getCancelOperationId())) throw new IllegalStateException("解約操作が一致しません");
