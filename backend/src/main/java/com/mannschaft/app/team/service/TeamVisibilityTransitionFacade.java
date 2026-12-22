@@ -96,7 +96,7 @@ public class TeamVisibilityTransitionFacade {
      *
      * <ol>
      *   <li>チーム行を {@code FOR UPDATE} で取る（ロック順の先頭）。アーカイブ済みは従来どおり {@code TEAM_002}。</li>
-     *   <li>公開範囲を指定する要求なら {@code version} を照合し、不一致は既存の楽観ロック競合（409 {@code COMMON_003}）。
+     *   <li>公開範囲か supporterEnabled を指定する要求なら {@code version} を照合し、不一致は既存の楽観ロック競合（409 {@code COMMON_003}）。
      *       同じ {@code version} の二重送信は 2 回目がここで 409 になり、後始末・通知は 1 回だけ（AC-0159-56）。</li>
      *   <li>公開側 → メンバー限定で {@code confirmSupporterRemoval} が true でなければ 409 {@code TEAM_074}（何も変えない）。</li>
      *   <li>後始末を集合演算で行い、既存の {@link TeamService#updateTeam} で公開範囲ほかを更新する（同じトランザクション）。</li>
@@ -123,9 +123,12 @@ public class TeamVisibilityTransitionFacade {
                 ? EnumInputParser.parse(TeamEntity.Visibility.class, req.getVisibility(), "visibility")
                 : null;
         boolean changesVisibility = target != null && target != current;
-        if (target != null && !Objects.equals(req.getVersion(), team.getVersion())) {
-            // 公開範囲を指定する要求の古い version（別タブでの名前変更の後・同じ version の二重送信の 2 回目）。
-            // 2 回目は既にメンバー限定で遷移しないが、送られた version が古いので 409 にして事前問い合わせからやり直させる
+        // 公開範囲かサポーター受け入れ（CMP-261010-1127 E1）を指定する要求は version を照合する。名前だけの要求は従来どおり照合しない
+        boolean versionChecked = target != null || req.getSupporterEnabled() != null;
+        if (versionChecked && !Objects.equals(req.getVersion(), team.getVersion())) {
+            // 公開範囲・受け入れを指定する要求の古い version（別タブでの変更の後・同じ version の二重送信の 2 回目）。
+            // 公開範囲の 2 回目は既にメンバー限定で遷移しないが、送られた version が古いので 409 にして事前問い合わせからやり直させる。
+            // 受け入れの変更もチーム行の FOR UPDATE の下で照合するので、同じ版の並行要求は片方だけが通る
             throw new ObjectOptimisticLockingFailureException(TeamEntity.class, teamId);
         }
         boolean toMembersOnly = changesVisibility && isTransitionToMembersOnly(current, target);

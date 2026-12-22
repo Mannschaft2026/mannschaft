@@ -6,6 +6,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -20,7 +21,6 @@ import com.mannschaft.app.supporter.SupporterApplicationStatus;
 import com.mannschaft.app.supporter.SupporterErrorCode;
 import com.mannschaft.app.supporter.dto.BulkApproveRequest;
 import com.mannschaft.app.supporter.dto.FollowStatusResponse;
-import com.mannschaft.app.supporter.dto.SupporterApplicationResponse;
 import com.mannschaft.app.supporter.dto.SupporterResponse;
 import com.mannschaft.app.supporter.dto.SupporterSettingsResponse;
 import com.mannschaft.app.supporter.dto.UpdateSupporterSettingsRequest;
@@ -31,8 +31,10 @@ import com.mannschaft.app.supporter.repository.SupporterSettingsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
@@ -73,7 +75,9 @@ public class SupporterService {
      * @param scopeId   チームID または 組織ID
      * @return 申請後のフォロー状態
      */
-    @Transactional
+    // READ COMMITTED: users 行のロック待ちより前の snapshot を在籍の再確認へ持ち越さず、在籍・申請の INSERT を妨げる
+    // ギャップロックも取らない（下の「在籍の再確認」。ShiftSwapService#createSwapRequest・VillageMembershipSlotService と同じ作法）。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<FollowStatusResponse> follow(Long userId, String scopeType, Long scopeId) {
         // 運営アカウント（SYSTEM_ADMIN）はサポーター（フォロー）にもなれない（戦役 Z-A PR2）。申請行も作らない。
         // 判定は Team/OrganizationController が取引の外で済ませる（supporter の取引を role へ越境させない。D-3T）。
@@ -89,10 +93,23 @@ public class SupporterService {
         if (alreadyMember) {
             throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
         }
-        // 入口の関所（CMP-261124-0159・F01.2 03）: 非公開チームには SUPPORTER 在籍も PENDING 申請も作らない（403 TEAM_073）。
-        // 通常は入口の可視性ゲート（VISIBILITY_001）で止まる。ゲートを越えて呼ばれた場合の最後の防御。
-        // ロック順（users → teams）は関所が守る（申請者の users 行 → チーム行）。
-        requireSupporterEntryAllowed(scopeType, scopeId, userId);
+        // 自己登録の関所（CMP-261010-1127 C1''。0159 の入口の関所を自己登録向けに置き換える）: 申請者の users 行を FOR UPDATE で
+        // 取ってから、スコープ行を deleted_at IS NULL 条件の FOR SHARE で読み、ロックして読んだ値だけで判定する
+        // （不在 404・アーカイブ 403 VISIBILITY_001・チームのメンバー限定 403 TEAM_073・PUBLIC 以外 403 VISIBILITY_001・
+        // 受け入れ OFF 403 MEMBERSHIP_SUPPORTER_DISABLED）。設定の変更・削除・アーカイブ（スコープ行の FOR UPDATE）と直列化され、
+        // Controller の事前検査と変更との競合の窓を閉じる。ロック順は users → スコープ行 → 申請・在籍の書き込み。
+        // 在籍中の 409 SUPPORTER_002 は従来どおりこの関所より前で返す（既存の契約）。承認・一括承認には当てない。
+        membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(scopeType, scopeId, userId);
+        // 在籍の再確認（CMP-261010-1127 検分 高）: 冒頭の在籍判定は users 行のロックより前の読みで、招待承諾
+        // （users 行 → 在籍を作る）がその間にコミットすると見落とす。users 行のロックを取った後に在籍を読み直し、在籍済みなら
+        // 409 SUPPORTER_002 にする（在籍と PENDING を併存させない）。在籍を作る経路（招待承諾・参加申請承認・承認・自己登録）は
+        // どれも先に同じ users 行を FOR UPDATE で取るので、ロック取得後には相手の在籍はコミット済み。この取引は READ COMMITTED
+        // （メソッドの注釈）なので、非ロック読みでもロック取得後の確定値を読む。在籍行をロック読みしない理由: 行が無いと
+        // REPEATABLE READ のロック読みはギャップロックを取り、別利用者どうしの自己登録（自動承認）が同じ隙間へ INSERT して
+        // 互いに待ちデッドロックする（VillageMembershipSlotService と同じ理由・同じ回避）。
+        if (membershipService.isActiveMember(userId, scope, scopeId)) {
+            throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
+        }
 
         boolean autoApprove = getSettings(scopeType, scopeId).autoApprove();
 
@@ -110,8 +127,12 @@ public class SupporterService {
         }
         else {
             // 手動承認: PENDING 申請を作成
-            boolean alreadyApplied = applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    scopeType, scopeId, userId, SupporterApplicationStatus.PENDING);
+            // 重複の判定は一意制約 uq_supporter_app (scope_type, scope_id, user_id) と同じ単位で、ステータスを問わず既存の
+            // 申請行を見る（CMP-261010-1127 第4回検分）。PENDING なら従来どおり 409 SUPPORTER_001。PENDING 以外
+            // （REJECTED・APPROVED）の行が残っている場合も、INSERT が一意制約違反で 500 にならないよう 409 SUPPORTER_001 にする
+            // （却下・承認後の再申請をどう扱うかは未決。ここで再申請を許可しない）。users 行のロック後の READ COMMITTED の読みなので、
+            // 却下（users → 申請）が先にコミットした REJECTED も見える。
+            boolean alreadyApplied = applicationRepository.existsByScopeTypeAndScopeIdAndUserId(scopeType, scopeId, userId);
             if (alreadyApplied) {
                 throw new BusinessException(SupporterErrorCode.SUPPORTER_001);
             }
@@ -239,38 +260,43 @@ public class SupporterService {
     // ========================================
 
     /**
-     * サポーター申請一覧を取得する（全ステータス、ページネーション）。
-     * フロントエンドは PENDING のみ表示するが、バックエンドは全ステータスを返す。
+     * サポーター申請のページを取得する（申請者の氏名・アイコンは含まない。応答の組み立ては
+     * {@link SupporterApplicationListFacade} が行う）。
+     *
+     * <p>{@code status} を省けば全状態、指定すればその状態だけを返す（CMP-261010-1127 AC-22。管理パネルは PENDING を指定する）。
+     * 並びは {@code created_at DESC, id DESC} に固定し（要求のソート指定は使わない）、同じ作成日時がページの境目をまたいでも
+     * 重複・欠落しない。</p>
      *
      * @param scopeType TEAM または ORGANIZATION
      * @param scopeId   チームID または 組織ID
-     * @param pageable  ページングパラメータ
+     * @param status    絞り込む状態（null なら全状態）
+     * @param pageable  ページングパラメータ（ページ番号と件数だけを使う）
      */
-    public PagedResponse<SupporterApplicationResponse> getApplications(
-            String scopeType, Long scopeId, Pageable pageable) {
+    public Page<ApplicationPageItem> findApplicationPage(
+            String scopeType, Long scopeId, SupporterApplicationStatus status, Pageable pageable) {
+        // ページ番号・件数は検証・上限丸めのうえ使い、要求のソート指定は捨てる（並びは問い合わせで固定）
+        Pageable unsorted = PageRequests.of(pageable.getPageNumber(), pageable.getPageSize());
+        // 内容と件数を常に 1 本ずつ引く（Spring Data の Page 取得はページが埋まらないと COUNT を省くため、本数が件数で変わる）
+        List<SupporterApplicationEntity> content = status == null
+                ? applicationRepository.findPageByScope(scopeType, scopeId, unsorted)
+                : applicationRepository.findPageByScopeAndStatus(scopeType, scopeId, status, unsorted);
+        long total = status == null
+                ? applicationRepository.countByScopeTypeAndScopeId(scopeType, scopeId)
+                : applicationRepository.countByScopeTypeAndScopeIdAndStatus(scopeType, scopeId, status);
+        return new PageImpl<>(content, unsorted, total).map(app -> new ApplicationPageItem(app.getId(), app.getUserId(), app.getMessage(),
+                app.getStatus().name(), app.getCreatedAt().format(ISO_FORMATTER)));
+    }
 
-        Page<SupporterApplicationEntity> page = applicationRepository
-                .findByScopeTypeAndScopeIdOrderByCreatedAtDesc(scopeType, scopeId, pageable);
-
-        List<SupporterApplicationResponse> data = page.getContent().stream()
-                .map(app -> {
-                    UserEntity user = userRepository.findById(app.getUserId()).orElse(null);
-                    String fullName = user != null ? user.getLastName() + " " + user.getFirstName() : "不明";
-                    String avatarUrl = user != null ? mediaUrlResolver.resolve(user.getAvatarUrl()) : null;
-                    return new SupporterApplicationResponse(
-                            app.getId(),
-                            app.getUserId(),
-                            fullName,
-                            avatarUrl,
-                            app.getMessage(),
-                            app.getStatus().name(),
-                            app.getCreatedAt().format(ISO_FORMATTER));
-                })
-                .toList();
-
-        PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
-                page.getTotalElements(), page.getNumber(), page.getSize(), page.getTotalPages());
-        return PagedResponse.of(data, meta);
+    /**
+     * {@link #findApplicationPage} の 1 件（Entity を Service の外へ出さない最小値。D-1 API 境界）。
+     *
+     * @param id        申請 ID
+     * @param userId    申請者のユーザー ID
+     * @param message   申請メッセージ（null 可）
+     * @param status    PENDING / APPROVED / REJECTED
+     * @param createdAt 申請日時（ISO8601）
+     */
+    public record ApplicationPageItem(Long id, Long userId, String message, String status, String createdAt) {
     }
 
     // ========================================
@@ -330,6 +356,14 @@ public class SupporterService {
      */
     @Transactional
     public void reject(Long applicationId, String scopeType, Long scopeId) {
+        // 申請者の users 行を申請行の更新より先に FOR UPDATE で取る（CMP-261010-1127 第3回検分）。ロック順を自己登録
+        // （users → スコープ行 → 申請・在籍）・承認（users → teams → 申請・在籍）と同じ users → 申請 にそろえ、自己登録と
+        // 直列化する（自己登録が users を握った後に却下が PENDING → REJECTED をコミットすると、READ COMMITTED の自己登録の
+        // 重複検査が PENDING を見失い、申請の一意制約違反で 500 になる）。申請行は非ロックで読んで申請者を知るだけ。
+        // 対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない。存在・帰属・状態の検証は従来どおり後で行う）。
+        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
+                .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
+        membersOnlyTeamEntryGuard.lockUsersInIdOrder(applicantIds);
         SupporterApplicationEntity app = findPendingApplicationOrThrow(applicationId, scopeType, scopeId);
         app.updateStatus(SupporterApplicationStatus.REJECTED);
         log.info("サポーター却下: applicationId={}, userId={}", applicationId, app.getUserId());

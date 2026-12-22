@@ -3977,5 +3977,43 @@
     "publishAccepted": "Versand angenommen. Status prüfen",
     "createRejected": "Erstellung abgelehnt. Eingaben prüfen",
     "checkList": "Schließen und Liste prüfen"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Sichtbarkeit",
+      "save": "Sichtbarkeit ändern",
+      "saved": "Sichtbarkeit geändert",
+      "confirmToPrivate": {
+        "title": "Auf eingeschränkt umstellen?",
+        "body": "Bei eingeschränkter Sichtbarkeit können Personen, die nicht dazugehören, die Details der Organisation nicht mehr sehen und sie nicht mehr in der Suche finden. Mitglieder, bestehende Unterstützer und Gäste können sie weiterhin sehen. Mitgliedschaften und offene Anträge bleiben unverändert."
+      },
+      "confirmToPublic": {
+        "title": "Auf öffentlich umstellen?",
+        "body": "Bei öffentlicher Sichtbarkeit kann jeder die Details der Organisation sehen und sie in der Suche finden."
+      }
+    },
+    "supporter": {
+      "label": "Unterstützer-Funktion",
+      "enabled": "Aktiviert",
+      "disabled": "Deaktiviert",
+      "saved": "Einstellung für Unterstützer geändert",
+      "disableConfirm": {
+        "title": "Aufnahme von Unterstützern beenden",
+        "body": "Neue Unterstützer-Registrierungen werden gestoppt. Aktuelle Unterstützer und offene Anträge bleiben erhalten."
+      }
+    },
+    "conflictReload": "Jemand anderes hat zuerst aktualisiert. Der neueste Stand wird geladen.",
+    "savedButReloadFailed": "Gespeichert, aber die Anzeige konnte nicht aktualisiert werden.",
+    "reloadFailedAfterConflict": "Der neueste Stand konnte nicht geladen werden.",
+    "reloadRetry": "Neu laden",
+    "permissionLost": "Sie haben keine Berechtigung mehr für diese Änderung.",
+    "versionMissing": "Die für diese Aktualisierung nötige Version fehlt. Bitte neu laden und erneut versuchen.",
+    "memberCount": "{count} Mitglied | {count} Mitglieder",
+    "supporterCount": "{count} Unterstützer | {count} Unterstützer",
+    "applications": {
+      "loadMore": "Mehr anzeigen",
+      "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max}).",
+      "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet."
+    }
   }
 }
