@@ -6,6 +6,7 @@ com.mannschaft.app.auth.service.UserSearchContributor#candidates	全体検索（
 com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#isEnrolledStudent	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）
 com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#requireEnrolledStudents	通知の宛先ではない（出欠の対象生徒が在籍しているかの照合。閲覧者の認可は門で済ませた後）
 com.mannschaft.app.shift.service.ShiftHourlyRateFacade#listEffectiveRatesForTeam	通知の宛先ではない（時給一覧の対象者。閲覧者の認可はシフトの門・区分 (b)。PR-W5）
+com.mannschaft.app.shift.service.ShiftHourlyRateFacade#listUpcomingRatesForTeam	通知の宛先ではない（適用開始前の時給一覧の対象者。閲覧者の認可はシフトの門・区分 (b)。CMP-261014-1426）
 com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	通知の宛先ではない（選手登録の候補の照合。閲覧者の認可は門で済ませた後。PR-W9）
 com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	通知の宛先ではない（選手登録の候補の一覧。閲覧者の認可は門で済ませた後。PR-W9）
 com.mannschaft.app.common.ScopeContentAccessGate#listActiveTeamStaffIds	通知の宛先ではない（カルテの担当者候補の一覧。在籍者を isActiveTeamStaff で MEMBER 種別の在籍中の ADMIN / DEPUTY_ADMIN に絞る。閲覧者の認可はカルテの門で済ませた後。CMP-261207-0105）

@@ -111,8 +111,25 @@ public interface ShiftHourlyRateRepository extends JpaRepository<ShiftHourlyRate
             @Param("teamId") Long teamId,
             @Param("date") LocalDate date,
             @Param("userIds") List<Long> userIds);
-    @Query("SELECT r FROM ShiftHourlyRateEntity r WHERE r.teamId = :teamId AND r.userId IN :userIds "
-            + "AND r.effectiveFrom > :date AND 1 = 0")
+    /**
+     * チーム全員ぶんの「基準日より後に適用が始まる時給のうち、最も近い 1 行」を 1 クエリで取得する（CMP-261014-1426）。
+     *
+     * <p>{@link #findEffectiveRatesByTeam} の未来側の対。ユーザーごとに {@code effective_from > date} の最小行を
+     * 相関副問い合わせで選ぶ（基準日当日の行は「有効な時給」の側なので含めない）。一意制約
+     * {@code uq_shr_user_team_from} により該当行はユーザーごとにちょうど 1 行。索引は
+     * {@code idx_shr_team_user_from} が支える。</p>
+     *
+     * @param teamId  チームID
+     * @param date    基準日
+     * @param userIds 取得対象（在籍中メンバーの userId）。<b>空リストを渡してはならない</b>
+     * @return ユーザーごとの直近の適用開始前の時給（未来の時給が無いユーザーは含まれない）
+     */
+    @Query("SELECT r FROM ShiftHourlyRateEntity r "
+            + "WHERE r.teamId = :teamId AND r.userId IN :userIds AND r.effectiveFrom > :date "
+            + "AND r.effectiveFrom = ("
+            + "  SELECT MIN(r2.effectiveFrom) FROM ShiftHourlyRateEntity r2 "
+            + "  WHERE r2.userId = r.userId AND r2.teamId = :teamId AND r2.effectiveFrom > :date"
+            + ") ORDER BY r.userId")
     List<ShiftHourlyRateEntity> findUpcomingRatesByTeam(
             @Param("teamId") Long teamId,
             @Param("date") LocalDate date,

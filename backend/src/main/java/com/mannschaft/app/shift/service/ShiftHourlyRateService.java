@@ -96,9 +96,25 @@ public class ShiftHourlyRateService {
         return shiftMapper.toHourlyRateResponseList(entities);
     }
 
+    /**
+     * チーム全員ぶんの「基準日より後に適用が始まる直近の時給」を 1 クエリで取得する（CMP-261014-1426。認可なしの tx 本体）。
+     *
+     * <p>認可と対象（在籍中メンバー）の絞り込みは {@link #listEffectiveRatesForTeam} と同じく呼び出し側の
+     * {@link ShiftHourlyRateFacade} が担う。</p>
+     *
+     * @param teamId          チームID
+     * @param date            基準日（この日の行は含まない）
+     * @param activeMemberIds 在籍中メンバーの ID（認可後に呼び出し側が解決して渡す）
+     * @return ユーザーごとの直近の適用開始前の時給（未来の時給が無いユーザーは含まれない）
+     */
     public List<HourlyRateResponse> listUpcomingRatesForTeam(Long teamId, LocalDate date,
                                                             List<Long> activeMemberIds) {
-        return List.of();
+        if (activeMemberIds.isEmpty()) {
+            return List.of();
+        }
+        List<ShiftHourlyRateEntity> entities =
+                hourlyRateRepository.findUpcomingRatesByTeam(teamId, date, activeMemberIds);
+        return shiftMapper.toHourlyRateResponseList(entities);
     }
 
     /**
