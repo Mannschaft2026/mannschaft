@@ -4048,6 +4048,7 @@
     "tax": "税额",
     "total": "合计",
     "belowMinimum": "折扣后的首次付款不足50日元，无法付款。请移除优惠券并重新获取报价。",
+    "ineligible": "此优惠码不适用于本次购买。请查看使用条件，或移除优惠码后重新获取报价。",
     "states": {
       "SETUP_REQUIRED": "需要设置付款方式",
       "CONSENT_REQUIRED": "需要确认",

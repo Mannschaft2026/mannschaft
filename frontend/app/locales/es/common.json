@@ -4048,6 +4048,7 @@
     "tax": "Impuestos",
     "total": "Total",
     "belowMinimum": "El primer cargo con descuento es inferior a 50 ¥ y no se puede pagar. Quita el cupón y solicita un nuevo presupuesto.",
+    "ineligible": "Este código de descuento no se aplica a esta compra. Revisa sus condiciones o elimina el código y solicita un nuevo presupuesto.",
     "states": {
       "SETUP_REQUIRED": "Configurar pago",
       "CONSENT_REQUIRED": "Confirmación requerida",

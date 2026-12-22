@@ -4048,6 +4048,7 @@
     "tax": "Tax",
     "total": "Total",
     "belowMinimum": "The discounted initial charge is below ¥50 and cannot be paid. Remove the coupon and request a new quote.",
+    "ineligible": "This discount code does not apply to this purchase. Check its terms or remove it and get a new quote.",
     "states": {
       "SETUP_REQUIRED": "Payment setup required",
       "CONSENT_REQUIRED": "Confirmation required",

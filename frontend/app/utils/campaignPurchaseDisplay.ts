@@ -1,9 +1,10 @@
 import { parseApiError } from './apiError'
 
 export function campaignPurchaseErrorKey(error: unknown): string {
-  return parseApiError(error).code === 'ENTITLEMENT_043'
-    ? 'campaignPurchase.belowMinimum'
-    : 'campaignPurchase.failed'
+  const { code } = parseApiError(error)
+  if (code === 'ENTITLEMENT_043') return 'campaignPurchase.belowMinimum'
+  if (code === 'ENTITLEMENT_042') return 'campaignPurchase.ineligible'
+  return 'campaignPurchase.failed'
 }
 
 export function campaignPurchaseExpiry(value: string, locale: string): string {

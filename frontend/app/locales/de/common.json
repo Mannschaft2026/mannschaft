@@ -4048,6 +4048,7 @@
     "tax": "Steuer",
     "total": "Gesamtbetrag",
     "belowMinimum": "Der erste Betrag nach Rabatt liegt unter 50 ¥ und kann nicht bezahlt werden. Entfernen Sie den Gutschein und fordern Sie ein neues Angebot an.",
+    "ineligible": "Dieser Rabattcode gilt für diesen Kauf nicht. Prüfe die Bedingungen oder entferne den Code und fordere ein neues Angebot an.",
     "states": {
       "SETUP_REQUIRED": "Zahlungsmethode erforderlich",
       "CONSENT_REQUIRED": "Bestätigung erforderlich",

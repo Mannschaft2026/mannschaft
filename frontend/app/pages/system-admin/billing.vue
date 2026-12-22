@@ -23,6 +23,7 @@ import type {
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 const { t } = useI18n()
+const campaignFlags = useFeatureFlagStore()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
@@ -372,7 +373,14 @@ onMounted(async () => {
     </Message>
 
     <!-- 人数バンド・金額の変更は価格改定画面へ移設済み。課金マスタ管理からも直接たどれるようにする。 -->
-    <div class="mb-4 flex justify-end">
+    <div class="mb-4 flex flex-wrap justify-end gap-x-4 gap-y-2">
+      <NuxtLink
+        v-if="campaignFlags.isEnabled('FEATURE_EXTENDED_SCOPE_ENABLED') && campaignFlags.isEnabled('FEATURE_PROMOTION_ENABLED')"
+        to="/admin/campaigns"
+        class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+      >
+        {{ t('campaigns.title') }}
+      </NuxtLink>
       <NuxtLink
         to="/system-admin/price-revisions"
         class="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
