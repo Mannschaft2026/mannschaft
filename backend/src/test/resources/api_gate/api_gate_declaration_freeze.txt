@@ -102,7 +102,9 @@ HTTP|com.mannschaft.app.billing.api.BillingPlanChangeCancelController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangePaymentActionController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingPriceReconcileAdminController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingReturnController|0|4
+HTTP|com.mannschaft.app.billing.api.BillingScopePriceReconcileController|0|3
 HTTP|com.mannschaft.app.billing.api.PriceRevisionController|0|8
 HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15
@@ -346,7 +348,8 @@ HTTP|com.mannschaft.app.moderation.controller.SystemAdminReportController|0|1
 HTTP|com.mannschaft.app.moderation.controller.UserViolationController|0|3
 HTTP|com.mannschaft.app.moderation.controller.YabaiController|0|2
 HTTP|com.mannschaft.app.moderation.person.PersonReportAdminController|0|6
-HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|2
+HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|3
+HTTP|com.mannschaft.app.moderation.person.PlatformPersonReportAdminController|0|3
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
@@ -667,7 +670,7 @@ HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
-HTTP|com.mannschaft.app.social.controller.UserFollowController|4|5
+HTTP|com.mannschaft.app.social.controller.UserFollowController|5|6
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
 HTTP|com.mannschaft.app.succession.controller.SuccessionCovenantController|0|5

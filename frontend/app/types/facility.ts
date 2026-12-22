@@ -1,6 +1,6 @@
 export type FacilityBookingStatus =
-  | 'PENDING'
-  | 'APPROVED'
+  | 'PENDING_APPROVAL'
+  | 'CONFIRMED'
   | 'REJECTED'
   | 'CHECKED_IN'
   | 'COMPLETED'
@@ -9,32 +9,35 @@ export type FacilityBookingStatus =
 
 export interface FacilityResponse {
   id: number
-  teamId: number
+  scopeType: string
+  scopeId: number
   name: string
-  description: string | null
-  location: string | null
-  capacity: number | null
-  imageUrls: string[]
+  facilityType: string
+  facilityTypeLabel: string | null
+  capacity: number
+  floor: string | null
+  ratePerSlot: number | null
+  ratePerNight: number | null
+  autoApprove: boolean
   isActive: boolean
-  requiresApproval: boolean
-  availableHours: { dayOfWeek: number; startTime: string; endTime: string }[]
+  displayOrder: number
   createdAt: string
 }
 
 export interface FacilityBookingResponse {
   id: number
   facilityId: number
-  facilityName: string
-  userId: number
-  displayName: string
+  facilityName: string | null
+  bookedBy: number
   bookingDate: string
-  startTime: string
-  endTime: string
+  checkOutDate: string | null
+  stayNights: number | null
+  timeFrom: string
+  timeTo: string
+  slotCount: number
   purpose: string | null
-  attendeeCount: number | null
   status: FacilityBookingStatus
-  totalFee: number | null
-  checkedInAt: string | null
+  totalFee: number
   createdAt: string
 }
 

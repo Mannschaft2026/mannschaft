@@ -7,6 +7,7 @@ import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
@@ -226,4 +227,34 @@ public interface FollowRepository extends JpaRepository<FollowEntity, Long> {
             @Param("followerId") Long followerId,
             @Param("followedType") FollowerType followedType,
             @Param("followedId") Long followedId);
+
+    /**
+     * viewer が USER→USER でフォローしている作者 ID を {@code authorIds} の中から 1 本の SQL で返す
+     * （CMP-261008-1704 軍議案 §2.2。FOLLOWERS_ONLY の読取判定）。follower・followed の型をともに USER に限定し、
+     * 数値 ID が同じ TEAM・ORGANIZATION のフォロー行を取り違えない。読み取り専用・ロックなし。
+     */
+    @Query("""
+            SELECT f.followedId FROM FollowEntity f
+            WHERE f.followerType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followerId = :viewerUserId
+              AND f.followedType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followedId IN :authorIds
+            """)
+    java.util.Set<Long> findFollowedUserIds(@Param("viewerUserId") Long viewerUserId,
+                                           @Param("authorIds") java.util.Collection<Long> authorIds);
+
+    /**
+     * {@code a} と {@code b} の間の USER→USER フォローを両方向とも削除する（CMP-261008-1704 軍議案 §2.3。
+     * ブロック成立と同じ取引で呼ばれる）。TEAM・ORGANIZATION が絡むフォロー行には触れない。
+     *
+     * @return 削除した行数
+     */
+    @Modifying
+    @Query("""
+            DELETE FROM FollowEntity f
+            WHERE f.followerType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followedType = com.mannschaft.app.social.FollowerType.USER
+              AND ((f.followerId = :a AND f.followedId = :b) OR (f.followerId = :b AND f.followedId = :a))
+            """)
+    int deleteUserFollowsBetween(@Param("a") Long a, @Param("b") Long b);
 }

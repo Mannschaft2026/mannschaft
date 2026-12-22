@@ -267,7 +267,9 @@
     "noFollowers": "フォロワーはいません",
     "loadMore": "もっと見る",
     "unfollow": "フォロー解除",
-    "advanced_settings": "詳細設定"
+    "advanced_settings": "詳細設定",
+    "follow": "フォロー",
+    "followFailed": "フォロー操作に失敗しました。時間をおいて再度お試しください"
   },
   "dialog": {
     "confirm_delete": "本当に削除しますか？この操作は取り消せません。",
@@ -1042,6 +1044,20 @@
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
       "success": "記事を複製しました。新しい下書きを開きます",
       "failed": "記事の複製に失敗しました"
+    },
+    "visibility": {
+      "label": "公開範囲",
+      "option": {
+        "PUBLIC": "全体に公開",
+        "FOLLOWERS_ONLY": "フォロワーのみ",
+        "PRIVATE": "自分だけ(非公開)",
+        "MEMBERS_ONLY": "メンバーのみ",
+        "OTHER": "その他(現在の設定を維持)"
+      },
+      "downgradedNotice": "この記事は匿名名義のため、フォロワー限定にはできません。公開範囲を「自分だけ(非公開)」に変更しました。保存すると反映されます。",
+      "followersOnlyRealNameOnly": "「フォロワーのみ」は、実名で書く個人ブログの記事だけ選べます。",
+      "followersOnlyNotAllowed": "「フォロワーのみ」は、実名の個人ブログ記事だけ選べます。公開範囲を変更してください。",
+      "lockedWhileBusy": "保存・公開の処理が終わるまで、公開範囲は変更できません。"
     }
   },
   "todo": {
@@ -3917,5 +3933,48 @@
     "load_more": "もっと見る",
     "reissue_context": "再招待",
     "decline_context": "再招待を見送る操作"
+  },
+  "promotions": {
+    "heading": "プロモーション管理",
+    "team": "チーム",
+    "organization": "組織",
+    "scopeType": "対象種別",
+    "scopeId": "スコープID",
+    "load": "読み込む",
+    "create": "新規作成",
+    "empty": "プロモーションがありません",
+    "title": "タイトル",
+    "status": "ステータス",
+    "target": "対象数",
+    "start": "開始日",
+    "end": "終了日",
+    "actions": "操作",
+    "cancel": "キャンセル",
+    "delete": "削除",
+    "previous": "前へ",
+    "next": "次へ",
+    "pageSize": "表示件数",
+    "body": "説明・本文",
+    "invalidScope": "正しいスコープIDを入力してください",
+    "loadFailed": "一覧の取得に失敗しました",
+    "actionSuccess": "操作が完了しました",
+    "actionFailed": "操作に失敗しました。状態を確認してください",
+    "created": "プロモーションを作成しました",
+    "createUnknown": "作成結果を確認できません。再送する前に一覧を確認してください",
+    "statuses": {
+      "DRAFT": "下書き",
+      "PENDING_APPROVAL": "承認待ち",
+      "APPROVED": "承認済",
+      "SCHEDULED": "予約済",
+      "PUBLISHING": "配信中",
+      "PUBLISHED": "公開済",
+      "FAILED": "失敗",
+      "CANCELLED": "キャンセル"
+    },
+    "retry": "再試行",
+    "publish": "公開",
+    "publishAccepted": "配信を受け付けました。配信状況を確認してください",
+    "createRejected": "作成が拒否されました。入力内容を確認してください",
+    "checkList": "閉じて一覧を確認"
   }
 }

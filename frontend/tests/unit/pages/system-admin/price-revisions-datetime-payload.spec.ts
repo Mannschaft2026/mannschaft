@@ -21,6 +21,8 @@ const listPriceRevisions = vi.fn()
 const listTaxCodes = vi.fn()
 const listPlansAdmin = vi.fn()
 const listFeaturesAdmin = vi.fn()
+const notifyError = vi.fn()
+const notifySuccess = vi.fn()
 
 mockNuxtImport('useBillingApi', () => () => ({
   listPlansAdmin,
@@ -37,6 +39,8 @@ mockNuxtImport('useAuthStore', () => () => ({
   user: { timezone: 'Asia/Tokyo' },
   loadFromStorage: vi.fn(),
 }))
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 
 const Page = (await import('~/pages/system-admin/price-revisions/index.vue')).default
 
@@ -47,6 +51,7 @@ interface PageVm {
   taxRatePercent: number | null
   taxPreviewAvailable: boolean
   taxAmountPreview: number | null
+  createDialogOpen: boolean
   openCreateDialog: () => void
   createPriceRevision: () => Promise<void>
   taxCodeForm: { code: string; displayName: string; validFrom: string }
@@ -63,6 +68,8 @@ beforeEach(() => {
   listTaxCodes.mockReset().mockResolvedValue([TAX_CODE])
   listPlansAdmin.mockReset().mockResolvedValue({ data: [{ planKey: 'FULL', enabled: true }] })
   listFeaturesAdmin.mockReset().mockResolvedValue({ data: [] })
+  notifyError.mockReset()
+  notifySuccess.mockReset()
 })
 
 /** 税コード選択肢の取得元（適用開始日時 2026-09-24 に有効）。 */
@@ -95,6 +102,31 @@ async function mountPage() {
 }
 
 describe('/system-admin/price-revisions 日時送信値', () => {
+  it.each([
+    ['PRICE_REVISION_013', 'errorFutureExists'],
+    ['PRICE_REVISION_023', 'errorReservationOrder'],
+  ])('作成時の %s は対応する案内を表示し、入力画面を保つ', async (code, message) => {
+    createPriceRevision.mockRejectedValue({ statusCode: 409, data: { error: { code } } })
+    const wrapper = await mountPage()
+    const vm = wrapper.vm as unknown as PageVm
+    await openCreate(vm)
+    vm.form.productKey = 'FULL'
+    vm.form.effectiveFrom = '2026-09-24T12:00'
+    await flushPromises()
+    vm.taxMode = 'EXCLUSIVE'
+    vm.bandForm.inputAmount = 1000
+    vm.bandForm.taxCode = 'JP_STANDARD_10'
+
+    await vm.createPriceRevision()
+
+    const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
+    const key = `billing.priceRevisions.${message}`
+    expect(i18n.t(key)).not.toBe(key)
+    expect(notifyError).toHaveBeenCalledExactlyOnceWith(i18n.t(key))
+    expect(notifySuccess).not.toHaveBeenCalled()
+    expect(vm.createDialogOpen).toBe(true)
+  })
+
   it('DRAFT 作成の effectiveFrom はオフセット付き ISO-8601 で送信され、入力した壁時計を保つ', async () => {
     const wrapper = await mountPage()
     const vm = wrapper.vm as unknown as PageVm

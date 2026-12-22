@@ -2286,3 +2286,17 @@ com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#CONFIRMED
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#PENDING
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REGISTERING
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REVOKED
+# CMP-261215-0852: 読取り互換先行。新表2件のみで書込みは後続配備。配布済みの証明ではない。
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#FAILED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#RESERVED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SENDING
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUBMITTED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUCCEEDED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#READY
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REFUND_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_VERIFIED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#COMPLETED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#RESERVED
+com.mannschaft.app.payment.escrow.FeeBearer#PAYEE
+com.mannschaft.app.payment.escrow.FeeBearer#PAYER

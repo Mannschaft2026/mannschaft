@@ -229,7 +229,7 @@ watch(
   >
     <div class="billing-cancel-reservation-dialog__panel">
       <h2 :id="titleId" class="billing-cancel-reservation-dialog__title">
-        {{ t('billing.manage.cancelReservationTitle') }}
+        {{ t(cancel || (canResume && !canCancel) ? 'billing.manage.cancelReservedTitle' : 'billing.manage.cancelReservationTitle') }}
       </h2>
 
       <p class="billing-cancel-reservation-dialog__body">

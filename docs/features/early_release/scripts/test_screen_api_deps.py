@@ -84,6 +84,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         operations = {
             ("GET", "/api/v1/person-reports/eligible-scopes"),
             ("POST", "/api/v1/person-reports"),
+            ("POST", "/api/v1/person-reports/platform"),
         }
         self.assertTrue(operations.isdisjoint(d["api"]), "閉鎖中の巡回に人への通報APIが含まれる")
         dialog = next(g for g in d["gated"] if g["key"] == "person-report-dialog")
