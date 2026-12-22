@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingContractCardRegistration from './BillingContractCardRegistration.vue'
 import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { BillingScopeKind } from '~/composables/useBillingApi'
@@ -24,6 +25,7 @@ const selectedCardId = ref('')
 const prepared = shallowRef<CardChange | null>(null)
 const authorized = shallowRef<CardChange | null>(null)
 const busy = ref(false)
+const registering = ref(false)
 const changed = ref(false)
 const errorKey = ref('')
 let generation = 0
@@ -39,6 +41,7 @@ function clear() {
   prepared.value = null
   authorized.value = null
   changed.value = false
+  registering.value = false
   errorKey.value = ''
   busy.value = false
 }
@@ -78,7 +81,7 @@ function showError(error: unknown) {
 }
 
 async function load() {
-  if (busy.value || prepared.value || authorized.value) return
+  if (busy.value || prepared.value || authorized.value || registering.value) return
   clear()
   const current = generation
   busy.value = true
@@ -96,7 +99,7 @@ async function load() {
 
 async function prepare() {
   const card = selectedCard.value
-  if (!card || busy.value || prepared.value || authorized.value) return
+  if (!card || busy.value || prepared.value || authorized.value || registering.value) return
   const current = generation
   busy.value = true
   errorKey.value = ''
@@ -194,6 +197,14 @@ function verifyEmail(code: string) {
         {{ t('billing.manage.contractPaymentMethod.current', { card: cardLabel(preview.currentCard) }) }}
       </p>
       <p v-if="changed" role="status">{{ t('billing.manage.contractPaymentMethod.success') }}</p>
+      <BillingContractCardRegistration
+        v-if="preview.canRegisterCard"
+        :key="contractId"
+        v-model:active="registering"
+        :contract-id="contractId"
+        :disabled="busy || !!prepared || !!authorized"
+        @registered="load"
+      />
       <template v-if="authorized">
         <p>{{ t('billing.manage.contractPaymentMethod.pendingResult') }}</p>
         <Button
@@ -204,7 +215,7 @@ function verifyEmail(code: string) {
         />
       </template>
       <form
-        v-else-if="preview.status === 'READY' && preview.availableCards.length"
+        v-else-if="!registering && preview.status === 'READY' && preview.availableCards.length"
         class="flex flex-wrap items-end gap-2"
         @submit.prevent="prepare"
       >
@@ -236,7 +247,7 @@ function verifyEmail(code: string) {
         <p v-if="preview.status === 'UNAVAILABLE'">{{ t('billing.manage.contractPaymentMethod.unavailable') }}</p>
       </template>
       <Button
-        v-if="!authorized"
+        v-if="!authorized && !registering"
         :label="t('billing.manage.contractPaymentMethod.refresh')"
         :disabled="busy || !!prepared"
         severity="secondary"

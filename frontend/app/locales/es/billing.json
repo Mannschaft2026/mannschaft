@@ -113,6 +113,20 @@
     },
     "manage": {
       "handover": {
+        "registerCard": "Registrar una tarjeta para este cobro",
+        "saveCard": "Guardar tarjeta",
+        "finalizeCard": "Consultar el registro",
+        "registrationFailed": "No se pudo registrar la tarjeta.",
+        "firstCharge": "Fecha del primer cobro",
+        "retry": "Volver a autorizar el primer cobro",
+        "retryBy": "Plazo para volver a autorizar {date}",
+        "phase": {
+          "SCHEDULED": "El primer cobro está programado.",
+          "COLLECTING": "Estamos comprobando el primer cobro.",
+          "REAPPROVAL_REQUIRED": "El primer cobro requiere una nueva autorización.",
+          "PAID": "Se ha confirmado el primer pago.",
+          "EXPIRED": "El plazo para autorizar de nuevo el primer cobro ha vencido."
+        },
         "title": "Transferencia de la facturación",
         "action": "Asumir la facturación",
         "accepted": "Se ha aceptado la transferencia.",
@@ -120,6 +134,7 @@
         "failed": "No se pudo transferir la facturación."
       },
       "contractPaymentMethod": {
+        "registerNote": "Después de registrar la tarjeta, selecciónala y verifica tu identidad para aplicarla a este contrato.",
         "open": "Consultar o cambiar la tarjeta del contrato",
         "contract": "Contrato {product} (ID {id})",
         "current": "Tarjeta de este contrato: {card}",

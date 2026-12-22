@@ -18,6 +18,7 @@ export interface BillingContractPaymentMethod {
   currentCard: BillingContractCard | null
   replacementCard: BillingContractCard | null
   availableCards: BillingContractSavedCard[]
+  canRegisterCard?: boolean
 }
 
 interface PreparedCardChange {
@@ -60,5 +61,17 @@ export function useBillingContractPaymentMethod(
     return api<{ data: BillingContractPaymentMethod }>(path(), { method: 'POST', body })
   }
 
-  return { get, prepare, apply, challenges }
+  function createSetup(registrationId: string) {
+    return api<{ data: { setupIntentId: string, clientSecret: string, status: string } }>(`${path()}/setup-intents`, {
+      method: 'POST', body: { registrationId },
+    })
+  }
+
+  function confirmSetup(registrationId: string, setupIntentId: string) {
+    return api<{ data: BillingContractSavedCard }>(`${path()}/setup-intents/confirm`, {
+      method: 'POST', body: { registrationId, setupIntentId },
+    })
+  }
+
+  return { get, prepare, apply, createSetup, confirmSetup, challenges }
 }

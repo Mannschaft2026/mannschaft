@@ -113,6 +113,20 @@
     },
     "manage": {
       "handover": {
+        "registerCard": "登记用于此账单的卡片",
+        "saveCard": "保存卡片",
+        "finalizeCard": "查看登记结果",
+        "registrationFailed": "无法登记卡片。",
+        "firstCharge": "首次扣款日期",
+        "retry": "重新授权首次扣款",
+        "retryBy": "重新授权截止于 {date}",
+        "phase": {
+          "SCHEDULED": "已安排首次扣款。",
+          "COLLECTING": "正在确认首次扣款结果。",
+          "REAPPROVAL_REQUIRED": "首次扣款需要重新授权。",
+          "PAID": "已确认首次付款。",
+          "EXPIRED": "首次扣款的重新授权期限已过。"
+        },
         "title": "账单负责人交接",
         "action": "接手账单",
         "accepted": "账单交接已受理。",
@@ -120,6 +134,7 @@
         "failed": "无法完成账单交接。"
       },
       "contractPaymentMethod": {
+        "registerNote": "登记卡片后，请选择该卡片并验证身份，才能将其用于此合同。",
         "open": "查看或更改合同付款卡",
         "contract": "合同 {product}（编号 {id}）",
         "current": "此合同的付款卡：{card}",

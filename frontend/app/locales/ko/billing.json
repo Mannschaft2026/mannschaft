@@ -113,6 +113,20 @@
     },
     "manage": {
       "handover": {
+        "registerCard": "이 청구에 사용할 카드 등록",
+        "saveCard": "카드 저장",
+        "finalizeCard": "등록 결과 확인",
+        "registrationFailed": "카드를 등록할 수 없습니다.",
+        "firstCharge": "첫 청구일",
+        "retry": "첫 청구 다시 승인",
+        "retryBy": "재승인 기한 {date}",
+        "phase": {
+          "SCHEDULED": "첫 청구가 예약되었습니다.",
+          "COLLECTING": "첫 청구 결과를 확인하고 있습니다.",
+          "REAPPROVAL_REQUIRED": "첫 청구를 다시 승인해야 합니다.",
+          "PAID": "첫 결제가 확인되었습니다.",
+          "EXPIRED": "첫 청구의 재승인 기한이 지났습니다."
+        },
         "title": "청구 담당 인수",
         "action": "청구 담당 인수하기",
         "accepted": "청구 담당 인수가 접수되었습니다.",
@@ -120,6 +134,7 @@
         "failed": "청구 담당을 인수하지 못했습니다."
       },
       "contractPaymentMethod": {
+        "registerNote": "카드를 등록한 뒤 이 계약에 적용하려면 카드를 선택하고 본인 인증을 진행하세요.",
         "open": "계약에 사용할 카드 확인 및 변경",
         "contract": "대상 계약 {product} (계약 ID {id})",
         "current": "이 계약의 카드: {card}",

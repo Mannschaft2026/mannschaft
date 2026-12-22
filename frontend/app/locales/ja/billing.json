@@ -113,6 +113,20 @@
     },
     "manage": {
       "handover": {
+        "registerCard": "この請求用のカードを登録",
+        "saveCard": "カードを保存",
+        "finalizeCard": "登録結果を確認",
+        "registrationFailed": "カードを登録できませんでした。",
+        "firstCharge": "初回請求日",
+        "retry": "初回請求を再承認する",
+        "retryBy": "再承認の期限 {date}",
+        "phase": {
+          "SCHEDULED": "初回請求を予約しました。",
+          "COLLECTING": "初回請求の結果を確認しています。",
+          "REAPPROVAL_REQUIRED": "初回請求の再承認が必要です。",
+          "PAID": "初回の支払いが確認できました。",
+          "EXPIRED": "初回請求の再承認期限を過ぎました。"
+        },
         "title": "請求担当の引継ぎ",
         "action": "請求担当を引き継ぐ",
         "accepted": "引継ぎを受け付けました。",
@@ -120,6 +134,7 @@
         "failed": "請求担当の引継ぎに失敗しました。"
       },
       "contractPaymentMethod": {
+        "registerNote": "カードを登録した後、この契約に適用するには、カードを選んで本人確認してください。",
         "open": "契約に使うカードを確認・変更",
         "contract": "対象契約 {product}（契約ID {id}）",
         "current": "この契約のカード {card}",

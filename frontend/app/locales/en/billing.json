@@ -113,6 +113,20 @@
     },
     "manage": {
       "handover": {
+        "registerCard": "Register a card for this billing",
+        "saveCard": "Save card",
+        "finalizeCard": "Check registration",
+        "registrationFailed": "The card could not be registered.",
+        "firstCharge": "First charge date",
+        "retry": "Approve the first charge again",
+        "retryBy": "Reapproval deadline {date}",
+        "phase": {
+          "SCHEDULED": "The first charge is scheduled.",
+          "COLLECTING": "We are checking the first charge.",
+          "REAPPROVAL_REQUIRED": "Approve the first charge again to retry it.",
+          "PAID": "The first payment was confirmed.",
+          "EXPIRED": "The first charge reapproval window has expired."
+        },
         "title": "Billing transfer",
         "action": "Take over billing",
         "accepted": "The billing transfer was accepted.",
@@ -120,6 +134,7 @@
         "failed": "The billing transfer could not be completed."
       },
       "contractPaymentMethod": {
+        "registerNote": "After registering the card, select it and verify your identity to apply it to this contract.",
         "open": "View or change the card for this contract",
         "contract": "Contract {product} (ID {id})",
         "current": "Card for this contract: {card}",
