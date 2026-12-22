@@ -28,6 +28,7 @@ vi.mock('~/composables/useApi', () => ({ useApi: () => mockApi }))
 const confirmPaymentAction = vi.fn()
 
 mockNuxtImport('useI18n', () => () => ({
+  locale: { value: 'ja' },
   t: (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }))
