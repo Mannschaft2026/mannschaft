@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import type { CampaignPurchase } from '~/composables/useCampaignPurchaseApi'
+definePageMeta({ middleware: 'auth' })
+const { t } = useI18n()
+const route = useRoute()
+const api = useCampaignPurchaseApi()
+const purchase = ref<CampaignPurchase | null>(null)
+const busy = ref(false)
+const failed = ref(false)
+let confirmKey = ''
+const id = computed(() => String(route.params.id))
+async function load() {
+  busy.value = true; failed.value = false
+  try { purchase.value = (await api.get(id.value)).data }
+  catch { failed.value = true }
+  finally { busy.value = false }
+}
+async function confirm() {
+  if (busy.value || purchase.value?.state !== 'CONSENT_REQUIRED') return
+  busy.value = true; failed.value = false
+  try {
+    const storageKey = `campaign-confirm:${id.value}`
+    confirmKey ||= sessionStorage.getItem(storageKey) || crypto.randomUUID()
+    sessionStorage.setItem(storageKey, confirmKey)
+    purchase.value = (await api.confirm(id.value, confirmKey)).data
+    if (purchase.value.state === 'PAYMENT_REQUIRED' && purchase.value.checkoutUrl) window.location.assign(purchase.value.checkoutUrl)
+  } catch { failed.value = true }
+  finally { busy.value = false }
+}
+onMounted(load)
+</script>
+<template>
+  <div class="mx-auto max-w-xl space-y-4">
+    <PageHeader :title="t('campaignPurchase.title')" />
+    <div v-if="failed" role="alert">{{ t('campaignPurchase.failed') }}</div>
+    <template v-if="purchase">
+      <p>{{ t('campaignPurchase.state') }}: {{ purchase.state }}</p>
+      <p>{{ t('campaignPurchase.initial') }}: {{ purchase.initialTotal.amountIncludingTax }} {{ purchase.initialTotal.currency }}</p>
+      <p>{{ t('campaignPurchase.next') }}: {{ purchase.nextMonthlyTotal.amountIncludingTax }} {{ purchase.nextMonthlyTotal.currency }}</p>
+      <p>{{ t('campaignPurchase.expires') }}: {{ purchase.expiresAt }}</p>
+      <p v-if="purchase.state === 'APPLIED'" role="status">{{ t('campaignPurchase.applied') }}</p>
+      <Button v-if="purchase.state === 'CONSENT_REQUIRED'" :label="t('campaignPurchase.confirm')" :disabled="busy" @click="confirm" />
+      <a v-if="(purchase.state === 'SETUP_REQUIRED' || purchase.state === 'PAYMENT_REQUIRED') && purchase.checkoutUrl" :href="purchase.checkoutUrl">{{ t('campaignPurchase.continue') }}</a>
+    </template>
+    <Button :label="t('campaignPurchase.refresh')" :disabled="busy" @click="load" />
+  </div>
+</template>

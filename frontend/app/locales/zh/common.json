@@ -4011,5 +4011,22 @@
     "retrySame": "重试同一操作",
     "refreshExact": "刷新此活动",
     "latest": "已确认状态"
+  },
+  "campaignPurchase": {
+    "useCode": "使用折扣码",
+    "code": "折扣码",
+    "quote": "获取报价",
+    "failed": "无法完成请求，请重试。",
+    "initial": "首次总额",
+    "next": "下次总额",
+    "expires": "到期时间",
+    "setup": "设置付款方式",
+    "title": "折扣购买",
+    "state": "状态",
+    "applied": "购买已生效",
+    "confirm": "确认金额",
+    "continue": "继续付款",
+    "refresh": "刷新状态",
+    "discount": "折扣额（首次 / 下次）"
   }
 }

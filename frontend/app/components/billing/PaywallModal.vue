@@ -29,6 +29,8 @@ const { isRouteAvailable } = useRouteAvailability()
 
 /** 二重押下防止（AC-15）。 */
 const submitting = ref(false)
+const campaignMode = ref(false)
+const campaignBusy = ref(false)
 
 const details = computed(() => store.details)
 
@@ -65,6 +67,7 @@ const primaryLabel = computed(() => {
 })
 
 function close() {
+  campaignMode.value = false
   store.close()
 }
 
@@ -131,6 +134,8 @@ function onPrimaryClick() {
 <template>
   <Dialog
     v-model:visible="store.visible"
+    :closable="!campaignBusy"
+    :close-on-escape="!campaignBusy"
     modal
     :header="dialogTitle"
     class="w-full max-w-md"
@@ -145,17 +150,19 @@ function onPrimaryClick() {
         {{ bodyMessage }}
       </p>
     </div>
+    <label v-if="canAddon && !isBeta"><input v-model="campaignMode" type="checkbox" :disabled="campaignBusy"> {{ t('campaignPurchase.useCode') }}</label>
+    <BillingCampaignPurchaseStart v-if="campaignMode && details?.scopeKind && details?.featureKey" :scope-kind="details.scopeKind" :scope-id="details.scopeId ?? ''" product-kind="ADDON" :product-key="details.featureKey" @busy="campaignBusy = $event" />
     <template #footer>
       <Button
         :label="t('billing.paywall.close')"
         text
         severity="secondary"
-        :disabled="submitting"
+        :disabled="submitting || campaignBusy"
         data-testid="paywall-modal-close"
         @click="close"
       />
       <Button
-        v-if="canAddon || canGoToPlans"
+        v-if="!campaignMode && (canAddon || canGoToPlans)"
         :label="primaryLabel"
         :icon="canAddon ? undefined : 'pi pi-arrow-right'"
         :loading="submitting"

@@ -4011,5 +4011,22 @@
     "retrySame": "Denselben Vorgang wiederholen",
     "refreshExact": "Diese Kampagne aktualisieren",
     "latest": "Bestätigter Stand"
+  },
+  "campaignPurchase": {
+    "useCode": "Rabattcode verwenden",
+    "code": "Rabattcode",
+    "quote": "Angebot abrufen",
+    "failed": "Anfrage fehlgeschlagen. Bitte erneut versuchen.",
+    "initial": "Erster Gesamtbetrag",
+    "next": "Nächster Gesamtbetrag",
+    "expires": "Gültig bis",
+    "setup": "Zahlungsmethode einrichten",
+    "title": "Kauf mit Rabatt",
+    "state": "Status",
+    "applied": "Ihr Kauf ist aktiv",
+    "confirm": "Beträge bestätigen",
+    "continue": "Zahlung fortsetzen",
+    "refresh": "Status aktualisieren",
+    "discount": "Rabatt (erste / nächste)"
   }
 }

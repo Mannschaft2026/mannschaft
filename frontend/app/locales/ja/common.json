@@ -4011,5 +4011,22 @@
     "retrySame": "同じ操作を再試行",
     "refreshExact": "対象を最新取得",
     "latest": "確認した状態"
+  },
+  "campaignPurchase": {
+    "useCode": "割引コードを使う",
+    "code": "割引コード",
+    "quote": "見積もる",
+    "failed": "処理を確認できません。再試行してください。",
+    "initial": "初回（税込）",
+    "next": "次回（税込）",
+    "expires": "有効期限",
+    "setup": "決済手段を登録",
+    "title": "割引購入",
+    "state": "状態",
+    "applied": "利用が確定しました",
+    "confirm": "金額を確認して同意",
+    "continue": "決済を続ける",
+    "refresh": "状態を更新",
+    "discount": "割引額（初回 / 次回）"
   }
 }

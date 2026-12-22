@@ -4011,5 +4011,22 @@
     "retrySame": "Retry same operation",
     "refreshExact": "Refresh this campaign",
     "latest": "Confirmed state"
+  },
+  "campaignPurchase": {
+    "useCode": "Use a discount code",
+    "code": "Discount code",
+    "quote": "Get quote",
+    "failed": "Could not complete the request. Try again.",
+    "initial": "Initial total",
+    "next": "Next total",
+    "expires": "Expires",
+    "setup": "Set up payment method",
+    "title": "Discount purchase",
+    "state": "Status",
+    "applied": "Your purchase is active",
+    "confirm": "Confirm these amounts",
+    "continue": "Continue payment",
+    "refresh": "Refresh status",
+    "discount": "Discount (initial / next)"
   }
 }

@@ -4011,5 +4011,22 @@
     "retrySame": "Reintentar la misma operación",
     "refreshExact": "Actualizar esta campaña",
     "latest": "Estado confirmado"
+  },
+  "campaignPurchase": {
+    "useCode": "Usar código de descuento",
+    "code": "Código de descuento",
+    "quote": "Obtener presupuesto",
+    "failed": "No se pudo completar la solicitud. Inténtalo de nuevo.",
+    "initial": "Total inicial",
+    "next": "Próximo total",
+    "expires": "Vence",
+    "setup": "Configurar método de pago",
+    "title": "Compra con descuento",
+    "state": "Estado",
+    "applied": "Tu compra está activa",
+    "confirm": "Confirmar importes",
+    "continue": "Continuar con el pago",
+    "refresh": "Actualizar estado",
+    "discount": "Descuento (inicial / siguiente)"
   }
 }

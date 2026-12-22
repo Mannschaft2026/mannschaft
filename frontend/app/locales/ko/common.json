@@ -4011,5 +4011,22 @@
     "retrySame": "같은 작업 재시도",
     "refreshExact": "이 캠페인 새로고침",
     "latest": "확인된 상태"
+  },
+  "campaignPurchase": {
+    "useCode": "할인 코드 사용",
+    "code": "할인 코드",
+    "quote": "견적 받기",
+    "failed": "요청을 처리하지 못했습니다. 다시 시도하세요.",
+    "initial": "첫 결제액",
+    "next": "다음 결제액",
+    "expires": "만료",
+    "setup": "결제 수단 등록",
+    "title": "할인 구매",
+    "state": "상태",
+    "applied": "구매가 적용되었습니다",
+    "confirm": "금액 확인 및 동의",
+    "continue": "결제 계속",
+    "refresh": "상태 새로고침",
+    "discount": "할인액 (첫 결제 / 다음 결제)"
   }
 }
