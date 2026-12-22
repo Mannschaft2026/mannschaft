@@ -24,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -239,6 +240,25 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
                     ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, access)), CommonErrorCode.COMMON_002);
             assertThat(gate.canView(USER_ID, TEAM_ID, access)).isFalse();
             verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("SUPPORTER（NON_VIEWER）の後に MEMBER へ昇格しても、後段の在籍の判定は所属を読み直さず判定時点の 403 で確定する（Codex P2）")
+        void NON_VIEWERは昇格後も在籍の判定で再判定しない() {
+            givenSupporter();
+
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.NON_VIEWER);
+            // 判定の後に SUPPORTER → MEMBER の昇格が commit された状態（読み直せば在籍・非 SUPPORTER として通ってしまう）。
+            given(accessControlService.isSupporter(USER_ID, TEAM_ID, TEAM)).willReturn(false);
+            clearInvocations(accessControlService, teamShiftSettingsService);
+
+            for (boolean excludeSupporter : List.of(true, false)) {
+                assertCode(catchThrowable(() -> gate.requireMemberOrConceal(USER_ID, TEAM_ID,
+                        ShiftErrorCode.SHIFT_SLOT_NOT_FOUND, excludeSupporter, access)), CommonErrorCode.COMMON_002);
+            }
+            verifyNoInteractions(accessControlService, teamShiftSettingsService);
         }
 
         @ParameterizedTest

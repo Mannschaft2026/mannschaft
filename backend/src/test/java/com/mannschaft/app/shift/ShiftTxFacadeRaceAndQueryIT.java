@@ -26,6 +26,7 @@ import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.service.ShiftAutoAssignFacade;
@@ -105,6 +106,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>K6（AC-19）: 別 tx が親スケジュール行を {@code FOR UPDATE} で握っていても、部外者は run・確定・破棄のどれも
  *       待たずに 404。許可された管理者は認可の後に {@code FOR UPDATE} へ進む（要求スレッドが {@code findByIdForUpdate} の中で塞がれている状態が
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
+ *   <li>K7（CMP-260903-0701 Codex P2）: 未公開の秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER への昇格が
+ *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の 403 COMMON_002 で止まり
+ *       DB は不変であること。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
  *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
@@ -172,6 +176,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private Long memberId;
     private Long member2Id;
     private Long outsiderId;
+    /** K7 だけが作る SUPPORTER（他のテストでは null）。 */
+    private Long supporterId;
     private Long scheduleId;
     private Long slotId;
 
@@ -227,7 +233,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
-            var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId).filter(java.util.Objects::nonNull).toList();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId, supporterId).filter(java.util.Objects::nonNull).toList();
             if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
                     .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
@@ -563,6 +569,87 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 Thread.currentThread().interrupt();
             }
         }), executor);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // K7（CMP-260903-0701 Codex P2）: 未公開の秘匿判定で NON_VIEWER（判定時点の SUPPORTER）になった後、
+    // 所属を読み直すまでに SUPPORTER → MEMBER の昇格が commit されても、業務処理へ進まない
+    // ═════════════════════════════════════════════════════════════════════
+
+    /** 秘匿判定の直後に昇格させる経路。いずれも在籍の判定点（requireMemberOrConceal）で所属を読み直していた。 */
+    private enum PromotedAfterConcealOp {
+        SWAP_ACCEPT("交代申請の承諾"),
+        SWAP_CREATE("交代申請の作成"),
+        CHANGE_CREATE("変更依頼の作成");
+
+        final String label;
+
+        PromotedAfterConcealOp(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private MockHttpServletRequestBuilder promotedAfterConcealRequest(PromotedAfterConcealOp op) {
+        return switch (op) {
+            case SWAP_ACCEPT -> post("/api/v1/shifts/swap-requests/{id}/accept", newSwap());
+            case SWAP_CREATE -> postJson("/api/v1/shifts/swap-requests",
+                    Map.of("slotId", slotId, "openCall", true, "reason", "競合テスト"));
+            case CHANGE_CREATE -> postJson("/api/v1/shifts/change-requests",
+                    Map.of("scheduleId", scheduleId, "requestType", "INDIVIDUAL_SWAP", "reason", "競合テスト"));
+        };
+    }
+
+    @ParameterizedTest(name = "K7: {0}")
+    @EnumSource(PromotedAfterConcealOp.class)
+    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の 403 で止まり DB は変わらない")
+    void 秘匿判定の後に昇格しても業務処理へ進まない(PromotedAfterConcealOp op) throws Exception {
+        // setUp のシフト表は DRAFT（未公開）。SUPPORTER は秘匿ゲートで NON_VIEWER（後段の 403 に任せる）になる。
+        tx.executeWithoutResult(s -> {
+            supporterId = insertUser("w2f-supporter-" + suffix + "@example.com");
+            MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        });
+        MockHttpServletRequestBuilder request = promotedAfterConcealRequest(op);
+        String before = snapshot();
+        Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                        r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
+                .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+
+        setAuth(supporterId);
+        MvcResult result = mockMvc.perform(request).andReturn();
+
+        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ 403 の根拠が崩れる。
+        assertMutatedOnlyAfterDecision();
+        assertThat(activeRoleKind(supporterId)).as("フックで MEMBER へ昇格していること").isEqualTo(RoleKind.MEMBER.name());
+        String content = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(403);
+        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(CommonErrorCode.COMMON_002.getCode());
+        assertThat(snapshot()).as("拒否後も swap / change / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    /**
+     * 判定の直後に SUPPORTER → MEMBER の昇格を別 tx で commit する。本番の付け替え（{@code RoleService#changeRole} →
+     * {@code MembershipService#endForRoleKindChange} ＋ join）と同じく、旧在籍を TRANSFER で終えて MEMBER の在籍を作る。
+     */
+    private void promoteSupporterToMember() {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s -> {
+            em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'TRANSFER' "
+                            + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
+                    .setParameter("uid", supporterId).setParameter("tid", teamId).executeUpdate();
+            MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        });
+    }
+
+    private String activeRoleKind(Long userId) {
+        return tx.execute(s -> (String) em.createNativeQuery("SELECT role_kind FROM memberships "
+                        + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
+                .setParameter("uid", userId).setParameter("tid", teamId).getSingleResult());
     }
 
     // ═════════════════════════════════════════════════════════════════════
