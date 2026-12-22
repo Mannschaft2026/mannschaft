@@ -57,7 +57,12 @@ class PermissionExtendedScopeUsageGuardTest {
             "role/service/PermissionGroupService.java: MANAGE_RECRUITMENT_PENALTIES",
             "role/service/PermissionGroupService.java: RECEIPT_MANAGE",
             // 既定権限の定義（画面と保存の対象）。認可の判定ではない
-            "role/service/MemberDefaultPermissionService.java: MANAGE_FILES");
+            "role/service/MemberDefaultPermissionService.java: MANAGE_FILES",
+            // 範囲外機能（shiftbudget）の通知の宛先解決を権限所有側（role）で行う委譲（#6032 で shiftbudget から移設）。
+            // 呼び出し元は shiftbudget（範囲外・画面と API は閉鎖）だけで、範囲内の API の認可判定ではない。
+            // 宛先は既存の保持者（A）に限られ、新規付与は閉鎖中に拒否される（B）ので、閉鎖の抜け道にならない
+            "role/api/ShiftBudgetThresholdRecipientsApi.java: BUDGET_ADMIN",
+            "role/fanout/OrganizationBudgetAdminsFanoutRecipientSource.java: BUDGET_ADMIN");
 
     /** MEMBER の上限にある範囲外権限（既定への戻りがある。陣立て書 §2-4 B の例外）。 */
     private static final Set<String> MEMBER_CEILING_OUT_OF_SCOPE = Set.of("MANAGE_FILES", "VIEW_OWN_HOURLY_RATE");
