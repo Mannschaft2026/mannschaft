@@ -166,6 +166,9 @@ public class BillingContractCancelApplicationService {
         audit(AuditEventType.BILLING_CANCEL_RESUME_REQUESTED, actorId, contract, null);
 
         try {
+            if (campaignPurchaseRepository.existsByContractIdAndCancelConfirmedAtIsNotNull(contractId)) {
+                throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
+            }
             BillingContractCancelResponse response =
                     toResponse(billingContractCancelService.resumeCancel(contractId, version, actorId));
             audit(AuditEventType.BILLING_CANCEL_RESUME_APPLIED, actorId, contract, null);
@@ -260,6 +263,7 @@ public class BillingContractCancelApplicationService {
                 view.endAt(),
                 view.version(),
                 view.canCancel(),
-                view.canResume());
+                view.canResume() && !campaignPurchaseRepository
+                        .existsByContractIdAndCancelConfirmedAtIsNotNull(view.contractId()));
     }
 }

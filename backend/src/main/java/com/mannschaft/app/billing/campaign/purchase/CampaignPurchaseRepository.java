@@ -22,6 +22,14 @@ public interface CampaignPurchaseRepository extends JpaRepository<CampaignPurcha
     Optional<CampaignPurchaseEntity> findByStripeInvoiceId(String invoiceId);
     Optional<CampaignPurchaseEntity> findByStripeScheduleId(String scheduleId);
     Optional<CampaignPurchaseEntity> findByContractId(UUID contractId);
+    boolean existsByContractIdAndCancelConfirmedAtIsNotNull(UUID contractId);
+
+    @Query("""
+            SELECT p.contractId FROM CampaignPurchaseEntity p
+            WHERE p.contractId IN :contracts AND p.cancelConfirmedAt IS NOT NULL
+            """)
+    List<UUID> findConfirmedCancellationContractIds(@Param("contracts") Collection<UUID> contracts);
+
     List<CampaignPurchaseEntity> findByScopeKindAndScopeId(String scopeKind, Long scopeId);
     List<CampaignPurchaseEntity> findByStatusAndScopeKindInAndCancelStartedAtIsNullOrderByIdAsc(
             String status, Collection<String> scopeKinds, Pageable page);

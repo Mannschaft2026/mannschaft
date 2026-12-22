@@ -5,7 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
+import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingOperationActorKind;
+import com.mannschaft.app.billing.BillingOperationKind;
+import com.mannschaft.app.billing.BillingOperationStatus;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
@@ -81,6 +85,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final BillingPriceBandVersionRepository bands;
     private final BillingCheckoutContractRepository pendingContracts;
     private final BillingContractRepository contracts;
+    private final BillingContractOperationRepository operations;
     private final BillingContractService contractService;
     private final CampaignStripeInvoice invoices;
     private final CampaignStripeSchedule stripe;
@@ -350,10 +355,20 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         }
         tx.executeWithoutResult(status -> {
             var locked = purchases.findByIdForUpdate(p.getId()).orElseThrow(this::ineligible);
-            if (locked.getCancelStartedAt() != null) throw unavailable();
-            contractService.bindCampaignRenewal(locked.getContractId(), customer, subscription, expectedEnd);
+            boolean earnedAfterStop = verifiedSystemStop(locked);
+            if (locked.getCancelStartedAt() != null && !earnedAfterStop) throw unavailable();
+            contractService.bindCampaignRenewal(locked.getContractId(), customer, subscription, expectedEnd,
+                    earnedAfterStop);
         });
         return true;
+    }
+
+    private boolean verifiedSystemStop(CampaignPurchaseEntity p) {
+        return p.getCancelConfirmedAt() != null && p.getCancelOperationId() != null
+                && operations.findById(p.getCancelOperationId()).filter(op ->
+                        p.getContractId().equals(op.getContractId()) && op.getKind() == BillingOperationKind.CANCEL
+                                && op.getActorKind() == BillingOperationActorKind.SYSTEM
+                                && op.getStatus() == BillingOperationStatus.APPLIED).isPresent();
     }
 
     private void reconcilePaid(CampaignPurchaseEntity p, Snapshot snap, Facts invoice) throws StripeException {
