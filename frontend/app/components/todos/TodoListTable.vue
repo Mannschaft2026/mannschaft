@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { createLatestGuard } from '~/utils/latestRequest'
 import dayjs from 'dayjs'
 
 const props = defineProps<{
@@ -81,7 +82,11 @@ const priorityOptions = [
   { label: '緊急', value: 'URGENT' },
 ]
 
+/** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
+const loadGuard = createLatestGuard()
+
 async function loadTodos() {
+  const isLatest = loadGuard.next()
   loading.value = true
   loadFailure.value = null
   try {
@@ -92,10 +97,12 @@ async function loadTodos() {
       size: rows.value,
       sort: sortType.value,
     })
+    if (!isLatest()) return
     todos.value = res.data
     totalRecords.value = res.meta.total
   }
   catch (error) {
+    if (!isLatest()) return
     // 古い行・件数・選択を残さない
     todos.value = []
     totalRecords.value = 0
@@ -103,7 +110,9 @@ async function loadTodos() {
     // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
     loadFailure.value = { error, denied: markIfDenied(error) }
   }
-  finally { loading.value = false }
+  finally {
+    if (isLatest()) loading.value = false
+  }
 }
 
 async function onStatusChange(
