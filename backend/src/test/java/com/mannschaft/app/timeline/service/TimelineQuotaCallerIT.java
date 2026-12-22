@@ -121,6 +121,42 @@ class TimelineQuotaCallerIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC-22b 添付の合計が long の上限を超える（Long.MAX_VALUE と 1）と、500 にせず容量超過と同じ 409。投稿・添付行・ACL の claim・ログは残らない")
+    void AC22b_合計の桁あふれは容量超過と同じ409() throws Exception {
+        CreatePostRequest request = post(PostStatus.PUBLISHED, Long.MAX_VALUE, 1L);
+
+        assertThatThrownBy(() -> timelinePostService.createPost(request, yamada))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+
+        assertNothingRecorded();
+    }
+
+    @Test
+    @DisplayName("AC-22c 境界: 合計がちょうど Long.MAX_VALUE（Long.MAX_VALUE - 1 と 1）は桁あふれではなく、上限の判定で 409。何も残らない")
+    void AC22c_合計がちょうどlongの上限なら上限の判定で409() throws Exception {
+        CreatePostRequest request = post(PostStatus.PUBLISHED, Long.MAX_VALUE - 1, 1L);
+
+        assertThatThrownBy(() -> timelinePostService.createPost(request, yamada))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+
+        assertNothingRecorded();
+    }
+
+    private void assertNothingRecorded() {
+        assertThat(count("SELECT COUNT(*) FROM timeline_posts WHERE user_id = ?", yamada)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM timeline_post_attachments a JOIN timeline_posts p "
+                + "ON p.id = a.timeline_post_id WHERE p.user_id = ?", yamada)).isZero();
+        for (String key : keys) {
+            assertThat(jdbc.queryForObject("SELECT status FROM storage_acls WHERE file_key = ?", String.class, key))
+                    .isEqualTo("PENDING");
+        }
+        assertThat(logs()).isZero();
+        assertThat(usedBytes()).isZero();
+    }
+
+    @Test
     @DisplayName("AC-45b 使用量ログの行数は添付の数と同じで、各行の after は順に加算した値（10・30・60）")
     void AC45b_ログは添付ごとに順に加算したafterを持つ() throws Exception {
         timelinePostService.createPost(post(PostStatus.PUBLISHED, 10L, 20L, 30L), yamada);

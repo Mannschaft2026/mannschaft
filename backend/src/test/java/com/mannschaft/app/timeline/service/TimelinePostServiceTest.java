@@ -3509,5 +3509,31 @@ class TimelinePostServiceTest {
                     eq(StorageFeatureType.TIMELINE), eq("timeline_post_attachments"), eq(USER_ID));
             then(storageQuotaService).shouldHaveNoMoreInteractions();
         }
+
+        @Test
+        @DisplayName("AC-22u 添付の合計が long をあふれる（Long.MAX_VALUE と 1）なら、容量 API を呼ばずに容量超過と同じ 409（500 にしない）")
+        void AC22u_合計の桁あふれは容量APIを呼ばずに409() {
+            givenSavable();
+
+            assertThatThrownBy(() -> timelinePostService.createPost(
+                    teamPost(List.of(image(1, Long.MAX_VALUE), image(2, 1L)), null), USER_ID))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex)
+                            .getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+            then(storageQuotaService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-22u 境界: 合計がちょうど Long.MAX_VALUE なら桁あふれではないので、一括の within-quota に渡して上限を判定させる")
+        void AC22u_合計がちょうどlongの上限なら一括withinQuotaに渡す() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, Long.MAX_VALUE - 1), image(2, 1L)), null), USER_ID);
+
+            then(storageQuotaService).should().recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    List.of(usage(901L, Long.MAX_VALUE - 1), usage(902L, 1L)), StorageFeatureType.TIMELINE,
+                    "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
     }
 }

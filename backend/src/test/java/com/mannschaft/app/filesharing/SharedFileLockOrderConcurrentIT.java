@@ -1,6 +1,8 @@
 package com.mannschaft.app.filesharing;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
@@ -53,6 +55,8 @@ import static org.awaitility.Awaitility.await;
 /**
  * CMP-261217-0206 試練（呼び出し元・並行）: 共有ファイルのロック順序（設計 S-6）。フォルダ削除とファイル作成（AC-37a）、
  * 版の追加とファイル削除（AC-37b）を並行に走らせ、デッドロックにならず、容量が生きているファイルと一致することを確かめる。
+ * 削除はロック待ちの間にコミットされた版の ACL も解放し（AC-48a・b）、ロック待ちの間にファイルが別のフォルダへ移ったら
+ * 版の追加・削除を中止する（AC-47a・b）。
  *
  * <p><b>順序を決定的に作る方法</b>: サッカー部の契約行を「門番」の取引が FOR UPDATE で握る。先に走らせる側は親の行（フォルダ・
  * ファイル）のロックを取ってから契約行で待つ（{@code performance_schema.data_lock_waits} で観測）。次に後の側を走らせ、
@@ -88,6 +92,12 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
     private Long existingFileId;
     private Long planId;
     private Long subscriptionId;
+    /** 既存のファイルの版 1 のキー（CLAIMED）。 */
+    private String existingKey;
+    /** AC-47: 移動先（野球部）のチーム・フォルダ・契約。移動先へ誤って計上されないことを見る。 */
+    private Long otherTeamId;
+    private Long otherFolderId;
+    private Long otherSubscriptionId;
 
     @BeforeEach
     void prepare() throws SQLException {
@@ -106,7 +116,7 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
         folderId = insert("INSERT INTO shared_folders (scope_type, team_id, name, created_by, download_disabled, version, "
                 + "created_at, updated_at) VALUES ('TEAM', " + teamId + ", '0206 部のフォルダ " + UUID.randomUUID() + "', "
                 + adminId + ", 0, 0, NOW(), NOW())");
-        String existingKey = "files/TEAM/0206/" + UUID.randomUUID() + ".txt";
+        existingKey = "files/TEAM/0206/" + UUID.randomUUID() + ".txt";
         existingFileId = insert("INSERT INTO shared_files (folder_id, name, file_key, file_size, content_type, created_by, "
                 + "current_version, download_disabled, version, created_at, updated_at) VALUES (" + folderId
                 + ", '0206 既存.txt', '" + existingKey + "', " + EXISTING_BYTES + ", 'text/plain', " + adminId
@@ -134,11 +144,21 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void cleanUp() throws SQLException {
         try {
-            if (folderId != null) {
+            for (Long id : new Long[] {folderId, otherFolderId}) {
+                if (id == null) {
+                    continue;
+                }
                 jdbc.update("DELETE v FROM shared_file_versions v JOIN shared_files f ON f.id = v.file_id "
-                        + "WHERE f.folder_id = ?", folderId);
-                jdbc.update("DELETE FROM shared_files WHERE folder_id = ?", folderId);
-                jdbc.update("DELETE FROM shared_folders WHERE id = ?", folderId);
+                        + "WHERE f.folder_id = ?", id);
+                jdbc.update("DELETE FROM shared_files WHERE folder_id = ?", id);
+                jdbc.update("DELETE FROM shared_folders WHERE id = ?", id);
+            }
+            if (otherSubscriptionId != null) {
+                jdbc.update("DELETE FROM storage_usage_logs WHERE subscription_id = ?", otherSubscriptionId);
+                jdbc.update("DELETE FROM storage_subscriptions WHERE id = ?", otherSubscriptionId);
+            }
+            if (otherTeamId != null) {
+                jdbc.update("DELETE FROM teams WHERE id = ?", otherTeamId);
             }
             for (String key : keys) {
                 jdbc.update("DELETE FROM storage_acls WHERE file_key = ?", key);
@@ -166,7 +186,7 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
     // ── AC-37a: フォルダ削除 × ファイル作成 ────────────────────────────────
 
     @Test
-    @DisplayName("AC-37a 作成が先にフォルダを取る: デッドロックにならず、削除は新しいファイルも消して減算し、used は生きているファイルの合計（0）")
+    @DisplayName("AC-37a・AC-48a 作成が先にフォルダを取る: デッドロックにならず、削除は新しいファイルも消して減算し、used は生きているファイルの合計（0）。新しいファイルの版の ACL も解放される")
     void AC37a_作成が先なら削除が新しいファイルも消して減算する() throws Exception {
         String key = pending();
         ExecutorService pool = Executors.newFixedThreadPool(3);
@@ -190,6 +210,9 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo(1);
         assertThat(usedBytes()).as("二重計上も減算漏れも無い").isEqualTo(liveBytes());
         assertThat(usedBytes()).isZero();
+        // AC-48a: 版の一覧もロックを掛けた読み取りで取るので、フォルダのロックを待つ間にコミットされた新しいファイルの版も解放する
+        assertThat(aclStatus(key)).as("新しいファイルの版の ACL").isEqualTo("REVOKED");
+        assertThat(aclStatus(existingKey)).as("既存のファイルの版の ACL").isEqualTo("REVOKED");
     }
 
     @Test
@@ -247,7 +270,7 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-37b 版の追加が先: デッドロックにならず、版が追加された後でファイル削除が最新の状態で進む")
+    @DisplayName("AC-37b・AC-48b 版の追加が先: デッドロックにならず、版が追加された後でファイル削除が最新の状態で進み、新しい版を含む全版の ACL が解放される")
     void AC37b_版の追加が先でもデッドロックにならない() throws Exception {
         String key = pending();
         ExecutorService pool = Executors.newFixedThreadPool(3);
@@ -270,6 +293,62 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
         // 削除はロック後に読み直した最新のファイルサイズ（版 2 の 50）を減算する。版 1 の 10 が残るのは、版ごとの減算が
         // 無い既存の仕様（CMP-261218-1634 で扱う）。古い状態（10）で減算すると 50 になる。
         assertThat(usedBytes()).isEqualTo(EXISTING_BYTES);
+        // AC-48b: 削除は版の一覧をロックを掛けた読み取りで取るので、待つ間にコミットされた版 2 の ACL も解放する
+        assertThat(aclStatus(key)).as("版 2 の ACL").isEqualTo("REVOKED");
+        assertThat(aclStatus(existingKey)).as("版 1 の ACL").isEqualTo("REVOKED");
+    }
+
+    // ── AC-47a・b: ロック待ちの間にファイルが別のフォルダへ移ったとき ─────────────────
+
+    @Test
+    @DisplayName("AC-47a 版の追加がファイル行のロックを待つ間に別チームのフォルダへの移動がコミットされると、409 COMMON_003 で中止し、版・ACL・両チームの容量は不変")
+    void AC47a_版の追加の待機中に移動されたら中止する() throws Exception {
+        prepareOtherTeam();
+        String key = pending();
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Future<?> version;
+        try (Mover mover = new Mover(pool)) {
+            version = pool.submit(() -> versionService.createVersion(existingFileId, adminId, versionRequest(key)));
+            awaitLockWait("shared_files", 1, version);
+            mover.moveTo(otherFolderId);
+
+            await().atMost(Duration.ofSeconds(60)).until(version::isDone);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertBusinessError(version, CommonErrorCode.COMMON_003);
+        assertThat(count("SELECT COUNT(*) FROM shared_file_versions WHERE file_id = ?", existingFileId)).isEqualTo(1);
+        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", existingFileId)).isEqualTo(1);
+        assertThat(aclStatus(key)).as("移動元のフォルダで claim しない").isEqualTo("PENDING");
+        assertThat(usedBytes()).as("移動元に計上しない").isEqualTo(EXISTING_BYTES);
+        assertThat(otherUsedBytes()).as("移動先にも計上しない").isZero();
+        assertThat(count("SELECT COUNT(*) FROM storage_usage_logs WHERE subscription_id IN (?, ?)", subscriptionId,
+                otherSubscriptionId)).isZero();
+    }
+
+    @Test
+    @DisplayName("AC-47b ファイル削除がファイル行のロックを待つ間に別チームのフォルダへの移動がコミットされると、409 COMMON_003 で中止し、ファイル・ACL・両チームの容量は不変")
+    void AC47b_削除の待機中に移動されたら中止する() throws Exception {
+        prepareOtherTeam();
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        Future<?> delete;
+        try (Mover mover = new Mover(pool)) {
+            delete = pool.submit(() -> fileService.deleteFile(existingFileId, adminId));
+            awaitLockWait("shared_files", 1, delete);
+            mover.moveTo(otherFolderId);
+
+            await().atMost(Duration.ofSeconds(60)).until(delete::isDone);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertBusinessError(delete, CommonErrorCode.COMMON_003);
+        assertThat(count("SELECT COUNT(*) FROM shared_files WHERE id = ? AND deleted_at IS NULL", existingFileId))
+                .as("削除されない").isEqualTo(1);
+        assertThat(aclStatus(existingKey)).as("版の ACL は解放しない").isEqualTo("CLAIMED");
+        assertThat(usedBytes()).as("移動元から減算しない").isEqualTo(EXISTING_BYTES);
+        assertThat(otherUsedBytes()).as("移動先にも触らない").isZero();
+        assertThat(count("SELECT COUNT(*) FROM storage_usage_logs WHERE subscription_id IN (?, ?)", subscriptionId,
+                otherSubscriptionId)).isZero();
     }
 
     // ── 準備と観測 ────────────────────────────────────────────────────────
@@ -326,12 +405,78 @@ class SharedFileLockOrderConcurrentIT extends AbstractMySqlIntegrationTest {
         return key;
     }
 
-    private static void assertBusinessError(Future<?> future, FileSharingErrorCode expected) {
+    private static void assertBusinessError(Future<?> future, ErrorCode expected) {
         assertThatThrownBy(() -> future.get(1, TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", expected);
+    }
+
+    /**
+     * AC-47: ファイル行を FOR UPDATE で握り、{@link #moveTo} で別のフォルダへ移してコミットする取引（フォルダの移動
+     * {@code updateFile} がコミットされたのと同じ行の状態: {@code folder_id} の付け替えと {@code @Version} の加算）。
+     * 相手の操作がファイル行のロックで待っているのを観測してから移すので、「最初の読み取り → 移動のコミット → ロック付きの
+     * 読み直し」の順が決定的にできる。
+     */
+    private final class Mover implements AutoCloseable {
+        private final CountDownLatch go = new CountDownLatch(1);
+        private final Future<?> holder;
+        private volatile Long target;
+
+        Mover(ExecutorService pool) throws Exception {
+            CountDownLatch locked = new CountDownLatch(1);
+            holder = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
+                jdbc.queryForObject("SELECT id FROM shared_files WHERE id = ? FOR UPDATE", Long.class, existingFileId);
+                locked.countDown();
+                try {
+                    if (!go.await(90, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("移動の合図が時間切れ");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                if (target != null) {
+                    jdbc.update("UPDATE shared_files SET folder_id = ?, version = version + 1, updated_at = NOW() "
+                            + "WHERE id = ?", target, existingFileId);
+                }
+            }));
+            assertThat(locked.await(30, TimeUnit.SECONDS)).as("ファイル行を握れた").isTrue();
+        }
+
+        void moveTo(Long folder) throws Exception {
+            target = folder;
+            go.countDown();
+            holder.get(60, TimeUnit.SECONDS);
+        }
+
+        @Override
+        public void close() {
+            go.countDown();
+        }
+    }
+
+    /** AC-47: 移動先の野球部（別のチーム・フォルダ・契約）を作る。 */
+    private void prepareOtherTeam() {
+        otherTeamId = insert("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
+                + "created_at, updated_at) VALUES ('0206 野球部', 'PUBLIC', 1, 0, 0, 'q0206m-"
+                + Long.toString(System.nanoTime(), 36) + "', NOW(), NOW())");
+        otherFolderId = insert("INSERT INTO shared_folders (scope_type, team_id, name, created_by, download_disabled, "
+                + "version, created_at, updated_at) VALUES ('TEAM', " + otherTeamId + ", '0206 野球部のフォルダ "
+                + UUID.randomUUID() + "', " + adminId + ", 0, 0, NOW(), NOW())");
+        otherSubscriptionId = insert("INSERT INTO storage_subscriptions (scope_type, scope_id, plan_id, used_bytes, "
+                + "file_count, created_at, updated_at) VALUES ('TEAM', " + otherTeamId + ", " + planId
+                + ", 0, 0, NOW(), NOW())");
+    }
+
+    private String aclStatus(String key) {
+        return jdbc.queryForObject("SELECT status FROM storage_acls WHERE file_key = ?", String.class, key);
+    }
+
+    private long otherUsedBytes() {
+        return jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions WHERE id = ?", Long.class,
+                otherSubscriptionId);
     }
 
     private long usedBytes() {
