@@ -45,7 +45,7 @@ const preparedFeeId = ref<string | null>(null)
 const active = ref<ActiveAttempt | null>(null)
 const clientSecret = ref<string | null>(null)
 const STORAGE_KEY = 'cmp261215:tournament-fee:attempt'
-const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
 const returnUrl = computed(() => import.meta.client ? new URL(route.path, window.location.origin).toString() : '')
 
 function transaction() {

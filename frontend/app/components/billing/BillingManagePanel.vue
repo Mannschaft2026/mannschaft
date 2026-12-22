@@ -75,7 +75,7 @@ const portalPrepared = ref<{ scopeKind: BillingScopeKind, scopeId: number, trans
 const portalBusy = ref(false)
 let portalGeneration = 0
 let portalKey = ''
-const portalPasskeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const portalPasskeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
 function cancelPortal() {
   portalGeneration++
   portalPrepared.value = null
@@ -507,20 +507,21 @@ async function pollCancellation() {
 
 async function cancelPendingChange() {
   const plan = activePlan.value
+  const contractId = plan?.contractId
+  const version = plan?.version
   const change = plan?.pendingChange
-  if (cancellationSubmitting.value || !canCancelPendingChange.value || !plan?.contractId
-    || typeof plan.version !== 'number' || !change?.changeId || !change.toPlanKey) return
+  if (cancellationSubmitting.value || !canCancelPendingChange.value || !contractId
+    || typeof version !== 'number' || !change?.changeId || !change.toPlanKey) return
   const confirmation = t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey })
   if (!window.confirm([confirmation, t('payment.stripeOperation.before')].join('\n\n'))) return
   cancellationSubmitting.value = true
   const changeId = change.changeId
-  const version = plan.version
   if (cancellationKey.value?.changeId !== changeId || cancellationKey.value.version !== version) {
     cancellationKey.value = { changeId, version, key: crypto.randomUUID() }
   }
   try {
     const key = cancellationKey.value.key
-    await runStripeOperation(() => billingApi.cancelPendingPlanChange(plan.contractId, changeId, version, key))
+    await runStripeOperation(() => billingApi.cancelPendingPlanChange(contractId, changeId, version, key))
     acceptedCancellationChangeId.value = changeId
     cancellationKey.value = null
     if (await load() && cancellationStatus.value === 'PROCESSING') await pollCancellation()
@@ -613,7 +614,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
     const res = await billingApi.createPlanChangePreview(contractId, {
       toProductKind: 'PLAN',
       toProductKey: planKey,
-      version: planChangeVersion.value,
+      version,
     })
     const { previewId, kind, amountDueNow: money, effectiveAt, expiresAt } = res.data
     // 生成型では全フィールドが optional。確定前に金額・期限を必ず見せる仕様（AC-126/127）上、

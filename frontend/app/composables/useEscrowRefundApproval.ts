@@ -36,7 +36,7 @@ export function useEscrowRefundApproval() {
   const api = useApi()
   const prepared = ref<PreparedRefund | null>(null)
   const refund = ref<MarketRefundRequest | null>(null)
-  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
   let preparation = 0
 
   function approvalStep(suffix: string) {

@@ -27,7 +27,7 @@ const { data: request, teamId, loading, isAdminOrDeputy, state, loadError, load,
 const startingPayment = ref(false)
 const prepared = ref<Awaited<ReturnType<typeof paymentRequestApi.prepareApproval>>['data'] | null>(null)
 const approvalOpen = ref(false)
-const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
 function approvalStorageKey() { return `mannschaft:payment-request-approval:${teamId.value}:${requestId.value}` }
 function currentApprovalId() { return prepared.value?.transactionId ?? (import.meta.client ? sessionStorage.getItem(approvalStorageKey()) : null) }
 async function beginApproval() {

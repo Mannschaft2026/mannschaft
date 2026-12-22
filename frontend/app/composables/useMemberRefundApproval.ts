@@ -19,7 +19,7 @@ export function useMemberRefundApproval() {
   const root = ref('')
   const recovering = ref(false)
   let revision = 0
-  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
   function transaction() {
     if (!prepared.value || !root.value) throw new Error('refund_not_prepared')
     return { transactionId: prepared.value.transactionId }

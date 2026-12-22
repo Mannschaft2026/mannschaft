@@ -89,7 +89,7 @@ describe('BillingContractPaymentMethod', () => {
       [`${path}/approvals/email/verify`, { method: 'POST', body: { ...approval, code: '123456' } }],
       [path, { method: 'POST', body: approval }],
     ])
-    expect(wrapper.get('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('4444')
     expect(wrapper.text()).not.toContain('4242')
   })
@@ -120,7 +120,7 @@ describe('BillingContractPaymentMethod', () => {
       [path],
     ])
     expect(wrapper.text()).toContain('4242')
-    expect(wrapper.get('[data-testid="billing-contract-card-select"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="billing-contract-card-select"]').exists()).toBe(true)
   })
 
   it('通信断の再試行では同じ契約・カード・承認だけで結果を取得する', async () => {
@@ -141,7 +141,7 @@ describe('BillingContractPaymentMethod', () => {
     await flushPromises()
 
     expect(api.mock.calls.slice(-2)).toEqual(Array.from({ length: 2 }, () => [path, { method: 'POST', body: approval }]))
-    expect(wrapper.get('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 
   it('引継ぎ・凍結などで契約のカード変更が不可なら本人確認へ進めない', async () => {
@@ -163,6 +163,6 @@ describe('BillingContractPaymentMethod', () => {
     await prepareChange(wrapper)
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(wrapper.get('[role="alert"]').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
   })
 })

@@ -92,7 +92,7 @@ describe('BillingPayerHandoverAcceptance', () => {
       [acceptance, { method: 'POST', headers: { 'X-Payment-Approval': id } }],
       [approvals],
     ])
-    expect(wrapper.get('[role="status"]').exists()).toBe(true)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
   })
 
   it('登録済みカードと初回承認の表示カードが違うと確認を開かない', async () => {

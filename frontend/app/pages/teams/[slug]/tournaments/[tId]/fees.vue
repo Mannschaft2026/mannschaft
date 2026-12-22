@@ -47,7 +47,7 @@ const prepared = ref<Prepared | null>(null)
 const preparedFeeId = ref<string | null>(null)
 const activeAttempt = ref<Attempt | null>(null)
 const STORAGE_KEY = `cmp261215:tournament-team:${orgId}:${tId}:${teamSlug}`
-const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
 function transaction() {
   if (!prepared.value) throw new Error('approval_not_prepared')
   return { transactionId: prepared.value.transactionId }

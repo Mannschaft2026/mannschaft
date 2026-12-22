@@ -15,7 +15,7 @@ interface PreparedEscrow {
 export function useEscrowPaymentApproval() {
   const api = useApi()
   const prepared = ref<PreparedEscrow | null>(null)
-  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
   function path(suffix: string) {
     if (!prepared.value) throw new Error('approval_not_prepared')
     return `/api/v1/payment/escrow/${prepared.value.escrowId}/approvals/${suffix}`

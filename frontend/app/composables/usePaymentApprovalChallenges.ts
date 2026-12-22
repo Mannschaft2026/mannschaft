@@ -14,7 +14,7 @@ export function usePaymentApprovalChallenges<T extends object>(
   approvalField: 'approvalId' | 'transactionId' = 'approvalId',
 ) {
   const api = useApi()
-  const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+  const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
   const url = (operation: string) => `${typeof approvalBase === 'function' ? approvalBase() : approvalBase}/${operation}`
 
   function prepare<Prepared extends { approvalId: string } | { transactionId: string }>() {

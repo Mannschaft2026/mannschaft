@@ -291,7 +291,7 @@ async function startCardStep() {
       blockForEnding(endingMessage(ending.validUntil))
       return
     }
-    cardApprovalId.value = (await cardApproval.prepare()).data.approvalId
+    cardApprovalId.value = (await cardApproval.prepare<{ approvalId: string }>()).data.approvalId
   } catch {
     pageError.value = t('payment.membership.subscribe.genericError')
   } finally {
@@ -355,11 +355,12 @@ async function confirmSubscriptionApproval() {
 async function executeSubscription() {
   const pending = pendingSubscription.value
   const id = approvedSubscriptionId.value
-  if (!pending || !id || itemId.value === null || processing.value) return
+  const targetItemId = itemId.value
+  if (!pending || !id || targetItemId === null || processing.value) return
   processing.value = true
   pageError.value = null
   try {
-    await runStripeOperation(() => subscriptionApi.subscribe(itemId.value, { ...pending, transactionId: id }))
+    await runStripeOperation(() => subscriptionApi.subscribe(targetItemId, { ...pending, transactionId: id }))
     approvedSubscriptionId.value = null
     pendingSubscription.value = null
     step.value = 'done'

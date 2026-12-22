@@ -51,7 +51,7 @@ const paymentError = ref<string | null>(null)
 const prepared = ref<BatchPrepared | null>(null)
 const approvedCheckout = ref<BatchPrepared | null>(null)
 const APPROVED_STORAGE_KEY = 'cmp261215:payment:approved'
-const passkeyAvailable = computed(() => import.meta.client && !!window.PublicKeyCredential && !!navigator.credentials)
+const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
 function approvalTransaction() {
   if (!prepared.value) throw new Error('approval_not_prepared')
   return { items: batchSelections(prepared.value), transactionId: prepared.value.transactionId }
