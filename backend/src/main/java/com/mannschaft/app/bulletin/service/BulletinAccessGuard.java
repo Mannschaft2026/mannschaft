@@ -195,6 +195,21 @@ public class BulletinAccessGuard {
     }
 
     /**
+     * ADMIN か、{@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN であることを要求する（添付の削除・CMP-261216-0925）。
+     * {@link #requireManageContent} と違い、共通の門 {@link ScopeContentAccessGate} だけで判定するため、
+     * {@code @Transactional} な入口から呼んでも role ドメインの Repository へ越境しない（番人 D-3T）。
+     * TEAM / ORGANIZATION 専用。
+     *
+     * @throws BusinessException 権限なし（COMMON_002）
+     */
+    public void requireAdminOrContentDeputy(Long userId, ScopeType scopeType, Long scopeId) {
+        if (!isRoleManagedScope(scopeType)
+                || !scopeContentAccessGate.hasScopeAdminOrPermission(userId, scopeId, scopeType.name(), MANAGE_CONTENT)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * スレッド作成権限を要求する（設計書 §2 / §5）。
      *
      * <p>MEMBER 以上（SUPPORTER 不可）。さらにカテゴリの {@code post_min_role} を満たすこと。</p>

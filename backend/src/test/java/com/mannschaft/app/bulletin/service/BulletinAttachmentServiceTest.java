@@ -518,7 +518,7 @@ class BulletinAttachmentServiceTest {
             given(threadRepository.findById(THREAD_ID)).willReturn(Optional.of(teamThread()));
             // CMP-261216-0925: 他人の添付はスレッド削除と同じ MANAGE_CONTENT の判定（旧 checkOwnerOrAdmin は廃止）
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessGuard).requireManageContent(OTHER_USER_ID, ScopeType.TEAM, TEAM_ID);
+                    .when(accessGuard).requireAdminOrContentDeputy(OTHER_USER_ID, ScopeType.TEAM, TEAM_ID);
 
             assertThatThrownBy(() -> service.deleteAttachment(ATTACHMENT_ID, OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class);

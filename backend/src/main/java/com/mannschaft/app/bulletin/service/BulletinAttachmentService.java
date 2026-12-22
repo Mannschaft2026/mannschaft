@@ -367,7 +367,7 @@ public class BulletinAttachmentService {
         } else {
             BulletinThreadEntity thread = resolveThread(attachment.getTargetType(), attachment.getTargetId(),
                     BulletinErrorCode.ATTACHMENT_NOT_FOUND);
-            checkOthersDeleteAuthorization(thread, userId);
+            checkDeleteAuthorization(thread, userId);
             parent = ParentScope.of(thread);
         }
 
@@ -495,7 +495,7 @@ public class BulletinAttachmentService {
      *   <li>PERSONAL: 掲示板の所有者（所有者でなければ見えないため 404）</li>
      * </ul>
      */
-    private void checkOthersDeleteAuthorization(BulletinThreadEntity thread, Long userId) {
+    private void checkDeleteAuthorization(BulletinThreadEntity thread, Long userId) {
         switch (thread.getScopeType()) {
             case VILLAGE -> {
                 try {
@@ -512,7 +512,7 @@ public class BulletinAttachmentService {
             case TEAM, ORGANIZATION -> {
                 concealUnlessVisible(() -> accessGuard.checkScopeContentAccess(
                         userId, thread.getScopeType(), thread.getScopeId()));
-                accessGuard.requireManageContent(userId, thread.getScopeType(), thread.getScopeId());
+                accessGuard.requireAdminOrContentDeputy(userId, thread.getScopeType(), thread.getScopeId());
             }
         }
     }
