@@ -208,6 +208,15 @@ export function useSupporterManagement(
     selectedApplicationIds.value = selectedApplicationIds.value.filter((id) => !done.has(id))
   }
 
+  /**
+   * 処理（承認・却下・一括承認）の失敗後に、申請一覧（PENDING）を取り直して選択を整理する。
+   * 他の管理者が先に処理した（処理済み・存在しない）申請の行と選択を残さず、一括承認の残りを再度送れるようにする。
+   * 取り直しの失敗は fetchApplications が一覧を保持したままエラー状態にする（再試行できる）。自動で再送はしない。
+   */
+  async function refreshAfterFailure() {
+    await fetchApplications(Math.max(loadedApplicationPage.value, 0))
+  }
+
   async function approve(applicationId: number) {
     // 一括承認中、または同じ申請を処理中は受け付けない（同じ申請への要求を並行して送らない）
     if (bulkApproving.value || processingIds.value.includes(applicationId)) return
@@ -224,6 +233,7 @@ export function useSupporterManagement(
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApiError(error, 'サポーター承認')
+      await refreshAfterFailure()
     } finally {
       processingIds.value = processingIds.value.filter((id) => id !== applicationId)
     }
@@ -245,6 +255,7 @@ export function useSupporterManagement(
       await fetchApplications(loadedApplicationPage.value)
     } catch (error) {
       handleApiError(error, 'サポーター却下')
+      await refreshAfterFailure()
     } finally {
       processingIds.value = processingIds.value.filter((id) => id !== applicationId)
     }
@@ -265,6 +276,7 @@ export function useSupporterManagement(
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApiError(error, 'サポーター一括承認')
+      await refreshAfterFailure()
     } finally {
       bulkApproving.value = false
     }
