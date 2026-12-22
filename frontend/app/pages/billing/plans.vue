@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignPurchaseStart from '~/components/billing/CampaignPurchaseStart.vue'
 /**
  * F20.1 U-1: プラン一覧（カタログ）。
  *

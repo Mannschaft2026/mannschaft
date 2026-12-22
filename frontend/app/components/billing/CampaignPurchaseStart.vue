@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignAmountBreakdown from '~/components/billing/CampaignAmountBreakdown.vue'
 import type { BillingScopeKind } from '~/composables/useBillingApi'
 import type { CampaignQuote } from '~/composables/useCampaignPurchaseApi'
 import { campaignPurchaseErrorKey, campaignPurchaseExpiry } from '~/utils/campaignPurchaseDisplay'

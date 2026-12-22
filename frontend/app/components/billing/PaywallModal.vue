@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignPurchaseStart from '~/components/billing/CampaignPurchaseStart.vue'
 /**
  * F20.1 U-2: ペイウォールモーダル（402 ENTITLEMENT_003 の共通ハンドラから発火）。
  *

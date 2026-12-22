@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignAmountBreakdown from '~/components/billing/CampaignAmountBreakdown.vue'
 import type { CampaignPurchase } from '~/composables/useCampaignPurchaseApi'
 import { campaignPurchaseExpiry } from '~/utils/campaignPurchaseDisplay'
 definePageMeta({ middleware: 'auth' })
