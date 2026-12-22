@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261010-1811",
+  "scope": "app",
+  "implementation": {
+    "pr": 6122,
+    "sha": "16a08e0332388e76a6016d39a08abcf04a84b412"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予定追加、個人カレンダーとスケジュールの固定表示を選択言語で表示する。",
+      "tests": [
+        {
+          "name": "ブラウザの言語切替と予定・カレンダーの操作",
+          "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム詳細の固定ラベル・人数等を翻訳し、既存のチーム画面の表示と権限を保つ。",
+      "tests": [
+        {
+          "name": "チーム詳細で実辞書と複数形を確認",
+          "evidence": "frontend/app/components/team/TeamDetailInfo.visibility.spec.ts"
+        },
+        {
+          "name": "チーム画面の独立したロール検証",
+          "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ナビとウィジェットのアクセシブル名、タイムラインの表示を選択言語に対応させる。",
+      "tests": [
+        {
+          "name": "6言語の実辞書とウィジェット開閉",
+          "evidence": "frontend/tests/unit/components/dashboard/DashboardLocale.spec.ts"
+        },
+        {
+          "name": "空のタイムラインと次ページ表示",
+          "evidence": "frontend/tests/unit/components/timeline/TimelineFeed.empty-page.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "予定の瞬間とシフトの暦日・時刻を用途に応じてローカライズする。",
+      "tests": [
+        {
+          "name": "日付境界、年跨ぎ、時刻範囲の回帰",
+          "evidence": "frontend/tests/unit/utils/localDate.spec.ts"
+        },
+        {
+          "name": "予定一覧の年月日と時刻",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleListRow.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "辞書とプレースホルダーを6言語で揃え、現行の画面遷移・データ・権限を維持する。",
+      "tests": [
+        {
+          "name": "辞書のコンパイルと残存検査",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "実機でロール別に同じ入口を確認",
+          "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51080338540
+    },
+    {
+      "runId": 51080338613
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1811-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "実ウィジェットのヘッダーと開閉ボタンを翻訳付きでレンダーする",
+      "test": "WidgetAnnouncementsHeader.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51071413276",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51080338540"
+    },
+    {
+      "description": "予定一覧の日付を本人タイムゾーンの暦日と選択言語の書式で表示する",
+      "test": "ScheduleSurroundings.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51071413276",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51080338540"
+    }
+  ]
+}

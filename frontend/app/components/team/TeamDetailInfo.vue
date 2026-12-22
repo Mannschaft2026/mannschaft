@@ -437,31 +437,31 @@ async function saveTimezone() {
         />
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">チーム名</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.name') }}</label>
         <p class="mt-1">
           {{ name }}
         </p>
       </div>
       <div v-if="nameKana">
-        <label class="text-sm font-medium text-gray-500">チーム名（カナ）</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.nameKana') }}</label>
         <p class="mt-1">
           {{ nameKana }}
         </p>
       </div>
       <div v-if="nickname1">
-        <label class="text-sm font-medium text-gray-500">ニックネーム1</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.nickname1') }}</label>
         <p class="mt-1">
           {{ nickname1 }}
         </p>
       </div>
       <div v-if="nickname2">
-        <label class="text-sm font-medium text-gray-500">ニックネーム2</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.nickname2') }}</label>
         <p class="mt-1">
           {{ nickname2 }}
         </p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">ジャンル</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.genre') }}</label>
         <p class="mt-1">
           {{ templateLabel }}
         </p>
@@ -469,13 +469,13 @@ async function saveTimezone() {
     </div>
     <div class="space-y-4">
       <div>
-        <label class="text-sm font-medium text-gray-500">所在地</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.location') }}</label>
         <p class="mt-1">
-          {{ [prefecture, city].filter(Boolean).join(' ') || '未設定' }}
+          {{ [prefecture, city].filter(Boolean).join(' ') || $t('teamDetail.unset') }}
         </p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">{{ $t('scope_settings.visibility.label') }}</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.visibility') }}</label>
         <p class="mt-1" data-testid="team-visibility-current">
           {{ visibilityLabel }}
         </p>
@@ -509,21 +509,21 @@ async function saveTimezone() {
         />
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">メンバー数</label>
-        <p class="mt-1" data-testid="team-member-count">{{ $t('scope_settings.memberCount', { count: memberCount }, memberCount) }}</p>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.memberCount') }}</label>
+        <p class="mt-1" data-testid="team-member-count">{{ $t('teamDetail.peopleCount', { count: memberCount }, memberCount) }}</p>
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">{{ $t('label.teamFriendCount') }}</label>
-        <p class="mt-1">{{ teamFriendCount }}チーム</p>
+        <p class="mt-1">{{ $t('teamDetail.teamsCount', { count: teamFriendCount }, teamFriendCount) }}</p>
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">{{ $t('label.supporterCount') }}</label>
-        <p class="mt-1" data-testid="team-supporter-count">{{ $t('scope_settings.supporterCount', { count: supporterCount }, supporterCount) }}</p>
+        <p class="mt-1" data-testid="team-supporter-count">{{ $t('teamDetail.peopleCount', { count: supporterCount }, supporterCount) }}</p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">{{ $t('scope_settings.supporter.label') }}</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.supporterFeature') }}</label>
         <p class="mt-1" data-testid="team-supporter-enabled-current">
-          {{ supporterEnabled ? $t('scope_settings.supporter.enabled') : $t('scope_settings.supporter.disabled') }}
+          {{ supporterEnabled ? $t('teamDetail.enabled') : $t('teamDetail.disabled') }}
         </p>
         <!-- 先行リリースの範囲外（閉鎖・未取得・取得失敗）では操作欄を出さない。表示行と注意文は残す -->
         <ToggleSwitch
@@ -562,7 +562,7 @@ async function saveTimezone() {
         />
       </div>
       <div v-if="description">
-        <label class="text-sm font-medium text-gray-500">説明</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.description') }}</label>
         <p class="mt-1 whitespace-pre-wrap">
           {{ description }}
         </p>

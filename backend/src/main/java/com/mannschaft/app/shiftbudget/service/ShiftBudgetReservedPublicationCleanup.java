@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.CancelOutcome;
@@ -38,13 +40,16 @@ public class ShiftBudgetReservedPublicationCleanup {
     private final ShiftBudgetConsumptionService consumption;
     private final ObjectMapper mapper;
     private final ShiftBudgetAllocationRepository allocations;
+    private final ShiftBudgetCorrectionQueryService correctionQueryService;
+    private final ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    private final ShiftBudgetCorrectionConsistentRead consistentRead;
 
     /** 旧世代の不受理と、受理したが取消0件の場合を区別する。競合は購読の再試行に戻す。 */
     public PublicationCleanup execute(UUID executionId, long scheduleId, long generation, Set<Long> enabledOrganizations) {
         OperationKey key = OperationKey.cleanup(executionId, scheduleId, generation);
         Set<Long> organizations = Set.copyOf(enabledOrganizations);
         return cleanupOf(executeWithRetries(() -> coordinator.execute(key, () ->
-                storeCleanup(scheduleId, generation, organizations, false, false, null))));
+                storeCleanup(scheduleId, generation, organizations, false, false, null, Map.of()))));
     }
 
     /** 清掃を受理した場合は、同じ実行で後続の計上を行う対象勤務枠を返す。 */
@@ -73,8 +78,9 @@ public class ShiftBudgetReservedPublicationCleanup {
         Objects.requireNonNull(resolveOrganizations, "resolveOrganizations");
         var stored = executeWithRetries(() -> coordinator.executePlannedCleanup(key, slots -> {
             OrganizationSelection selection = resolveOrganizations.apply(slots);
+            Map<Long, BigDecimal> deltas = correctionDeltasBeforeTransaction(key.scheduleId());
             return () -> storeCleanup(key.scheduleId(), key.generation(), selection.enabledOrganizations(), true,
-                    selection.allKnownOrganizationsDisabled(), null);
+                    selection.allKnownOrganizationsDisabled(), null, deltas);
         }));
         return plannedCleanup(key, stored);
     }
@@ -101,7 +107,10 @@ public class ShiftBudgetReservedPublicationCleanup {
             DeferralOrganizationSelection selection = resolveOrganizations.apply(planned);
             Set<ReservedAssignee> allAssigned = current.stream().flatMap(slot -> slot.assignedUserIds().stream()
                     .map(userId -> new ReservedAssignee(slot.slotId(), userId))).collect(Collectors.toUnmodifiableSet());
-            return () -> storeDeferralCleanup(key, selection, allAssigned);
+            Set<Long> currentSlots = current.stream().map(ReservedSlotInput::slotId)
+                    .collect(Collectors.toUnmodifiableSet());
+            Map<Long, BigDecimal> deltas = correctionDeltasBeforeTransaction(key.scheduleId());
+            return () -> storeDeferralCleanup(key, selection, allAssigned, currentSlots, deltas);
         }));
         var reconciliation = stored.map(StoredResult::deferralReconciliation);
         if (stored.isPresent() && reconciliation.isEmpty()) {
@@ -110,11 +119,31 @@ public class ShiftBudgetReservedPublicationCleanup {
         return new PlannedDeferralCleanup(plannedCleanup(key, stored), reconciliation);
     }
 
+    /**
+     * 清掃の閾値判定に使う訂正差額（丸め前）を、TX に入る前に読む（CMP-260909-2152。閾値判定の全入口と同じく、
+     * 読む前後の訂正番号を照合する共通の部品で読み、値だけを予算 TX へ持ち込む）。対象はスケジュールの生存する消化の割当。
+     */
+    private Map<Long, BigDecimal> correctionDeltasBeforeTransaction(long scheduleId) {
+        List<Long> allocationIds = consumption.findLiveAllocationIdsOfShift(scheduleId);
+        if (allocationIds.isEmpty()) {
+            return Map.of();
+        }
+        return Map.copyOf(consistentRead.read(allocationIds, () -> correctionDeltaReader.totalsOf(allocationIds)));
+    }
+
     private JsonNode storeDeferralCleanup(ExecutionKey key, DeferralOrganizationSelection selection,
-                                          Set<ReservedAssignee> allAssigned) {
+                                          Set<ReservedAssignee> allAssigned, Set<Long> currentSlots,
+                                          Map<Long, BigDecimal> deltas) {
+        // 締め後訂正の状態（CMP-260909-2152）を、割当・消化行のロックより前に共有ロック付きで読む（listener 経路の整合取消
+        // cancelOnce と同じ判定関数）。範囲は予約で保護した現在の勤務枠と、スケジュールに生存する消化の勤務枠
+        // （予約経路はシフトの表に触れないため、勤務枠の一覧はこの2つから作る）
+        Set<Long> slotIds = new HashSet<>(currentSlots);
+        slotIds.addAll(consumption.findLiveSlotIdsOfShift(key.scheduleId()));
+        ShiftBudgetSlotCorrectionState corrections = slotIds.isEmpty() ? ShiftBudgetSlotCorrectionState.EMPTY
+                : correctionQueryService.correctionStateOfSlotsLocked(List.copyOf(slotIds));
         CancelOutcome cancelled = consumption.cancelReservedDeferralInCurrentTransaction(key.scheduleId(),
-                key.generation(), selection.enabledOrganizations(), allAssigned);
-        var reconciliation = new DeferralReconciliation(cancelled, captureThresholdAmounts(cancelled));
+                key.generation(), selection.enabledOrganizations(), allAssigned, corrections);
+        var reconciliation = new DeferralReconciliation(cancelled, captureThresholdAmounts(cancelled, deltas));
 
         // 従来の回収と同じく、先行する整合取消の後に残る旧世代の消化から通常清掃の対象を決める。
         Set<Long> enabled = new HashSet<>(selection.plannedSlotOrganizationIds());
@@ -122,7 +151,7 @@ public class ShiftBudgetReservedPublicationCleanup {
         boolean hasKnownOrganizations = !enabled.isEmpty();
         enabled.retainAll(selection.enabledOrganizations());
         return storeCleanup(key.scheduleId(), key.generation(), enabled, true,
-                hasKnownOrganizations && enabled.isEmpty(), reconciliation);
+                hasKnownOrganizations && enabled.isEmpty(), reconciliation, deltas);
     }
 
     private PlannedCleanup plannedCleanup(ExecutionKey key, Optional<StoredResult> stored) {
@@ -134,21 +163,24 @@ public class ShiftBudgetReservedPublicationCleanup {
 
     private JsonNode storeCleanup(long scheduleId, long generation, Set<Long> organizations,
                                   boolean captureThresholds, boolean allKnownOrganizationsDisabled,
-                                  DeferralReconciliation reconciliation) {
+                                  DeferralReconciliation reconciliation, Map<Long, BigDecimal> deltas) {
         var cancellation = consumption.cancelReservedOldPlannedInCurrentTransaction(
                 scheduleId, generation, organizations);
         Map<Long, Map<Integer, BigDecimal>> amounts = captureThresholds
-                ? captureThresholdAmounts(cancellation) : Map.of();
+                ? captureThresholdAmounts(cancellation, deltas) : Map.of();
         return mapper.valueToTree(new StoredResult(RESULT_VERSION, cancellation, amounts,
                 allKnownOrganizationsDisabled, reconciliation));
     }
 
-    private Map<Long, Map<Integer, BigDecimal>> captureThresholdAmounts(CancelOutcome cancellation) {
+    private Map<Long, Map<Integer, BigDecimal>> captureThresholdAmounts(CancelOutcome cancellation,
+                                                                        Map<Long, BigDecimal> deltas) {
         Map<Long, Map<Integer, BigDecimal>> observations = new TreeMap<>();
         for (Long allocationId : cancellation.cancelledAllocationOrganizations().keySet()) {
-            // 取消処理で取得済みの割当ロックを保持している。直接減算後の額はSQLで再読する。
+            // 取消処理で取得済みの割当ロックを保持している。直接減算後の額はSQLで再読し、訂正後の値で判定する
+            // （CMP-260909-2152。差額は TX の前に読んだ値。取消の対象の割当はスケジュールの生存する消化の割当に含まれる）
             var allocation = allocations.findById(allocationId).orElseThrow();
-            var consumed = allocations.readLockedConsumedAmount(allocationId).orElseThrow();
+            var consumed = consumption.correctedLockedConsumedAmount(allocationId,
+                    deltas.getOrDefault(allocationId, BigDecimal.ZERO));
             Map<Integer, BigDecimal> reached = new TreeMap<>();
             for (int threshold : ThresholdAlertEvaluationService.reachedThresholds(
                     allocation.getAllocatedAmount(), consumed)) {

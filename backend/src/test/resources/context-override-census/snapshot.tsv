@@ -1,6 +1,6 @@
 # CMP-261111-0508 追撃①: テストコンテキストの BeanOverride 棚卸し（凍結スナップショット）。手で編集しない。
 # 再生成: docs/conventions/backend/31-ci-shard-weighting.md の「構成キーの棚卸しと認可 override の番人」節。
-# summary classes=10031 nonSpring=6675 zero=25 overrides=3331 failed=0 distinctKeys=344 authzOverrides=1123
+# summary classes=10053 nonSpring=6687 zero=25 overrides=3341 failed=0 distinctKeys=344 authzOverrides=1123
 !distinctKeysBaseline=344
 !authzOverrideBaseline=1123
 com.mannschaft.app.MannschaftApplicationTests	SPRING
@@ -338,6 +338,7 @@ com.mannschaft.app.billing.api.PriceRevisionCancelAuthorizationTest	SPRING	mock:
 com.mannschaft.app.billing.api.PriceRevisionCancelFlywayIT	SPRING
 com.mannschaft.app.billing.api.PriceRevisionCancelIT	SPRING
 com.mannschaft.app.billing.api.PriceRevisionControllerIdempotencyTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache
+com.mannschaft.app.billing.api.PriceRevisionMultipleFutureConcurrencyIT	SPRING
 com.mannschaft.app.billing.api.PriceRevisionOverlapConcurrencyIT	SPRING
 com.mannschaft.app.billing.api.PriceRevisionProvisionTransactionIT	SPRING
 com.mannschaft.app.billing.api.PriceRevisionReachesPlanChangeIT	SPRING
@@ -628,6 +629,7 @@ com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$SpiFailure	SPRING
 com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$StatusAndScope	SPRING
 com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$Transitions	SPRING
 com.mannschaft.app.cms.publication.BlogAuthorSnapshotPurgeIT	SPRING
+com.mannschaft.app.cms.publication.BlogMediaQuotaCallerIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationCascadeIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationCascadeNonTxIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationConcurrencyIT	SPRING
@@ -745,7 +747,10 @@ com.mannschaft.app.common.security.OracleWave1HttpContractIT$Skill	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclReleaseRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageClaimedIdentityReaderIT	SPRING
+com.mannschaft.app.common.storage.quota.StorageQuotaConcurrentDeltaIT	SPRING
 com.mannschaft.app.common.storage.quota.StorageQuotaConcurrentUploadIT	SPRING
+com.mannschaft.app.common.storage.quota.StorageQuotaPerItemUploadSqlCountIT	SPRING
+com.mannschaft.app.common.storage.quota.StorageQuotaSubscriptionLockIT	SPRING
 com.mannschaft.app.common.storage.quota.controller.StorageUsageControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.common.sysadminbypass.SysAdminCommonBypassRemovalContractIT	SPRING
 com.mannschaft.app.common.sysadminbypass.SysAdminCommonBypassRemovalContractIT$AccessGuardRepresentativeEndpoints	SPRING
@@ -1077,6 +1082,9 @@ com.mannschaft.app.filesharing.PublicFileLinkContractIT	SPRING
 com.mannschaft.app.filesharing.SharedFileLinkFlywayColumnIT	SPRING
 com.mannschaft.app.filesharing.SharedFileLinkMembersOnlyTeamIT	SPRING
 com.mannschaft.app.filesharing.SharedFileListVisibilityContractIT	SPRING	mock:com.mannschaft.app.common.AccessControlService
+com.mannschaft.app.filesharing.SharedFileLockOrderConcurrentIT	SPRING
+com.mannschaft.app.filesharing.SharedFileQuotaCallerIT	SPRING
+com.mannschaft.app.filesharing.SharedFileQuotaConcurrentIT	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$CreateTeamFolder	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$GetTeamFolder	SPRING
@@ -2142,6 +2150,7 @@ com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerE
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerEndpointTest$PostUploadUrl	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$ScheduleMediaControllerEndpointTest$UuidBoundary	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache
 com.mannschaft.app.schedule.ScheduleMediaControllerTest$UnauthorizedAccessTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.AccessControlService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
+com.mannschaft.app.schedule.ScheduleMediaQuotaCallerIT	SPRING
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT$DistributionAudienceInteraction	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
 com.mannschaft.app.schedule.ScheduleMinViewRoleContractIT$OrganizationAndDescendantsMembershipOnlyThreshold	SPRING	mock:com.mannschaft.app.schedule.service.GoogleCalendarWebhookService
@@ -3051,6 +3060,7 @@ com.mannschaft.app.timeline.TimelineWriteScopeContractIT$Repost	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest$DeliveryScopeTest	SPRING
 com.mannschaft.app.timeline.controller.TimelineMyFeedControllerIntegrationTest$MuteTest	SPRING
+com.mannschaft.app.timeline.service.TimelineQuotaCallerIT	SPRING
 com.mannschaft.app.timeline.service.TimelineRanchImagePoolIT	SPRING
 com.mannschaft.app.timeline.service.TimelineRanchNativeTransportIT	SPRING
 com.mannschaft.app.timetable.TeamSlotNoteNotificationTransactionIT	SPRING

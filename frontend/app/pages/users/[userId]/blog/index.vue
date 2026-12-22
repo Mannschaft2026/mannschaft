@@ -11,6 +11,10 @@ const { relativeTime } = useRelativeTime()
 
 const posts = ref<BlogPostResponse[]>([])
 const loading = ref(true)
+// 個人ブログの持ち主が退会者・不存在（API が 404。CMP-261218-1621 AC-3）。
+// このときはお気に入り（BLOG_AUTHOR は entityId に旧ユーザー ID を載せる）などの導線を出さず、
+// 「記事がありません」（有効ユーザーの 0 件）とは別の不在表示にする（AC-12）。
+const notFound = ref(false)
 const selectedTagIds = ref<number[]>([])
 
 // F02.9 お気に入り表示用の著者名（先頭記事の author.displayName を参照）。
@@ -38,21 +42,34 @@ const filteredPosts = computed<BlogPostResponse[]>(() => {
   )
 })
 
+/** API の 404（退会者・不存在の個人ブログ）か。ofetch の FetchError は statusCode / response.status を持つ。 */
+function isNotFoundError(error: unknown): boolean {
+  const fetchError = error as { statusCode?: number; status?: number; response?: { status?: number } } | null
+  return fetchError?.statusCode === 404 || fetchError?.status === 404 || fetchError?.response?.status === 404
+}
+
 const loadFailed = ref(false)
 let postsSequence = 0
 async function loadPosts() {
   const request = ++postsSequence
   loading.value = true
+  notFound.value = false
   loadFailed.value = false
   try {
     const res = await getUserPosts(userId, { page: 0, size: 50 })
     if (request === postsSequence) posts.value = res.data
   } catch (error) {
-    // 再取得に失敗したら、解除前の（限定記事を含む）一覧を画面に残さない
     if (request !== postsSequence) return
-    posts.value = []
-    loadFailed.value = true
-    handleError(error)
+    if (isNotFoundError(error)) {
+      // 退会者・不存在は画面の不在表示で伝える（再試行しても変わらないためエラー通知は出さない）
+      posts.value = []
+      notFound.value = true
+    } else {
+      // 再取得に失敗したら、解除前の（限定記事を含む）一覧を画面に残さない
+      posts.value = []
+      loadFailed.value = true
+      handleError(error)
+    }
   } finally {
     if (request === postsSequence) loading.value = false
   }
@@ -76,8 +93,9 @@ onMounted(() => loadPosts())
       <PageHeader :title="$t('blog.post.published')" />
       <!-- CMP-261008-1704 フォロー／解除。解除後は一覧を取り直し、フォロワー限定記事を消す -->
       <UserFollowButton class="ml-auto" :user-id="userId" @changed="loadPosts" />
-      <!-- F02.9 お気に入りトグル（BLOG_AUTHOR） -->
+      <!-- F02.9 お気に入りトグル（ブログ作者）。持ち主が退会者・不存在（404）のときは出さない -->
       <FavoriteToggleButton
+        v-if="!loading && !notFound"
         entity-type="BLOG_AUTHOR"
         :entity-id="String(userId)"
         :entity-name="authorDisplayName"
@@ -85,6 +103,12 @@ onMounted(() => loadPosts())
     </div>
 
     <PageLoading v-if="loading" />
+
+    <DashboardEmptyState
+      v-else-if="notFound"
+      icon="pi pi-book"
+      :message="$t('blog.post.blogNotFound')"
+    />
 
     <p v-else-if="loadFailed" class="text-sm text-red-600" data-testid="blog-list-load-failed">
       {{ $t('blog.post.loadListFailed') }}

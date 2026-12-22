@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
@@ -57,6 +58,9 @@ import java.util.TreeMap;
 @Transactional(readOnly = true)
 public class ShiftBudgetSummaryService {
 
+    /** 締め後追加の明細の通貨（予算仕訳は円建て。CMP-260909-2152）。 */
+    private static final String ADDED_LINE_CURRENCY = "JPY";
+
     /** 消化率の小数桁数（0.8167 のように 4 桁） */
     private static final int RATE_SCALE = 4;
 
@@ -75,21 +79,46 @@ public class ShiftBudgetSummaryService {
      * package-privateにしてControllerからの未認可の直接呼出を公開しない。</p>
      */
     ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId, boolean budgetAdmin) {
+        return getConsumptionSummary(organizationId, allocationId, budgetAdmin, ShiftBudgetCorrectionOverlay.EMPTY);
+    }
+
+    /**
+     * 月次締め後の訂正（CMP-260909-2152）を重ねた消化サマリ。budget の値は段取り役が先に取得して値で渡す
+     * （この TX から budget の Repository へは触れない）。金額欄は訂正後の値で、元の消化行は書き換えない。
+     */
+    /** 生存 CONFIRMED 消化を明細ごとに円へ丸めた合計（消化額キャッシュと同じ丸め単位。Codex r5 P1）。 */
+    private BigDecimal liveConfirmedYen(Long allocationId) {
+        return consumptionRepository.aggregateLiveConfirmedYen(List.of(allocationId)).stream()
+                .map(ShiftBudgetConsumptionRepository.ConfirmedYenRow::getConfirmedYen)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+    }
+
+    ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId, boolean budgetAdmin,
+                                                     ShiftBudgetCorrectionOverlay overlay) {
         ShiftBudgetAllocationEntity allocation = allocationRepository
                 .findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND));
 
         BigDecimal allocated = allocation.getAllocatedAmount();
-        BigDecimal consumed = allocation.getConsumedAmount();
         // 確定額は割当削除の可否判定と同じ「生存 CONFIRMED 消化の合計」から導く（CMP-260910-1558）。
         // 集計列 confirmed_amount は写しで、月次締めの部分適用（CMP-260910-1556）で 0 のまま
         // ずれた実例がある。写しを出すと「確定額 0 円なのに確定済みだから消せない」矛盾が画面に出る。
         Long allocationKey = allocation.getId() != null ? allocation.getId() : allocationId;
-        BigDecimal confirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationKey)).stream()
+        BigDecimal baseConfirmed = consumptionRepository.aggregateLiveConfirmed(List.of(allocationKey)).stream()
                 .map(ShiftBudgetConsumptionRepository.ConfirmedAggregateRow::getConfirmedAmount)
                 .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
+        // CMP-260909-2152 β: 月次締め後の訂正の差額を重ねる（元の消化行は書き換えない）
+        // 確定額の基準は生存 CONFIRMED 明細の生合計（端数込み）なので丸め前の差額を重ね、予定額部分は消化額キャッシュから
+        // 同じ丸め単位の「生存 CONFIRMED 明細を明細ごとに円へ丸めた合計」を引いて出す（Codex r5 P1。集計列 confirmed_amount は使わない。CMP-260910-1558 AC-1。割当一覧・詳細と同じ式。
+        // 応答の差額欄は仕訳ベース）
+        BigDecimal correctionDelta = overlay.correctionDeltaTotal();
+        BigDecimal confirmed = CorrectedAmounts.confirmed(baseConfirmed, overlay.exactDeltaTotal());
+        BigDecimal consumed = CorrectedAmounts.consumedOver(allocation.getConsumedAmount(),
+                liveConfirmedYen(allocationKey), confirmed);
         // planned = consumed - confirmed（CHECK で負数禁止）。負値防止のため max(0)
         BigDecimal planned = consumed.subtract(confirmed).max(BigDecimal.ZERO);
         BigDecimal remaining = allocated.subtract(consumed);
@@ -103,13 +132,16 @@ public class ShiftBudgetSummaryService {
         // alerts は権限によらず実集計（個人別時給は含まないため漏洩リスクなし）
         List<AlertResponse> alerts = aggregateAlerts(resolvedId);
 
-        List<UserConsumptionDto> byUser = aggregateByUser(resolvedId, budgetAdmin);
+        // by_user は BUDGET_VIEW で人別・勤務日別まで、記録時給別は BUDGET_ADMIN のみ（CMP-260909-2148）。
+        // 締め後訂正の値を重ねる（CMP-260909-2152）
+        List<UserConsumptionDto> byUser = aggregateByUser(resolvedId, budgetAdmin, overlay);
 
         return ConsumptionSummaryResponse.builder()
                 .allocationId(resolvedId)
                 .allocatedAmount(allocated)
                 .consumedAmount(consumed)
                 .confirmedAmount(confirmed)
+                .correctionDeltaTotal(correctionDelta)
                 .plannedAmount(planned)
                 .remainingAmount(remaining)
                 .consumptionRate(rate)
@@ -127,7 +159,8 @@ public class ShiftBudgetSummaryService {
      * 合算に使う日時は消化記録の {@code work_date}。予算管理権限があれば記録時給別にも同時に集計する。
      * いずれも消化記録に保存された金額・時間・通貨を使う。</p>
      */
-    private List<UserConsumptionDto> aggregateByUser(Long allocationId, boolean budgetAdmin) {
+    private List<UserConsumptionDto> aggregateByUser(Long allocationId, boolean budgetAdmin,
+                                                     ShiftBudgetCorrectionOverlay overlay) {
         List<ShiftBudgetConsumptionEntity> consumptions = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(
                         allocationId,
@@ -136,8 +169,30 @@ public class ShiftBudgetSummaryService {
 
         Map<Long, UserConsumptionTotals> grouped = new TreeMap<>();
         for (ShiftBudgetConsumptionEntity consumption : consumptions) {
+            BigDecimal rate = consumption.getHourlyRateSnapshot();
+            BigDecimal hours = consumption.getHours();
+            BigDecimal amount = consumption.getAmount();
+            // 締め後に訂正された確定明細は、訂正後の値（取消済みは集計に入れない）で数える（CMP-260909-2152）
+            ShiftBudgetCorrectionOverlay.Line corrected = consumption.getId() == null ? null
+                    : overlay.correctedLines().get(consumption.getId());
+            if (corrected != null) {
+                if (!corrected.live()) {
+                    continue;
+                }
+                rate = corrected.hourlyRate();
+                hours = corrected.hours();
+                amount = corrected.amount();
+            }
             grouped.computeIfAbsent(consumption.getUserId(), key -> new UserConsumptionTotals())
-                    .add(consumption, budgetAdmin);
+                    .add(consumption.getWorkDate(), consumption.getCurrency(), rate, hours, amount, false, budgetAdmin);
+        }
+        for (ShiftBudgetCorrectionOverlay.AddedLine added : overlay.addedLines()) {
+            if (added.live()) {
+                // 締め後追加は予算仕訳（円建て）から作るため通貨は JPY（消化記録も Phase 9 は JPY 固定）
+                grouped.computeIfAbsent(added.userId(), key -> new UserConsumptionTotals())
+                        .add(added.workDate(), ADDED_LINE_CURRENCY, added.hourlyRate(), added.hours(), added.amount(),
+                                true, budgetAdmin);
+            }
         }
 
         return grouped.entrySet().stream()
@@ -145,10 +200,15 @@ public class ShiftBudgetSummaryService {
                 .toList();
     }
 
-    /** 保存済みの勤務時間と金額を足し合わせる集計値。 */
-    private record ConsumptionTotals(BigDecimal hours, BigDecimal amount) {
+    /** 保存済みの勤務時間と金額（と、そのうち締め後に追加した明細の金額・件数）を足し合わせる集計値。 */
+    private record ConsumptionTotals(BigDecimal hours, BigDecimal amount, BigDecimal addedAmount, int addedCount) {
+        static ConsumptionTotals of(BigDecimal hours, BigDecimal amount, boolean added) {
+            return new ConsumptionTotals(hours, amount, added ? amount : BigDecimal.ZERO, added ? 1 : 0);
+        }
+
         ConsumptionTotals plus(ConsumptionTotals other) {
-            return new ConsumptionTotals(hours.add(other.hours), amount.add(other.amount));
+            return new ConsumptionTotals(hours.add(other.hours), amount.add(other.amount),
+                    addedAmount.add(other.addedAmount), addedCount + other.addedCount);
         }
     }
 
@@ -156,17 +216,18 @@ public class ShiftBudgetSummaryService {
     private static final class UserConsumptionTotals {
         private final Map<LocalDate, Map<String, ConsumptionTotals>> byDate = new TreeMap<>();
         private final Map<String, Map<BigDecimal, ConsumptionTotals>> byRate = new TreeMap<>();
-        private ConsumptionTotals total = new ConsumptionTotals(BigDecimal.ZERO, BigDecimal.ZERO);
+        private ConsumptionTotals total = new ConsumptionTotals(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0);
 
-        void add(ShiftBudgetConsumptionEntity consumption, boolean budgetAdmin) {
-            var sums = new ConsumptionTotals(consumption.getHours(), consumption.getAmount());
+        void add(LocalDate workDate, String currency, BigDecimal rate, BigDecimal hours, BigDecimal amount,
+                 boolean added, boolean budgetAdmin) {
+            var sums = ConsumptionTotals.of(hours, amount, added);
             total = total.plus(sums);
-            byDate.computeIfAbsent(consumption.getWorkDate(), key -> new TreeMap<>())
-                    .merge(consumption.getCurrency(), sums, ConsumptionTotals::plus);
+            byDate.computeIfAbsent(workDate, key -> new TreeMap<>())
+                    .merge(currency, sums, ConsumptionTotals::plus);
             if (budgetAdmin) {
                 // TreeMap の数値比較により 1200.0 と 1200.00 は同じ時給にまとまる。
-                byRate.computeIfAbsent(consumption.getCurrency(), key -> new TreeMap<>())
-                        .merge(consumption.getHourlyRateSnapshot(), sums, ConsumptionTotals::plus);
+                byRate.computeIfAbsent(currency, key -> new TreeMap<>())
+                        .merge(rate, sums, ConsumptionTotals::plus);
             }
         }
 
@@ -180,7 +241,8 @@ public class ShiftBudgetSummaryService {
             List<HourlyRateConsumptionDto> rateBreakdown = byRate.entrySet().stream()
                     .flatMap(currency -> currency.getValue().entrySet().stream()
                             .map(rate -> new HourlyRateConsumptionDto(currency.getKey(), rate.getKey(),
-                                    rate.getValue().hours(), rate.getValue().amount())))
+                                    rate.getValue().hours(), rate.getValue().amount(),
+                                    rate.getValue().addedCount(), rate.getValue().addedAmount())))
                     .toList();
             return UserConsumptionDto.builder()
                     .userId(userId)
@@ -189,6 +251,8 @@ public class ShiftBudgetSummaryService {
                     .hours(total.hours())
                     .workDateBreakdown(dailyBreakdown)
                     .rateBreakdown(rateBreakdown)
+                    .addedAmount(total.addedAmount())
+                    .addedCount(total.addedCount())
                     .build();
         }
     }

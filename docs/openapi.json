@@ -62907,6 +62907,196 @@
         }
       }
     },
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections": {
+      "get": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "listMonthlyCloseCorrectionHistory",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionHistoryView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "createMonthlyCloseCorrection",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyCloseCorrectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections/{correctionId}/reversals": {
+      "post": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "reverseMonthlyCloseCorrection",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyCloseReversalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
       "post": {
         "tags": [
@@ -166711,8 +166901,12 @@
         "type": "object",
         "properties": {
           "authorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "投稿者のユーザー ID（投稿者が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）"
           },
           "organizationId": {
             "type": "integer",
@@ -166737,8 +166931,12 @@
             "description": "チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null）"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。CMP-261218-1621）"
           }
         },
         "required": [
@@ -177254,6 +177452,9 @@
             "format": "int64"
           },
           "consumed_amount": {
+            "type": "number"
+          },
+          "correction_delta_total": {
             "type": "number"
           },
           "created_at": {
@@ -208885,6 +209086,177 @@
           "released_count": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "MonthlyCloseCorrectionRequest": {
+        "type": "object",
+        "properties": {
+          "added_line_id": {
+            "type": "string"
+          },
+          "command_id": {
+            "type": "string"
+          },
+          "consumption_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line_kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ApiResponseShiftBudgetCorrectionView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftBudgetCorrectionView"
+          }
+        }
+      },
+      "ShiftBudgetCorrectionView": {
+        "type": "object",
+        "properties": {
+          "actor_user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "added_line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "after_amount": {
+            "type": "number"
+          },
+          "after_hourly_rate": {
+            "type": "number"
+          },
+          "after_hours": {
+            "type": "number"
+          },
+          "after_line_status": {
+            "type": "string"
+          },
+          "before_amount": {
+            "type": "number"
+          },
+          "before_hourly_rate": {
+            "type": "number"
+          },
+          "before_hours": {
+            "type": "number"
+          },
+          "before_line_status": {
+            "type": "string"
+          },
+          "budget_transaction_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumption_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exact_delta": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line_kind": {
+            "type": "string"
+          },
+          "posted_delta": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reverses_correction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "MonthlyCloseReversalRequest": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -250815,6 +251187,19 @@
       "UncountedShiftItem": {
         "type": "object",
         "properties": {
+          "add_available": {
+            "type": "boolean"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
           "shift_schedule_id": {
             "type": "integer",
             "format": "int64"
@@ -250822,6 +251207,9 @@
           "slot_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "unavailable_reason": {
+            "type": "string"
           },
           "user_id": {
             "type": "integer",
@@ -250841,6 +251229,10 @@
             "items": {
               "$ref": "#/components/schemas/UncountedShiftItem"
             }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -250876,6 +251268,9 @@
           "consumption_rate": {
             "type": "number"
           },
+          "correction_delta_total": {
+            "type": "number"
+          },
           "flags": {
             "type": "array",
             "items": {
@@ -250896,6 +251291,13 @@
       "HourlyRateConsumptionDto": {
         "type": "object",
         "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "amount": {
             "type": "number"
           },
@@ -250913,6 +251315,13 @@
       "UserConsumptionDto": {
         "type": "object",
         "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "amount": {
             "type": "number"
           },
@@ -251036,6 +251445,80 @@
           },
           "releasable": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseShiftBudgetCorrectionHistoryView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftBudgetCorrectionHistoryView"
+          }
+        }
+      },
+      "ShiftBudgetCloseView": {
+        "type": "object",
+        "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "close_actor_kind": {
+            "type": "string"
+          },
+          "close_actor_user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "correction_delta_total": {
+            "type": "number"
+          },
+          "original_amount": {
+            "type": "number"
+          },
+          "original_line_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posted_total": {
+            "type": "number"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShiftBudgetCorrectionHistoryView": {
+        "type": "object",
+        "properties": {
+          "close": {
+            "$ref": "#/components/schemas/ShiftBudgetCloseView"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBudgetCorrectionView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

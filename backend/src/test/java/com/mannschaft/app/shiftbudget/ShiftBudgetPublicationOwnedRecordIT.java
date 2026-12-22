@@ -348,12 +348,12 @@ class ShiftBudgetPublicationOwnedRecordIT extends AbstractMySqlIntegrationTest {
     /** 予約済みの日時・世代を、調停役の予算TXで渡す。予約の実装とその取得結果は本試験の対象外。 */
     private RecordResult record(long allocation, BigDecimal hourlyRate) {
         return service.recordReservedConsumptionInCurrentTransaction(allocation, scheduleId, slotId, WORKER,
-                hourlyRate, HOURS, SLOT_DATE, GENERATION);
+                hourlyRate, HOURS, SLOT_DATE, GENERATION, com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.EMPTY);
     }
 
     private ReservedSlotConsumption recordSlot(long allocation, List<ReservedConsumptionInput> inputs) {
         return service.recordReservedSlotInCurrentTransaction(allocation, scheduleId, slotId, HOURS, SLOT_DATE,
-                GENERATION, inputs);
+                GENERATION, inputs, com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.EMPTY, BigDecimal.ZERO);
     }
 
     private long allocation(BigDecimal consumed, int categoryOffset) {
