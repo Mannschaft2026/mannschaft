@@ -1,7 +1,6 @@
 package com.mannschaft.app.filesharing.service;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
@@ -14,7 +13,6 @@ import com.mannschaft.app.filesharing.dto.FileVersionResponse;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
-import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,7 +39,8 @@ public class SharedFileVersionService {
     private final SharedFolderService folderService;
     private final FileSharingMapper fileSharingMapper;
     private final SharedFileQuotaService quotaService;
-    private final AccessControlService accessControlService;
+    /** CMP-261222-1336: 版の追加の書き込み認可（{@link SharedFolderAccessGuard#authorizeFileWrite}）。 */
+    private final SharedFolderAccessGuard folderAccessGuard;
     /** F08.7.1 / 04: 大会フォルダ配下のバージョン操作に対する横断認可ゲート（大会以外は no-op）。 */
     private final FolderScopeAccessGuard folderScopeAccessGuard;
 
@@ -92,7 +91,8 @@ public class SharedFileVersionService {
 
         // F13 Phase 4-ε: クォータ事前チェック（フォルダからスコープを解決）
         SharedFolderEntity folder = folderService.findFolderOrThrow(fileEntity.getFolderId());
-        checkManageFilesPermission(folder, userId);
+        // CMP-261222-1336: 書き込み認可はファイルの作成・削除と同一の判定（ファイル ID 起点なので秘匿は FILE_NOT_FOUND）。
+        folderAccessGuard.authorizeFileWrite(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;
         quotaService.checkFileQuota(folder, fileSize);
 
@@ -124,24 +124,5 @@ public class SharedFileVersionService {
 
         log.info("ファイルバージョン作成: fileId={}, version={}", fileId, nextVersion);
         return fileSharingMapper.toVersionResponse(saved);
-    }
-
-    private void checkManageFilesPermission(SharedFolderEntity folder, Long userId) {
-        String scopeType;
-        Long scopeId;
-        if (folder.getScopeType() == FileScopeType.TEAM) {
-            scopeType = "TEAM";
-            scopeId = folder.getTeamId();
-        } else if (folder.getScopeType() == FileScopeType.ORGANIZATION) {
-            scopeType = "ORGANIZATION";
-            scopeId = folder.getOrganizationId();
-        } else {
-            return;
-        }
-        if (!accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
-                && "MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
-                && !accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES")) {
-            throw new BusinessException(FileSharingErrorCode.INSUFFICIENT_PERMISSION);
-        }
     }
 }
