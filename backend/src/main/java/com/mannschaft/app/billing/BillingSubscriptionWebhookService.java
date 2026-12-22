@@ -284,8 +284,7 @@ public class BillingSubscriptionWebhookService {
         Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
         boolean campaignInvoice = INVOICE_PAID.equals(event.type()) && invoiceView
                 .filter(invoice -> invoice.id() != null && invoice.customerRef() != null)
-                .map(invoice -> campaignCheckout.observePaid(invoice.id(), invoice.subscriptionRef(),
-                        invoice.customerRef(), event.livemode()))
+                .map(invoice -> observeCampaignPayment(invoice, event.livemode()))
                 .orElse(false);
         Optional<BillingInvoiceOwner> owner = invoiceView.flatMap(invoiceProjectionService::resolveOwner);
         Optional<BillingContractEntity> bySubscription = event.subscriptionId() == null
@@ -341,6 +340,14 @@ public class BillingSubscriptionWebhookService {
                     return applyContractTransition(event, invoiceRef,
                             payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });
+    }
+
+    private boolean observeCampaignPayment(InvoiceView invoice, boolean live) {
+        try {
+            return campaignCheckout.observePaid(invoice.id(), invoice.subscriptionRef(), invoice.customerRef(), live);
+        } catch (RuntimeException ex) {
+            throw new StripeWebhookRetryableException("割引購入の入金照合を再試行します", ex);
+        }
     }
 
     /**

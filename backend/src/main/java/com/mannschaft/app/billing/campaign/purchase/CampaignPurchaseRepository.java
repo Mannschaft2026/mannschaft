@@ -32,6 +32,6 @@ public interface CampaignPurchaseRepository extends JpaRepository<CampaignPurcha
     boolean existsByScopeKindAndScopeIdAndStatus(String scopeKind, Long scopeId, String status);
     long countByCampaignIdAndStatusIn(UUID campaignId, Collection<String> statuses);
 
-    List<CampaignPurchaseEntity> findByStatusInAndPayBeforeLessThanEqualOrderByPayBeforeAsc(
+    List<CampaignPurchaseEntity> findByStatusInAndPayBeforeLessThanEqualOrderByPayBeforeAscIdAsc(
             Collection<String> statuses, Instant deadline, Pageable page);
 }

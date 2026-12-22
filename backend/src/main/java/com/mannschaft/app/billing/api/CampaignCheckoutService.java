@@ -88,6 +88,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final ObjectMapper json;
     private final Environment environment;
     private final Clock clock;
+    private final java.util.concurrent.atomic.AtomicInteger expiryPage = new java.util.concurrent.atomic.AtomicInteger();
 
     record Snapshot(Terms terms, Amounts first, Amounts next, Amounts initialRegular, Amounts nextRegular,
                     String customer, String taxName, int taxBps, boolean live, Instant renewal, Instant normalRenewal) { }
@@ -368,8 +369,10 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     @Scheduled(cron = "${mannschaft.billing.campaign.reconcile-cron:0 * * * * *}")
     @SchedulerLock(name = "billing_campaign_purchase_recovery", lockAtMostFor = "PT10M")
     public void releaseExpiredPurchases() {
-        var overdue = purchases.findByStatusInAndPayBeforeLessThanEqualOrderByPayBeforeAsc(
-                List.of("QUOTED", "RESERVED", "CONFIRMED"), clock.instant(), PageRequest.of(0, 50));
+        int page = expiryPage.getAndIncrement();
+        var overdue = purchases.findByStatusInAndPayBeforeLessThanEqualOrderByPayBeforeAscIdAsc(
+                List.of("QUOTED", "RESERVED", "CONFIRMED"), clock.instant(), PageRequest.of(page, 50));
+        if (overdue.size() < 50) expiryPage.set(0);
         for (var p : overdue) {
             try {
                 releaseExpired(p);
