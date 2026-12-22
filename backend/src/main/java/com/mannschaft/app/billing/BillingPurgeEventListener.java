@@ -75,7 +75,7 @@ public class BillingPurgeEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
-        boolean approverCleared = purgeRevertApprover(userId);
+        boolean handoverDataPurged = purgeHandoverPersonalData(userId);
         List<String> paidSubscriptionRefs;
         try {
             // DB 遷移（REQUIRES_NEW の独立 tx）: CANCELLED＋pointer DELETE＋revoke＋evict。
@@ -99,7 +99,7 @@ public class BillingPurgeEventListener {
         log.info("ユーザー退会 billing purge 完了: userId={}, paidSubscriptions={}, stripeAllSucceeded={}",
                 userId, paidSubscriptionRefs.size(), stripeAllSucceeded);
 
-        if (stripeAllSucceeded && approverCleared) {
+        if (stripeAllSucceeded && handoverDataPurged) {
             accountPurgeCompletionService.markDomainSuccess(userId, "billing");
         }
     }
@@ -121,6 +121,16 @@ public class BillingPurgeEventListener {
             return true;
         } catch (RuntimeException e) {
             log.error("billing: 未送信の引継承認者参照の消去に失敗しました", e);
+            return false;
+        }
+    }
+
+    private boolean purgeHandoverPersonalData(Long userId) {
+        try {
+            handoverTxService.purgeHandoverPersonalData(userId);
+            return true;
+        } catch (RuntimeException e) {
+            log.error("billing: 引継ぎのカード仮登録と承認者参照の消去に失敗しました", e);
             return false;
         }
     }
@@ -158,7 +168,7 @@ public class BillingPurgeEventListener {
      * @return true=全操作成功、false=1 件以上失敗
      */
     public boolean retryPurge(Long userId) {
-        boolean dbCancelFailed = !purgeRevertApprover(userId);
+        boolean dbCancelFailed = !purgeHandoverPersonalData(userId);
         Set<String> subscriptionRefs = new LinkedHashSet<>();
         try {
             subscriptionRefs.addAll(billingContractService.cancelAllUserContractsForPurge(userId));

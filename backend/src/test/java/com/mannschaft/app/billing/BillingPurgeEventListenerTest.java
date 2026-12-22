@@ -48,7 +48,7 @@ class BillingPurgeEventListenerTest {
         listener.onAccountPurged(new AccountPurgedEvent(9L, "hash"));
 
         // DB 遷移（CANCELLED＋pointer DELETE＋revoke＋evict）はサービスの REQUIRES_NEW tx。
-        verify(handoverTxService).purgeRevertApprover(9L);
+        verify(handoverTxService).purgeHandoverPersonalData(9L);
         verify(billingContractService).cancelAllUserContractsForPurge(9L);
         // 有償契約は cancel_at_period_end ではなく即時解約（退会後の課金継続事故防止）。
         verify(billingPaymentGateway).cancelImmediately("sub_a");
@@ -71,7 +71,7 @@ class BillingPurgeEventListenerTest {
     @Test
     void approverPurgeFailureKeepsBillingPendingButStillCancelsSubscription() {
         willThrow(new IllegalStateException("handover database lock"))
-                .given(handoverTxService).purgeRevertApprover(9L);
+                .given(handoverTxService).purgeHandoverPersonalData(9L);
         given(billingContractService.cancelAllUserContractsForPurge(9L))
                 .willReturn(List.of("sub_a"));
 
@@ -142,7 +142,7 @@ class BillingPurgeEventListenerTest {
         boolean result = listener.retryPurge(9L);
 
         assertThat(result).isTrue();
-        verify(handoverTxService).purgeRevertApprover(9L);
+        verify(handoverTxService).purgeHandoverPersonalData(9L);
         verify(billingPaymentGateway).cancelImmediately("sub_pending");
     }
 

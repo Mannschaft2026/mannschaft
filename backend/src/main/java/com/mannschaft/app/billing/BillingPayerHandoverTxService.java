@@ -50,6 +50,7 @@ public class BillingPayerHandoverTxService {
             PayerHandoverStatus.COMPLETED, PayerHandoverStatus.FAILED, PayerHandoverStatus.EXPIRED);
 
     private final BillingPayerHandoverRequestRepository handoverRequestRepository;
+    private final BillingHandoverCardSetupRepository cardSetups;
     private final BillingContractRepository billingContractRepository;
     private final ActiveContractPointerRepository activeContractPointerRepository;
     private final BillingOperationAuthorizer billingOperationAuthorizer;
@@ -1243,6 +1244,13 @@ public class BillingPayerHandoverTxService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void purgeRevertApprover(Long userId) {
         handoverRequestRepository.clearRevertApprover(userId, PayerHandoverStatus.FAILING_CLEANUP, clock.instant());
+    }
+
+    /** 退会確定・再試行では、個人のカード仮登録も同じトランザクションで消去する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void purgeHandoverPersonalData(Long userId) {
+        purgeRevertApprover(userId);
+        cardSetups.deleteAllForPurge(userId);
     }
 
     private boolean matchesRevertContractForUpdate(BillingPayerHandoverRequestEntity handover) {

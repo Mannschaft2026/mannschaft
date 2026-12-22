@@ -6,10 +6,15 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 interface BillingHandoverCardSetupRepository extends JpaRepository<BillingHandoverCardSetupEntity, UUID> {
     Optional<BillingHandoverCardSetupEntity> findByApprovalId(UUID approvalId);
+
+    @Modifying
+    @Query("DELETE FROM BillingHandoverCardSetupEntity setup WHERE setup.userId = :userId")
+    int deleteAllForPurge(Long userId);
 
     @Query("""
             SELECT setup FROM BillingHandoverCardSetupEntity setup
