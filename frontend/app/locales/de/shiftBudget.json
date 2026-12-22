@@ -73,9 +73,13 @@
       "deleteBlocked": "Es sind noch {count} bestätigte Verbräuche vorhanden, daher kann die Zuteilung so nicht gelöscht werden. Heben Sie sie zuerst über „Bestätigte Verbräuche anzeigen“ auf."
     },
     "consumption": {
-      "openByUser": "Aufschlüsselung je Mitglied",
+      "openSummary": "Verbrauchsübersicht",
+      "byWorkDate": "Nach Arbeitstag",
+      "workDate": "Arbeitstag",
+      "workDateEmpty": "Keine Verbrauchsdaten nach Arbeitstag",
+      "totalHours": "Gesamt {hours} Stunden",
       "user": "Benutzer-ID: {id}",
-      "total": "Gesamt {amount} {currency} / {hours} Stunden",
+      "total": "Gesamt {amount} / {hours} Stunden",
       "recordedRate": "Stundensatz bei der Erfassung",
       "hours": "Stunden",
       "zeroHistory": "Mit Nullbetrag erfasster Verlauf (Stundensatz prüfen)",

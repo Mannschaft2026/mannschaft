@@ -148,14 +148,14 @@ class ShiftBudgetSummaryFacadeTest {
     }
 
     @Test
-    void 集計後VIEWが失効したらADMINが残っていても表示判定は降格する() {
+    void 集計後VIEWが失効したらADMINが残っていても拒否する() {
         when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenReturn(true);
         when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_VIEW"))
                 .thenReturn(true, false);
         when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN")).thenReturn(true);
         givenAllocationInTransaction();
         facade.getConsumptionSummary(1L, 42L);
-        assertThat(facade.isBudgetAdmin(1L)).isFalse();
+        assertThatThrownBy(() -> facade.requireViewAndDetectAdmin(1L)).isInstanceOf(BusinessException.class);
         // ADMINは初回だけ。再確認はVIEW拒否で止める。
         verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN");
     }

@@ -141,7 +141,13 @@ public enum CmsErrorCode implements ErrorCode {
      *
      * <p>申請は審査待ちのまま残り、管理者は却下、申請者は取消ができる。HTTP 409 CONFLICT。</p>
      */
-    PUBLICATION_APPLICANT_NOT_SCOPE_MEMBER("CMS_034", "申請者がこの掲載先のメンバーではなくなったため承認できません", Severity.WARN);
+    PUBLICATION_APPLICANT_NOT_SCOPE_MEMBER("CMS_034", "申請者がこの掲載先のメンバーではなくなったため承認できません", Severity.WARN),
+
+    /**
+     * チーム・組織の記事、または匿名名義（social_profile_id あり）の記事を FOLLOWERS_ONLY にしようとした
+     * （CMP-261008-1704。作成・更新・複製のいずれも）。フォロワー限定は実名の個人ブログ記事だけが使える。HTTP 400。
+     */
+    FOLLOWERS_ONLY_NOT_ALLOWED("CMS_035", "フォロワー限定は実名の個人ブログ記事だけが選べます", Severity.WARN);
 
     private final String code;
     private final String message;

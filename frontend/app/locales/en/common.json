@@ -267,7 +267,9 @@
     "noFollowers": "No followers yet",
     "loadMore": "Load more",
     "unfollow": "Unfollow",
-    "advanced_settings": "Advanced settings"
+    "advanced_settings": "Advanced settings",
+    "follow": "Follow",
+    "followFailed": "Could not complete the follow action. Please try again later."
   },
   "dialog": {
     "confirm_delete": "Are you sure you want to delete this? This action cannot be undone.",
@@ -1043,6 +1045,20 @@
       "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
       "success": "Post duplicated. Opening the new draft.",
       "failed": "Failed to duplicate the post"
+    },
+    "visibility": {
+      "label": "Visibility",
+      "option": {
+        "PUBLIC": "Public",
+        "FOLLOWERS_ONLY": "Followers only",
+        "PRIVATE": "Only me (private)",
+        "MEMBERS_ONLY": "Members only",
+        "OTHER": "Other (keep current setting)"
+      },
+      "downgradedNotice": "This post uses an anonymous identity, so it cannot be followers-only. Its visibility was changed to \"Only me (private)\". Save to apply the change.",
+      "followersOnlyRealNameOnly": "\"Followers only\" is available only for personal blog posts written under your real name.",
+      "followersOnlyNotAllowed": "\"Followers only\" is available only for personal blog posts under your real name. Please change the visibility.",
+      "lockedWhileBusy": "Visibility cannot be changed until saving or publishing finishes."
     }
   },
   "todo": {
@@ -3918,5 +3934,48 @@
     "load_more": "Show more",
     "reissue_context": "re-inviting",
     "decline_context": "declining the re-invitation request"
+  },
+  "promotions": {
+    "heading": "Promotions",
+    "team": "Team",
+    "organization": "Organization",
+    "scopeType": "Scope type",
+    "scopeId": "Scope ID",
+    "load": "Load",
+    "create": "Create",
+    "empty": "No promotions",
+    "title": "Title",
+    "status": "Status",
+    "target": "Audience",
+    "start": "Start",
+    "end": "End",
+    "actions": "Actions",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "previous": "Previous",
+    "next": "Next",
+    "pageSize": "Page size",
+    "body": "Description",
+    "invalidScope": "Enter a valid scope ID",
+    "loadFailed": "Could not load promotions",
+    "actionSuccess": "Action completed",
+    "actionFailed": "Action failed. Check the current status",
+    "created": "Promotion created",
+    "createUnknown": "Could not confirm creation. Check the list before trying again",
+    "statuses": {
+      "DRAFT": "Draft",
+      "PENDING_APPROVAL": "Pending approval",
+      "APPROVED": "Approved",
+      "SCHEDULED": "Scheduled",
+      "PUBLISHING": "Publishing",
+      "PUBLISHED": "Published",
+      "FAILED": "Failed",
+      "CANCELLED": "Cancelled"
+    },
+    "retry": "Retry",
+    "publish": "Publish",
+    "publishAccepted": "Delivery accepted. Check its status",
+    "createRejected": "Creation was rejected. Check your input",
+    "checkList": "Close and check list"
   }
 }

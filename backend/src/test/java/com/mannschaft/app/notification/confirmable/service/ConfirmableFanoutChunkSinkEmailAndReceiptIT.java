@@ -68,6 +68,7 @@ class ConfirmableFanoutChunkSinkEmailAndReceiptIT extends AbstractMySqlIntegrati
     private EntityManager em;
 
     private String emailPrefix;
+    private Long noEmailUserId;
     private Long notificationId;
 
     /** {@code sink.finish} に渡す jobId を都度生成し、実在するジョブ行を用意して返す（是正3・§9.2）。 */
@@ -89,6 +90,13 @@ class ConfirmableFanoutChunkSinkEmailAndReceiptIT extends AbstractMySqlIntegrati
                     + "AND source_event_id = ?", String.valueOf(notificationId));
             jdbc.update("DELETE FROM confirmable_notifications WHERE id = ?", notificationId);
         }
+        if (noEmailUserId != null) {
+            var empty = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, "");
+            var original = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(
+                    jdbc, emailPrefix + "-0@example.com");
+            jdbc.update("UPDATE users SET email_ciphertext = ?, email_lookup = ? WHERE id = ? AND email_lookup = ?",
+                    original.ciphertext(), original.lookup(), noEmailUserId, empty.lookup());
+        }
         if (emailPrefix != null) {
             ConfirmableFanoutFixture.deleteUsers(transactionManager, em, emailPrefix);
         }
@@ -102,9 +110,11 @@ class ConfirmableFanoutChunkSinkEmailAndReceiptIT extends AbstractMySqlIntegrati
         List<Long> userIds = ConfirmableFanoutFixture.insertUsers(transactionManager, em, 5, emailPrefix);
 
         // 1人だけメールアドレスを空にする（「メールアドレスが無い受信者」の代替表現。
-        // usersテーブルのemail列はNOT NULLのため、空文字をアドレス未解決の代理として使う）。
-        Long noEmailUserId = userIds.get(0);
-        jdbc.update("UPDATE users SET email = '' WHERE id = ?", noEmailUserId);
+        // メールはNOT NULLのため、空文字をアドレス未解決の代理として使う）。
+        noEmailUserId = userIds.get(0);
+        var empty = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, "");
+        jdbc.update("UPDATE users SET email_ciphertext = ?, email_lookup = ? WHERE id = ?",
+                empty.ciphertext(), empty.lookup(), noEmailUserId);
 
         ConfirmableNotificationEntity notification = notificationRepository.save(ConfirmableNotificationEntity.builder()
                 .scopeType(ScopeType.ORGANIZATION)

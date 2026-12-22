@@ -30,6 +30,11 @@ public class BlogPostResponse {
     private BlogPostAuditDto audit;
     /** 課金合成状態（FULL/LOCKED）。HIDDEN は404または一覧除外のため返さない。 */
     private String accessState;
+    /**
+     * 記事の名義（{@code REAL_NAME} / {@code SOCIAL_PROFILE}）。作者向けのマイ記事取得（getMyPostById）にだけ付く。
+     * 公開応答・他人向けの応答には出さない（プロフィール ID も返さない）。
+     */
+    private String identity;
 
     /**
      * 投稿スコープ（チーム/組織/ユーザー/投稿者ID と、チーム・組織の slug）。

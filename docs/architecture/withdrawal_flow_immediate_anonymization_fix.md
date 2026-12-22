@@ -253,6 +253,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |
 | AccountPurgedEvent | `com.mannschaft.app.publicview.event.PublicViewPurgeEventListener` | publicview | `public_post_comments.author_real_name_snapshot` を「退会済みユーザー」に置換し（論理削除行も対象）、`team/organization_name_disclosure_change_logs.changed_by` を NULL 化（履歴行は監査のため保持）。3表を同一TXで更新し、所有TXのcommit後に完了記録（CMP-261217-1530） |
 | AccountPurgedEvent | `com.mannschaft.app.event.listener.EventAuthorSnapshotPurgeEventListener` | event | `events.author_real_name_snapshot` を「退会済みユーザー」に置換（`created_by` は孤児IDのまま残す。version は変えない）し、所有TXのcommit後に完了記録（CMP-261217-1530） |
+| AccountPurgedEvent | `com.mannschaft.app.social.event.SocialAnonymizationEventListener` | social | 物理削除された利用者が絡む USER 型の `follows` を両方向とも物理削除し、所有TXのcommit後に完了記録。失敗時は PENDING から手動で再試行できる。削除前・失敗時も users 行が無いので FOLLOWERS_ONLY の読取判定とフォロー作成は相手を弾く（CMP-261008-1704） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 番人は固定件数ではなく購読者の集合そのものを照合する。

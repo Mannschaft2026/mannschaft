@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -45,6 +46,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.CountDownLatch;
@@ -100,13 +102,15 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             // CMP-261124-0159: 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。設定行そのものは残す）
             "activity",
             // CMP-261126-1558: 確認通知の下書き
-            "confirmabledraft");
+            "confirmabledraft", "shiftbudget");
     private static final List<String> EXISTING_DOMAINS = List.of(
             "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing", "ranch", "diagnosis",
             // member は歴代紹介の紐付けだけを解除する。詳細は TeamMemberProfilePurgeRetentionIT で検証。
             "effortrecord", "moduleevent", "member",
             // CMP-261217-1530: 本名スナップショットの匿名化（検証は各 *AuthorSnapshotPurgeIT）
-            "publicview", "event");
+            "publicview", "event",
+            // CMP-261008-1704 高1: USER フォロー行の両方向削除（検証は UserFollow 系の purge 試験）
+            "social");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(
             TABLES.stream().filter(table -> !table.equals("dashboard_scope_tab_order")),
             Stream.of("user_action_memo_settings", "action_memo_tags", "point_card_user_settings",
@@ -116,6 +120,7 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
                     "confirmable_notification_drafts")).toList();
 
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private UserService userService;
     @Autowired private UserRepository userRepository;
     @Autowired private AccountPurgeService accountPurgeService;
@@ -123,6 +128,90 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
     @Autowired private ApplicationEventPublisher eventPublisher;
     @Autowired @Qualifier("purge-pool") private Executor purgeExecutor;
     @PersistenceContext private EntityManager entityManager;
+
+    @Test
+    @DisplayName("退会後の旧予算操作の消去は再計上不能になった行だけに適用する")
+    void withdrawErasesLegacyShiftBudgetOperationsOnlyAfterReplayIsClosed() {
+        stubRedisValueOperations();
+        Long target = createUser("予算の退会者");
+        Long other = createUser("別所有者");
+        UUID safe = UUID.randomUUID();
+        UUID replayable = UUID.randomUUID();
+        UUID otherExecution = UUID.randomUUID();
+        try {
+            seedReleasedBudgetOperation(safe, target);
+            finishBudgetExecution(safe);
+            seedReleasedBudgetOperation(replayable, target);
+            seedReleasedBudgetOperation(otherExecution, other);
+            finishBudgetExecution(otherExecution);
+            prepareExpiredWithdrawal(target);
+
+            accountPurgeService.purgeExpiredAccounts();
+            awaitPurgePoolIdle();
+
+            assertThat(countDomain(target, "shiftbudget", "PENDING")).isEqualTo(1);
+            assertThat(budgetOperationCount(safe)).isZero();
+            assertThat(budgetOperationCount(replayable)).isOne();
+            assertThat(budgetOperationCount(otherExecution)).isOne();
+            var deferred = retryService.retryDomainPurge(target, "shiftbudget");
+            assertThat(deferred.succeeded()).isFalse();
+            assertThat(deferred.newStatus()).isEqualTo("PENDING");
+            assertThat(deferred.retryCount()).isEqualTo(1);
+
+            finishBudgetExecution(replayable);
+            var recovered = retryService.retryDomainPurge(target, "shiftbudget");
+            assertThat(recovered.succeeded()).isTrue();
+            assertThat(recovered.newStatus()).isEqualTo("SUCCESS");
+            assertThat(recovered.retryCount()).isEqualTo(2);
+            assertThat(budgetOperationCount(replayable)).isZero();
+            assertThat(budgetOperationCount(otherExecution)).isOne();
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM shift_budget_publication_executions
+                     WHERE execution_id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))
+                       AND terminal_outcome = 'STALE'
+                    """, Integer.class, safe.toString(), replayable.toString())).isEqualTo(2);
+        } finally {
+            awaitPurgePoolIdle();
+            for (UUID executionId : List.of(safe, replayable, otherExecution)) {
+                jdbc.update("DELETE FROM shift_budget_publication_operations WHERE execution_id = UUID_TO_BIN(?)",
+                        executionId.toString());
+                jdbc.update("DELETE FROM shift_budget_publication_executions WHERE execution_id = UUID_TO_BIN(?)",
+                        executionId.toString());
+            }
+            cleanupFullSettings(List.of(target), other, List.of(), List.of());
+        }
+    }
+
+    private void seedReleasedBudgetOperation(UUID executionId, Long userId) {
+        transactionTemplate.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    INSERT INTO shift_budget_publication_executions
+                        (execution_id, shift_schedule_id, publication_generation)
+                    VALUES (UUID_TO_BIN(?), 1, 0)
+                    """, executionId.toString());
+            jdbc.update("""
+                    INSERT INTO shift_budget_publication_operations
+                        (id, execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id,
+                         user_id, state, result, touched_at, released_at)
+                    VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 1, 0, 'RECORD', 1, ?,
+                            'COMMITTED', JSON_OBJECT('count', 1), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                    """, UUID.randomUUID().toString(), executionId.toString(), userId);
+        });
+    }
+
+    private void finishBudgetExecution(UUID executionId) {
+        assertThat(jdbc.update("""
+                UPDATE shift_budget_publication_executions
+                   SET terminal_outcome = 'STALE', finished_at = UTC_TIMESTAMP(6)
+                 WHERE execution_id = UUID_TO_BIN(?)
+                """, executionId.toString())).isOne();
+    }
+
+    private long budgetOperationCount(UUID executionId) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_publication_operations WHERE execution_id = UUID_TO_BIN(?)
+                """, Long.class, executionId.toString());
+    }
 
     @Test
     @DisplayName("通常退会の承認済猶予保持から38親設定と論理行・子の強消去、別owner保持と27domain完了を確認する")

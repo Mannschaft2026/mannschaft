@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.event;
 
+import org.springframework.modulith.NamedInterface;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -14,6 +15,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Retention(RetentionPolicy.RUNTIME)
 @Async("module-event-pool")
 @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+@NamedInterface("reliable-event-listener")
 public @interface ModuleEventListener {
     /** 再配信先を特定する、アプリ全体で一意かつ変更しない購読 ID。 */
     @AliasFor(annotation = TransactionalEventListener.class, attribute = "id")

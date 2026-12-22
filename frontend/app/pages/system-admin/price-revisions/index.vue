@@ -80,7 +80,8 @@ const STATUS_OPTIONS: PriceRevisionStatus[] = [
 // 一覧・検索・ページング
 // ============================================================
 
-const loading = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
 const revisions = ref<PriceRevisionSummaryResponse[]>([])
 const totalElements = ref(0)
 const page = ref(0)
@@ -90,6 +91,7 @@ const filterProductKey = ref('')
 
 async function load() {
   loading.value = true
+  loadFailed.value = false
   try {
     const result = await billingApi.listPriceRevisions({
       status: filterStatus.value ?? undefined,
@@ -102,7 +104,7 @@ async function load() {
   } catch (err) {
     console.error('price-revisions/index.vue: load failed', err)
     notification.error(t('billing.priceRevisions.loadFailed'))
-    revisions.value = []
+    loadFailed.value = true
   } finally {
     loading.value = false
   }
@@ -305,7 +307,15 @@ async function createPriceRevision() {
     await load()
   } catch (err) {
     console.error('price-revisions/index.vue: create failed', err)
-    handleApiError(err, 'price-revisions-create')
+    const apiError = err as { data?: { error?: { code?: string } } }
+    const code = apiError?.data?.error?.code
+    if (code === 'PRICE_REVISION_013') {
+      notification.error(t('billing.priceRevisions.errorFutureExists'))
+    } else if (code === 'PRICE_REVISION_023') {
+      notification.error(t('billing.priceRevisions.errorReservationOrder'))
+    } else {
+      handleApiError(err, 'price-revisions-create')
+    }
   } finally {
     creating.value = false
   }
@@ -504,9 +514,16 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
       <div v-if="loading" class="flex items-center justify-center py-12">
         <i class="pi pi-spin pi-spinner mr-2 text-2xl text-surface-400" aria-hidden="true" />
       </div>
+      <p v-else-if="loadFailed" role="alert" class="py-12 text-center text-sm text-red-600">
+        {{ t('billing.priceRevisions.loadFailed') }}
+      </p>
 
       <!-- モバイル代替表示（375px 幅で横スクロールを起こさない・AC-164） -->
-      <div v-if="!loading" class="space-y-2 sm:hidden">
+      <div v-if="!loading && !loadFailed" class="space-y-2 sm:hidden">
+        <div v-if="revisions.length === 0" class="flex flex-col items-center justify-center gap-3 py-12 text-surface-400">
+          <i class="pi pi-inbox text-4xl" aria-hidden="true" />
+          <p class="text-sm">{{ t('billing.priceRevisions.noData') }}</p>
+        </div>
         <button
           v-for="row in revisions"
           :key="row.id"
@@ -525,7 +542,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
 
       <!-- デスクトップ表示 -->
       <DataTable
-        v-if="!loading"
+        v-if="!loading && !loadFailed"
         :value="revisions"
         data-key="id"
         striped-rows
@@ -562,7 +579,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
         </Column>
       </DataTable>
 
-      <div class="flex items-center justify-end gap-2 text-xs text-surface-500">
+      <div v-if="!loading && !loadFailed" class="flex items-center justify-end gap-2 text-xs text-surface-500">
         <span>{{ totalElements }}</span>
         <Button icon="pi pi-chevron-left" text :disabled="page === 0 || loading" aria-label="prev-page" @click="page -= 1; load()" />
         <Button icon="pi pi-chevron-right" text :disabled="(page + 1) * pageSize >= totalElements || loading" aria-label="next-page" @click="page += 1; load()" />

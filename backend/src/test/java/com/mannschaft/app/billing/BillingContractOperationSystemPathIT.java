@@ -5,6 +5,7 @@ import com.mannschaft.app.billing.BillingContractOperationSagaService.OperationR
 import com.mannschaft.app.billing.BillingContractOperationSagaService.ReserveCommand;
 import com.mannschaft.app.billing.api.BillingCustomerEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -18,10 +19,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +55,7 @@ class BillingContractOperationSystemPathIT extends AbstractMySqlIntegrationTest 
     @Autowired private BillingContractService billingContractService;
     @Autowired private BillingContractRepository billingContractRepository;
     @Autowired private BillingContractOperationRepository operationRepository;
+    @Autowired private DataSource dataSource;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private Clock clock;
     @PersistenceContext private EntityManager entityManager;
@@ -149,6 +156,42 @@ class BillingContractOperationSystemPathIT extends AbstractMySqlIntegrationTest 
             assertThat(operationCount(contractId))
                     .as("有償解約が Saga に載っていれば operation が1件できるはずである")
                     .isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("CMP-260917-2350: 旧経路の未紐付け有償解約はプール残1本で成立する")
+        void legacyPaidCancelWithUnlinkedCustomerUsesOneConnection() throws SQLException {
+            transactionTemplate.executeWithoutResult(tx ->
+                    entityManager.remove(entityManager.find(BillingCustomerEntity.class, customerId)));
+            customerId = null;
+            String subscriptionRef = "sub_legacy_pool_" + userId;
+            UUID contractId = insertContract(1200, subscriptionRef);
+            assertThat(reloadContract(contractId).getBillingCustomerId()).isNull();
+
+            int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+            assertThat(poolSize).isGreaterThanOrEqualTo(2);
+            List<Connection> held = new ArrayList<>();
+            try {
+                for (int i = 0; i < poolSize - 1; i++) {
+                    held.add(dataSource.getConnection());
+                }
+                billingContractService.cancelContract(EntitlementScopeKind.USER, userId, contractId, userId);
+            } finally {
+                for (Connection connection : held) {
+                    try {
+                        connection.close();
+                    } catch (SQLException ignored) {
+                        // 残りの接続も解放する。
+                    }
+                }
+            }
+
+            BillingContractEntity contract = reloadContract(contractId);
+            assertThat(contract.getBillingCustomerId()).isNotNull();
+            assertThat(contract.getCancelledAt()).isNotNull();
+            assertThat(operationCount(contractId)).isEqualTo(1);
+            assertThat(pointerCount(contractId)).isZero();
+            Mockito.verify(billingPaymentGateway).cancelAtPeriodEnd(subscriptionRef);
         }
     }
 

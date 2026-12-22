@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-2357",
+  "scope": "app",
+  "implementation": {
+    "pr": 6003,
+    "sha": "00996ca55837efa322bf7b8037bcf0b75f8c508f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-G1",
+      "description": "FE は teamId か organizationId のどちらか一方だけを送る（FE #6003）",
+      "tests": [
+        { "name": "useGalleryApi（アルバム一覧の送信パラメータ）", "evidence": "frontend/tests/unit/composables/useGalleryApi.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-G2",
+      "description": "取得の失敗はエラー区画と再試行を出し、0 件は空表示にし、403・404 は ScopeNotFound にする（FE #6003）",
+      "tests": [
+        { "name": "GalleryAlbumGrid（エラー区画・再試行・空表示）", "evidence": "frontend/tests/unit/components/gallery/GalleryAlbumGrid.spec.ts" },
+        { "name": "GalleryPageRouteSwitch（403・404 は ScopeNotFound）", "evidence": "frontend/tests/unit/components/gallery/GalleryPageRouteSwitch.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-G3",
+      "description": "BE の入力契約: teamId と organizationId の両方の指定は 400、page と size は PageRequests で扱い、size は 100 で切り詰める（BE #6005）",
+      "tests": [
+        { "name": "PhotoAlbumListAlbumsContractIT", "evidence": "backend/src/test/java/com/mannschaft/app/gallery/PhotoAlbumListAlbumsContractIT.java" },
+        { "name": "PhotoAlbumListAlbumsOpenApiContractTest", "evidence": "backend/src/test/java/com/mannschaft/app/gallery/PhotoAlbumListAlbumsOpenApiContractTest.java" }
+      ]
+    },
+    {
+      "id": "AC-G4",
+      "description": "アルバム一覧の可視性のマトリクス（ロール別・部外者・他テナント）と、並び順の確定（同順位は id の降順）（BE #6005）",
+      "tests": [
+        { "name": "PhotoAlbumVisibilityMatrixIT（可視性と並び順）", "evidence": "backend/src/test/java/com/mannschaft/app/gallery/PhotoAlbumVisibilityMatrixIT.java" },
+        { "name": "GalleryScopeContentAccessMatrixIT", "evidence": "backend/src/test/java/com/mannschaft/app/support/test/scopecontent/GalleryScopeContentAccessMatrixIT.java" }
+      ]
+    },
+    {
+      "id": "AC-G5",
+      "description": "実機（実 BE・実 FE・実ブラウザ・モックなし）: チーム・組織のロール別の件数、部外者・他テナントは 0 件、ヘッダーのチームメニューからの切り替え、0 件の組織は API 200 で空。BE 停止時はエラー表示と再試行が出て、復旧で回復する。アリシゼーションでも範囲内の不備は見つからない",
+      "tests": [
+        { "name": "実機 E2E（cmp-261217-2357-gallery-album-list.real.spec.ts、3 回連続 11/11 緑）", "evidence": "docs/evidence/CMP-261217-2357-real.md" },
+        { "name": "アリシゼーション（写真係・スマホの保護者・部外者・管理者）", "evidence": "docs/evidence/CMP-261217-2357-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 50258529693, "note": "実装 PR #6003 head 00996ca に対する Backend — CI (PR Check) が success" },
+    { "runId": 50258529749, "note": "PR #6003: Frontend — CI (PR Check) success" },
+    { "runId": 50258529716, "note": "PR #6003: Frontend — E2E (PR Check) success" },
+    { "runId": 50258529805, "note": "PR #6003: PR 軽量検査 success" },
+    { "runId": 50258529738, "note": "PR #6003: OpenAPI Drift Check success" },
+    { "runId": 50258529745, "note": "PR #6003: ER Diagram Drift Check success" },
+    { "runId": 50258529953, "note": "PR #6003: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6003" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261217-2357-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261217-2357-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は FE が scope_type・scope_id を送り、BE が teamId・organizationId を受けるため、チーム・組織のギャラリーのアルバム一覧が常に 400 になり、画面は失敗を「アルバムがありません」として隠していた",
+      "test": "useGalleryApi.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6003",
+      "greenEvidence": "frontend/tests/unit/composables/useGalleryApi.spec.ts"
+    }
+  ]
+}

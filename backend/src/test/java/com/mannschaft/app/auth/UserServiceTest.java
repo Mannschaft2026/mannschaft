@@ -15,6 +15,7 @@ import com.mannschaft.app.auth.repository.WebAuthnCredentialRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.auth.service.UserService;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.postal.CountryResolver;
 import com.mannschaft.app.postal.PostalCodePolicyRegistry;
@@ -129,6 +130,7 @@ class UserServiceTest {
 
     // Existing isolated unit fixture only; real locking acceptance uses MySQL IT.
     @Mock private UserRowLockService userRowLockService;
+    @Mock private UserEmailRotationState userEmailRotationState;
 
     private static final Instant EMAIL_CONFIRMED_AT = Instant.parse("2026-12-15T01:00:00Z");
 
@@ -1188,6 +1190,10 @@ class UserServiceTest {
             // When
             userService.withdrawUser(USER_ID);
 
+            var lockOrder = org.mockito.Mockito.inOrder(userEmailRotationState, userRowLockService);
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRowLockService).lock(USER_ID);
+
             // Then: PII が匿名化されている
             assertThat(user.getEmail()).startsWith("withdrawn-").endsWith("@deleted.mannschaft.internal");
             assertThat(user.getPasswordHash()).isNull();
@@ -1223,6 +1229,7 @@ class UserServiceTest {
                             .isEqualTo("GDPR_006"));
 
             // PII消去は呼ばれない
+            verify(userEmailRotationState, never()).lockForWriter();
             verify(userRepository, org.mockito.Mockito.never()).save(any());
             verify(eventPublisher, org.mockito.Mockito.never()).publish(any());
         }

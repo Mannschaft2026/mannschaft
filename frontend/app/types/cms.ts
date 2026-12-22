@@ -62,6 +62,8 @@ export interface BlogPostStats {
 
 export interface BlogPostResponse {
   id: number
+  /** 記事の名義（REAL_NAME / SOCIAL_PROFILE）。作者専用 API（edit-source・マイ記事取得）だけが返す（CMP-261008-1704）。 */
+  identity?: string | null
   content?: BlogPostContent
   meta?: BlogPostMeta
   audit?: BlogPostAudit

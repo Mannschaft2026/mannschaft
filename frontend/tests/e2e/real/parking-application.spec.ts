@@ -153,13 +153,13 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   // 組織・チームの削除（所有者の API）は f0121 の globalTeardown が担う。ここでは作成した車両・申請の残りを DB から消す
-  const emails = [admin, depPerm, depNo, memA, memB, memC, supporter, outsider, orgAdmin, orgMemA, orgMemB]
+  const userIds = [admin, depPerm, depNo, memA, memB, memC, supporter, outsider, orgAdmin, orgMemA, orgMemB]
     .filter(Boolean)
-    .map((a) => `'${a.email}'`)
+    .map((a) => a.id)
     .join(',')
-  if (!emails) return
+  if (!userIds) return
   try {
-    sql(`DELETE v FROM registered_vehicles v JOIN users u ON u.id=v.user_id WHERE u.email IN (${emails});`)
+    sql(`DELETE FROM registered_vehicles WHERE user_id IN (${userIds});`)
   } catch (e) {
     note('CLEANUP', `車両の DB 削除に失敗（参照が残っている可能性）: ${String(e).slice(0, 200)}`)
   }
@@ -201,7 +201,7 @@ test('PK-01 MEMBER A が画面から申請し、自分の一覧に出る（永�
   await page.reload()
   await expect(page.getByTestId('parking-application')).toHaveCount(1, { timeout: 60_000 })
   const row = sql(
-    `SELECT a.id FROM parking_applications a JOIN users u ON u.id=a.user_id WHERE u.email='${memA.email}' AND a.status='PENDING';`,
+    `SELECT id FROM parking_applications WHERE user_id=${memA.id} AND status='PENDING';`,
   )
   appA = Number(row)
   expect(appA).toBeGreaterThan(0)
@@ -225,7 +225,7 @@ test('PK-02 MEMBER B に A の申請は出ない（画面と URL 直打ち API�
   await expect(page.getByTestId('parking-application')).toHaveCount(1)
   await expect(page.getByTestId('parking-application').first()).toContainText('P-02')
   appB = Number(
-    sql(`SELECT a.id FROM parking_applications a JOIN users u ON u.id=a.user_id WHERE u.email='${memB.email}' AND a.status='PENDING';`),
+    sql(`SELECT id FROM parking_applications WHERE user_id=${memB.id} AND status='PENDING';`),
   )
   // API 一覧を URL 直打ち
   const url = `${API}/api/v1/teams/${team.slug}/parking/applications?page=0&size=100`
@@ -388,7 +388,7 @@ test('PK-08 車両未登録ユーザーがフォーム内の車両登録から�
 
 test('PK-09 言語 en で駐車場ページに日本語・生キーが出ない', async ({ browser }) => {
   // 前提: アカウント言語を en にする（FE は設定画面ではなくアカウント言語・Cookie で表示言語を決める）
-  sql(`UPDATE users SET locale='en' WHERE email='${memA.email}';`)
+  sql(`UPDATE users SET locale='en' WHERE id=${memA.id};`)
   const { context, page } = await openAs(browser, memA, `/teams/${team.slug}/parking`)
   try {
     await expect(page.getByTestId('parking-apply-open')).toBeVisible({ timeout: 60_000 })

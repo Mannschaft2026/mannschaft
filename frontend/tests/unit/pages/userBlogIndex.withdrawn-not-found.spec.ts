@@ -16,6 +16,7 @@ const wrappers: VueWrapper[] = []
 const stubs = {
   PageHeader: true,
   PageLoading: true,
+  UserFollowButton: true,
   FavoriteToggleButton: {
     props: ['entityType', 'entityId', 'entityName'],
     template: '<button data-testid="favorite">{{ entityType }}:{{ entityId }}</button>',

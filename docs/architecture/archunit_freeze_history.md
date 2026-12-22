@@ -1088,3 +1088,23 @@ CMP-261202-1047（ブログ記事の非公開状態 UNPUBLISHED）。チーム�
 | D-3T（296295dd） | 1236〜1240 | `BlogPostService.listByTeam(String, Pageable)` | payment（3）・role・team の各 Repository | 同上 |
 
 内部の `scanVisiblePage(Pageable, Long, Function)` は署名を変えていない（管理者に見せる条件は `Function` を実装する private record で渡す）。D-1・D-3・D-5・D-1 API 境界・上限定数・UUID・`stored.rules` は変更していない。
+
+## 2026-12-18 CMP-261008-1704 FollowBatchService の境界追加・監査済み例外 2 件・コンストラクタ署名の付け替え（要オーナー裁可）
+
+CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マスター御裁可（最終）1（2026-12-18）により、FOLLOWERS_ONLY の読取判定の SPI（IF）`com.mannschaft.app.common.visibility.FollowBatchService` を D-3T の読取側の認可境界 `AUTHORIZATION_BOUNDARIES` の 3 件目に加えた（呼出側 `AbstractContentVisibilityResolver` のフィールドの型が IF なので、実装クラスではなく IF を登録する）。唯一の実装 `com.mannschaft.app.social.visibility.FollowReadabilityQueryImpl` は `@Transactional` を持たない。前提条件として `ScopeContentAccessGateReadOnlyArchTest` に IF から唯一の実装を解決して推移的に検査する規則（`follow_batch_service_should_be_read_only`。実装 0 件・2 件以上は赤）を加え、既存の門 2 件を含めて推移先のメソッド・所属クラスの readOnly でない `@Transactional`（合成注釈を含む）も検出するよう拡張した（既存の門 2 件は拡張後も違反 0）。境界の追加による D-3T 凍結行の削除は 0（実装の新設と同時に境界にしたため、見かけの新規違反も 0）。
+
+フォロー・ブロックの直列化（§2.3）のため、D-3T の監査済み例外 `AUDITED_CROSS_DOMAIN_TRANSACTIONS` に 2 件を加えた（Codex 検分で規則上可）。凍結ストアの新規行は 0。
+
+- `FollowService.follow(String, Long, Long)` → `auth.repository.UserRepository`・`user.repository.UserBlockRepository`
+- `UserBlockService.block(Long, Long)` → `auth.repository.UserRepository`・`social.repository.FollowRepository`（既存の凍結行 5 件 = chat・contact（2）・dashboard（2）はそのまま）
+
+両 Service のコンストラクタに公開 Service（`FollowService` に `UserRowLockService`・`UserBlockQueryService`、`UserBlockService` に `UserRowLockService`・`FollowService`）を末尾に加えたため、D-5・D-3 の既存行のうちコンストラクタ署名をキーに含む行を付け替えた（2026-11-04・2026-11-10 節と同じ型。件数・依存先 Repository は不変、新しいクラス対は 0、refreeze はしない）。
+
+| ストア | 対象 | 依存先 Repository | 付け替え行数 |
+|---|---|---|---|
+| D-5（427c445d） | `FollowService.<init>` | `auth.repository.UserRepository` | 1 |
+| D-5（427c445d） | `UserBlockService.<init>` | auth（1）・chat（1）・contact（2） | 4 |
+| D-3（f14374b1） | `FollowService.<init>` | `auth.repository.UserRepository` | 1 |
+| D-3（f14374b1） | `UserBlockService.<init>` | auth（1）・chat（1）・contact（2） | 4 |
+
+付け替えは PR の検分でオーナーの裁可を得ること。裁可が無い場合は差し戻し、コンストラクタを変えない代替設計を軍議に諮る（監査済み例外の鍵が `FollowService.follow`・`UserBlockService.block` なので、両入口が直接ロック・ブロック判定へ届く必要がある）。D-1・D-1 API 境界・D-3T・UUID・`stored.rules` は変更していない。

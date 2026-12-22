@@ -48,22 +48,30 @@ function isNotFoundError(error: unknown): boolean {
   return fetchError?.statusCode === 404 || fetchError?.status === 404 || fetchError?.response?.status === 404
 }
 
+const loadFailed = ref(false)
+let postsSequence = 0
 async function loadPosts() {
+  const request = ++postsSequence
   loading.value = true
   notFound.value = false
+  loadFailed.value = false
   try {
     const res = await getUserPosts(userId, { page: 0, size: 50 })
-    posts.value = res.data
+    if (request === postsSequence) posts.value = res.data
   } catch (error) {
+    if (request !== postsSequence) return
     if (isNotFoundError(error)) {
       // 退会者・不存在は画面の不在表示で伝える（再試行しても変わらないためエラー通知は出さない）
       posts.value = []
       notFound.value = true
     } else {
+      // 再取得に失敗したら、解除前の（限定記事を含む）一覧を画面に残さない
+      posts.value = []
+      loadFailed.value = true
       handleError(error)
     }
   } finally {
-    loading.value = false
+    if (request === postsSequence) loading.value = false
   }
 }
 
@@ -83,13 +91,14 @@ onMounted(() => loadPosts())
   <div class="mx-auto max-w-4xl px-4 py-8">
     <div class="mb-6 flex items-center gap-3">
       <PageHeader :title="$t('blog.post.published')" />
+      <!-- CMP-261008-1704 フォロー／解除。解除後は一覧を取り直し、フォロワー限定記事を消す -->
+      <UserFollowButton class="ml-auto" :user-id="userId" @changed="loadPosts" />
       <!-- F02.9 お気に入りトグル（ブログ作者）。持ち主が退会者・不存在（404）のときは出さない -->
       <FavoriteToggleButton
         v-if="!loading && !notFound"
         entity-type="BLOG_AUTHOR"
         :entity-id="String(userId)"
         :entity-name="authorDisplayName"
-        class="ml-auto"
       />
     </div>
 
@@ -100,6 +109,10 @@ onMounted(() => loadPosts())
       icon="pi pi-book"
       :message="$t('blog.post.blogNotFound')"
     />
+
+    <p v-else-if="loadFailed" class="text-sm text-red-600" data-testid="blog-list-load-failed">
+      {{ $t('blog.post.loadListFailed') }}
+    </p>
 
     <template v-else>
       <!-- タグフィルタ -->

@@ -167,3 +167,21 @@ describe('欠陥6: 権限なしの直打ち', () => {
     expect(notifyError).not.toHaveBeenCalled()
   })
 })
+
+describe('価格準備の確認事項', () => {
+  it.each([
+    ['RECONCILE_PRICE_NOT_FOUND', 'Stripeで該当する価格が見つかりませんでした'],
+    ['RECONCILE_ATTRIBUTE_MISMATCH', 'Stripeの価格情報が一致しません'],
+  ])('%s では次の確認を表示する', async (code, expected) => {
+    const rev = revision('PROVISION_FAILED')
+    ;(rev.bands[0] as Record<string, unknown>).provisionErrorCode = code
+    const wrapper = await mountPage(rev)
+    expect(wrapper.find('[data-testid="provision-recovery-todo"]').text()).toContain(expected)
+  })
+  it('READY では古いエラーが残っていても確認事項を表示しない', async () => {
+    const rev = revision('READY')
+    ;(rev.bands[0] as Record<string, unknown>).provisionErrorCode = 'RECONCILE_PRICE_NOT_FOUND'
+    const wrapper = await mountPage(rev)
+    expect(wrapper.find('[data-testid="provision-recovery-todo"]').exists()).toBe(false)
+  })
+})
