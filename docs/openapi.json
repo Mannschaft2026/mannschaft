@@ -166830,8 +166830,12 @@
         "type": "object",
         "properties": {
           "authorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "投稿者のユーザー ID（投稿者が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）"
           },
           "organizationId": {
             "type": "integer",
@@ -166856,8 +166860,12 @@
             "description": "チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null）"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。CMP-261218-1621）"
           }
         },
         "required": [

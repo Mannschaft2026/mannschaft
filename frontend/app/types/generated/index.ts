@@ -53268,8 +53268,11 @@ export interface components {
             tags?: components["schemas"]["TagSummary"][];
         };
         BlogPostScopeDto: {
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID（投稿者が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）
+             */
+            authorId?: number | null;
             /** Format: int64 */
             organizationId?: number;
             /** @description 組織記事の組織 slug（組織記事以外・論理削除済み組織は null） */
@@ -53278,8 +53281,11 @@ export interface components {
             teamId?: number;
             /** @description チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null） */
             teamSlug: string | null;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。CMP-261218-1621）
+             */
+            userId?: number | null;
         };
         BlogPostSeriesDto: {
             /** Format: int64 */
