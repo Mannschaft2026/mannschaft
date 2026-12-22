@@ -6,6 +6,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 /** 権利判定と、キャッシュされた許可を使える最終境界を計算する。 */
@@ -39,9 +40,10 @@ class EntitlementDecisionService {
             return new Decision(true, null);
         }
         var active = entitlementRepository.activeGrantWindow(scopeKind, scopeId, featureKey, LocalDateTime.now(clock));
+        var latestEnd = active.getGrantCount() == active.getBoundedCount() ? active.getLatestEnd() : null;
         return new Decision(active.getGrantCount() > 0,
-                active.getGrantCount() == active.getBoundedCount() ? active.getLatestEnd() : null);
+                latestEnd == null ? null : latestEnd.atZone(clock.getZone()).toInstant());
     }
 
-    public record Decision(boolean allowed, LocalDateTime validUntil) { }
+    public record Decision(boolean allowed, Instant validUntil) { }
 }

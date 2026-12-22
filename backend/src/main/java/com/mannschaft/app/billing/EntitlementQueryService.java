@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -40,7 +39,7 @@ public class EntitlementQueryService {
     /** 権利判定の正準入口。キャッシュ TTL が権利の期限を延長してはならない。 */
     public boolean isEntitled(EntitlementScopeKind scopeKind, Long scopeId, String featureKey) {
         var decision = decisions.cached(scopeKind, scopeId, featureKey);
-        LocalDateTime now = LocalDateTime.now(clock);
+        var now = clock.instant();
         if (decision.validUntil() != null && !now.isBefore(decision.validUntil())) {
             return decisions.current(scopeKind, scopeId, featureKey).allowed();
         }

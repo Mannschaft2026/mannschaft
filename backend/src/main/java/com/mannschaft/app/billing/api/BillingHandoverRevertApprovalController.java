@@ -33,7 +33,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/{scopeType:teams|organizations}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals")
 @RequiredArgsConstructor
 class BillingHandoverRevertApprovalController {
-    private static final String REACHABLE_REASON = "旧契約の継続に必要な本人確認";
     private final BillingHandoverRevertApprovalService revert;
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit limits;
@@ -43,7 +42,7 @@ class BillingHandoverRevertApprovalController {
     record Email(@NotNull UUID transactionId, @NotBlank String code) { }
 
     @PostMapping("/prepare")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "旧契約の継続に必要な本人確認")
     @Operation(operationId = "prepareBillingHandoverRevertApproval",
             summary = "引継ぎ失敗時の旧契約継続を確認する",
             description = "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。"
@@ -56,7 +55,7 @@ class BillingHandoverRevertApprovalController {
     }
 
     @PostMapping("/passkey/begin")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "旧契約の継続に必要な本人確認")
     @Operation(operationId = "beginBillingHandoverRevertApprovalPasskey")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -65,7 +64,7 @@ class BillingHandoverRevertApprovalController {
     }
 
     @PostMapping("/passkey/complete")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "旧契約の継続に必要な本人確認")
     @Operation(operationId = "completeBillingHandoverRevertApprovalPasskey")
     public ApiResponse<String> complete(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -75,7 +74,7 @@ class BillingHandoverRevertApprovalController {
     }
 
     @PostMapping("/email/send")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "旧契約の継続に必要な本人確認")
     @Operation(operationId = "sendBillingHandoverRevertApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
@@ -84,7 +83,7 @@ class BillingHandoverRevertApprovalController {
     }
 
     @PostMapping("/email/verify")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "旧契約の継続に必要な本人確認")
     @Operation(operationId = "verifyBillingHandoverRevertApprovalEmailCode")
     public ApiResponse<String> verify(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,

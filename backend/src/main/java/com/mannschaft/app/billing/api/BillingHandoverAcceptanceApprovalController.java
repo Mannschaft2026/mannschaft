@@ -34,7 +34,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/{scopeType:teams|organizations}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals")
 @RequiredArgsConstructor
 class BillingHandoverAcceptanceApprovalController {
-    private static final String REACHABLE_REASON = "請求担当の引継ぎ完了に必要な本人確認";
     private final BillingHandoverAcceptanceApprovalService acceptance;
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit limits;
@@ -45,7 +44,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @GetMapping
     @Operation(operationId = "getBillingHandoverFirstPaymentState")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<BillingHandoverAcceptanceApprovalService.State> state(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             HttpServletRequest request) {
@@ -54,7 +53,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @PostMapping("/prepare")
     @Operation(operationId = "prepareBillingHandoverAcceptanceApproval")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<BillingHandoverAcceptanceApprovalService.Prepared> prepare(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             HttpServletRequest request) {
@@ -63,7 +62,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @PostMapping("/passkey/begin")
     @Operation(operationId = "beginBillingHandoverAcceptanceApprovalPasskey")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             @Valid @RequestBody Approval approval, HttpServletRequest request) {
@@ -72,7 +71,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @PostMapping("/passkey/complete")
     @Operation(operationId = "completeBillingHandoverAcceptanceApprovalPasskey")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<String> complete(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             @Valid @RequestBody Passkey approval, HttpServletRequest request) {
@@ -82,7 +81,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @PostMapping("/email/send")
     @Operation(operationId = "sendBillingHandoverAcceptanceApprovalEmailCode")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<MfaEmailSendResponse> send(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             @Valid @RequestBody Approval approval, HttpServletRequest request) {
@@ -91,7 +90,7 @@ class BillingHandoverAcceptanceApprovalController {
 
     @PostMapping("/email/verify")
     @Operation(operationId = "verifyBillingHandoverAcceptanceApprovalEmailCode")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当の引継ぎ完了に必要な本人確認")
     public ApiResponse<String> verify(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             @Valid @RequestBody Email approval, HttpServletRequest request) {

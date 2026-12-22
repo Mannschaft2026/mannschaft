@@ -42,7 +42,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/{scopeType:teams|organizations}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup")
 @RequiredArgsConstructor
 class BillingHandoverCardRegistrationController {
-    private static final String REACHABLE_REASON = "請求担当引継ぎ専用カードの登録に必要";
     private final BillingHandoverCardRegistration registration;
     private final PaymentApprovalService approvals;
     private final PaymentApprovalRateLimit limits;
@@ -58,7 +57,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/approvals/prepare")
     @Operation(operationId = "prepareBillingHandoverCardSetupApproval")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<Approval> prepare(@PathVariable String scopeType, @PathVariable Long scopeId,
                                          @PathVariable UUID handoverId, HttpServletRequest request) {
         return ApiResponse.of(new Approval(approvals.prepare(binding(scopeType, scopeId, handoverId, request))));
@@ -66,7 +65,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/approvals/passkey/begin")
     @Operation(operationId = "beginBillingHandoverCardSetupApprovalPasskey")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, @Valid @RequestBody Approval body, HttpServletRequest request) {
         return approvals.beginPasskey(body.approvalId(), binding(scopeType, scopeId, handoverId, request));
@@ -74,7 +73,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/approvals/passkey/complete")
     @Operation(operationId = "completeBillingHandoverCardSetupApprovalPasskey")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<String> complete(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, @Valid @RequestBody Passkey body, HttpServletRequest request) {
         approvals.completePasskey(body.approvalId(), binding(scopeType, scopeId, handoverId, request), body.assertion());
@@ -83,7 +82,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/approvals/email/send")
     @Operation(operationId = "sendBillingHandoverCardSetupApprovalEmailCode")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<MfaEmailSendResponse> send(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, @Valid @RequestBody Approval body, HttpServletRequest request) {
         return ApiResponse.of(approvals.sendEmail(body.approvalId(), binding(scopeType, scopeId, handoverId, request)));
@@ -91,7 +90,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/approvals/email/verify")
     @Operation(operationId = "verifyBillingHandoverCardSetupApprovalEmailCode")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<String> verify(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, @Valid @RequestBody Email body, HttpServletRequest request) {
         approvals.verifyEmail(body.approvalId(), binding(scopeType, scopeId, handoverId, request), body.code());
@@ -100,7 +99,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/setup-intent")
     @Operation(operationId = "createBillingHandoverCardSetupIntent")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ResponseEntity<ApiResponse<Started>> start(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, HttpServletRequest request,
             @RequestHeader(value = "Payment-Approval-Id", required = false) UUID approvalId) {
@@ -110,7 +109,7 @@ class BillingHandoverCardRegistrationController {
 
     @PostMapping("/{registrationId}/confirm")
     @Operation(operationId = "confirmBillingHandoverCardSetupIntent")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ApiResponse<Card> confirm(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, @PathVariable UUID registrationId, HttpServletRequest request) {
         return ApiResponse.of(Card.of(registration.confirm(kind(scopeType), scopeId, handoverId, actor(request), registrationId)));
@@ -118,7 +117,7 @@ class BillingHandoverCardRegistrationController {
 
     @GetMapping
     @Operation(operationId = "getBillingHandoverRegisteredCard")
-    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = "請求担当引継ぎ専用カードの登録に必要")
     public ResponseEntity<ApiResponse<Card>> getCard(@PathVariable String scopeType, @PathVariable Long scopeId,
             @PathVariable UUID handoverId, HttpServletRequest request) {
         Card card = registration.findConfirmed(kind(scopeType), scopeId, handoverId, PaymentApprovalActor.require(request))
