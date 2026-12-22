@@ -36,6 +36,7 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/admin/vendors',
   '/admin/villages/creation-requests',
   '/ads/unsubscribe',
+  '/billing/campaign-purchase/*',
   '/billing/plans',
   '/committee-invitations/*',
   '/committees/*',

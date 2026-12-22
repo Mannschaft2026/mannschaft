@@ -32,6 +32,7 @@
 /admin/vendors                                                   # api: 機械判定
 /admin/villages/creation-requests                                # api: 機械判定
 /ads/unsubscribe                                                 # api: 機械判定
+/billing/campaign-purchase/*                                     # rule: CMP-260917-0121: 割引購入の確認・決済手段登録後の復帰。既存 /billing/plans と同じ課金（billing）の範囲外
 /billing/plans                                                   # api: 機械判定
 /committee-invitations/*                                         # api: 機械判定
 /committees/*                                                    # api: 機械判定

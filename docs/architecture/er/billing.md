@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 30
+- テーブル数: 33
 - ビュー数: 0
 
 ## ER 図
@@ -140,6 +140,28 @@ erDiagram
     billing_tax_codes {
         binary id PK
     }
+    campaign_purchases {
+        binary id PK
+        binary campaign_id FK
+        binary revision_id FK
+        binary quote_id UK
+        bigint organization_id "ID参照"
+        varchar operation_key UK
+        binary contract_id UK
+        varchar stripe_session_id UK
+        varchar stripe_invoice_id UK
+        varchar stripe_schedule_id UK
+    }
+    discount_campaign_codes {
+        binary id PK
+        binary revision_id FK, UK
+        char code_hash UK
+    }
+    discount_campaign_lifecycle_audit {
+        binary id PK
+        binary campaign_id FK
+        binary revision_id FK
+    }
     discount_campaign_products {
         binary id PK
         binary revision_id FK
@@ -231,6 +253,11 @@ erDiagram
     organizations |o..o{ billing_quotes : "ID参照(FKなし) organization_id"
     billing_customers |o--o{ billing_return_state_nonces : "billing_customer_id"
     organizations |o..o{ billing_return_state_nonces : "ID参照(FKなし) organization_id"
+    discount_campaign_revisions ||--o{ campaign_purchases : "campaign_id, revision_id"
+    organizations |o..o{ campaign_purchases : "ID参照(FKなし) organization_id"
+    discount_campaign_revisions ||--o| discount_campaign_codes : "revision_id"
+    discount_campaign_revisions ||--o{ discount_campaign_lifecycle_audit : "revision_id"
+    discount_campaigns ||--o{ discount_campaign_lifecycle_audit : "campaign_id"
     discount_campaign_revisions ||--o{ discount_campaign_products : "revision_id"
     discount_campaigns ||--o{ discount_campaign_revisions : "campaign_id"
     users ||..o{ discount_campaign_revisions : "ID参照(FKなし) created_by"
@@ -284,6 +311,15 @@ erDiagram
 | `billing_return_state_nonces` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_return_state_nonces` | `scope_id` | 参照先テーブルを特定できない |
 | `billing_stripe_products` | `stripe_product_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `actor_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `cancel_operation_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `contract_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `quote_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `scope_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `stripe_invoice_id` | 参照先テーブルを特定できない |
+| `campaign_purchases` | `stripe_schedule_id` | 型が参照先 schedules.id と不一致（varchar ≠ bigint） |
+| `campaign_purchases` | `stripe_session_id` | 参照先テーブルを特定できない |
+| `discount_campaign_lifecycle_audit` | `actor_id` | 参照先テーブルを特定できない |
 | `discount_campaigns` | `creation_request_id` | 参照先テーブルを特定できない |
 | `entitlements` | `scope_id` | 参照先テーブルを特定できない |
 | `entitlements` | `source_ref_id` | 参照先テーブルを特定できない |
@@ -767,6 +803,66 @@ erDiagram
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+
+### `campaign_purchases`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `campaign_id` | `binary(16)` | NO | （なし） |  |
+| `revision_id` | `binary(16)` | NO | （なし） |  |
+| `quote_id` | `binary(16)` | NO | （なし） |  |
+| `actor_id` | `bigint` | NO | （なし） |  |
+| `scope_kind` | `varchar(20)` | NO | （なし） |  |
+| `scope_id` | `bigint` | NO | （なし） |  |
+| `organization_id` | `bigint` | YES | NULL |  |
+| `product_kind` | `varchar(20)` | NO | （なし） |  |
+| `product_key` | `varchar(100)` | NO | （なし） |  |
+| `status` | `varchar(20)` | NO | （なし） |  |
+| `quote_snapshot` | `longtext` | NO | （なし） |  |
+| `currency` | `char(3)` | NO | （なし） |  |
+| `expected_amount` | `bigint` | NO | （なし） |  |
+| `pay_before` | `datetime(6)` | NO | （なし） |  |
+| `operation_key` | `varchar(128)` | NO | （なし） |  |
+| `contract_id` | `binary(16)` | YES | NULL |  |
+| `stripe_session_id` | `varchar(255)` | YES | NULL |  |
+| `stripe_invoice_id` | `varchar(255)` | YES | NULL |  |
+| `stripe_schedule_id` | `varchar(255)` | YES | NULL |  |
+| `cancel_started_at` | `datetime(6)` | YES | NULL |  |
+| `cancel_operation_id` | `binary(16)` | YES | NULL |  |
+| `cancel_confirmed_at` | `datetime(6)` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+| `version` | `bigint` | NO | `0` |  |
+
+### `discount_campaign_codes`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `revision_id` | `binary(16)` | NO | （なし） |  |
+| `code_hash` | `char(64)` | NO | （なし） |  |
+| `masked_code` | `varchar(16)` | NO | （なし） |  |
+| `publish_key` | `binary(16)` | NO | （なし） |  |
+| `publish_actor` | `bigint` | NO | （なし） |  |
+| `publish_version` | `bigint` | NO | （なし） |  |
+| `published_at` | `datetime(6)` | NO | （なし） |  |
+| `stop_key` | `binary(16)` | YES | NULL |  |
+| `stop_actor` | `bigint` | YES | NULL |  |
+| `stop_version` | `bigint` | YES | NULL |  |
+| `stopped_at` | `datetime(6)` | YES | NULL |  |
+
+### `discount_campaign_lifecycle_audit`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `campaign_id` | `binary(16)` | NO | （なし） |  |
+| `revision_id` | `binary(16)` | NO | （なし） |  |
+| `operation` | `varchar(16)` | NO | （なし） |  |
+| `actor_id` | `bigint` | NO | （なし） |  |
+| `request_key` | `binary(16)` | NO | （なし） |  |
+| `occurred_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `discount_campaign_products`
 
