@@ -120,6 +120,7 @@ const ask = (board, owner, extra = {}) =>
   board.mutate('request', { cmp: CMP_A, owner, to: CMP_B, text: 'APIの引渡しをお願いします', ...extra });
 /** 拒否され、かつ連絡板が一切変わらないこと。 */
 async function refused(f, operation, label, check) {
+  operation.catch(() => {}); // 通信前に拒否されても、下の照合より先に未処理の拒否とみなされないようにする
   const before = await f.head();
   await assert.rejects(operation, check, label);
   assert.equal(await f.head(), before, `${label}: 連絡板は不変`);
@@ -928,4 +929,144 @@ test('AC-13: 未コミットの変更がある作業木で全操作をしても�
   assert.equal((await run('git', ['merge-base', 'main', BOARD_REF], { cwd: f.bare })).code, 1, 'mainと共通の祖先を持たない');
   assert.ok(pushes.length >= 9);
   for (const args of pushes) assert.ok(!args.some(arg => /^(?:\+|-f$|--force|--mirror)/.test(arg)), args.join(' '));
+});
+
+// ---- 契約: 後から確定した点（設計書 §3.3 の後半） ----
+
+test('契約: countsとomittedはsharedPathsも数え、優先順位は最後とする', async t => {
+  const f = await fixture(t);
+  const shared = ['docs/openapi.json', 'Docs/Task-List/2026-12.md', 'frontend/app/locales/ja/common.json'];
+  const few = await f.board.brief({ cmp: CMP_A, paths: ['docs/features/x.md', ...shared] });
+  assert.deepEqual(few.sharedPaths, shared);
+  assert.deepEqual([few.counts.sharedPaths, few.omitted.sharedPaths], [3, 0]);
+
+  const owner = randomUUID();
+  await f.commit(claimFiles([claimDoc({ cmp: CMP_A, owner, paths: ['docs/features/own/'] })]));
+  const many = Array.from({ length: 300 }, (_, i) => `frontend/app/locales/ja/part-${i}.json`);
+  const result = await cli(f.a, 'brief', '--cmp', CMP_A, '--owner', owner, '--paths', many.join(','));
+  const brief = parseOk(result);
+  assert.ok([...result.stdout].length <= 8000);
+  assert.equal(brief.mine.length, 1, 'sharedPathsより担当を優先する');
+  assert.equal(brief.counts.sharedPaths, 300);
+  assert.ok(brief.omitted.sharedPaths > 0);
+  assert.equal(brief.counts.sharedPaths - brief.omitted.sharedPaths, brief.sharedPaths.length);
+});
+
+test('契約: パス1本は300字まで', async t => {
+  const f = await fixture(t);
+  const path = length => `docs/features/${'\u{20BB7}'.repeat(length - 14)}`;
+  const { id } = await claim(f.board, randomUUID(), [path(300)]);
+  assert.deepEqual((await f.show(`claims/${id}.json`)).paths, [path(300)]);
+  await refused(f, claim(f.board, randomUUID(), [path(301)]), '301字');
+  await assert.rejects(f.board.brief({ cmp: CMP_A, paths: [path(301)] }));
+});
+
+test('契約: conflictsは担当1件につき1要素で、最初の組とoverlapCountを示す', async t => {
+  const f = await fixture(t);
+  const paths = ['docs/features/free/', `${DIR}One.vue`, `${DIR}Two.vue`];
+  const { id } = await claim(f.board, randomUUID(), paths);
+  const { conflicts, counts } = await f.board.brief({ cmp: CMP_B, paths: ['docs/x.md', DIR, `${DIR}Two.vue`] });
+  assert.deepEqual(conflicts.map(c => [c.id, c.path, c.requested, c.overlapCount]), [[id, `${DIR}One.vue`, DIR, 3]]);
+  assert.equal(counts.conflicts, 1);
+});
+
+test('契約: ownerを省いたbriefのmineは、その戦役の担当すべて', async t => {
+  const f = await fixture(t);
+  const [one, two] = [randomUUID(), randomUUID()];
+  const first = await claim(f.board, one, ['docs/features/one/']);
+  const second = await claim(f.board, two, ['docs/features/two/']);
+  await claim(f.board, randomUUID(), ['docs/features/three/'], { cmp: CMP_B });
+  const mine = async options => (await f.board.brief({ cmp: CMP_A, ...options })).mine.map(c => c.id).sort();
+  assert.deepEqual(await mine({}), [first.id, second.id].sort());
+  assert.deepEqual(await mine({ owner: one }), [first.id]);
+});
+
+test('契約: 自分の既存の担当と重なるclaimも拒否する', async t => {
+  const f = await fixture(t);
+  const owner = randomUUID();
+  await claim(f.board, owner, [DIR]);
+  await refused(f, claim(f.board, owner, [FILE]), '自分の担当', namesConflict(CMP_A, DIR));
+});
+
+test('契約: takeoverは期限前でも認め、記録を残してreviewAtを取り直す', async t => {
+  const f = await fixture(t);
+  const doc = claimDoc();
+  await f.commit(claimFiles([doc]));
+  const owner = randomUUID();
+  const evidence = '証'.repeat(500);
+  await refused(f, f.board.mutate('takeover', { id: doc.id, owner, evidence: `${evidence}拠` }), '証拠501字');
+  await refused(f, f.board.mutate('takeover', { id: doc.id, owner, evidence: '  ' }), '空白だけの証拠');
+  const remaining = async () => (Date.parse((await f.show(`claims/${doc.id}.json`)).reviewAt) - Date.now()) / HOUR;
+  await f.board.mutate('takeover', { id: doc.id, owner, evidence, reviewHours: 72 });
+  assert.ok(Math.abs(await remaining() - 72) < 0.1);
+  const { takeover, reviewAt: _reviewAt, ...rest } = await f.show(`claims/${doc.id}.json`);
+  const { reviewAt: _old, ...original } = doc;
+  assert.deepEqual(rest, { ...original, owner });
+  assert.deepEqual([takeover.from, takeover.evidence], [doc.owner, evidence]);
+  assert.ok(Math.abs(Date.now() - Date.parse(takeover.at)) < 60_000);
+
+  // 記録付きの担当も続けて読み書きできる
+  await f.board.mutate('takeover', { id: doc.id, owner: randomUUID(), evidence: EVIDENCE });
+  assert.ok(Math.abs(await remaining() - 24) < 0.1, '既定は24時間');
+  assert.equal((await f.board.brief({ cmp: CMP_B })).mine[0].takeover.from, owner);
+});
+
+test('契約: 再回答と空白だけの本文を拒否し、無い項目はキーごと省く', async t => {
+  const f = await fixture(t);
+  const owner = randomUUID();
+  const { id } = await ask(f.board, owner);
+  assert.deepEqual(Object.keys(await f.show(`requests/${id}.json`)).sort(), ['createdAt', 'from', 'id', 'state', 'text', 'to']);
+  const answer = text => f.board.mutate('answer', { id, cmp: CMP_B, owner, text });
+  for (const blank of [' ', '\u3000']) {
+    await refused(f, claim(f.board, owner, [FILE], { summary: blank }), '空白だけのsummary');
+    await refused(f, ask(f.board, owner, { text: blank }), '空白だけのtext');
+    await refused(f, answer(blank), '空白だけのanswer');
+  }
+  await answer('一度目');
+  await refused(f, answer('二度目'), '再回答');
+  assert.equal((await f.show(`requests/${id}.json`)).answer, '一度目');
+});
+
+test('契約: initは冪等で、既にあれば何も変えない', async t => {
+  const f = await fixture(t, { initialize: false });
+  const first = await f.board.init();
+  assert.deepEqual(first, { action: 'init', created: true, head: await f.head() });
+  const { head } = await claim(f.board, randomUUID(), [FILE]);
+  assert.deepEqual(parseOk(await cli(f.b, 'init')), { action: 'init', created: false, head });
+  assert.equal(await f.head(), head);
+});
+
+test('契約: pushは初回を含めて最大8回', async t => {
+  const f = await fixture(t);
+  let pushes = 0;
+  const failUntil = limit => new SessionBoard(f.a, beforePush(async n => {
+    pushes = n;
+    if (n < limit) throw new Error('送信不能');
+  }));
+  await refused(f, claim(failUntil(Infinity), randomUUID(), [FILE]), '送信不能が続く');
+  assert.equal(pushes, 8);
+  const { id } = await claim(failUntil(8), randomUUID(), [FILE]);
+  assert.equal(pushes, 8);
+  assert.deepEqual((await f.claims()).map(c => c.id), [id]);
+});
+
+test('契約: 末尾/の無いパスに配下は無く、同名のディレクトリとは重なる', async t => {
+  const f = await fixture(t);
+  await claim(f.board, randomUUID(), ['docs/features/bar']);
+  await claim(f.board, randomUUID(), ['docs/features/bar/baz']);
+  assert.equal((await f.claims()).length, 2);
+  const { conflicts } = await f.board.brief({ cmp: CMP_B, paths: ['docs/features/bar/'] });
+  assert.equal(conflicts.length, 2);
+});
+
+test('契約: 想定外のファイルがあれば壊れたデータとして失敗する', async t => {
+  const f = await fixture(t);
+  const misplaced = claimDoc();
+  for (const [path, value] of [['memo.txt', 'x\n'], ['claims/memo.json', {}], [`claims/C-${randomUUID()}.json`, misplaced]]) {
+    await f.commit({ [path]: value });
+    await refused(f, f.board.brief({ cmp: CMP_A }), path);
+    await refused(f, claim(f.board, randomUUID(), ['docs/features/x/']), path);
+    await f.commit({ [path]: null });
+  }
+  await f.board.brief({ cmp: CMP_A }); // 対照
 });
