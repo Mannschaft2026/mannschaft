@@ -2,7 +2,6 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
-import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import lombok.RequiredArgsConstructor;
@@ -174,20 +173,19 @@ public class ShiftBudgetAssignmentRemovalService {
     }
 
     /**
-     * 指定の枠・ユーザーの、締め済み（CONFIRMED）で生存している予算消化の件数を返す（読み取りだけ）。
+     * 指定の枠・ユーザーの、締め後に計上が生きている明細の件数を返す（読み取りだけ）。
      *
      * <p>割当を外しても CONFIRMED は会計に届いているので取り消さない（マスター裁定 R4）。
      * 既存の重なり割当の一回きり削除が、触らなかった件数を記録表へ残して経理の手動確認に回すために使う。
-     * V257（CMP-261021-0718）以降の一意制約 {@code uq_sbc_slot_user_status}
-     * {@code (slot_id, user_id, active_status, deleted_at_uq)}（{@code active_status} は CANCELLED を NULL にした生成列）により、
-     * 論理削除されていない CONFIRMED 行は (slot, user) あたり高々 1 件（CANCELLED は複数残りうるが数えない）。</p>
+     * V307（CMP-260909-2152）で確定の一意性は「締めごとに1件」になり、訂正で取り消した原明細の勤務枠が別の期間で再び
+     * 確定すると、同じ枠×人に CONFIRMED が複数残る。最新の訂正で取り消された原明細は数えず、締め後追加（ADD）だけで
+     * 計上した勤務は数える（{@link ShiftBudgetConsumptionService#countLiveCloseCounted}。Codex r10 P1）。</p>
      *
      * @param slotId 割当を外された枠
      * @param userId 割当を外されたユーザー
-     * @return 件数（0 または 1）
+     * @return 件数
      */
     public int countConfirmedForUnassignedUser(Long slotId, Long userId) {
-        return consumptionRepository.findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(
-                slotId, userId, ShiftBudgetConsumptionStatus.CONFIRMED).isPresent() ? 1 : 0;
+        return consumptionService.countLiveCloseCounted(slotId, userId);
     }
 }

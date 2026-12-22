@@ -303,6 +303,19 @@ MAT 実測（run 37196327170）で、shard 0 の OOM 時ヒープの 59%（2.48G
 これはあくまで応急の上限で、根治は独自 `@MockitoBean` 等を共通構成へ寄せてコンテキストの種類自体を
 減らすこと（CMP-261004-2047 で追跡）。
 
+### 閉じたコンテキストが Micrometer の globalRegistry に残る漏れ（CMP-261223-0004）
+
+上限 10（CI は 5）で LRU 追い出し・`@DirtiesContext` によって close したコンテキストは、実際には GC されていなかった。
+Spring Boot 3.5 は各 `MeterRegistry` を静的な `Metrics.globalRegistry` へ登録する（`management.metrics.use-global-registry` 既定 true）が、
+閉じるときの `MeterRegistryCloser` は `close()` を呼ぶだけで登録を外さない。`PrometheusMeterRegistry` は exemplar の
+`LazyTracingSpanContext` 経由で `DefaultListableBeanFactory` を握るため、閉じたコンテキスト全体（1 個あたり約 170MB）が
+`Metrics.globalRegistry → PrometheusMeterRegistry → DefaultExemplarSamplerFactory → LazyTracingSpanContext → DefaultListableBeanFactory`
+の経路で残り続けた（ローカル再現: 構成キー `6f60817238e9` の 12 クラスを 1 JVM で流すと、閉じた分だけ残存数が 1→19 と増え、
+full GC 後の生存ヒープが 4.1GB に達して GC が止まらなくなった。BE CI Test shard 6 の OOM の原因）。
+本番コード `config/GlobalMeterRegistryDetacher` が `ContextClosedEvent` で自コンテキストの `MeterRegistry` を
+`Metrics.removeRegistry` で外す（試験 `GlobalMeterRegistryDetacherTest`）。静的な登録先へ Bean を載せる処理を足すときは、
+閉じるときに外す処理を必ず対にすること。
+
 ### ⚠️ 凍結ストアは `--tests` 絞り込み実行で破壊される
 
 `./gradlew test --tests "SomeOtherTest"` のようにテストクラスを絞り込んで実行すると、

@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -59,7 +60,6 @@ public class BlogMediaCopyService {
         }
         var originals = mediaRepository.findForPostBinding(keys).stream()
                 .collect(Collectors.toMap(BlogMediaUploadEntity::getS3Key, media -> media));
-        long totalSize = 0;
         for (String key : keys) {
             BlogMediaUploadEntity media = originals.get(key);
             if (media == null || !Objects.equals(original.getId(), media.getBlogPostId())
@@ -70,9 +70,7 @@ public class BlogMediaCopyService {
             // 元記事の認可に加え、PENDING・失効・別親/binding を複製元に使わせない。
             accessService.generateDownloadUrl(key, target.scope(), target.parent(), target.binding(),
                     Duration.ofMinutes(1));
-            totalSize = Math.addExact(totalSize, media.getFileSize());
         }
-        quotaService.checkQuota(scope.scopeType(), scope.scopeId(), totalSize);
         var copiedKeys = new ArrayList<String>();
         AtomicBoolean compensated = new AtomicBoolean();
         Runnable compensate = () -> {
@@ -98,7 +96,11 @@ public class BlogMediaCopyService {
             });
         }
         try {
-            Map<String, String> replacements = new LinkedHashMap<>();
+            // CMP-261217-0206 S-7: 行を全件保存 → 一括の within-quota を 1 回（契約行のロック後の値で合計を判定して加算）
+            // → R2 の複製。超過なら StorageQuotaExceededException（STORAGE_QUOTA_001・409）をそのまま投げ、R2 に触れない。
+            List<BlogMediaUploadEntity> savedMedia = new ArrayList<>();
+            List<String> newKeys = new ArrayList<>();
+            List<StorageQuotaService.UploadUsage> usages = new ArrayList<>();
             for (String key : keys) {
                 BlogMediaUploadEntity source = originals.get(key);
                 String newKey = "blog/" + scope.scopeType().name() + "/" + scope.scopeId() + "/" + UUID.randomUUID();
@@ -110,11 +112,23 @@ public class BlogMediaCopyService {
                 var target = BlogMediaAclService.targetOf(saved);
                 aclService.registerPending(newKey, actorId, target.scope(), saved.getContentType(),
                         Duration.ofHours(1), target.parent());
+                savedMedia.add(saved);
+                newKeys.add(newKey);
+                usages.add(new StorageQuotaService.UploadUsage(saved.getId(), saved.getFileSize()));
+            }
+            quotaService.recordUploadsWithinQuota(scope.scopeType(), scope.scopeId(), usages,
+                    StorageFeatureType.CMS, BlogMediaService.REFERENCE_TYPE, actorId);
+
+            Map<String, String> replacements = new LinkedHashMap<>();
+            List<String> orderedKeys = new ArrayList<>(keys);
+            for (int i = 0; i < orderedKeys.size(); i++) {
+                String key = orderedKeys.get(i);
+                String newKey = newKeys.get(i);
+                var target = BlogMediaAclService.targetOf(savedMedia.get(i));
+                // 補償の対象は複製を試みた新しいキーだけ（元のキーは消さない。AC-42b）
                 copiedKeys.add(newKey);
                 storageService.copyObject(key, newKey);
                 aclService.claimPending(newKey, actorId, target.scope(), target.parent(), target.binding());
-                quotaService.recordUpload(scope.scopeType(), scope.scopeId(), saved.getFileSize(),
-                        StorageFeatureType.CMS, BlogMediaService.REFERENCE_TYPE, saved.getId(), actorId);
                 replacements.put(key, newKey);
             }
             String body = original.getBody() == null ? null : bodyResolver.replaceKeys(original.getBody(), replacements);

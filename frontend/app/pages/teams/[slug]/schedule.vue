@@ -69,7 +69,7 @@ async function onEventClick(eventId: number) {
     selectedEventId.value = eventId
     showDetailPanel.value = true
   } catch (error) {
-    handleApiError(error, '予定詳細')
+    handleApiError(error, t('schedule.operation.detail'))
   }
 }
 

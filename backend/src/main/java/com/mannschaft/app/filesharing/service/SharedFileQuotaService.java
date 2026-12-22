@@ -22,7 +22,8 @@ import org.springframework.stereotype.Service;
  *         PERSONAL → PERSONAL）</li>
  *     <li>{@link StorageQuotaService#checkQuota} 呼び出しと {@link StorageQuotaExceededException} の
  *         {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} 変換</li>
- *     <li>{@link StorageQuotaService#recordUpload} / {@link StorageQuotaService#recordDeletion} の発火</li>
+ *     <li>確定時の加算は {@link StorageQuotaService#recordUploadWithinQuota}（契約行のロック後の値で上限を判定して
+ *         加算する。CMP-261217-0206）、削除時は {@link StorageQuotaService#recordDeletion} の発火</li>
  * </ul>
  *
  * @see <a href="../../../../../../../../docs/cross-cutting/storage_quota.md">設計書 §11 Phase 4-ε</a>
@@ -43,7 +44,7 @@ public class SharedFileQuotaService {
     /**
      * アップロード前のクォータ事前チェック。
      *
-     * <p>ファイル作成・バージョン追加の直前に呼び出す。容量超過時は
+     * <p>目安の判定（presign 前など）。確定時の上限判定は {@link #recordFileUploadWithinQuota} が行う。容量超過時は
      * {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} をスローする。</p>
      *
      * @param folder   対象フォルダ（スコープ判定の基準）
@@ -62,41 +63,55 @@ public class SharedFileQuotaService {
     }
 
     /**
-     * ファイル登録完了後の使用量加算。
+     * ファイル登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
      *
-     * @param folder      対象フォルダ
-     * @param fileId      INSERT 済みのファイル ID
-     * @param fileSize    登録したファイルサイズ（バイト）
-     * @param actorId     操作者ユーザー ID
+     * <p>0 バイト以下は何もしない（容量 API を呼ばない＝ロックも取らない）。
+     * それ以外は {@link StorageQuotaService#recordUploadWithinQuota} へ委ね、容量超過を
+     * {@link FileSharingErrorCode#STORAGE_QUOTA_EXCEEDED} に変える。</p>
+     *
+     * <p>D-1（Service API に Entity を出さない）に合わせ、フォルダではなく {@link #resolveScope} で解決済みの
+     * スコープを受け取る（大会・ディビジョンは主催 ORGANIZATION に丸めた後の値）。</p>
+     *
+     * @param scope    計上先のスコープ（{@link #resolveScope} の結果）
+     * @param fileId   INSERT 済みのファイル ID
+     * @param fileSize 登録したファイルサイズ（バイト）
+     * @param actorId  操作者ユーザー ID
      */
-    public void recordFileUpload(SharedFolderEntity folder, Long fileId, long fileSize, Long actorId) {
-        if (fileSize <= 0) {
-            return;
-        }
-        ScopeResolution scope = resolveScope(folder);
-        storageQuotaService.recordUpload(
-                scope.scopeType(), scope.scopeId(), fileSize,
-                StorageFeatureType.FILE_SHARING,
-                REFERENCE_TYPE_FILE, fileId, actorId);
+    public void recordFileUploadWithinQuota(ScopeResolution scope, Long fileId, long fileSize, Long actorId) {
+        recordUploadWithinQuota(scope, REFERENCE_TYPE_FILE, fileId, fileSize, actorId);
     }
 
     /**
-     * バージョン登録完了後の使用量加算。
+     * バージョン登録の使用量を、契約行のロック後の値で容量を判定してから加算する（CMP-261217-0206 S-5）。
      *
-     * @param folder      対象フォルダ
-     * @param versionId   INSERT 済みのバージョン ID
-     * @param fileSize    登録したファイルサイズ（バイト）
-     * @param actorId     操作者ユーザー ID
+     * <p>振る舞いは {@link #recordFileUploadWithinQuota} と同じ（参照は {@code shared_file_versions} と版の ID）。</p>
+     *
+     * @param scope     計上先のスコープ（{@link #resolveScope} の結果）
+     * @param versionId INSERT 済みのバージョン ID
+     * @param fileSize  登録したファイルサイズ（バイト）
+     * @param actorId   操作者ユーザー ID
      */
-    public void recordVersionUpload(SharedFolderEntity folder, Long versionId, long fileSize, Long actorId) {
+    public void recordVersionUploadWithinQuota(ScopeResolution scope, Long versionId, long fileSize, Long actorId) {
+        recordUploadWithinQuota(scope, REFERENCE_TYPE_VERSION, versionId, fileSize, actorId);
+    }
+
+    private void recordUploadWithinQuota(ScopeResolution scope, String referenceType, Long referenceId,
+                                         long fileSize, Long actorId) {
         if (fileSize <= 0) {
             return;
         }
-        ScopeResolution scope = resolveScope(folder);
-        storageQuotaService.recordUpload(
-                scope.scopeType(), scope.scopeId(), fileSize,
-                StorageFeatureType.FILE_SHARING,
-                REFERENCE_TYPE_VERSION, versionId, actorId);
+        try {
+            storageQuotaService.recordUploadWithinQuota(
+                    scope.scopeType(), scope.scopeId(), fileSize,
+                    StorageFeatureType.FILE_SHARING,
+                    referenceType, referenceId, actorId);
+        } catch (StorageQuotaExceededException e) {
+            log.info("F05.5 ファイル共有の F13 クォータ超過（計上時）: scope={}/{}, reference={}/{}, "
+                            + "requested={}, used={}, included={}",
+                    scope.scopeType(), scope.scopeId(), referenceType, referenceId,
+                    e.getRequestedBytes(), e.getUsedBytes(), e.getIncludedBytes());
+            throw new BusinessException(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED, e);
+        }
     }
 
     /**

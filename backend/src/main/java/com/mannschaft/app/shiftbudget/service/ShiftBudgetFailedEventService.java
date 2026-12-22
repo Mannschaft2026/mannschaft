@@ -21,7 +21,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,7 +47,7 @@ import static java.util.Map.entry;
  * <p>権限:</p>
  * <ul>
  *   <li>list: {@code BUDGET_VIEW}</li>
- *   <li>retry: {@code BUDGET_ADMIN}</li>
+ *   <li>retry（{@link ShiftBudgetFailedEventRetryCoordinator}・{@link #requireRetryTarget}）: {@code BUDGET_ADMIN}</li>
  *   <li>markManualResolved: {@code BUDGET_ADMIN}</li>
  *   <li>recordFailure: 既存 hook 内部から呼ばれる（権限チェック不要、システム経路）</li>
  * </ul>
@@ -67,14 +66,8 @@ public class ShiftBudgetFailedEventService {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
-    private final ShiftBudgetRetryExecutor retryExecutor;
     private final ObjectMapper objectMapper;
-    private final EntityManager entityManager;
 
-    /**
-     * 循環依存ガード: FailedEventService → RetryExecutor → ThresholdAlertEvaluationService → FailedEventService
-     * の循環があるため、{@code retryExecutor} を {@code @Lazy} で注入する。
-     */
     @Autowired
     public ShiftBudgetFailedEventService(
             ShiftBudgetFailedEventRepository repository,
@@ -82,17 +75,13 @@ public class ShiftBudgetFailedEventService {
             AccessControlService accessControlService,
             ScopeContentAccessGate scopeContentAccessGate,
             AuditLogService auditLogService,
-            @Lazy ShiftBudgetRetryExecutor retryExecutor,
-            ObjectMapper objectMapper,
-            EntityManager entityManager) {
+            ObjectMapper objectMapper) {
         this.repository = repository;
         this.featureService = featureService;
         this.accessControlService = accessControlService;
         this.scopeContentAccessGate = scopeContentAccessGate;
         this.auditLogService = auditLogService;
-        this.retryExecutor = retryExecutor;
         this.objectMapper = objectMapper;
-        this.entityManager = entityManager;
     }
 
     /**
@@ -230,17 +219,16 @@ public class ShiftBudgetFailedEventService {
     }
 
     /**
-     * 個別再実行（管理 API、{@code BUDGET_ADMIN} 権限必須）。
+     * 手動再試行の対象を検査して返す（状態は変えない）。機能フラグ・認可（{@code BUDGET_ADMIN}）は呼出側の段取り役
+     * {@link ShiftBudgetFailedEventRetryCoordinator} が先に {@link #requireBudgetAdmin} で検査する（認可の到達を TX の外の
+     * 段取り役に置き、この読取に他ドメインの表を混ぜない）。再実行そのものは段取り役が TX の外で行う。
+     * 段取り役（同じパッケージ）専用のため公開しない。
      *
      * <p>対応3種はEXHAUSTEDでも運用判断による再試行を許容する。
-     * 非対応種別・SUCCEEDED・MANUAL_RESOLVEDは、状態を変更せず
-     * {@code FAILED_EVENT_NOT_RETRIABLE} (409) を返す。</p>
+     * 非対応種別・SUCCEEDED・MANUAL_RESOLVEDは {@code FAILED_EVENT_NOT_RETRIABLE} (409)、
+     * 他組織・不在は {@code FAILED_EVENT_NOT_FOUND} (404)。</p>
      */
-    @Transactional
-    public FailedEventResponse retry(Long organizationId, Long failedEventId) {
-        featureService.requireEnabled(organizationId);
-        requireBudgetAdmin(organizationId);
-
+    ShiftBudgetFailedEventEntity requireRetryTarget(Long organizationId, Long failedEventId) {
         ShiftBudgetFailedEventEntity entity = repository.findById(failedEventId)
                 .filter(e -> e.getOrganizationId().equals(organizationId))
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
@@ -248,29 +236,15 @@ public class ShiftBudgetFailedEventService {
         if (!ShiftBudgetRetryExecutor.canRetryManually(entity)) {
             throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
+        return entity;
+    }
 
-        Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
-        boolean success = retryExecutor.execute(entity);
-
-        // REQUIRES_NEWのmerge先で更新された監査日時を外側の管理entityへ反映する。
-        // 通常のfind/refreshはRRの古いsnapshotを返し得るため、完了済みの行をcurrent readする。
-        entityManager.refresh(entity, LockModeType.PESSIMISTIC_READ);
-        ShiftBudgetFailedEventEntity refreshed = entity;
-
-        auditLogService.record(
-                "FAILED_EVENT_RETRIED",
-                currentUserId, null,
-                null, organizationId,
-                null, null, null,
-                String.format("{\"failed_event_id\":%d,\"event_type\":\"%s\",\"success\":%s,"
-                                + "\"retry_count\":%d,\"new_status\":\"%s\"}",
-                        failedEventId, refreshed.getEventType(), success,
-                        refreshed.getRetryCount(), refreshed.getStatus()));
-
-        log.info("F08.7 失敗イベント手動再実行: id={}, success={}, newStatus={}",
-                failedEventId, success, refreshed.getStatus());
-
-        return FailedEventResponse.from(refreshed);
+    /** 1 件を管理 API の形で読む（手動再試行の結果応答用。他組織・不在は 404）。 */
+    public FailedEventResponse get(Long organizationId, Long failedEventId) {
+        return repository.findById(failedEventId)
+                .filter(e -> e.getOrganizationId().equals(organizationId))
+                .map(FailedEventResponse::from)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
     }
 
     /**
@@ -329,7 +303,8 @@ public class ShiftBudgetFailedEventService {
         }
     }
 
-    private void requireBudgetAdmin(Long organizationId) {
+    /** {@code BUDGET_ADMIN}（または SYSTEM_ADMIN）でなければ 403。手動再試行の段取り役からも呼ぶ。 */
+    public void requireBudgetAdmin(Long organizationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         if (!accessControlService.isSystemAdmin(currentUserId)
                 && !hasOrgPermission(currentUserId, organizationId, "BUDGET_ADMIN")) {

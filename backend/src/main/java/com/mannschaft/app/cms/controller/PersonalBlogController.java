@@ -50,6 +50,8 @@ public class PersonalBlogController {
     private final BlogReactionService reactionService;
     /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
     private final BlogPostScopeSlugResolver scopeSlugResolver;
+    /** 個人ブログの持ち主の実在確認（CMP-261218-1621。BlogPostService の取引の外で auth を引く・D-3T）。 */
+    private final com.mannschaft.app.cms.service.BlogScopeAccessGuard scopeAccessGuard;
 
 
     /**
@@ -62,6 +64,8 @@ public class PersonalBlogController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // 退会者（users 行なし・論理削除済み・ID 0）と不存在ユーザーは同一の 404（CMP-261218-1621 裁可 3）
+        scopeAccessGuard.assertPersonalBlogOwnerExists(userId);
         Page<BlogPostResponse> result = postService.listByUser(userId, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -77,6 +81,8 @@ public class PersonalBlogController {
     public ResponseEntity<ApiResponse<BlogPostResponse>> getUserPost(
             @PathVariable Long userId,
             @PathVariable String slug) {
+        // 退会者（users 行なし・論理削除済み・ID 0）と不存在ユーザーは同一の 404（CMP-261218-1621 裁可 3）
+        scopeAccessGuard.assertPersonalBlogOwnerExists(userId);
         BlogPostResponse response = postService.getBySlug(null, null, userId, slug);
         // リアクション情報（みたよ！）を付与する
         Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();

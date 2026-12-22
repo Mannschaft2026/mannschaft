@@ -253,7 +253,24 @@ public enum ShiftBudgetErrorCode implements ErrorCode {
      * 改めて確認を求める。</p>
      */
     CLOSE_PERIOD_BOUNDARY_CHANGED("SHIFT_BUDGET_040",
-            "締め期間が変更されたため締めませんでした（最新の期間を確認してやり直してください）", Severity.WARN);
+            "締め期間が変更されたため締めませんでした（最新の期間を確認してやり直してください）", Severity.WARN),
+
+    // ====================================================================
+    // CMP-260909-2152 β: 月次締め後の訂正（041〜043。main の 032〜040 と衝突したため繰り上げ。
+    // 締め済みの割当の削除拒否は α の HAS_CONSUMPTIONS_CONFIRMED に一本化したため β の HAS_CLOSED_MONTHS は持たない）
+    // ====================================================================
+
+    /** 追加しようとした勤務枠がこの割当の勤務ではない (HTTP 404) */
+    CORRECTION_SLOT_NOT_FOUND("SHIFT_BUDGET_041",
+            "指定された勤務枠がこの割当に見つかりません", Severity.WARN),
+
+    /** 追加しようとした勤務者が割当の組織のメンバーではない (HTTP 404) */
+    CORRECTION_USER_NOT_FOUND("SHIFT_BUDGET_042",
+            "指定された勤務者が組織のメンバーに見つかりません", Severity.WARN),
+
+    /** 訂正要求の入力が不正（種別・必須項目・範囲） (HTTP 400) */
+    CORRECTION_INVALID_REQUEST("SHIFT_BUDGET_043",
+            "訂正の入力が不正です", Severity.WARN);
 
     private final String code;
     private final String message;

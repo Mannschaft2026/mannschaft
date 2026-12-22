@@ -21,6 +21,8 @@ const {
   isAdmin,
   canManageScope,
   refresh,
+  reloadDetail,
+  reloadLock,
   templateLabel,
   visibilityLabel,
   mutators,
@@ -54,11 +56,15 @@ const {
       :can-edit-visibility="canManageScope"
       :map-embed-url="team.metadata?.mapEmbedUrl ?? null"
       :timezone="team.timezone ?? 'Asia/Tokyo'"
+      :version="team.metadata?.version ?? null"
+      :reload-detail="reloadDetail"
+      :reload-lock="reloadLock"
       @updated:map-embed-url="mutators.updateTeamMapEmbed"
       @updated:region-codes="mutators.updateTeamRegionCodes"
       @updated:timezone="mutators.updateTeamTimezone"
       @updated:team="mutators.replaceTeam"
       @reload-requested="refresh"
+      @permissions-stale="refresh"
     />
   </div>
 </template>
