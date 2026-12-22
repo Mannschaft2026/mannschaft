@@ -24456,9 +24456,89 @@ export interface paths {
         put?: never;
         /**
          * Checkout Session 作成
-         * @description quote の所有者・scope・価格・月境界を再検証してから Stripe Checkout を作成する。Idempotency-Key 必須。
+         * @description 同じ見積りとログインセッションの本人確認が必要。Stripeで請求条件を照合できるまで起票を保留する。Idempotency-Key 必須。
          */
         post: operations["createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/checkout-sessions/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareBillingCheckoutApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeBillingCheckoutApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["beginBillingCheckoutApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/checkout-sessions/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyBillingCheckoutApprovalEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/checkout-sessions/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendBillingCheckoutApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -74152,7 +74232,9 @@ export interface components {
         };
         CreateBillingCheckoutSessionRequest: {
             /** Format: uuid */
-            quoteId?: string;
+            approvalId?: string;
+            /** Format: uuid */
+            quoteId: string;
         };
         ApiResponseCheckoutSessionResponse: {
             data?: components["schemas"]["CheckoutSessionResponse"];
@@ -74161,6 +74243,58 @@ export interface components {
             checkoutUrl?: string;
             /** Format: date-time */
             expiresAt?: string;
+        };
+        BillingCheckoutApprovalPrepareRequest: {
+            /** Format: uuid */
+            quoteId: string;
+        };
+        ApiResponseBillingCheckoutApprovalPrepared: {
+            data?: components["schemas"]["BillingCheckoutApprovalPrepared"];
+        };
+        BillingCheckoutApprovalPrepared: {
+            /** Format: date-time */
+            expiresAt?: string;
+            initialTotal?: components["schemas"]["Money"];
+            interval?: string;
+            nextMonthlyTotal?: components["schemas"]["Money"];
+            /** Format: date-time */
+            periodEnd?: string;
+            /** Format: date-time */
+            periodStart?: string;
+            /** Format: uuid */
+            priceBandVersionId?: string;
+            productKey?: string;
+            productKind?: string;
+            /** Format: date-time */
+            prorationAt?: string;
+            /** Format: uuid */
+            quoteId?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeKind?: "USER" | "TEAM" | "ORG";
+            /** Format: uuid */
+            transactionId?: string;
+        };
+        BillingCheckoutApprovalPasskeyRequest: {
+            assertion: components["schemas"]["WebAuthnReauthenticateCompleteRequest"];
+            /** Format: uuid */
+            quoteId: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        BillingCheckoutApprovalApprovalRequest: {
+            /** Format: uuid */
+            quoteId: string;
+            /** Format: uuid */
+            transactionId: string;
+        };
+        BillingCheckoutApprovalEmailRequest: {
+            code?: string;
+            /** Format: uuid */
+            quoteId: string;
+            /** Format: uuid */
+            transactionId: string;
         };
         FamilyAttendanceNoticeRequest: {
             attachedFileKeys?: string[];
@@ -145018,6 +145152,126 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheckoutSessionResponse"];
+                };
+            };
+        };
+    };
+    prepareBillingCheckoutApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutApprovalPrepareRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingCheckoutApprovalPrepared"];
+                };
+            };
+        };
+    };
+    completeBillingCheckoutApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutApprovalPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginBillingCheckoutApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutApprovalApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyBillingCheckoutApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutApprovalEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendBillingCheckoutApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BillingCheckoutApprovalApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
                 };
             };
         };

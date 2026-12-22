@@ -89706,7 +89706,7 @@
           "課金 - 見積り/Checkout"
         ],
         "summary": "Checkout Session 作成",
-        "description": "quote の所有者・scope・価格・月境界を再検証してから Stripe Checkout を作成する。Idempotency-Key 必須。",
+        "description": "同じ見積りとログインセッションの本人確認が必要。Stripeで請求条件を照合できるまで起票を保留する。Idempotency-Key 必須。",
         "operationId": "createCheckoutSession",
         "parameters": [
           {
@@ -89735,6 +89735,156 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseCheckoutSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "prepareBillingCheckoutApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalPrepareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingCheckoutApprovalPrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "completeBillingCheckoutApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalPasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "beginBillingCheckoutApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "verifyBillingCheckoutApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "sendBillingCheckoutApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -224010,11 +224160,18 @@
       "CreateBillingCheckoutSessionRequest": {
         "type": "object",
         "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "quoteId": {
             "type": "string",
             "format": "uuid"
           }
-        }
+        },
+        "required": [
+          "quoteId"
+        ]
       },
       "ApiResponseCheckoutSessionResponse": {
         "type": "object",
@@ -224035,6 +224192,145 @@
             "format": "date-time"
           }
         }
+      },
+      "BillingCheckoutApprovalPrepareRequest": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      },
+      "ApiResponseBillingCheckoutApprovalPrepared": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingCheckoutApprovalPrepared"
+          }
+        }
+      },
+      "BillingCheckoutApprovalPrepared": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "initialTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "nextMonthlyTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "priceBandVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productKey": {
+            "type": "string"
+          },
+          "productKind": {
+            "type": "string"
+          },
+          "prorationAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "TEAM",
+              "ORG"
+            ]
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BillingCheckoutApprovalPasskeyRequest": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "quoteId",
+          "transactionId"
+        ]
+      },
+      "BillingCheckoutApprovalApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId",
+          "transactionId"
+        ]
+      },
+      "BillingCheckoutApprovalEmailRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId",
+          "transactionId"
+        ]
       },
       "FamilyAttendanceNoticeRequest": {
         "type": "object",
