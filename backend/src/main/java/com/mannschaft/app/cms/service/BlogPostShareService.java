@@ -4,12 +4,8 @@ import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.CmsMapper;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
-import com.mannschaft.app.cms.entity.BlogPostShareEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
-import com.mannschaft.app.cms.repository.BlogPostShareRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
@@ -26,10 +22,14 @@ import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
 
 /**
- * ブログ記事の共有・プレビュートークンサービス。
+ * ブログ記事のプレビュートークンサービス。
  *
- * <p>外部公開系の操作（チーム/組織への共有、プレビュートークン発行/失効）を担当する。
- * リファクタリング第10弾で {@link BlogPostService} から分離。
+ * <p>下書きを外部の閲覧者に見せるプレビューリンク（プレビュートークン）の発行・無効化を担当する。
+ * リファクタリング第10弾で {@link BlogPostService} から分離。</p>
+ *
+ * <p>旧来はチーム／組織への「共有」も担っていたが、共有 API とその表は
+ * CMP-261216-1649 で撤去した（掲載先への掲載は掲載申請 {@link BlogPublicationRequestService} に移行済み。
+ * CMP-261207-0834）。クラス名は D-3T の凍結表との対応を保つため据え置く。</p>
  */
 @Slf4j
 @Service
@@ -43,7 +43,6 @@ public class BlogPostShareService {
     static final String PREVIEW_PAGE_PATH = "/blog/preview/";
 
     private final BlogPostRepository postRepository;
-    private final BlogPostShareRepository shareRepository;
     private final CmsMapper cmsMapper;
     private final AccessControlService accessControlService;
     /** 書込の門で、書込不可のとき閲覧可否を判定する（CMP-261125-2033 存在オラクル対策）。 */
@@ -57,96 +56,6 @@ public class BlogPostShareService {
     /** プレビューリンクの起点（正準プロパティ app.base-url）。 */
     @Value("${app.base-url}")
     private String appBaseUrl;
-
-    /**
-     * 個人ブログ記事をチーム/組織に共有する。
-     *
-     * <p><b>個人記事専用（CMP-261202-1740）</b>: 本経路（{@code /users/me/blog/posts/{id}/share}）は個人ブログ
-     * （{@code user_id} スコープ）の記事だけを受け付ける。チーム・組織の記事（{@code user_id IS NULL}。DB の
-     * {@code chk_bp_scope} でスコープ列は排他）は、操作者や記事の状態に関わらず、書込の門より前に不存在と同一の
-     * 404 {@link CmsErrorCode#POST_NOT_FOUND} で拒む（スコープ管理者・SYSTEM_ADMIN を書込の門で通さない・存在オラクルにしない）。
-     * 判定順: 共有先の門（Controller の {@link BlogShareTargetGuard}）→ 記事の存在と個人スコープ → 書込の門
-     * → 予約中 → 非公開 → ソーシャルプロフィール名義 → 重複。</p>
-     *
-     * <p>認可根治戦役 Wave3-B7: {@link BlogPostViewAccessGuard#assertWritableOrHide} で
-     * 投稿者本人のみに制限する（個人記事にスコープ ADMIN は無い）。それ以外は記事を閲覧できるなら 403、
-     * 閲覧できないなら不存在と同一の 404 CMS_001（CMP-261125-2033 存在オラクル対策）。</p>
-     */
-    @Transactional
-    public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
-        BlogPostEntity entity = findPostOrThrow(postId);
-        // 個人用の共有経路はチーム・組織の記事を受け付けない（CMP-261202-1740）。書込の門より前に、不存在と同一の 404 に畳む。
-        if (entity.getUserId() == null) {
-            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
-        }
-        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
-
-        // 予約公開待ちの記事は共有不可（issue #2616・AC-6）。
-        // 予約中の記事は「公開時刻まで DRAFT に留め置く」ことで公開系クエリから隔離しているが、
-        // 共有は記事を他スコープへ配る別経路であり、ここを塞がないと予約時刻より前に露出する
-        // （予約の意味が失われる）。共有したい場合は公開時刻の到来を待つか、予約を解除する。
-        //
-        // 素の下書き（published_at IS NULL の DRAFT）は従来どおり共有できる。こちらは
-        // 「公開前の記事を共有先スコープに見せて意見をもらう」既存の運用であり、
-        // 認可契約テスト CmsBlogPostWriteScopeContractIT が 201 を固定している既定の振る舞い。
-        if (isScheduled(entity)) {
-            throw new BusinessException(CmsErrorCode.SCHEDULED_POST_SHARE_NOT_ALLOWED);
-        }
-
-        // 非公開（UNPUBLISHED）の記事は共有不可（CMP-261202-1047）。公開面から下げた記事を他スコープへ配らない。
-        if (entity.getStatus() == PostStatus.UNPUBLISHED) {
-            throw new BusinessException(CmsErrorCode.INVALID_STATUS_TRANSITION);
-        }
-
-        // ソーシャルプロフィール名義の記事は共有不可
-        if (entity.getSocialProfileId() != null) {
-            throw new BusinessException(CmsErrorCode.SOCIAL_PROFILE_SHARE_NOT_ALLOWED);
-        }
-
-        // 重複チェック
-        if (request.getTeamId() != null) {
-            shareRepository.findByBlogPostIdAndTeamId(postId, request.getTeamId())
-                    .ifPresent(s -> { throw new BusinessException(CmsErrorCode.DUPLICATE_SHARE); });
-        } else if (request.getOrganizationId() != null) {
-            shareRepository.findByBlogPostIdAndOrganizationId(postId, request.getOrganizationId())
-                    .ifPresent(s -> { throw new BusinessException(CmsErrorCode.DUPLICATE_SHARE); });
-        }
-
-        BlogPostShareEntity share = BlogPostShareEntity.builder()
-                .blogPostId(postId)
-                .teamId(request.getTeamId())
-                .organizationId(request.getOrganizationId())
-                .sharedBy(userId)
-                .build();
-        BlogPostShareEntity saved = shareRepository.save(share);
-
-        log.info("記事共有: postId={}, shareId={}", postId, saved.getId());
-        return new SharePostResponse(saved.getId(), postId, saved.getTeamId(), saved.getOrganizationId());
-    }
-
-    /**
-     * 共有を取り消す。
-     *
-     * <p>認可根治戦役 Wave3-B7: 記事所有者/スコープADMIN以外は403（閲覧できない記事は不存在と同一の
-     * 404 CMS_001。CMP-261125-2033。記事の門が先に走るため shareId の存否に関わらない）に加え、
-     * {@code shareId} が {@code postId} 配下の共有でない越境アクセス（BOLA、既存是正済）は
-     * 存在秘匿のため不在と同一の {@link CmsErrorCode#SHARE_NOT_FOUND}（404）を返す。</p>
-     */
-    @Transactional
-    public void revokeShare(Long postId, Long shareId, Long userId) {
-        BlogPostEntity entity = findPostOrThrow(postId);
-        BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
-
-        BlogPostShareEntity share = shareRepository.findById(shareId)
-                .orElseThrow(() -> new BusinessException(CmsErrorCode.SHARE_NOT_FOUND));
-
-        if (!share.getBlogPostId().equals(postId)) {
-            throw new BusinessException(CmsErrorCode.SHARE_NOT_FOUND);
-        }
-
-        shareRepository.delete(share);
-        log.info("共有取消: postId={}, shareId={}", postId, shareId);
-    }
 
     /**
      * プレビュートークンを発行する。
@@ -192,23 +101,6 @@ public class BlogPostShareService {
         entity.clearPreviewToken();
         postRepository.save(entity);
         log.info("プレビュートークン無効化: postId={}", id);
-    }
-
-    /**
-     * 記事が「予約公開待ち」かを判定する（issue #2616）。
-     *
-     * <p>予約中は {@code status = DRAFT} のまま {@code published_at} に未来時刻を持つ
-     * （{@code PostStatus.SCHEDULED} は新設しない。{@code BlogPostEntity#publish} 参照）。</p>
-     *
-     * <p><b>時間基準:</b> {@code published_at} は JVM 既定ゾーン基準の壁時計として書かれるため、
-     * 判定にも {@code ClockConfig#wallClock}（同一プロパティ由来の壁時計）を使う。UTC 固定の
-     * {@code utcClock} を使うと JST 環境で 9 時間ずれ、予約中の記事を「公開済み扱い」に誤判定して
-     * 共有をすり抜けさせてしまう。</p>
-     */
-    private boolean isScheduled(BlogPostEntity entity) {
-        return entity.getStatus() == PostStatus.DRAFT
-                && entity.getPublishedAt() != null
-                && entity.getPublishedAt().isAfter(LocalDateTime.now(wallClock));
     }
 
     /**

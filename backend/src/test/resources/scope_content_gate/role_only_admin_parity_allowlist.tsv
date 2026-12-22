@@ -1,5 +1,3 @@
 # CMP-261124-0159 PR-ALIC-BE: RoleOnlyAdminTeamGetParityIT の許可リスト（補助ID<TAB>理由）。
 # 非公開チームで、在籍を失って user_roles の ADMIN だけが残った元管理者の応答が部外者と食い違ってよい経路だけを、理由付きで載せる。
 # 理由は「他人の情報もチームの中身も返さない」ことを具体的に書く。食い違わなくなった行・台帳に無い行は番人が赤にする（縮める一方）。
-R-notification-8	確認通知の下書きの詳細。本人が書いた下書きだけを引く（scope×作成者×ID）。番人は不在の ID で呼ぶため元管理者は 404・部外者は送信権限の 403 になるが、他人の下書き・チームの中身は返さない（F00 §20.5.7 PR-ALIC-BE 表）
-R-notification-9	確認通知の下書きの一覧。本人が書いた下書きだけを返す（findByScopeTypeAndScopeIdAndUserId）。他人の情報もチームの中身も返さない（F00 §20.5.7 PR-ALIC-BE 表）

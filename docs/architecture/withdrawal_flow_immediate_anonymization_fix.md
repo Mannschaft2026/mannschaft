@@ -212,13 +212,13 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.search.event.SearchAnonymizationEventListener` | search | `search_saved_queries`を物理削除し、所有TXのcommit後に完了記録 |
 | UserAnonymizedEvent | `com.mannschaft.app.social.event.SocialAnonymizationEventListener` | social | USER型followを物理削除し、social profileを無効化 |
 | AccountPurgedEvent | `com.mannschaft.app.team.event.TeamPurgeEventListener` | team | `team_org_memberships.invited_by/responded_by` をNULL化 |
-| AccountPurgedEvent | `com.mannschaft.app.timeline.event.TimelineBookmarkAnonymizationEventListener` | timeline | `timeline_bookmarks`、`user_mutes`を物理削除し、所有TXのcommit後に完了記録 |
+| AccountPurgedEvent | `com.mannschaft.app.timeline.event.TimelineBookmarkAnonymizationEventListener` | timeline | `timeline_bookmarks`、`user_mutes`を物理削除し、本人の `timeline_posts.author_real_name_snapshot` を「退会済みユーザー」に置換し（CMP-261217-1530）、所有TXのcommit後に完了記録 |
 | UserAnonymizedEvent | `com.mannschaft.app.village.event.VillageUserCleanerEventListener` | village | nickname・pinを削除し、membershipを離脱化、charter drafterをNULL化 |
 | UserAnonymizedEvent | `com.mannschaft.app.weather.event.WeatherLocationCleanupListener` | weather | `user_weather_locations` を物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.appearance.event.AppearanceSettingsPurgeEventListener` | appearance | `appearance_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.auth.event.AuthAnonymizationEventListener` | auth | `user_interest_tags`を物理削除し、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.chat.event.ChatBookmarkPurgeEventListener` | chat | `chat_message_bookmarks`を物理削除し、所有TXのcommit後に完了記録 |
-| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、掲載申請 `blog_post_publication_requests.applicant_id` と本人が承認・却下・取り下げをした行の `reviewer_id` を NULL にして（CMP-261207-0834）、所有TXのcommit後に完了記録 |
+| AccountPurgedEvent | `com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener` | cms | `user_blog_settings`を物理削除し、本人の `blog_posts.author_real_name_snapshot` を「退会済みユーザー」に置換し（CMP-261217-1530。`author_id` は孤児IDのまま残す）、掲載申請 `blog_post_publication_requests.applicant_id` と本人が承認・却下・取り下げをした行の `reviewer_id` を NULL にして（CMP-261207-0834）、所有TXのcommit後に完了記録 |
 | AccountPurgedEvent | `com.mannschaft.app.contact.event.ContactRequestBlockPurgeEventListener` | contact | `contact_request_blocks`を物理削除し、所有TXのcommit後に完了記録（両端の退会者参照を削除、他者間は保持） |
 | AccountPurgedEvent | `com.mannschaft.app.dashboard.event.DashboardSettingsPurgeEventListener` | dashboard | `chat_contact_folder_items`、`chat_contact_folders`、`dashboard_widget_settings`、`dashboard_scope_tab_order`を物理削除し、所有TXのcommit後に完了記録（退会者向けCONTACT参照子も削除） |
 | AccountPurgedEvent | `com.mannschaft.app.favorite.event.FavoriteAnonymizationEventListener` | favorite | `user_favorites`を物理削除し、所有TXのcommit後に完了記録 |
@@ -251,6 +251,9 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationDraftPurgeEventListener` | confirmabledraft | `confirmable_notification_drafts`（確認通知の作成フォームの下書き）を所有列で一括物理削除し、所有TXのcommit後に完了記録（CMP-261126-1558） |
 | AccountPurgedEvent | `com.mannschaft.app.gdpr.service.GdprSettingsPurgeRetryService` | moduleevent | moduleevent の公開 API で本人の再開理由を強匿名化し、同じ所有TXで理由の再生を防止する。所有TXのコミット後に完了記録し、失敗時は PENDING から手動で再試行できる（CMP-261115-1834） |
 | AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |
+| AccountPurgedEvent | `com.mannschaft.app.publicview.event.PublicViewPurgeEventListener` | publicview | `public_post_comments.author_real_name_snapshot` を「退会済みユーザー」に置換し（論理削除行も対象）、`team/organization_name_disclosure_change_logs.changed_by` を NULL 化（履歴行は監査のため保持）。3表を同一TXで更新し、所有TXのcommit後に完了記録（CMP-261217-1530） |
+| AccountPurgedEvent | `com.mannschaft.app.event.listener.EventAuthorSnapshotPurgeEventListener` | event | `events.author_real_name_snapshot` を「退会済みユーザー」に置換（`created_by` は孤児IDのまま残す。version は変えない）し、所有TXのcommit後に完了記録（CMP-261217-1530） |
+| AccountPurgedEvent | `com.mannschaft.app.social.event.SocialAnonymizationEventListener` | social | 物理削除された利用者が絡む USER 型の `follows` を両方向とも物理削除し、所有TXのcommit後に完了記録。失敗時は PENDING から手動で再試行できる。削除前・失敗時も users 行が無いので FOLLOWERS_ONLY の読取判定とフォロー作成は相手を弾く（CMP-261008-1704） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 番人は固定件数ではなく購読者の集合そのものを照合する。

@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -76,7 +77,48 @@ class BillingDurableIdempotencyRecoveryTest {
         // 既存行を再利用するため、complete/fail の CAS 対象 id は既存行の id でなければならない。
         assertThat(decision.id()).isEqualTo(RECORD_ID);
         assertThat(decision.retryAfterSeconds()).isZero();
+        verify(repository).recoverStaleLease(RECORD_ID, "owner-a", expiredAt, "owner-b",
+                NOW.plus(Duration.ofMinutes(2)), NOW);
         verify(repository, never()).reserve(any());
+    }
+
+    @Test
+    @DisplayName("期限切れleaseの回収は明示した9分と観測した所有者・期限をCASに渡す")
+    void begin_期限切れlease_明示期間で回収する() {
+        Instant expiredAt = NOW.minusSeconds(1);
+        given(repository.find(ACTOR_ID, METHOD, PATH, KEY))
+                .willReturn(Optional.of(processing("owner-a", expiredAt)));
+        given(repository.recoverStaleLease(RECORD_ID, "owner-a", expiredAt, "owner-b",
+                NOW.plus(Duration.ofMinutes(9)), NOW)).willReturn(1);
+
+        BillingIdempotencyDecision decision = service.begin(
+                ACTOR_ID, METHOD, PATH, KEY, HASH, "owner-b", Duration.ofMinutes(9));
+
+        assertThat(decision.kind()).isEqualTo(BillingIdempotencyDecisionKind.ACQUIRED);
+        assertThat(decision.id()).isEqualTo(RECORD_ID);
+        verify(repository).recoverStaleLease(RECORD_ID, "owner-a", expiredAt, "owner-b",
+                NOW.plus(Duration.ofMinutes(9)), NOW);
+    }
+
+    @Test
+    @DisplayName("予約競合後に期限切れ行を読み直した場合も明示した9分で回収する")
+    void begin_予約競合後の期限切れlease_明示期間で回収する() {
+        Instant expiredAt = NOW.minusSeconds(1);
+        given(repository.find(ACTOR_ID, METHOD, PATH, KEY))
+                .willReturn(Optional.empty())
+                .willReturn(Optional.of(processing("owner-a", expiredAt)));
+        willThrow(new DataIntegrityViolationException("uk_bai_actor_request"))
+                .given(repository).reserve(any());
+        given(repository.recoverStaleLease(RECORD_ID, "owner-a", expiredAt, "owner-b",
+                NOW.plus(Duration.ofMinutes(9)), NOW)).willReturn(1);
+
+        BillingIdempotencyDecision decision = service.begin(
+                ACTOR_ID, METHOD, PATH, KEY, HASH, "owner-b", Duration.ofMinutes(9));
+
+        assertThat(decision.kind()).isEqualTo(BillingIdempotencyDecisionKind.ACQUIRED);
+        assertThat(decision.id()).isEqualTo(RECORD_ID);
+        verify(repository).recoverStaleLease(RECORD_ID, "owner-a", expiredAt, "owner-b",
+                NOW.plus(Duration.ofMinutes(9)), NOW);
     }
 
     @Test

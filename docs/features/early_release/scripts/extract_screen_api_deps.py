@@ -143,13 +143,71 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
         "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。チームのお知らせ画面は閉鎖中に枠もスケルトンも出さず取得しない。
+    ("pages/teams/[slug]/announcements.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠もスケルトンも出さず取得しない（announcements.spotlightClosure.spec.ts）",
+    # 求人のチェックイン待ち行列は範囲外（陣 A4-5 T8）。プラグインは閉鎖中（未取得・取得失敗を含む）に起動時・再接続時・
+    # 開放確定時のどの経路でも送らず、開放が確定したらオンラインのときだけ再送する。
+    ("plugins/jobCheckInOnlineFlush.client.ts", "POST", "/api/v1/jobs/check-ins"):
+        "閉鎖中は求人チェックインの待ち行列を送らず保持する（tests/unit/plugins/jobCheckInOnlineFlush.spec.ts）",
+    ("pages/settings/seals.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
 }
 # 範囲内画面から部品・composable を経て「閉鎖キーが開いているときだけ」呼ぶ API（陣 A4-5 T1 で新設。Codex P2-7）。
 # (閉鎖判定を持つ部品・composable の FE 相対パス, メソッド, BE のパス): 理由。CLOSURE_GUARDED_CALLS が画面単位なのに対し、
 # こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
-CLOSURE_GUARDED_SOURCES = {}
+CLOSURE_GUARDED_SOURCES = {
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。ダッシュボードの 2 部品は閉鎖中（未取得・取得失敗を含む）に枠を描かず取得しない。
+    ("components/ScopeDashboard.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（ScopeDashboard.spotlightClosure.spec.ts）",
+    ("components/dashboard/DashboardPersonalPanel.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（DashboardPersonalPanel.spotlightClosure.spec.ts）",
+    # 広告のケバブ（広告主の非表示）は閉鎖中は出さず、広告設定を取得・更新しない（Q4。SpotlightSlot.closure.spec.ts）。
+    ("components/spotlight/SpotlightSlot.vue", "GET", "/api/v1/me/ad-preferences"):
+        "閉鎖中は広告主の非表示メニューを出さず広告設定を取得しない（SpotlightSlot.closure.spec.ts）",
+    # お気に入りは範囲外（陣 A4-5 T3）。トグルボタンは閉鎖中（未取得・取得失敗を含む）に描かず、状態取得・登録・解除を呼ばない。
+    ("components/favorites/FavoriteToggleButton.vue", "GET", "/api/v1/me/favorites/check"):
+        "閉鎖中はお気に入りボタンを描かず状態を取得しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "POST", "/api/v1/me/favorites"):
+        "閉鎖中はお気に入りボタンを描かず登録しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "DELETE", "/api/v1/me/favorites/{favoriteId}"):
+        "閉鎖中はお気に入りボタンを描かず解除しない（FavoriteToggleButton.closure.spec.ts）",
+    # LINE 連携は範囲外機能（陣 A4-5 T4）。account.vue・linked-accounts.vue は composable 経由で LINE の状態取得・解除を呼ぶが、
+    # 閉鎖中（未取得・取得失敗を含む）は呼ばない。OAuth の取得・解除は範囲内で、LINE とは独立に呼ぶ。
+    ("composables/useAccountLinkedAccounts.ts", "GET", "/api/v1/users/me/line/status"):
+        "閉鎖中は LINE の状態を取得しない（useAccountLinkedAccounts.closure.spec.ts）",
+    ("composables/useAccountLinkedAccounts.ts", "DELETE", "/api/v1/users/me/line/link"):
+        "閉鎖中は LINE の連携を解除しない（useAccountLinkedAccounts.closure.spec.ts）",
+    # 連携節は emit 名 `unlinkLine` が API 関数名と衝突して account.vue から DELETE に届くと数えられる（名前の衝突）。節自体は API を呼ばず、
+    # 閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）。
+    ("components/settings/SettingsLinkedAccountsSection.vue", "DELETE", "/api/v1/users/me/line/link"):
+        "名前の衝突（emit 名）。閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）",
+    # 帰省は範囲外（陣 A4-5 T5）。メンバー表は閉鎖中（未取得・取得失敗を含む）に帰省の列を描かず、一括取得を呼ばない。
+    ("components/MemberTable.vue", "GET", "/api/v1/teams/{slug}/members/return-stay-plans"):
+        "閉鎖中は帰省の列を描かず一括取得しない（MemberTable.closure.spec.ts）",
+    # 試合は範囲外（陣 A4-5 T6）。予定詳細の「この試合を記録」は閉鎖中（未取得・取得失敗を含む）に描かず、
+    # 組織解決・既存試合の照会（by-schedule）・作成（POST matches）を呼ばない（EventDetailPanel.matchClosure.spec.ts）。
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    # ロイヤルティは範囲外（陣 A4-5 T8）。SYSTEM_ADMIN 兼任の導線判定は、閉鎖中（未取得・取得失敗を含む）にチーム取得も
+    # カタログ取得も行わず、開放が確定したら取り直す。
+    ("composables/useLoyaltyStaffAccess.ts", "GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog"):
+        "閉鎖中はロイヤルティの導線判定でカタログを取得しない（useLoyaltyStaffAccess.closure.spec.ts）",
+    ("composables/useAccountSeals.ts", "GET", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 一覧と別に取り、閉鎖中・未取得・失敗は既定を取得しない（useAccountSeals.spec.ts・settings-seals-closure.spec.ts）",
+    ("composables/useAccountSeals.ts", "PUT", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 既定の保存は閉鎖中は描かない「デフォルト設定」タブからだけ呼ぶ（settings-seals-closure.spec.ts）",
+    ("components/settings/SettingsSealSection.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
+}
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
 
@@ -185,6 +243,33 @@ EXPORT_RES = [
     re.compile(r"\bexport\s+(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)"),
 ]
 IMPORT_RE = re.compile(r"""import\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]""")
+IMPORT_CLAUSE_RE = re.compile(r"""import\s+(?P<type>type\s+)?(?:(?P<clause>[^'";]*?)\s+from\s+)?['"](?P<spec>[^'"]+)['"]""")
+
+
+def _is_type_only_import(m):
+    clause = m.group("clause")
+    if m.group("type"):
+        return True
+    if clause and "{" in clause:
+        head, _, rest = clause.partition("{")
+        members = [x.strip() for x in rest.rpartition("}")[0].split(",") if x.strip()]
+        return not head.strip().strip(",") and bool(members) and all(re.match(r"type\s", x) for x in members)
+    return False
+
+
+def value_import_specs(text):
+    """値の import の指定子（型だけの import は含めない。陣 A4-5 T5）。型だけの import は実行時に何も束縛せず、
+    その先のファイルへの到達を作らない: `import type ...`、および `import { type A, type B } from`（全指定子が type）。
+    副作用 import（`import 'x'`）は値として数える。"""
+    return [m.group("spec") for m in IMPORT_CLAUSE_RE.finditer(text) if not _is_type_only_import(m)]
+
+
+def strip_type_only_imports(text):
+    """型だけの import 文を取り除いた本文。.vue の識別子は素の本文から拾うので、型の import の指定子の文字列
+    （`~/composables/useXxxApi` の `useXxxApi` など）が識別子として到達を作らないようにする。"""
+    return IMPORT_CLAUSE_RE.sub(lambda m: " " if _is_type_only_import(m) else m.group(0), text)
+
+
 IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 TAG_RE = re.compile(r"<([A-Za-z][\w-]*)")
 CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*\(")
@@ -426,9 +511,9 @@ class Src:
         self.exports = set()
         for rx in EXPORT_RES:
             self.exports.update(rx.findall(self.masked))
-        self.imports = [m.group(1) for m in IMPORT_RE.finditer(text)]
+        self.imports = value_import_specs(text)
         # .vue はテンプレートの属性値（文字列）にも識別子が出るので素の本文から拾う
-        self.idents = set(IDENT_RE.findall(text if self.is_vue else self.masked))
+        self.idents = set(IDENT_RE.findall(strip_type_only_imports(text) if self.is_vue else self.masked))
         self.tags = set(TAG_RE.findall(template_text(text))) if self.is_vue else set()
         self.layout = None
         if self.is_vue:

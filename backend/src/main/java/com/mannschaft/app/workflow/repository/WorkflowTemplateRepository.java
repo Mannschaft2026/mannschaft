@@ -1,9 +1,13 @@
 package com.mannschaft.app.workflow.repository;
 
 import com.mannschaft.app.workflow.entity.WorkflowTemplateEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +16,11 @@ import java.util.Optional;
  * ワークフローテンプレートリポジトリ。
  */
 public interface WorkflowTemplateRepository extends JpaRepository<WorkflowTemplateEntity, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM WorkflowTemplateEntity t WHERE t.id = :id AND LOWER(t.scopeType) IN ('organization', 'organizations') AND t.scopeId = :organizationId")
+    Optional<WorkflowTemplateEntity> lockOrganizationTemplate(@Param("id") long id,
+                                                              @Param("organizationId") long organizationId);
 
     /**
      * スコープ内のテンプレート一覧をページング取得する。

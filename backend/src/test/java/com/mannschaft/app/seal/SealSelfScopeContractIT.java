@@ -30,15 +30,24 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static com.mannschaft.app.support.JsonLongIdMatchers.longId;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.everyItem;
@@ -84,6 +93,10 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private SealStampService sealStampService;
+
+    /** 基底が Mock 化している Valkey。再生成の回数制限のケースだけ実カウンタで INCR を再現する。 */
+    @Autowired
+    private StringRedisTemplate redisTemplate;
 
     @PersistenceContext
     private EntityManager em;
@@ -297,6 +310,80 @@ class SealSelfScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 陣 A4-5 T9: 再生成の回数制限（F05.3「1 時間に 3 回まで」）と氏名なしの再生成（AC-3n）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @ExtendedScopeClosed
+    @DisplayName("A4-5 T9 閉鎖中の再生成（回数制限・氏名なし）")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    class ClosedRegenerateLimit {
+
+        /** 実キー "mannschaft:rate:{zone}:{主体}:{窓の開始秒}" を窓の開始秒を外して数える（時の境目で不安定にしない）。 */
+        private void countRateLimitByKey() {
+            Map<String, AtomicLong> counters = new ConcurrentHashMap<>();
+            when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString()))
+                    .thenAnswer(inv -> {
+                        String redisKey = (String) ((List<?>) inv.getArgument(1)).get(0);
+                        String counterKey = redisKey.substring(0, redisKey.lastIndexOf(':'));
+                        return counters.computeIfAbsent(counterKey, k -> new AtomicLong()).incrementAndGet();
+                    });
+        }
+
+        private ResultActions regenerate(Long target, Long actor) throws Exception {
+            return mockMvc.perform(post("/api/v1/users/{userId}/seals/regenerate", target)
+                    .header("Authorization", bearer(actor)));
+        }
+
+        @Test
+        @DisplayName("T9-RL-1 本人の再生成は 1 時間に 3 回まで 200、4 回目は 429 SEAL_011（Retry-After 付き）で印鑑を変えない")
+        void 再生成は1時間3回まで() throws Exception {
+            countRateLimitByKey();
+            seal(meId, SealVariant.FULL_NAME, "山田太郎");
+            for (int i = 1; i <= 3; i++) {
+                regenerate(meId, meId).andExpect(status().isOk());
+            }
+            em.flush();
+            em.clear();
+            List<String> before = sealSnapshot(meId);
+
+            regenerate(meId, meId)
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.error.code").value("SEAL_011"))
+                    .andExpect(result -> assertThat(result.getResponse().getHeader("Retry-After")).isNotNull());
+
+            em.flush();
+            em.clear();
+            assertThat(sealSnapshot(meId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("T9-RL-2 他人の枠は別。他人の userId への再生成（403）は本人の枠を消費しない")
+        void 枠は利用者ごと() throws Exception {
+            countRateLimitByKey();
+            for (int i = 1; i <= 5; i++) {
+                regenerate(teammateId, meId).andExpect(status().isForbidden());
+            }
+            for (int i = 1; i <= 3; i++) {
+                regenerate(meId, meId).andExpect(status().isOk());
+                regenerate(teammateId, teammateId).andExpect(status().isOk());
+            }
+            regenerate(meId, meId).andExpect(status().isTooManyRequests());
+        }
+
+        @Test
+        @DisplayName("AC-3n 既存印鑑 0 件で氏名が空の利用者が再生成すると、[] が 200（エラーにしない）")
+        void 氏名なしの再生成は空配列() throws Exception {
+            Long nameless = user("", "");
+            em.flush();
+
+            regenerate(nameless, nameless)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(0));
+        }
+    }
 
     private void assertForeignListRejected(Long target) throws Exception {
         if (users.existsById(target)) {

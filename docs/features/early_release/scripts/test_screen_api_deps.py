@@ -84,6 +84,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         operations = {
             ("GET", "/api/v1/person-reports/eligible-scopes"),
             ("POST", "/api/v1/person-reports"),
+            ("POST", "/api/v1/person-reports/platform"),
         }
         self.assertTrue(operations.isdisjoint(d["api"]), "閉鎖中の巡回に人への通報APIが含まれる")
         dialog = next(g for g in d["gated"] if g["key"] == "person-report-dialog")
@@ -349,7 +350,6 @@ class CallUnitExtractionTest(unittest.TestCase):
         for path in ("/api/v1/users/{userId}/seals",
                      "/api/v1/users/{userId}/stamps",
                      "/api/v1/me/ad-preferences",
-                     "/api/v1/files/{fileId}",
                      "/api/v1/teams/{teamId}/loyalty/operation-catalog",
                      "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}",
                      "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
@@ -480,6 +480,43 @@ class ClosureGuardedSourcesTest(unittest.TestCase):
         removed = set(d["api_raw"]) - set(d["api"])
         allowed = {(m, p) for (_, m, p) in deps.CLOSURE_GUARDED_SOURCES} | {(m, p) for (_, m, p) in deps.CLOSURE_GUARDED_CALLS}
         self.assertTrue(removed <= allowed, sorted(removed - allowed))
+
+
+class TypeOnlyImportTest(unittest.TestCase):
+    """陣 A4-5 T5: 型だけの import（`import type` / `import { type X }`）は到達を作らない。
+    型を借りただけの画面が、その composable の中の同名関数（save・remove など）を呼んだことにしない（名前衝突の過大計上）。"""
+
+    COMPOSABLE = ("export interface Thing { id: string }\n"
+                  "export function useThingApi() {\n  const api = useApi()\n"
+                  "  async function save() { return api('/api/v1/things', { method: 'POST' }) }\n"
+                  "  return { save }\n}\n")
+
+    def _calls(self, page_script):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            fe = os.path.join(tmp, "app")
+            for rel, text in {"pages/p.vue": f"<script setup lang=\"ts\">\n{page_script}\n</script>\n<template><div /></template>\n",
+                              "composables/useThingApi.ts": self.COMPOSABLE}.items():
+                path = os.path.join(fe, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+            files = deps.load_fe(fe)
+            eps = _by_len([_ep("POST", "/api/v1/things")])
+            for f in files.values():
+                f.api_calls = deps.file_api_calls(f, eps)
+            graph = deps.Graph(files, fe)
+            return deps.call_keys(graph.reach(os.path.join(fe, "pages/p.vue")))
+
+    def test_import_type_は到達を作らない(self):
+        self.assertEqual(self._calls("import type { Thing } from '~/composables/useThingApi'\nconst save = () => 1\nconst t: Thing | null = null"), set())
+
+    def test_波括弧内の_type_だけの_import_も到達を作らない(self):
+        self.assertEqual(self._calls("import { type Thing } from '~/composables/useThingApi'\nconst save = () => 1\nconst t: Thing | null = null"), set())
+
+    def test_値の_import_が混ざれば到達する(self):
+        self.assertEqual(self._calls("import { useThingApi, type Thing } from '~/composables/useThingApi'\nconst { save } = useThingApi()\nsave()"),
+                         {("POST", "/api/v1/things")})
 
 
 class PathNormalizationTest(unittest.TestCase):

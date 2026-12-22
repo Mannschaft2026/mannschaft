@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.migration;
 
+import com.mannschaft.app.cms.migration.FlywayBlogPostSharesDropMigrationTest;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.EncryptionServiceHolder;
 import com.mannschaft.app.common.UuidV7;
@@ -243,9 +244,17 @@ class FlywayFromScratchMigrationTest {
      */
     private static final ShiftVersionBigintMigrationFixture SHIFT_VERSION_FIXTURE = new ShiftVersionBigintMigrationFixture();
 
+    /**
+     * CMP-261216-1649 AC-60b・60c: 共有の表の DROP の直前と直後で発火する Callback。直前に共有の行を入れ、直後に表・制約・索引が
+     * 消えて親の記事が変わらないことを確かめる。初回 migrate（fresh DB）の証拠だけを持つ。コンテナ起動ごとに証拠を捨てる。
+     */
+    private static final FlywayBlogPostSharesDropMigrationTest.Fixture SHARE_TABLE_DROP_FIXTURE =
+            new FlywayBlogPostSharesDropMigrationTest.Fixture();
+
     @BeforeAll
     void startContainer() {
         SHIFT_VERSION_FIXTURE.resetForContainer();
+        SHARE_TABLE_DROP_FIXTURE.resetForContainer();
         MYSQL.start();
     }
 
@@ -309,6 +318,22 @@ class FlywayFromScratchMigrationTest {
      * CI コスト増は「Entity 走査 + メタデータ構築 + JDBC メタデータ読み取り」のみで、
      * コンテナ起動も Spring コンテキスト起動も増えない。</p>
      */
+    @Test
+    @Order(2)
+    @DisplayName("返金 enum の読取先行表は Flyway 適用後に空で読める")
+    void refundApprovalReadFirstTablesStartEmpty() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+             Statement statement = connection.createStatement()) {
+            try (var rows = statement.executeQuery("SELECT status FROM member_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+            try (var rows = statement.executeQuery("SELECT status, fee_bearer FROM escrow_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
     @Test
     @Order(2)
     @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")
@@ -2173,7 +2198,7 @@ class FlywayFromScratchMigrationTest {
                 .dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .locations("classpath:db/migration")
                 .outOfOrder(false)
-                .callbacks(new UnpaidDriftRepaymentFixture(), SHIFT_VERSION_FIXTURE)
+                .callbacks(new UnpaidDriftRepaymentFixture(), SHIFT_VERSION_FIXTURE, SHARE_TABLE_DROP_FIXTURE)
                 .load();
         return flyway.migrate();
     }
@@ -2360,6 +2385,73 @@ class FlywayFromScratchMigrationTest {
         // 同所有Testcontainersの専用接続だけでclone schemaを作り、共有DBやglobalGRANTへ触れない。
         try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
             LoyaltyLegacyMigrationFixture.verify(connection);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261216-1649: 共有の表の DROP（手順は FlywayBlogPostSharesDropMigrationTest が持つ）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @Order(92)
+    @DisplayName("CMP-261216-1649 AC-60b: 全 migration の後、共有の表も fk_bps_post・uq_bps_post_team・uq_bps_post_org・idx_bps_team・"
+            + "idx_bps_org・idx_bps_shared_by・chk_blog_share_scope も無い。DROP の migration はちょうど 1 本で適用済み、"
+            + "版は \\d+\\.\\d{14}、再 migrate は 0 件")
+    void cmp1649_共有の表のDROP後に表も制約も索引も残らない() throws Exception {
+        migrateFromScratch();
+        SHARE_TABLE_DROP_FIXTURE.assertDroppedAfterFullMigration(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+    }
+
+    @Test
+    @Order(93)
+    @DisplayName("CMP-261216-1649 AC-60c: DROP の直前に山田さんの個人記事 2 件と、それをサッカー部・協会へ共有した 3 行があっても "
+            + "migrate は成功して共有の表が無くなり、blog_posts の行数と status・updated_at・deleted_at・version は変わらない")
+    void cmp1649_共有の行があってもDROPが通り親の記事を巻き込まない() throws Exception {
+        migrateFromScratch();
+        SHARE_TABLE_DROP_FIXTURE.assertDroppedWithRows(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+    }
+
+    @Test
+    @Order(94)
+    @DisplayName("CMP-261216-1649 AC-60c: 別 schema に B 経由で DROP の直前まで流し、共有が 0 行のまま残りを流しても成功して表が無くなる")
+    void cmp1649_共有が0行でもDROPが通る() throws Exception {
+        migrateFromScratch();
+        withEmptySchema("cmp1649_share_drop_zero_rows", url ->
+                FlywayBlogPostSharesDropMigrationTest.verifyZeroRowsInFreshSchema(url, "root", MYSQL.getPassword()));
+    }
+
+    @Test
+    @Order(95)
+    @DisplayName("CMP-261216-1649 AC-60c-2: 別 schema に B 経由で DROP の直前まで流し、共有の表だけを手で DROP してから流すと、"
+            + "migrate は失敗し、DROP の migration は成功扱いにならず、blog_posts は変わらない（IF EXISTS を付けた実装はここで落ちる）")
+    void cmp1649_共有の表が欠けているとDROPのmigrateが失敗する() throws Exception {
+        migrateFromScratch();
+        withEmptySchema("cmp1649_share_drop_missing", url ->
+                FlywayBlogPostSharesDropMigrationTest.verifyMissingTableFailsInFreshSchema(url, "root", MYSQL.getPassword()));
+    }
+
+    @FunctionalInterface
+    private interface SchemaCheck {
+        void run(String schemaUrl) throws Exception;
+    }
+
+    /**
+     * 共有の検査用 DB を汚さないよう、同じコンテナに空の schema を作って検査し、終わったら消す（コンテナは増やさない）。
+     */
+    private static void withEmptySchema(String schema, SchemaCheck check) throws Exception {
+        String schemaUrl = MYSQL.getJdbcUrl().replaceFirst("/" + MYSQL.getDatabaseName() + "(?=$|\\?)", "/" + schema);
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             Statement statement = root.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + schema);
+            statement.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
+        try {
+            check.run(schemaUrl);
+        } finally {
+            try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS " + schema);
+            }
         }
     }
 

@@ -12,6 +12,7 @@ import com.mannschaft.app.seal.dto.ScopeDefaultResponse;
 import com.mannschaft.app.seal.dto.SealResponse;
 import com.mannschaft.app.seal.dto.UpdateScopeDefaultsRequest;
 import com.mannschaft.app.seal.dto.UpdateSealRequest;
+import com.mannschaft.app.seal.service.SealRegenerateRateLimit;
 import com.mannschaft.app.seal.service.SealService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,6 +53,9 @@ import java.util.List;
 public class SealController {
 
     private final SealService sealService;
+
+    /** 再生成の回数制限（1 時間に 3 回。先行リリース 陣 A4-5 T9）。 */
+    private final SealRegenerateRateLimit regenerateRateLimit;
 
     /**
      * パスの userId とログインユーザーが一致することを検証する。
@@ -186,6 +190,8 @@ public class SealController {
     public ResponseEntity<ApiResponse<List<SealResponse>>> regenerateSeals(
             @PathVariable Long userId) {
         checkOwner(userId);
+        // 本人確認を通った要求だけを数える（他人の userId への 403 は本人の枠を消費しない）
+        regenerateRateLimit.consume(userId);
         List<SealResponse> seals = sealService.regenerateSeals(userId);
         return ResponseEntity.ok(ApiResponse.of(seals));
     }

@@ -2,6 +2,8 @@ package com.mannschaft.app.publicview.dto;
 
 import com.mannschaft.app.publicview.enums.NameDisclosureMode;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -15,6 +17,8 @@ public record NameDisclosureChangeLogResponse(
         NameDisclosureMode oldMode,
         NameDisclosureMode newMode,
         boolean confirmed,
+        @Schema(types = {"integer", "null"}, format = "int64",
+                description = "変更者のユーザーID。変更者が退会して強匿名化された履歴では null")
         Long changedBy,
         LocalDateTime changedAt
 ) {

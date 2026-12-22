@@ -2,6 +2,9 @@ package com.mannschaft.app.user.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.social.service.FollowService;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.common.BusinessException;
@@ -36,10 +39,22 @@ public class UserBlockService {
     private final ContactService contactService;
     private final ChatChannelRepository chatChannelRepository;
     private final MediaUrlResolver mediaUrlResolver;
+    private final UserRowLockService userRowLockService;
+    private final FollowService followService;
 
     /**
      * 指定ユーザーをブロックする。
      * 自分自身のブロック・重複ブロックはエラー。
+     *
+     * <p>CMP-261008-1704（軍議案 §2.3・殿の補正 中2）: 両端の users 行を {@link UserRowLockService#lockAll} で ID 昇順に
+     * ロックしてから判定する（フォロー・退会申請・取消・物理削除と同じ users 行のロックで直列化する）。相手が有効でない
+     * （不在・退会申請中・FROZEN・ARCHIVED など）なら 404 で何も書かない。成立したら同じ取引で両方向の USER→USER
+     * フォローを social の公開 Service で削除する。どこかで失敗したら取引全体をロールバックする（ブロックだけが残って
+     * フォローと併存する、またはフォローだけが消える中間状態を作らない）。</p>
+     *
+     * <p>越境の理由（{@code domain_db_design_principles.md} 原則 5 の例外。監査済み例外として D-3T に登録）:
+     * 「ブロック関係とフォロー関係が併存しない」不変条件をコミットの時点で成立させるため、ブロックの保存とフォローの
+     * 削除を 1 取引で行う。auth（users 行のロック）・social（フォローの削除）へは各ドメインの公開 Service 経由でだけ触れる。</p>
      *
      * @param blockerId ブロックするユーザーID
      * @param targetId  ブロックされるユーザーID
@@ -51,6 +66,13 @@ public class UserBlockService {
         if (blockerId.equals(targetId)) {
             throw new BusinessException(UserErrorCode.USER_003);
         }
+        Map<Long, UserRowLockService.UserState> states = userRowLockService.lockAll(blockerId, targetId);
+        if (states.get(blockerId) != UserRowLockService.UserState.ACTIVE) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        if (states.get(targetId) != UserRowLockService.UserState.ACTIVE) {
+            throw new BusinessException(UserErrorCode.USER_004);
+        }
         // 重複チェック
         if (userBlockRepository.existsByBlockerIdAndBlockedId(blockerId, targetId)) {
             throw new BusinessException(UserErrorCode.USER_001);
@@ -60,6 +82,9 @@ public class UserBlockService {
                 .blockedId(targetId)
                 .build();
         userBlockRepository.save(entity);
+
+        // ブロックとフォローを併存させない（F04.1・CMP-261008-1704 Q3）。ブロックを解除してもフォローは戻らない
+        followService.removeUserFollowsBetween(blockerId, targetId);
 
         // F04.8 ブロック副作用処理
         // 1. 双方の連絡先フォルダから相手を削除

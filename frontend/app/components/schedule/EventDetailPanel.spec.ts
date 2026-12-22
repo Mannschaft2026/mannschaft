@@ -8,6 +8,9 @@ mockNuxtImport('useDatetime', () => () => ({
   formatDate: (value: string) => value,
   formatDateTime: (value: string) => value,
 }))
+// 試合は範囲外（A4-5 T6）。閉鎖判定の取得（公開フラグ API）を起こさず、閉鎖中の扱いに固定する
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
+mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => false }))
 mockNuxtImport('useMatchOrgContext', () => () => ({
   resolveContext: vi.fn().mockResolvedValue(null),
 }))

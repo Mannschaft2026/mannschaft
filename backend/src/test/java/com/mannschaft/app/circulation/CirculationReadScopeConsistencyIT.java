@@ -8,6 +8,9 @@ import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.circulation.repository.CirculationRecipientRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.seal.SealVariant;
+import com.mannschaft.app.seal.entity.ElectronicSealEntity;
+import com.mannschaft.app.seal.repository.ElectronicSealRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
@@ -72,6 +75,7 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private CirculationDocumentRepository documentRepository;
     @Autowired private CirculationRecipientRepository recipientRepository;
+    @Autowired private ElectronicSealRepository sealRepository;
     @PersistenceContext private EntityManager em;
 
     private Long teamId;
@@ -347,7 +351,7 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         void stampRecipientOnly() throws Exception {
             setAuth(adminId);
             mockMvc.perform(post("/api/v1/circulations/{id}/stamp", active)
-                            .contentType(MediaType.APPLICATION_JSON).content("{\"sealId\":1}"))
+                            .contentType(MediaType.APPLICATION_JSON).content(stampBody(adminId)))
                     .andExpect(status().is4xxClientError());
         }
     }
@@ -554,7 +558,7 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
         void recipientCanStamp() throws Exception {
             setAuth(recipientId);
             mockMvc.perform(post("/api/v1/circulations/{id}/stamp", active)
-                            .contentType(MediaType.APPLICATION_JSON).content(STAMP_BODY))
+                            .contentType(MediaType.APPLICATION_JSON).content(stampBody(recipientId)))
                     .andExpect(status().isOk());
         }
 
@@ -564,7 +568,7 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
             for (Long u : List.of(nonRecipientId, outsiderId, adminId)) {
                 setAuth(u);
                 mockMvc.perform(post("/api/v1/circulations/{id}/stamp", active)
-                                .contentType(MediaType.APPLICATION_JSON).content(STAMP_BODY))
+                                .contentType(MediaType.APPLICATION_JSON).content(stampBody(u)))
                         .andExpect(status().isNotFound())
                         .andExpect(jsonPath("$.error.code").value("CIRCULATION_002"));
             }
@@ -580,7 +584,18 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
-    private static final String STAMP_BODY = "{\"sealId\":1,\"tiltAngle\":0,\"isFlipped\":false}";
+    /**
+     * 押印の本文。操作者本人の有効な印鑑を作って渡す（先行リリース 陣 A4-5 T9: 押印は受信者行の所有者の印鑑だけを受け付ける。
+     * 拒否のケースでも本人の有効な印鑑を渡し、印鑑の不一致で誤って拒否に合格しないようにする）。
+     */
+    private String stampBody(Long userId) {
+        Long sealId = sealRepository.findByUserIdAndVariant(userId, SealVariant.LAST_NAME)
+                .orElseGet(() -> sealRepository.saveAndFlush(ElectronicSealEntity.builder()
+                        .userId(userId).variant(SealVariant.LAST_NAME).displayText("印").svgData("<svg/>")
+                        .sealHash("h-" + System.nanoTime()).build()))
+                .getId();
+        return "{\"sealId\":" + sealId + ",\"tiltAngle\":0,\"isFlipped\":false}";
+    }
 
     /** 一覧に出る文書（候補内）と、詳細を 200 で読める文書（候補内）が一致する。一覧が拒否なら読める文書も無いこと。 */
     private void assertListEqualsDetail(Long userId, String listUrl,
@@ -684,24 +699,25 @@ class CirculationReadScopeConsistencyIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CIRCREAD', 'テスト', 'CIRCREAD テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CIRCREAD', 'テスト', 'CIRCREAD テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -23,7 +24,12 @@ import java.time.LocalDateTime;
  * <p>設計書: docs/features/F19.1_public_pages_identity_disclosure.md §5.3</p>
  */
 @Entity
-@Table(name = "organization_name_disclosure_change_logs")
+@Table(name = "organization_name_disclosure_change_logs", indexes = {
+        @Index(name = "idx_ondcl_org_id", columnList = "organization_id"),
+        @Index(name = "idx_ondcl_changed_at", columnList = "changed_at"),
+        // 変更者の退会30日後の NULL 化（changed_by 指定の UPDATE）が全走査にならないように（CMP-261217-1530。V302）
+        @Index(name = "idx_ondcl_changed_by", columnList = "changed_by")
+})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder
@@ -33,8 +39,8 @@ public class OrganizationNameDisclosureChangeLogEntity extends UuidV7Entity {
     @Column(name = "organization_id", nullable = false)
     private Long organizationId;
 
-    /** 変更を行ったユーザー ID。FK 制約なし（クロスドメイン FK 禁止原則に従う）。 */
-    @Column(name = "changed_by", nullable = false)
+    /** 変更を行ったユーザー ID。変更者の退会30日後に NULL になる（CMP-261217-1530）。FK 制約なし（クロスドメイン FK 禁止原則に従う）。 */
+    @Column(name = "changed_by")
     private Long changedBy;
 
     /** 変更前の表示モード。 */

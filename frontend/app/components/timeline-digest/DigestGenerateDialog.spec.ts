@@ -13,7 +13,7 @@ describe('CMP-260910-1557 ダイジェストの対象期間', () => {
   it('終了日の最後の入力が無効な間は、直前の期間で生成しない', async () => {
     generateDigest.mockResolvedValue({ data: {} })
     const wrapper = await mountSuspended(DigestGenerateDialog, {
-      props: { visible: true, scopeType: 'TEAM', scopeId: '7' },
+      props: { visible: true, scopeType: 'TEAM', scopeId: 7 },
     })
     try {
       const [start, end] = wrapper.findAllComponents(DatePicker)

@@ -4,8 +4,40 @@ import { getScopeAdminMenuItems, type ScopeAdminMenuKey } from '~/composables/us
 
 const props = defineProps<{
   teamId: string
+  teamTemplate?: string | null
+  teamNumericId?: string | number | null
   memberLensActive?: boolean
 }>()
+
+const { isRouteAvailable } = useRouteAvailability()
+const emit = defineEmits<{ tabNavigate: [item: SidebarItem] }>()
+const schoolId = computed(() => props.teamNumericId ? String(props.teamNumericId) : '')
+const schoolAccess = useAttendancePermissions(schoolId)
+const isSchool = computed(() => props.teamTemplate === 'SCHOOL' || props.teamTemplate === 'CLASS')
+const schoolEnabled = computed(() => !props.memberLensActive && isSchool.value && !!schoolId.value && isRouteAvailable(`/teams/${props.teamId}/school-attendance`))
+watch([schoolId, schoolEnabled], () => {
+  if (schoolEnabled.value) void schoolAccess.loadPermissions()
+}, { immediate: true })
+const schoolCategory = computed<SidebarCategory[]>(() => {
+  if (!schoolEnabled.value || !schoolAccess.ready.value) return []
+  const items: SidebarCategory['items'] = []
+  const item = (labelKey: string, path: string, icon: string) => ({
+    labelKey, path: `school-attendance/${path}`, icon, moduleSlug: null,
+    requiredRole: 'MEMBER' as const,
+  })
+  if (schoolAccess.canView.value) {
+    items.push(item('school.attendance.dailyRollCall.title', 'daily-roll-call', 'pi pi-check-square'))
+  }
+  if (schoolAccess.canView.value || schoolAccess.canRecordPeriod.value) {
+    items.push(item('school.attendance.period.title', 'period-attendance', 'pi pi-clock'))
+  }
+  if (schoolAccess.canView.value) {
+    items.push(item('school.transitionAlert.title', 'transition-alerts', 'pi pi-exclamation-triangle'))
+    items.push(item('school.statistics.title', 'statistics', 'pi pi-chart-bar'))
+    items.push(item('school.familyNotice.title', 'notices', 'pi pi-envelope'))
+  }
+  return items.length ? [{ key: 'school', labelKey: 'scopeLabels.template.SCHOOL', icon: 'pi pi-building', items }] : []
+})
 
 // /admin/* の管理メニュー項目は設定ハブと共通の定義から組み立てる（CMP-260902-1016）。
 // 遷移先は数値スコープ ID で動くため、所属一覧から slug で解決する（slug を scopeId に流さない）。
@@ -14,8 +46,6 @@ const props = defineProps<{
 // 成功しても、current が直前の別団体のまま /admin/* へ遷移させない）。
 // 所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして出す（AC-10。Codex6 P2-b）。
 const { alignedNumericScopeId, loadError: adminMenuLoadError, retry: retryAdminMenu } = useSidebarAdminMenuScope('team', () => props.teamId)
-
-const { isRouteAvailable } = useRouteAvailability()
 
 const adminMenuItems = computed(() => {
   const scope = { scopeType: 'team' as const, slug: props.teamId, numericScopeId: alignedNumericScopeId.value }
@@ -27,6 +57,7 @@ function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {
 }
 
 const categories = computed<SidebarCategory[]>(() => [
+  ...schoolCategory.value,
   {
     key: 'home',
     labelKey: 'teamSidebar.category.home',
@@ -95,6 +126,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'teamSidebar.item.todos', icon: 'pi pi-check-square', path: 'todos', moduleSlug: 'todo', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.workflows', icon: 'pi pi-sitemap', path: 'workflows', moduleSlug: 'workflow', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.forms', icon: 'pi pi-file-edit', path: 'forms', moduleSlug: 'survey', requiredRole: 'MEMBER' },
+      { labelKey: 'orgSidebar.voting', icon: 'pi pi-check-square', path: 'voting', moduleSlug: 'voting', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.projects', icon: 'pi pi-folder', path: 'projects', moduleSlug: null, requiredRole: 'MEMBER' },
     ],
   },
@@ -190,23 +222,34 @@ const categories = computed<SidebarCategory[]>(() => [
 </script>
 
 <template>
-  <BaseSidebar
-    :key="props.teamId"
-    scope-type="team"
-    :scope-id="props.teamId"
-    :categories="categories"
-    :member-lens-active="props.memberLensActive"
-  >
-    <template #notices>
-      <DashboardErrorState
-        v-if="adminMenuLoadError !== null"
-        :error="adminMenuLoadError"
-        :title="$t('adminConsole.sidebarAdminMenu.loadError.title')"
-        :message="$t('adminConsole.sidebarAdminMenu.loadError.message')"
-        :show-retry="true"
-        testid="scope-sidebar-admin-menu-error"
-        @retry="retryAdminMenu"
-      />
-    </template>
-  </BaseSidebar>
+  <div>
+    <PageLoading v-if="schoolEnabled && !schoolAccess.ready.value && !schoolAccess.loadFailed.value" class="!min-h-0 py-4" />
+    <DashboardErrorState
+      v-if="schoolEnabled && schoolAccess.loadFailed.value"
+      :title="$t('school.attendance.permissionError.title')"
+      :message="$t('school.attendance.permissionError.message')"
+      testid="school-sidebar-permission-error"
+      @retry="schoolAccess.loadPermissions"
+    />
+    <BaseSidebar
+      :key="props.teamId"
+      scope-type="team"
+      :scope-id="props.teamId"
+      :categories="categories"
+      :member-lens-active="props.memberLensActive"
+      @tab-navigate="emit('tabNavigate', $event)"
+    >
+      <template #notices>
+        <DashboardErrorState
+          v-if="adminMenuLoadError !== null"
+          :error="adminMenuLoadError"
+          :title="$t('adminConsole.sidebarAdminMenu.loadError.title')"
+          :message="$t('adminConsole.sidebarAdminMenu.loadError.message')"
+          :show-retry="true"
+          testid="scope-sidebar-admin-menu-error"
+          @retry="retryAdminMenu"
+        />
+      </template>
+    </BaseSidebar>
+  </div>
 </template>

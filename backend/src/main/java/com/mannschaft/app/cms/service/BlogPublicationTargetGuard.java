@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * 個人ブログ記事の掲載先（チーム／組織）の門（CMP-261207-0834。旧 {@link BlogShareTargetGuard} の判定を移した）。
+ * 個人ブログ記事の掲載先（チーム／組織）の門（CMP-261207-0834。旧共有 API の共有先の門の判定を移した。旧 API と旧の門は CMP-261216-1649 で撤去）。
  *
  * <p>掲載先は「実在・ACTIVE・未アーカイブで、作者が正式メンバー以上（MEMBER・DEPUTY_ADMIN・ADMIN）として
  * 在籍するチーム・組織」に限る。不在・論理削除済み・アーカイブ済み・未所属・SUPPORTER のみは区別できない

@@ -472,7 +472,8 @@
         "noSealMessage": "No hay sello configurado. Configure un sello antes de estampar.",
         "goToSealSettings": "Ir a configuración de sello",
         "stampSuccess": "Sellado correctamente",
-        "stampError": "Error al sellar"
+        "stampError": "Error al sellar",
+        "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir."
       },
       "surveyModal": {
         "loadError": "Error al cargar la encuesta"

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import MemberTable from './MemberTable.vue'
 import en from '~/locales/en/common.json'
 import ja from '~/locales/ja/common.json'
@@ -16,6 +17,8 @@ import de from '~/locales/de/common.json'
 // CMP-261124-0159 AC-0159-60d: メンバー画面のロール変更。管理者には出る・権限なしには出ない・メンバー限定では SUPPORTER/GUEST を候補から外す。
 const messages = { ja, en, zh, ko, es, de }
 const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn() }))
+// 帰省は範囲外（A4-5 T5）。ロール変更の検証には関係しないので閉鎖側（列なし）で固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => mocks.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => mocks }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (v: string) => v }) }))

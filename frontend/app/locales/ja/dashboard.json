@@ -472,7 +472,8 @@
         "noSealMessage": "印鑑が設定されていません。印鑑を設定してから押印できます。",
         "goToSealSettings": "印鑑の設定へ",
         "stampSuccess": "押印しました",
-        "stampError": "押印に失敗しました"
+        "stampError": "押印に失敗しました",
+        "sealLoadError": "印鑑を取得できませんでした。押印はできませんが、スキップはできます。"
       },
       "surveyModal": {
         "loadError": "アンケートの読み込みに失敗しました"

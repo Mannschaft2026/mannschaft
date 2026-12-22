@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.auth.repository.UserEmailRepositoryImpl;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import java.util.List;
 import java.util.Set;
@@ -35,7 +36,7 @@ import org.springframework.test.context.MergedContextConfiguration;
 public final class ObservableBeanProxies {
 
     /** 委譲 proxy で包む型。 */
-    static final Set<Class<?>> TARGETS = Set.of(ShiftBudgetConsumptionService.class);
+    static final Set<Class<?>> TARGETS = Set.of(ShiftBudgetConsumptionService.class, UserEmailRepositoryImpl.class);
 
     private ObservableBeanProxies() {
     }

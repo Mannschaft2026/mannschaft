@@ -130,8 +130,11 @@ class TimelinePostStatusVisibilityContractIT extends AbstractMySqlIntegrationTes
                 jdbc.update("DELETE FROM villages WHERE slug LIKE 'cmp1517-%'");
                 jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?, ?, ?)", OWNER, PEER, OUTSIDER, ADMIN);
                 jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?, ?)", OWNER, PEER, OUTSIDER, ADMIN);
-                jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?) "
-                        + "AND email LIKE 'auth-contract-%@example.com'", OWNER, PEER, OUTSIDER, ADMIN);
+                for (long actor : List.of(OWNER, PEER, OUTSIDER, ADMIN)) {
+                    String email = "auth-contract-" + actor + "@example.com";
+                    var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+                    jdbc.update("DELETE FROM users WHERE id = ? AND email_lookup = ?", actor, emailColumns.lookup());
+                }
             });
         }
     }

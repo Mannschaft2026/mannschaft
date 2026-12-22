@@ -12,7 +12,7 @@ const { error } = useNotification()
 
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
+const { canCreate, access: { canManageScope, loadPermissions } } = useRecruitmentCreateAccess('team', teamSlug)
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
 const status = ref<string | undefined>(undefined)
@@ -54,7 +54,7 @@ onGateOk(() => {
   <div class="container mx-auto max-w-4xl p-4">
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('recruitment.page.teamRecruitmentListings')" />
-      <Button :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
+      <Button v-if="canCreate" :label="t('recruitment.action.create')" icon="pi pi-plus" @click="goToCreate" />
     </div>
 
     <nav v-if="canManageScope" :aria-label="t('recruitment.management.manage')" class="mb-4 flex flex-wrap gap-x-4 gap-y-1">

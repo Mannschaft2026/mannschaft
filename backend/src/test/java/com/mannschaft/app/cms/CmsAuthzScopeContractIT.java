@@ -1,19 +1,14 @@
 package com.mannschaft.app.cms;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostRevisionEntity;
-import com.mannschaft.app.cms.entity.BlogPostShareEntity;
 import com.mannschaft.app.cms.entity.UserBlogSettingsEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
-import com.mannschaft.app.cms.repository.BlogPostShareRepository;
 import com.mannschaft.app.cms.repository.UserBlogSettingsRepository;
-import com.mannschaft.app.membership.domain.RoleKind;
-import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
-import com.mannschaft.app.support.test.MembershipTestHelper;
-import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -43,11 +38,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * F06.1 個人ブログ（記事共有・プレビュートークン・リビジョン・セルフレビュー設定）ドメインの認可契約テスト。
+ * F06.1 個人ブログ（プレビュートークン・リビジョン・セルフレビュー設定）ドメインの認可契約テスト。
  *
  * <p>本 IT は「他人の記事に到達・操作できないこと」を固定する。認可根治戦役 第4波ロットE で
  * 監査済の 10 エンドポイント（{@code BlogPostController} 4 / {@code PersonalBlogController} 6）
- * を対象とする。判定の実体は Wave3-B7（旧戦役）で既に {@code BlogPostRevisionService} /
+ * を対象とした。旧共有の 2 エンドポイントは CMP-261216-1649 で撤去したので、今は 8 エンドポイントを対象とする
+ * （節 7・8 は欠番）。判定の実体は Wave3-B7（旧戦役）で既に {@code BlogPostRevisionService} /
  * {@code BlogPostShareService} / {@code BlogPostService} 内の {@code checkWriteAccess} /
  * 著者ID一致比較に実装済みであり、本 IT はその保証を EP 単位で外形から固定する。</p>
  *
@@ -59,8 +55,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>{@code BlogPostController#patchPublicVisible} — 投稿者本人のみ。</li>
  *   <li>{@code PersonalBlogController#getMyPost} — 投稿者本人のみ（{@code findByIdAndAuthorIdAndDeletedAtIsNull}）。</li>
  *   <li>{@code PersonalBlogController#listMyPosts} — 自己スコープ。</li>
- *   <li>{@code PersonalBlogController#sharePost / revokeShare} — 投稿者本人/スコープADMIN以上のみ。
- *       shareId が postId 配下でない越境は404（存在秘匿）。</li>
  *   <li>{@code PersonalBlogController#getSettings / updateSettings} — 自己スコープ。</li>
  * </ul>
  *
@@ -89,9 +83,6 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     private BlogPostRevisionRepository revisionRepository;
 
     @Autowired
-    private BlogPostShareRepository shareRepository;
-
-    @Autowired
     private UserBlogSettingsRepository settingsRepository;
 
     @PersistenceContext
@@ -99,16 +90,13 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private Long authorId;
     private Long outsiderId;
-    /** 作者・非著者がともに MEMBER で所属するチーム（共有先の門 CMP-261202-1737 を通し、記事の門の判定を見る）。 */
-    private Long sharedTeamId;
 
     /** author の個人ブログ記事（DRAFT）。プレビュートークン発行対象。 */
     private Long draftPostId;
-    /** author の個人ブログ記事（PUBLISHED）。公開設定変更・共有・リビジョン対象。 */
+    /** author の個人ブログ記事（PUBLISHED）。公開設定変更・リビジョン対象。 */
     private Long publishedPostId;
 
     private Long revisionId;
-    private Long shareId;
 
     @BeforeEach
     void setUp() {
@@ -116,9 +104,6 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
         authorId = insertUser("cmsauthz-author-" + uniq + "@example.com");
         outsiderId = insertUser("cmsauthz-outsider-" + uniq + "@example.com");
-        sharedTeamId = TeamOrgFixtureHelper.insertTeam(em, "CMSAUTHZ共有先", "cmsaz-" + uniq);
-        MembershipTestHelper.insertMembership(em, authorId, ScopeType.TEAM, sharedTeamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, sharedTeamId, RoleKind.MEMBER);
 
         draftPostId = postRepository.save(BlogPostEntity.builder()
                 .userId(authorId)
@@ -150,12 +135,6 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                 .title("CMSAUTHZ 旧タイトル")
                 .body("旧本文")
                 .editorId(authorId)
-                .build()).getId();
-
-        shareId = shareRepository.save(BlogPostShareEntity.builder()
-                .blogPostId(publishedPostId)
-                .teamId(424242L)
-                .sharedBy(authorId)
                 .build()).getId();
 
         em.flush();
@@ -404,103 +383,6 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 7. PersonalBlogController#sharePost（投稿者本人/スコープADMIN限定）
-    // ═════════════════════════════════════════════════════════════════════
-
-    @Nested
-    @DisplayName("7. PersonalBlogController#sharePost（記事共有・投稿者本人限定）")
-    class SharePost {
-
-        @Test
-        @DisplayName("未認証は401")
-        void 未認証は401() throws Exception {
-            SecurityContextHolder.clearContext();
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", sharedTeamId))))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        @Test
-        @DisplayName("非著者が閲覧できない下書きの共有は不存在と同一の404 CMS_001（共有行は作られない・CMP-261125-2033）")
-        void 非著者の共有は404() throws Exception {
-            setAuth(outsiderId);
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", sharedTeamId))))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
-
-            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, sharedTeamId)).isEmpty();
-        }
-
-        @Test
-        @DisplayName("非著者が閲覧できる公開記事の共有は403（共有行は作られない）")
-        void 非著者の公開記事共有は403() throws Exception {
-            setAuth(outsiderId);
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", publishedPostId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", sharedTeamId))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-
-            assertThat(shareRepository.findByBlogPostIdAndTeamId(publishedPostId, sharedTeamId)).isEmpty();
-        }
-
-        @Test
-        @DisplayName("正常系: 投稿者本人は201で共有できる")
-        void 投稿者本人は共有できる() throws Exception {
-            setAuth(authorId);
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", draftPostId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(json(Map.of("teamId", sharedTeamId))))
-                    .andExpect(status().isCreated());
-
-            assertThat(shareRepository.findByBlogPostIdAndTeamId(draftPostId, sharedTeamId)).isPresent();
-        }
-    }
-
-    // ═════════════════════════════════════════════════════════════════════
-    // 8. PersonalBlogController#revokeShare（投稿者本人/スコープADMIN限定・BOLA対策）
-    // ═════════════════════════════════════════════════════════════════════
-
-    @Nested
-    @DisplayName("8. PersonalBlogController#revokeShare（共有取消・投稿者本人限定）")
-    class RevokeShare {
-
-        @Test
-        @DisplayName("未認証は401")
-        void 未認証は401() throws Exception {
-            SecurityContextHolder.clearContext();
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}",
-                            publishedPostId, shareId))
-                    .andExpect(status().isUnauthorized());
-        }
-
-        @Test
-        @DisplayName("非著者の取消は403（共有行は残る）")
-        void 非著者の取消は403() throws Exception {
-            setAuth(outsiderId);
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}",
-                            publishedPostId, shareId))
-                    .andExpect(status().isForbidden());
-
-            assertThat(shareRepository.findById(shareId)).isPresent();
-        }
-
-        @Test
-        @DisplayName("正常系: 投稿者本人は204で取り消せる")
-        void 投稿者本人は取り消せる() throws Exception {
-            setAuth(authorId);
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}",
-                            publishedPostId, shareId))
-                    .andExpect(status().isNoContent());
-
-            assertThat(shareRepository.findById(shareId)).isEmpty();
-        }
-    }
-
-    // ═════════════════════════════════════════════════════════════════════
     // 9. PersonalBlogController#getSettings（自己スコープ）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -577,24 +459,24 @@ class CmsAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CMSAUTHZ', 'テスト', 'CMSAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CMSAUTHZ', 'テスト', 'CMSAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

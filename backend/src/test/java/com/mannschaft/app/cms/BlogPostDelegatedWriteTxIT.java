@@ -1,14 +1,12 @@
 package com.mannschaft.app.cms;
 
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostRevisionEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.cms.repository.BlogPostRevisionRepository;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
-import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 実 DB で「Connection is read-only」にならず書き込めることを固定する。
  *
  * <p>委譲先の {@code @Transactional} は REQUIRED で外側の readOnly 取引に参加するため、ファサード側に
- * {@code @Transactional} が無いと書込時に 500 になる（実機で restoreRevision・sharePost を確認）。
+ * {@code @Transactional} が無いと書込時に 500 になる（実機で restoreRevision と、撤去した旧共有 API で確認）。
  * モックの単体テストでは取引の readOnly を再現できないので、テスト全体の取引を置かず実 DB で呼ぶ。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -74,22 +72,6 @@ class BlogPostDelegatedWriteTxIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("sharePost / revokeShare: 共有を作成でき、取り消すと行が消える")
-    void sharePostとrevokeShareは書き込める() {
-        Long teamId = transactionTemplate.execute(s -> TeamOrgFixtureHelper.insertTeam(em, "委譲チーム", "deleg-" + key));
-
-        SharePostResponse shared = blogPostService.sharePost(postId, userId, new SharePostRequest(teamId, null));
-
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM blog_post_shares WHERE id = ?", Long.class, shared.getShareId())).isEqualTo(1L);
-
-        blogPostService.revokeShare(postId, shared.getShareId(), userId);
-
-        assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM blog_post_shares WHERE id = ?", Long.class, shared.getShareId())).isZero();
-    }
-
-    @Test
     @DisplayName("issuePreviewToken / revokePreviewToken: トークンが DB に書かれ、無効化で消える")
     void プレビュートークンは書き込める() {
         blogPostService.issuePreviewToken(postId, userId);
@@ -104,15 +86,16 @@ class BlogPostDelegatedWriteTxIT extends AbstractMySqlIntegrationTest {
     private Long persistUser() {
         String email = "delegated-tx-" + key + "@example.com";
         return transactionTemplate.execute(status -> {
-            em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+            var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+            em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                             + "is_searchable, handle_searchable, contact_approval_required, online_visibility, "
                             + "dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, "
                             + "follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) "
-                            + "VALUES (:email, '委譲', 'tx', 'tx委譲', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                            + "VALUES (:email, :emailLookup, '委譲', 'tx', 'tx委譲', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                             + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                    .setParameter("email", email).executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                    .setParameter("email", email).getSingleResult()).longValue();
+                    .setParameter("email", emailColumns.ciphertext())
+                    .setParameter("emailLookup", emailColumns.lookup()).executeUpdate();
+            return MembershipTestHelper.findUserIdByEmail(em, email);
         });
     }
 }

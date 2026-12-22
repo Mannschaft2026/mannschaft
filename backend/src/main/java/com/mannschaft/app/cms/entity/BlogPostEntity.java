@@ -181,8 +181,13 @@ public class BlogPostEntity extends BaseEntity {
      * F19.1 Phase 2: 投稿時の本名スナップショット。
      * 投稿者が属するチーム/組織の supporter_name_disclosure = REAL_NAME の場合のみ格納する。
      * DISPLAY_NAME モード時は NULL。
+     *
+     * <p>{@code updatable = false}（CMP-261217-1530 検分 P1）: 退会30日後の匿名化はネイティブ UPDATE で
+     * 「退会済みユーザー」に上書きし version を進めない。通常の更新（全列 UPDATE）にこの列を含めると、匿名化の前に
+     * 読んだエンティティを保存したときに古い本名を書き戻す（楽観ロックでも検出されない）。作成後に本名を正規に
+     * 書き換える経路は再申請の承認で写しの本名を取り直す1つだけで、それは写しの行ロックの下で {@code BlogPostRepository#replaceAuthorRealNameSnapshot} が明示的に書くため、通常の更新から外して匿名化の後に本名が復活しないようにする。</p>
      */
-    @Column(name = "author_real_name_snapshot", length = 100)
+    @Column(name = "author_real_name_snapshot", length = 100, updatable = false)
     private String authorRealNameSnapshot;
 
     /**
@@ -276,6 +281,8 @@ public class BlogPostEntity extends BaseEntity {
     /**
      * 再申請の承認で、写しの中身を新しい申請のスナップショットに差し替える（CMP-261207-0834）。
      * 行 ID・slug・状態・公開日時（予約を含む）・リアクション等の紐付けは変えず、version は必ず進める。
+     * 本名の写し {@code author_real_name_snapshot} は通常の更新に含めない列なので、ここでは扱わず
+     * {@code BlogPostRepository#replaceAuthorRealNameSnapshot} で書く（CMP-261217-1530 検分 P1）。
      *
      * @param publicationRequestId   新しい申請
      * @param title                  スナップショットの題名
@@ -283,17 +290,15 @@ public class BlogPostEntity extends BaseEntity {
      * @param excerpt                スナップショットの要約
      * @param coverImageUrl          スナップショットのカバー画像
      * @param visibility             承認者が決めた閲覧範囲
-     * @param authorRealNameSnapshot 承認時点の掲載先の設定で取り直した申請者の本名
      */
     public void replacePublicationContent(UUID publicationRequestId, String title, String body, String excerpt,
-                                          String coverImageUrl, Visibility visibility, String authorRealNameSnapshot) {
+                                          String coverImageUrl, Visibility visibility) {
         this.publicationRequestId = publicationRequestId;
         this.title = title;
         this.body = body;
         this.excerpt = excerpt;
         this.coverImageUrl = coverImageUrl;
         this.visibility = visibility;
-        this.authorRealNameSnapshot = authorRealNameSnapshot;
         this.readingTimeMinutes = readingTimeOf(body);
         forceVersionIncrement();
     }

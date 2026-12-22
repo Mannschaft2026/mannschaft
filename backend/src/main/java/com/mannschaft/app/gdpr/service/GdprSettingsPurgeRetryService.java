@@ -6,6 +6,8 @@ import com.mannschaft.app.appearance.event.AppearanceSettingsPurgeEventListener;
 import com.mannschaft.app.auth.event.AuthAnonymizationEventListener;
 import com.mannschaft.app.chat.event.ChatBookmarkPurgeEventListener;
 import com.mannschaft.app.cms.event.UserBlogSettingsPurgeEventListener;
+import com.mannschaft.app.event.listener.EventAuthorSnapshotPurgeEventListener;
+import com.mannschaft.app.publicview.event.PublicViewPurgeEventListener;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.contact.event.ContactRequestBlockPurgeEventListener;
 import com.mannschaft.app.dashboard.event.DashboardSettingsPurgeEventListener;
@@ -42,6 +44,8 @@ import com.mannschaft.app.scopefolder.event.MyScopeFolderPurgeEventListener;
 import com.mannschaft.app.seal.event.SealScopeDefaultsPurgeEventListener;
 import com.mannschaft.app.search.event.SearchAnonymizationEventListener;
 import com.mannschaft.app.shift.event.ShiftAvailabilityPurgeEventListener;
+import com.mannschaft.app.shiftbudget.api.ShiftBudgetPublicationPrivacyApi;
+import com.mannschaft.app.social.event.SocialAnonymizationEventListener;
 import com.mannschaft.app.timeline.event.TimelineBookmarkAnonymizationEventListener;
 import com.mannschaft.app.timetable.notes.event.TimetableNoteFieldsPurgeEventListener;
 import com.mannschaft.app.timetable.personal.event.PersonalTimetableSettingsPurgeEventListener;
@@ -85,6 +89,8 @@ public class GdprSettingsPurgeRetryService {
     private final AccountPurgeCompletionStatusRepository completionStatusRepository;
     private final Clock clock;
     private final ModuleEventResumeAuditPrivacyApi resumeAuditPrivacyApi;
+    private final ShiftBudgetPublicationPrivacyApi shiftBudgetPublicationPrivacyApi;
+    private final AccountPurgeFailureRecorder failureRecorder;
     private final AccountPurgeCompletionService completionService;
     private final EntityManager entityManager;
     private final PlatformTransactionManager transactionManager;
@@ -125,6 +131,9 @@ public class GdprSettingsPurgeRetryService {
     private final VillagePersonalSettingsPurgeEventListener villagePersonalSettingsPurgeEventListener;
     private final ActivityStatsSettingsPurgeEventListener activityStatsSettingsPurgeEventListener;
     private final ConfirmableNotificationDraftPurgeEventListener confirmableNotificationDraftPurgeEventListener;
+    private final PublicViewPurgeEventListener publicViewPurgeEventListener;
+    private final EventAuthorSnapshotPurgeEventListener eventAuthorSnapshotPurgeEventListener;
+    private final SocialAnonymizationEventListener socialAnonymizationEventListener;
 
     /** 受け付けるドメイン名の集合。不明なドメイン名は即時 IllegalArgumentException。 */
     private static final Set<String> VALID_DOMAINS =
@@ -136,7 +145,13 @@ public class GdprSettingsPurgeRetryService {
                     "seal", "schedule", "visibility",
                     "shift", "parking", "advertising", "property", "village",
                     // 確認通知の下書き・活動統計の設定・再開理由・歴代チーム紹介
-                    "confirmabledraft", "activity", "moduleevent", "member");
+                    "confirmabledraft", "activity", "moduleevent", "member",
+                    // CMP-261217-1530: 本名スナップショットの匿名化
+                    "publicview", "event",
+                    // CMP-261008-1704: 物理削除された利用者のフォロー行
+                    "social",
+                    // CMP-261203-1416: 旧公開予算操作台帳の退会者ID
+                    "shiftbudget");
 
     /** 設定専用の retry 対象か判定する。 */
     public boolean supports(String domainName) {
@@ -173,6 +188,9 @@ public class GdprSettingsPurgeRetryService {
 
         if ("moduleevent".equals(domainName)) {
             return retryResumeAudit(userId, domainName);
+        }
+        if ("shiftbudget".equals(domainName)) {
+            return retryShiftBudgetPublication(userId, domainName);
         }
 
         // ドメイン操作を実行（completionStatusRepository の更新はここでは行わない）
@@ -215,7 +233,23 @@ public class GdprSettingsPurgeRetryService {
         completionService.markDomainSuccess(event.getUserId(), "moduleevent");
     }
 
-    /** 結果更新は短いGDPR TXで原子的に行い、並行成功を古いPENDINGで上書きしない。 */
+    /** 消去の所有TXが確定し、対象行が残っていないときだけ完了を記録する。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "退会者の旧公開予算操作台帳の個人IDを消去する。停止中も退会データを残留させない")
+    @Async("purge-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onShiftBudgetAccountPurged(AccountPurgedEvent event) {
+        Long userId = event.getUserId();
+        try {
+            if (shiftBudgetPublicationPrivacyApi.eraseWithdrawnUserOperations(userId)) {
+                completionService.markDomainSuccess(userId, "shiftbudget");
+            }
+        } catch (RuntimeException failure) {
+            failureRecorder.record(userId, "shiftbudget", failure);
+            throw failure;
+        }
+    }
+
     private RetryResultResponse retryResumeAudit(Long userId, String domainName) {
         boolean succeeded;
         try {
@@ -225,7 +259,23 @@ public class GdprSettingsPurgeRetryService {
             log.warn("再開監査の強匿名化retry失敗: userId={}", userId, ex);
             succeeded = false;
         }
-        final boolean result = succeeded;
+        return recordPrivacyRetry(userId, domainName, succeeded, "retry 失敗（状態を維持）");
+    }
+
+    private RetryResultResponse retryShiftBudgetPublication(Long userId, String domainName) {
+        boolean succeeded;
+        try {
+            succeeded = shiftBudgetPublicationPrivacyApi.eraseWithdrawnUserOperations(userId);
+        } catch (RuntimeException failure) {
+            log.warn("旧公開予算操作台帳の消去retry失敗: userId={}", userId, failure);
+            return recordPrivacyRetry(userId, domainName, false, "retry 失敗（状態を維持）");
+        }
+        return recordPrivacyRetry(userId, domainName, succeeded, "終端・予約解放を待機");
+    }
+
+    /** 結果更新は短いGDPR TXで原子的に行い、並行成功を古いPENDINGで上書きしない。 */
+    private RetryResultResponse recordPrivacyRetry(
+            Long userId, String domainName, boolean succeeded, String pendingMessage) {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), UserZoneLocalDateTimeParser.SERVER_ZONE);
         return new TransactionTemplate(transactionManager).execute(status -> {
             entityManager.createQuery("""
@@ -234,12 +284,12 @@ public class GdprSettingsPurgeRetryService {
                         e.completedAt = CASE WHEN :succeeded = true AND e.status <> 'SUCCESS' THEN :now ELSE e.completedAt END,
                         e.status = CASE WHEN :succeeded = true THEN 'SUCCESS' ELSE e.status END
                     WHERE e.userId = :userId AND e.domainName = :domain
-                    """).setParameter("now", now).setParameter("succeeded", result)
+                    """).setParameter("now", now).setParameter("succeeded", succeeded)
                     .setParameter("userId", userId).setParameter("domain", domainName).executeUpdate();
             AccountPurgeCompletionStatusEntity updated = completionStatusRepository.findByUserIdAndDomainName(userId, domainName)
                     .orElseThrow(() -> new IllegalArgumentException("対象レコードが見つかりません"));
-            return new RetryResultResponse(result, domainName, updated.getStatus(), updated.getRetryCount(),
-                    result ? "retry 成功" : "retry 失敗（状態を維持）");
+            return new RetryResultResponse(succeeded, domainName, updated.getStatus(), updated.getRetryCount(),
+                    succeeded ? "retry 成功" : pendingMessage);
         });
     }
 
@@ -283,6 +333,9 @@ public class GdprSettingsPurgeRetryService {
                 case "village" -> villagePersonalSettingsPurgeEventListener.retryPurge(userId);
                 case "activity" -> activityStatsSettingsPurgeEventListener.retryPurge(userId);
                 case "confirmabledraft" -> confirmableNotificationDraftPurgeEventListener.retryPurge(userId);
+                case "publicview" -> publicViewPurgeEventListener.retryPurge(userId);
+                case "event" -> eventAuthorSnapshotPurgeEventListener.retryPurge(userId);
+                case "social" -> socialAnonymizationEventListener.retryPurge(userId);
                 default -> throw new IllegalStateException("到達不能: " + domainName);
             };
         } catch (Exception ex) {

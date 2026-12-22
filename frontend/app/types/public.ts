@@ -224,7 +224,8 @@ export interface NameDisclosureChangeLogResponse {
   oldMode: NameDisclosureMode
   newMode: NameDisclosureMode
   confirmed: boolean
-  changedBy: number
+  /** 変更者のユーザーID。変更者が退会して強匿名化された履歴では null。 */
+  changedBy: number | null
   changedAt: string
 }
 

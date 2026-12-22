@@ -190,21 +190,42 @@ public class SharedFolderAccessGuard {
      * TEAM / ORGANIZATION は当該スコープ、大会系は主催組織の ORGANIZATION ロールで判定する。</p>
      */
     public void applyMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
+        if (!satisfiesMinVisibleRole(folder, role, userId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * {@link #applyMinVisibleRole} の真偽版（判定を一か所に保つ）。Entity を引数に取るため同一パッケージ内
+     * （{@link SharedFileScopedAccess}）からのみ使う（D-1 API 境界）。
+     */
+    boolean satisfiesMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
         if (role == null) {
-            return;
+            return true;
         }
         if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
+            return true;
         }
         RoleScope scope = resolveRoleScope(folder);
         if (scope == null) {
-            return;
+            return true;
         }
-        boolean ok = accessControlService.hasRoleOrAbove(
+        return accessControlService.hasRoleOrAbove(
                 userId, scope.scopeId(), scope.scopeType(), role.toRequiredRoleName());
-        if (!ok) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
+    }
+
+    /**
+     * TEAM / ORGANIZATION フォルダの<b>基本認可</b>の真偽版（{@link #authorizeBaseView} の TEAM・ORGANIZATION 分岐と同一判定:
+     * 親チーム上限つきのスコープ在籍）。それ以外のスコープ種別は呼び出し側の誤りとして例外にする。
+     * Entity を引数に取るため同一パッケージ内（{@link SharedFileScopedAccess}）からのみ使う（D-1 API 境界）。
+     */
+    boolean canViewTeamOrOrganizationBase(SharedFolderEntity folder, Long userId) {
+        return switch (folder.getScopeType()) {
+            case TEAM -> scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION ->
+                    scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
+            default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のフォルダ: " + folder.getScopeType());
+        };
     }
 
     /**

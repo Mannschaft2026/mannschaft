@@ -17,8 +17,6 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.RevisionResponse;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdatePublicVisibleResponse;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
@@ -70,11 +68,11 @@ import java.util.stream.Collectors;
  * <p>記事 CRUD・公開制御を担当する。リファクタリング第10弾で次のサブサービスへ責務分離した:
  * <ul>
  *   <li>{@link BlogPostRevisionService} — リビジョン履歴の取得/復元/保存</li>
- *   <li>{@link BlogPostShareService} — 共有・プレビュートークン</li>
+ *   <li>{@link BlogPostShareService} — プレビュートークン（旧共有は CMP-261216-1649 で撤去）</li>
  * </ul>
  *
  * <p>本クラスは Controller から呼ばれる public シグネチャを完全維持し、
- * リビジョン・共有系のメソッドは委譲先サブサービスへそのまま転送する。
+ * リビジョン・プレビュートークン系のメソッドは委譲先サブサービスへそのまま転送する。
  */
 @Slf4j
 @Service
@@ -289,7 +287,21 @@ public class BlogPostService {
     public BlogPostResponse getMyPostById(Long postId, Long userId) {
         BlogPostEntity entity = postRepository.findByIdAndAuthorIdAndDeletedAtIsNull(postId, userId)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
-        return cmsMapper.toBlogPostResponse(entity);
+        return cmsMapper.toBlogPostResponse(entity).toBuilder()
+                .identity(entity.getSocialProfileId() != null ? "SOCIAL_PROFILE" : "REAL_NAME")
+                .build();
+    }
+
+    /**
+     * FOLLOWERS_ONLY を選べるのは実名の個人ブログ記事だけ（CMP-261008-1704 §2.1・AC-11）。
+     * チーム・組織の記事と、匿名名義（social_profile_id あり）の記事は 400。
+     */
+    private static void assertFollowersOnlyAllowed(Visibility visibility, Long teamId, Long organizationId,
+                                                   Long socialProfileId) {
+        if (visibility == Visibility.FOLLOWERS_ONLY
+                && (teamId != null || organizationId != null || socialProfileId != null)) {
+            throw new BusinessException(CmsErrorCode.FOLLOWERS_ONLY_NOT_ALLOWED);
+        }
     }
 
     /**
@@ -400,6 +412,8 @@ public class BlogPostService {
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
                 : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
 
+        assertFollowersOnlyAllowed(visibility, resolvedTeamId, resolvedOrgId, request.getSocialProfileId());
+
         // チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
         // （掲載申請モデル。CMP-261207-0832。MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN・SUPPORTER・非所属・
         // SYSTEM_ADMIN 単独は 403。部員は個人ブログに書いて掲載申請する）。判定は書込の門と同じ。
@@ -507,6 +521,11 @@ public class BlogPostService {
 
         Visibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
+        if (request.getVisibility() != null) {
+            // 明示された visibility を検証する（未送信なら現在値を維持するので対象外）
+            assertFollowersOnlyAllowed(visibility, entity.getTeamId(), entity.getOrganizationId(),
+                    entity.getSocialProfileId());
+        }
         PostPriority priority = request.getPriority() != null
                 ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : entity.getPriority();
         // 自分自身は除外して判定する。DB 照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと
@@ -618,6 +637,8 @@ public class BlogPostService {
     public BlogPostResponse duplicatePost(Long id, Long userId) {
         BlogPostEntity original = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, original, userId);
+        assertFollowersOnlyAllowed(original.getVisibility(), original.getTeamId(), original.getOrganizationId(),
+                original.getSocialProfileId());
         String newSlug = uniqueSlug(original.getTeamId(), original.getOrganizationId(), original.getUserId(),
                 generateSlug(original.getTitle() + "-copy"));
         short readingTime = calculateReadingTime(original.getBody());
@@ -856,22 +877,6 @@ public class BlogPostService {
         return cmsMapper.toBlogPostResponseList(filtered).stream()
                 .map(this::stripBody)
                 .collect(Collectors.toList());
-    }
-
-    /**
-     * 個人ブログ記事をチーム/組織に共有する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public SharePostResponse sharePost(Long postId, Long userId, SharePostRequest request) {
-        return shareService.sharePost(postId, userId, request);
-    }
-
-    /**
-     * 共有を取り消す（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
-     */
-    @Transactional
-    public void revokeShare(Long postId, Long shareId, Long userId) {
-        shareService.revokeShare(postId, shareId, userId);
     }
 
     /**
