@@ -8,6 +8,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
 import com.mannschaft.app.publicview.error.PublicViewErrorCode;
+import com.mannschaft.app.publicview.service.PublicPostCommentResponseAssembler;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -61,6 +62,7 @@ public class PublicPostCommentController {
 
     private final PublicPostCommentService commentService;
     private final BlogPostIdReadGate blogPostIdReadGate;
+    private final PublicPostCommentResponseAssembler responseAssembler;
 
     /**
      * 指定した公開投稿のコメント一覧を取得する（未ログインでも閲覧可能）。
@@ -93,12 +95,16 @@ public class PublicPostCommentController {
             description = "未ログインでも実行可能。公開ページの記事詳細で見える BlogPost（public_visible=true・"
                     + "visibility=PUBLIC・status=PUBLISHED で、チームまたは組織が公開状態〔PUBLIC・ACTIVE・未アーカイブ・"
                     + "未削除〕、titleHidden の有料ゲートを満たすもの。個人記事は対象外）のコメント一覧を返す。"
-                    + " それ以外は不存在と同一の 404（PUBLIC_008）。")
+                    + " それ以外は不存在と同一の 404（PUBLIC_008）。"
+                    + " 応答に作者のユーザー ID は含めず、閲覧者が有効な投稿者本人かどうかを mine で返す"
+                    + "（未ログイン・他人・退会者の投稿は false）。")
     public ResponseEntity<Page<PublicPostCommentResponse>> getComments(
             @PathVariable Long postId,
             @PageableDefault(size = 20) Pageable pageable) {
-        assertCommentTarget(postId, SecurityUtils.getCurrentUserIdOrNull());
-        return ResponseEntity.ok(commentService.getComments(postId, pageable));
+        Long viewerUserId = SecurityUtils.getCurrentUserIdOrNull();
+        assertCommentTarget(postId, viewerUserId);
+        // CMP-261218-1621: 作者の表示名・有効判定と mine は、サービスの取引が閉じた後に組み立てる（作者 ID は返さない）
+        return ResponseEntity.ok(responseAssembler.toResponses(commentService.getComments(postId, pageable), viewerUserId));
     }
 
     /**
@@ -124,7 +130,7 @@ public class PublicPostCommentController {
             description = "ログイン済みユーザーのみ実行可能。"
                     + " 対象投稿が公開ページの記事詳細で見えない場合（不存在・非公開・スコープが公開状態でない・"
                     + "titleHidden で未課金・個人記事）は不存在と同一の 404（PUBLIC_008）。"
-                    + " 未ログインの場合は 401。")
+                    + " 未ログインの場合は 401。応答に作者のユーザー ID は含めず、mine=true を返す。")
     public ResponseEntity<PublicPostCommentResponse> postComment(
             @PathVariable Long postId,
             @RequestBody @Valid PublicPostCommentRequest request,
