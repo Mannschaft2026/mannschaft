@@ -297,4 +297,31 @@ describe('CMP-261014-1426 基準日はチームのタイムゾーン', () => {
     await mountPage()
     expect(mocks.loadAll).toHaveBeenCalledExactlyOnceWith('team-a', 10, expected)
   })
+
+  // 端末の TZ がどこでも、+14 と -11 の両方の「今日」には一致しない。
+  it.each([
+    ['Pacific/Kiritimati', '2027-01-01'],
+    ['Pacific/Pago_Pago', '2026-12-31'],
+  ])('登録ダイアログの適用開始日の初期値はチーム TZ %s の今日（%s）', async (timezone, expected) => {
+    applyDatePickerManualInputFix(DatePicker)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+    mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone } })
+    mocks.setHourlyRate.mockResolvedValue({})
+    const wrapper = await mountPage(true)
+    try {
+      await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+      const input = wrapper.getComponent(DatePicker).get('input').element as HTMLInputElement
+      expect(input.value).toBe(expected)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+        userId: 7,
+        hourlyRate: 1200,
+        effectiveFrom: expected,
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
