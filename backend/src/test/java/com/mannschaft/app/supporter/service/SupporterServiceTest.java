@@ -128,8 +128,7 @@ class SupporterServiceTest {
                     .willReturn(false);
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(false)));
-            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    "TEAM", 20L, 10L, SupporterApplicationStatus.PENDING)).willReturn(false);
+            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserId("TEAM", 20L, 10L)).willReturn(false);
             given(applicationRepository.save(any(SupporterApplicationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
@@ -152,14 +151,61 @@ class SupporterServiceTest {
         }
 
         @Test
-        @DisplayName("PENDING 申請が既にある → SUPPORTER_001 例外")
+        @DisplayName("CMP-261010-1127: 在籍中の 409 SUPPORTER_002 は自己登録の関所より前に返す（関所を呼ばない）")
+        void alreadyMember_beforeSelfRegistrationGuard() {
+            given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.ORGANIZATION, 20L))
+                    .willReturn(true);
+
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "ORGANIZATION", 20L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", SupporterErrorCode.SUPPORTER_002);
+            verify(membersOnlyTeamEntryGuard, never()).lockUsersThenAssertSelfRegistrationAllowed(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261010-1127: 自己登録の関所が拒否すれば申請も在籍も作らない（承認用の 0159 の関所は呼ばない）")
+        void selfRegistrationGuardRejects_noWrites() {
+            given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.ORGANIZATION, 20L))
+                    .willReturn(false);
+            org.mockito.BDDMockito.willThrow(new BusinessException(
+                            com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001))
+                    .given(membersOnlyTeamEntryGuard).lockUsersThenAssertSelfRegistrationAllowed("ORGANIZATION", 20L, 10L);
+
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "ORGANIZATION", 20L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode",
+                            com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001);
+            verify(membershipService, never()).join(any());
+            verify(applicationRepository, never()).save(any());
+            verify(membersOnlyTeamEntryGuard, never()).lockUsersThenAssertSupporterEntryAllowed(any(), any(Long[].class));
+        }
+
+        @Test
+        @DisplayName("CMP-261010-1127 検分: users 行のロック後の在籍の読み直しで在籍済みなら 409 SUPPORTER_002（申請も在籍も作らない）")
+        void enrolledWhileWaitingForUserLock_conflict() {
+            given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L)).willReturn(false);
+            given(membershipService.isActiveMember(10L, ScopeType.TEAM, 20L)).willReturn(true);
+
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", SupporterErrorCode.SUPPORTER_002);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipRepository,
+                    membershipService);
+            order.verify(membershipRepository).existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSelfRegistrationAllowed("TEAM", 20L, 10L);
+            order.verify(membershipService).isActiveMember(10L, ScopeType.TEAM, 20L);
+            verify(membershipService, never()).join(any());
+            verify(applicationRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("申請行が既にある（CMP-261010-1127 以降はステータスを問わない）→ SUPPORTER_001 例外")
         void alreadyPending_throws() {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L))
                     .willReturn(false);
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(false)));
-            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    "TEAM", 20L, 10L, SupporterApplicationStatus.PENDING)).willReturn(true);
+            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserId("TEAM", 20L, 10L)).willReturn(true);
 
             assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
                     .isInstanceOf(BusinessException.class)
@@ -336,7 +382,7 @@ class SupporterServiceTest {
 
             service.approve(1L, "ORGANIZATION", 30L);
 
-            org.mockito.Mockito.verifyNoInteractions(membersOnlyTeamEntryGuard);
+            verify(membersOnlyTeamEntryGuard, never()).lockUsersThenAssertSupporterEntryAllowed(any(), any(Long[].class));
         }
     }
 
@@ -425,7 +471,7 @@ class SupporterServiceTest {
         }
 
         @Test
-        @DisplayName("follow()（自動承認）: 申請者の users 行 → チーム行（関所）→ join")
+        @DisplayName("follow()（自動承認）: 申請者の users 行 → チーム行（自己登録の関所。CMP-261010-1127）→ join")
         void 自動承認フォローもusersからteams() {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L)).willReturn(false);
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
@@ -434,7 +480,7 @@ class SupporterServiceTest {
             judged(general(10L), () -> service.follow(10L, "TEAM", 20L));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
-            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSelfRegistrationAllowed("TEAM", 20L, 10L);
             order.verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }

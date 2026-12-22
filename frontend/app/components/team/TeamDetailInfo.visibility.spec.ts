@@ -37,6 +37,11 @@ vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => ({ getVisibilityC
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: mocks.success, error: mocks.error }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
 vi.mock('~/composables/useMatchingApi', () => ({ useMatchingApi: () => ({ getPrefectures: vi.fn().mockResolvedValue({ data: [] }), getCities: vi.fn() }) }))
+// CMP-261010-1127: 基本情報がサポーター受け入れのスイッチのためにゲート（useExtendedScopeOpen）を読む。この spec の対象外なので閉鎖で固定する
+vi.mock('~/composables/useRouteAvailability', async () => {
+  const { computed } = await import('vue')
+  return { useExtendedScopeOpen: () => computed(() => false) }
+})
 vi.stubGlobal('useTeamApi', () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }))
 vi.stubGlobal('useNotification', () => ({ success: mocks.success, error: mocks.error }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
@@ -67,7 +72,7 @@ async function mountInfo(over: Record<string, unknown> = {}, locale: keyof typeo
       teamId: 'team-a', name: 'A', nameKana: null, nickname1: null, nickname2: null, template: 'CLUB', templateLabel: 'Club',
       prefecture: null, city: null, prefectureCode: null, cityCode: null, visibility: 'PUBLIC', visibilityLabel: 'Public',
       memberCount: 1, teamFriendCount: 0, supporterCount: 0, supporterEnabled: true, description: null, isAdmin: true,
-      canEditVisibility: true, mapEmbedUrl: null, timezone: 'Asia/Tokyo', ...over,
+      canEditVisibility: true, mapEmbedUrl: null, timezone: 'Asia/Tokyo', version: 7, reloadDetail: async () => 'ok' as const, ...over,
     },
     global: {
       plugins: [createI18n({ legacy: false, locale, messages })],
