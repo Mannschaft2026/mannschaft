@@ -3,9 +3,11 @@ package com.mannschaft.app.billing.invoice;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
@@ -42,9 +44,10 @@ class DedicatedBillingInvoiceProjectionTest {
     private final BillingInvoiceJpaRepository invoices = mock(BillingInvoiceJpaRepository.class);
     private final BillingInvoiceLineJpaRepository lines = mock(BillingInvoiceLineJpaRepository.class);
     private final StripeSubscriptionMetadataVerifier metadata = mock(StripeSubscriptionMetadataVerifier.class);
+    private final StripeInvoiceRetriever retriever = mock(StripeInvoiceRetriever.class);
+    private final StripeBillingPayloadParser parser = new StripeBillingPayloadParser(new ObjectMapper());
     private final BillingInvoiceProjectionService service = new BillingInvoiceProjectionService(
-            mock(StripeBillingPayloadParser.class), customers, contracts, mock(BillingPriceBandVersionRepository.class),
-            invoices, lines, metadata, mock(StripeInvoiceRetriever.class));
+            parser, customers, contracts, mock(BillingPriceBandVersionRepository.class), invoices, lines, metadata, retriever);
     private final BillingContractEntity contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.ORG)
             .scopeId(OWNER_SCOPE).organizationId(OWNER_SCOPE).billingCustomerId(logicalCustomerId)
             .pspCustomerRef(DEDICATED).handoverRequestId(handoverId).initialCardRegistrationId(UUID.randomUUID())
@@ -101,6 +104,56 @@ class DedicatedBillingInvoiceProjectionTest {
                 .isEqualTo(ContractSource.DEDICATED_PROJECTION_ONLY);
         assertThat(contract.getStatus()).isEqualTo(ContractStatus.PENDING_HANDOVER);
         assertThat(contract.getPspSubscriptionRef()).isNull();
+    }
+
+    @Test
+    void basilPaidInvoiceProjectsExactTaxBeforeDedicatedSubscriptionBinding() {
+        contract.setPspSubscriptionRef(null);
+        contract.setStatus(ContractStatus.PENDING_HANDOVER);
+        when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(DEDICATED))
+                .thenReturn(List.of(contract));
+        when(metadata.matchesDedicatedSubscription(SUBSCRIPTION, DEDICATED, contractId, handoverId)).thenReturn(true);
+        when(customers.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
+                logicalCustomerId, EntitlementScopeKind.ORG, OWNER_SCOPE, "ACTIVE")).thenReturn(Optional.of(owner(OWNER_SCOPE)));
+        when(invoices.saveAndFlush(any())).thenAnswer(call -> {
+            BillingInvoiceEntity row = call.getArgument(0);
+            row.setId(UUID.randomUUID());
+            return row;
+        });
+        String invoice = """
+                {"id":"in_contract","object":"invoice","customer":"cus_contract","status":"paid",
+                 "billing_reason":"subscription_create","currency":"jpy","subtotal":3000,"subtotal_excluding_tax":2727,
+                 "total":3000,"total_taxes":[{"amount":273,"tax_behavior":"inclusive","taxable_amount":2727}],
+                 "parent":{"type":"subscription_details","subscription_details":{"subscription":"sub_contract"}},
+                 "lines":{"has_more":false,"data":[{"id":"il_contract","description":"チーム契約","quantity":1,"amount":3000,
+                    "taxes":[{"amount":273,"tax_behavior":"inclusive","taxable_amount":2727}],
+                    "pricing":{"price_details":{"price":"price_contract"}},
+                    "parent":{"type":"subscription_item_details","subscription_item_details":{"proration":false}}}]}}
+                """;
+        var incoming = parser.parseInvoice("""
+                {"api_version":"2025-07-30.basil","data":{"object":%s}}
+                """.formatted(invoice)).orElseThrow();
+        assertThat(incoming.subscriptionRef()).isEqualTo(SUBSCRIPTION);
+        assertThat(incoming.linesComplete()).isFalse();
+        assertThat(parser.parseInvoiceObject(invoice.replace("\"parent\":{\"type\":\"subscription_details\"",
+                "\"subscription\":\"sub_other\",\"parent\":{\"type\":\"subscription_details\""))
+                .orElseThrow().subscriptionRef()).isNull();
+        String completed = invoice
+                .replace("\"taxes\":[{\"amount\":273,\"tax_behavior\":\"inclusive\",\"taxable_amount\":2727}]",
+                        "\"tax_amounts\":[{\"amount\":273,\"inclusive\":true}],"
+                                + "\"tax_rates\":[{\"percentage\":10.0,\"display_name\":\"消費税\"}]");
+        when(retriever.retrieve(INVOICE)).thenReturn(parser.parseInvoiceObject(completed));
+        var resolved = service.resolveOwner(incoming).orElseThrow();
+        assertThat(resolved.source()).isEqualTo(ContractSource.DEDICATED_PROJECTION_ONLY);
+        service.project(incoming, resolved, "invoice.paid", 200L);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(BillingInvoiceEntity.class);
+        verify(invoices).saveAndFlush(captured.capture());
+        assertThat(captured.getValue().getBillingCustomerId()).isEqualTo(logicalCustomerId);
+        assertThat(captured.getValue().getStatus()).isEqualTo("PAID");
+        assertThat(captured.getValue().getSubtotalAmount()).isEqualTo(2727L);
+        assertThat(captured.getValue().getTaxAmount()).isEqualTo(273L);
+        assertThat(captured.getValue().getTotalAmount()).isEqualTo(3000L);
     }
 
     @Test

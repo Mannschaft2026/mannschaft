@@ -199,19 +199,27 @@ public class StripeBillingPayloadParser {
         }
         // lines list が存在し、かつ has_more=false のときだけ「全明細を受け取った」と言える。
         // list そのものが無い payload は完全性を主張できないので不完全として扱う（fail-safe）。
-        boolean linesComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false);
+        // Basil の line.taxes は税率 ID のみを返す。正規の再取得経路で税率・名称まで揃える。
+        boolean linesComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false)
+                && lines.stream().noneMatch(line -> line.taxAmount() != 0L
+                        && (line.taxRateBasisPoints() == null || line.taxName() == null));
+        Long legacyTax = longOrNull(node, "tax");
+        long tax = legacyTax == null ? sumAmounts(node.path("total_taxes")) : legacyTax;
+        Long subtotalExcludingTax = longOrNull(node, "subtotal_excluding_tax");
+        long subtotal = tax != 0L && subtotalExcludingTax != null
+                ? subtotalExcludingTax : node.path("subtotal").asLong(0L);
         JsonNode address = node.path("customer_address");
         String addressJson = address.isMissingNode() || address.isNull() ? null : address.toString();
         return new InvoiceView(
                 text(node, "id"),
                 text(node, "customer"),
-                text(node, "subscription"),
+                invoiceSubscriptionRef(node),
                 text(node, "status"),
                 text(node, "billing_reason"),
                 text(node, "currency"),
-                node.path("subtotal").asLong(0L),
+                subtotal,
                 sumAmounts(node.path("total_discount_amounts")),
-                node.path("tax").asLong(0L),
+                tax,
                 node.path("total").asLong(0L),
                 longOrNull(node, "period_start"),
                 longOrNull(node, "period_end"),
@@ -222,11 +230,29 @@ public class StripeBillingPayloadParser {
                 linesComplete);
     }
 
+    private String invoiceSubscriptionRef(JsonNode node) {
+        JsonNode legacyRef = node.path("subscription");
+        String legacy = legacyRef.isTextual() && !legacyRef.textValue().isBlank() ? legacyRef.textValue() : null;
+        JsonNode parent = node.path("parent");
+        if (parent.isMissingNode() || parent.isNull()) {
+            return legacy;
+        }
+        if (!"subscription_details".equals(text(parent, "type"))) {
+            return null;
+        }
+        JsonNode nestedRef = parent.path("subscription_details").path("subscription");
+        String nested = nestedRef.isTextual() && !nestedRef.textValue().isBlank() ? nestedRef.textValue() : null;
+        return legacy == null || legacy.equals(nested) ? nested : null;
+    }
+
     private InvoiceLineView toLine(JsonNode l) {
         JsonNode taxAmounts = l.path("tax_amounts");
-        long taxAmount = sumAmounts(taxAmounts);
-        boolean inclusive = taxAmounts.isArray() && !taxAmounts.isEmpty()
-                && taxAmounts.get(0).path("inclusive").asBoolean(false);
+        JsonNode taxes = l.path("taxes");
+        boolean legacyTaxes = taxAmounts.isArray();
+        long taxAmount = sumAmounts(legacyTaxes ? taxAmounts : taxes);
+        boolean inclusive = legacyTaxes ? !taxAmounts.isEmpty()
+                && taxAmounts.get(0).path("inclusive").asBoolean(false)
+                : taxes.isArray() && !taxes.isEmpty() && "inclusive".equals(text(taxes.get(0), "tax_behavior"));
 
         Integer basisPoints = null;
         String taxName = null;
