@@ -22,7 +22,7 @@ onMounted(() => {
     const saved = sessionStorage.getItem(storageKey.value)
     if (saved) {
       const state = JSON.parse(saved) as { quote: CampaignQuote; checkoutKey: string }
-      if (Date.parse(state.quote.expiresAt) > Date.now() && state.quote.campaignDiscount) { quote.value = state.quote; checkoutKey = state.checkoutKey }
+      if (Date.parse(state.quote.expiresAt) > Date.now() && state.quote.campaignDiscount?.initialRegularTotal && state.quote.campaignDiscount?.nextRegularTotal) { quote.value = state.quote; checkoutKey = state.checkoutKey }
       else sessionStorage.removeItem(storageKey.value)
     }
   } catch { sessionStorage.removeItem(storageKey.value) }
@@ -48,7 +48,7 @@ async function loadQuote() {
     quoteKey ||= crypto.randomUUID()
     const response = await api.quote({ scopeKind: props.scopeKind, scopeId, productKind: props.productKind, productKey: props.productKey, couponCode: code.value.trim() }, quoteKey)
     if (current !== generation) return
-    if (!response.data.campaignDiscount) throw new Error('discount not applied')
+    if (!response.data.campaignDiscount?.initialRegularTotal || !response.data.campaignDiscount?.nextRegularTotal) throw new Error('discount not applied')
     quote.value = response.data; checkoutKey = crypto.randomUUID()
     sessionStorage.setItem(storageKey.value, JSON.stringify({ quote: quote.value, checkoutKey }))
   } catch { failed.value = true }
@@ -75,9 +75,7 @@ async function start() {
     <Button :label="t('campaignPurchase.quote')" :disabled="busy || !code.trim()" @click="loadQuote" />
     <div v-if="failed" role="alert">{{ t('campaignPurchase.failed') }}</div>
     <div v-if="quote">
-      <p>{{ t('campaignPurchase.initial') }}: {{ quote.initialTotal.amountIncludingTax }} {{ quote.initialTotal.currency }}</p>
-      <p>{{ t('campaignPurchase.next') }}: {{ quote.nextMonthlyTotal.amountIncludingTax }} {{ quote.nextMonthlyTotal.currency }}</p>
-      <p>{{ t('campaignPurchase.discount') }}: {{ quote.campaignDiscount?.initialDiscountAmount }} / {{ quote.campaignDiscount?.nextDiscountAmount }} {{ quote.initialTotal.currency }}</p>
+      <BillingCampaignAmountBreakdown v-if="quote.campaignDiscount?.initialRegularTotal && quote.campaignDiscount?.nextRegularTotal" :initial="quote.initialTotal" :next="quote.nextMonthlyTotal" :discount="quote.campaignDiscount" />
       <p>{{ t('campaignPurchase.expires') }}: {{ quote.expiresAt }}</p>
       <Button :label="t('campaignPurchase.setup')" :disabled="busy" @click="start" />
     </div>

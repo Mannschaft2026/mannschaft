@@ -4010,7 +4010,22 @@
     "retryHelp": "저장 결과를 알 수 없습니다. 같은 작업을 다시 시도하세요.",
     "retrySame": "같은 작업 재시도",
     "refreshExact": "이 캠페인 새로고침",
-    "latest": "확인된 상태"
+    "latest": "확인된 상태",
+    "lifecycleNotice": "게시 요건을 충족하는 캠페인을 관리합니다.",
+    "lifecycleFailed": "결과를 확인할 수 없습니다. 같은 작업을 다시 시도하세요.",
+    "publishConfirm": "게시하시겠습니까?",
+    "stopConfirm": "신규 접수를 중지하시겠습니까?",
+    "codeOnce": "코드는 한 번만 표시됩니다. 안전하게 보관하세요.",
+    "codeUnavailable": "코드를 확인할 수 없습니다. 중지 후 새 버전을 게시하세요.",
+    "close": "닫기",
+    "publish": "게시",
+    "stop": "중지",
+    "usages": "사용 현황",
+    "emptyUsages": "사용 내역 없음",
+    "scopeId": "범위 ID",
+    "amount": "금액",
+    "currency": "통화",
+    "createdAt": "생성일"
   },
   "campaignPurchase": {
     "useCode": "할인 코드 사용",
@@ -4027,6 +4042,10 @@
     "confirm": "금액 확인 및 동의",
     "continue": "결제 계속",
     "refresh": "상태 새로고침",
-    "discount": "할인액 (첫 결제 / 다음 결제)"
+    "discount": "할인액 (첫 결제 / 다음 결제)",
+    "regular": "정상 금액",
+    "discountLabel": "할인액",
+    "tax": "세금",
+    "total": "합계"
   }
 }

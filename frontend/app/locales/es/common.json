@@ -4010,7 +4010,22 @@
     "retryHelp": "El resultado del guardado es desconocido. Reintenta la misma operación.",
     "retrySame": "Reintentar la misma operación",
     "refreshExact": "Actualizar esta campaña",
-    "latest": "Estado confirmado"
+    "latest": "Estado confirmado",
+    "lifecycleNotice": "Gestiona campañas que cumplen los requisitos de publicación.",
+    "lifecycleFailed": "No se pudo confirmar la operación. Reintenta la misma operación.",
+    "publishConfirm": "¿Publicar esta campaña?",
+    "stopConfirm": "¿Dejar de aceptar nuevos usos?",
+    "codeOnce": "El código se muestra una sola vez. Guárdalo de forma segura.",
+    "codeUnavailable": "El código no está disponible. Detén y publica una nueva revisión.",
+    "close": "Cerrar",
+    "publish": "Publicar",
+    "stop": "Detener",
+    "usages": "Uso",
+    "emptyUsages": "Sin usos",
+    "scopeId": "ID del ámbito",
+    "amount": "Importe",
+    "currency": "Moneda",
+    "createdAt": "Creado"
   },
   "campaignPurchase": {
     "useCode": "Usar código de descuento",
@@ -4027,6 +4042,10 @@
     "confirm": "Confirmar importes",
     "continue": "Continuar con el pago",
     "refresh": "Actualizar estado",
-    "discount": "Descuento (inicial / siguiente)"
+    "discount": "Descuento (inicial / siguiente)",
+    "regular": "Total habitual",
+    "discountLabel": "Descuento",
+    "tax": "Impuestos",
+    "total": "Total"
   }
 }

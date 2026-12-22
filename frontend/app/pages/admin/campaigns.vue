@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CampaignDraft, DiscountCampaignResponse } from '~/types/campaign'
+import type { CampaignDraft, CampaignUsage, DiscountCampaignResponse } from '~/types/campaign'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 const { t } = useI18n()
@@ -16,6 +16,57 @@ const pending = ref<Pending | null>(null)
 const saveUnknown = computed(() => pending.value !== null)
 const refreshed = ref<DiscountCampaignResponse | null>(null)
 const selected = ref<DiscountCampaignResponse | null>(null)
+const lifecycle = ref<{ kind: 'publish' | 'stop'; id: string; version: number; key: string } | null>(null)
+const publication = ref<{ code: string | null; maskedCode: string } | null>(null)
+const usageCampaign = ref<string | null>(null)
+const usageRows = ref<CampaignUsage[]>([])
+const usageCursor = ref<string | null>(null)
+const usageFailed = ref(false)
+const usageLoading = ref(false)
+async function runLifecycle() {
+  if (!lifecycle.value || submitting.value) return
+  const op = lifecycle.value
+  submitting.value = true
+  try {
+    if (op.kind === 'publish') {
+      const result = await api.publish(op.id, op.version, op.key)
+      publication.value = result.data
+    } else await api.stop(op.id, op.version, op.key)
+    lifecycle.value = null
+    await load()
+  } catch { showError(t('campaigns.lifecycleFailed')) }
+  finally { submitting.value = false }
+}
+async function refreshLifecycle() {
+  if (!lifecycle.value || submitting.value) return
+  const op = lifecycle.value
+  submitting.value = true
+  try {
+    const result = await api.getCampaign(op.id)
+    refreshed.value = result.data
+    if (op.kind === 'publish' && result.data.status === 'PUBLISHED') publication.value = { code: null, maskedCode: '—' }
+    lifecycle.value = null
+    await load()
+  } catch { showError(t('campaigns.loadFailed')) }
+  finally { submitting.value = false }
+}
+function startLifecycle(kind: 'publish' | 'stop', item: DiscountCampaignResponse) {
+  if (lifecycle.value || pending.value || submitting.value) return
+  if (!window.confirm(t(kind === 'publish' ? 'campaigns.publishConfirm' : 'campaigns.stopConfirm'))) return
+  lifecycle.value = { kind, id: item.id, version: item.version, key: crypto.randomUUID() }
+  void runLifecycle()
+}
+async function loadUsages(id: string, next?: string) {
+  if (usageLoading.value) return
+  if (!next) { usageCampaign.value = id; usageRows.value = []; usageCursor.value = null }
+  usageLoading.value = true; usageFailed.value = false
+  try {
+    const result = await api.usages(id, next)
+    usageRows.value = next ? [...usageRows.value, ...result.data] : result.data
+    usageCursor.value = result.meta.hasNext ? result.meta.nextCursor : null
+  } catch { usageFailed.value = true }
+  finally { usageLoading.value = false }
+}
 const form = ref({ name: '', products: [{ productKind: 'PLAN' as 'PLAN' | 'ADDON', productKey: '' }], scopeKinds: ['ORG'] as ('USER' | 'TEAM' | 'ORG')[], startsAt: '', endsAt: '', discountBps: 1000, duration: 'FIRST_INVOICE' as 'FIRST_INVOICE' | 'MONTHS', months: 1, usageLimit: '' })
 
 // 入力は JST の暦時刻。表示環境のタイムゾーンに依存せず UTC に変換する。
@@ -101,13 +152,15 @@ onMounted(() => load())
 <template>
   <div class="mx-auto max-w-6xl">
     <PageHeader :title="t('campaigns.title')" />
-    <p class="mb-4">{{ t('campaigns.draftOnly') }}</p>
+    <p class="mb-4">{{ t('campaigns.lifecycleNotice') }}</p>
+    <div v-if="lifecycle" role="alert">{{ t('campaigns.lifecycleFailed') }} <Button :label="t('campaigns.retrySame')" :disabled="submitting" @click="runLifecycle" /><Button :label="t('campaigns.refreshExact')" :disabled="submitting" @click="refreshLifecycle" /></div>
+    <div v-if="publication" role="status"><p>{{ t('campaigns.codeOnce') }}</p><code>{{ publication.code ?? publication.maskedCode }}</code><p v-if="!publication.code">{{ t('campaigns.codeUnavailable') }}</p><Button :label="t('campaigns.close')" @click="publication = null" /></div>
     <div v-if="saveUnknown" role="alert">{{ t('campaigns.retryHelp') }}
       <Button :label="t('campaigns.retrySame')" :disabled="submitting" @click="retryPending" />
       <Button v-if="pending?.kind === 'update'" :label="t('campaigns.refreshExact')" :disabled="submitting" @click="refreshPendingUpdate" />
     </div>
     <p v-if="refreshed" role="status">{{ t('campaigns.latest') }}: {{ refreshed.name }} · {{ refreshed.id }} · v{{ refreshed.version }} · {{ refreshed.status }}</p>
-    <Button :label="t('campaigns.create')" :disabled="saveUnknown" @click="open()" />
+    <Button :label="t('campaigns.create')" :disabled="saveUnknown || !!lifecycle" @click="open()" />
     <PageLoading v-if="loading" />
     <div v-else-if="failed" role="alert">{{ t('campaigns.loadFailed') }} <Button :label="t('campaigns.retry')" @click="load()" /></div>
     <DataTable v-else :value="campaigns" data-key="id">
@@ -115,9 +168,20 @@ onMounted(() => load())
       <Column field="name" :header="t('campaigns.name')" />
       <Column field="status" :header="t('campaigns.status')" />
       <Column field="discountBps" :header="t('campaigns.bps')" />
-      <Column :header="t('campaigns.actions')"><template #body="{ data }"><Button v-if="data.status === 'DRAFT'" :label="t('campaigns.edit')" :disabled="saveUnknown" @click="open(data)" /></template></Column>
+      <Column :header="t('campaigns.actions')"><template #body="{ data }">
+        <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.edit')" :disabled="saveUnknown || !!lifecycle" @click="open(data)" />
+        <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.publish')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('publish', data)" />
+        <Button v-if="data.status === 'PUBLISHED'" :label="t('campaigns.stop')" :disabled="saveUnknown || !!lifecycle" @click="startLifecycle('stop', data)" />
+        <Button :label="t('campaigns.usages')" @click="loadUsages(data.id)" />
+      </template></Column>
     </DataTable>
     <Button v-if="cursor && !failed" :label="t('campaigns.more')" :disabled="loading" @click="load(cursor)" />
+    <section v-if="usageCampaign" class="mt-4">
+      <h2>{{ t('campaigns.usages') }}: {{ usageCampaign }}</h2>
+      <div v-if="usageFailed" role="alert">{{ t('campaigns.loadFailed') }} <Button :label="t('campaigns.retry')" @click="loadUsages(usageCampaign)" /></div>
+      <DataTable v-else :value="usageRows" data-key="id"><template #empty>{{ t('campaigns.emptyUsages') }}</template><Column field="scopeKind" :header="t('campaigns.scope')" /><Column field="scopeId" :header="t('campaigns.scopeId')" /><Column field="productKey" :header="t('campaigns.productKey')" /><Column field="status" :header="t('campaigns.status')" /><Column field="expectedAmount" :header="t('campaigns.amount')" /><Column field="currency" :header="t('campaigns.currency')" /><Column field="createdAt" :header="t('campaigns.createdAt')" /></DataTable>
+      <Button v-if="usageCursor && !usageFailed" :label="t('campaigns.more')" :disabled="usageLoading" @click="loadUsages(usageCampaign, usageCursor)" />
+    </section>
     <Dialog v-model:visible="visible" :header="t('campaigns.draft')" modal :draggable="false" :style="{ width: 'min(560px, 95vw)' }">
       <div class="flex flex-col gap-3">
         <label>{{ t('campaigns.name') }} <InputText v-model="form.name" class="w-full" /></label>

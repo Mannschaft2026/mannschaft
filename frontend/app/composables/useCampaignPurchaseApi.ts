@@ -8,12 +8,18 @@ export interface CampaignMoney {
   taxName: string | null
   taxRateBasisPoints: number | null
 }
+export interface CampaignDiscount {
+  initialDiscountAmount: number
+  nextDiscountAmount: number
+  initialRegularTotal: CampaignMoney
+  nextRegularTotal: CampaignMoney
+}
 export interface CampaignQuote {
   quoteId: string
   initialTotal: CampaignMoney
   nextMonthlyTotal: CampaignMoney
   expiresAt: string
-  campaignDiscount: { initialDiscountAmount: number; nextDiscountAmount: number } | null
+  campaignDiscount: CampaignDiscount | null
 }
 export interface CampaignPurchase {
   id: string
@@ -22,6 +28,7 @@ export interface CampaignPurchase {
   nextMonthlyTotal: CampaignMoney
   expiresAt: string
   checkoutUrl: string | null
+  campaignDiscount: CampaignDiscount | null
 }
 export function useCampaignPurchaseApi() {
   const api = useApi()

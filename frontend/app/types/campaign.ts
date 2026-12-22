@@ -17,3 +17,16 @@ export interface DiscountCampaignResponse extends CampaignDraft {
   version: number
   revision: number | null
 }
+
+export interface CampaignUsage {
+  id: string
+  revisionId: string
+  scopeKind: string
+  scopeId: number
+  productKind: string
+  productKey: string
+  status: string
+  currency: string
+  expectedAmount: number
+  createdAt: string
+}

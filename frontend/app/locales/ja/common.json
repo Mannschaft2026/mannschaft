@@ -4010,7 +4010,22 @@
     "retryHelp": "保存結果が不明です。同じ操作を再試行してください。",
     "retrySame": "同じ操作を再試行",
     "refreshExact": "対象を最新取得",
-    "latest": "確認した状態"
+    "latest": "確認した状態",
+    "lifecycleNotice": "公開できる条件を満たしたキャンペーンを管理します。",
+    "lifecycleFailed": "公開結果を確認できません。同じ操作を再試行してください。",
+    "publishConfirm": "公開しますか？",
+    "stopConfirm": "新規受付を停止しますか？",
+    "codeOnce": "コードは初回のみ表示されます。安全に控えてください。",
+    "codeUnavailable": "コードを確認できません。停止して新しい版を公開してください。",
+    "close": "閉じる",
+    "publish": "公開",
+    "stop": "停止",
+    "usages": "利用状況",
+    "emptyUsages": "利用履歴はありません",
+    "scopeId": "スコープID",
+    "amount": "金額",
+    "currency": "通貨",
+    "createdAt": "日時"
   },
   "campaignPurchase": {
     "useCode": "割引コードを使う",
@@ -4027,6 +4042,10 @@
     "confirm": "金額を確認して同意",
     "continue": "決済を続ける",
     "refresh": "状態を更新",
-    "discount": "割引額（初回 / 次回）"
+    "discount": "割引額（初回 / 次回）",
+    "regular": "通常額（税込）",
+    "discountLabel": "割引額",
+    "tax": "税額",
+    "total": "合計（税込）"
   }
 }

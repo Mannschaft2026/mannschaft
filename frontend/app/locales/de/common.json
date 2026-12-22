@@ -4010,7 +4010,22 @@
     "retryHelp": "Das Speicherergebnis ist unbekannt. Wiederholen Sie denselben Vorgang.",
     "retrySame": "Denselben Vorgang wiederholen",
     "refreshExact": "Diese Kampagne aktualisieren",
-    "latest": "Bestätigter Stand"
+    "latest": "Bestätigter Stand",
+    "lifecycleNotice": "Kampagnen verwalten, die die Voraussetzungen zur Veröffentlichung erfüllen.",
+    "lifecycleFailed": "Vorgang nicht bestätigt. Wiederholen Sie denselben Vorgang.",
+    "publishConfirm": "Kampagne veröffentlichen?",
+    "stopConfirm": "Neue Nutzungen stoppen?",
+    "codeOnce": "Der Code wird nur einmal angezeigt. Bewahren Sie ihn sicher auf.",
+    "codeUnavailable": "Der Code ist nicht verfügbar. Stoppen und eine neue Version veröffentlichen.",
+    "close": "Schließen",
+    "publish": "Veröffentlichen",
+    "stop": "Stoppen",
+    "usages": "Nutzung",
+    "emptyUsages": "Keine Nutzung",
+    "scopeId": "Bereichs-ID",
+    "amount": "Betrag",
+    "currency": "Währung",
+    "createdAt": "Erstellt"
   },
   "campaignPurchase": {
     "useCode": "Rabattcode verwenden",
@@ -4027,6 +4042,10 @@
     "confirm": "Beträge bestätigen",
     "continue": "Zahlung fortsetzen",
     "refresh": "Status aktualisieren",
-    "discount": "Rabatt (erste / nächste)"
+    "discount": "Rabatt (erste / nächste)",
+    "regular": "Regulärer Gesamtbetrag",
+    "discountLabel": "Rabatt",
+    "tax": "Steuer",
+    "total": "Gesamtbetrag"
   }
 }

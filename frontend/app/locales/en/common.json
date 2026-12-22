@@ -4010,7 +4010,22 @@
     "retryHelp": "The save result is unknown. Retry the same operation.",
     "retrySame": "Retry same operation",
     "refreshExact": "Refresh this campaign",
-    "latest": "Confirmed state"
+    "latest": "Confirmed state",
+    "lifecycleNotice": "Manage campaigns that meet publication requirements.",
+    "lifecycleFailed": "Could not confirm the operation. Retry the same operation.",
+    "publishConfirm": "Publish this campaign?",
+    "stopConfirm": "Stop accepting new uses?",
+    "codeOnce": "The code is shown only once. Save it securely.",
+    "codeUnavailable": "The code is unavailable. Stop and publish a new revision.",
+    "close": "Close",
+    "publish": "Publish",
+    "stop": "Stop",
+    "usages": "Usage",
+    "emptyUsages": "No usage",
+    "scopeId": "Scope ID",
+    "amount": "Amount",
+    "currency": "Currency",
+    "createdAt": "Created"
   },
   "campaignPurchase": {
     "useCode": "Use a discount code",
@@ -4027,6 +4042,10 @@
     "confirm": "Confirm these amounts",
     "continue": "Continue payment",
     "refresh": "Refresh status",
-    "discount": "Discount (initial / next)"
+    "discount": "Discount (initial / next)",
+    "regular": "Regular total",
+    "discountLabel": "Discount",
+    "tax": "Tax",
+    "total": "Total"
   }
 }

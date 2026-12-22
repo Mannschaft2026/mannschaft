@@ -4010,7 +4010,22 @@
     "retryHelp": "保存结果未知，请重试同一操作。",
     "retrySame": "重试同一操作",
     "refreshExact": "刷新此活动",
-    "latest": "已确认状态"
+    "latest": "已确认状态",
+    "lifecycleNotice": "管理符合发布条件的活动。",
+    "lifecycleFailed": "无法确认结果，请重试同一操作。",
+    "publishConfirm": "发布此活动？",
+    "stopConfirm": "停止接受新申请？",
+    "codeOnce": "代码仅显示一次，请妥善保存。",
+    "codeUnavailable": "无法查看代码，请停止并发布新版本。",
+    "close": "关闭",
+    "publish": "发布",
+    "stop": "停止",
+    "usages": "使用情况",
+    "emptyUsages": "暂无使用记录",
+    "scopeId": "范围 ID",
+    "amount": "金额",
+    "currency": "货币",
+    "createdAt": "创建时间"
   },
   "campaignPurchase": {
     "useCode": "使用折扣码",
@@ -4027,6 +4042,10 @@
     "confirm": "确认金额",
     "continue": "继续付款",
     "refresh": "刷新状态",
-    "discount": "折扣额（首次 / 下次）"
+    "discount": "折扣额（首次 / 下次）",
+    "regular": "原价（含税）",
+    "discountLabel": "折扣额",
+    "tax": "税额",
+    "total": "合计"
   }
 }

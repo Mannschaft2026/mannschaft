@@ -35,11 +35,11 @@ onMounted(load)
     <div v-if="failed" role="alert">{{ t('campaignPurchase.failed') }}</div>
     <template v-if="purchase">
       <p>{{ t('campaignPurchase.state') }}: {{ purchase.state }}</p>
-      <p>{{ t('campaignPurchase.initial') }}: {{ purchase.initialTotal.amountIncludingTax }} {{ purchase.initialTotal.currency }}</p>
-      <p>{{ t('campaignPurchase.next') }}: {{ purchase.nextMonthlyTotal.amountIncludingTax }} {{ purchase.nextMonthlyTotal.currency }}</p>
+      <BillingCampaignAmountBreakdown v-if="purchase.campaignDiscount?.initialRegularTotal && purchase.campaignDiscount?.nextRegularTotal" :initial="purchase.initialTotal" :next="purchase.nextMonthlyTotal" :discount="purchase.campaignDiscount" />
+      <p v-else role="alert">{{ t('campaignPurchase.failed') }}</p>
       <p>{{ t('campaignPurchase.expires') }}: {{ purchase.expiresAt }}</p>
       <p v-if="purchase.state === 'APPLIED'" role="status">{{ t('campaignPurchase.applied') }}</p>
-      <Button v-if="purchase.state === 'CONSENT_REQUIRED'" :label="t('campaignPurchase.confirm')" :disabled="busy" @click="confirm" />
+      <Button v-if="purchase.state === 'CONSENT_REQUIRED' && purchase.campaignDiscount?.initialRegularTotal && purchase.campaignDiscount?.nextRegularTotal" :label="t('campaignPurchase.confirm')" :disabled="busy" @click="confirm" />
       <a v-if="(purchase.state === 'SETUP_REQUIRED' || purchase.state === 'PAYMENT_REQUIRED') && purchase.checkoutUrl" :href="purchase.checkoutUrl">{{ t('campaignPurchase.continue') }}</a>
     </template>
     <Button :label="t('campaignPurchase.refresh')" :disabled="busy" @click="load" />
