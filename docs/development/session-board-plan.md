@@ -101,6 +101,8 @@ requests/<request-id>.json  依頼1件につき1ファイル
 
 - `counts` と `omitted` は `sharedPaths` も数える。載せる優先順位は最後とする。
 - パス1本は300字まで。広い根と共有ファイルの拒否も大文字小文字を区別しない。該当の無い `sharedPaths` は `[]`。
+- パスの区切りの前後の空白と `*`・`?` は拒否する（どのファイルとも一致せず「重なりなし」に見えるため）。`--link` は500字までで、認証情報入りの URL は拒否する。UUID は小文字だけを受け付ける。
+- `--owner` 付きの `brief` の `mine` は、CMP を問わずその owner の担当すべて。
 - 末尾 `/` の無いパスはファイルなので、その「配下」は無い（`foo/bar` と `foo/bar/baz` は重ならない。`foo/bar` と `foo/bar/` は重なる）。
 - `conflicts` は担当1件につき1要素。`path` と `requested` は最初に重なった組を示し、重なった組の数を `overlapCount` に持つ。
 - `--owner` を省いた `brief` の `mine` は、その CMP の担当すべて。

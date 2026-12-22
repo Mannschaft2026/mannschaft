@@ -178,7 +178,7 @@ test('AC-1: 重ならないパスは担当を取れ、保存形式とbriefに契
   assert.equal(brief.mine.length, 1);
   const { paths: _paths, ...rest } = stored;
   assert.deepEqual(brief.mine[0], { ...rest, pathCount: 2, overdue: false });
-  assert.deepEqual(brief.counts, { conflicts: 0, inbox: 0, outbox: 0, mine: 1 });
+  assert.deepEqual(brief.counts, { conflicts: 0, inbox: 0, outbox: 0, mine: 1, sharedPaths: 0 });
 });
 
 test('AC-1: briefは他者の担当だけを重なりとして契約どおりの要素で返す', async t => {
@@ -193,7 +193,7 @@ test('AC-1: briefは他者の担当だけを重なりとして契約どおりの
   const stored = await f.show(`claims/${same.id}.json`);
   assert.deepEqual(withOwner.conflicts[0], {
     id: same.id, cmp: CMP_A, owner: sibling, path: 'frontend/app/components/shift/Sibling.vue',
-    requested: DIR, reviewAt: stored.reviewAt, overdue: false,
+    requested: DIR, overlapCount: 1, reviewAt: stored.reviewAt, overdue: false,
   });
   assert.deepEqual(withOwner.mine.map(c => c.id), [own.id]);
 
@@ -496,7 +496,7 @@ test('AC-6: セッションが替わっても同じCMPで依頼を受け取り�
 
 test('AC-7: 0件なら空を示して正常終了する', async t => {
   const f = await fixture(t);
-  const zero = { conflicts: 0, inbox: 0, outbox: 0, mine: 0 };
+  const zero = { conflicts: 0, inbox: 0, outbox: 0, mine: 0, sharedPaths: 0 };
   assert.deepEqual(parseOk(await cli(f.a, 'brief', '--cmp', CMP_A, '--owner', randomUUID(), '--paths', FILE)), {
     head: await f.head(), cmp: CMP_A, counts: zero, omitted: zero,
     conflicts: [], inbox: [], outbox: [], mine: [], sharedPaths: [],
@@ -842,7 +842,7 @@ test('AC-12: 担当200件・依頼200件でも8,000字以内で、総数と省�
   const expected = { conflicts: 120, mine: 80, inbox: 110, outbox: 90 };
   await crowd(f, expected, owner);
   const brief = await cliBrief(f, owner);
-  assert.deepEqual(brief.counts, expected);
+  assert.deepEqual(brief.counts, { ...expected, sharedPaths: 0 });
   assert.ok(brief.conflicts.length > 0, '最優先の重なる担当は必ず載る');
   assert.ok(brief.omitted.inbox > 0 && brief.omitted.outbox > 0 && brief.omitted.mine > 0);
 });

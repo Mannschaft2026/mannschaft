@@ -396,8 +396,7 @@ export class SessionBoard {
     // 載せる優先順
     const all = {
       conflicts: findConflicts(claims.filter(c => c.owner !== owner), paths).map(({ claim, path, requested, overlapCount }) => ({
-        id: claim.id, cmp: claim.cmp, owner: claim.owner, path, requested,
-        ...(overlapCount > 1 && { overlapCount }), // 省略時は1組
+        id: claim.id, cmp: claim.cmp, owner: claim.owner, path, requested, overlapCount,
         reviewAt: claim.reviewAt, overdue: overdue(claim),
       })),
       inbox: requests.filter(r => r.to === cmp && r.state === 'open'),
@@ -407,8 +406,7 @@ export class SessionBoard {
       sharedPaths: paths.filter(isShared),
     };
     const kinds = Object.keys(all);
-    const counted = kinds.filter(kind => kind !== 'sharedPaths' || all.sharedPaths.length); // 該当なしの sharedPaths は件数に出さない
-    const tally = count => Object.fromEntries(counted.map(kind => [kind, count(kind)]));
+    const tally = count => Object.fromEntries(kinds.map(kind => [kind, count(kind)]));
     const result = { head, cmp, counts: tally(kind => all[kind].length), omitted: tally(kind => all[kind].length) };
     for (const kind of kinds) result[kind] = [];
     for (const kind of kinds) {
