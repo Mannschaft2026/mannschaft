@@ -82,7 +82,7 @@ public final class CampaignStripeSchedule {
             throw new IllegalStateException("開始済みスケジュールを照合できません");
         }
         Subscription sub = Subscription.retrieve(s.getSubscription());
-        if (!customer.equals(sub.getCustomer()) || !id.equals(sub.getSchedule())
+        if (!"active".equals(sub.getStatus()) || !customer.equals(sub.getCustomer()) || !id.equals(sub.getSchedule())
                 || !java.util.Objects.equals(s.getLivemode(), sub.getLivemode())
                 || sub.getCurrentPeriodStart() == null || sub.getCurrentPeriodEnd() == null
                 || sub.getCurrentPeriodEnd() <= sub.getCurrentPeriodStart()) {
