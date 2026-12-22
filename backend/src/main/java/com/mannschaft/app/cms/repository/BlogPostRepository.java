@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -244,7 +245,8 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
                 bp.authorId,
                 bp.visibilityTemplateId,
                 bp.visibility,
-                bp.status)
+                bp.status,
+                bp.socialProfileId)
             FROM BlogPostEntity bp
             WHERE bp.id IN :ids AND bp.deletedAt IS NULL
             """)
@@ -517,4 +519,32 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             GROUP BY bp.organizationId
             """)
     List<Object[]> findMaxCreatedAtByOrganizationIdIn(@Param("organizationIds") Collection<Long> organizationIds);
+
+    /**
+     * 再申請の承認で写しの本名の写し {@code author_real_name_snapshot} を取り直す（CMP-261207-0834・CMP-261217-1530）。
+     *
+     * <p>この列はエンティティで {@code updatable = false}（退会の匿名化の後に古いエンティティの保存で本名を書き戻さない
+     * ため）なので、正規に取り直す唯一の経路としてここで明示的に書く。写しの行ロック
+     * （{@link #findLiveTeamCopyForUpdate} 等）を取った取引の中で呼ぶこと。永続化文脈はクリアしない
+     * （呼出元が同じ取引で申請行などを続けて保存するため）。</p>
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE blog_posts SET author_real_name_snapshot = :snapshot WHERE id = :id", nativeQuery = true)
+    int replaceAuthorRealNameSnapshot(@Param("id") Long id, @Param("snapshot") String snapshot);
+
+    /**
+     * 退会者（30日後の完全削除）の本名の写し {@code author_real_name_snapshot} を匿名表示名へ上書きする（CMP-261217-1530）。
+     *
+     * <p>公開写し・チーム／組織の直接投稿・論理削除済みの行を含めるためネイティブ SQL にする（JPQL では
+     * {@code @SQLRestriction} で論理削除行が落ちる）。{@code author_id}（孤児IDのまま残す）と {@code version} は変えず、
+     * {@code updated_at} も据え置く。呼出元と同一トランザクションで実行すること。</p>
+     *
+     * @return 上書きした行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE blog_posts SET author_real_name_snapshot = :anonymousName, updated_at = updated_at "
+            + "WHERE author_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
+    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("anonymousName") String anonymousName);
 }

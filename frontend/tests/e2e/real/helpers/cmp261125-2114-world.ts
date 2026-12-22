@@ -125,11 +125,12 @@ export async function teardownWorld(): Promise<{ failures: string[]; teams: numb
     if (![200, 204, 404].includes(r.status)) failures.push(`${record.label} -> ${r.status}`)
   }
   if (autoFlagOriginal !== null) setAutoAssignFlag(autoFlagOriginal)
-  // beforeAll の途中で失敗して W が未確定でも、この実行の SYSTEM_ADMIN 行（メールに RUN を含む）を消す
-  sql(`DELETE ur FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ur.role_id=1 AND u.email='e2e-n1p1-c2114sys-${RUN}@test.mannschaft.local';`)
+  // beforeAll の途中で失敗して W が未確定でも、この実行の合成表示名で SYSTEM_ADMIN 行を特定する。
+  const ownAdmin = `ur.role_id=1 AND BINARY u.display_name='n1p1c2114sys${RUN}'`
+  sql(`DELETE ur FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ${ownAdmin};`)
   rmSync(LEDGER, { force: true })
   const teams = Number(sql(`SELECT COUNT(*) FROM teams WHERE deleted_at IS NULL AND name LIKE '%${TAG}%';`))
   const schedules = Number(sql(`SELECT COUNT(*) FROM shift_schedules WHERE deleted_at IS NULL AND title LIKE '%${TAG}%';`))
-  const sysAdminRows = Number(sql(`SELECT COUNT(*) FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ur.role_id=1 AND u.email='e2e-n1p1-c2114sys-${RUN}@test.mannschaft.local';`))
+  const sysAdminRows = Number(sql(`SELECT COUNT(*) FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE ${ownAdmin};`))
   return { failures, teams, schedules, sysAdminRows }
 }

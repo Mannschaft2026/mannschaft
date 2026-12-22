@@ -6,6 +6,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -582,6 +583,43 @@ public class ReceiptService {
                 receiptPage.getTotalElements(), page, size, receiptPage.getTotalPages());
 
         return PagedResponse.of(data, meta);
+    }
+
+    /** 認可後に非PII条件で候補を絞り、名前指定時のみ上限を確認してから照合する。 */
+    public PagedResponse<ReceiptSummaryResponse> searchReceipts(ReceiptScopeType scopeType, Long scopeId,
+            int page, int size, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
+            BigDecimal amountMin, BigDecimal amountMax, Boolean voided) {
+        if ((issuedFrom != null && issuedTo != null && issuedFrom.isAfter(issuedTo))
+                || (amountMin != null && amountMin.signum() < 0)
+                || (amountMax != null && amountMax.signum() < 0)
+                || (amountMin != null && amountMax != null && amountMin.compareTo(amountMax) > 0)) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        Pageable pageable = PageRequests.of(page, size);
+        int pageSize = pageable.getPageSize();
+        LocalDateTime from = issuedFrom == null ? null : issuedFrom.atStartOfDay();
+        LocalDateTime to = issuedTo == null ? null : issuedTo.atTime(23, 59, 59, 999_999_000);
+        String name = recipientName == null ? "" : recipientName.strip();
+        if (name.isEmpty()) {
+            Page<ReceiptEntity> result = receiptRepository.findSearchPage(scopeType, scopeId, from, to,
+                    amountMin, amountMax, voided, pageable);
+            return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(result.getContent()),
+                    new PagedResponse.PageMeta(result.getTotalElements(), page, pageSize, result.getTotalPages()));
+        }
+        final int candidateLimit = 500;
+        int candidatePageSize = candidateLimit + 1;
+        List<Long> ids = receiptRepository.findSearchCandidateIds(scopeType, scopeId, from, to,
+                amountMin, amountMax, voided, PageRequests.of(0, candidatePageSize, candidatePageSize));
+        if (ids.size() > candidateLimit) {
+            throw new BusinessException(ReceiptErrorCode.SEARCH_CANDIDATE_LIMIT);
+        }
+        List<ReceiptEntity> matches = ids.isEmpty() ? List.of() : receiptRepository.findSearchCandidates(scopeType, scopeId, ids)
+                .stream().filter(receipt -> receipt.getRecipientName() != null && receipt.getRecipientName().contains(name)).toList();
+        int start = (int) Math.min(pageable.getOffset(), matches.size());
+        int end = (int) Math.min((long) start + pageSize, matches.size());
+        int totalPages = (int) ((matches.size() + (long) pageSize - 1) / pageSize);
+        return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(matches.subList(start, end)),
+                new PagedResponse.PageMeta(matches.size(), page, pageSize, totalPages));
     }
 
     /**

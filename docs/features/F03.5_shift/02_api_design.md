@@ -2373,4 +2373,4 @@ Authorization: Bearer ...
 
 全項目が任意の部分更新。切替だけを送ってもリマインド 3 項目は現在値のまま維持される（CMP-261125-2114: 以前はリマインド 3 項目が必須の primitive で、切替だけの送信が 400 になる・省略項目が false で上書きされる不具合があった）。
 
-切替が ON でも許されるのは閲覧だけで、操作（作成・更新・削除・承認・時給の登録削除など）は常に `MANAGE_SHIFTS` が必要。DB 列は `team_shift_settings.deputy_shift_view_enabled` / `deputy_hourly_rate_view_enabled`（BOOLEAN NOT NULL DEFAULT FALSE。Flyway V269）。
+切替が ON でも許されるのは閲覧だけで、操作（作成・更新・削除・承認・時給の登録・訂正など）は常に `MANAGE_SHIFTS` が必要。DB 列は `team_shift_settings.deputy_shift_view_enabled` / `deputy_hourly_rate_view_enabled`（BOOLEAN NOT NULL DEFAULT FALSE。Flyway V269）。

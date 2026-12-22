@@ -14710,6 +14710,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/billing/price-reconcile/{contractId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 料金を再照合する */
+        post: operations["reconcileBillingContractPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/grants": {
         parameters: {
             query?: never;
@@ -16824,6 +16841,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createPersonReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/person-reports/platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPlatformPersonReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -22469,6 +22502,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reconcileScopeBillingContractPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/quotes": {
         parameters: {
             query?: never;
@@ -23182,7 +23231,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** アルバム一覧 */
+        /**
+         * アルバム一覧
+         * @description teamId か organizationId のどちらか一方を必ず指定する（両方指定・どちらも無しは 400 COMMON_001）。page は 0 以上、size は 1 以上で、違反すると 400 COMMON_001（error.fieldErrors に page / size）。page が大きすぎて OFFSET が int を超える場合も 400 COMMON_001（field=page）。size の上限は 100 で、超える値を指定してもエラーにせず 100 件に切り詰める（応答の meta.size は切り詰め後の値）。総件数は meta.total。閲覧者に見えるアルバムだけが対象で、所属が無い場合は 200 の空配列（meta.total=0）。
+         */
         get: operations["listAlbums"];
         put?: never;
         /** アルバム作成 */
@@ -33290,6 +33342,22 @@ export interface paths {
         patch: operations["startReview_1"];
         trace?: never;
     };
+    "/api/v1/admin/moderation/person-reports/{id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["recordPlatformPersonReportOutcome"];
+        trace?: never;
+    };
     "/api/v1/admin/feedbacks/{id}/status": {
         parameters: {
             query?: never;
@@ -34415,6 +34483,23 @@ export interface paths {
         };
         /** 他ユーザーのフォロワー一覧取得 */
         get: operations["getUserFollowers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{userId}/follow-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ユーザーへのフォロー状態取得 */
+        get: operations["getFollowState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39595,6 +39680,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/billing/price-reconcile/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 料金の確認待ち一覧 */
+        get: operations["listBillingPriceReconcileHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/plans": {
         parameters: {
             query?: never;
@@ -40735,7 +40837,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み) */
+        /** シフト予算消化サマリの人別・勤務日別の内訳を取得 */
         get: operations["getConsumptionSummary"];
         put?: never;
         post?: never;
@@ -46524,6 +46626,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/{contractId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getScopeBillingPriceReconcileHold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listScopeBillingPriceReconcileHolds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/billing/invoices": {
         parameters: {
             query?: never;
@@ -49425,6 +49559,38 @@ export interface paths {
         };
         /** 通報詳細取得 */
         get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPlatformPersonReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/moderation/person-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPlatformPersonReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -53094,6 +53260,7 @@ export interface components {
             content?: components["schemas"]["BlogPostContentDto"];
             /** Format: int64 */
             id?: number;
+            identity?: string;
             meta?: components["schemas"]["BlogPostMetaDto"];
             scope?: components["schemas"]["BlogPostScopeDto"];
             series?: components["schemas"]["BlogPostSeriesDto"];
@@ -67346,6 +67513,34 @@ export interface components {
             /** Format: int64 */
             lockVersion?: number;
         };
+        ApiResponseBillingPriceReconcileHoldResponse: {
+            data?: components["schemas"]["BillingPriceReconcileHoldResponse"];
+        };
+        BillingPriceReconcileHoldResponse: {
+            /** Format: date-time */
+            checkedAt?: string;
+            /** Format: uuid */
+            contractId?: string;
+            /** @description 保存された期待単価の通貨。観測単価の通貨とは別。 */
+            currency?: string;
+            /** @description 保存された価格帯の単価。小数を丸めない10進文字列。 */
+            expectedUnitAmount?: string;
+            /** @description 今回の観測単価に対応する通貨。観測できない場合は null。 */
+            observedCurrency?: string;
+            /** @description 今回の再照合で観測した単価。一覧では保存していないため null。 */
+            observedUnitAmount?: string;
+            productKey?: string;
+            productKind?: string;
+            reason?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            /**
+             * @description 再照合後の確認結果。一覧では省略。
+             * @enum {string}
+             */
+            status?: "HELD" | "RECOVERED" | "UNVERIFIED";
+        };
         /** @description F20.1 シスアド 手動付与 */
         BillingManualGrantRequest: {
             /** @example PLAN */
@@ -69321,6 +69516,13 @@ export interface components {
         Created: {
             id?: string;
             status?: string;
+        };
+        PlatformCreate: {
+            description?: string;
+            /** @enum {string} */
+            reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
+            targetKey?: string;
+            targetType?: string;
         };
         PdfSignatureVerifyRequest: {
             expectedHash?: string;
@@ -71818,6 +72020,28 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
             profileRevision?: string;
+        };
+        ApiResponseBillingScopePriceReconcile: {
+            data?: components["schemas"]["BillingScopePriceReconcile"];
+        };
+        BillingScopePriceReconcile: {
+            /** Format: date-time */
+            checkedAt?: string;
+            /** Format: uuid */
+            contractId?: string;
+            currency?: string;
+            expectedUnitAmount?: string;
+            /** Format: date-time */
+            observedAt?: string;
+            observedCurrency?: string;
+            observedUnitAmount?: string;
+            productKey?: string;
+            productKind?: string;
+            reason?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            status?: string;
         };
         CreateBillingQuoteRequest: {
             productKey?: string;
@@ -77112,6 +77336,15 @@ export interface components {
             memo?: string;
             synonymDisplay?: string;
         };
+        ApiResponsePlatformOutcome: {
+            data?: components["schemas"]["PlatformOutcome"];
+        };
+        PlatformOutcome: {
+            id?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            status?: string;
+        };
         UpdateActionMemoRequest: {
             /** @enum {string} */
             category?: "WORK" | "PRIVATE" | "OTHER";
@@ -77960,6 +78193,14 @@ export interface components {
         ApiResponseListFollowResponse: {
             data?: components["schemas"]["FollowResponse"][];
         };
+        ApiResponseFollowStateResponse: {
+            data?: components["schemas"]["FollowStateResponse"];
+        };
+        FollowStateResponse: {
+            canFollow?: boolean;
+            following?: boolean;
+            reason?: string;
+        };
         PagedResponseBlogPostResponse: {
             data?: components["schemas"]["BlogPostResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -78432,6 +78673,7 @@ export interface components {
             /** Format: int64 */
             linkedScheduleId?: number;
             priority?: string;
+            scopeAutoColor?: string;
             /** Format: int64 */
             scopeId?: number;
             scopeName?: string;
@@ -78622,6 +78864,84 @@ export interface components {
         };
         ApiResponseListScheduleResponse: {
             data?: components["schemas"]["ScheduleResponse"][];
+        };
+        ApiResponseScheduleDetailResponse: {
+            data?: components["schemas"]["ScheduleDetailResponse"];
+        };
+        AttendanceSummaryResponse: {
+            /** Format: int32 */
+            absent?: number;
+            /** Format: int32 */
+            attending?: number;
+            /** Format: int32 */
+            partial?: number;
+            /** Format: int32 */
+            total?: number;
+            /** Format: int32 */
+            undecided?: number;
+        };
+        EventSurveyResponse: {
+            /** Format: int64 */
+            id?: number;
+            isRequired?: boolean;
+            options?: string[];
+            question?: string;
+            questionType?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+        };
+        ScheduleDetailAttendanceDto: {
+            /** Format: date-time */
+            attendanceDeadline?: string;
+            attendanceSummary?: components["schemas"]["AttendanceSummaryResponse"];
+            myAttendance?: components["schemas"]["AttendanceResponse"];
+        };
+        ScheduleDetailContentDto: {
+            color?: string;
+            commentOption?: string;
+            description?: string;
+            visibility?: string;
+        };
+        ScheduleDetailRecurrenceDto: {
+            isException?: boolean;
+            /** Format: int64 */
+            parentScheduleId?: number;
+            recurrenceRule?: components["schemas"]["RecurrenceRuleDto"];
+        };
+        ScheduleDetailRelationsDto: {
+            crossInvitations?: components["schemas"]["CrossRefResponse"][];
+            reminders?: components["schemas"]["ReminderResponse"][];
+            surveys?: components["schemas"]["EventSurveyResponse"][];
+        };
+        ScheduleDetailResponse: {
+            academic?: components["schemas"]["ScheduleAcademicDto"];
+            allowProxyAttendance?: boolean;
+            attendance?: components["schemas"]["ScheduleDetailAttendanceDto"];
+            audit?: components["schemas"]["ScheduleAuditDto"];
+            content?: components["schemas"]["ScheduleContentDto"];
+            /** Format: int64 */
+            createdBy?: number;
+            detail?: components["schemas"]["ScheduleDetailContentDto"];
+            /** Format: int64 */
+            id?: number;
+            isProxyAutoAccept?: boolean;
+            myAttendanceStatus?: string;
+            recurrence?: components["schemas"]["ScheduleDetailRecurrenceDto"];
+            recurrenceInfo?: components["schemas"]["ScheduleRecurrenceDto"];
+            relations?: components["schemas"]["ScheduleDetailRelationsDto"];
+            reminders?: components["schemas"]["ReminderResponse"][];
+            roles?: components["schemas"]["ScheduleDetailRoleDto"];
+            scheduledTasks?: components["schemas"]["ScheduledTaskResponse"][];
+            scope?: components["schemas"]["ScheduleScopeDto"];
+            /** Format: int32 */
+            targetCount?: number;
+            targetMode?: string;
+            targets?: components["schemas"]["TargetMember"][];
+            time?: components["schemas"]["ScheduleTimeDto"];
+        };
+        ScheduleDetailRoleDto: {
+            minResponseRole?: string;
+            minViewRole?: string;
         };
         ApiResponseListAttendanceResponse: {
             data?: components["schemas"]["AttendanceResponse"][];
@@ -82819,6 +83139,18 @@ export interface components {
             /** @enum {string} */
             status?: "DRAFT" | "PROVISIONING" | "PROVISION_FAILED" | "READY" | "SCHEDULED" | "ACTIVE" | "RETIRED" | "CANCELLED";
         };
+        ApiResponseBillingPriceReconcileHoldsResponse: {
+            data?: components["schemas"]["BillingPriceReconcileHoldsResponse"];
+        };
+        BillingPriceReconcileHoldsResponse: {
+            items?: components["schemas"]["BillingPriceReconcileHoldResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
+        };
         ApiResponseListBillingPlanAdminResponse: {
             data?: components["schemas"]["BillingPlanAdminResponse"][];
         };
@@ -83811,7 +84143,7 @@ export interface components {
             allocated_amount?: number;
             /** Format: int64 */
             allocation_id?: number;
-            /** @description 予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。 */
+            /** @description 人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。 */
             by_user?: components["schemas"]["UserConsumptionDto"][];
             confirmed_amount?: number;
             consumed_amount?: number;
@@ -83838,9 +84170,18 @@ export interface components {
             amount?: number;
             currency?: string | null;
             hours?: number;
+            /** @description 記録時給別の内訳。予算管理権限を持つ場合に返す。 */
             rate_breakdown?: components["schemas"]["HourlyRateConsumptionDto"][];
             /** Format: int64 */
             user_id?: number;
+            work_date_breakdown?: components["schemas"]["WorkDateConsumptionDto"][];
+        };
+        WorkDateConsumptionDto: {
+            amount?: number;
+            currency?: string;
+            hours?: number;
+            /** Format: date */
+            work_date?: string;
         };
         ApiResponseConfirmedConsumptionListResponse: {
             data?: components["schemas"]["ConfirmedConsumptionListResponse"];
@@ -84110,18 +84451,6 @@ export interface components {
         };
         ApiResponseAttendanceSummaryResponse: {
             data?: components["schemas"]["AttendanceSummaryResponse"];
-        };
-        AttendanceSummaryResponse: {
-            /** Format: int32 */
-            absent?: number;
-            /** Format: int32 */
-            attending?: number;
-            /** Format: int32 */
-            partial?: number;
-            /** Format: int32 */
-            total?: number;
-            /** Format: int32 */
-            undecided?: number;
         };
         ApiResponseScheduleMediaListResponse: {
             data?: components["schemas"]["ScheduleMediaListResponse"];
@@ -86443,6 +86772,7 @@ export interface components {
             eventType?: string;
             referenceKind?: string;
             referenceUuid?: string;
+            scopeAutoColor?: string;
             status?: string;
             title?: string;
         };
@@ -87537,6 +87867,18 @@ export interface components {
         BillingManageableScopeList: {
             /** @description スコープ一覧（0 件でも空配列） */
             items?: components["schemas"]["BillingManageableScope"][];
+        };
+        ApiResponseBillingScopePriceReconcileHoldsResponse: {
+            data?: components["schemas"]["BillingScopePriceReconcileHoldsResponse"];
+        };
+        BillingScopePriceReconcileHoldsResponse: {
+            items?: components["schemas"]["BillingScopePriceReconcile"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
         };
         /** @description F20.1 請求書一覧の1件 */
         BillingInvoiceSummary: {
@@ -89545,8 +89887,11 @@ export interface components {
         NameDisclosureChangeLogResponse: {
             /** Format: date-time */
             changedAt?: string;
-            /** Format: int64 */
-            changedBy?: number;
+            /**
+             * Format: int64
+             * @description 変更者のユーザーID。変更者が退会して強匿名化された履歴では null
+             */
+            changedBy?: number | null;
             confirmed?: boolean;
             /** Format: uuid */
             id?: string;
@@ -97364,6 +97709,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -97384,6 +97731,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -97446,6 +97795,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100520,6 +100871,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -100588,6 +100941,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -100650,6 +101005,8 @@ export interface operations {
             /** @description 表示設定全件 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -103984,6 +104341,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -104008,6 +104367,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106401,6 +106762,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106558,6 +106921,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -106585,6 +106950,8 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -122266,6 +122633,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -122301,6 +122670,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -124763,6 +125134,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": Record<string, never>;
+                };
+            };
+        };
+    };
+    reconcileBillingContractPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPriceReconcileHoldResponse"];
                 };
             };
         };
@@ -128630,6 +129023,41 @@ export interface operations {
             };
         };
     };
+    createPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCreate"];
+            };
+        };
+        responses: {
+            /** @description 受付完了 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+            /** @description 受付上限 */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCreated"];
+                };
+            };
+        };
+    };
     verify: {
         parameters: {
             query?: never;
@@ -129503,6 +129931,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -129538,6 +129968,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -139440,6 +139872,30 @@ export interface operations {
             };
         };
     };
+    reconcileScopeBillingContractPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcile"];
+                };
+            };
+        };
+    };
     createQuote: {
         parameters: {
             query?: never;
@@ -140703,13 +141159,17 @@ export interface operations {
     listAlbums: {
         parameters: {
             query?: {
+                /** @description チーム ID。organizationId と排他（どちらか一方が必須） */
                 teamId?: number;
+                /** @description 組織 ID。teamId と排他（どちらか一方が必須） */
                 organizationId?: number;
                 q?: string;
                 from?: string;
                 to?: string;
                 visibility?: string;
+                /** @description ページ番号（0 始まり） */
                 page?: number;
+                /** @description 1 ページの件数（1 以上。入力の上限は設けず、100 を超える値も受け付けて応答を 100 件に切り詰める） */
                 size?: number;
             };
             header?: never;
@@ -140725,6 +141185,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseAlbumResponse"];
+                };
+            };
+            /** @description teamId と organizationId の両方指定・どちらも無し、page が負、size が 1 未満（COMMON_001） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -145995,6 +146464,12 @@ export interface operations {
                 scopeId: number;
                 page?: number;
                 size?: number;
+                recipient_name?: string;
+                issued_from?: string;
+                issued_to?: string;
+                amount_min?: number;
+                amount_max?: number;
+                is_voided?: boolean;
             };
             header?: never;
             path?: never;
@@ -146477,6 +146952,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146504,6 +146981,8 @@ export interface operations {
             /** @description 作成成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -146526,6 +147005,8 @@ export interface operations {
             /** @description 複製成功 */
             201: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -148810,7 +149291,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseScheduleResponse"];
+                    "*/*": components["schemas"]["ApiResponseScheduleDetailResponse"];
                 };
             };
         };
@@ -152154,6 +152635,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -155193,6 +155676,8 @@ export interface operations {
             /** @description 更新成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -155917,7 +156402,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseScheduleResponse"];
+                    "*/*": components["schemas"]["ApiResponseScheduleDetailResponse"];
                 };
             };
         };
@@ -160074,6 +160559,8 @@ export interface operations {
             /** @description 解除成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -160100,6 +160587,8 @@ export interface operations {
             /** @description 割当成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -160225,6 +160714,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportResponse"];
+                };
+            };
+        };
+    };
+    recordPlatformPersonReportOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Outcome"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePlatformOutcome"];
                 };
             };
         };
@@ -161876,6 +162391,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                };
+            };
+        };
+    };
+    getFollowState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFollowStateResponse"];
                 };
             };
         };
@@ -167814,6 +168351,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -167836,6 +168375,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -169312,6 +169853,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePriceRevisionResponse"];
+                };
+            };
+        };
+    };
+    listBillingPriceReconcileHolds: {
+        parameters: {
+            query?: {
+                contractId?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingPriceReconcileHoldsResponse"];
                 };
             };
         };
@@ -173084,6 +173649,8 @@ export interface operations {
             /** @description 取得成功（名前順） */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173614,6 +174181,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -173636,6 +174205,8 @@ export interface operations {
             /** @description 取得成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -179016,6 +179587,56 @@ export interface operations {
             };
         };
     };
+    getScopeBillingPriceReconcileHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcile"];
+                };
+            };
+        };
+    };
+    listScopeBillingPriceReconcileHolds: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                scopeKind: "USER" | "TEAM" | "ORG";
+                scopeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBillingScopePriceReconcileHoldsResponse"];
+                };
+            };
+        };
+    };
     list_105: {
         parameters: {
             query: {
@@ -183030,6 +183651,51 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReportResponse"];
+                };
+            };
+        };
+    };
+    listPlatformPersonReports: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageItem"];
+                };
+            };
+        };
+    };
+    getPlatformPersonReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseItem"];
                 };
             };
         };

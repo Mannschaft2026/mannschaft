@@ -39,7 +39,7 @@ services:
     #      V175 が起動時に information_schema を見て差分のある表だけ変換するため、
     #      作り直さなくても収束する。
     #
-    # --log_bin_trust_function_creators=1 — トリガーを含む migration（V13.045・V13.046・V303 など）を
+    # --log_bin_trust_function_creators=1 — トリガーを含む migration（V13.045・V13.046・V307 など）を
     #   アプリ用ユーザー mannschaft（SUPER なし）で流すために必要。binlog が有効な MySQL 8.0 では、これが無いと
     #   CREATE TRIGGER が「You do not have the SUPER privilege and binary logging is enabled」で失敗し、
     #   migration が途中で止まって BE が起動できない。本番（RDS）はパラメータグループで同じ値にする

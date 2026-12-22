@@ -80,6 +80,7 @@ public class ShiftOverlapAssignmentPurgeWorker {
     private final ShiftSwapRequestRepository swapRepository;
     private final ShiftChangeRequestRepository changeRequestRepository;
     private final ShiftOverlapAssignmentPurgeRepository purgeRepository;
+    private final ShiftPublicationReservationService publicationReservations;
     private final Clock clock;
 
     /** 変更依頼の {@code updated_at}（JVM 既定ゾーン基準の壁時計列）に書く「今」。 */
@@ -159,6 +160,9 @@ public class ShiftOverlapAssignmentPurgeWorker {
         }
 
         boolean archived = schedule.getStatus() == ShiftScheduleStatus.ARCHIVED;
+        if (!archived && bySlot.keySet().stream().anyMatch(slot -> !slot.getSlotDate().isBefore(today))) {
+            publicationReservations.requireNoActiveReservationForSlotMutation(scheduleId);
+        }
         int purged = 0;
         int recordedOnly = 0;
         List<ShiftOverlapAssignmentPurgeEntity> records = new ArrayList<>();
@@ -399,6 +403,9 @@ public class ShiftOverlapAssignmentPurgeWorker {
             if (current.size() >= slot.getRequiredCount()) {
                 capacity++;
                 continue;
+            }
+            if (restored == 0) {
+                publicationReservations.requireNoActiveReservationForSlotMutation(scheduleId);
             }
             current.add(record.getUserId());
             slot.updateAssignedUserIds(ShiftAssignedUserIds.serialize(current));

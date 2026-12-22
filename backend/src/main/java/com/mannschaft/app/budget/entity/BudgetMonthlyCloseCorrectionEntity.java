@@ -26,7 +26,7 @@ import java.util.UUID;
  * exact_delta は月合計（丸め前）の増減、posted_delta は月合計を丸めた値の増減（差額仕訳の金額）。</p>
  */
 @Entity
-// 索引・一意制約は migration（V303）と同じものを宣言する（Codex r5 P1）。エンティティから作るテストのスキーマでも
+// 索引・一意制約は migration（V307）と同じものを宣言する（Codex r5 P1）。エンティティから作るテストのスキーマでも
 // 同じ実行計画にし、冪等キー・明細・勤務枠のロック付き読み取りが表全体を走査してロックしないようにする
 // （索引が無いと冪等キーの照会が全行を FOR UPDATE で取り、勤務枠より先に訂正行をロックしてしまう）。
 @Table(name = "budget_monthly_close_corrections",

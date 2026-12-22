@@ -2,6 +2,8 @@ package com.mannschaft.app.notification.fanout;
 
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.notification.NotificationPriority;
+import com.mannschaft.app.notification.api.ShiftBudgetHourlyRateMissingNoticeApi;
+import com.mannschaft.app.notification.api.ShiftBudgetThresholdNoticeApi;
 import java.util.Map;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -555,6 +557,37 @@ public class NotificationFanoutJobService {
     private boolean isMutableModuleEventJob(NotificationFanoutJob job) {
         return job != null
                 && "MODULE_EVENT_NOTICE".equals(job.getNotificationType())
+                && job.getStatus() != NotificationFanoutJobStatus.DONE
+                && job.getStatus() != NotificationFanoutJobStatus.DEAD_LETTER;
+    }
+
+    static boolean isBudgetNotice(String notificationType) {
+        return ShiftBudgetThresholdNoticeApi.NOTIFICATION_TYPE.equals(notificationType)
+                || ShiftBudgetHourlyRateMissingNoticeApi.NOTIFICATION_TYPE.equals(notificationType);
+    }
+
+    /** 予算通知のカーソルと競合する状態更新は、同じジョブ行のロック下で行う。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean tryMarkBudgetNoticeRunning(UUID jobId) {
+        NotificationFanoutJob job = jobRepository.findByIdForUpdate(jobId).orElse(null);
+        if (!isMutableBudgetNoticeJob(job)) {
+            return false;
+        }
+        markRunning(jobId);
+        return true;
+    }
+
+    /** 先行または並行チャンクが確定済みのカーソルと終端状態を保持する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordBudgetNoticeFailure(UUID jobId, String error, int maxRetry, boolean immediateDeadLetter) {
+        NotificationFanoutJob job = jobRepository.findByIdForUpdate(jobId).orElse(null);
+        if (isMutableBudgetNoticeJob(job) && job.getStatus() == NotificationFanoutJobStatus.RUNNING) {
+            recordFailure(jobId, error, maxRetry, immediateDeadLetter);
+        }
+    }
+
+    private static boolean isMutableBudgetNoticeJob(NotificationFanoutJob job) {
+        return job != null && isBudgetNotice(job.getNotificationType())
                 && job.getStatus() != NotificationFanoutJobStatus.DONE
                 && job.getStatus() != NotificationFanoutJobStatus.DEAD_LETTER;
     }

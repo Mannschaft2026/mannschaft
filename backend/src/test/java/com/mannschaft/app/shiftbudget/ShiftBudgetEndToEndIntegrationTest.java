@@ -71,7 +71,7 @@ import static org.mockito.Mockito.verify;
  *   <li>summary 再取得 → status=WARN + by_user に 2 ユーザー含む</li>
  *   <li>80% 閾値 alert を 1 件追加</li>
  *   <li>summary 再取得 → alerts に当該 alert を含む</li>
- *   <li>BUDGET_VIEW のみのユーザー視点 → by_user=[] + flags=BY_USER_HIDDEN</li>
+ *   <li>BUDGET_VIEW のみのユーザー視点 → by_user に人別・勤務日別の時間と金額</li>
  *   <li>月次締め → PLANNED→CONFIRMED + budget_transactions に 1 件 INSERT</li>
  * </ol>
  */
@@ -301,11 +301,14 @@ class ShiftBudgetEndToEndIntegrationTest {
         assertThat(afterAlert.alerts()).hasSize(1);
         assertThat(afterAlert.alerts().get(0).thresholdPercent()).isEqualTo(80);
 
-        // === ステージ 4: BUDGET_VIEW のみユーザー視点で再取得 → by_user=[] + flags=BY_USER_HIDDEN ===
+        // === ステージ 4: BUDGET_VIEW のみのユーザーで勤務日別の内訳を確認 ===
         loginAsViewerOnly();
         ConsumptionSummaryResponse asViewer = summaryService.getConsumptionSummary(ORG_ID, ALLOCATION_ID);
-        assertThat(asViewer.byUser()).isEmpty();
-        assertThat(asViewer.flags()).contains(ShiftBudgetSummaryService.FLAG_BY_USER_HIDDEN);
+        assertThat(asViewer.byUser()).hasSize(2).allSatisfy(row -> {
+            assertThat(row.workDateBreakdown()).hasSize(1);
+            assertThat(row.rateBreakdown()).isEmpty();
+        });
+        assertThat(asViewer.flags()).isEmpty();
         assertThat(asViewer.alerts()).hasSize(1);  // alerts は権限によらず実データ
         assertThat(asViewer.consumedAmount()).isEqualByComparingTo("245000");  // 金額は viewer も見える
 
@@ -346,9 +349,8 @@ class ShiftBudgetEndToEndIntegrationTest {
         ConsumptionSummaryResponse asAdmin = summaryService.getConsumptionSummary(ORG_ID, ALLOCATION_ID);
         assertThat(asAdmin.alerts()).hasSize(2);
 
-        // ただし by_user は ADMIN のみ実データ、VIEWER は空配列
         assertThat(asViewer.byUser()).isEmpty();
-        assertThat(asViewer.flags()).contains(ShiftBudgetSummaryService.FLAG_BY_USER_HIDDEN);
+        assertThat(asViewer.flags()).isEmpty();
         assertThat(asAdmin.flags()).isEmpty();
     }
 

@@ -267,7 +267,9 @@
     "noFollowers": "Noch keine Follower",
     "loadMore": "Mehr laden",
     "unfollow": "Entfolgen",
-    "advanced_settings": "Erweiterte Einstellungen"
+    "advanced_settings": "Erweiterte Einstellungen",
+    "follow": "Folgen",
+    "followFailed": "Die Folgen-Aktion ist fehlgeschlagen. Bitte versuche es später erneut."
   },
   "dialog": {
     "confirm_delete": "Sind Sie sicher, dass Sie dies löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -1042,6 +1044,20 @@
       "confirm": "Diesen Beitrag als neuen Entwurf duplizieren? (Der gespeicherte Inhalt wird kopiert.)",
       "success": "Beitrag dupliziert. Der neue Entwurf wird geöffnet.",
       "failed": "Der Beitrag konnte nicht dupliziert werden"
+    },
+    "visibility": {
+      "label": "Sichtbarkeit",
+      "option": {
+        "PUBLIC": "Öffentlich",
+        "FOLLOWERS_ONLY": "Nur Follower",
+        "PRIVATE": "Nur ich (privat)",
+        "MEMBERS_ONLY": "Nur Mitglieder",
+        "OTHER": "Sonstige (aktuelle Einstellung beibehalten)"
+      },
+      "downgradedNotice": "Dieser Beitrag verwendet eine anonyme Identität und kann daher nicht nur für Follower sichtbar sein. Die Sichtbarkeit wurde auf „Nur ich (privat)“ geändert. Speichere, um die Änderung zu übernehmen.",
+      "followersOnlyRealNameOnly": "„Nur Follower“ ist nur für persönliche Blogbeiträge unter echtem Namen verfügbar.",
+      "followersOnlyNotAllowed": "„Nur Follower“ ist nur für persönliche Blogbeiträge unter echtem Namen verfügbar. Bitte ändere die Sichtbarkeit.",
+      "lockedWhileBusy": "Die Sichtbarkeit kann erst geändert werden, wenn das Speichern oder Veröffentlichen abgeschlossen ist."
     }
   },
   "todo": {
@@ -3421,6 +3437,7 @@
       "CLUB": "Club oder Verein",
       "CLINIC": "Klinik",
       "CLASS": "Kurs",
+      "SCHOOL": "Schule",
       "COMMUNITY": "Gemeinschaft",
       "COMPANY": "Unternehmen",
       "FAMILY": "Familie",
@@ -3916,5 +3933,48 @@
     "load_more": "Mehr anzeigen",
     "reissue_context": "erneut einladen",
     "decline_context": "Anfrage für eine neue Einladung ablehnen"
+  },
+  "promotions": {
+    "heading": "Werbeaktionen",
+    "team": "Team",
+    "organization": "Organisation",
+    "scopeType": "Bereichstyp",
+    "scopeId": "Bereichs-ID",
+    "load": "Laden",
+    "create": "Erstellen",
+    "empty": "Keine Werbeaktionen",
+    "title": "Titel",
+    "status": "Status",
+    "target": "Zielgruppe",
+    "start": "Beginn",
+    "end": "Ende",
+    "actions": "Aktionen",
+    "cancel": "Abbrechen",
+    "delete": "Löschen",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "pageSize": "Seitengröße",
+    "body": "Beschreibung",
+    "invalidScope": "Gültige Bereichs-ID eingeben",
+    "loadFailed": "Werbeaktionen konnten nicht geladen werden",
+    "actionSuccess": "Aktion abgeschlossen",
+    "actionFailed": "Aktion fehlgeschlagen. Aktuellen Status prüfen",
+    "created": "Werbeaktion erstellt",
+    "createUnknown": "Erstellung nicht bestätigt. Vor erneutem Versuch Liste prüfen",
+    "statuses": {
+      "DRAFT": "Entwurf",
+      "PENDING_APPROVAL": "Ausstehend",
+      "APPROVED": "Genehmigt",
+      "SCHEDULED": "Geplant",
+      "PUBLISHING": "Wird veröffentlicht",
+      "PUBLISHED": "Veröffentlicht",
+      "FAILED": "Fehlgeschlagen",
+      "CANCELLED": "Abgebrochen"
+    },
+    "retry": "Erneut versuchen",
+    "publish": "Veröffentlichen",
+    "publishAccepted": "Versand angenommen. Status prüfen",
+    "createRejected": "Erstellung abgelehnt. Eingaben prüfen",
+    "checkList": "Schließen und Liste prüfen"
   }
 }

@@ -467,6 +467,7 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_007", HttpStatus.NOT_FOUND),         // FOLLOW_NOT_FOUND
             Map.entry("SOCIAL_009", HttpStatus.FORBIDDEN),         // FOLLOW_LIST_NOT_PUBLIC（対象ユーザーの存在は既知・一覧のみ非公開）
             Map.entry("SOCIAL_010", HttpStatus.NOT_FOUND),         // FOLLOW_USER_NOT_FOUND
+            Map.entry("SOCIAL_011", HttpStatus.FORBIDDEN),         // FOLLOW_BLOCKED_BY_SELF（自分がブロックしている相手。CMP-261008-1704）
             // F04.10 組織委員会
             Map.entry("COMMITTEE_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("COMMITTEE_MEMBER_NOT_FOUND", HttpStatus.NOT_FOUND),
@@ -2552,6 +2553,7 @@ public class GlobalExceptionHandler {
             Map.entry("MODERATION_001", HttpStatus.NOT_FOUND),           // REPORT_NOT_FOUND
             Map.entry("MODERATION_002", HttpStatus.CONFLICT),            // REPORT_ALREADY_EXISTS
             Map.entry("MODERATION_004", HttpStatus.CONFLICT),            // INVALID_REPORT_STATUS
+            Map.entry("MODERATION_007", HttpStatus.TOO_MANY_REQUESTS),
             Map.entry("MODERATION_005", HttpStatus.NOT_FOUND),           // REPORT_TARGET_NOT_FOUND
             // MODERATION_003（自分のコンテンツは通報不可）は入力制約寄りのため見送り（既定 400 のまま）。
 
@@ -2616,6 +2618,7 @@ public class GlobalExceptionHandler {
             // ユーザーブロック機能（UserErrorCode）。
             Map.entry("USER_001", HttpStatus.CONFLICT),                  // 既にブロック済み
             Map.entry("USER_002", HttpStatus.NOT_FOUND),                 // ブロックが見つからない
+            Map.entry("USER_004", HttpStatus.NOT_FOUND),                 // ブロック相手が有効でない（不在・退会申請中・凍結など。CMP-261008-1704）
             // USER_003（自分自身はブロック不可）は入力制約寄りのため見送り（既定 400 のまま）。
 
             // 施設機能（VenueErrorCode）。
@@ -2669,6 +2672,9 @@ public class GlobalExceptionHandler {
             // Gate 基盤工事③: @RequireFeature ゲート拒否は Severity.WARN 既定の 400 ではなく
             // 403 FORBIDDEN（マスター裁可済み）。
             Map.entry("FEATURE_GATE_001", HttpStatus.FORBIDDEN),
+            // 陣 A4-7: 範囲外機能の表示版。取得時と保存時で開閉が違えば 409、ヘッダの欠落・不正は 400。
+            Map.entry("FEATURE_GATE_002", HttpStatus.CONFLICT),
+            Map.entry("FEATURE_GATE_003", HttpStatus.BAD_REQUEST),
 
             // 柱②-2 販促プロビジョニング（試練・.claude/campaigns/2026-09-01-org-governance.md）:
             // 招待不在／メール不一致は状態秘匿のため404/403、期限切れ・取消済・二重承諾競合は409、
@@ -2708,6 +2714,7 @@ public class GlobalExceptionHandler {
             Map.entry("PRICE_REVISION_016", HttpStatus.NOT_FOUND),  // REVISION_NOT_FOUND AC-55/56/102
             Map.entry("PRICE_REVISION_017", HttpStatus.CONFLICT),   // LOCK_VERSION_CONFLICT AC-76/103/115
             Map.entry("PRICE_REVISION_018", HttpStatus.CONFLICT),   // STATE_CONFLICT AC-77/78/94/95/105/106/116
+            Map.entry("PRICE_REVISION_023", HttpStatus.CONFLICT),   // REVISION_ORDER_CONFLICT
             Map.entry("PRICE_REVISION_020", HttpStatus.CONFLICT),   // PROVISION_IN_PROGRESS AC-104/131
             // CMP-260920-1040 F04.9 確認通知「宛先指定」（軍議第8版確定稿 §3.3・§4・AC-36）。
             // TARGETS_EMPTY / TARGETS_AND_GROUP_BOTH_SPECIFIED / DEADLINE_IN_PAST は

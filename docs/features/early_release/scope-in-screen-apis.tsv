@@ -288,6 +288,7 @@ GET	/api/v1/public/blog-posts/preview/{token}	in	cms	BlogPreviewController		1
 GET	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		2
 POST	/api/v1/users/me/blog/posts	in	cms	PersonalBlogController		2
 DELETE	/api/v1/users/me/blog/posts/{id}	in	cms	PersonalBlogController		1
+GET	/api/v1/users/me/blog/posts/{id}	in	cms	PersonalBlogController		1
 PUT	/api/v1/users/me/blog/posts/{id}	in	cms	PersonalBlogController		1
 PATCH	/api/v1/users/me/blog/posts/{id}/publish	in	cms	PersonalBlogController		2
 PATCH	/api/v1/users/me/blog/posts/{id}/self-review	in	cms	PersonalBlogController		1
@@ -812,11 +813,11 @@ POST	/api/v1/organizations/{orgId}/announcements/{id}/read	in	social	Announcemen
 POST	/api/v1/organizations/{orgId}/broadcast	in	social	AnnouncementBroadcastController		2
 POST	/api/v1/organizations/{orgId}/broadcast/audience-preview	in	social	AnnouncementBroadcastController		2
 GET	/api/v1/organizations/{scopeId}/announcements/{feedId}/preview	in	social	AnnouncementPreviewController		2
-DELETE	/api/v1/social/follows	in	social	FollowController		1
-POST	/api/v1/social/follows	in	social	FollowController		1
+DELETE	/api/v1/social/follows	in	social	FollowController		2
+POST	/api/v1/social/follows	in	social	FollowController		2
 GET	/api/v1/social/follows/followers	in	social	FollowController		1
 GET	/api/v1/social/follows/following	in	social	FollowController		1
-POST	/api/v1/social/profiles	in	social	SocialProfileController		3
+POST	/api/v1/social/profiles	in	social	SocialProfileController		5
 GET	/api/v1/social/profiles/handle/{handle}	in	social	SocialProfileController		1
 DELETE	/api/v1/social/profiles/me	in	social	SocialProfileController		2
 GET	/api/v1/social/profiles/me	in	social	SocialProfileController		2
@@ -850,6 +851,7 @@ GET	/api/v1/teams/{teamId}/friends/incoming	in	social	TeamFriendIncomingFollowCo
 GET	/api/v1/teams/{teamId}/friends/pending	in	social	TeamFriendPendingFollowController		3
 GET	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
 PUT	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
+GET	/api/v1/users/{userId}/follow-state	in	social	UserFollowController		2
 POST	/api/v1/surveys/{surveyId}/remind	in	survey	SurveyResultController		1
 POST	/api/v1/surveys/{surveyId}/responses	in	survey	SurveyResponseController		2
 GET	/api/v1/surveys/{surveyId}/responses/me	in	survey	SurveyResponseController		6
@@ -1035,6 +1037,7 @@ GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	out	notificat
 POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
+GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11

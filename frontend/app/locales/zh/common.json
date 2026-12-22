@@ -267,7 +267,9 @@
     "noFollowers": "暂无粉丝",
     "loadMore": "加载更多",
     "unfollow": "取消关注",
-    "advanced_settings": "高级设置"
+    "advanced_settings": "高级设置",
+    "follow": "关注",
+    "followFailed": "关注操作失败，请稍后再试"
   },
   "dialog": {
     "confirm_delete": "确定要删除吗？此操作无法撤销。",
@@ -1042,6 +1044,20 @@
       "confirm": "要复制此文章并创建新的草稿吗？（将复制已保存的内容。）",
       "success": "已复制文章，正在打开新草稿。",
       "failed": "复制文章失败"
+    },
+    "visibility": {
+      "label": "公开范围",
+      "option": {
+        "PUBLIC": "公开",
+        "FOLLOWERS_ONLY": "仅关注者",
+        "PRIVATE": "仅自己(私密)",
+        "MEMBERS_ONLY": "仅成员",
+        "OTHER": "其他(保持当前设置)"
+      },
+      "downgradedNotice": "此文章使用匿名身份，无法设为仅关注者可见。公开范围已改为“仅自己(私密)”，保存后生效。",
+      "followersOnlyRealNameOnly": "“仅关注者”只能用于以实名撰写的个人博客文章。",
+      "followersOnlyNotAllowed": "“仅关注者”只能用于实名的个人博客文章，请更改公开范围。",
+      "lockedWhileBusy": "保存或发布处理完成前，无法更改公开范围。"
     }
   },
   "todo": {
@@ -3421,6 +3437,7 @@
       "CLUB": "俱乐部或社团",
       "CLINIC": "诊所",
       "CLASS": "课程",
+      "SCHOOL": "学校",
       "COMMUNITY": "社区",
       "COMPANY": "企业",
       "FAMILY": "家庭",
@@ -3916,5 +3933,48 @@
     "load_more": "查看更多",
     "reissue_context": "重新邀请",
     "decline_context": "拒绝重新邀请请求"
+  },
+  "promotions": {
+    "heading": "促销管理",
+    "team": "团队",
+    "organization": "组织",
+    "scopeType": "范围类型",
+    "scopeId": "范围ID",
+    "load": "加载",
+    "create": "创建",
+    "empty": "没有促销",
+    "title": "标题",
+    "status": "状态",
+    "target": "目标人数",
+    "start": "开始",
+    "end": "结束",
+    "actions": "操作",
+    "cancel": "取消",
+    "delete": "删除",
+    "previous": "上一页",
+    "next": "下一页",
+    "pageSize": "每页数量",
+    "body": "说明",
+    "invalidScope": "请输入有效的范围ID",
+    "loadFailed": "无法加载促销",
+    "actionSuccess": "操作已完成",
+    "actionFailed": "操作失败，请检查当前状态",
+    "created": "促销已创建",
+    "createUnknown": "无法确认创建结果，请在重试前检查列表",
+    "statuses": {
+      "DRAFT": "草稿",
+      "PENDING_APPROVAL": "待审批",
+      "APPROVED": "已批准",
+      "SCHEDULED": "已预约",
+      "PUBLISHING": "发布中",
+      "PUBLISHED": "已发布",
+      "FAILED": "失败",
+      "CANCELLED": "已取消"
+    },
+    "retry": "重试",
+    "publish": "发布",
+    "publishAccepted": "已接受发送，请检查发送状态",
+    "createRejected": "创建被拒绝，请检查输入",
+    "checkList": "关闭并查看列表"
   }
 }

@@ -92,6 +92,15 @@ class BillingApiIdempotencyRepositoryAdapter implements BillingApiIdempotencyRep
                 id, previousLeaseOwner, observedExpiry, newLeaseOwner, newLeaseExpiry, now);
     }
 
+    @Override
+    @Transactional
+    public int renewLease(UUID id, String leaseOwner, Instant now, Instant newLeaseExpiry) {
+        if (id == null || leaseOwner == null) {
+            return 0;
+        }
+        return idempotencyJpaRepository.renewLease(id, leaseOwner, now, newLeaseExpiry);
+    }
+
     private BillingIdempotencyRecord toRecord(BillingApiIdempotencyEntity entity) {
         return new BillingIdempotencyRecord(
                 entity.getId(), entity.getActorId(), entity.getHttpMethod(), entity.getRequestPath(),

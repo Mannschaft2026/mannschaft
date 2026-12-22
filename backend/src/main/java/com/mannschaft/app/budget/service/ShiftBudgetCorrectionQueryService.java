@@ -260,7 +260,7 @@ public class ShiftBudgetCorrectionQueryService {
                         c.getAfterHours(), c.getAfterHourlyRate(), c.getAfterAmount()));
             } else {
                 added.add(new ShiftBudgetCorrectionOverlay.AddedLine(c.getAddedLineId(), c.getUserId(), c.getSlotId(),
-                        c.isAfterLive(), c.getAfterHours(), c.getAfterHourlyRate(), c.getAfterAmount()));
+                        c.isAfterLive(), c.getAfterHours(), c.getAfterHourlyRate(), c.getAfterAmount(), c.getWorkDate()));
             }
         }
         return new ShiftBudgetCorrectionOverlay(delta, corrected, added, exactDelta);

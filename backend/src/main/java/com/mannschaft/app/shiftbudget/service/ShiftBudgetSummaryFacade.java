@@ -27,7 +27,7 @@ public class ShiftBudgetSummaryFacade {
 
     public ConsumptionSummaryResponse getConsumptionSummary(Long organizationId, Long allocationId) {
         featureService.requireEnabled(organizationId);
-        boolean budgetAdmin = policy.requireViewAndDetectAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+        boolean budgetAdmin = requireViewAndDetectAdmin(organizationId);
         // 訂正の値と消化明細を同じ時点で整合した値として読む（間に取消と再公開が確定すると、同じ勤務を消化額と by_user に
         // 二重計上する。Codex r9 P2）
         return consistentRead.read(java.util.List.of(allocationId), () -> {
@@ -36,8 +36,8 @@ public class ShiftBudgetSummaryFacade {
         });
     }
 
-    /** Controllerの表示直前にも同じ実組織のPolicyで確認する（業務TX外）。 */
-    public boolean isBudgetAdmin(Long organizationId) {
-        return policy.isBudgetAdmin(SecurityUtils.getCurrentUserId(), organizationId);
+    /** 集計前と表示直前に同じ実組織の認可を適用する（業務 TX 外）。 */
+    public boolean requireViewAndDetectAdmin(Long organizationId) {
+        return policy.requireViewAndDetectAdmin(SecurityUtils.getCurrentUserId(), organizationId);
     }
 }

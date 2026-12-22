@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * CMP-260909-2152 Codex r10: 締めごとの再確定（V303）と締め後訂正を、割当解除の後始末と公開失効・担当外の整合取消に反映する
+ * CMP-260909-2152 Codex r10: 締めごとの再確定（V307）と締め後訂正を、割当解除の後始末と公開失効・担当外の整合取消に反映する
  * （実DB・実HTTP）。
  *
  * <ul>

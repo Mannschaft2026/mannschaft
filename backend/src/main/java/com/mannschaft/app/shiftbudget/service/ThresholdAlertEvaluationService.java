@@ -188,28 +188,29 @@ public class ThresholdAlertEvaluationService {
 
         BigDecimal allocated = allocation.getAllocatedAmount();
         BigDecimal consumed = correctedConsumed(allocation, correctionDelta);
-        List<Integer> reached = new ArrayList<>();
+        return new Decision(allocationId, consumed, reachedThresholds(allocated, consumed));
+    }
+
+    /** 現在の予算額・消化額が満たす閾値を発火順で返す。 */
+    static List<Integer> reachedThresholds(BigDecimal allocated, BigDecimal consumed) {
         if (allocated == null || allocated.signum() == 0) {
             // 予算ゼロ円の境界ケース: 設計書 §11 では即 100% 超過判定とするが、
             // 本実装では「割当0+消化0=0%」として WARN/EXCEEDED いずれも発火させない方針
             // （割当0+消化>0 は理論上ありえる：その場合は 100/120% 発火相当と扱う）
-            if (consumed != null && consumed.signum() > 0) {
-                reached.add(100);
-                reached.add(120);
-            }
-            return new Decision(allocationId, consumed, reached);
+            return consumed != null && consumed.signum() > 0 ? List.of(100, 120) : List.of();
         }
 
         // 消化率を 4 桁小数で算出（BigDecimal で厳密計算）
         BigDecimal rate = consumed.divide(allocated, 4, RoundingMode.HALF_UP);
         BigDecimal percent = rate.multiply(BigDecimal.valueOf(100));
 
+        List<Integer> reached = new ArrayList<>(THRESHOLDS.length);
         for (int threshold : THRESHOLDS) {
             if (percent.compareTo(BigDecimal.valueOf(threshold)) >= 0) {
                 reached.add(threshold);
             }
         }
-        return new Decision(allocationId, consumed, reached);
+        return reached;
     }
 
     /** 判定結果の副作用（警告・通知・ワークフロー・監査）。割当を読み直し、不在・論理削除済みなら何もしない。 */

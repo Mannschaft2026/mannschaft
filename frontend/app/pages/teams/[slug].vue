@@ -835,7 +835,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
+        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"

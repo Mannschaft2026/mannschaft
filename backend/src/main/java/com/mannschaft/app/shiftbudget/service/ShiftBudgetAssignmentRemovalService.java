@@ -177,7 +177,7 @@ public class ShiftBudgetAssignmentRemovalService {
      *
      * <p>割当を外しても CONFIRMED は会計に届いているので取り消さない（マスター裁定 R4）。
      * 既存の重なり割当の一回きり削除が、触らなかった件数を記録表へ残して経理の手動確認に回すために使う。
-     * V303（CMP-260909-2152）で確定の一意性は「締めごとに1件」になり、訂正で取り消した原明細の勤務枠が別の期間で再び
+     * V307（CMP-260909-2152）で確定の一意性は「締めごとに1件」になり、訂正で取り消した原明細の勤務枠が別の期間で再び
      * 確定すると、同じ枠×人に CONFIRMED が複数残る。最新の訂正で取り消された原明細は数えず、締め後追加（ADD）だけで
      * 計上した勤務は数える（{@link ShiftBudgetConsumptionService#countLiveCloseCounted}。Codex r10 P1）。</p>
      *

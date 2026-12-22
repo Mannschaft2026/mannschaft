@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-1530",
+  "scope": "app",
+  "implementation": {
+    "pr": 5965,
+    "sha": "35ef9c9e14ad89f9f6c438fb0a0c529b4298fba1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1530-1",
+      "description": "退会者の blog_posts（公開写し・直接投稿・論理削除済み含む）の本名スナップショットが「退会済みユーザー」になり、他の列と他人の行は変わらない",
+      "tests": [
+        {
+          "name": "BlogAuthorSnapshotPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogAuthorSnapshotPurgeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1530-2",
+      "description": "退会者の timeline_posts・events・public_post_comments の本名スナップショットが匿名化され、対照群・updated_at・version は不変",
+      "tests": [
+        {
+          "name": "TimelineAuthorSnapshotPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelineAuthorSnapshotPurgeIT.java"
+        },
+        {
+          "name": "EventAuthorSnapshotPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/event/EventAuthorSnapshotPurgeIT.java"
+        },
+        {
+          "name": "PublicPostCommentAuthorSnapshotPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostCommentAuthorSnapshotPurgeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1530-3",
+      "description": "チーム・組織の名義公開切替ログの changed_by が NULL になり、履歴 API が changedBy:null を返す",
+      "tests": [
+        {
+          "name": "NameDisclosureChangeLogPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/NameDisclosureChangeLogPurgeIT.java"
+        },
+        {
+          "name": "SupporterNameDisclosureServiceHistoryTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/service/SupporterNameDisclosureServiceHistoryTest.java"
+        },
+        {
+          "name": "AdminSupporterNameDisclosureControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/controller/AdminSupporterNameDisclosureControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1530-4",
+      "description": "対象0件でも完了が記録され、TX 境界・並行更新・再実行（冪等）・件数増での SQL 本数が正しい",
+      "tests": [
+        {
+          "name": "AccountPurgeServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/AccountPurgeServiceTest.java"
+        },
+        {
+          "name": "AuthorSnapshotConcurrentUpdatePurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/snapshotpurge/AuthorSnapshotConcurrentUpdatePurgeIT.java"
+        },
+        {
+          "name": "PersonalSettingsAccountPurgeIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/service/PersonalSettingsAccountPurgeIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1530-5",
+      "description": "救済 migration V302 が既に退会済みの作者の行だけを匿名化する",
+      "tests": [
+        {
+          "name": "FlywayExistingDataAnonymizePurgedAuthorSnapshotsMigrationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gdpr/migration/FlywayExistingDataAnonymizePurgedAuthorSnapshotsMigrationTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50064231082
+    },
+    {
+      "runId": 50064230958
+    },
+    {
+      "runId": 50064231103
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5965"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1530-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1530-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -156,7 +156,7 @@ class ClosePeriodMigrationTest {
 
     /** 本番と同じ起動経路を、指定の版までで止めて通す（target が null なら最新まで）。 */
     private void startUp(String db, String target) {
-        new FlywayRepairConfig().flywayMigrationStrategy().migrate(flyway(db, target));
+        com.mannschaft.app.config.PreflightTestSupport.migrate(flyway(db, target));
     }
 
     private long appliedAlpha(Connection c, String db) throws SQLException {

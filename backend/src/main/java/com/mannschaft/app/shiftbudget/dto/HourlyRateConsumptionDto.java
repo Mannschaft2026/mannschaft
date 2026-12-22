@@ -46,4 +46,9 @@ public record HourlyRateConsumptionDto(
     public HourlyRateConsumptionDto {
         addedAmount = addedAmount == null ? BigDecimal.ZERO : addedAmount;
     }
+
+    /** 締め後追加を含まない内訳（CMP-260909-2148 の人別内訳と同じ形）。 */
+    public HourlyRateConsumptionDto(String currency, BigDecimal hourlyRateSnapshot, BigDecimal hours, BigDecimal amount) {
+        this(currency, hourlyRateSnapshot, hours, amount, 0, BigDecimal.ZERO);
+    }
 }

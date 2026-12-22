@@ -12,6 +12,7 @@ import com.mannschaft.app.shiftbudget.dto.AlertResponse;
 import com.mannschaft.app.shiftbudget.dto.ConsumptionSummaryResponse;
 import com.mannschaft.app.shiftbudget.dto.HourlyRateConsumptionDto;
 import com.mannschaft.app.shiftbudget.dto.UserConsumptionDto;
+import com.mannschaft.app.shiftbudget.dto.WorkDateConsumptionDto;
 import com.mannschaft.app.shiftbudget.entity.BudgetThresholdAlertEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
@@ -26,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Collections;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,14 +36,12 @@ import java.util.TreeMap;
 /**
  * F08.7 シフト予算消化サマリ サービス（API #5 / Phase 9-δ 第3段で正規化完了）。
  *
- * <p>設計書 F08.7 (v1.2) §6.2.3 / §9.3 に準拠。</p>
+ * <p>設計書 F08.7-shift_budget_team_owned §6.7 の消化サマリを集計する。</p>
  *
- * <p><strong>権限による表示切替（Phase 9-δ 第3段で正規化）</strong>:</p>
+ * <p><strong>権限による表示切替</strong>:</p>
  * <ul>
- *   <li>{@code BUDGET_ADMIN} 保有時: {@code by_user} に user_id 別の実集計を返却 +
- *       {@code flags} は空配列 + {@code alerts} は実集計</li>
- *   <li>{@code BUDGET_VIEW} のみ: {@code by_user} は空配列 +
- *       {@code flags=["BY_USER_HIDDEN"]} + {@code alerts} は実集計</li>
+ *   <li>{@code BUDGET_VIEW}: {@code by_user} に利用者別と勤務日別の時間・金額を返す</li>
+ *   <li>{@code BUDGET_ADMIN} を併せ持つ場合: 記録時給別の実集計も返す</li>
  *   <li>BUDGET_VIEW も無し: {@link ShiftBudgetErrorCode#BUDGET_VIEW_REQUIRED} (403)</li>
  * </ul>
  *
@@ -61,9 +60,6 @@ public class ShiftBudgetSummaryService {
 
     /** 締め後追加の明細の通貨（予算仕訳は円建て。CMP-260909-2152）。 */
     private static final String ADDED_LINE_CURRENCY = "JPY";
-
-    /** {@code BUDGET_VIEW} のみで {@code by_user} を伏せる際の flags 識別子 */
-    public static final String FLAG_BY_USER_HIDDEN = "BY_USER_HIDDEN";
 
     /** 消化率の小数桁数（0.8167 のように 4 桁） */
     private static final int RATE_SCALE = 4;
@@ -136,16 +132,9 @@ public class ShiftBudgetSummaryService {
         // alerts は権限によらず実集計（個人別時給は含まないため漏洩リスクなし）
         List<AlertResponse> alerts = aggregateAlerts(resolvedId);
 
-        // by_user は BUDGET_ADMIN 保有時のみ実集計、それ以外は空配列 + flags=["BY_USER_HIDDEN"]
-        List<UserConsumptionDto> byUser;
-        List<String> flags;
-        if (budgetAdmin) {
-            byUser = aggregateByUser(resolvedId, overlay);
-            flags = Collections.emptyList();
-        } else {
-            byUser = Collections.emptyList();
-            flags = List.of(FLAG_BY_USER_HIDDEN);
-        }
+        // by_user は BUDGET_VIEW で人別・勤務日別まで、記録時給別は BUDGET_ADMIN のみ（CMP-260909-2148）。
+        // 締め後訂正の値を重ねる（CMP-260909-2152）
+        List<UserConsumptionDto> byUser = aggregateByUser(resolvedId, budgetAdmin, overlay);
 
         return ConsumptionSummaryResponse.builder()
                 .allocationId(resolvedId)
@@ -157,33 +146,28 @@ public class ShiftBudgetSummaryService {
                 .remainingAmount(remaining)
                 .consumptionRate(rate)
                 .status(status)
-                .flags(flags)
+                .flags(List.of())
                 .alerts(alerts)
                 .byUser(byUser)
                 .build();
     }
 
     /**
-     * user_id 別の消化額・勤務時間集計を返す（{@code BUDGET_ADMIN} 保有時のみ呼ばれる）。
+     * user_id と保存済みの勤務日・通貨ごとに消化額と勤務時間を集計する。
      *
      * <p>集計対象: {@code allocation_id} 配下の status PLANNED/CONFIRMED かつ生存レコード。
-     * user_id・消化記録の通貨・保存済み時給ごとに SUM(amount) と SUM(hours) を採る。
-     * 現在の時給の検索や金額の再計算は行わない。通貨は割当ではなく消化記録に保存された値を使う
-     * （割当の通貨と消化記録の通貨は別の列で、消化記録は記録時の通貨で保存される）。</p>
-     *
-     * <p>並び順は user_id 昇順、各人の内訳は通貨の昇順・記録時給の昇順。
-     * 人の通貨は内訳の通貨が1種類のときだけ入れ、複数混在するときは null にする（異なる通貨の和に通貨を付けない）。</p>
+     * 合算に使う日時は消化記録の {@code work_date}。予算管理権限があれば記録時給別にも同時に集計する。
+     * いずれも消化記録に保存された金額・時間・通貨を使う。</p>
      */
-    private List<UserConsumptionDto> aggregateByUser(Long allocationId, ShiftBudgetCorrectionOverlay overlay) {
+    private List<UserConsumptionDto> aggregateByUser(Long allocationId, boolean budgetAdmin,
+                                                     ShiftBudgetCorrectionOverlay overlay) {
         List<ShiftBudgetConsumptionEntity> consumptions = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(
                         allocationId,
                         List.of(ShiftBudgetConsumptionStatus.PLANNED,
                                 ShiftBudgetConsumptionStatus.CONFIRMED));
 
-        // TreeMapはBigDecimalを数値で比較するため、1200.0と1200.00も同じ内訳にまとまる。
-        // 取得は従来どおり1回。配列は [金額の和, 時間の和, 締め後追加の金額の和, 締め後追加の件数]。
-        Map<Long, Map<String, Map<BigDecimal, BigDecimal[]>>> grouped = new TreeMap<>();
+        Map<Long, UserConsumptionTotals> grouped = new TreeMap<>();
         for (ShiftBudgetConsumptionEntity consumption : consumptions) {
             BigDecimal rate = consumption.getHourlyRateSnapshot();
             BigDecimal hours = consumption.getHours();
@@ -199,56 +183,77 @@ public class ShiftBudgetSummaryService {
                 hours = corrected.hours();
                 amount = corrected.amount();
             }
-            accumulate(grouped, consumption.getUserId(), consumption.getCurrency(), rate, amount, hours, false);
+            grouped.computeIfAbsent(consumption.getUserId(), key -> new UserConsumptionTotals())
+                    .add(consumption.getWorkDate(), consumption.getCurrency(), rate, hours, amount, false, budgetAdmin);
         }
         for (ShiftBudgetCorrectionOverlay.AddedLine added : overlay.addedLines()) {
             if (added.live()) {
                 // 締め後追加は予算仕訳（円建て）から作るため通貨は JPY（消化記録も Phase 9 は JPY 固定）
-                accumulate(grouped, added.userId(), ADDED_LINE_CURRENCY, added.hourlyRate(), added.amount(),
-                        added.hours(), true);
+                grouped.computeIfAbsent(added.userId(), key -> new UserConsumptionTotals())
+                        .add(added.workDate(), ADDED_LINE_CURRENCY, added.hourlyRate(), added.hours(), added.amount(),
+                                true, budgetAdmin);
             }
         }
 
         return grouped.entrySet().stream()
-                .map(user -> {
-                    List<HourlyRateConsumptionDto> breakdown = user.getValue().entrySet().stream()
-                            .flatMap(currency -> currency.getValue().entrySet().stream()
-                                    .map(rate -> HourlyRateConsumptionDto.builder()
-                                            .currency(currency.getKey())
-                                            .hourlyRateSnapshot(rate.getKey())
-                                            .amount(rate.getValue()[0])
-                                            .hours(rate.getValue()[1])
-                                            .addedAmount(rate.getValue()[2])
-                                            .addedCount(rate.getValue()[3].intValue())
-                                            .build()))
-                            .toList();
-                    return UserConsumptionDto.builder()
-                            .userId(user.getKey())
-                            .currency(user.getValue().size() == 1 ? user.getValue().keySet().iterator().next() : null)
-                            .amount(breakdown.stream().map(HourlyRateConsumptionDto::amount)
-                                    .reduce(BigDecimal.ZERO, BigDecimal::add))
-                            .hours(breakdown.stream().map(HourlyRateConsumptionDto::hours)
-                                    .reduce(BigDecimal.ZERO, BigDecimal::add))
-                            .rateBreakdown(breakdown)
-                            .addedAmount(breakdown.stream().map(HourlyRateConsumptionDto::addedAmount)
-                                    .reduce(BigDecimal.ZERO, BigDecimal::add))
-                            .addedCount(breakdown.stream().mapToInt(HourlyRateConsumptionDto::addedCount).sum())
-                            .build();
-                })
+                .map(user -> user.getValue().toDto(user.getKey()))
                 .toList();
     }
 
-    private static void accumulate(Map<Long, Map<String, Map<BigDecimal, BigDecimal[]>>> grouped, Long userId,
-                                   String currency, BigDecimal rate, BigDecimal amount, BigDecimal hours, boolean added) {
-        Map<BigDecimal, BigDecimal[]> rates = grouped.computeIfAbsent(userId, key -> new TreeMap<>())
-                .computeIfAbsent(currency, key -> new TreeMap<>());
-        BigDecimal[] sums = rates.computeIfAbsent(rate,
-                key -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
-        sums[0] = sums[0].add(amount);
-        sums[1] = sums[1].add(hours);
-        if (added) {
-            sums[2] = sums[2].add(amount);
-            sums[3] = sums[3].add(BigDecimal.ONE);
+    /** 保存済みの勤務時間と金額（と、そのうち締め後に追加した明細の金額・件数）を足し合わせる集計値。 */
+    private record ConsumptionTotals(BigDecimal hours, BigDecimal amount, BigDecimal addedAmount, int addedCount) {
+        static ConsumptionTotals of(BigDecimal hours, BigDecimal amount, boolean added) {
+            return new ConsumptionTotals(hours, amount, added ? amount : BigDecimal.ZERO, added ? 1 : 0);
+        }
+
+        ConsumptionTotals plus(ConsumptionTotals other) {
+            return new ConsumptionTotals(hours.add(other.hours), amount.add(other.amount),
+                    addedAmount.add(other.addedAmount), addedCount + other.addedCount);
+        }
+    }
+
+    /** 一人分の集計。勤務日は日付・通貨順、記録時給は通貨・時給順にまとめる。 */
+    private static final class UserConsumptionTotals {
+        private final Map<LocalDate, Map<String, ConsumptionTotals>> byDate = new TreeMap<>();
+        private final Map<String, Map<BigDecimal, ConsumptionTotals>> byRate = new TreeMap<>();
+        private ConsumptionTotals total = new ConsumptionTotals(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0);
+
+        void add(LocalDate workDate, String currency, BigDecimal rate, BigDecimal hours, BigDecimal amount,
+                 boolean added, boolean budgetAdmin) {
+            var sums = ConsumptionTotals.of(hours, amount, added);
+            total = total.plus(sums);
+            byDate.computeIfAbsent(workDate, key -> new TreeMap<>())
+                    .merge(currency, sums, ConsumptionTotals::plus);
+            if (budgetAdmin) {
+                // TreeMap の数値比較により 1200.0 と 1200.00 は同じ時給にまとまる。
+                byRate.computeIfAbsent(currency, key -> new TreeMap<>())
+                        .merge(rate, sums, ConsumptionTotals::plus);
+            }
+        }
+
+        UserConsumptionDto toDto(Long userId) {
+            List<WorkDateConsumptionDto> dailyBreakdown = byDate.entrySet().stream()
+                    .flatMap(date -> date.getValue().entrySet().stream().map(currency -> new WorkDateConsumptionDto(
+                            date.getKey(), currency.getKey(), currency.getValue().hours(), currency.getValue().amount())))
+                    .toList();
+            List<String> currencies = dailyBreakdown.stream().map(WorkDateConsumptionDto::currency)
+                    .distinct().toList();
+            List<HourlyRateConsumptionDto> rateBreakdown = byRate.entrySet().stream()
+                    .flatMap(currency -> currency.getValue().entrySet().stream()
+                            .map(rate -> new HourlyRateConsumptionDto(currency.getKey(), rate.getKey(),
+                                    rate.getValue().hours(), rate.getValue().amount(),
+                                    rate.getValue().addedCount(), rate.getValue().addedAmount())))
+                    .toList();
+            return UserConsumptionDto.builder()
+                    .userId(userId)
+                    .currency(currencies.size() == 1 ? currencies.getFirst() : null)
+                    .amount(total.amount())
+                    .hours(total.hours())
+                    .workDateBreakdown(dailyBreakdown)
+                    .rateBreakdown(rateBreakdown)
+                    .addedAmount(total.addedAmount())
+                    .addedCount(total.addedCount())
+                    .build();
         }
     }
 

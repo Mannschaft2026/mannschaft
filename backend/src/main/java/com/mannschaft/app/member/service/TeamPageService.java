@@ -71,8 +71,8 @@ public class TeamPageService {
      * <p>CMP-260919-1140 Phase 1: 組織スコープは「紹介」サブタブの外側の門
      * （{@link MemberSubtabVisibilityService#assertViewable}）で判定する。既定値（MEMBER）は
      * 従来の {@code checkMembership} と等価。チームスコープは Phase 1 対象外のため従来どおり
-     * {@code checkMembership} を維持する。下書き（DRAFT）ページは ADMIN 以外には一覧に出さない
-     * （内側の扉。設計書 §5 合成ルール）。</p>
+     * {@code checkMembership} を維持する。組織の年度下書きは対象組織の ADMIN と実効
+     * MANAGE_CONTENT を持つ副管理者だけに一覧表示する。</p>
      *
      * <p>検分修正（P1）: サブタブが PUBLIC 設定でも、それは「サブタブという入口」の可視性に過ぎず、
      * ページ個別の {@code visibility}（{@link PageVisibility#MEMBERS_ONLY}）までは緩めない（AND 条件。
@@ -90,7 +90,7 @@ public class TeamPageService {
                     actorUserId, ScopeType.ORGANIZATION, organizationId, MemberSubtabKey.MEMBER_PROFILES);
             // 検分修正（3巡目・P2）: assertViewable の外側の門は SYSTEM_ADMIN を無条件バイパスする
             // （設計書 F06.6 §9.1）。一覧の内側の判定も揃え、所属のない SYSTEM_ADMIN を ADMIN 同様に
-            // 下書き含む全件取得させる（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
+            // 従来の管理者経路へ通す（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
             // 外側の門のバイパスと矛盾して公開済みのみに縮退していた）。
             isAdmin = accessControlService.isSystemAdmin(actorUserId)
                     || accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION);
@@ -106,7 +106,10 @@ public class TeamPageService {
         if (teamId != null) {
             page = pageRepository.findByTeamIdOrderBySortOrder(teamId, pageable);
         } else if (isAdmin) {
-            page = pageRepository.findByOrganizationIdOrderBySortOrder(organizationId, pageable);
+            page = canViewOrganizationYearlyDraft(actorUserId, organizationId)
+                    ? pageRepository.findByOrganizationIdOrderBySortOrder(organizationId, pageable)
+                    : pageRepository.findOrganizationPagesExcludingTypeAndStatus(
+                            organizationId, PageType.YEARLY, PageStatus.DRAFT, pageable);
         } else if (isMember) {
             // 内側の扉: DRAFT ページは非管理者の一覧から除外（組織スコープのみ・Phase 1）
             page = pageRepository.findByOrganizationIdAndStatusOrderBySortOrder(
@@ -350,7 +353,16 @@ public class TeamPageService {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
 
-        // ADMIN/DEPUTY_ADMIN 以上は常に全ページ閲覧可（下書き含む）
+        // 組織の年度下書きは通常閲覧の管理者バイパスより先に対象組織の実効権限を確認する。
+        if (SCOPE_ORGANIZATION.equals(scopeType) && page.getPageType() == PageType.YEARLY
+                && page.getStatus() == PageStatus.DRAFT) {
+            if (!canViewOrganizationYearlyDraft(actorUserId, scopeId)) {
+                throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+            }
+            return;
+        }
+
+        // 上記の年度下書きを除き、ADMIN/DEPUTY_ADMIN 以上は全ページ閲覧可
         // 非公開チームでは管理者の高速パスにも親チーム上限を AND する（在籍を失ってロールだけ残った元管理者を通さない。
         // CMP-261124-0159）。上限を越える者は下の会員確認（canAccessScopeContent）で 404 になる。
         if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
@@ -401,6 +413,13 @@ public class TeamPageService {
         if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, scopeId, scopeType)) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+    }
+
+    private boolean canViewOrganizationYearlyDraft(Long actorUserId, Long organizationId) {
+        return accessControlService.isAdmin(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                || (accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                && accessControlService.hasPermission(
+                        actorUserId, organizationId, SCOPE_ORGANIZATION, "MANAGE_CONTENT"));
     }
 
     /**

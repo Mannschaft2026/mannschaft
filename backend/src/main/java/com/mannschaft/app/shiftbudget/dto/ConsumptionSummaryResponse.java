@@ -12,14 +12,13 @@ import java.util.List;
 /**
  * F08.7 消化サマリ レスポンス DTO。
  *
- * <p>設計書 F08.7 (v1.2) §6.2.3 / §9.3 に準拠。</p>
+ * <p>設計書 F08.7-shift_budget_team_owned §6.7 の消化サマリ。</p>
  *
- * <p>形状確定ルール（v1.2）:</p>
+ * <p>レスポンスの形状:</p>
  * <ul>
- *   <li>{@code by_user} は権限の有無に関わらず必ず <strong>配列</strong>（{@code null} 不可）。
- *       {@code BUDGET_ADMIN} 保有時のみ実データを返し、それ以外は空配列</li>
- *   <li>{@code flags} は権限の有無に関わらず必ず <strong>配列</strong>。
- *       {@code BUDGET_VIEW} のみで {@code BUDGET_ADMIN} 不保持時は <strong>{@code ["BY_USER_HIDDEN"]}</strong> を含める</li>
+ *   <li>{@code by_user} は組織の予算閲覧権限に対し、常に配列として利用者 ID と勤務日による消化内訳を返す。
+ *       記録時給別の内訳は予算管理権限を持つ場合に返す</li>
+ *   <li>{@code flags} は常に配列</li>
  *   <li>{@code alerts} は当該 allocation の警告全件 ({@code triggered_at DESC})、承認済 / 未承認 ともに含める</li>
  * </ul>
  *
@@ -83,13 +82,9 @@ public record ConsumptionSummaryResponse(
         @JsonProperty("alerts")
         List<AlertResponse> alerts,
 
-        /**
-         * 個人別消化内訳。{@code BUDGET_ADMIN} 保有時のみ実データを返却する。
-         * BUDGET_VIEW のみのユーザーには Service 層で空配列にし、要素の個人項目は BudgetAdmin View で保護する。
-         */
         @JsonView(BudgetView.BudgetViewer.class)
         @JsonProperty("by_user")
-        @Schema(description = "予算管理者だけに個人別・記録時給別の実データを返す。予算閲覧者は空配列。")
+        @Schema(description = "人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。")
         List<UserConsumptionDto> byUser
 ) {
 }
