@@ -2,9 +2,10 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.security.VerifiedAccessToken;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ConnectAccountEntity;
@@ -16,16 +17,18 @@ import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -37,13 +40,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -87,6 +89,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     private static final String STRIPE_ACCOUNT = "acct_bop";
     private static final String STRIPE_PRICE = "price_bop";
     private static final String STRIPE_CUSTOMER = "cus_bop";
+    private static PaymentApprovalValkeyFixture valkey;
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
@@ -94,7 +97,8 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     @Autowired private StripePaymentProvider stripePaymentProvider;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private ConnectAccountRepository connectAccounts;
-    @MockitoBean private PaymentApprovalService approvals;
+    @Autowired private EmailOutboxRepository emailOutbox;
+    @Autowired private EncryptionService encryption;
     @PersistenceContext private EntityManager em;
 
     private final List<UUID> createdContracts = new ArrayList<>();
@@ -116,8 +120,19 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     private Long itemB;
     private UUID payeeAccountId;
 
+    @BeforeAll
+    static void startValkey() {
+        valkey = PaymentApprovalValkeyFixture.start();
+    }
+
+    @AfterAll
+    static void stopValkey() {
+        if (valkey != null) valkey.close();
+    }
+
     @BeforeEach
     void setUp() {
+        valkey.installOn(redisTemplate);
         org.mockito.Mockito.reset(stripePaymentProvider);
         transactionTemplate.executeWithoutResult(tx -> {
             teamId = insertTeam("BOP チーム");
@@ -126,6 +141,8 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
             child = insertUser("bop-child@example.com");
             adult = insertUser("bop-adult@example.com");
             outsider = insertUser("bop-outsider@example.com");
+            em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id IN (:payers)")
+                    .setParameter("payers", List.of(parent, adult)).executeUpdate();
             MembershipTestHelper.insertMembership(em, child, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             MembershipTestHelper.insertMembership(em, adult, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             insertGuardianLink(parent, child);
@@ -136,7 +153,6 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                     .onboardingStatus(OnboardingStatus.READY).chargesEnabled(true).payoutsEnabled(true).build()).getId();
         });
 
-        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList())).thenReturn(1L);
         when(stripePaymentProvider.cancelSubscriptionAtPeriodEnd(anyString(), anyString()))
                 .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_bop", "active", null));
     }
@@ -172,6 +188,7 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                         .executeUpdate();
                 em.createNativeQuery("DELETE FROM memberships WHERE user_id = :id").setParameter("id", id)
                         .executeUpdate();
+                em.createNativeQuery("DELETE FROM email_outbox WHERE user_id = :id").setParameter("id", id).executeUpdate();
                 em.createNativeQuery("DELETE FROM users WHERE id = :id").setParameter("id", id).executeUpdate();
             }
             if (payeeAccountId != null) connectAccounts.deleteById(payeeAccountId);
@@ -415,22 +432,31 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
                         Instant.now().plusSeconds(86400).getEpochSecond(), 3000, "JPY",
                         List.of(new StripePaymentProvider.MembershipRecurringItem(
                                 "si_bop", STRIPE_PRICE, 1, 3000, "JPY", "month", 1))));
-        UUID approvalId = UUID.randomUUID();
-        when(approvals.prepare(any())).thenReturn(approvalId);
         var prepared = prepareResume(actor, subscriptionId);
         assertThat(prepared.getStatus()).as(prepared.getContentAsString()).isEqualTo(200);
-        assertThat(objectMapper.readTree(prepared.getContentAsString()).at("/data/transactionId").asText())
-                .isEqualTo(approvalId.toString());
-
-        String approval = objectMapper.writeValueAsString(Map.of("transactionId", approvalId, "code", "123456"));
-        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/email/verify", subscriptionId)
+        UUID approvalId = UUID.fromString(objectMapper.readTree(prepared.getContentAsString())
+                .at("/data/transactionId").asText());
+        String approval = objectMapper.writeValueAsString(Map.of("transactionId", approvalId));
+        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/email/send", subscriptionId)
                         .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
                         .contentType(MediaType.APPLICATION_JSON).content(approval))
+                .andExpect(status().isOk());
+
+        var message = emailOutbox.findAll().stream()
+                .filter(row -> actor.equals(row.getUserId()) && "MFA_EMAIL_OTP".equals(row.getTemplateKind()))
+                .max(Comparator.comparing(row -> row.getCreatedAt())).orElseThrow();
+        JsonNode otp = objectMapper.readTree(encryption.decryptBytes(message.getPayloadJson()));
+        assertThat(otp.path("purpose").asText()).isEqualTo("PAYMENT_APPROVAL");
+        String verification = objectMapper.writeValueAsString(Map.of("transactionId", approvalId,
+                "code", otp.path("code").asText()));
+        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/email/verify", subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                        .contentType(MediaType.APPLICATION_JSON).content(verification))
                 .andExpect(status().isOk());
         return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId)
                         .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("transactionId", approvalId))))
+                        .content(approval))
                 .andReturn().getResponse();
     }
 
