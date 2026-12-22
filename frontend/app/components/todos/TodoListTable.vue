@@ -147,10 +147,13 @@ async function onBulkStatusChange(status: string) {
     else {
       notification.success(t('todo.list.bulkStatusSuccess', { count: changedCount }))
     }
-    // 再取得が古くなった場合、利用者が新しい一覧で選び直した選択を上書きしない
+    // 選択の絞り込みは再取得の成否に依存させない（変更済みの行を次の一括操作の対象に残さない）
+    const skippedIds = new Set(result.skippedLockedIds)
+    selectedTodos.value = selectedTodos.value.filter(todo => skippedIds.has(todo.id))
+    // 反映できたら、選択中の ID（再取得中に選び直した分も含む）を新しい行へ差し替える
     if (await loadTodos()) {
-      const skippedIds = new Set(result.skippedLockedIds)
-      selectedTodos.value = todos.value.filter(todo => skippedIds.has(todo.id))
+      const selectedIds = new Set(selectedTodos.value.map(todo => todo.id))
+      selectedTodos.value = todos.value.filter(todo => selectedIds.has(todo.id))
     }
   }
   catch { notification.error('一括変更に失敗しました') }
