@@ -1336,5 +1336,44 @@ WHERE o.archived_at IS NULL
 - **AC-0159-60d**: 非公開チームの `/teams/{slug}/invites` のロール選択に SUPPORTER が出ない。`/teams/{slug}/members` のロール変更の選択肢に SUPPORTER・GUEST が出ない。API を直接叩いた場合は 403 `TEAM_073` がトーストに出る。公開チームの招待では従来どおり出る。
   - 現状（2026-12-12）: `/teams/{slug}/members` のロール変更の候補は、F4（#5673）で公開・非公開を問わず DEPUTY_ADMIN ⇔ MEMBER だけに絞ってある（降格が在籍の区分を変えない欠陥があったため）。BE の降格・昇格は PR-RC で在籍の区分とそろうよう直した（「ロール変更フロー」7a）。公開チームで SUPPORTER・GUEST への降格を UI に出し直すのは別の FE の変更で扱う（それまで公開チームでも出ない）。
 - **AC-0159-RC**（PR-RC）: 公開チームで MEMBER・DEPUTY_ADMIN を SUPPORTER に降格すると、在籍が SUPPORTER に付け替わり（旧在籍は TRANSFER で終了・user_roles 行なし）実効ロールが SUPPORTER になり、チームを非公開にすると中身を読めない。GUEST への降格は在籍を終え（user_roles は GUEST 行だけ）同様に読めない。非公開チームでは SUPPORTER・GUEST への変更が 403 `TEAM_073`（AC-0159-48）。所属だけのサポーターを MEMBER に昇格できる（MEMBER 行の作成・在籍の付け替え）。ロール行も在籍も無い利用者は ROLE_001 で何も作られない。いずれも認可キャッシュの世代が進み、`member_count` は在籍実勢と一致する。昇格は REMOVED を出さない。降格の途中で失敗すると、ロール・在籍・個人時間割のリンクがすべて元のまま残る。在籍の無い GUEST を同じチームで同時に昇格してもデッドロックしない（`RoleChangeMembershipKindIT`・`RoleServiceTest$ChangeRoleMembershipKind`・`MembershipServiceRoleKindTransferTest`）。ロール変更で作った GUEST は変更の直後から在籍が無い（`TeamVisibilityTransitionIT`）。
-- **AC-0159-60b**: 人数がすべて 0 の事前問い合わせ結果では確認ダイアログが「外れる人はいません」（`bodyNone`）になり、了承しないと `PATCH` は送られない。非公開の間、サポーター設定のスイッチは操作不可で `supporterSettingInactive` が出る。
+- **AC-0159-60b**: 人数がすべて 0 の事前問い合わせ結果では確認ダイアログが「外れる人はいません」（`bodyNone`）になり、了承しないと `PATCH` は送られない。非公開の間、サポーター設定のスイッチは操作不可で `supporterSettingInactive` が出る。（CMP-261010-1127 の注記: 閉鎖前の「スイッチは表示のみ」は 1127 で編集可能になった。操作不可の扱いは変わらない。サポーター関連は先行リリースの閉鎖中は出さない。）
 - **AC-0159-61**: 外されたサポーターがチーム画面・配下画面を URL 直打ちすると「見つかりません」（F00 §20.8。403 の理由表示は2026-11-27 マスター裁定で取り下げ）。「自分のチーム」一覧・フォロー中一覧にそのチームが出ない。サポーター数の表示が 0 になる（キャッシュ無効化）。
+
+### サポーター受け入れの切替と自己登録の関所（CMP-261010-1127・2026-12-22 マスター御裁可）
+
+> API は [02_api_design.md](02_api_design.md)「CMP-261010-1127」節。実装は BE コミット d815cdb3。
+
+#### supporterEnabled を OFF にする意味（C1''）
+
+- OFF は「新しい自己登録（follow）を止める」だけ。既存のサポーター・PENDING の申請・SUPPORTER 招待には触れない。
+- 開放中なら、OFF でも既存の PENDING の承認・却下、本人の解除・取消、既存の招待の承諾は従来どおりできる。管理タブと子ページは supporterEnabled に関係なく管理権限者に出す。
+- OFF ではヘッダのサポーター数を出さない（表示条件は `extendedScopeOpen && supporterEnabled` のまま）。ON に戻すと同じ人数が出る（データは保つ）。基本情報のメンバー数は変わらない。
+
+#### 自己登録の関所とロック順
+
+- `MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`（`SupporterService#follow` から呼ぶ）。supporter ドメインから team・organization の Repository は使わず、ネイティブクエリで読む。
+- ロック順: 申請者の `users`（`FOR UPDATE`）→ `teams` / `organizations`（`WHERE id = ? AND deleted_at IS NULL FOR SHARE`）→ 申請・在籍の書き込み。組織でも users を先に取る。判定はロックして読んだ値だけで行う。
+- 判定順: 不在 404（`TEAM_001`／`ORG_001`）→ アーカイブ 403 `VISIBILITY_001` → チームのメンバー限定 403 `TEAM_073` → PUBLIC 以外 403 `VISIBILITY_001` → OFF 403 `MEMBERSHIP_SUPPORTER_DISABLED`。
+- follow 全体の順は、閲覧検査 → 受け入れ検査 → 運営アカウント → 既存在籍 409 `SUPPORTER_002`（関所より前。在籍付きの GUEST も 409）→ 関所。
+- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本（チームは現行と同数、組織は 2 本増）。
+
+#### 組織の公開範囲の遷移表（D1）
+
+| 現在 → 変更後 | 確認 | 後始末 |
+|---|---|---|
+| PUBLIC → PRIVATE | FE が確認ダイアログを出す | なし（既存のサポーター・申請・招待は残る。以後の自己登録だけが関所で 403 `VISIBILITY_001`） |
+| PRIVATE → PUBLIC | FE が確認ダイアログを出す | なし |
+| 同値（他項目だけの更新） | 不要 | なし |
+
+組織 PATCH は行を `FOR UPDATE` で取り、アーカイブ確認 → `version` 照合（不一致は 409 `COMMON_003`・何も変えない）→ `saveAndFlush` → 確定した版を応答する。チームは supporterEnabled を指定した要求で `version` を照合する。
+
+#### 認可（B1）
+
+公開範囲・supporterEnabled の変更とサポーター管理（一覧・承認・却下・設定）は、そのスコープの ADMIN と DEPUTY_ADMIN の全員に許す（`checkAdminOrAbove`）。F10.1.1 §4.1 の「設定変更は DEPUTY に権限グループ」の例外で、チームの公開範囲（AC-0159-60）と揃える。SYSTEM_ADMIN 単独は含まない。
+
+#### 受け入れ条件（要点）
+
+- **AC-1127-A**: OFF にしたスコープへの follow は 403 `MEMBERSHIP_SUPPORTER_DISABLED`。既存の在籍者は 409 `SUPPORTER_002`、閲覧資格の無い人は 403 `VISIBILITY_001`。いずれも行は作られない。
+- **AC-1127-B**: 限定公開（チームの SUPPORTERS_AND_ABOVE 等・組織の PRIVATE）への自己登録は、公開範囲の変更と同時に届いても作られない（関所で 403）。
+- **AC-1127-C**: 組織 PATCH で古い `version` は 409 `COMMON_003`（何も変えない）。成功時の応答の版は確定後の値。
+- **AC-1127-D**: 申請一覧は `status` で絞れ、不正値は 400 `COMMON_001`。並びは `created_at DESC, id DESC`。

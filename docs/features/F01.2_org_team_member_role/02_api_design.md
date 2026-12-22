@@ -1635,7 +1635,7 @@ JSON は既存規約どおり camelCase、ページングなし。数値はす�
 - **保存の流れ**: 現在値と同じなら保存ボタンは無効。変更して保存を押すと、まず事前問い合わせを呼ぶ。`requiresConfirmation=true` なら確認ダイアログ（人数つき。0 人なら `bodyNone`）を出し、キャンセルなら `PATCH` を送らない。了承で `{visibility, confirmSupporterRemoval: true, version: 事前問い合わせの version}` を送る。`requiresConfirmation=false` なら確認なしで `{visibility, version}` を送る。
 - **応答の扱い**: 200 なら応答の `TeamResponse` で親シェルの `team` を**差し替える**（`useTeamShellContext` のミューテータ経由。再取得しない）。`visibilityTransition` が非 null なら実数をトースト（`transitionDone`）で出す。
 - **409 の分岐**: `error.code` が `TEAM_074` ならトースト `team_visibility.confirmRequired`（通常は起きない。確認を出し直す）。それ以外の 409（楽観ロック競合）はトースト `team_visibility.conflictReload`「他の人がチームを更新しました。最新の状態で確認し直してください」を出し、チームを再取得して**事前問い合わせからやり直す**（古い version で再送しない）。
-- **サポーター機能のスイッチ**: 従来どおり表示のみ（編集 UI は作らない）。非公開の間は「有効／無効」の横に `supporterSettingInactive` を添える。
+- **サポーター機能のスイッチ**: CMP-261010-1127 で編集できるようにした（下の「CMP-261010-1127」節）。表示のみではない。非公開の間は「有効／無効」の横に `supporterSettingInactive` を添え、スイッチは操作不可にする（値は変えない）。
 - **data-testid**: `team-visibility-select`・`team-visibility-save`・`team-visibility-confirm-dialog`・`team-visibility-confirm-ok`・`team-visibility-confirm-cancel`・`team-visibility-confirm-counts`・`team-supporter-setting-inactive`。
 - **公開範囲の選択肢の文言**: `MEMBERS_AND_ABOVE` の表示を 6 言語とも「メンバー限定」に変える（`common.json` の `team_visibility.MEMBERS_AND_ABOVE` と `scopeLabels.visibility.MEMBERS_AND_ABOVE`。ja「メンバー限定」・en「Members only」・zh「仅限成员」・ko「멤버 전용」・es「Solo miembros」・de「Nur Mitglieder」）。用語の正本 F00.5 §2.6 に合わせる。`file_sharing.json`・`tournament.json` の同名キーは別機能の段（ファイル・大会）なので変えない。
 
@@ -1671,3 +1671,55 @@ JSON は既存規約どおり camelCase、ページングなし。数値はす�
 | `notification.team.membersOnlyRemoved.body` | チームの公開範囲が「メンバー限定」に変わったため、サポーター（ゲスト）としての登録が解除されました。 |
 
 通知は受信者本人のスコープ（チームではない）で保存する（F00 §20.3.1 の読み出し時の除外の対象にしないため）。
+
+## CMP-261010-1127（組織の公開範囲の編集・サポーター受け入れの切替・自己登録の関所・申請一覧の status）
+
+> 実装: BE コミット d815cdb3。業務ロジックは [03_business_logic.md](03_business_logic.md)「サポーター受け入れの切替と自己登録の関所（CMP-261010-1127）」。サポーターは先行リリースの範囲外で、閉鎖中は follow・申請・承認・設定が 403 `FEATURE_GATE_001`（[early_release/README.md](../early_release/README.md) A3-4）。`PATCH` は範囲内。
+
+### 変更 `PATCH /api/v1/organizations/{slug}`
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| `visibility` | String | `PUBLIC` / `PRIVATE`（`SCOPE_AFFILIATED`）の 2 値。null は変えない |
+| `supporterEnabled` | Boolean | null は変えない。`false` は false にする（未指定と区別する） |
+| `version` | Long | **必須**。null は 400 `COMMON_001`。要求全体で照合する |
+
+- 処理: 組織行を `FOR UPDATE` で取る → アーカイブ確認 → `version` 照合 → 更新 → `saveAndFlush`。照合に失敗したら 409 `COMMON_003` で、何も変えない。
+- 応答（200）の `version` は flush 後に確定した版（値が変わらなければ版は進まない）。flush 前の版を返さない。
+- 認可: ADMIN と DEPUTY_ADMIN の全員（`checkAdminOrAbove`。SYSTEM_ADMIN 単独は含まない）。F10.1.1 §4.1 の例外（B1。マスター御裁可 2026-12-22）。
+- 組織の公開範囲の遷移（PUBLIC ⇔ PRIVATE）は後始末をしない（D1）。両方向で FE が確認ダイアログを出す。
+
+### 変更 `PATCH /api/v1/teams/{slug}`
+
+- `supporterEnabled` を指定した要求でも `version` を照合する（不一致は 409 `COMMON_003`）。名前だけの要求は従来どおり照合しない。
+- 公開範囲を指定した要求の扱い（事前問い合わせ・`confirmSupporterRemoval`）は「CMP-261124-0159」節のとおり変えない。
+
+### 変更 `POST /api/v1/{teams|organizations}/{slug}/follow`（自己登録の関所）
+
+判定の順番（既存の契約は変えない）: 閲覧検査（403 `VISIBILITY_001`）→ 受け入れ検査（403 `MEMBERSHIP_SUPPORTER_DISABLED`）→ 運営アカウント（403 `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`）→ 在籍中なら 409 `SUPPORTER_002` → 関所。
+
+関所（`MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`）の応答:
+
+| 条件 | 応答 |
+|---|---|
+| 行が無い（不存在・論理削除済み） | 404 `TEAM_001`（チーム）／`ORG_001`（組織） |
+| アーカイブ済み | 403 `VISIBILITY_001` |
+| チームが `MEMBERS_AND_ABOVE` | 403 `TEAM_073` |
+| 公開範囲が PUBLIC 以外 | 403 `VISIBILITY_001`（公開範囲の詳細は教えない） |
+| `supporter_enabled` が OFF | 403 `MEMBERSHIP_SUPPORTER_DISABLED` |
+
+承認・一括承認・招待承諾は従来の関所のみ（この関所は当てない）。OFF にしても、既存の PENDING・招待・サポーターは残り、開放中なら承認・却下・解除・承諾は従来どおりできる（C1''）。
+
+### 変更 `GET /api/v1/{teams|organizations}/{slug}/supporter-applications`（一覧）
+
+- クエリ `status`（省略可）: `PENDING` などの申請の状態。省略時は全状態（従来どおり）。不正値は 400 `COMMON_001`。
+- 並びは `created_at DESC, id DESC` に固定する（同じ日時がページの境目をまたいでも重複・欠落しない）。
+- 申請者の氏名・アバターは一括で取得する（N+1 を作らない）。
+- 存在しない slug の 404 は汎用の 404 になった（`ScopeSlugIdConverter`）。従来の個別コードではない。
+
+### FE（組織の公開範囲・supporterEnabled のスイッチ）
+
+- 組織の基本情報タブに、公開範囲（PUBLIC / PRIVATE）の Select と保存、supporterEnabled のスイッチを置く。チームの基本情報タブにもスイッチを置く。表示条件は `me/permissions` の `scopeAdminOrDeputy`（`canManageScope`。SYSTEM_ADMIN 単独は含まない）。
+- 保存・409 の後は、シェルの詳細を GET で取り直す（`reloadDetail()`。結果は `ok`／`denied`／`failed`／`stale`）。PATCH 応答でシェルを置き換えない（応答の人数が GET と異なるため。別行）。`failed` の間、または同一スコープで最新の取り直しが成功するまで、編集欄とスイッチを操作できなくする。
+- スイッチは閉鎖中は出さない（操作欄だけ隠す。表示行と注意文は残す）。
+- 管理パネルは、自動承認の設定に関係なく PENDING があれば一覧を出し、`status=PENDING` でページを追って読む。全選択は読み込み済みの PENDING の先頭 100 件までで、101 件以上なら一括承認は押せない。
