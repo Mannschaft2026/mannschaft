@@ -33,6 +33,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * 承認済みの専用 Stripe Customer に、旧契約が終了した後で初回請求を確定する。
@@ -159,6 +160,15 @@ public class StripeHandoverFirstInvoiceGateway {
     }
 
     public CollectionResult collect(ApprovedCharge command, Instant firstSubmittedAt, Clock clock) {
+        return collect(command, firstSubmittedAt, clock, () -> null);
+    }
+
+    /**
+     * 初回の送信記録は Stripe 前提をすべて取得した後で確保する。
+     * 呼出元は callback 内で現在の権限・申請・承認の行を確認し、初回送信時刻を確定して返す。
+     */
+    public CollectionResult collect(
+            ApprovedCharge command, Instant firstSubmittedAt, Clock clock, Supplier<Instant> reserveSubmission) {
         var request = command.quote().request();
         try {
             requireDedicatedCustomer(request);
@@ -174,7 +184,7 @@ public class StripeHandoverFirstInvoiceGateway {
             if (!now.isBefore(deadline(request))) {
                 return CollectionResult.of(firstSubmittedAt == null ? Status.EXPIRED : Status.RECONCILIATION_REQUIRED);
             }
-            if (!maySubmit(request, firstSubmittedAt, now)) {
+            if (firstSubmittedAt != null && !maySubmit(request, firstSubmittedAt, now)) {
                 return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
             }
             if (!"canceled".equals(oldSubscription.getStatus())) {
@@ -186,20 +196,30 @@ public class StripeHandoverFirstInvoiceGateway {
             requireChargeableAmounts(request);
             if (!command.quote().equals(preview(request, oldSubscription))) {
                 // 再送の前に条件が変わっても、先行した送信の結果が不明な間は別の承認を通さない。
-                return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
+                return CollectionResult.of(firstSubmittedAt == null ? Status.REAPPROVAL_REQUIRED
+                        : Status.RECONCILIATION_REQUIRED);
+            }
+            var params = subscriptionParams(command);
+            var options = RequestOptions.builder()
+                    .setIdempotencyKey("billing-handover-card-subscription-" + command.approvalId())
+                    .setMaxNetworkRetries(0).build();
+            var beforeReservation = clock.instant();
+            if (!beforeReservation.isBefore(deadline(request))) {
+                return CollectionResult.of(firstSubmittedAt == null ? Status.EXPIRED : Status.RECONCILIATION_REQUIRED);
+            }
+            Instant submittedAt = firstSubmittedAt == null ? reserveSubmission.get() : firstSubmittedAt;
+            var beforePost = clock.instant();
+            if (!maySubmit(request, submittedAt, beforePost)) {
+                return CollectionResult.of(submittedAt == null && !beforePost.isBefore(deadline(request))
+                        ? Status.EXPIRED : Status.RECONCILIATION_REQUIRED);
             }
             Subscription subscription;
-            if (!maySubmit(request, firstSubmittedAt, clock.instant())) {
-                return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
-            }
             try {
-                subscription = Subscription.create(subscriptionParams(command), RequestOptions.builder()
-                        .setIdempotencyKey("billing-handover-card-subscription-" + command.approvalId())
-                        .setMaxNetworkRetries(0).build());
+                subscription = Subscription.create(params, options);
             } catch (StripeException e) {
-                return recover(command, firstSubmittedAt, e);
+                return recover(command, submittedAt, e);
             }
-            return readSettlement(command, subscription.getId(), firstSubmittedAt);
+            return readSettlement(command, subscription.getId(), submittedAt);
         } catch (StripeException | BusinessException e) {
             LOG.warn("引継ぎ初回請求のStripe照合を保留 approvalId={}", command.approvalId());
             return CollectionResult.of(Status.RECONCILIATION_REQUIRED);

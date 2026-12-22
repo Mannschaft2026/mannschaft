@@ -20,10 +20,13 @@ import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -150,11 +153,16 @@ class StripeHandoverFirstInvoiceGatewayTest {
     @Test
     void 別の登録が所有するStripe顧客では決済の探索や送信を開始しない() throws Exception {
         var otherCustomer = ownedCustomer(new UUID(23L, 23L));
+        var reservations = new AtomicInteger();
         try (var customers = mockStatic(Customer.class); var stripeSubscriptions = mockStatic(Subscription.class)) {
             customers.when(() -> Customer.retrieve(eq("cus_dedicated"), any(CustomerRetrieveParams.class), isNull()))
                     .thenReturn(otherCustomer);
 
-            assertThat(gateway.collect(CHARGE, OLD_END, OLD_END).status()).isEqualTo(Status.RECONCILIATION_REQUIRED);
+            assertThat(gateway.collect(CHARGE, null, Clock.fixed(OLD_END.plusSeconds(1), ZoneOffset.UTC), () -> {
+                reservations.incrementAndGet();
+                return OLD_END.plusSeconds(1);
+            }).status()).isEqualTo(Status.RECONCILIATION_REQUIRED);
+            assertThat(reservations.get()).isZero();
             stripeSubscriptions.verifyNoInteractions();
         }
     }
