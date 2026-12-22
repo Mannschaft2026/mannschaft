@@ -223,6 +223,41 @@ describe('CMP-261028-0513 委員会詳細の部分表示（pages/committees/[id]
     expect(wrapper.find('[data-testid="committee-detail-error-state"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('名前のみ公開委員会')
     expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
+    // CMP-261014-1426: 途中で見えなくなった場合も専用の案内にし、再試行もトーストも出さない
+    expect(wrapper.find('[data-testid="committee-detail-error-state"] .pi-search').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="committee-detail-error-state-retry"]').exists()).toBe(false)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['403', forbidden],
+    ['404', notFound],
+  ])('H3: members が404で詳細の再取得が%sなら、旧詳細を消して同じ案内にする（CMP-261014-1426）', async (_, rejectedRefresh) => {
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('CHAIR') })
+      .mockRejectedValueOnce(rejectedRefresh())
+    listMembers.mockRejectedValue(notFound())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(getCommittee).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-error-state"] .pi-search').exists()).toBe(true)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it('H3: members が404でも詳細の再取得が myRole=null なら縮小表示を維持する（CMP-261014-1426）', async () => {
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('MEMBER') })
+      .mockResolvedValueOnce({ data: committeeData(null) })
+    listMembers.mockRejectedValue(notFound())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(getCommittee).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
+    expect(handleApiError).not.toHaveBeenCalled()
   })
 
   it('H3: members が500なら再試行ボタンがあり、再試行で成功すればメンバーを表示する', async () => {
