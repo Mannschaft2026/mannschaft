@@ -40,6 +40,7 @@ import com.stripe.param.PaymentIntentCaptureParams;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.PaymentMethodAttachParams;
+import com.stripe.param.PaymentMethodListParams;
 import com.stripe.param.PriceCreateParams;
 import com.stripe.param.PriceSearchParams;
 import com.stripe.param.PriceUpdateParams;
@@ -54,6 +55,7 @@ import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.InvoiceUpdateParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionRetrieveParams;
 import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.TransferReversalCollectionCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
@@ -75,6 +77,9 @@ import java.util.Optional;
 @Slf4j
 @Service
 public class StripePaymentProviderImpl implements StripePaymentProvider {
+
+    private static final String CONTRACT_CARD_GENERATION = "mannschaftContractCardGeneration";
+    private static final String FIRST_CONTRACT_CARD_GENERATION = "initial";
 
     @Value("${mannschaft.stripe.webhook-secret:}")
     private String webhookSecret;
@@ -2868,6 +2873,108 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             default -> false;
         };
     }
+    @Override
+    public java.util.Optional<BillingContractCards> readBillingContractCards(String subscriptionId, String customerId) {
+        try {
+            var options = billingContractCardOptions(null);
+            var subscription = retrieveBillableContract(subscriptionId, customerId, options);
+            if (subscription == null) {
+                return java.util.Optional.empty();
+            }
+            var saved = new java.util.ArrayList<BillingContractCard>();
+            var params = PaymentMethodListParams.builder().setCustomer(customerId)
+                    .setType(PaymentMethodListParams.Type.CARD).setLimit(100L).build();
+            for (var method : PaymentMethod.list(params, options).autoPagingIterable()) {
+                if (isOwnedBillingCard(method, customerId)) {
+                    saved.add(new BillingContractCard(method.getId(), method.getCard().getBrand(),
+                            method.getCard().getLast4()));
+                }
+            }
+            // Customer の既定手段へはフォールバックせず、この Subscription が実際に固定した手段を確認する。
+            return saved.stream().filter(card -> card.reference().equals(subscription.getDefaultPaymentMethod()))
+                    .findFirst().map(current -> new BillingContractCards(current, java.util.List.copyOf(saved),
+                            billingContractCardGeneration(subscription)));
+        } catch (StripeException e) {
+            throw contractCardApiError("read", e);
+        }
+    }
+
+    @Override
+    public void updateBillingContractCard(String subscriptionId, String customerId, String cardId,
+                                          String expectedCurrentCard, String expectedGeneration, String approvedMarker) {
+        try {
+            var readOptions = billingContractCardOptions(null);
+            var subscription = retrieveBillableContract(subscriptionId, customerId, readOptions);
+            if (subscription == null || !expectedCurrentCard.equals(subscription.getDefaultPaymentMethod())
+                    || !expectedGeneration.equals(billingContractCardGeneration(subscription))
+                    || !isOwnedBillingCard(PaymentMethod.retrieve(cardId, readOptions), customerId)) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            // 同一世代の二つの変更は同じキーに集約する。通信断で順序が逆転しても一方しか適用されない。
+            var writeOptions = billingContractCardOptions("billing-contract-card-" + subscriptionId + "-"
+                    + expectedGeneration);
+            var updated = subscription.update(SubscriptionUpdateParams.builder()
+                    .setDefaultPaymentMethod(cardId)
+                    .setProrationBehavior(SubscriptionUpdateParams.ProrationBehavior.NONE)
+                    .putMetadata(CONTRACT_CARD_GENERATION, approvedMarker)
+                    .build(), writeOptions);
+            if (!subscriptionId.equals(updated.getId()) || !customerId.equals(updated.getCustomer())
+                    || !cardId.equals(updated.getDefaultPaymentMethod())
+                    || !approvedMarker.equals(billingContractCardGeneration(updated))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+        } catch (StripeException e) {
+            throw contractCardApiError("update", e);
+        }
+    }
+
+    private Subscription retrieveBillableContract(String subscriptionId, String customerId, RequestOptions options)
+            throws StripeException {
+        var subscription = Subscription.retrieve(subscriptionId,
+                SubscriptionRetrieveParams.builder().addExpand("latest_invoice").build(), options);
+        if (!subscriptionId.equals(subscription.getId()) || !customerId.equals(subscription.getCustomer())
+                || !"active".equals(subscription.getStatus())
+                || !"charge_automatically".equals(subscription.getCollectionMethod())
+                || Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                || subscription.getPendingSetupIntent() != null || subscription.getPendingUpdate() != null
+                || subscription.getSchedule() != null || subscription.getDefaultPaymentMethod() == null) {
+            return null;
+        }
+        var invoice = subscription.getLatestInvoiceObject();
+        // 引継ぎ試用の0円請求書や支払いがまだ確定していない請求書ではカード変更を始めない。
+        if (invoice == null || !"paid".equals(invoice.getStatus()) || invoice.getAmountPaid() == null
+                || invoice.getAmountPaid() <= 0 || !customerId.equals(invoice.getCustomer())
+                || !subscriptionId.equals(invoice.getSubscription())) {
+            return null;
+        }
+        return subscription;
+    }
+
+    private boolean isOwnedBillingCard(PaymentMethod method, String customerId) {
+        var card = method.getCard();
+        return customerId.equals(method.getCustomer()) && "card".equals(method.getType()) && method.getId() != null
+                && card != null && card.getBrand() != null && card.getLast4() != null;
+    }
+
+    private String billingContractCardGeneration(Subscription subscription) {
+        var metadata = subscription.getMetadata();
+        String generation = metadata == null ? null : metadata.get(CONTRACT_CARD_GENERATION);
+        return generation == null ? FIRST_CONTRACT_CARD_GENERATION : generation;
+    }
+
+    private RequestOptions billingContractCardOptions(String idempotencyKey) {
+        var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000).setMaxNetworkRetries(0);
+        if (idempotencyKey != null) {
+            options.setIdempotencyKey(idempotencyKey);
+        }
+        return options.build();
+    }
+
+    private BusinessException contractCardApiError(String operation, StripeException error) {
+        log.warn("Stripe contract card API failed: operation={}, status={}", operation, error.getStatusCode());
+        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+    }
+
     @Override
     public CancelResumeQuote previewCancelResume(String subscriptionId, String customerId) {
         try {

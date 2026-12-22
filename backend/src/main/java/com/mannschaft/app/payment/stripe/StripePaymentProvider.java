@@ -1453,6 +1453,18 @@ public interface StripePaymentProvider {
     /** 解約撤回時の次回請求を Stripe から読み取る。見積り以外の変更は行わない。 */
     CancelResumeQuote previewCancelResume(String subscriptionId, String customerId);
 
+    /** Stripe が保管するカードの参照と画面表示に必要な情報。 */
+    record BillingContractCard(String reference, String brand, String last4) { }
+
+    record BillingContractCards(BillingContractCard currentCard, java.util.List<BillingContractCard> savedCards,
+                                String generation) { }
+
+    java.util.Optional<BillingContractCards> readBillingContractCards(String subscriptionId, String customerId);
+
+    void updateBillingContractCard(String subscriptionId, String customerId, String cardId, String expectedCurrentCard,
+                                   String expectedGeneration, String approvedMarker);
+
+
     record CancelResumeLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
                             Long periodStart, Long periodEnd, Boolean proration, String priceId,
                             String description) { }

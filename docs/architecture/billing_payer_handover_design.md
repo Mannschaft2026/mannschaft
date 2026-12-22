@@ -327,6 +327,14 @@ R3-P1-3裁定（§2.3・§3.1）は「承諾確定と同時に旧サブスクへ
 
 ---
 
+### 3.8 引継ぎ後の契約カード変更
+
+チーム・組織の有料契約について、引継ぎが `COMPLETED` で新契約が現在の有効契約を指し、Stripe の最新請求書が有償支払い済みである場合に、現役の課金管理権限を持つ請求担当本人がカードを変更できる。引継ぎ・解約などが進行中の契約は対象外。対象 Stripe Subscription と請求担当に属する Stripe Customer が一致することを、保存カード表示時と確定時に照合する。現在のカードは Subscription の明示値から読む。
+
+`GET /api/v1/me/billing/contracts/{contractId}/payment-method` は対象契約と保存カードのブランド・末尾4桁だけを表示する。変更先には対象契約に閉じた不透明な選択IDを使う。共通の取引承認を `POST .../payment-method/approvals/prepare` から開始し、パスキーまたは確認済みメールで本人確認した後、`POST .../payment-method` で承認を単回消費する。本人・アクセストークン・対象スコープ・契約・Stripe の契約先・変更前後のカードが変われば再確認が必要。
+
+Stripe は対象 Subscription の `default_payment_method` と照合マーカーだけを変更する。変更時の請求は発生せず、Customer 全体の既定カード、他契約、旧カードはそのまま利用できる。同一世代への同時変更は Stripe の同一冪等キーで競合し、通信断後は同じ承認と Stripe の証跡から反映済みの結果を確認する。
+
 ## §4. DDL 最小案（P2-13・P2-14 反映）
 
 ### 4.1 `billing_contracts` への payer 明示列追加

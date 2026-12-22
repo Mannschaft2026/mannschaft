@@ -133,7 +133,7 @@ class BillingPayerHandoverServiceTest {
     }
 
     private void givenEligibleContractAndCandidates() {
-        given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId))
+        given(billingContractRepository.findByIdForUpdate(oldContractId))
                 .willReturn(Optional.of(eligibleContract()));
         given(roleService.getUserIdsByTeamIdAndRoleName(TEAM_ID, "ADMIN"))
                 .willReturn(List.of(OLD_PAYER, NEW_PAYER));
@@ -201,7 +201,7 @@ class BillingPayerHandoverServiceTest {
         @Test
         @DisplayName("スコープ越境の contractId は HANDOVER_NOT_FOUND（404 で畳み存在オラクルを残さない）")
         void crossScopeContractIsHiddenAs404() {
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId))
+            given(billingContractRepository.findByIdForUpdate(oldContractId))
                     .willReturn(Optional.of(eligibleContract())); // scopeId=TEAM_ID の契約
 
             assertThatThrownBy(() -> service.requestHandover(
@@ -218,7 +218,7 @@ class BillingPayerHandoverServiceTest {
         void noPspSubscriptionRefRejected() {
             BillingContractEntity c = eligibleContract();
             c.setPspSubscriptionRef(null);
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)).willReturn(Optional.of(c));
+            given(billingContractRepository.findByIdForUpdate(oldContractId)).willReturn(Optional.of(c));
 
             assertThatThrownBy(() -> service.requestHandover(
                     EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, OLD_PAYER))
@@ -233,7 +233,7 @@ class BillingPayerHandoverServiceTest {
         void noCurrentPeriodEndRejected() {
             BillingContractEntity c = eligibleContract();
             c.setCurrentPeriodEnd(null);
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)).willReturn(Optional.of(c));
+            given(billingContractRepository.findByIdForUpdate(oldContractId)).willReturn(Optional.of(c));
 
             assertThatThrownBy(() -> service.requestHandover(
                     EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, OLD_PAYER))
@@ -247,7 +247,7 @@ class BillingPayerHandoverServiceTest {
         void ac29_pastDueContractRejected() {
             BillingContractEntity c = eligibleContract();
             c.setStatus(ContractStatus.PAST_DUE);
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)).willReturn(Optional.of(c));
+            given(billingContractRepository.findByIdForUpdate(oldContractId)).willReturn(Optional.of(c));
 
             assertThatThrownBy(() -> service.requestHandover(
                     EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, OLD_PAYER))
@@ -262,7 +262,7 @@ class BillingPayerHandoverServiceTest {
         void ac29_pastPeriodEndRejected() {
             BillingContractEntity c = eligibleContract();
             c.setCurrentPeriodEnd(LocalDateTime.ofInstant(NOW.minusSeconds(1), ZoneOffset.UTC));
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)).willReturn(Optional.of(c));
+            given(billingContractRepository.findByIdForUpdate(oldContractId)).willReturn(Optional.of(c));
 
             assertThatThrownBy(() -> service.requestHandover(
                     EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, OLD_PAYER))
@@ -275,7 +275,7 @@ class BillingPayerHandoverServiceTest {
         @Test
         @DisplayName("AC-10/17: ADMIN が旧 payer 1 人だけ（引継先候補 0 人）なら HANDOVER_NO_CANDIDATE")
         void ac10_noCandidateAdmin() {
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId))
+            given(billingContractRepository.findByIdForUpdate(oldContractId))
                     .willReturn(Optional.of(eligibleContract()));
             given(roleService.getUserIdsByTeamIdAndRoleName(TEAM_ID, "ADMIN"))
                     .willReturn(List.of(OLD_PAYER));
@@ -291,7 +291,7 @@ class BillingPayerHandoverServiceTest {
         @Test
         @DisplayName("AC-18: 他 ADMIN が全員退会予定（deleted_at 済で候補一覧に現れない）なら HANDOVER_NO_CANDIDATE")
         void ac18_allOtherAdminsWithdrawing() {
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId))
+            given(billingContractRepository.findByIdForUpdate(oldContractId))
                     .willReturn(Optional.of(eligibleContract()));
             // RoleService の候補クエリは deleted_at IS NULL / status='ACTIVE' で絞るため、
             // 退会予定の ADMIN はそもそも一覧に現れない（＝空になる）。
@@ -307,7 +307,7 @@ class BillingPayerHandoverServiceTest {
         @Test
         @DisplayName("進行中（非終端）の要求が既にあれば HANDOVER_ALREADY_IN_PROGRESS")
         void alreadyInProgress() {
-            given(billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId))
+            given(billingContractRepository.findByIdForUpdate(oldContractId))
                     .willReturn(Optional.of(eligibleContract()));
             given(roleService.getUserIdsByTeamIdAndRoleName(TEAM_ID, "ADMIN"))
                     .willReturn(List.of(OLD_PAYER, NEW_PAYER));

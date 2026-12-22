@@ -126,6 +126,13 @@ public class BillingPayerHandoverActorOperations {
         }
     }
 
+    /** 現役の利用者と同じ所有者の Stripe Customer を決済処理が終わるまで固定する。 */
+    <T> T withPaymentActor(Long actor, BiFunction<LockedActor, SavedPaymentIdentity, T> operation) {
+        return userOperations.withActiveUsers(List.of(actor), ConnectionBudget.THREE,
+                () -> paymentIdentities.withSavedPaymentIdentity(actor,
+                        payer -> operation.apply(new LockedActor(actor), payer.orElse(null))));
+    }
+
     private <T> T withAcceptanceActor(Long actor, ApprovedAcceptance approval,
                                       BiFunction<LockedActor, SavedPaymentIdentity, T> operation) {
         if (actor == null) throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR);
@@ -134,9 +141,7 @@ public class BillingPayerHandoverActorOperations {
                 return userOperations.withActiveUsers(List.of(actor), ConnectionBudget.TWO,
                         () -> operation.apply(new LockedActor(actor), null));
             }
-            return userOperations.withActiveUsers(List.of(actor), ConnectionBudget.THREE,
-                    () -> paymentIdentities.withSavedPaymentIdentity(actor,
-                            payer -> operation.apply(new LockedActor(actor), payer.orElse(null))));
+            return withPaymentActor(actor, operation);
         } catch (BusinessException failure) {
             if (failure.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) {
                 throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR);

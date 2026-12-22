@@ -1485,7 +1485,7 @@ public class BillingPayerHandoverTxService {
         return value == null ? null : value.atZone(clock.getZone()).toInstant();
     }
 
-    private String buildDisplayName(BillingContractEntity contract) {
+    static String buildDisplayName(BillingContractEntity contract) {
         return contract.getContractKind() == ContractKind.PLAN
                 ? "Mannschaft プラン: " + contract.getPlanKey()
                 : "Mannschaft 機能: " + contract.getFeatureKey();

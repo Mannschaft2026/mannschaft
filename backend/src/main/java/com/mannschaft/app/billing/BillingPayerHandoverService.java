@@ -188,7 +188,7 @@ public class BillingPayerHandoverService {
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
 
         // ③ 契約解決。スコープ越境は存在自体を明かさず 404 で畳む（IDOR 二重防御）。
-        BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(oldContractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
 
         return createHandoverRequest(contract, scopeKind, scopeId, operatorUserId);

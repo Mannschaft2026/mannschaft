@@ -350,4 +350,11 @@ public interface BillingPaymentGateway {
     com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewCancelResume(
             String subscriptionRef, String customerRef);
 
+    java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCards>
+            readContractCards(String subscriptionRef, String customerRef);
+
+    void updateContractCard(String subscriptionRef, String customerRef, String cardRef, String expectedCurrentCard,
+                            String expectedGeneration, String approvedMarker);
+
+
 }
