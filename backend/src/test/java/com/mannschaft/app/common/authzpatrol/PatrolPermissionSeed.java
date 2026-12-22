@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  * A 型（{@code checkPermission}）の行は ADMIN でも拒否され、B 型の DEPUTY_ADMIN の {@code is_default=1} も効かない。本番は未構築で、
  * 空の DB には baseline（{@code db/migration-baseline/B*.sql}）が当たり、以後の V（例: V288・V293）が続く。そこで:</p>
  * <ol>
- *   <li>baseline の {@code INSERT INTO `roles`}・{@code `permissions`}・{@code `role_permissions`} の行を正規表現で抜き、ID ではなく
+ *   <li>baseline の {@code roles}・{@code permissions}・{@code role_permissions} への INSERT 行を正規表現で<b>読み</b>、ID ではなく
  *       名前で引き直して入れる（試験の ID は baseline と一致しない。手で列挙しないので本番の追加に追従する）。</li>
  *   <li>baseline より後の V ファイルのうち、{@code INSERT INTO permissions}・{@code INSERT INTO role_permissions} の文をそのまま流す
  *       （本番の V は名前で引く冪等の文）。</li>
@@ -45,12 +45,21 @@ final class PatrolPermissionSeed {
     static final String BASELINE_DIR = "backend/src/main/resources/db/migration-baseline";
     static final String MIGRATION_DIR = "backend/src/main/resources/db/migration";
 
-    private static final Pattern ROLE_ROW = Pattern.compile(
-            "^INSERT INTO `roles` \\(`id`, `name`, `display_name`, `priority`, `is_system`.*?VALUES \\((\\d+),'([^']*)','([^']*)',(\\d+),(\\d+),");
-    private static final Pattern PERMISSION_ROW = Pattern.compile(
-            "^INSERT INTO `permissions` \\(`id`, `name`, `display_name`, `scope`.*?VALUES \\((\\d+),'([^']*)','([^']*)','([^']*)',");
-    private static final Pattern ROLE_PERMISSION_ROW = Pattern.compile(
-            "^INSERT INTO `role_permissions` \\(`id`, `role_id`, `permission_id`, `is_default`.*?VALUES \\((\\d+),(\\d+),(\\d+),(\\d+),");
+    /*
+     * baseline の INSERT 行を「読む」ための正規表現（書き込みには使わない）。表名は引数で渡して組み立てる。roles への書き込みは
+     * {@link RoleSeedSupport#ensureCanonical} だけで行う（番人 RolesPriorityLiteralGuardTest。CMP-261126-0906）。
+     */
+    private static final Pattern ROLE_ROW = baselineRow("roles",
+            "\\(`id`, `name`, `display_name`, `priority`, `is_system`.*?VALUES \\((\\d+),'([^']*)','([^']*)',(\\d+),(\\d+),");
+    private static final Pattern PERMISSION_ROW = baselineRow("permissions",
+            "\\(`id`, `name`, `display_name`, `scope`.*?VALUES \\((\\d+),'([^']*)','([^']*)','([^']*)',");
+    private static final Pattern ROLE_PERMISSION_ROW = baselineRow("role_permissions",
+            "\\(`id`, `role_id`, `permission_id`, `is_default`.*?VALUES \\((\\d+),(\\d+),(\\d+),(\\d+),");
+
+    /** baseline（mysqldump 形式）の、表 {@code table} への 1 行の INSERT を読む正規表現。{@code columnsAndValues} は列と値の部分。 */
+    private static Pattern baselineRow(String table, String columnsAndValues) {
+        return Pattern.compile("^INSERT INTO " + Pattern.quote("`" + table + "`") + " " + columnsAndValues);
+    }
     private static final Pattern VERSION = Pattern.compile("^[VB](\\d+)\\.(\\d+)__.*\\.sql$");
 
     record Role(String name, int priority) {
