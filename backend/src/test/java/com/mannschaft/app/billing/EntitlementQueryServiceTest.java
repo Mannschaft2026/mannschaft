@@ -82,7 +82,7 @@ class EntitlementQueryServiceTest {
         var decisions = mock(EntitlementDecisionService.class);
         var service = new EntitlementQueryService(featureCatalogRepository, decisions, FIXED_CLOCK);
         String key = FeatureKeys.ADS_HIDE;
-        LocalDateTime now = LocalDateTime.now(FIXED_CLOCK);
+        Instant now = FIXED_CLOCK.instant();
         given(decisions.cached(EntitlementScopeKind.TEAM, 10L, key))
                 .willReturn(new EntitlementDecisionService.Decision(true, now.plusSeconds(1)),
                         new EntitlementDecisionService.Decision(true, now));
