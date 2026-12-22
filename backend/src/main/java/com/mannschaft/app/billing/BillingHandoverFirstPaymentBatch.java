@@ -3,10 +3,10 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.paging.PageRequests;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -39,7 +39,7 @@ public class BillingHandoverFirstPaymentBatch {
         var after = new UUID(0, 0);
         for (int page = 0; page < MAX_PAGES; page++) {
             var ids = handovers.findFirstPaymentWork(PENDING, after, now, now.minus(7, ChronoUnit.DAYS),
-                    PageRequest.of(0, PAGE_SIZE));
+                    PageRequests.of(0, PAGE_SIZE));
             for (UUID id : ids) {
                 try {
                     service.advance(id);
