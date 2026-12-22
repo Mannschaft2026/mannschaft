@@ -85,7 +85,8 @@ const priorityOptions = [
 /** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
 const loadGuard = createLatestGuard()
 
-async function loadTodos() {
+/** 戻り値は「今回の取得の一覧を画面へ反映したか」。失敗、または古くなって捨てた場合は false */
+async function loadTodos(): Promise<boolean> {
   const isLatest = loadGuard.next()
   loading.value = true
   loadFailure.value = null
@@ -97,18 +98,20 @@ async function loadTodos() {
       size: rows.value,
       sort: sortType.value,
     })
-    if (!isLatest()) return
+    if (!isLatest()) return false
     todos.value = res.data
     totalRecords.value = res.meta.total
+    return true
   }
   catch (error) {
-    if (!isLatest()) return
+    if (!isLatest()) return false
     // 古い行・件数・選択を残さない
     todos.value = []
     totalRecords.value = 0
     selectedTodos.value = []
     // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
     loadFailure.value = { error, denied: markIfDenied(error) }
+    return false
   }
   finally {
     if (isLatest()) loading.value = false
@@ -144,9 +147,11 @@ async function onBulkStatusChange(status: string) {
     else {
       notification.success(t('todo.list.bulkStatusSuccess', { count: changedCount }))
     }
-    await loadTodos()
-    const skippedIds = new Set(result.skippedLockedIds)
-    selectedTodos.value = todos.value.filter(todo => skippedIds.has(todo.id))
+    // 再取得が古くなった場合、利用者が新しい一覧で選び直した選択を上書きしない
+    if (await loadTodos()) {
+      const skippedIds = new Set(result.skippedLockedIds)
+      selectedTodos.value = todos.value.filter(todo => skippedIds.has(todo.id))
+    }
   }
   catch { notification.error('一括変更に失敗しました') }
 }
