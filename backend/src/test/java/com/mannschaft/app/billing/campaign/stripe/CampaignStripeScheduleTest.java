@@ -41,4 +41,26 @@ class CampaignStripeScheduleTest {
         assertThrows(IllegalStateException.class, () -> new CampaignStripeSchedule().cancelPendingSchedule(
                 "sub_sched_test", "cus_test", java.time.Instant.now().plusSeconds(60), "operation"));
     }
+
+    @Test void active停止後の金額条件が変わったら不一致にする() {
+        var before = phase("price", "pm", "tax");
+        var after = phase("price", "pm", "tax");
+        assertTrue(CampaignStripeSchedule.samePhaseTerms(before, after));
+        after.getItems().get(0).setPrice("other");
+        assertFalse(CampaignStripeSchedule.samePhaseTerms(before, after));
+        after = phase("price", "pm", "other-tax");
+        assertFalse(CampaignStripeSchedule.samePhaseTerms(before, after));
+        after = phase("price", "other-pm", "tax");
+        assertFalse(CampaignStripeSchedule.samePhaseTerms(before, after));
+    }
+
+    private static com.stripe.model.SubscriptionSchedule.Phase phase(String price, String pm, String taxId) {
+        var phase = new com.stripe.model.SubscriptionSchedule.Phase();
+        var item = new com.stripe.model.SubscriptionSchedule.Phase.Item();
+        item.setPrice(price); item.setQuantity(1L);
+        var tax = new com.stripe.model.TaxRate(); tax.setId(taxId);
+        phase.setStartDate(100L); phase.setDefaultPaymentMethod(pm);
+        phase.setItems(java.util.List.of(item)); phase.setDefaultTaxRates(java.util.List.of(tax));
+        return phase;
+    }
 }

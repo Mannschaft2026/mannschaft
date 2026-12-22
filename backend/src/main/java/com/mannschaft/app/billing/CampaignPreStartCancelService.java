@@ -24,6 +24,7 @@ public class CampaignPreStartCancelService {
     private final BillingContractOperationSagaService saga;
     private final BillingContractOperationRepository operations;
     private final BillingContractCancelService cancelService;
+    private final BillingContractService contractService;
     private final CampaignStripeSchedule stripe;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
@@ -89,6 +90,22 @@ public class CampaignPreStartCancelService {
                 UUID contractId = purchase.getContractId();
                 var operation = operations.findByIdAndDeletedAtIsNull(operationId).orElseThrow();
                 if (!contractId.equals(operation.getContractId()) || operation.getKind() != BillingOperationKind.CANCEL) continue;
+                if ("active".equals(facts.status()) && operation.getActorKind() == BillingOperationActorKind.SYSTEM) {
+                    if (operation.getStatus() == BillingOperationStatus.CREATED) saga.markCallingStripe(operationId);
+                    else if (operation.getStatus() != BillingOperationStatus.CALLING_STRIPE
+                            && operation.getStatus() != BillingOperationStatus.RECONCILIATION_REQUIRED) continue;
+                    stripe.stopActiveAtPeriodEnd(purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
+                            purchase.getOperationKey(), operationId + ":active-stop");
+                    saga.applyAndFinalize(operationId, () -> {
+                        var locked = purchases.findByContractIdForUpdate(contractId).orElseThrow();
+                        if (!operationId.equals(locked.getCancelOperationId())) throw new IllegalStateException("解約操作が一致しません");
+                        contractService.recordCampaignSystemStop(contractId, contract.getPspCustomerRef());
+                        locked.confirmCancel(clock.instant());
+                        purchases.save(locked);
+                        return cancelService.viewOf(contractId);
+                    }, () -> cancelService.viewOf(contractId));
+                    continue;
+                }
                 if ("not_started".equals(facts.status())) {
                     if (operation.getStatus() == BillingOperationStatus.CREATED) saga.markCallingStripe(operationId);
                     else if (operation.getStatus() != BillingOperationStatus.CALLING_STRIPE

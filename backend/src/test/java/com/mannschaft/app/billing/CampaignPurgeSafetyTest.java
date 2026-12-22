@@ -20,7 +20,7 @@ class CampaignPurgeSafetyTest {
         var stripe = mock(CampaignStripeSchedule.class);
         var service = new CampaignPreStartCancelService(purchases, mock(BillingContractRepository.class),
                 mock(BillingContractOperationSagaService.class), mock(BillingContractOperationRepository.class),
-                mock(BillingContractCancelService.class), stripe, mock(TransactionTemplate.class), Clock.systemUTC());
+                mock(BillingContractCancelService.class), mock(BillingContractService.class), stripe, mock(TransactionTemplate.class), Clock.systemUTC());
         when(purchases.findByScopeKindAndScopeId("USER", 9L)).thenReturn(List.of(
                 CampaignPurchaseEntity.builder().status("CONFIRMED").build()));
         assertThat(service.cancelUserSchedulesForPurge(9L)).isFalse();
@@ -34,7 +34,7 @@ class CampaignPurgeSafetyTest {
         var stripe = mock(CampaignStripeSchedule.class);
         var service = new CampaignPreStartCancelService(purchases, contracts,
                 mock(BillingContractOperationSagaService.class), mock(BillingContractOperationRepository.class),
-                mock(BillingContractCancelService.class), stripe, mock(TransactionTemplate.class), Clock.systemUTC());
+                mock(BillingContractCancelService.class), mock(BillingContractService.class), stripe, mock(TransactionTemplate.class), Clock.systemUTC());
         var id = UUID.randomUUID();
         var purchase = CampaignPurchaseEntity.builder().status("APPLIED").contractId(id).stripeScheduleId("sched").build();
         var contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(9L).pspCustomerRef("cus").build();

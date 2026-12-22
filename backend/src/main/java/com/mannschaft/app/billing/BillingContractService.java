@@ -655,12 +655,20 @@ public class BillingContractService {
     /** 検証済み初回更新を既存契約へ結び、既存権利だけを延長する。 */
     @Transactional
     public void bindCampaignRenewal(UUID contractId, String customerRef, String subscriptionRef, Instant expiresAt) {
+        bindCampaignRenewal(contractId, customerRef, subscriptionRef, expiresAt, false);
+    }
+
+    /** SYSTEM 停止後の延長は、呼出元が対象操作・停止と paid invoice を検証した場合に限る。 */
+    @Transactional
+    public void bindCampaignRenewal(UUID contractId, String customerRef, String subscriptionRef, Instant expiresAt,
+            boolean allowCancelledAfterVerifiedSystemStop) {
         java.util.Objects.requireNonNull(customerRef);
         java.util.Objects.requireNonNull(subscriptionRef);
         java.util.Objects.requireNonNull(expiresAt);
         BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
                 .orElseThrow(() -> new IllegalStateException("契約が存在しません"));
-        if (contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
+        if (contract.getStatus() != ContractStatus.ACTIVE
+                || (contract.getCancelledAt() != null && !allowCancelledAfterVerifiedSystemStop)
                 || !customerRef.equals(contract.getPspCustomerRef())
                 || (contract.getPspSubscriptionRef() != null
                     && !subscriptionRef.equals(contract.getPspSubscriptionRef()))) {
@@ -687,6 +695,22 @@ public class BillingContractService {
         billingContractRepository.save(contract);
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(),
                 rows.stream().map(EntitlementEntity::getFeatureKey).toList());
+    }
+
+    /** 外部の次回更新停止を確認した後、既に購入した期限を変えず解約を記録する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordCampaignSystemStop(UUID contractId, String customerRef) {
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
+                .orElseThrow(() -> new IllegalStateException("契約が存在しません"));
+        if (contract.getStatus() != ContractStatus.ACTIVE || !customerRef.equals(contract.getPspCustomerRef())
+                || contract.getPspSubscriptionRef() != null || contract.getCurrentPeriodEnd() == null) {
+            throw new IllegalStateException("停止対象の契約が一致しません");
+        }
+        if (contract.getCancelledAt() == null) {
+            contract.setCancelledAt(LocalDateTime.now(clock));
+            contract.setVersion(contract.getVersion() == null ? 1L : contract.getVersion() + 1);
+            billingContractRepository.save(contract);
+        }
     }
 
     /**
