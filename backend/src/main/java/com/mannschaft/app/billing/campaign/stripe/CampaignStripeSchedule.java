@@ -68,6 +68,22 @@ public final class CampaignStripeSchedule {
     }
     public ScheduleFacts createSchedule(Schedule c, String key) throws StripeException { return schedule(SubscriptionSchedule.create(scheduleParams(c), options(key))); }
     public ScheduleFacts retrieveSchedule(String id) throws StripeException { require(id); return schedule(SubscriptionSchedule.retrieve(id)); }
+    /** 退会確定時は開始済みも含めて即時停止し、実物を確認する。 */
+    public ScheduleFacts cancelForPurge(String id, String customer, String key) throws StripeException {
+        require(id); require(customer); require(key);
+        SubscriptionSchedule current = SubscriptionSchedule.retrieve(id);
+        if (!customer.equals(current.getCustomer())) throw new IllegalStateException("顧客が一致しません");
+        if ("canceled".equals(current.getStatus())) return schedule(current);
+        if (!"not_started".equals(current.getStatus()) && !"active".equals(current.getStatus())) {
+            throw new IllegalStateException("スケジュールの状態を照合できません");
+        }
+        SubscriptionSchedule result = current.cancel(SubscriptionScheduleCancelParams.builder()
+                .setInvoiceNow(false).setProrate(false).build(), options(key));
+        if (!customer.equals(result.getCustomer()) || !"canceled".equals(result.getStatus())) {
+            throw new IllegalStateException("解約を確認できません");
+        }
+        return schedule(result);
+    }
     /** 開始境界に近い場合や開始済みの場合は通常の契約照合へ委ねる。 */
     public ScheduleFacts cancelPendingSchedule(String id, String customer, java.time.Instant cutoff, String key)
             throws StripeException {

@@ -31,6 +31,40 @@ public class CampaignPreStartCancelService {
 
     private record Target(String schedule, String customer, Instant end, UUID operationId) {}
 
+    /** 退会の一括消去前に、開始前の外部課金を確認して停止する。 */
+    public boolean cancelUserSchedulesForPurge(Long userId) {
+        boolean confirmed = true;
+        for (var purchase : purchases.findByScopeKindAndScopeId("USER", userId)) {
+            if (java.util.List.of("QUOTED", "RESERVED", "CONFIRMED", "REVIEW").contains(purchase.getStatus())) {
+                confirmed = false;
+                continue;
+            }
+            if (!"APPLIED".equals(purchase.getStatus())) continue;
+            try {
+                var contract = contracts.findByIdAndDeletedAtIsNull(purchase.getContractId()).orElseThrow();
+                if (contract.getScopeKind() != EntitlementScopeKind.USER || !userId.equals(contract.getScopeId())
+                        || purchase.getStripeScheduleId() == null || contract.getPspCustomerRef() == null) {
+                    confirmed = false;
+                    continue;
+                }
+                var facts = stripe.retrieveSchedule(purchase.getStripeScheduleId());
+                if ("released".equals(facts.status()) && contract.getPspSubscriptionRef() != null
+                        && contract.getPspSubscriptionRef().equals(facts.subscription())
+                        && contract.getPspCustomerRef().equals(facts.customer())) {
+                    // 通常 purge が該当 subscription を即時解約する。
+                    continue;
+                }
+                facts = stripe.cancelForPurge(purchase.getStripeScheduleId(), contract.getPspCustomerRef(),
+                        "campaign-purge-" + purchase.getId());
+                if (!"canceled".equals(facts.status())) confirmed = false;
+            } catch (Exception ex) {
+                confirmed = false;
+                log.warn("退会時のキャンペーン課金停止を確認できません purchaseId={}", purchase.getId(), ex);
+            }
+        }
+        return confirmed;
+    }
+
     /** 外部で取消済みと確認できた操作だけを回収する。 */
     @com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy(
             mode = com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode.ALWAYS,

@@ -22,6 +22,7 @@ public interface CampaignPurchaseRepository extends JpaRepository<CampaignPurcha
     Optional<CampaignPurchaseEntity> findByStripeInvoiceId(String invoiceId);
     Optional<CampaignPurchaseEntity> findByStripeScheduleId(String scheduleId);
     Optional<CampaignPurchaseEntity> findByContractId(UUID contractId);
+    List<CampaignPurchaseEntity> findByScopeKindAndScopeId(String scopeKind, Long scopeId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from CampaignPurchaseEntity p where p.contractId = :contractId")
     Optional<CampaignPurchaseEntity> findByContractIdForUpdate(@Param("contractId") UUID contractId);
