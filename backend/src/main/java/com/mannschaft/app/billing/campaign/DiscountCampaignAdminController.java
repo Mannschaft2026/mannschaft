@@ -6,6 +6,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.auth.service.AuditLogService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,9 @@ import java.security.NoSuchAlgorithmException;
 public class DiscountCampaignAdminController {
     private final DiscountCampaignAdminService service;
     private final ObjectMapper objectMapper;
+    private final DiscountCampaignLifecycle lifecycle;
+    private final DiscountCampaignUsageService usages;
+    private final AuditLogService audit;
 
     @GetMapping
     @Operation(operationId = "listDiscountCampaignDrafts", summary = "割引キャンペーンの一覧")
@@ -72,6 +76,34 @@ public class DiscountCampaignAdminController {
     public ApiResponse<DiscountCampaignResponse> update(@PathVariable("id") UUID id,
                                                         @Valid @RequestBody DiscountCampaignDraftRequest request) {
         return ApiResponse.of(service.update(id, SecurityUtils.getCurrentUserId(), request));
+    }
+
+    @PostMapping("/{id}/publish")
+    @Operation(operationId = "publishDiscountCampaign", summary = "割引キャンペーンを公開")
+    public ApiResponse<DiscountCampaignLifecycle.Publication> publish(@PathVariable("id") UUID id,
+            @Valid @RequestBody DiscountCampaignLifecycleRequest request) {
+        return ApiResponse.of(lifecycle.publish(id, request.expectedVersion(), SecurityUtils.getCurrentUserId(), request.idempotencyKey()));
+    }
+
+    public record StopResponse(String status) { }
+
+    @PostMapping("/{id}/stop")
+    @Operation(operationId = "stopDiscountCampaign", summary = "割引キャンペーンを停止")
+    public ApiResponse<StopResponse> stop(@PathVariable("id") UUID id,
+            @Valid @RequestBody DiscountCampaignLifecycleRequest request) {
+        lifecycle.stop(id, request.expectedVersion(), SecurityUtils.getCurrentUserId(), request.idempotencyKey());
+        return ApiResponse.of(new StopResponse("STOPPED"));
+    }
+
+    @GetMapping("/{id}/usages")
+    @Operation(operationId = "listDiscountCampaignUsages", summary = "割引キャンペーンの利用状況")
+    public CursorPagedResponse<DiscountCampaignUsage> usages(@PathVariable("id") UUID id,
+            @RequestParam(value = "cursor", required = false) String cursor,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        var result = usages.list(id, cursor, limit);
+        audit.recordSync("DISCOUNT_CAMPAIGN_USAGES_VIEWED", SecurityUtils.getCurrentUserId(), null,
+                null, null, null, null, null, "{\"campaignId\":\"" + id + "\"}");
+        return result;
     }
 
     private String fingerprint(DiscountCampaignDraftRequest request) {

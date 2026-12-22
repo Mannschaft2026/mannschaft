@@ -6,6 +6,8 @@ import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignEntity;
 import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignLifecycleAuditRepository;
 import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignRepository;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.common.BusinessException;
+import org.springframework.web.server.ResponseStatusException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import java.time.Clock;
@@ -22,8 +24,8 @@ class DiscountCampaignLifecycleTest {
         UUID id = UUID.randomUUID();
         var campaign = DiscountCampaignEntity.builder().status("DRAFT").currentRevisionId(UUID.randomUUID()).build();
         when(campaigns.findByIdForUpdate(id)).thenReturn(Optional.of(campaign));
-        var service = new DiscountCampaignLifecycle(campaigns, codes, audit, new SecretTokenVault(), Clock.systemUTC(), new DiscountCampaignPublicationReadiness());
-        assertThrows(IllegalStateException.class, () -> service.publish(id, 0, 1L, UUID.randomUUID()));
+        var service = new DiscountCampaignLifecycle(campaigns, codes, audit, new SecretTokenVault(), Clock.systemUTC(), mock(DiscountCampaignPublicationReadiness.class));
+        assertThrows(ResponseStatusException.class, () -> service.publish(id, 0, 1L, UUID.randomUUID()));
         verify(codes, never()).save(any());
         verifyNoInteractions(audit);
     }
@@ -47,10 +49,10 @@ class DiscountCampaignLifecycleTest {
         assertFalse(initial.toString().contains(initial.code()));
         when(codes.findByRevisionId(revision)).thenReturn(Optional.of(saved));
         assertNull(service.publish(id, 0, 1, publishKey).code());
-        assertThrows(IllegalStateException.class, () -> service.publish(id, 0, 1, UUID.randomUUID()));
+        assertThrows(BusinessException.class, () -> service.publish(id, 0, 1, UUID.randomUUID()));
         service.stop(id, 0, 1, stopKey);
         service.stop(id, 0, 1, stopKey);
-        assertThrows(IllegalStateException.class, () -> service.stop(id, 0, 1, UUID.randomUUID()));
+        assertThrows(BusinessException.class, () -> service.stop(id, 0, 1, UUID.randomUUID()));
         verify(audit, times(2)).save(any());
     }
 }
