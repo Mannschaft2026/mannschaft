@@ -7,6 +7,7 @@ import com.mannschaft.app.schedule.entity.ScheduleDelegationEntity;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.entity.ScheduleKeepEntity;
 import com.mannschaft.app.schedule.entity.ScheduleKeepStatus;
+import com.mannschaft.app.schedule.entity.ScheduleTargetEntity;
 import com.mannschaft.app.schedule.repository.ScheduleDelegationRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.schedule.repository.ScheduleKeepRepository;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.ValueOperations;
@@ -34,6 +36,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -203,6 +206,241 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
 
         em.flush();
         em.clear();
+    }
+
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    @DisplayName("チーム・組織の数値IDとslugで保存済み詳細と既存フィールドを返す")
+    void 保存済み詳細を取得できる(boolean organization) throws Exception {
+        Long scheduleId = createSchedule(organization, "集合は正門\n持ち物：水筒", "#a855f7", MinViewRole.MEMBER_PLUS);
+        setAuthentication(memberId);
+        for (Object scopeId : List.of(organization ? orgId : teamId, organization ? orgSlug : teamSlug)) {
+            mockMvc.perform(get(detailUrl(organization), scopeId, scheduleId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.id").value(scheduleId))
+                    .andExpect(jsonPath("$.data.detail.description").value("集合は正門\n持ち物：水筒"))
+                    .andExpect(jsonPath("$.data.detail.color").value("#a855f7"))
+                    .andExpect(jsonPath("$.data.detail.visibility").value("MEMBERS_ONLY"))
+                    .andExpect(jsonPath("$.data.allowProxyAttendance").value(true))
+                    .andExpect(jsonPath("$.data.isProxyAutoAccept").value(true))
+                    .andExpect(jsonPath("$.data.content.title").value("詳細契約テスト"))
+                    // addFilters=false のためユーザー TZ は未解決。既存 Jackson 契約で JST の保存日時を UTC へ変換する。
+                    .andExpect(jsonPath("$.data.time.startAt").value("2026-04-05T01:00:00Z"))
+                    .andExpect(jsonPath("$.data.scope.scopeName").value(organization ? "W4C 組織" : "W4C チーム"))
+                    .andExpect(jsonPath("$.data.reminders").isArray())
+                    .andExpect(jsonPath("$.data.scheduledTasks").isArray());
+        }
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @DisplayName("説明文がnull・空、色がnullでも詳細取得は成功する")
+    void 空の詳細を取得できる(String description) throws Exception {
+        setAuthentication(memberId);
+        for (boolean organization : List.of(false, true)) {
+            Long scheduleId = createSchedule(organization, description, null, MinViewRole.MEMBER_PLUS);
+            var result = mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.detail").exists())
+                    .andExpect(jsonPath("$.data.detail.color").doesNotExist());
+            if (description == null) {
+                result.andExpect(jsonPath("$.data.detail.description").doesNotExist());
+            } else {
+                result.andExpect(jsonPath("$.data.detail.description").value(description));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    @DisplayName("非所属者と非所属運営には共有予定の詳細を開示しない")
+    void 非所属者の可視性を維持する(boolean organization) throws Exception {
+        Long scheduleId = createSchedule(organization, "公開の集合案内", "#a855f7", MinViewRole.ANYONE);
+        var schedule = scheduleRepository.findById(scheduleId).orElseThrow();
+        schedule.updateTargetMode(ScheduleTargetMode.SELECTED_MEMBERS);
+        em.persist(ScheduleTargetEntity.builder().scheduleId(scheduleId).userId(memberId).build());
+        em.flush();
+        em.clear();
+        setAuthentication(memberId);
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.targets.length()").value(1))
+                .andExpect(jsonPath("$.data.targets[0].userId").value(memberId))
+                .andExpect(jsonPath("$.data.targets[0].displayName").isNotEmpty());
+        setAuthentication(outsiderId);
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.detail").doesNotExist());
+
+        Long restrictedId = createSchedule(organization, "所属者向けの説明", null, MinViewRole.MEMBER_PLUS);
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, restrictedId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.detail").doesNotExist());
+
+        // 運営ロールを付けても所属や可視性は変わらない。
+        MembershipTestHelper.insertUserRole(em, outsiderId, "SYSTEM_ADMIN", null, null);
+        em.flush();
+        em.clear();
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.detail").doesNotExist());
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, restrictedId))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.data.detail").doesNotExist());
+    }
+
+    /** 旧実装の実機 red は同じ対象者の更新で unique(schedule_id,user_id) が衝突する。 */
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    @DisplayName("同集合・部分重複集合の更新と全員へのクリアは他予定を変更しない")
+    void 選択対象者を再更新しても説明_色_他予定を保持する(boolean organization) throws Exception {
+        authorizeScopeAdmin(organization);
+        Long scheduleId = createSelectedSchedule(organization, "集合は正門\n持ち物：水筒", "#a855f7", List.of(memberId));
+        Long otherId = createSelectedSchedule(organization, "別予定の説明", "#22c55e", List.of(delegateId));
+        setAuthentication(adminId);
+
+        // 同集合の無変更保存、既存対象を含む追加、部分重複集合を順に実HTTPで更新する。
+        for (List<Long> ids : List.of(List.of(memberId), List.of(memberId, delegateId), List.of(delegateId))) {
+            mockMvc.perform(patch(detailUrl(organization), organization ? orgId : teamId, scheduleId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "description", "集合は正門\n持ち物：水筒",
+                                    "targetMode", "SELECTED_MEMBERS", "targetUserIds", ids))))
+                    .andExpect(status().isOk());
+            em.flush();
+            em.clear();
+            assertSelectedDetail(organization, scheduleId, "集合は正門\n持ち物：水筒", "#a855f7", ids);
+            assertSelectedDetail(organization, otherId, "別予定の説明", "#22c55e", List.of(delegateId));
+            setAuthentication(adminId);
+        }
+
+        mockMvc.perform(patch(detailUrl(organization), organization ? orgId : teamId, scheduleId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "targetMode", "ALL_MEMBERS", "targetUserIds", List.of()))))
+                .andExpect(status().isOk());
+        em.flush();
+        em.clear();
+        setAuthentication(memberId);
+        mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, scheduleId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.detail.description").value("集合は正門\n持ち物：水筒"))
+                .andExpect(jsonPath("$.data.detail.color").value("#a855f7"))
+                .andExpect(jsonPath("$.data.targetMode").value("ALL_MEMBERS"))
+                .andExpect(jsonPath("$.data.targetCount").value(3))
+                .andExpect(jsonPath("$.data.targets").isEmpty());
+        assertThat(em.createQuery("SELECT COUNT(t) FROM ScheduleTargetEntity t WHERE t.scheduleId = :id", Long.class)
+                .setParameter("id", scheduleId).getSingleResult()).isZero();
+        assertSelectedDetail(organization, otherId, "別予定の説明", "#22c55e", List.of(delegateId));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false", "true"})
+    @DisplayName("所属外対象者の検証失敗は独立HTTPトランザクションで親と対象者を巻き戻す")
+    void 対象者の検証失敗は実トランザクションで巻き戻る(boolean organization) throws Exception {
+        authorizeScopeAdmin(organization);
+        Long scheduleId = createSelectedSchedule(organization, "保存済み説明", "#a855f7", List.of(memberId));
+        Long otherId = createSelectedSchedule(organization, "別予定の説明", "#22c55e", List.of(delegateId));
+        // 外側テストTXを終了し、Serviceの実TXが失敗時にrollbackしてから別GETで観測する。
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try {
+            setAuthentication(adminId);
+            mockMvc.perform(patch(detailUrl(organization), organization ? orgId : teamId, scheduleId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "title", "保存してはいけない題名", "description", "保存してはいけない説明",
+                                    "targetMode", "SELECTED_MEMBERS", "targetUserIds", List.of(outsiderId)))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SCHEDULE_094"));
+            assertSelectedDetail(organization, scheduleId, "保存済み説明", "#a855f7", List.of(memberId));
+            assertSelectedDetail(organization, otherId, "別予定の説明", "#22c55e", List.of(delegateId));
+        } finally {
+            // Testcontainers専用DBで今回commitしたfixtureの既知IDだけを片付ける。
+            TestTransaction.start();
+            delegationRepository.deleteById(delegationId);
+            em.flush();
+            scheduleRepository.deleteAllById(List.of(scheduleId, otherId, teamScheduleId, personalScheduleId));
+            em.flush();
+            List<Long> userIds = List.of(memberId, delegateId, adminId, outsiderId);
+            em.createNativeQuery("DELETE FROM user_roles WHERE user_id IN (:ids)")
+                    .setParameter("ids", userIds).executeUpdate();
+            em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
+                    .setParameter("ids", userIds).executeUpdate();
+            em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM organizations WHERE id = :id").setParameter("id", orgId).executeUpdate();
+            em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", userIds).executeUpdate();
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+        }
+    }
+
+    private void authorizeScopeAdmin(boolean organization) {
+        if (organization) {
+            MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", null, orgId);
+            em.flush();
+        }
+    }
+
+    private Long createSelectedSchedule(boolean organization, String description, String color, List<Long> ids) {
+        Long id = createSchedule(organization, description, color, MinViewRole.MEMBER_PLUS);
+        scheduleRepository.findById(id).orElseThrow().updateTargetMode(ScheduleTargetMode.SELECTED_MEMBERS);
+        for (Long userId : ids) {
+            em.persist(ScheduleTargetEntity.builder().scheduleId(id).userId(userId).build());
+        }
+        em.flush();
+        em.clear();
+        return id;
+    }
+
+    private void assertSelectedDetail(boolean organization, Long id, String description, String color,
+                                      List<Long> ids) throws Exception {
+        setAuthentication(memberId);
+        String response = mockMvc.perform(get(detailUrl(organization), organization ? orgId : teamId, id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.title").value("詳細契約テスト"))
+                .andExpect(jsonPath("$.data.detail.description").value(description))
+                .andExpect(jsonPath("$.data.detail.color").value(color))
+                .andExpect(jsonPath("$.data.targetMode").value("SELECTED_MEMBERS"))
+                .andExpect(jsonPath("$.data.targetCount").value(ids.size()))
+                .andExpect(jsonPath("$.data.targets.length()").value(ids.size()))
+                .andReturn().getResponse().getContentAsString();
+        var targets = objectMapper.readTree(response).path("data").path("targets");
+        var returnedIds = new java.util.ArrayList<Long>();
+        for (var target : targets) {
+            returnedIds.add(target.path("userId").asLong());
+            assertThat(target.path("displayName").asText()).isEqualTo("W4C テスト");
+        }
+        assertThat(returnedIds).containsExactlyInAnyOrderElementsOf(ids);
+    }
+
+    private String detailUrl(boolean organization) {
+        return organization ? "/api/v1/organizations/{scopeId}/schedules/{scheduleId}"
+                : "/api/v1/teams/{scopeId}/schedules/{scheduleId}";
+    }
+
+    private Long createSchedule(boolean organization, String description, String color, MinViewRole minViewRole) {
+        Long scheduleId = scheduleRepository.save(ScheduleEntity.builder()
+                .teamId(organization ? null : teamId)
+                .organizationId(organization ? orgId : null)
+                .title("詳細契約テスト")
+                .description(description)
+                .color(color)
+                .startAt(LocalDateTime.of(2026, 4, 5, 10, 0))
+                .endAt(LocalDateTime.of(2026, 4, 5, 12, 0))
+                .eventType(EventType.OTHER)
+                .visibility(ScheduleVisibility.MEMBERS_ONLY)
+                .minViewRole(minViewRole)
+                .status(ScheduleStatus.SCHEDULED)
+                .attendanceRequired(false)
+                .allowProxyAttendance(true)
+                .isProxyAutoAccept(true)
+                .createdBy(adminId)
+                .build()).getId();
+        em.flush();
+        em.clear();
+        return scheduleId;
     }
 
     @Nested
@@ -1117,25 +1355,25 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'W4C', 'テスト', 'W4C テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'W4C', 'テスト', 'W4C テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

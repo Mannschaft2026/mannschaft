@@ -67,6 +67,8 @@ function encryptForTest(plain) {
   return Buffer.concat([iv, enc, tag]).toString('base64');
 }
 
+const { emailLookupForTest } = require('./e2e-email-lookup');
+
 (async () => {
   const conn = await mysql.createConnection({
     host: '127.0.0.1', port: Number(process.env.E2E_DB_PORT ?? 3306),
@@ -90,33 +92,33 @@ function encryptForTest(plain) {
 
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-user@test.mannschaft.local', e2eUserHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-user@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-user@test.mannschaft.local'), e2eUserHash,
      encryptForTest('E2Eユーザー'), encryptForTest('一般'), 'E2E一般ユーザー',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eUserRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-user@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-user@test.mannschaft.local')]
   );
   const E2E_USER = Number(e2eUserRow.id);
 
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-admin@test.mannschaft.local', e2eAdminHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-admin@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-admin@test.mannschaft.local'), e2eAdminHash,
      encryptForTest('E2E管理者'), encryptForTest('管理'), 'E2E管理者',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eAdminRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-admin@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-admin@test.mannschaft.local')]
   );
   const E2E_ADMIN = Number(e2eAdminRow.id);
 
@@ -126,17 +128,17 @@ function encryptForTest(plain) {
   const e2eOperatorHash = hashStrength8('TestPass2026!');
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-operator@test.mannschaft.local', e2eOperatorHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-operator@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-operator@test.mannschaft.local'), e2eOperatorHash,
      encryptForTest('E2E運営'), encryptForTest('運営'), 'E2E運営アカウント',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eOperatorRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-operator@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-operator@test.mannschaft.local')]
   );
   const E2E_OPERATOR = Number(e2eOperatorRow.id);
 
@@ -145,17 +147,17 @@ function encryptForTest(plain) {
   const e2eSupporterHash = hashStrength8('TestPass2026!');
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-supporter@test.mannschaft.local', e2eSupporterHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-supporter@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-supporter@test.mannschaft.local'), e2eSupporterHash,
      encryptForTest('E2Eサポーター'), encryptForTest('応援'), 'E2Eサポーター 応援',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eSupporterRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-supporter@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-supporter@test.mannschaft.local')]
   );
   const E2E_SUPPORTER = Number(e2eSupporterRow.id);
 
@@ -166,17 +168,17 @@ function encryptForTest(plain) {
   const e2eOutsiderHash = hashStrength8('TestPass2026!');
   await conn.execute(
     `INSERT IGNORE INTO users
-      (email, password_hash, last_name, first_name, display_name,
+      (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
        is_searchable, encryption_key_version, locale, timezone,
        status, reporting_restricted, created_at, updated_at)
-     VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-    ['e2e-outsider@test.mannschaft.local', e2eOutsiderHash,
+     VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+    [encryptForTest('e2e-outsider@test.mannschaft.local'), await emailLookupForTest(conn, 'e2e-outsider@test.mannschaft.local'), e2eOutsiderHash,
      encryptForTest('E2E部外者'), encryptForTest('非会員'), 'E2E部外者（非会員）',
      'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
   );
   const [[e2eOutsiderRow]] = await conn.execute(
-    'SELECT id FROM users WHERE email = ?',
-    ['e2e-outsider@test.mannschaft.local']
+    'SELECT id FROM users WHERE email_lookup = ?',
+    [await emailLookupForTest(conn, 'e2e-outsider@test.mannschaft.local')]
   );
   const E2E_OUTSIDER = Number(e2eOutsiderRow.id);
 
@@ -202,13 +204,13 @@ function encryptForTest(plain) {
     const email = `e2e-dummy-${i + 1}@test.mannschaft.local`;
     await conn.execute(
       `INSERT IGNORE INTO users
-        (email, password_hash, last_name, first_name, display_name,
+        (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
          is_searchable, encryption_key_version, locale, timezone,
          status, reporting_restricted, created_at, updated_at)
-       VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-      [email, hash, encryptForTest(last), encryptForTest(first), display, 'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
+       VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+      [encryptForTest(email), await emailLookupForTest(conn, email), hash, encryptForTest(last), encryptForTest(first), display, 'ja', 'Asia/Tokyo', 'ACTIVE', now, now]
     );
-    const [[r]] = await conn.execute('SELECT id FROM users WHERE email = ?', [email]);
+    const [[r]] = await conn.execute('SELECT id FROM users WHERE email_lookup = ?', [await emailLookupForTest(conn, email)]);
     userIds.push(Number(r.id));
   }
   console.log(`Users created/found: ${userIds.length} (id ${userIds[0]}-${userIds[userIds.length - 1]})`);

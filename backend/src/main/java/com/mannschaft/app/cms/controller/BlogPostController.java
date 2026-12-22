@@ -129,6 +129,10 @@ public class BlogPostController {
         BlogScopeAccessGuard.ResolvedScope scope =
                 scopeAccessGuard.resolveVisibleScopeForDetail(teamId, organizationId, currentUserId);
         Long personalUserId = scopeAccessGuard.parsePersonalUserId(userId);
+        if (scope.teamId() == null && scope.organizationId() == null && personalUserId != null) {
+            // 個人ブログの持ち主が退会者・不存在なら記事不存在と同一の 404（CMP-261218-1621。取引の外で確認する）
+            scopeAccessGuard.assertPersonalBlogOwnerExists(personalUserId);
+        }
         BlogPostResponse response = postService.getBySlug(
                 scope.teamId(), scope.organizationId(), personalUserId, slug);
         // リアクション情報（みたよ！）を付与する

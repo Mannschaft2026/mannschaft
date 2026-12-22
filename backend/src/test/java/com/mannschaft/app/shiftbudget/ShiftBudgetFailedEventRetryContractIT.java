@@ -70,6 +70,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     private static final LocalDateTime OLD_TIME = LocalDateTime.of(2026, 1, 1, 0, 0);
 
     @Autowired private ShiftBudgetFailedEventService service;
+    @Autowired private com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventRetryCoordinator coordinator;
     @Autowired private ShiftBudgetRetryExecutor executor;
     @Autowired private ShiftBudgetFailedEventRepository repository;
     @Autowired private TransactionTemplate transactions;
@@ -153,7 +154,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
             assertRejected(id, "SHIFT_BUDGET_027");
         }
         authenticate(actor);
-        assertThatThrownBy(() -> service.retry(org + 1000000, id)).isInstanceOfSatisfying(BusinessException.class,
+        assertThatThrownBy(() -> coordinator.retry(org + 1000000, id)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
         assertThat(row(id)).isEqualTo(before);
     }
@@ -164,7 +165,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
         Long id = event(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ShiftBudgetFailedEventStatus.PENDING, "{}", DIAGNOSIS);
         Map<String, Object> before = row(id);
         configs.save(BudgetConfigEntity.builder().scopeType("ORGANIZATION").scopeId(org).shiftBudgetEnabled(false).build());
-        assertThatThrownBy(() -> service.retry(org, id)).isInstanceOfSatisfying(BusinessException.class,
+        assertThatThrownBy(() -> coordinator.retry(org, id)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(ShiftBudgetErrorCode.FEATURE_DISABLED));
         assertThat(row(id)).isEqualTo(before);
     }
@@ -175,19 +176,19 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
         Long id = event(type, ShiftBudgetFailedEventStatus.PENDING, "{}", DIAGNOSIS);
         // THRESHOLD_ALERTはsource=null、他2種はpayload不足で実処理が失敗する。
         jdbc.update("UPDATE shift_budget_failed_events SET source_id = NULL WHERE id = ?", id);
-        FailedEventResponse response = service.retry(org, id);
+        FailedEventResponse response = coordinator.retry(org, id);
         assertThat(response.errorMessage()).isEqualTo(DIAGNOSIS);
         assertThat(response.retryCount()).isEqualTo(1);
         assertThat(response.status()).isEqualTo("PENDING");
         assertThat(row(id).get("error_message")).isEqualTo(DIAGNOSIS);
         assertThat(response).isEqualTo(FailedEventResponse.from(repository.findById(id).orElseThrow()));
-        FailedEventResponse second = service.retry(org, id);
+        FailedEventResponse second = coordinator.retry(org, id);
         assertThat(second.retryCount()).isEqualTo(2);
         assertThat(second.errorMessage()).isEqualTo(DIAGNOSIS);
         assertThat(second.lastRetriedAt()).isAfterOrEqualTo(response.lastRetriedAt());
         assertThat(second).isEqualTo(FailedEventResponse.from(repository.findById(id).orElseThrow()));
-        assertThat(service.retry(org, id).status()).isEqualTo("EXHAUSTED");
-        FailedEventResponse manual = service.retry(org, id);
+        assertThat(coordinator.retry(org, id).status()).isEqualTo("EXHAUSTED");
+        FailedEventResponse manual = coordinator.retry(org, id);
         assertThat(manual.retryCount()).isEqualTo(4);
         assertThat(manual.errorMessage()).isEqualTo(DIAGNOSIS);
     }
@@ -196,7 +197,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     void 外側失敗でrollbackしても内側の再試行結果を戻さない() {
         Long id = event(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ShiftBudgetFailedEventStatus.PENDING, "{}", DIAGNOSIS);
         assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> {
-            service.retry(org, id);
+            coordinator.retry(org, id);
             throw new IllegalStateException("契約試験で外側だけをrollbackする");
         })).isInstanceOf(IllegalStateException.class);
         FailedEventResponse committed = FailedEventResponse.from(repository.findById(id).orElseThrow());
@@ -216,7 +217,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
         Long id = event(ShiftBudgetFailedEventType.THRESHOLD_ALERT, ShiftBudgetFailedEventStatus.EXHAUSTED, "{}", DIAGNOSIS);
         Integer isolation = jdbc.execute((java.sql.Connection connection) -> connection.getTransactionIsolation());
         assertThat(isolation).isEqualTo(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
-        FailedEventResponse response = service.retry(org, id);
+        FailedEventResponse response = coordinator.retry(org, id);
         FailedEventResponse next = service.list(org, null, 0, 20).stream().filter(e -> e.id().equals(id)).findFirst().orElseThrow();
         LocalDateTime persisted = jdbc.queryForObject("SELECT updated_at FROM shift_budget_failed_events WHERE id = ?", LocalDateTime.class, id);
         assertThat(response.status()).isEqualTo("SUCCEEDED");
@@ -237,7 +238,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
             default -> "{}";
         };
         Long id = event(type, ShiftBudgetFailedEventStatus.PENDING, payload, DIAGNOSIS);
-        FailedEventResponse response = service.retry(org, id);
+        FailedEventResponse response = coordinator.retry(org, id);
         assertThat(response.status()).isEqualTo("SUCCEEDED");
         assertThat(response.retryCount()).isEqualTo(1);
         assertThat(response.errorMessage()).isEqualTo(DIAGNOSIS);
@@ -484,7 +485,7 @@ class ShiftBudgetFailedEventRetryContractIT extends AbstractMySqlIntegrationTest
     }
 
     private void assertRejected(Long id, String code) {
-        assertThatThrownBy(() -> service.retry(org, id)).isInstanceOfSatisfying(BusinessException.class,
+        assertThatThrownBy(() -> coordinator.retry(org, id)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.getErrorCode().getCode()).isEqualTo(code));
     }
 

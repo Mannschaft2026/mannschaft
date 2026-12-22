@@ -1,5 +1,6 @@
 package com.mannschaft.app.config;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,8 +39,11 @@ public class CorsConfig {
         config.setAllowedMethods(List.of(
                 "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 
-        // 全ヘッダーを許可
-        config.setAllowedHeaders(List.of("*"));
+        // 全ヘッダーを許可（表示版ヘッダ X-Extended-Scope-View は陣 A4-7 の契約なので、"*" に頼らず明示も残す）
+        config.setAllowedHeaders(List.of("*", ExtendedScopeView.HEADER_NAME));
+
+        // FE が読める応答ヘッダ。範囲外機能の表示版（OPEN／CLOSED の 2 値だけで機微な情報は含まない）を公開する
+        config.setExposedHeaders(List.of(ExtendedScopeView.HEADER_NAME));
 
         // Cookie・Authorization ヘッダーの送信を許可
         config.setAllowCredentials(true);

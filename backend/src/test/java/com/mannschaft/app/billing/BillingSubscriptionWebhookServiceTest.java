@@ -81,7 +81,10 @@ class BillingSubscriptionWebhookServiceTest {
         service = new BillingSubscriptionWebhookService(
                 stripePaymentProvider, idempotencyService, billingContractService,
                 billingContractRepository, invoiceProjectionService, gate, parser,
-                payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK);
+                payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK,
+                org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
+                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class));
     }
 
     private BillingSubscriptionWebhookEventInfo event(

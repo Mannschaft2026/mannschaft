@@ -245,7 +245,8 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
                 bp.authorId,
                 bp.visibilityTemplateId,
                 bp.visibility,
-                bp.status)
+                bp.status,
+                bp.socialProfileId)
             FROM BlogPostEntity bp
             WHERE bp.id IN :ids AND bp.deletedAt IS NULL
             """)

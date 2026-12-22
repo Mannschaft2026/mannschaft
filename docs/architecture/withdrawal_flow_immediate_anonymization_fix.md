@@ -253,6 +253,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.member.event.TeamMemberProfilePurgeEventListener` | member | チームの歴代紹介を保持し、完全削除済みアカウントへの参照のみ解除 |
 | AccountPurgedEvent | `com.mannschaft.app.publicview.event.PublicViewPurgeEventListener` | publicview | `public_post_comments.author_real_name_snapshot` を「退会済みユーザー」に置換し（論理削除行も対象）、`team/organization_name_disclosure_change_logs.changed_by` を NULL 化（履歴行は監査のため保持）。3表を同一TXで更新し、所有TXのcommit後に完了記録（CMP-261217-1530） |
 | AccountPurgedEvent | `com.mannschaft.app.event.listener.EventAuthorSnapshotPurgeEventListener` | event | `events.author_real_name_snapshot` を「退会済みユーザー」に置換（`created_by` は孤児IDのまま残す。version は変えない）し、所有TXのcommit後に完了記録（CMP-261217-1530） |
+| AccountPurgedEvent | `com.mannschaft.app.social.event.SocialAnonymizationEventListener` | social | 物理削除された利用者が絡む USER 型の `follows` を両方向とも物理削除し、所有TXのcommit後に完了記録。失敗時は PENDING から手動で再試行できる。削除前・失敗時も users 行が無いので FOLLOWERS_ONLY の読取判定とフォロー作成は相手を弾く（CMP-261008-1704） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 番人は固定件数ではなく購読者の集合そのものを照合する。
@@ -774,7 +775,7 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 2. **個人設定類を消すのは 30 日後の強匿名化（`AccountPurgeService` / `AccountPurgedEvent` 経路）。** 退会直後の弱匿名化では消さない。退会を取り消せる期間中は設定を残す（テンプレートも同じ）。
 3. **他人と共有している記録（チームの予定・掲示板・コメント等）に退会者が書いた本文は残し、書いた人の表示だけを「退会したユーザー」等に匿名化する。**
 
-**実装（決定 1・2）:** `com.mannschaft.app.visibility.event.VisibilityTemplatePurgeEventListener`（domain=`visibility`）を `AccountPurgedEvent` の購読者として追加し、`account_purge_completion_status` と手動 retry（`GdprSettingsPurgeRetryService`）の対象ドメインに加えた（本人設定は 28 ドメイン、旧 8 と合わせて 36）。ユーザー行は物理削除されず FK の CASCADE が発火せず、`visibility_template_id` の SET NULL FK も V110.001 で撤廃済みのため、purge で明示削除する。参照先の消えた `visibility_template_id` は NULL 化せず孤児のまま残し、`VisibilityTemplateEvaluator#canView` の fail-closed（テンプレート不存在 → false）で本人以外に見えなくなる。システムプリセット（owner NULL）と他人のテンプレートは対象外。試練: `VisibilityTemplateAccountPurgeIT`。
+**実装（決定 1・2）:** `com.mannschaft.app.visibility.event.VisibilityTemplatePurgeEventListener`（domain=`visibility`）を `AccountPurgedEvent` の購読者として追加し、`account_purge_completion_status` と手動 retry（`GdprSettingsPurgeRetryService`）の対象ドメインに加えた（本人設定は 28 ドメイン、旧 8 と合わせて 36）。ユーザー行は `AccountPurgeService` が物理削除する（`userRepository.delete(user)`。2026-12-18 訂正: 旧記述「ユーザー行は物理削除されず」は実装と食い違っていた。CMP-261218-1621）が、`visibility_templates.owner_user_id` には FK が無いため CASCADE は発火せず、`visibility_template_id` の SET NULL FK も V110.001 で撤廃済みのため、purge で明示削除する。参照先の消えた `visibility_template_id` は NULL 化せず孤児のまま残し、`VisibilityTemplateEvaluator#canView` の fail-closed（テンプレート不存在 → false）で本人以外に見えなくなる。システムプリセット（owner NULL）と他人のテンプレートは対象外。試練: `VisibilityTemplateAccountPurgeIT`。
 
 **共有記録の現況確認（決定 3 / 代表 3 ドメインの実査・本タスクでは改修しない）:**
 
@@ -785,6 +786,17 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 | schedule コメント（`ScheduleCommentService`） | 残る | `author = null`（解決できない著者は欠落） | 本文保持は適合。著者表示が欠落し、ラベルも無い |
 
 退会者は退会受付の時点（`deleted_at` 設定）から `NameResolverService` で解決されなくなるため、上記の表示は猶予期間中から始まる。公開側（`IdentityVisibilityResolver` / `PublicPostCommentService`）は「退会済みユーザー」ラベルを返しており、画面によってラベルが不統一である。センチネルユーザー（`deleted@system.internal`、表示名「退会済みユーザー」）はあるが共有記録の著者解決には使われていない。**全面改修は別戦役**（`NameResolverService` 側で退会者を共通ラベルへ解決するのが根治）。
+
+### 13.14（マスター裁可 / 2026-12-18）— CMP-261218-1621: 退会者の作者 ID を API で返さない
+
+**決定事項（マスター裁可 2026-12-18「推奨案で出陣」）:**
+
+1. **DB は孤児 ID を残し、API は退会者の ID を返さない。** 投稿系の作者列（`blog_posts.author_id`・`user_id` など）は退会後も孤児 ID のまま残す（V104.001・F19.1 §11.1。列の NULL 化は不採用）。退会者 = users 行が無い（パージ済み。強匿名化で `AccountPurgeService` が物理削除）／`deleted_at` あり（退会受付中）／ID 0。凍結など未退会のユーザーは対象外。
+2. **退会受付中も null。** 退会を取り消せば ID は自然に戻る（応答時に毎回 users を照会して判定するため、データの書き換えは要らない）。
+3. **退会者の個人ブログは不存在と同一の 404。** 個人ブログの3経路（一覧・詳細・`?userId=` の詳細）で、退会者と不存在ユーザーは同じ 404（`CMS_001`）。
+4. **公開記事の作者は「退会済みユーザー」固定。** 受付中・パージ済みの作者は、本名スナップショットも旧 ID 由来のハッシュも出さない（F19.1 `PublicPostQueryService`）。
+
+**実装（ブログ・お知らせ本文プレビュー・公開記事。PR2）:** ブログの記事応答は `BlogPostScopeSlugResolver`（Controller 層・cms の取引の外）と非取引の `BlogPostPreviewService` が、auth の窓口 `UserStatusLookupService#filterExisting` を返却ページ単位で1回呼んで `scope.authorId`・`scope.userId` を null にする（照会の例外は伝播）。個人ブログの持ち主の実在確認は `BlogScopeAccessGuard#assertPersonalBlogOwnerExists`。公開記事は作者のユーザー行が引けなければ退会者として扱う。公開コメント（PR1）・検索／版の履歴／シリーズ（PR3）は別 PR。詳細は F06.1「退会者の ID を API で返さない」。
 
 ---
 
@@ -816,3 +828,4 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 | 2026-05-18 | Phase W-A 実装 PR `_TBD_` で実施: ①`AsyncConfig` に `withdrawal-pool` Bean 追加（§13.10 A）/ ②`FavoriteAnonymizationEventListener` の TX 伝播を他リスナーと同型に揃え（§13.7）/ ③CLAUDE.md 原則 4 に「PII 消去は GDPR 30 日内段階実施可」追記＋二段モデル明文化（§13.12）| 足軽（Phase W-A 第一陣）|
 | 2026-10-11 | マスター裁可 3 点を §13.13 に決定事項として記録（公開範囲テンプレートは 30 日後の強匿名化で消す／個人設定の削除は強匿名化のみ／共有記録は本文を残し著者表示のみ匿名化）。`VisibilityTemplatePurgeEventListener` を §3 台帳へ追加、共有記録 3 ドメインの現況を実査（CMP-260822-1243） | 足軽 |
 | 2026-11-03 | 強匿名化が失効済み `refresh_tokens` の FK（`fk_refresh_tokens_user`）違反で完走しない欠陥を根治。退会受付で全トークンが失効済みになるため、未失効のみ削除していた Phase 1 では users 物理削除が必ず失敗していた。refresh_tokens と users はどちらも auth ドメインのため、`fk_refresh_tokens_user` を ON DELETE CASCADE へ張り替える（V256 migration、domain_db_design_principles.md 原則2で許可される同一ドメイン CASCADE）。gdpr から auth の Repository を新たに呼ぶ越境依存を作らない。他の auth トークン表（email_verification / password_reset / email_change / oauth_link / mfa_recovery）、oauth_accounts / two_factor_auth / webauthn_credentials は全件削除済みで同型の残存なし（CMP-260822-1243） | 足軽 |
+| 2026-12-18 | §13.13 の「ユーザー行は物理削除されず」を実装（`AccountPurgeService` が物理削除）に合わせて訂正。§13.14 に CMP-261218-1621 の裁可（DB は孤児 ID を残し API は退会者の ID を返さない・個人ブログは不存在と同一 404・公開記事は「退会済みユーザー」固定）を追記 |

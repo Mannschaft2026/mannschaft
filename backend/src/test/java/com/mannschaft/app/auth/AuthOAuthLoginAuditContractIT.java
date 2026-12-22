@@ -1,5 +1,7 @@
 package com.mannschaft.app.auth;
 
+import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.OAuthLoginStateService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.awaitility.Awaitility;
@@ -53,6 +55,7 @@ class AuthOAuthLoginAuditContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private UserRepository users;
     @Autowired private OAuthLoginStateService oAuthLoginStateService;
 
     /** Redis は Mock のため、本番どおり「発行した state を 1 回だけ消費できる」状態を再現する（検証自体は緩めない）。 */
@@ -64,13 +67,12 @@ class AuthOAuthLoginAuditContractIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void cleanUpOwnRows() {
-        List<Long> ids = jdbc.queryForList("SELECT id FROM users WHERE email = ?", Long.class, EMAIL);
-        for (Long id : ids) {
+        users.findByEmailIncludingDeleted(EMAIL).map(UserEntity::getId).ifPresent(id -> {
             jdbc.update("DELETE FROM audit_logs WHERE user_id = ?", id);
             jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", id);
             jdbc.update("DELETE FROM oauth_accounts WHERE user_id = ?", id);
             jdbc.update("DELETE FROM users WHERE id = ?", id);
-        }
+        });
     }
 
     private void loginWith(String userAgent) throws Exception {
@@ -100,7 +102,7 @@ class AuthOAuthLoginAuditContractIT extends AbstractMySqlIntegrationTest {
     void oauthLogin_auditLogRecordsSentIpAndUserAgent() throws Exception {
         // 新規ユーザー登録経路
         loginWith(UA_FIRST);
-        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, EMAIL);
+        Long userId = users.findByEmailIncludingDeleted(EMAIL).map(UserEntity::getId).orElseThrow();
         List<Map<String, Object>> afterRegister = awaitLoginAuditRows(userId, 1);
         assertThat(afterRegister.get(0).get("ip_address")).isEqualTo(SEND_IP);
         assertThat(afterRegister.get(0).get("user_agent")).isEqualTo(UA_FIRST);

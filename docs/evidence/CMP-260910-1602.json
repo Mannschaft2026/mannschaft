@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1602",
+  "scope": "app",
+  "implementation": {
+    "pr": 4736,
+    "sha": "7437dfb1569f1ab9c72ff9ff4fa2b222b7ed39b2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予算割当の必須入力漏れと期間逆転を送信前に止め、入力欄に理由を表示する。",
+      "tests": [
+        {
+          "name": "ALLOC-01・02 必須入力と期間検証",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "保存失敗時にバックエンドが返した項目エラーと重複の理由をダイアログに表示する。",
+      "tests": [
+        {
+          "name": "ALLOC-03・05 保存失敗理由の表示",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者と委譲会員は画面導線から割当を操作でき、閲覧専用会員は一覧を閲覧できる。",
+      "tests": [
+        {
+          "name": "ALLOC-04・06〜09 正常保存・更新と権限別の挙動",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1602-allocation-dialog.real.spec.ts"
+        },
+        {
+          "name": "組織ダッシュボードからの画面導線と3名の独立探索",
+          "evidence": "docs/evidence/CMP-260910-1602-verification-post4379.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 44902562021 },
+    { "runId": 44902562019 },
+    { "runId": 44902561996 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1602-verification-post4379.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1602-verification-post4379.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260910-1602-verification-post4379.md"
+    }
+  },
+  "regressions": []
+}

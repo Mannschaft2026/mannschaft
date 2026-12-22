@@ -5,7 +5,7 @@
 ## 抽出規則
 
 - 範囲内: `backend/src/main/java/com/mannschaft/app/` 直下のうち、[`scope-in.txt`](scope-in.txt) に載るパッケージ（補正後の 55 実在）。`publicview`、`landing`、`postal` は補正で範囲内へ移した。`matching/controller/MasterDataController.java` は都道府県マスタ API だけ範囲内とし、`matching` の他は範囲外。陣 A3-6（マスター裁可 2026-12-06）で `scopefolder`・`proxy`・`mail`・`health` を範囲内へ編入し、`family` は CareLink 系の 3 Controller（`CareLinkController`・`PublicCareLinkController`・`TeamCareOverrideController`）だけを Controller 単位で範囲内にした。陣 A4-5（マスター裁可 2026-12-17 Q1）で `seal` の `SealController` を Controller 単位で範囲内にした（一覧・再生成の 2 メソッドだけ。残りは [`scope-in-method-closures.txt`](scope-in-method-closures.txt) でメソッド単位に閉じる）。`i18n` は直下に実在せず `common/i18n` が実体のため `common` に含まれる。
-- 対象: 範囲外パッケージ 67 件。
+- 対象: 範囲外パッケージ 66 件。
 - (a) `@RestController` を付けた Java ファイル数（ファイル＝クラスとして数える）。(a') クラス宣言より前の注釈に `@RequireFeature` があるもの。(a'') メソッドにだけ付いているもの。
 - (b) 行頭の `@Scheduled` の数。(b') そのメソッドの注釈ブロック、またはクラス単位に `@BackgroundFeaturePolicy` があるもの。(b'') 陣 A2 の閉鎖: `SKIP_WHEN_DISABLED` で gateKeys に閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの（閉鎖中は止まる）と、`ALWAYS` のもの（閉鎖中も動かし続ける。陣 A2b で F 区分 25 件を監査し、21 件を前者へ切り替え 4 件を K2 へ移したため、区分 F の行は 0。[`background-keep-running.txt`](background-keep-running.txt) と完全一致。番人 `EarlyReleaseBackgroundClosureGuardTest`）。
 - (c) 行頭の `@EventListener` / `@TransactionalEventListener` の数。
@@ -20,17 +20,16 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | `advertising` | 31 | 31 | 0 | 10 | 10 | 3 | 4 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_PROMOTION_ENABLED` → `promotion` |
 | `analytics` | 6 | 6 | 0 | 5 | 5 | 1 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `billing` | 18 | 18 | 0 | 4 | 4 | 9 | 5 | `FEATURE_BILLING_PAYMENT_ENABLED` → `billing-payment`<br>`FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `billing` | 20 | 20 | 0 | 6 | 6 | 11 | 5 | `FEATURE_BILLING_PAYMENT_ENABLED` → `billing-payment`<br>`FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `budget` | 13 | 13 | 0 | 0 | 0 | 3 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `chart` | 7 | 7 | 0 | 1 | 1 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `committee` | 4 | 4 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `corkboard` | 7 | 7 | 0 | 3 | 3 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `devtools` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — |
 | `diagnosis` | 1 | 1 | 0 | 0 | 0 | 2 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `directmail` | 5 | 5 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `disclosure` | 4 | 4 | 0 | 1 | 1 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `equipment` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_FACILITY_ENABLED` → `facility` |
-| `event` | 13 | 13 | 0 | 0 | 0 | 7 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `event` | 13 | 13 | 0 | 0 | 0 | 8 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `facility` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `family` | 9 | 9 | 0 | 6 | 6 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_FAMILY_CARE_ENABLED` → `family-care` |
 | `faq` | 2 | 2 | 0 | 0 | 0 | 0 | 2 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -47,7 +46,7 @@
 | `market` | 1 | 1 | 0 | 0 | 0 | 0 | 5 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_MARKET_ENABLED` → `market` |
 | `match` | 9 | 9 | 0 | 0 | 0 | 2 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `matching` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_MATCHING_ENABLED` → `matching` |
-| `moderation` | 11 | 11 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_MODERATION_INCIDENT_ENABLED` → `moderation-incident` |
+| `moderation` | 12 | 12 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_MODERATION_INCIDENT_ENABLED` → `moderation-incident` |
 | `onboarding` | 9 | 9 | 0 | 1 | 1 | 5 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `parking` | 14 | 14 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `payment` | 32 | 32 | 0 | 7 | 7 | 21 | 2 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -72,7 +71,7 @@
 | `securityincident` | 1 | 1 | 0 | 1 | 1 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `service` | 3 | 3 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `shift` | 12 | 12 | 0 | 4 | 4 | 15 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SHIFT_AUTO_ASSIGN_ENABLED` → `shift-auto-assign`<br>`FEATURE_SHIFT_ENABLED` → `shift` |
-| `shiftbudget` | 9 | 9 | 0 | 4 | 4 | 6 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
+| `shiftbudget` | 10 | 10 | 0 | 5 | 5 | 4 | 0 | `FEATURE_SHIFT_ENABLED` → `shift` |
 | `signage` | 3 | 3 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `skill` | 4 | 4 | 0 | 2 | 2 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `succession` | 4 | 4 | 0 | 2 | 2 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_SUCCESSION_PROXY_ENABLED` → `succession-proxy` |
@@ -85,7 +84,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（67 パッケージ）** | **503** | **503** | **0** | **93** | **93** | **156** | **33** | |
+| **合計（66 パッケージ）** | **507** | **507** | **0** | **96** | **96** | **157** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -171,14 +170,14 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 - 範囲内画面: (g) 節（陣 A4-0 のページ棚卸し）の正本 [`scope-in-routes.txt`](scope-in-routes.txt) にある画面と、共通シェル。(g) の要判断のページだけは近似で決める（pages 直下ディレクトリの写像（(e) 節）が範囲内で、到達する API に範囲内のものが 1 本以上ある（または API を叩かない）画面）。範囲内画面 266。本節の対象外（A4 で閉じる側）: (g) の正本 [`scope-out-routes.txt`](scope-out-routes.txt) にある画面 338、要判断のページのうち (e) の範囲外ディレクトリの画面 0、ルートの語が範囲外の機能を指す画面 0（範囲外パッケージ名と、範囲外 API に固有の資源名。例: `teams/[slug]/shift/`）、範囲外 API だけを叩く画面 0、範囲内ディレクトリにあるが機能が範囲外の画面 1（`OUT_SCREENS` に理由つきで個別に載せる）。精密な画面棚卸しは A4-0。
 - 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: `GET /api/v1/onboarding/progresses/me`（`pages/my/index.vue`）、`DELETE /api/v1/organizations/{slug}/follow`（`pages/organizations/[slug].vue`）、`GET /api/v1/organizations/{slug}/follow/status`（`pages/organizations/[slug].vue`）、`GET /api/v1/teams/{slug}/follow/status`（`pages/organizations/[slug].vue`）、`POST /api/v1/organizations/{slug}/follow`（`pages/organizations/[slug].vue`）、`GET /api/v1/notification-credits/packages`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/approvals/prepare`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{orgId}/notification-credits/checkout`（`pages/organizations/[slug]/settings/notification-credits.vue`）、`POST /api/v1/organizations/{slug}/follow`（`pages/organizations/search.vue`）、`GET /api/v1/public/organizations/{slug}/events`（`pages/public/organizations/[slug]/index.vue`）、`GET /api/v1/public/organizations/{slug}/faqs`（`pages/public/organizations/[slug]/index.vue`）、`GET /api/v1/public/teams/{teamId}/events`（`pages/public/teams/[slug]/index.vue`）、`GET /api/v1/public/teams/{teamId}/faqs`（`pages/public/teams/[slug]/index.vue`）、`GET /api/v1/users/{userId}/stamps`（`pages/settings/seals.vue`）、`DELETE /api/v1/teams/{slug}/follow`（`pages/teams/[slug].vue`）、`GET /api/v1/organizations/{slug}/follow/status`（`pages/teams/[slug].vue`）、`GET /api/v1/teams/{slug}/follow/status`（`pages/teams/[slug].vue`）、`POST /api/v1/teams/{slug}/follow`（`pages/teams/[slug].vue`）、`GET /api/v1/spotlight/content`（`pages/teams/[slug]/announcements.vue`）、`GET /api/v1/teams/{teamId}/attendance/permissions`（`pages/teams/[slug]/index.vue`）、`POST /api/v1/teams/{slug}/follow`（`pages/teams/search.vue`）、`POST /api/v1/jobs/check-ins`（`plugins/jobCheckInOnlineFlush.client.ts`）。部品・composable が閉鎖判定を持つものは `CLOSURE_GUARDED_SOURCES`（呼び出し経路単位。部品を切った経路でも届く画面では外さない）で外す: `GET /api/v1/teams/{slug}/members/return-stay-plans`（`components/MemberTable.vue`）、`GET /api/v1/spotlight/content`（`components/ScopeDashboard.vue`）、`GET /api/v1/spotlight/content`（`components/dashboard/DashboardPersonalPanel.vue`）、`DELETE /api/v1/me/favorites/{favoriteId}`（`components/favorites/FavoriteToggleButton.vue`）、`GET /api/v1/me/favorites/check`（`components/favorites/FavoriteToggleButton.vue`）、`POST /api/v1/me/favorites`（`components/favorites/FavoriteToggleButton.vue`）、`GET /api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}`（`components/schedule/EventDetailPanel.vue`）、`GET /api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}`（`components/schedule/EventDetailPanel.vue`）、`POST /api/v1/organizations/{orgId}/teams/{teamId}/matches`（`components/schedule/EventDetailPanel.vue`）、`POST /api/v1/teams/{teamId}/matches`（`components/schedule/EventDetailPanel.vue`）、`DELETE /api/v1/users/me/line/link`（`components/settings/SettingsLinkedAccountsSection.vue`）、`GET /api/v1/users/{userId}/stamps`（`components/settings/SettingsSealSection.vue`）、`GET /api/v1/me/ad-preferences`（`components/spotlight/SpotlightSlot.vue`）、`DELETE /api/v1/users/me/line/link`（`composables/useAccountLinkedAccounts.ts`）、`GET /api/v1/users/me/line/status`（`composables/useAccountLinkedAccounts.ts`）、`GET /api/v1/users/{userId}/seals/scope-defaults`（`composables/useAccountSeals.ts`）、`PUT /api/v1/users/{userId}/seals/scope-defaults`（`composables/useAccountSeals.ts`）、`GET /api/v1/teams/{teamId}/loyalty/operation-catalog`（`composables/useLoyaltyStaffAccess.ts`）。
 - メソッドは呼び出しの引数の中だけで判定する（`method:` が無ければ `api`・`$fetch` 等は GET、同じファイルのラッパー関数はその中の呼び出しのメソッド）。先頭が `${X}`・`${X(...)}` の文字列はファイル内の基底パス（定数・関数・三項式を返す関数）で解き、束縛名を第 1 引数に渡す呼び出しも数える。タグ名は `.vue` のテンプレート部からだけ拾う。照合は FE の変数を BE のパス変数に優先して当て、変数と固定語のたすき掛けは捨てる（陣 A4-5 T1）。
-- 照合: FE 2409 ファイル、BE エンドポイント 3874。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
+- 照合: FE 2416 ファイル、BE エンドポイント 3885。先頭の変数が解けず数えなかった API 文字列 4。名前の衝突で過大に拾うことはある（取りこぼしより安全側）。
 - 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、ダッシュボード／ウィジェットからだけ呼ばれるもの → A3-3、follow・supporter と公開の events → A3-4、マスター裁可で範囲内へ編入するもの（`scopefolder`、Guardianship が依存する `family` の CareLink と `proxy`、`mail`・`health`）→ A3-6（陣 A3-6 で `scope-in.txt` へ反映済みのため、本節には出ない）、それ以外 → A4（画面側の導線・要素の非表示）。
 - 閉鎖中の範囲内 API 巡回 IT（`ExtendedScopeInScopePatrolIT`）の入力 [`scope-in-screen-apis.tsv`](scope-in-screen-apis.tsv) も同じスクリプトで出す（`--tsv`）。再生成漏れは必須チェック Compile & Test の同居検査（`test_screen_api_deps.py`）が赤にする。
 - 巡回の限界: 叩くのは GET だけで、パス変数・必須クエリは Controller の引数の名前と型から埋めたダミー値（存在しない ID 等）。閉鎖の 403 は引数束縛の後（`FeatureGateAspect`）で出るので、範囲外の GET は必須クエリを埋めて閉鎖判定まで届かせ、届かないものは観測不能リスト（`scope_in_patrol_unobservable.tsv`、理由つき）に載せる（範囲外の GET は台帳か観測不能リストのどちらかに必ず載る）。範囲内の GET は存在しない対象の 404・業務上の 400 で止まる行が多く、その先の業務処理（実データでの 5xx）までは見ていない（件数と行は巡回のログ `[A3-0 巡回]` に出る）。POST 等の更新系と画面の表示は対象外（画面は陣 A4 の Playwright 巡回）。
 
-範囲内画面→範囲外 API: **50 件**（HTTP メソッドとパスの組）。陣別: A3-1 1、A3-2 6、A4 43
+範囲内画面→範囲外 API: **51 件**（HTTP メソッドとパスの組）。陣別: A3-1 1、A3-2 6、A4 44
 
-パッケージ別: `moderation` 15、`advertising` 9、`loyalty` 6、`billing` 5、`tournament` 5、`family` 3、`notification` 2、`committee` 1、`payment` 1、`promotion` 1、`reservation` 1、`seal` 1
+パッケージ別: `moderation` 15、`advertising` 9、`loyalty` 6、`billing` 5、`tournament` 5、`family` 3、`notification` 2、`committee` 1、`payment` 1、`promotion` 1、`reservation` 1、`school` 1、`seal` 1
 
 | 陣 | 印 | メソッド | API | パッケージ（Controller） | 範囲内画面数 | 呼び出し元の画面（先頭 3） | 呼び出し元のファイル（先頭 2） |
 |---|---|---|---|---|---:|---|---|
@@ -226,6 +225,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | A4 |  | GET | `/api/v1/organizations/{orgId}/notification-credits/saved-cards` | `notification`（NotificationCreditSavedCardController） | 1 | `pages/organizations/[slug]/settings/notification-credits.vue` | `composables/useNotificationCreditApi.ts` |
 | A4 |  | GET | `/api/v1/system-admin/promotion-billing` | `promotion`（SystemAdminBillingController） | 11 | `pages/admin/announcements.vue`, `pages/admin/feature-flags.vue`, `pages/admin/maintenance.vue` ほか | `composables/system-admin/useSystemAdminDashboard.ts` |
 | A4 |  | POST | `/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm` | `reservation`（TeamEmergencyClosureController） | 1 | `pages/notifications/index.vue` | `composables/useEmergencyClosureApi.ts` |
+| A4 |  | GET | `/api/v1/teams/{teamId}/attendance/permissions` | `school`（AttendancePermissionController） | 2 | `layouts/team.vue`, `pages/teams/[slug].vue` | `composables/useAttendancePermissionsApi.ts` |
 | A4 |  | POST | `/api/v1/users/{userId}/stamps` | `seal`（SealStampController） | 2 | `pages/organizations/[slug]/circulation.vue`, `pages/teams/[slug]/circulation.vue` | `composables/useSealApi.ts` |
 | A4 |  | GET | `/api/v1/system-admin/tournament-presets` | `tournament`（SystemPresetController） | 11 | `pages/admin/announcements.vue`, `pages/admin/feature-flags.vue`, `pages/admin/maintenance.vue` ほか | `composables/system-admin/useSystemAdminModeration.ts` |
 | A4 |  | POST | `/api/v1/system-admin/tournament-presets` | `tournament`（SystemPresetController） | 11 | `pages/admin/announcements.vue`, `pages/admin/feature-flags.vue`, `pages/admin/maintenance.vue` ほか | `composables/system-admin/useSystemAdminModeration.ts` |
@@ -259,7 +259,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | `ADMIN_TEAM_RESERVATIONS` | `components/dashboard/DashboardAdminReservationSummaryWidget.vue` | 0 | — | `GET /api/v1/dashboard/team/{teamSlug}/admin-reservation-summary` | しない |
 | `ADMIN_TEAM_BUDGET` | `components/dashboard/DashboardAdminBudgetWidget.vue` | 0 | — | `GET /api/v1/dashboard/organization/{orgSlug}/admin-budget-summary`, `GET /api/v1/dashboard/team/{teamSlug}/admin-budget-summary` | しない |
 | `ADMIN_ORG_BUDGET` | `components/dashboard/DashboardAdminBudgetWidget.vue` | 0 | — | `GET /api/v1/dashboard/organization/{orgSlug}/admin-budget-summary`, `GET /api/v1/dashboard/team/{teamSlug}/admin-budget-summary` | しない |
-| `person-report-dialog` | `components/person-report/PersonReportDialog.vue` | 2 | `moderation` | — | しない |
+| `person-report-dialog` | `components/person-report/PersonReportDialog.vue` | 3 | `moderation` | — | しない |
 
 (e) は A0 のディレクトリ名からの写像で、保留を含む。ページ単位の判定の正本は (g)（陣 A4-0）。
 
@@ -310,10 +310,10 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
-| 範囲外パッケージ数 | 67 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 503 | クラス単位 `@RequireFeature` 済 503、メソッド単位のみ 0、未付与 0 |
-| (b) 範囲外 `@Scheduled` メソッド数 | 93 | `@BackgroundFeaturePolicy` 済 93（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 31（ALWAYS。[一覧](background-keep-running.txt)） |
-| (c) 範囲外 EventListener 数 | 156 | |
+| 範囲外パッケージ数 | 66 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
+| (a) 範囲外 `@RestController` ファイル数 | 507 | クラス単位 `@RequireFeature` 済 507、メソッド単位のみ 0、未付与 0 |
+| (b) 範囲外 `@Scheduled` メソッド数 | 96 | `@BackgroundFeaturePolicy` 済 96（未付与 0）。(b'') 閉鎖キー入り SKIP 64、keep-running 32（ALWAYS。[一覧](background-keep-running.txt)） |
+| (c) 範囲外 EventListener 数 | 157 | |
 | (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 54 は除く。手動判定 4、照合不能 0 |
 | (e) 範囲外ページディレクトリ | 19 | 判定保留 12 は件数に含めない。範囲内ページ 26 |
 | (g) ページ棚卸し（ページ数） | 575 | 範囲内 236・範囲外 339・要判断 0（チーム・組織配下 272: 範囲内 101・範囲外 171・要判断 0） |
@@ -321,6 +321,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 ### 注意事項
 
 - (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 503 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 503 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
+- (a') の 507 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 507 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
 - `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
 - Controller を持たない permitAll パス（Swagger・OpenAPI 文書・STOMP 端点）は (d) 節の手動判定表で範囲を確定した（陣 A3-6）。新しい permitAll パスが照合不能のまま増えると `test_extract_inventory.py` が赤にする。

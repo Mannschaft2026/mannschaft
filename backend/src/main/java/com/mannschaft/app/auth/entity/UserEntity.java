@@ -10,9 +10,15 @@ import com.mannschaft.app.gdpr.PersonalData;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.SqlResultSetMapping;
+import jakarta.persistence.EntityResult;
+import jakarta.persistence.ColumnResult;
+import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Transient;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.experimental.SuperBuilder;
@@ -32,7 +38,25 @@ import java.util.Objects;
  */
 @PersonalData(category = "account")
 @Entity
-@Table(name = "users")
+@SqlResultSetMapping(name = "UserEmailSnapshot", entities = @EntityResult(entityClass = UserEntity.class), columns = {
+        @ColumnResult(name = "snap_slot", type = String.class),
+        @ColumnResult(name = "snap_state", type = String.class),
+        @ColumnResult(name = "snap_epoch", type = Long.class),
+        @ColumnResult(name = "snap_key_id", type = String.class),
+        @ColumnResult(name = "snap_key_check", type = String.class),
+        @ColumnResult(name = "snap_pending_id", type = String.class),
+        @ColumnResult(name = "snap_pending_check", type = String.class),
+        @ColumnResult(name = "snap_lookup_a", type = String.class),
+        @ColumnResult(name = "snap_lookup_b", type = String.class),
+        @ColumnResult(name = "snap_ciphertext", type = String.class),
+        @ColumnResult(name = "snap_deleted", type = Integer.class),
+        @ColumnResult(name = "snap_operation", type = Integer.class)
+})
+@EntityListeners(UserEmailEntityListener.class)
+@Table(name = "users", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_users_email_lookup", columnNames = "email_lookup"),
+        @UniqueConstraint(name = "uq_users_email_lookup_next", columnNames = "email_lookup_next")
+})
 @DynamicUpdate
 @SQLRestriction("deleted_at IS NULL")
 @Getter
@@ -40,8 +64,33 @@ import java.util.Objects;
 @SuperBuilder(toBuilder = true)
 public class UserEntity extends BaseEntity {
 
-    @Column(nullable = false, unique = true)
+    @Convert(converter = UserEmailConverter.class)
+    @Column(name = "email_ciphertext", nullable = false, columnDefinition = "TEXT")
     private String email;
+
+    /** 鍵移行に用いる物理スロット A。使わないスロットは NULL。 */
+    @Column(name = "email_lookup", length = 64)
+    private String emailLookup;
+
+    /** 鍵移行に用いる物理スロット B。使わないスロットは NULL。 */
+    @Column(name = "email_lookup_next", length = 64)
+    private String emailLookupNext;
+
+    @Transient
+    private String loadedEmail;
+
+    boolean hasEmailChanged() {
+        return !Objects.equals(email, loadedEmail);
+    }
+
+    void updateEmailLookups(String slotA, String slotB) {
+        this.emailLookup = slotA;
+        this.emailLookupNext = slotB;
+    }
+
+    void rememberEmail() {
+        this.loadedEmail = email;
+    }
 
     /** 現在の登録メールについて確認証拠を記録した時刻。未確認または旧証拠が不明なら NULL。 */
     private Instant emailVerifiedAt;

@@ -20,23 +20,23 @@ public interface PhotoAlbumRepository extends JpaRepository<PhotoAlbumEntity, Lo
     /**
      * チーム別アルバム一覧をイベント日降順で取得する。
      */
-    Page<PhotoAlbumEntity> findByTeamIdOrderByEventDateDesc(Long teamId, Pageable pageable);
+    Page<PhotoAlbumEntity> findByTeamIdOrderByEventDateDescIdDesc(Long teamId, Pageable pageable);
 
     /**
      * 組織別アルバム一覧をイベント日降順で取得する。
      */
-    Page<PhotoAlbumEntity> findByOrganizationIdOrderByEventDateDesc(Long organizationId, Pageable pageable);
+    Page<PhotoAlbumEntity> findByOrganizationIdOrderByEventDateDescIdDesc(Long organizationId, Pageable pageable);
 
     /**
      * チーム別アルバムをタイトル部分一致で検索する。
      */
-    Page<PhotoAlbumEntity> findByTeamIdAndTitleContainingOrderByEventDateDesc(
+    Page<PhotoAlbumEntity> findByTeamIdAndTitleContainingOrderByEventDateDescIdDesc(
             Long teamId, String title, Pageable pageable);
 
     /**
      * 組織別アルバムをタイトル部分一致で検索する。
      */
-    Page<PhotoAlbumEntity> findByOrganizationIdAndTitleContainingOrderByEventDateDesc(
+    Page<PhotoAlbumEntity> findByOrganizationIdAndTitleContainingOrderByEventDateDescIdDesc(
             Long organizationId, String title, Pageable pageable);
 
     /**
@@ -51,19 +51,19 @@ public interface PhotoAlbumRepository extends JpaRepository<PhotoAlbumEntity, Lo
      * {@code visibilities} が空になり得る（{@link AlbumVisibility} に {@code PUBLIC} 相当が
      * 存在しないため）ため、呼び出し元は空集合のときこのメソッドを呼ばず空ページを返すこと。</p>
      */
-    Page<PhotoAlbumEntity> findByTeamIdAndVisibilityInOrderByEventDateDesc(
+    Page<PhotoAlbumEntity> findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
             Long teamId, Collection<AlbumVisibility> visibilities, Pageable pageable);
 
-    /** {@link #findByTeamIdAndVisibilityInOrderByEventDateDesc} の組織版。 */
-    Page<PhotoAlbumEntity> findByOrganizationIdAndVisibilityInOrderByEventDateDesc(
+    /** {@link #findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc} の組織版。 */
+    Page<PhotoAlbumEntity> findByOrganizationIdAndVisibilityInOrderByEventDateDescIdDesc(
             Long organizationId, Collection<AlbumVisibility> visibilities, Pageable pageable);
 
-    /** {@link #findByTeamIdAndVisibilityInOrderByEventDateDesc} のタイトル部分一致版。 */
-    Page<PhotoAlbumEntity> findByTeamIdAndTitleContainingAndVisibilityInOrderByEventDateDesc(
+    /** {@link #findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc} のタイトル部分一致版。 */
+    Page<PhotoAlbumEntity> findByTeamIdAndTitleContainingAndVisibilityInOrderByEventDateDescIdDesc(
             Long teamId, String title, Collection<AlbumVisibility> visibilities, Pageable pageable);
 
-    /** {@link #findByOrganizationIdAndVisibilityInOrderByEventDateDesc} のタイトル部分一致版。 */
-    Page<PhotoAlbumEntity> findByOrganizationIdAndTitleContainingAndVisibilityInOrderByEventDateDesc(
+    /** {@link #findByOrganizationIdAndVisibilityInOrderByEventDateDescIdDesc} のタイトル部分一致版。 */
+    Page<PhotoAlbumEntity> findByOrganizationIdAndTitleContainingAndVisibilityInOrderByEventDateDescIdDesc(
             Long organizationId, String title, Collection<AlbumVisibility> visibilities, Pageable pageable);
 
     /**

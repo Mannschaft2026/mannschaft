@@ -5,14 +5,13 @@ import type { PublicPostComment } from '~/types/public'
  * F19.1 Phase 6-B: 公開投稿コメント 1 件表示コンポーネント。
  *
  * - 投稿者名・コメント本文・投稿日時を表示
- * - 自分のコメント or ADMIN の場合は削除ボタンを表示
+ * - 自分のコメント（サーバ計算の mine）or ADMIN の場合は削除ボタンを表示
+ *   （CMP-261218-1621: API は作者のユーザー ID を返さないので、ログイン ID との突き合わせはしない）
  *
  * 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6 Phase 6-B
  */
 const props = defineProps<{
   comment: PublicPostComment
-  /** 現在ログイン中のユーザー ID（未ログイン時は undefined） */
-  currentUserId?: number
   /** ADMIN 権限フラグ */
   isAdmin?: boolean
 }>()
@@ -24,11 +23,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { formatDateTime } = useDatetime()
 
-const canDelete = computed(
-  () =>
-    props.currentUserId !== undefined &&
-    (props.currentUserId === props.comment.authorId || props.isAdmin),
-)
+const canDelete = computed(() => props.comment.mine || props.isAdmin === true)
 
 const formattedDate = computed(() => formatDateTime(props.comment.createdAt))
 

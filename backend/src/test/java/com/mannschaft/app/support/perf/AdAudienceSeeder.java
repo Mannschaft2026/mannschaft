@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.perf;
 
+import com.mannschaft.app.auth.entity.UserEmailConverter;
 import com.mannschaft.app.auth.entity.UserInterestTagEntity;
 import com.mannschaft.app.auth.repository.UserInterestTagRepository;
 import com.mannschaft.app.common.EncryptionService;
@@ -132,15 +133,16 @@ public final class AdAudienceSeeder {
     private void insertUsersBatch(long userIdFrom, int count, List<String> prefectureHashes,
             List<String> genderHashes) {
         String sql = "INSERT INTO users ("
-                + "id, email, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
+                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
                 + "handle_searchable, contact_approval_required, online_visibility, is_searchable, dm_receive_from, "
                 + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, prefecture_code_hash, gender_hash"
                 + ") VALUES ("
-                + "?, ?, 'L', 'F', ?, 'ACTIVE', NULL, ?, ?, "
+                + "?, ?, ?, 'L', 'F', ?, 'ACTIVE', NULL, ?, ?, "
                 + "1, 1, 'NOBODY', 1, 'ANYONE', "
                 + "1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                 + "1, 0, ?, ?)";
+        UserEmailConverter emailConverter = new UserEmailConverter();
         LocalDateTime now = LocalDateTime.now();
         int prefN = prefectureHashes.size();
         int genderN = genderHashes.size();
@@ -152,12 +154,13 @@ public final class AdAudienceSeeder {
                 for (int i = 0; i < count; i++) {
                     long userId = userIdFrom + i;
                     ps.setLong(1, userId);
-                    ps.setString(2, "adaudience-" + userId + "@example.test");
-                    ps.setString(3, "U" + userId);
-                    ps.setObject(4, now);
+                    ps.setString(2, emailConverter.convertToDatabaseColumn("adaudience-" + userId + "@example.test"));
+                    ps.setString(3, Fanout500kSeeder.syntheticUserLookup(userId));
+                    ps.setString(4, "U" + userId);
                     ps.setObject(5, now);
-                    ps.setString(6, prefectureHashes.get(i % prefN));
-                    ps.setString(7, genderHashes.get(i % genderN));
+                    ps.setObject(6, now);
+                    ps.setString(7, prefectureHashes.get(i % prefN));
+                    ps.setString(8, genderHashes.get(i % genderN));
                     ps.addBatch();
                     inBatch++;
                     if (inBatch == BATCH_SIZE) {
