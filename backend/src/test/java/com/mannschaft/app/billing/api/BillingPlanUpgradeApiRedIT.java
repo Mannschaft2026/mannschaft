@@ -284,8 +284,8 @@ class BillingPlanUpgradeApiRedIT extends AbstractBillingPlanChangeApiIT {
     // ═════════ AC-46: Stripe 失敗 ═════════
 
     @Test
-    @DisplayName("AC-46: Stripe 呼び出しが失敗したら operation FAILED ＋ pointer 解放、HTTP 502")
-    void AC46_Stripe失敗は502でpointer解放() throws Exception {
+    @DisplayName("AC-46: Stripe で成立したか不明な通信障害では HTTP 502 を返し照合まで pointer を保持する")
+    void AC46_Stripe結果不明は502で照合までpointer保持() throws Exception {
         UUID previewId = createPreviewId();
         org.mockito.BDDMockito.willThrow(new IllegalStateException("stripe down"))
                 .given(planChangeGateway).applyPlanChange(org.mockito.ArgumentMatchers.any());
@@ -294,11 +294,11 @@ class BillingPlanUpgradeApiRedIT extends AbstractBillingPlanChangeApiIT {
                 .andExpect(status().isBadGateway());
 
         BillingContractChangeEntity row = requireSingleChange();
-        assertThat(row.getStatus()).isEqualTo(BillingContractChangeStatus.FAILED);
+        assertThat(row.getStatus()).isEqualTo(BillingContractChangeStatus.PENDING_PAYMENT);
         assertThat(operationOf(row.getOperationId()).getStatus())
-                .isEqualTo(BillingOperationStatus.FAILED);
+                .isEqualTo(BillingOperationStatus.RECONCILIATION_REQUIRED);
         assertThat(pointerCount())
-                .as("失敗確定では pointer を解放する（契約を永久凍結させない）").isZero();
+                .as("Stripe 照合前に別の課金操作を始めさせない").isOne();
         assertThat(reloadContract().getPlanKey()).as("旧プランのまま").isEqualTo(FROM_PLAN_KEY);
     }
 
