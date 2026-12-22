@@ -104,10 +104,12 @@ public class BillingSubscriptionWebhookService {
             // 引継の新契約は PENDING_HANDOVER のまま据え置き、pointer の付け替えは「旧期末到達」を条件に
             // 切替TXが行う。本 webhook が担うのは (a)引継確定条件の成立、すなわち要求を SWITCHING へ進め、
             // 同時に旧サブスクへ cancel_at_period_end=true を予約することである（設計書 §3.6 表(a)・AC-6/AC-31）。
-            java.util.Optional<UUID> handoverRequestId =
-                    billingContractRepository.findById(contractId)
-                            .map(BillingContractEntity::getHandoverRequestId)
-                            .filter(java.util.Objects::nonNull);
+            var checkoutContract = billingContractRepository.findById(contractId);
+            if (checkoutContract.filter(contract -> contract.getInitialCardRegistrationId() != null).isPresent()) {
+                // 専用顧客の引継ぎは Checkout の状態から進めない。
+                return WebhookProcessStatus.IGNORED;
+            }
+            var handoverRequestId = checkoutContract.map(BillingContractEntity::getHandoverRequestId);
             if (handoverRequestId.isPresent()) {
                 payerHandoverService.onHandoverCheckoutCompleted(
                         handoverRequestId.get(), event.subscriptionId());
@@ -139,10 +141,12 @@ public class BillingSubscriptionWebhookService {
             // (2) スロット単位で pointer を物理 DELETE するため、仮に効かせると旧契約の entitlement を
             // 巻き添えで剥がす（引継では旧契約が旧期末まで同じスロットの pointer を保持し続けている）。
             // よって引継側では承諾を REQUESTED へ巻き戻し、旧契約に触れないまま再承諾可能な状態へ戻す。
-            java.util.Optional<UUID> handoverRequestId =
-                    billingContractRepository.findById(contractId)
-                            .map(BillingContractEntity::getHandoverRequestId)
-                            .filter(java.util.Objects::nonNull);
+            var checkoutContract = billingContractRepository.findById(contractId);
+            if (checkoutContract.filter(contract -> contract.getInitialCardRegistrationId() != null).isPresent()) {
+                // 専用顧客の引継ぎは Checkout の状態から進めない。
+                return WebhookProcessStatus.IGNORED;
+            }
+            var handoverRequestId = checkoutContract.map(BillingContractEntity::getHandoverRequestId);
             if (handoverRequestId.isPresent()) {
                 // イベント元の契約 ID を渡す。過去の承諾試行の expired が遅れて届いても、
                 // その後に成立した別 ADMIN の承諾を巻き戻さないための照合キーである。
@@ -174,8 +178,21 @@ public class BillingSubscriptionWebhookService {
             // billing の subscription ではない → F08.9 会費側へフォールバック（相互 no-op・AC-38）。
             return false;
         }
+        var contract = subscriptionContract.get();
+        boolean dedicated = contract.getInitialCardRegistrationId() != null;
+        if (dedicated) {
+            var owner = invoiceProjectionService.resolveKnownDedicatedOwner(contract, event.customerId());
+            if (owner.isEmpty()) {
+                return runGated(event, () -> {
+                    throw new StripeWebhookRetryableException("専用 Subscription の Customer を確認できません");
+                });
+            }
+            if (contract.getStatus() == ContractStatus.PENDING_HANDOVER) {
+                return runGated(event, () -> WebhookProcessStatus.IGNORED);
+            }
+        }
         if (SUBSCRIPTION_UPDATED.equals(event.type())) {
-            return handleSubscriptionUpdatedForRecovery(event, subscriptionContract.get());
+            return handleSubscriptionUpdatedForRecovery(event, contract, dedicated);
         }
         if (SUBSCRIPTION_PENDING_UPDATE_EXPIRED.equals(event.type())) {
             return handlePendingUpdateExpired(event);
@@ -464,12 +481,13 @@ public class BillingSubscriptionWebhookService {
      *
      * @param event          署名検証済みイベント
      * @param contract subscription の逆引きで見つかった非削除の billing 契約
+     * @param dedicatedOwnerVerified 専用契約の所有照合が完了したこと
      * @return 所有確認できた通常更新、または確定済み重複は {@code true}
      */
     private boolean handleSubscriptionUpdatedForRecovery(
-            BillingSubscriptionWebhookEventInfo event, BillingContractEntity contract) {
+            BillingSubscriptionWebhookEventInfo event, BillingContractEntity contract, boolean dedicatedOwnerVerified) {
         try {
-            if (!ownsSubscriptionCustomer(contract, event.customerId())) {
+            if (!dedicatedOwnerVerified && !ownsSubscriptionCustomer(contract, event.customerId())) {
                 // subscription だけの一致で別 Customer のイベントを回収へ渡さない。
                 return runGated(event, () -> {
                     throw new StripeWebhookRetryableException("料金確認の対象 Customer を確認できません");

@@ -65,13 +65,20 @@ public class BillingContractPriceReconcileStateWriter {
             UUID bandId, UUID customerId, String subscriptionRef, String customerRef,
             ContractKind kind, String productKey, ContractStatus status, Integer priceJpySnapshot,
             Integer memberCountSnapshot, Short bandNoSnapshot, String reason, Instant checkedAt, Instant requestedAt,
-            Band band, Customer customer, Operation latestOperation, UUID operationId, boolean pendingChange) {
+            Band band, Customer customer, Operation latestOperation, UUID operationId, boolean pendingChange,
+            UUID initialCardRegistrationId) {
+        String observedCustomerRef() {
+            return initialCardRegistrationId == null ? customer.reference() : customerRef;
+        }
+
         boolean owned() {
             return kind != null && customer != null && Objects.equals(customerId, customer.id())
                     && customer.scopeKind() == scopeKind && Objects.equals(customer.scopeId(), scopeId)
                     && customer.deletedAt() == null && "ACTIVE".equals(customer.status())
                     && nonBlank(customer.reference()) && nonBlank(subscriptionRef)
-                    && (customerRef == null || Objects.equals(customerRef, customer.reference()))
+                    && (initialCardRegistrationId == null
+                        ? customerRef == null || Objects.equals(customerRef, customer.reference())
+                        : nonBlank(customerRef) && !Objects.equals(customerRef, customer.reference()))
                     && band != null && band.scopeKind() == scopeKind
                     && Objects.equals(productKey, band.key())
                     && Objects.equals(kind == ContractKind.PLAN ? BillingProductKind.PLAN : BillingProductKind.ADDON,
@@ -162,7 +169,7 @@ public class BillingContractPriceReconcileStateWriter {
                 || observation == null || !observation.itemsComplete()
                 || observation.pendingChange() != BillingPriceObservationGateway.PendingChange.NO
                 || !Objects.equals(snapshot.subscriptionRef(), observation.subscriptionRef())
-                || !Objects.equals(snapshot.customer().reference(), observation.customerRef())) {
+                || !Objects.equals(snapshot.observedCustomerRef(), observation.customerRef())) {
             return Outcome.INDETERMINATE;
         }
         if (observation.items().size() != 1) {
@@ -184,7 +191,8 @@ public class BillingContractPriceReconcileStateWriter {
                         b.getId(), b.getLockVersion(), b.getProductKind(), b.getProductKey(), b.getScopeKind(),
                         b.getStripePriceRef(), b.getInputAmount(), b.getCurrency())).orElse(null);
         Customer customer = contract.getBillingCustomerId() == null ? null
-                : customers.findById(contract.getBillingCustomerId()).map(this::customer).orElse(null);
+                : customers.findById(contract.getBillingCustomerId())
+                        .filter(row -> acceptsLogicalOwner(contract, row)).map(this::customer).orElse(null);
         long historyCount = operations.countByContractId(contract.getId());
         Operation operation = operations.findFirstByContractIdOrderByIdDesc(contract.getId())
                 .map(o -> new Operation(o.getId(), o.getVersion(), o.getStatus(), historyCount))
@@ -199,7 +207,21 @@ public class BillingContractPriceReconcileStateWriter {
                 contract.getStatus(), contract.getPriceJpySnapshot(), contract.getMemberCountSnapshot(),
                 contract.getBandNoSnapshot(), contract.getPriceReconcileReason(), contract.getPriceReconcileCheckedAt(),
                 contract.getPriceReconcileRequestedAt(),
-                band, customer, operation, pointer, pending);
+                band, customer, operation, pointer, pending, contract.getInitialCardRegistrationId());
+    }
+
+    private boolean acceptsLogicalOwner(BillingContractEntity contract, BillingCustomerEntity customer) {
+        if (contract.getInitialCardRegistrationId() == null) {
+            return true;
+        }
+        if ((contract.getScopeKind() != EntitlementScopeKind.TEAM && contract.getScopeKind() != EntitlementScopeKind.ORG)
+                || contract.getHandoverRequestId() == null || !nonBlank(contract.getPspCustomerRef())
+                || !Objects.equals(contract.getOrganizationId(), customer.getOrganizationId())) {
+            return false;
+        }
+        var candidates = contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(
+                contract.getPspCustomerRef());
+        return candidates.size() == 1 && contract.getId().equals(candidates.getFirst().getId());
     }
 
     private Customer customer(BillingCustomerEntity customer) {

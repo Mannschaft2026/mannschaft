@@ -75,6 +75,7 @@ class BillingSubscriptionWebhookServiceTest {
      * 未スタブ（{@code resolveByInvoice} は空 Optional）のまま従来の契約遷移経路を測る。
      */
     @Mock private BillingPlanChangeConfirmationService planChangeConfirmationService;
+    @Mock private BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
 
     private BillingSubscriptionWebhookService service;
 
@@ -89,7 +90,7 @@ class BillingSubscriptionWebhookServiceTest {
                 payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK,
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
                 org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                org.mockito.Mockito.mock(BillingContractPriceReconcileRequestRecorder.class));
+                priceReconcileRequests);
     }
 
     private BillingSubscriptionWebhookEventInfo event(
@@ -262,6 +263,40 @@ class BillingSubscriptionWebhookServiceTest {
         assertThat(handled).isFalse();
         // ★冪等ゲートを消費しない（membership 側が自分の event_id ゲートを通せるように）。
         verifyNoInteractions(idempotencyService, billingContractService);
+    }
+
+    @Test
+    @DisplayName("専用契約に対する別Customerのsubscription.updatedは価格および契約の更新へ渡さない")
+    void dedicatedSubscriptionUpdateWithWrongCustomerDoesNotReachRecovery() {
+        var contract = billingContract();
+        contract.setInitialCardRegistrationId(UUID.randomUUID());
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("customer.subscription.updated", null, "sub_dedicated", PERIOD_END_EPOCH));
+        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_dedicated"))
+                .willReturn(Optional.of(contract));
+        given(idempotencyService.tryBegin("evt_1", "customer.subscription.updated", false)).willReturn(true);
+
+        assertThatThrownBy(() -> service.handleSubscriptionEventIfBilling("p", "s"))
+                .isInstanceOf(com.mannschaft.app.payment.service.StripeWebhookRetryableException.class);
+        verify(invoiceProjectionService).resolveKnownDedicatedOwner(contract, "cus_1");
+        verifyNoInteractions(operationRecoveryService, billingContractService, priceReconcileRequests);
+    }
+
+    @Test
+    @DisplayName("専用契約は旧Checkout完了通知から引継ぎを進めない")
+    void dedicatedHandoverDoesNotAdvanceFromCheckoutCompletion() {
+        var contract = billingContract();
+        contract.setInitialCardRegistrationId(UUID.randomUUID());
+        contract.setStatus(ContractStatus.PENDING_HANDOVER);
+        given(stripePaymentProvider.constructBillingSubscriptionEvent("p", "s"))
+                .willReturn(event("checkout.session.completed", contract.getId().toString(), "sub_dedicated",
+                        PERIOD_END_EPOCH));
+        given(billingContractRepository.findById(contract.getId())).willReturn(Optional.of(contract));
+        given(idempotencyService.tryBegin("evt_1", "checkout.session.completed", false)).willReturn(true);
+
+        assertThat(service.handleCheckoutCompletedIfBilling("p", "s")).isTrue();
+        verify(idempotencyService).markProcessed("evt_1", WebhookProcessStatus.IGNORED);
+        verifyNoInteractions(payerHandoverService, billingContractService);
     }
 
     @Test

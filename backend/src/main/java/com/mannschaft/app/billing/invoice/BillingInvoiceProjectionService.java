@@ -101,12 +101,7 @@ public class BillingInvoiceProjectionService {
                 : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionRef);
         var knownDedicated = known.filter(this::hasDedicatedCustomer);
         if (knownDedicated.isPresent()) {
-            var contract = knownDedicated.get();
-            if (!invoice.customerRef().equals(contract.getPspCustomerRef())
-                    || dedicatedContract(invoice.customerRef()).filter(c -> c.getId().equals(contract.getId())).isEmpty()) {
-                return Optional.empty();
-            }
-            return resolveDedicatedOwner(invoice, contract, true);
+            return resolveKnownDedicatedOwner(knownDedicated.get(), invoice.customerRef());
         }
 
         var scopeCustomer = billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
@@ -119,7 +114,18 @@ public class BillingInvoiceProjectionService {
 
         // 先行した Stripe Webhook で DB の Subscription ref が未設定でも、ローカルで専用顧客が
         // 確認できる場合だけ Stripe へ照会する。通常の会費イベントでは照会しない。
-        return dedicatedContract(invoice.customerRef()).flatMap(contract -> resolveDedicatedOwner(invoice, contract, false));
+        return dedicatedContract(invoice.customerRef()).flatMap(contract ->
+                resolveDedicatedOwner(contract, invoice.customerRef(), invoice.subscriptionRef(), false));
+    }
+
+    /** 署名済み Subscription イベントを、保存済み専用契約・Stripe Customer・論理所有者に照合する。 */
+    public Optional<BillingInvoiceOwner> resolveKnownDedicatedOwner(BillingContractEntity contract, String customerRef) {
+        if (customerRef == null || contract.getPspSubscriptionRef() == null
+                || !customerRef.equals(contract.getPspCustomerRef())
+                || dedicatedContract(customerRef).filter(c -> c.getId().equals(contract.getId())).isEmpty()) {
+            return Optional.empty();
+        }
+        return resolveDedicatedOwner(contract, customerRef, contract.getPspSubscriptionRef(), true);
     }
 
     private Optional<BillingContractEntity> dedicatedContract(String customerRef) {
@@ -144,23 +150,23 @@ public class BillingInvoiceProjectionService {
                 customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId()));
     }
 
-    private Optional<BillingInvoiceOwner> resolveDedicatedOwner(InvoiceView invoice, BillingContractEntity contract,
-                                                                 boolean knownSubscription) {
+    private Optional<BillingInvoiceOwner> resolveDedicatedOwner(BillingContractEntity contract, String customerRef,
+                                                               String subscriptionRef, boolean knownSubscription) {
         if ((contract.getScopeKind() != EntitlementScopeKind.TEAM && contract.getScopeKind() != EntitlementScopeKind.ORG)
                 || !hasDedicatedCustomer(contract) || contract.getBillingCustomerId() == null
                 || contract.getHandoverRequestId() == null
-                || !invoice.customerRef().equals(contract.getPspCustomerRef())
+                || !customerRef.equals(contract.getPspCustomerRef())
                 || (contract.getPspSubscriptionRef() != null
-                    && !contract.getPspSubscriptionRef().equals(invoice.subscriptionRef()))) {
+                    && !contract.getPspSubscriptionRef().equals(subscriptionRef))) {
             return Optional.empty();
         }
         var owner = billingCustomerRepository.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
                 contract.getBillingCustomerId(), contract.getScopeKind(), contract.getScopeId(), "ACTIVE")
                 .filter(customer -> sameScope(contract, customer)
                         && Objects.equals(contract.getOrganizationId(), customer.getOrganizationId())
-                        && !invoice.customerRef().equals(customer.getPspCustomerRef()));
+                        && !customerRef.equals(customer.getPspCustomerRef()));
         if (owner.isEmpty() || (!knownSubscription && !subscriptionMetadataVerifier.matchesDedicatedSubscription(
-                invoice.subscriptionRef(), invoice.customerRef(), contract.getId(), contract.getHandoverRequestId()))) {
+                subscriptionRef, customerRef, contract.getId(), contract.getHandoverRequestId()))) {
             return Optional.empty();
         }
         var source = knownSubscription
