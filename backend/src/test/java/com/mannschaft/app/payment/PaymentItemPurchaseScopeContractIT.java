@@ -118,9 +118,11 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long orgItemId;
     private Long otherTenantOneTimeItemId;
     private Long otherTenantRecurringItemId;
+    private String fixtureTag;
 
     @BeforeEach
     void setUp() {
+        fixtureTag = UUID.randomUUID().toString().substring(0, 8);
         when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList()))
                 .thenReturn(1L);
         teamAId = insertTeam("PIPS チームA");
@@ -430,7 +432,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
         @org.junit.jupiter.api.BeforeEach
         void seedPayee() {
             connectAccountRepository.save(com.mannschaft.app.payment.connect.ConnectAccountEntity.builder()
-                    .scopeKind(ScopeKind.TEAM).scopeId(teamAId).stripeAccountId("acct_pips")
+                    .scopeKind(ScopeKind.TEAM).scopeId(teamAId).stripeAccountId("acct_pips_" + fixtureTag)
                     .onboardingStatus(com.mannschaft.app.payment.connect.OnboardingStatus.READY)
                     .payoutsEnabled(true).chargesEnabled(true).country("JP").defaultCurrency("JPY").build());
             for (Long uid : List.of(memberA, guardianOfMember)) {
@@ -454,7 +456,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     .thenAnswer(call -> call.<String>getArgument(4).contains("surcharge") ? "price_pips_fee" : "price_pips");
             when(stripePaymentProvider.createSubscription(anyString(), org.mockito.ArgumentMatchers.any(), anyString(),
                     anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), anyString()))
-                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips", "incomplete", null));
+                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips_" + fixtureTag, "incomplete", null));
             em.flush();
             TestTransaction.flagForCommit();
             TestTransaction.end();
@@ -491,7 +493,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     deleteFixture("member_payment_batch_approval_attempts", "payer_user_id", memberA);
                     for (Long itemId : List.of(oneTimeItemId, recurringItemId, orgItemId,
                             otherTenantOneTimeItemId, otherTenantRecurringItemId)) {
-                        deleteFixture("membership_approval_attempts", "payment_item_id", itemId);
+                        deleteFixture("membership_approval_attempts", "item_id", itemId);
                         deleteFixture("member_payment_approval_attempts", "payment_item_id", itemId);
                         deleteFixture("member_payments", "payment_item_id", itemId);
                         deleteFixture("membership_subscriptions", "payment_item_id", itemId);
@@ -613,14 +615,22 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
         void まとめ払いの所属項目は起票される() throws Exception {
             UUID approval = approve(BATCH_APPROVALS, memberA, Map.of("items", List.of(
                     Map.of("beneficiaryUserId", memberA, "paymentItemId", oneTimeItemId))));
+            setAuthentication(memberA);
             mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
                             .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(memberA))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     new BulkCheckoutRequest(memberA, List.of(oneTimeItemId, orgItemId), approval))))
-                    .andExpect(status().isOk())
+                    .andExpect(result -> assertThat(result.getResponse().getStatus())
+                            .as(result.getResponse().getContentAsString()).isEqualTo(200))
+                    .andExpect(jsonPath("$.data.results.length()").value(2))
+                    .andExpect(jsonPath("$.data.results[0].paymentItemId").value(oneTimeItemId))
                     .andExpect(jsonPath("$.data.results[0].status").value("CHECKED_OUT"))
+                    .andExpect(jsonPath("$.data.results[1].paymentItemId").value(orgItemId))
+                    .andExpect(jsonPath("$.data.results[1].status").value("SKIPPED"))
                     .andExpect(jsonPath("$.data.results[1].skipReason").value("ITEM_NOT_FOUND"));
+            assertThat(memberPaymentRepository.findByPaymentItemId(oneTimeItemId)).hasSize(1);
+            assertThat(memberPaymentRepository.findByPaymentItemId(orgItemId)).isEmpty();
             org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
                     anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
         }
@@ -720,6 +730,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        email = email.replace("@", "-" + fixtureTag + "@");
         var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
@@ -742,6 +753,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
@@ -755,6 +767,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertOrganization(String name) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                                 + "supporter_enabled, version, slug, created_at, updated_at) "
@@ -775,6 +788,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertPaymentItem(String name, Long teamIdParam, Long orgIdParam, String type, boolean isRecurring) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO payment_items ("
                                 + "team_id, organization_id, name, type, amount, currency, "
