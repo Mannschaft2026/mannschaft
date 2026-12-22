@@ -107,6 +107,10 @@ public class BillingHandoverFirstPayment {
 
         try {
             actors.withHandoverActor(read.payerUserId(), locked -> {
+                if (read.cancelConfirmed() && !oldSubscriptionEnded(read)) {
+                    apply(read, invoices.reconcile(read.charge(), read.firstSubmittedAt(), clock.instant()));
+                    return null;
+                }
                 var dispatch = transactions.dispatch(handoverId, locked);
                 if (dispatch != null) advanceLocked(dispatch);
                 return null;
@@ -118,6 +122,13 @@ public class BillingHandoverFirstPayment {
             }
             apply(read, invoices.reconcile(read.charge(), read.firstSubmittedAt(), clock.instant()));
         }
+    }
+
+    private boolean oldSubscriptionEnded(Dispatch dispatch) {
+        var request = dispatch.charge().quote().request();
+        if (clock.instant().isBefore(request.oldPeriodEnd())) return false;
+        var snapshot = billing.retrieveSubscription(request.oldSubscriptionId());
+        return snapshot != null && "canceled".equals(snapshot.status());
     }
 
     private void advanceLocked(Dispatch dispatch) {

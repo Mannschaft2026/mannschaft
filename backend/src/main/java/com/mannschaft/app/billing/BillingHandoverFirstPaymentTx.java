@@ -303,7 +303,8 @@ class BillingHandoverFirstPaymentTx {
                 if (attempt.getOutcome() == Outcome.DECLINED) {
                     yield clock.instant().isBefore(attempt.deadline()) ? "REAPPROVAL_REQUIRED" : "EXPIRED";
                 }
-                yield clock.instant().isBefore(attempt.getOldPeriodEnd()) ? "SCHEDULED" : "COLLECTING";
+                yield handover.getOldCancelScheduledAt() != null && clock.instant().isBefore(attempt.getOldPeriodEnd())
+                        ? "SCHEDULED" : "COLLECTING";
             }
         };
         return new State(handover.getId(), handover.getNewContractId(), handover.getStatus(),
