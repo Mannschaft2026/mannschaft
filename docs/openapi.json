@@ -136933,9 +136933,9 @@
           "403": {
             "description": "当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない（チームロールの無い SYSTEM_ADMIN を含む）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListHourlyRateResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

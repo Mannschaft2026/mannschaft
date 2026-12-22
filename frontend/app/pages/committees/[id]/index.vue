@@ -41,7 +41,7 @@ const loadError = shallowRef<unknown>(undefined)
 const loadErrorKind = computed(() => (isScopeNotFound(loadError.value) ? 'notFoundOrForbidden' as const : undefined))
 /** メンバー一覧だけの取得失敗（詳細は表示を維持する）。 */
 const membersLoadFailed = ref(false)
-/** メンバー一覧取得の失敗内容（403 かどうかで再試行ボタンの要否を決める）。 */
+/** メンバー一覧取得の失敗内容（共通エラー表示に渡し、種別に応じて文言と再試行ボタンの有無が決まる）。 */
 const membersError = ref<unknown>(undefined)
 const transitioning = ref(false)
 const showInviteDialog = ref(false)
@@ -101,8 +101,12 @@ function isForbidden(err: unknown): boolean {
   return e?.statusCode === 403 || e?.status === 403
 }
 
-/** 途中で委員会が見えなくなったときは、旧詳細・メンバー・招待を消して専用の案内にする。 */
-function clearDeniedCommitteeState(err: unknown) {
+/**
+ * 詳細が取得できないときは、旧詳細・メンバー・招待を消して画面全体をエラー表示にする。
+ * 403/404 は画面の案内で足りるのでトーストを出さない。
+ */
+function failDetail(err: unknown) {
+  if (!isScopeNotFound(err)) handleApiError(err, 'loadCommittee')
   committee.value = null
   members.value = []
   invitations.value = []
@@ -117,6 +121,7 @@ function clearDeniedCommitteeState(err: unknown) {
  * 現役所属（myRole あり）の利用者だけがメンバー一覧を取得できる。失敗は詳細全体に波及させない。
  * 403/404 は途中退会・役職変更で所属が変わった可能性があるため、詳細を取り直して myRole を再判定する
  * （null になればメンバー節ごと閉じる。再試行しても変わらないため再試行ボタンは出さない）。
+ * 取り直し自体が失敗したら画面全体のエラー表示にし、そこから再試行できるようにする。
  */
 async function loadMembers() {
   const seq = ++membersSeq
@@ -144,11 +149,8 @@ async function loadMembers() {
         }
       } catch (refreshErr) {
         if (seq !== membersSeq) return
-        if (isScopeNotFound(refreshErr)) {
-          clearDeniedCommitteeState(refreshErr)
-          return
-        }
-        handleApiError(refreshErr, 'loadCommittee')
+        failDetail(refreshErr)
+        return
       }
     }
     handleApiError(err, 'loadCommitteeMembers')
@@ -169,11 +171,7 @@ async function loadData() {
     committee.value = committeeRes.data
   } catch (err) {
     if (seq !== dataSeq) return
-    // 403/404 は画面の案内で足りるのでトーストを出さない
-    if (!isScopeNotFound(err)) handleApiError(err, 'loadCommittee')
-    loadError.value = err
-    loadFailed.value = true
-    loading.value = false
+    failDetail(err)
     return
   }
 

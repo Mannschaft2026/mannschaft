@@ -15,6 +15,7 @@ import {
 } from '~/composables/shift/useShiftHourlyRateApi'
 import type { ShiftHourlyRateResponse } from '~/types/shift'
 import { todayInTimezone } from '~/utils/calendarWeek'
+import { parseDatePickerDate } from '~/utils/localDate'
 
 /**
  * チーム設定 > 時給設定（CMP-260910-1555）。
@@ -57,7 +58,7 @@ const targetRow = ref<MemberRateRow | null>(null)
 const history = ref<ShiftHourlyRateResponse[]>([])
 const historyLoading = ref(false)
 const formRate = ref<number | null>(null)
-const formEffectiveFrom = ref<Date | null>(new Date())
+const formEffectiveFrom = ref<Date | null>(null)
 const {
   invalid: effectiveFromInvalid,
   listeners: effectiveFromListeners,
@@ -102,6 +103,11 @@ function resolveTeamNumericId(): number {
   return numericId
 }
 
+/** チームのタイムゾーンの今日（YYYY-MM-DD）。一覧の基準日と登録の適用開始日の初期値に使う。 */
+function teamToday(): string {
+  return todayInTimezone(gateTeam.value?.timezone ?? 'Asia/Tokyo')
+}
+
 async function loadRows() {
   loading.value = true
   loadError.value = undefined
@@ -109,7 +115,7 @@ async function loadRows() {
     const teamId = teamNumericId.value ?? resolveTeamNumericId()
     teamNumericId.value = teamId
     // 基準日はチームのタイムゾーンの今日。現在・適用開始前の両方の取得に同じ値を使う。
-    const today = todayInTimezone(gateTeam.value?.timezone ?? 'Asia/Tokyo')
+    const today = teamToday()
     const result = await loadAll(teamSlug, teamId, today)
     rows.value = result.rows
     totalRecords.value = result.totalElements
@@ -137,7 +143,8 @@ function openEdit(row: MemberRateRow) {
   if (!canManageShift.value) return
   targetRow.value = row
   formRate.value = row.rate ? Number(row.rate.hourlyRate) : null
-  formEffectiveFrom.value = new Date()
+  // 端末ではなくチームの今日。DatePicker にはその暦日のローカル 0:00 を渡して日がずれないようにする
+  formEffectiveFrom.value = parseDatePickerDate(teamToday())
   resetEffectiveFromValidation()
   formRateError.value = null
   history.value = []

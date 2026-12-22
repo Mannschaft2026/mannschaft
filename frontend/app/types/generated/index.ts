@@ -171382,7 +171382,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListHourlyRateResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

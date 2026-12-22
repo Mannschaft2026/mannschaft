@@ -217,25 +217,37 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
   })
 
   it('未来の時給を登録・同日訂正した直後に金額・開始日・人数が更新される', async () => {
+    applyDatePickerManualInputFix(DatePicker)
     mocks.setHourlyRate.mockResolvedValue({})
     mocks.loadAll
       .mockResolvedValueOnce(list([row(7, null, null)]))
       .mockResolvedValueOnce(list([row(7, null, future)]))
       .mockResolvedValueOnce(list([row(7, null, { hourlyRate: '1400', effectiveFrom: '2027-01-15' })]))
     const wrapper = await mountPage(true)
-    const save = async () => {
+    const save = async (amount: number) => {
       await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
-      wrapper.getComponent({ name: 'HourlyRateAmountInput' }).vm.$emit('update:modelValue', 1300)
+      wrapper.getComponent({ name: 'HourlyRateAmountInput' }).vm.$emit('update:modelValue', amount)
+      await wrapper.getComponent(DatePicker).get('input').setValue('2027-01-15')
       await wrapper.get('form').trigger('submit')
       await flushPromises()
     }
-    await save()
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300 JPY/h')
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
-    expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
-    await save()
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400 JPY/h')
-    wrapper.unmount()
+    try {
+      await save(1300)
+      expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(1, 10, { userId: 7, hourlyRate: 1300, effectiveFrom: '2027-01-15' })
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300 JPY/h')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+      expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
+
+      await save(1400)
+      expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(2, 10, { userId: 7, hourlyRate: 1400, effectiveFrom: '2027-01-15' })
+      expect(mocks.setHourlyRate).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400 JPY/h')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
 

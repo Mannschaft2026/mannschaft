@@ -352,27 +352,21 @@ class ShiftHourlyRateServiceTest {
         @Test
         @DisplayName("AC-3: 何人いても有効時給の取得は 1 クエリで済む")
         void 一括取得は1クエリ() {
+            List<Long> activeMemberIds = List.of(USER_ID, USER_ID + 1, USER_ID + 2);
             List<ShiftHourlyRateEntity> entities = List.of(createRateEntity(), createRateEntity());
-            given(hourlyRateRepository.findEffectiveRatesByTeam(TEAM_ID, BASE_DATE, List.of(USER_ID)))
+            given(hourlyRateRepository.findUpcomingRatesByTeam(TEAM_ID, BASE_DATE, activeMemberIds))
                     .willReturn(entities);
             given(shiftMapper.toHourlyRateResponseList(entities))
                     .willReturn(List.of(createRateResponse(), createRateResponse()));
 
-            List<HourlyRateResponse> result =
-                    shiftHourlyRateService.listEffectiveRatesForTeam(TEAM_ID, BASE_DATE, List.of(USER_ID));
+            assertThat(shiftHourlyRateService.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, activeMemberIds))
+                    .hasSize(2);
 
-            assertThat(result).hasSize(2);
             verify(hourlyRateRepository, org.mockito.Mockito.times(1))
-                    .findEffectiveRatesByTeam(TEAM_ID, BASE_DATE, List.of(USER_ID));
-            // 1 人ずつ引く経路は使わない（使うと人数ぶんクエリが出る）
-            verify(hourlyRateRepository, org.mockito.Mockito.never())
-                    .findEffectiveRate(any(), any(), any());
+                    .findUpcomingRatesByTeam(TEAM_ID, BASE_DATE, activeMemberIds);
+            org.mockito.Mockito.verifyNoMoreInteractions(hourlyRateRepository);
         }
 
-        /**
-         * Codex 検分 P1 の回帰封じ（対象の絞り込みの軸）。呼び出し側（Facade）が渡す在籍者 ID だけで引き、
-         * 渡されなかった元メンバーの時給は読まない。
-         */
         @Test
         @DisplayName("AC-5: 取得対象は渡された在籍者に限られる（脱退した元メンバーの時給は引かない）")
         void 脱退者は取得対象から外れる() {

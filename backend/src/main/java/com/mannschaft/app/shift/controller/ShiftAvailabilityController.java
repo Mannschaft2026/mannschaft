@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.AvailabilityDefaultResponse;
 import com.mannschaft.app.shift.dto.BulkAvailabilityDefaultRequest;
@@ -10,6 +11,8 @@ import com.mannschaft.app.shift.service.ShiftAvailabilityService;
 import com.mannschaft.app.shift.service.ShiftHourlyRateFacade;
 import com.mannschaft.app.shift.service.ShiftHourlyRateService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -184,7 +187,8 @@ public class ShiftAvailabilityController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない"
-                    + "（チームロールの無い SYSTEM_ADMIN を含む）")
+                    + "（チームロールの無い SYSTEM_ADMIN を含む）",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<List<HourlyRateResponse>>> listTeamUpcomingHourlyRates(
             @RequestParam Long teamId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {

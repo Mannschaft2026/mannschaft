@@ -199,6 +199,7 @@ class ShiftHourlyRateFacadeTest {
                     .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
                             .isEqualTo(CommonErrorCode.COMMON_002));
         }
+        verify(accessControlService, org.mockito.Mockito.never()).listActiveMemberIds(TEAM_ID, "TEAM");
         verifyNoInteractions(hourlyRateService);
     }
 }
