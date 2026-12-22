@@ -94,7 +94,8 @@ describe('再取得の途中失敗', () => {
     // 却下に成功した 1 は外れ、未処理の申請と選択は残る
     expect(m.pendingApplications.value).toHaveLength(99)
     expect(m.selectedApplicationIds.value).toEqual([60])
-    expect(m.hasMoreApplications.value).toBe(true)
+    // 再取得の失敗中は「さらに表示」を出さない（再試行の成功後に再開）
+    expect(m.hasMoreApplications.value).toBe(false)
 
     // 再試行（読み込み済みのページまで取り直す）
     mocks.getApps
@@ -164,6 +165,92 @@ describe('処理済みの申請は再取得が失敗しても旧一覧と選択�
     expect(mocks.bulk).toHaveBeenCalledWith('s', [1, 2])
     expect(m.pendingApplications.value.map(a => a.id)).toEqual([3])
     expect(m.selectedApplicationIds.value).toEqual([])
+  })
+})
+
+describe('処理中の申請と一括承認の排他（AC-31）', () => {
+  it('個別却下の処理中の ID は、チェック・全選択・一括承認の対象にならない', async () => {
+    mocks.getApps.mockResolvedValue(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    let resolveReject!: () => void
+    mocks.reject.mockReturnValueOnce(new Promise<void>((res) => { resolveReject = res }))
+    const pending = m.reject(1)
+    expect(m.processingIds.value).toEqual([1])
+    m.toggleSelect(1)
+    expect(m.selectedApplicationIds.value).toEqual([])
+    m.toggleSelectAll()
+    expect(m.selectedApplicationIds.value).toEqual([2])
+    // 処理中の ID が選択に混じっていれば一括承認は押せない
+    m.selectedApplicationIds.value = [1, 2]
+    expect(m.canBulkApprove.value).toBe(false)
+    await m.bulkApprove()
+    expect(mocks.bulk).not.toHaveBeenCalled()
+    // 同じ申請への二重の個別操作も受け付けない
+    await m.approve(1)
+    expect(mocks.approve).not.toHaveBeenCalled()
+    resolveReject()
+    await pending
+  })
+
+  it('個別処理を始めると、その ID は選択から外れる。残りの一括承認は [2] だけ送る', async () => {
+    mocks.getApps.mockResolvedValue(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    m.toggleSelect(2)
+    mocks.reject.mockReturnValueOnce(new Promise<void>(() => {}))
+    void m.reject(1)
+    expect(m.selectedApplicationIds.value).toEqual([2])
+    await m.bulkApprove()
+    expect(mocks.bulk).toHaveBeenCalledWith('s', [2])
+  })
+
+  it('一括承認中は個別の承認・却下・チェックを受け付けない', async () => {
+    mocks.getApps.mockResolvedValue(page([1, 2, 3], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    m.toggleSelect(2)
+    let resolveBulk!: () => void
+    mocks.bulk.mockReturnValueOnce(new Promise<void>((res) => { resolveBulk = res }))
+    const pending = m.bulkApprove()
+    expect(m.bulkApproving.value).toBe(true)
+    await m.approve(1)
+    await m.reject(2)
+    m.toggleSelect(3)
+    expect(mocks.approve).not.toHaveBeenCalled()
+    expect(mocks.reject).not.toHaveBeenCalled()
+    expect(m.selectedApplicationIds.value).toEqual([1, 2])
+    resolveBulk()
+    await pending
+  })
+})
+
+describe('再取得の失敗中は「さらに表示」を抑止する', () => {
+  it('101 件で 1 件却下 → 再取得失敗の間は追加取得できず、再試行の成功後に再開して ID 101 が抜けない', async () => {
+    mocks.getApps.mockResolvedValueOnce(page(range(1, 50), 0, 3))
+    const m = setup()
+    await m.init()
+    mocks.getApps.mockResolvedValueOnce(page(range(51, 50), 1, 3))
+    await m.loadMoreApplications()
+    expect(m.pendingApplications.value).toHaveLength(100)
+    mocks.getApps.mockResolvedValueOnce(page(range(1, 50), 0, 3))
+    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
+    await m.reject(1)
+    await flushPromises()
+    expect(m.applicationsError.value).toBe(true)
+    expect(m.hasMoreApplications.value).toBe(false)
+    mocks.getApps.mockClear()
+    await m.loadMoreApplications()
+    expect(mocks.getApps).not.toHaveBeenCalled()
+    // 再試行（読み込み済み範囲の再取得）が成功すると、繰り上がった ID 101 も入り、さらに表示が再開できる
+    mocks.getApps.mockResolvedValueOnce(page(range(2, 50), 0, 3))
+    mocks.getApps.mockResolvedValueOnce(page(range(52, 50), 1, 3))
+    await m.retryApplications()
+    expect(m.applicationsError.value).toBe(false)
+    expect(m.pendingApplications.value).toHaveLength(100)
+    expect(m.hasMoreApplications.value).toBe(true)
   })
 })
 

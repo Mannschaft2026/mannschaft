@@ -76,13 +76,13 @@ function currentVersion(): number | null {
 }
 
 /** 保存の失敗の共通処理。409 は最新を取り直し、403 は権限を取り直させ、その他は共通のエラー処理へ渡す。 */
-async function handleSaveError(error: unknown, label: string) {
+async function handleSaveError(error: unknown, label: string, release: () => void) {
   const status = apiStatus(error)
   if (status === 409) {
     notification.error(t('scope_settings.conflictReload'))
     selectedVisibility.value = currentVisibility.value
     supporterModel.value = supporterEnabled.value
-    saving.value = false
+    release()
     await reloadLock.reloadAfter('conflict')
     return
   }
@@ -118,21 +118,28 @@ async function onVisibilityConfirm() {
     return
   }
   saving.value = true
+  // この PATCH の保存中だけを解く。取り直し（先発）の完了が、次の PATCH の保存中を解かないよう一度きりにする
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    saving.value = false
+  }
   try {
     await updateOrganization(props.org.id, { visibility: selectedVisibility.value, version })
     visibilityConfirmVisible.value = false
     notification.success(t('scope_settings.visibility.saved'))
     // PATCH の応答でシェルを置き換えない（人数の数え方が GET と違う）。詳細を GET で取り直す。
     // 取り直しの完了を待たずに保存中を解く（編集の可否は reloadLock が決める。後発の取得の成功で先に解除されうる）
-    saving.value = false
+    release()
     await reloadLock.reloadAfter('saved')
   }
   catch (error) {
     visibilityConfirmVisible.value = false
-    await handleSaveError(error, t('scope_settings.visibility.label'))
+    await handleSaveError(error, t('scope_settings.visibility.label'), release)
   }
   finally {
-    saving.value = false
+    release()
   }
 }
 
@@ -144,17 +151,23 @@ async function commitSupporterEnabled(next: boolean) {
     return
   }
   saving.value = true
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    saving.value = false
+  }
   try {
     await updateOrganization(props.org.id, { supporterEnabled: next, version })
     notification.success(t('scope_settings.supporter.saved'))
-    saving.value = false
+    release()
     await reloadLock.reloadAfter('saved')
   }
   catch (error) {
-    await handleSaveError(error, t('scope_settings.supporter.label'))
+    await handleSaveError(error, t('scope_settings.supporter.label'), release)
   }
   finally {
-    saving.value = false
+    release()
   }
 }
 

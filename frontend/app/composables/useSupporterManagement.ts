@@ -59,10 +59,15 @@ export function useSupporterManagement(
   const processingIds = ref<number[]>([])
 
   const pendingApplications = computed(() => applications.value.filter((a) => a.status === 'PENDING'))
-  const hasMoreApplications = computed(() => loadedApplicationPage.value + 1 < applicationTotalPages.value)
+  // 再取得に失敗している間は追加ページを取らない（処理で前ページへ繰り上がった申請を飛ばさない）。読み込み済み範囲の再取得が成功すれば再開する
+  const hasMoreApplications = computed(() =>
+    !applicationsError.value && loadedApplicationPage.value + 1 < applicationTotalPages.value)
   /** 一括承認を押せるか（選択が 1〜100 件のとき。BE の上限と揃える）。 */
   const canBulkApprove = computed(() =>
-    selectedApplicationIds.value.length >= 1 && selectedApplicationIds.value.length <= BULK_APPROVE_MAX)
+    !bulkApproving.value
+    && selectedApplicationIds.value.length >= 1
+    && selectedApplicationIds.value.length <= BULK_APPROVE_MAX
+    && !selectedApplicationIds.value.some((id) => processingIds.value.includes(id)))
 
   function isTeam() {
     return scopeType.value === 'team'
@@ -204,7 +209,10 @@ export function useSupporterManagement(
   }
 
   async function approve(applicationId: number) {
+    // 一括承認中、または同じ申請を処理中は受け付けない（同じ申請への要求を並行して送らない）
+    if (bulkApproving.value || processingIds.value.includes(applicationId)) return
     processingIds.value.push(applicationId)
+    selectedApplicationIds.value = selectedApplicationIds.value.filter((id) => id !== applicationId)
     try {
       if (isTeam()) {
         await teamApi.approveSupporterApplication(scopeId.value, applicationId)
@@ -222,7 +230,10 @@ export function useSupporterManagement(
   }
 
   async function reject(applicationId: number) {
+    // 一括承認中、または同じ申請を処理中は受け付けない（同じ申請への要求を並行して送らない）
+    if (bulkApproving.value || processingIds.value.includes(applicationId)) return
     processingIds.value.push(applicationId)
+    selectedApplicationIds.value = selectedApplicationIds.value.filter((id) => id !== applicationId)
     try {
       if (isTeam()) {
         await teamApi.rejectSupporterApplication(scopeId.value, applicationId)
@@ -261,12 +272,16 @@ export function useSupporterManagement(
 
   /** 全選択は読み込み済みの PENDING の先頭 100 件まで（一括承認の上限）。選び切っていれば全解除する。 */
   function toggleSelectAll() {
-    const selectable = pendingApplications.value.slice(0, BULK_APPROVE_MAX).map((a) => a.id)
+    const selectable = pendingApplications.value
+      .filter((a) => !processingIds.value.includes(a.id))
+      .slice(0, BULK_APPROVE_MAX)
+      .map((a) => a.id)
     const allSelected = selectable.length > 0 && selectable.every((id) => selectedApplicationIds.value.includes(id))
     selectedApplicationIds.value = allSelected ? [] : selectable
   }
 
   function toggleSelect(id: number) {
+    if (bulkApproving.value || processingIds.value.includes(id)) return
     if (selectedApplicationIds.value.includes(id)) {
       selectedApplicationIds.value = selectedApplicationIds.value.filter((i) => i !== id)
     } else {

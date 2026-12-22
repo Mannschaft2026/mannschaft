@@ -280,6 +280,30 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合', () => {
     w.unmount()
   })
 
+  it('B 成功後に次の PATCH を始め、その途中で A が完了しても保存中のまま。確認の再押下で二重送信しない', async () => {
+    const { w, a } = await saveWithPendingReloadA()
+    mocks.getTeam.mockResolvedValueOnce(teamBody({ supporterEnabled: true, version: 3 }))
+    await expect(ctxOut.value!.reloadDetail()).resolves.toBe('ok')
+    await settle()
+    const patch = deferred()
+    mocks.updateTeam.mockReturnValueOnce(patch.promise)
+    await w.find(q('team-supporter-enabled-toggle')).setValue(false)
+    await settle()
+    await w.find(q('team-supporter-disable-confirm')).trigger('click')
+    await flushPromises()
+    expect(mocks.updateTeam).toHaveBeenCalledTimes(2)
+    a.resolve(teamBody({ supporterEnabled: true, version: 9 }))
+    await flushPromises()
+    // 保存中のままなのでスイッチは操作できず、再送もされない
+    expect(w.find(q('team-supporter-enabled-toggle')).attributes('disabled')).toBeDefined()
+    await w.find(q('team-supporter-enabled-toggle')).setValue(true)
+    await flushPromises()
+    expect(mocks.updateTeam).toHaveBeenCalledTimes(2)
+    patch.resolve({})
+    await settle()
+    w.unmount()
+  })
+
   it('A は stale・後発 B は failed → 編集禁止のまま', async () => {
     const { w, a } = await saveWithPendingReloadA()
     mocks.getTeam.mockRejectedValueOnce(httpError(503))

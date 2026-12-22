@@ -92,6 +92,7 @@ const { formatDate } = useDatetime()
         <Checkbox
           :model-value="selectedIds.includes(app.id)"
           binary
+          :disabled="bulkApproving || processingIds.includes(app.id)"
           @change="emit('toggleSelect', app.id)"
         />
         <Avatar
@@ -112,6 +113,7 @@ const { formatDate } = useDatetime()
             size="small"
             severity="success"
             :loading="processingIds.includes(app.id)"
+            :disabled="bulkApproving || processingIds.includes(app.id)"
             @click="emit('approve', app.id)"
           />
           <Button
@@ -121,6 +123,7 @@ const { formatDate } = useDatetime()
             severity="danger"
             outlined
             :loading="processingIds.includes(app.id)"
+            :disabled="bulkApproving || processingIds.includes(app.id)"
             @click="emit('reject', app.id)"
           />
         </div>

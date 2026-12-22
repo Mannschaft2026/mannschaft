@@ -265,6 +265,33 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合（組織�
     w.unmount()
   })
 
+  it('B 成功後に次の PATCH を始め、その途中で A が完了しても保存中のまま。確認の再押下で二重送信しない', async () => {
+    const { w, a } = await saveWithPendingReloadA()
+    mocks.queue.push(orgBody({ supporterEnabled: true, version: 4 }))
+    await expect(ctxOut.value!.reloadDetail()).resolves.toBe('ok')
+    await settle()
+    const patch = deferred()
+    mocks.updateOrganization.mockReturnValueOnce(patch.promise)
+    // 公開範囲の変更（確認ダイアログは PATCH の完了まで開いたまま）
+    w.findComponent(q('org-visibility-select')).vm.$emit('update:modelValue', 'PRIVATE')
+    await settle()
+    await w.find(q('org-visibility-save')).trigger('click')
+    await settle()
+    await w.find(q('org-visibility-confirm')).trigger('click')
+    await flushPromises()
+    expect(mocks.updateOrganization).toHaveBeenCalledTimes(2)
+    // 先発 A が今ここで完了しても、次の PATCH の保存中は解けない
+    a.resolve(orgBody({ supporterEnabled: true, version: 9 }))
+    await flushPromises()
+    await w.find(q('org-visibility-confirm')).trigger('click')
+    await flushPromises()
+    expect(mocks.updateOrganization).toHaveBeenCalledTimes(2)
+    expect(w.find(q('org-visibility-confirm')).attributes('disabled')).toBeDefined()
+    patch.resolve({})
+    await settle()
+    w.unmount()
+  })
+
   it('A は stale・後発 B は failed → 編集禁止のまま', async () => {
     const { w, a } = await saveWithPendingReloadA()
     mocks.queue.push('failed')
