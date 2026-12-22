@@ -131,7 +131,7 @@ public class BillingScopePriceReconcileService {
         return plan.observable() && observation != null && observation.itemsComplete()
                 && observation.pendingChange() == BillingPriceObservationGateway.PendingChange.NO
                 && Objects.equals(plan.subscriptionRef(), observation.subscriptionRef())
-                && Objects.equals(plan.snapshot().customer().reference(), observation.customerRef())
+                && Objects.equals(plan.snapshot().observedCustomerRef(), observation.customerRef())
                 && observation.items().size() == 1 && observation.items().getFirst().priceRef() != null
                 && !observation.items().getFirst().priceRef().isBlank()
                 && observation.items().getFirst().unitAmountDecimal() != null
@@ -144,7 +144,8 @@ public class BillingScopePriceReconcileService {
         return Objects.equals(a.contractId(), b.contractId()) && a.scopeKind() == b.scopeKind()
                 && Objects.equals(a.scopeId(), b.scopeId()) && Objects.equals(a.bandId(), b.bandId())
                 && Objects.equals(a.customerId(), b.customerId()) && Objects.equals(a.subscriptionRef(), b.subscriptionRef())
-                && Objects.equals(a.customerRef(), b.customerRef()) && a.kind() == b.kind()
+                && Objects.equals(a.customerRef(), b.customerRef())
+                && Objects.equals(a.initialCardRegistrationId(), b.initialCardRegistrationId()) && a.kind() == b.kind()
                 && Objects.equals(a.productKey(), b.productKey()) && a.status() == b.status()
                 && Objects.equals(a.priceJpySnapshot(), b.priceJpySnapshot())
                 && Objects.equals(a.memberCountSnapshot(), b.memberCountSnapshot())

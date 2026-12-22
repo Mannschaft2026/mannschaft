@@ -47,11 +47,15 @@ class BillingScopePriceReconcileServiceTest {
         c.setId(contractId); return c;
     }
     Plan plan(EntitlementScopeKind kind, long version) {
+        return plan(kind, version, "cus_owned", null);
+    }
+
+    private Plan plan(EntitlementScopeKind kind, long version, String contractCustomer, UUID initialRegistration) {
         Band band = new Band(bandId, 1L, BillingProductKind.PLAN, "BASIC", kind, "price_expected", 1000L, "JPY");
         Customer customer = new Customer(customerId, 1L, "cus_owned", "ACTIVE", kind, 42L, null);
-        return new Plan(new Snapshot(contractId, kind, 42L, version, bandId, customerId, "sub_owned", "cus_owned",
+        return new Plan(new Snapshot(contractId, kind, 42L, version, bandId, customerId, "sub_owned", contractCustomer,
                 ContractKind.PLAN, "BASIC", ContractStatus.ACTIVE, 1100, null, null,
-                "ITEM_MISMATCH", now.minusSeconds(1), null, band, customer, new Operation(null,null,null,0L), null, false, null));
+                "ITEM_MISMATCH", now.minusSeconds(1), null, band, customer, new Operation(null,null,null,0L), null, false, initialRegistration));
     }
     BillingPriceObservationGateway.Observation observation(String customer) {
         return new BillingPriceObservationGateway.Observation("sub_owned", customer,
@@ -135,6 +139,32 @@ class BillingScopePriceReconcileServiceTest {
         assertThat(result.getObservedCurrency()).isEqualTo("JPY"); assertThat(result.getObservedAt()).isEqualTo(now);
         verifyNoInteractions(reconcile); verify(stateWriter,never()).complete(any(),any());
     }
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"cus_dedicated", "cus_owned"})
+    void dedicatedDetailAcceptsOnlyTheStripeCustomerOfTheContract(String observedCustomer) {
+        var kind = EntitlementScopeKind.ORG;
+        allowed(kind);
+        var registration = UUID.randomUUID();
+        var held = contract(kind, 42L);
+        held.setPspCustomerRef("cus_dedicated");
+        held.setInitialCardRegistrationId(registration);
+        var dedicated = plan(kind, 4L, "cus_dedicated", registration);
+        given(contracts.findByIdAndDeletedAtIsNull(contractId)).willReturn(Optional.of(held));
+        given(stateWriter.begin(contractId, 4L, kind, 42L)).willReturn(dedicated);
+        given(stateWriter.begin(contractId, null, kind, 42L)).willReturn(dedicated);
+        given(gateway.observe("sub_owned")).willReturn(observation(observedCustomer));
+
+        var result = service().detail(11L, kind, 42L, contractId);
+        if ("cus_dedicated".equals(observedCustomer)) {
+            assertThat(result.getStatus()).isEqualTo("HELD");
+            assertThat(result.getObservedUnitAmount()).isEqualTo("1234.5");
+        } else {
+            assertThat(result.getStatus()).isEqualTo("UNVERIFIED");
+            assertThat(result.getObservedUnitAmount()).isNull();
+        }
+        verifyNoInteractions(reconcile);
+    }
+
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"foreignCustomer", "changedGeneration"})
     void foreignCustomerAndChangedGenerationNeverExposeObservation(String cause) {

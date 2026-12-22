@@ -67,7 +67,8 @@ public class BillingContractPriceReconcileStateWriter {
             Integer memberCountSnapshot, Short bandNoSnapshot, String reason, Instant checkedAt, Instant requestedAt,
             Band band, Customer customer, Operation latestOperation, UUID operationId, boolean pendingChange,
             UUID initialCardRegistrationId) {
-        String observedCustomerRef() {
+        /** Stripe の観測値は論理所有行ではなく、この契約が実際に使う Customer に照合する。 */
+        public String observedCustomerRef() {
             return initialCardRegistrationId == null ? customer.reference() : customerRef;
         }
 
