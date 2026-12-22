@@ -19,7 +19,7 @@ type Outbox = ReturnType<typeof useEmailOutboxAdminApi>
 /** 4 adapterのraw genericに使う型を、生成されたWの外側と内側の両方へ結ぶ。 */
 export type RawOuterContracts = [
   AssertTrue<SameKeys<EmailOutboxListResponse, Schemas['ApiResponsePageEmailOutboxSummaryResponse']>>,
-  AssertTrue<SameKeys<CommitteeListResponse, Schemas['ApiResponsePageCommitteeSummaryResponse']>>,
+  AssertTrue<SameKeys<CommitteeListResponse, Schemas['ApiResponsePageCommitteeListItem']>>,
   AssertTrue<SameKeys<CommitteeDistributionsResponse, Schemas['ApiResponsePageCommitteeDistributionLogResponse']>>,
   AssertTrue<SameKeys<DashboardUsersResponse, Schemas['ApiResponsePageSystemAdminUserSummaryResponse']>>,
   AssertTrue<SameKeys<DashboardTeamsResponse, Schemas['ApiResponsePageSystemAdminTeamSummaryResponse']>>,
@@ -27,7 +27,7 @@ export type RawOuterContracts = [
 ]
 export type RawPageContracts = [
   AssertTrue<SameKeys<EmailOutboxListResponse['data'], Schemas['PageEmailOutboxSummaryResponse']>>,
-  AssertTrue<SameKeys<CommitteeListResponse['data'], Schemas['PageCommitteeSummaryResponse']>>,
+  AssertTrue<SameKeys<CommitteeListResponse['data'], Schemas['PageCommitteeListItem']>>,
   AssertTrue<SameKeys<CommitteeDistributionsResponse['data'], Schemas['PageCommitteeDistributionLogResponse']>>,
   AssertTrue<SameKeys<DashboardUsersResponse['data'], Schemas['PageSystemAdminUserSummaryResponse']>>,
   AssertTrue<SameKeys<Awaited<ReturnType<Dashboard['getDashboardTeams']>>['data'], Schemas['PageSystemAdminTeamSummaryResponse']>>,

@@ -7,10 +7,12 @@ import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.CachingConfigurer;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.cache.interceptor.CacheErrorHandler;
+import org.springframework.cache.interceptor.KeyGenerator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -127,8 +129,8 @@ public class RedisConfig {
         RedisCacheConfiguration dashboardWidgetVisibilityConfig = redisCacheConfiguration()
                 .entryTtl(Duration.ofSeconds(300));
 
-        RedisCacheWriter cacheWriter = new FailOpenRedisCacheWriter(
-                RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory), cacheErrorHandler);
+        RedisCacheWriter redisWriter = RedisCacheWriter.nonLockingRedisCacheWriter(connectionFactory);
+        RedisCacheWriter cacheWriter = new FailOpenRedisCacheWriter(redisWriter, cacheErrorHandler);
         Map<String, RedisCacheConfiguration> cacheConfigurations = new LinkedHashMap<>();
         cacheConfigurations.put("careLinks", careLinksConfig);
         cacheConfigurations.put("careCategory", careLinksConfig);
@@ -196,7 +198,19 @@ public class RedisConfig {
         cacheConfigurations.put("adNgWords",
                 redisCacheConfiguration().entryTtl(Duration.ofMinutes(5)));
         return new TransactionAwareRedisCacheManager(
-                cacheWriter, defaultConfig, cacheConfigurations, cacheErrorHandler);
+                cacheWriter, defaultConfig, cacheConfigurations, cacheErrorHandler, redisWriter);
+    }
+
+    @Bean
+    public KeyGenerator detailCacheKeyGenerator(CacheManager cacheManager) {
+        return (target, method, params) -> {
+            String slug = (String) params[0];
+            if (cacheManager instanceof TransactionAwareRedisCacheManager manager) {
+                String name = method.getAnnotation(Cacheable.class).value()[0];
+                return manager.captureDetailKey(name, slug);
+            }
+            return slug;
+        };
     }
 
     /**

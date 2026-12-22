@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1344",
+  "scope": "app",
+  "implementation": {
+    "pr": 5533,
+    "sha": "111e8012426c19d182a75d32396f02f695c88a48",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48061273581,
+        "baseEvidenceRunIds": [
+          48061225671,
+          48061414780
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "/2fa-verify・/2fa-recovery の方式切替・テキストリンクが 44px 以上",
+      "tests": [
+        {
+          "name": "two-factor-tap-targets.spec.ts AC-1・AC-2",
+          "evidence": "frontend/tests/unit/components/settings/two-factor-tap-targets.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "本人確認ダイアログ・バックアップコード表示の操作が 44px 以上",
+      "tests": [
+        {
+          "name": "two-factor-tap-targets.spec.ts",
+          "evidence": "frontend/tests/unit/components/settings/two-factor-tap-targets.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機: 390px で 2FA 関連画面の操作要素が全て 44×44 以上",
+      "tests": [
+        {
+          "name": "実機E2E #5533・アリシゼーション R2",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48061273604,
+      "note": "PR #5533: Lighthouse CI success"
+    },
+    {
+      "runId": 48061273462,
+      "note": "PR #5533: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48061273646,
+      "note": "PR #5533: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48061273631,
+      "note": "PR #5533: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48061273439,
+      "note": "PR #5533: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48061273515,
+      "note": "PR #5533: Frontend — CI (PR Check) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5533"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 /**
  * F12.5: システム管理者向け障害告知バナー管理ページ
  *
@@ -88,6 +89,16 @@ const formLevel = ref<'INFO' | 'WARNING' | 'CRITICAL'>('INFO')
 const formPagePattern = ref('')
 const formStartsAt = ref<Date | null>(null)
 const formEndsAt = ref<Date | null>(null)
+const {
+  invalid: startsAtInvalid,
+  listeners: startsAtListeners,
+  reset: resetStartsAtValidation,
+} = useDatePickerManualValidation('mm/dd/yy', { showTime: true })
+const {
+  invalid: endsAtInvalid,
+  listeners: endsAtListeners,
+  reset: resetEndsAtValidation,
+} = useDatePickerManualValidation('mm/dd/yy', { showTime: true })
 const formPublishAfterSave = ref(false)
 
 // 編集時に取得した翻訳一覧
@@ -108,7 +119,9 @@ const messageError = computed<string | null>(() => {
   return null
 })
 
-const canSave = computed(() => !messageError.value && !saving.value)
+const canSave = computed(
+  () => !messageError.value && !saving.value && !startsAtInvalid.value && !endsAtInvalid.value,
+)
 
 /** プレビュー用: level → PrimeVue severity */
 function levelToSeverity(level: string): 'info' | 'warn' | 'error' {
@@ -126,6 +139,8 @@ function levelBadgeSeverity(level?: string): 'info' | 'warn' | 'danger' | 'secon
 }
 
 function openCreate(prefill?: { pagePattern?: string; level?: 'INFO' | 'WARNING' | 'CRITICAL' }) {
+  resetStartsAtValidation()
+  resetEndsAtValidation()
   dialogMode.value = 'create'
   editingId.value = null
   formMessage.value = ''
@@ -139,6 +154,8 @@ function openCreate(prefill?: { pagePattern?: string; level?: 'INFO' | 'WARNING'
 }
 
 async function openEdit(banner: IncidentBannerResponse) {
+  resetStartsAtValidation()
+  resetEndsAtValidation()
   dialogMode.value = 'edit'
   editingId.value = banner.id ?? null
   // 原文メッセージ: ja translation か translationsが無い場合は空
@@ -317,6 +334,8 @@ function formatPeriod(banner: IncidentBannerResponse): string {
   const to = banner.endsAt ? formatDateTime(banner.endsAt) : t('incident_banner.period_manual')
   return `${from} 〜 ${to}`
 }
+const incidentBannerStartDescription = datePickerInputDescription('incident-banner-start-error')
+const incidentBannerEndDescription = datePickerInputDescription('incident-banner-end-error')
 </script>
 
 <template>
@@ -679,7 +698,13 @@ function formatPeriod(banner: IncidentBannerResponse): string {
               show-time
               hour-format="24"
               show-button-bar
+              :invalid="startsAtInvalid"
+              :pt="incidentBannerStartDescription"
+              v-on="startsAtListeners"
             />
+            <small v-if="startsAtInvalid" id="incident-banner-start-error" class="text-sm text-red-600" role="alert">
+              {{ $t('common.dateTimeInputInvalid') }}
+            </small>
           </div>
           <div>
             <label class="mb-1 block text-sm font-medium">
@@ -692,7 +717,13 @@ function formatPeriod(banner: IncidentBannerResponse): string {
               show-time
               hour-format="24"
               show-button-bar
+              :invalid="endsAtInvalid"
+              :pt="incidentBannerEndDescription"
+              v-on="endsAtListeners"
             />
+            <small v-if="endsAtInvalid" id="incident-banner-end-error" class="text-sm text-red-600" role="alert">
+              {{ $t('common.dateTimeInputInvalid') }}
+            </small>
           </div>
         </div>
 

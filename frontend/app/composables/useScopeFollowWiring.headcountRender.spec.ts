@@ -9,6 +9,12 @@ import type { FollowStatusApi } from '~/composables/useFollowSelfStatus'
 import type { JoinRequestUiStatus } from '~/composables/useJoinRequestApi'
 import TeamPageHeader from '~/components/team/TeamPageHeader.vue'
 import OrgPageHeader from '~/components/organization/OrgPageHeader.vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+// 先行リリースの閉鎖は開（フォロー・サポーターは範囲外機能。従来の期待を保つ。閉鎖中は scopeHeaderFollow.closure.spec.ts）。
+beforeEach(() => {
+  useFeatureFlagStore().closureState = 'open'
+})
 
 /**
  * 応援・解除 → 人数取り直し → ヘッダの「サポーター ◯人」の実描画まで通す結合の試練
@@ -170,6 +176,8 @@ async function mountTeam(followApi: FollowStatusApi) {
         scopeSlug: slug,
         api: followApi,
         roleAccess: { roleName, loadPermissions },
+        // 先行リリースの閉鎖は開（従来の期待を保つ）。
+        extendedScopeOpen: ref(true),
         refreshDetail: refreshTeam,
       })
       handle = { slug, wiring, refresh: refreshTeam }
@@ -202,6 +210,8 @@ async function mountOrg(followApi: FollowStatusApi) {
         scopeSlug: slug,
         api: followApi,
         roleAccess: { roleName, loadPermissions },
+        // 先行リリースの閉鎖は開（従来の期待を保つ）。
+        extendedScopeOpen: ref(true),
         refreshDetail: detail.fetchOrg,
       })
       handle = { slug, wiring, refresh: detail.fetchOrg, detail }

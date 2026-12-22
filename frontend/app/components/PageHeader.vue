@@ -65,7 +65,7 @@ const titleClass = computed(() =>
     <!-- 戻るリンクはタイトル行の上に描画する。既存 slot（アクション/バッジ）はタイトル行に並ぶため干渉しない -->
     <BackButton v-if="back" :to="backTo" :label="backLabel" />
     <div :class="['flex items-end gap-3 max-md:flex-wrap', { 'mb-5': !hasSubtitle() }]" v-bind="$attrs">
-      <h1 class="min-w-0 [overflow-wrap:anywhere]" :class="titleClass">{{ title }}</h1>
+      <h1 class="min-w-0 [overflow-wrap:break-word] [hyphens:auto]" :class="titleClass">{{ title }}</h1>
       <!-- 既定スロットはタイトルのすぐ右（インラインのバッジ/タグ用。後方互換のため位置・挙動を変えない） -->
       <slot />
       <!-- 「？使い方」と #actions を ml-auto の右寄せグループにまとめる。並び順は help → actions -->

@@ -2,6 +2,7 @@ package com.mannschaft.app.equipment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.equipment.dto.AssignEquipmentRequest;
 import com.mannschaft.app.equipment.dto.AssignmentResponse;
 import com.mannschaft.app.equipment.dto.BulkAssignRequest;
@@ -47,6 +48,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム備品コントローラー。チームスコープの備品CRUD・貸出・返却・消費・画像管理・QRコードAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/equipment")
 @Tag(name = "チーム備品管理", description = "F07.3 チーム備品CRUD・貸出・返却・消費・画像・QR")

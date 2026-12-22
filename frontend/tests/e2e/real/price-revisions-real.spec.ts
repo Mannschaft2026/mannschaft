@@ -7,7 +7,7 @@
  * DB への直接投入は行いません。
  *
  * ロール:
- *   - 権限あり      : e2e-admin@test.mannschaft.local（SYSTEM_ADMIN）
+ *   - 権限あり      : e2e-operator@test.mannschaft.local（SYSTEM_ADMIN）
  *   - 権限なし      : e2e-user@test.mannschaft.local（一般。システム権限なし）
  *                     ※ 同アカウントは組織「e2e」（id=71）の作成者・ADMIN でもあるため、
  *                        テナント ADMIN の検証にも用いる
@@ -38,24 +38,32 @@ import {
 } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
+import {
+  acceptPriceRevisionConfirm as acceptConfirm,
+  fillPriceRevisionCreateDialog,
+  jstLocalAfterMinutes,
+  PRICE_REVISIONS_PATH,
+  submitPriceRevisionCreate as submitCreate,
+  toDisplay,
+} from './helpers/price-revision-ui'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 test.describe.configure({ mode: 'default' })
 test.setTimeout(240_000)
 
 const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const PR_API = `${BE}/api/v1/system-admin/billing/price-revisions`
+const PR_API = `${BE}${PRICE_REVISIONS_PATH}`
 const TAX_API = `${BE}/api/v1/system-admin/billing/tax-codes`
 
-const ADMIN = { email: 'e2e-admin@test.mannschaft.local', password: 'TestPass2026!' }
+const ADMIN = { email: 'e2e-operator@test.mannschaft.local', password: 'TestPass2026!' }
 const USER = { email: 'e2e-user@test.mannschaft.local', password: 'TestPass2026!' }
 const OTHER_TENANT_ADMIN = { email: 'e2e-dummy-1@test.mannschaft.local', password: 'TestPass2026!' }
 /** USER が作成者・ADMIN の組織（テナント ADMIN 検証用） */
 const USER_ORG_SLUG = 'e2e'
 
 /**
- * 検証対象の商品（productKey × scopeKind）の候補。未来予約は1商品1本までで、取り消し（cancel）が
- * 壊れていると枠が空かないため、実行ごとに「未来予約の無い枠」を候補から選ぶ（選択は一覧 API の読み取りのみ）。
+ * 検証対象の商品（productKey × scopeKind）の候補。既存の価格改定と競合しないよう、
+ * 実行ごとに「未来予約の無い枠」を候補から選ぶ（選択は一覧 API の読み取りのみ）。
  */
 const SLOT_CANDIDATES: [string, string][] = [
   ['BASIC', 'TEAM'], ['FULL', 'TEAM'], ['BASIC', 'ORG'], ['FULL', 'ORG'], ['BASIC', 'USER'], ['FULL', 'USER'],
@@ -138,61 +146,35 @@ async function note(testInfo: TestInfo, name: string, body: unknown): Promise<vo
   await testInfo.attach(name, { body: text, contentType: 'text/plain' })
 }
 
-/** JST の壁時計で「今から minutes 分後（分単位切り上げ）」を datetime-local 形式で返す。 */
-function jstLocalAfterMinutes(minutes: number): string {
-  const ms = Math.ceil((Date.now() + minutes * 60_000) / 60_000) * 60_000
-  const d = new Date(ms + 9 * 3600_000)
-  return d.toISOString().slice(0, 16)
-}
-
-/** datetime-local（JST 壁時計）→ 画面の formatDateTime 表記（YYYY/MM/DD HH:mm）。 */
-function toDisplay(local: string): string {
-  return local.replace(/-/g, '/').replace('T', ' ')
-}
-
 /** datetime-local（JST 壁時計）→ epoch ms。 */
 function jstLocalToEpoch(local: string): number {
   return Date.parse(`${local}:00+09:00`)
 }
 
-async function selectDropdown(page: Page, id: string, option: string): Promise<void> {
-  await page.locator(`#${id}`).click()
-  await page.getByRole('option', { name: option, exact: true }).click()
+function fillCreateDialog(page: Page, effectiveLocal: string): Promise<void> {
+  return fillPriceRevisionCreateDialog(page, {
+    productKey: PRODUCT_KEY,
+    scopeKind: SCOPE_KIND,
+    effectiveFrom: effectiveLocal,
+    amount: NEW_AMOUNT,
+    taxCode: new RegExp(`^${TAX_CODE}\\b`),
+  })
 }
 
-async function fillCreateDialog(page: Page, effectiveLocal: string): Promise<void> {
-  await page.getByRole('button', { name: 'create-price-revision' }).click()
-  const dialog = page.getByRole('dialog', { name: '価格改定を作成' })
-  await expect(dialog).toBeVisible()
-  // 商品種別は既定 PLAN。商品キーは自由入力欄（プラン選択ではない）
-  await dialog.locator('#pr-product-key').fill(PRODUCT_KEY)
-  await selectDropdown(page, 'pr-scope-kind', SCOPE_KIND)
-  await dialog.locator('#pr-effective-from').fill(effectiveLocal)
-  await selectDropdown(page, 'pr-tax-mode', 'EXCLUSIVE')
-  const amount = dialog.locator('#pr-input-amount input, input#pr-input-amount').first()
-  await amount.click()
-  await amount.pressSequentially(String(NEW_AMOUNT))
-  await amount.press('Tab')
-  await dialog.locator('#pr-tax-code').fill(TAX_CODE)
-}
-
-async function submitCreate(page: Page): Promise<Response> {
-  const [res] = await Promise.all([
-    page.waitForResponse((r) => r.url().startsWith(PR_API) && r.request().method() === 'POST' && !/\/[^/]+\/(provision|retry-provision|reconcile-provision|activate|cancel)$/.test(new URL(r.url()).pathname)),
-    page.getByRole('button', { name: 'submit-create-price-revision' }).click(),
-  ])
-  return res
+/**
+ * SYSTEM_ADMIN 以外が /system-admin 配下を直打ちしたときの拒否を検証する。
+ * system-admin ミドルウェア（CMP-260930-1933）はページを描画せず /dashboard へ戻して
+ * 「アクセスできません／管理者権限が必要です」のトーストを出す（以前の画面内「権限がありません」表示ではない）。
+ */
+async function expectSystemAdminDenied(page: Page, url: string): Promise<void> {
+  await gotoAndSettle(page, url)
+  await expect(page, `${url} は /dashboard へ戻される`).toHaveURL(/\/dashboard(\?|$)/, { timeout: 15_000 })
+  await expect(page.locator('.p-toast-message').getByText('管理者権限が必要です')).toBeVisible({ timeout: 10_000 })
 }
 
 async function detailStatus(page: Page): Promise<string> {
   const section = page.locator('section').first()
   return (await section.locator('.p-tag').first().innerText()).trim()
-}
-
-async function acceptConfirm(page: Page): Promise<void> {
-  const dialog = page.locator('.p-confirmdialog, [role="alertdialog"]').first()
-  await expect(dialog).toBeVisible()
-  await dialog.locator('.p-button-danger, button.p-confirmdialog-accept-button').last().click()
 }
 
 async function cancelViaUi(page: Page, id: string, testInfo: TestInfo, label: string): Promise<Response> {
@@ -328,7 +310,7 @@ test('PR-02b 税コード: Stripe 税コードを入力でき、形式違反（t
 // ===========================================================================
 // PR-03 価格改定の作成
 // ===========================================================================
-test('PR-03 作成: DRAFT が作られ、詳細で値（適用開始日時）がずれず、2本目の未来予約は 409 で文言が出る', async ({ browser }, testInfo) => {
+test('PR-03 作成: DRAFT の開始日時がずれず、同一開始日時の予約は 409 で文言が出る', async ({ browser }, testInfo) => {
   const { context, page } = await newLoggedInPage(browser, ADMIN)
   try {
     // 未来予約の無い枠を選ぶ（一覧 API の読み取りのみ。登録は下の画面操作で行う）
@@ -341,7 +323,7 @@ test('PR-03 作成: DRAFT が作られ、詳細で値（適用開始日時）が
     writeState({ productKey: PRODUCT_KEY, scopeKind: SCOPE_KIND })
 
     await gotoAndSettle(page, '/system-admin/price-revisions')
-    // 後続の activate で即時適用（ACTIVE）まで届かせるため、近い未来（12分後）にする
+    // PR-07 が失敗しても後続で開始前に確定できるよう、準備・確定に必要な余裕を取る。
     const effective = jstLocalAfterMinutes(12)
     await fillCreateDialog(page, effective)
     await shot(page, testInfo, 'create-dialog-filled')
@@ -380,18 +362,19 @@ test('PR-03 作成: DRAFT が作られ、詳細で値（適用開始日時）が
     await expect(row).toContainText(toDisplay(effective))
     await shot(page, testInfo, 'list-with-draft')
 
-    // 2本目の未来予約 → 409 と文言
-    await fillCreateDialog(page, jstLocalAfterMinutes(60 * 24 * 5))
+    // 複数予約の有効・無効にかかわらず、同一開始日時は衝突する。
+    await fillCreateDialog(page, effective)
     const res2 = await submitCreate(page)
     const body2 = await res2.text()
     await note(testInfo, 'POST price-revisions (2本目)', { status: res2.status(), body: body2 })
     expect(res2.status()).toBe(409)
+    expect(JSON.parse(body2)).toMatchObject({ error: { code: 'PRICE_REVISION_013' } })
     const toast = page.locator('.p-toast-message').last()
     await expect(toast).toBeVisible()
     const toastText = await toast.innerText()
     await note(testInfo, '2本目 409 のトースト文言', toastText)
     await shot(page, testInfo, 'second-future-409')
-    expect(toastText, '予約は1本までである旨の文言（errorFutureExists）').toContain('既に未来日程の価格改定が存在します')
+    expect(toastText).toContain('この日程で価格改定を追加できません')
   } finally {
     await context.close()
   }
@@ -419,7 +402,7 @@ test('PR-07 取り消し: DRAFT を確認ダイアログ経由で取り消すと
 
     // 予約枠が空いた → 同じ商品で新しく作れる（この B を provision/activate に使う）
     await gotoAndSettle(page, '/system-admin/price-revisions')
-    const effective = jstLocalAfterMinutes(3)
+    const effective = jstLocalAfterMinutes(8)
     await fillCreateDialog(page, effective)
     const res2 = await submitCreate(page)
     const body2 = await res2.text()
@@ -486,21 +469,19 @@ test('PR-04 provision: 詳細画面から provision し READY（Stripe Price/Pro
 // ===========================================================================
 // PR-05 activate
 // ===========================================================================
-test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる', async ({ browser }, testInfo) => {
-  test.setTimeout(1_200_000)
+test('PR-05 activate: 開始前に確認ダイアログを経て SCHEDULED になる', async ({ browser }, testInfo) => {
   const state = readState()
   expect(state.revisionBId).toBeTruthy()
   expect(state.revisionBStatus, 'PR-04 で READY になっている').toBe('READY')
   const id = state.revisionBId!
-  // 即時適用（ACTIVE）で下流へ届かせるため、適用開始日時を過ぎるまで待つ
-  const waitMs = jstLocalToEpoch(state.revisionBEffectiveLocal!) - Date.now() + 5_000
-  if (waitMs > 0) await new Promise((r) => setTimeout(r, Math.min(waitMs, 900_000)))
+  const effectiveAt = jstLocalToEpoch(state.revisionBEffectiveLocal!)
   const { context, page } = await newLoggedInPage(browser, ADMIN)
   try {
     await gotoAndSettle(page, `/system-admin/price-revisions/${id}`)
     await page.getByRole('button', { name: 'activate-price-revision', exact: true }).click()
     await expect(page.getByText('この価格改定を適用しますか？', { exact: false })).toBeVisible()
     await shot(page, testInfo, 'activate-confirm')
+    expect(Date.now(), '予約の確定操作は適用開始前に行う').toBeLessThan(effectiveAt)
     const [res] = await Promise.all([
       page.waitForResponse((r) => r.url() === `${PR_API}/${id}/activate`, { timeout: 60_000 }),
       acceptConfirm(page),
@@ -508,9 +489,8 @@ test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる'
     const body = await res.text()
     await note(testInfo, 'POST activate', { status: res.status(), body })
     expect(res.status()).toBe(200)
-    await expect.poll(() => detailStatus(page)).toMatch(/^(SCHEDULED|ACTIVE)$/)
-    const status = await detailStatus(page)
-    writeState({ revisionBStatus: status, leftovers: [{ id, status }] })
+    await expect.poll(() => detailStatus(page)).toBe('SCHEDULED')
+    writeState({ revisionBStatus: 'SCHEDULED', leftovers: [{ id, status: 'SCHEDULED' }] })
     await expect(page.getByRole('button', { name: 'reconcile-provision-price-revision', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'cancel-price-revision', exact: true }), 'SCHEDULED/ACTIVE は取り消し不可').toHaveCount(0)
     await shot(page, testInfo, 'after-activate')
@@ -531,36 +511,30 @@ test('PR-05 activate: 確認ダイアログを経て SCHEDULED/ACTIVE になる'
 // 「期待どおりの失敗」として success 扱いになり、回帰を検出できなかった。
 // → 既知の欠陥に依存しない検証は PR-06a（通常テスト）に残し、既知の欠陥に直接・必然的に
 //   依存する検証だけを PR-06b（test.fail、CMP-260930-1931）に切り出す。
-test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタログ API・画面が壊れずに応答する', async ({ browser }, testInfo) => {
+test('PR-06a 下流: 開始時刻後にカタログが新価格を返し、Billing Center が表示される', async ({ browser }, testInfo) => {
+  test.setTimeout(900_000)
   const state = readState()
   expect(state.revisionBId, 'PR-07 で作った改定 B の ID').toBeTruthy()
+  expect(state.revisionBStatus, 'PR-05 で改定 B を開始前に確定済み').toBe('SCHEDULED')
   const id = state.revisionBId!
 
-  // Codex 再検分 P2-1（4巡目）: PR-05 は SCHEDULED/ACTIVE のどちらも正常として state に保存する
-  // （即時適用の判定タイミング次第で SCHEDULED のまま保存されることがある）が、SCHEDULED→ACTIVE の
-  // 昇格は BillingPriceSelector.selectNow() → BillingPricePromotionService.promoteDue()（遅延昇格）
-  // を通る「販売価格の参照」でしか起きない（backend/src/main/java/com/mannschaft/app/billing/
-  // BillingPriceSelector.java:27）。system-admin の詳細 GET は状態を読むだけで selectNow を呼ばないため
-  // （PriceRevisionActivationService.java:28,93 のコメントの通り、詳細 GET・activate は promoteDue を
-  // 一切呼ばない設計）、これだけをポーリングしても昇格せず必ずタイムアウトする。
-  // selectNow を実際に呼ぶ経路は、未認証の公開カタログ GET /api/v1/public/billing/plans
-  // （backend/src/main/java/com/mannschaft/app/billing/api/BillingPublicCatalogController.java:35 →
-  // BillingPublicCatalogQueryService.java:104）のみ（副作用は価格版ステータスの遷移だけで、
-  // 課金・契約の確定は一切行わない読み取り専用 API）。ポーリングの各回でこの参照を発火してから
-  // 実際の状態を GET する。
+  // 確定済みの予約を、開始時刻後の公開カタログ読取で遅延昇格させる。
+  // 開始前に公開カタログを連打せず、先に時刻境界を待つ。
+  const waitMs = jstLocalToEpoch(state.revisionBEffectiveLocal!) - Date.now() + 5_000
+  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs))
   {
     const { context: adminContext, page: adminPage } = await newLoggedInPage(browser, ADMIN)
     try {
       await expect
         .poll(
           async () => {
-            // 遅延昇格の唯一のトリガー（副作用: 価格版ステータス遷移のみ。課金・契約の確定はしない）
-            await adminPage.request.get(`${BE}/api/v1/public/billing/plans?scopeKind=${SCOPE_KIND}`)
+            const catalog = await adminPage.request.get(`${BE}/api/v1/public/billing/plans?scopeKind=${SCOPE_KIND}`)
+            expect(catalog.status(), '公開カタログを取得できる').toBe(200)
             const res = await adminPage.request.get(`${PR_API}/${id}`)
             const json = (await res.json()) as { data: { status: string } }
             return json.data.status
           },
-          { message: '改定 B が ACTIVE になるまで待つ（PR-05 は SCHEDULED/ACTIVE いずれも正常として保存する。ACTIVE への昇格は公開カタログ GET の遅延昇格でのみ起きる）', timeout: 120_000 },
+          { message: '公開カタログ参照後に改定 B が ACTIVE になる', timeout: 120_000, intervals: [1_000] },
         )
         .toBe('ACTIVE')
     } finally {
@@ -570,8 +544,7 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
 
   const { context, page } = await newLoggedInPage(browser, USER)
   try {
-    // カタログ API 自体は 200 で応答し、対象プラン・対象バンドが存在すること
-    // （価格の値は既知の欠陥のため PR-06b の検証範囲。ここでは存在のみを主張する）
+    // テナント用カタログの対象プラン・人数帯で切替後の価格を確認する。
     const catalog = await page.request.get(`${BE}/api/v1/billing/plans`)
     const catalogJson = (await catalog.json()) as { data: { plans: { planKey: string; priceBands: { scopeKind: string; bandNo: number; monthlyPriceJpy: number | null }[] }[] } }
     const targetPlan = catalogJson.data.plans.find((p) => p.planKey === PRODUCT_KEY)
@@ -580,6 +553,9 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
     expect(catalog.status(), 'カタログ API は 200 で応答する').toBe(200)
     expect(targetPlan, `カタログに対象プラン ${PRODUCT_KEY} が存在する`).toBeTruthy()
     expect(fullTeam?.find((b) => b.bandNo === 1), `カタログに対象バンド（${SCOPE_KIND} bandNo=1）が存在する`).toBeTruthy()
+    // CMP-260930-1931 で解消: カタログ API（GET /api/v1/billing/plans）は新価格表（ACTIVE 版）を読む。
+    // ACTIVATE した改定 B の新価格（税込 3630）が出る。旧 plan_price_bands の値のままなら回帰として落とす。
+    expect(fullTeam?.find((b) => b.bandNo === 1)?.monthlyPriceJpy, 'カタログのバンド1に新価格（税込 3630）が出る').toBe(3630)
 
     await gotoAndSettle(page, `/organizations/${USER_ORG_SLUG}/settings/billing`)
     await page.waitForTimeout(2_000)
@@ -597,7 +573,11 @@ test('PR-06a 下流: テナント ADMIN が Billing Center に到達し、カタ
   }
 })
 
-// 既知の欠陥（CMP-260930-1931）に直接・必然的に依存する検証のみをここに置く。マスター裁可により
+// カタログ API の新価格（税込 3630）は CMP-260930-1931 で解消し、PR-06a が通常テストとして検証する。
+// 以下の画面側（プラン変更ダイアログのプレビュー）は、組織 e2e に契約中プランが無い（seed に billing_contracts が
+// 無く、契約は Stripe Checkout の完了＝Webhook でしか作れない）ため「プラン変更」ボタンが出ず、現状は価格とは
+// 無関係にここで落ちる。契約を用意できる環境（Webhook 受信可）が整うまで test.fail を維持する。
+// （元の注記）既知の欠陥（CMP-260930-1931）に直接・必然的に依存する検証のみをここに置く。マスター裁可により
 // 別戦役として切り出し済みのため、test.fail() で「失敗する」ことを明示する
 // （直った場合は逆に緑→赤の反転で気付ける。skip にはしない）。
 test.fail('PR-06b 下流: Billing Center のプラン変更プレビューに新価格が出る（既知の欠陥 CMP-260930-1931）', async ({ browser }, testInfo) => {
@@ -648,20 +628,16 @@ test('PR-09a 一般ユーザー: メニューに価格改定・税コードの�
     await expect(page.locator('a[href="/system-admin"], a[href*="/system-admin/price-revisions"]')).toHaveCount(0)
     await shot(page, testInfo, 'user-dashboard-nav')
 
-    await gotoAndSettle(page, '/system-admin/price-revisions')
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, '/system-admin/price-revisions')
     await shot(page, testInfo, 'user-direct-list')
-    await note(testInfo, '一覧直打ち URL', page.url())
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
+    await note(testInfo, '一覧直打ち後の URL', page.url())
     await expect(page.getByRole('button', { name: 'tax-codes' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'create-price-revision' })).toHaveCount(0)
 
-    await gotoAndSettle(page, `/system-admin/price-revisions/${targetId}`)
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, `/system-admin/price-revisions/${targetId}`)
     await shot(page, testInfo, 'user-direct-detail')
     const toasts = await page.locator('.p-toast-message').allInnerTexts()
-    await note(testInfo, '詳細直打ち URL・トースト・発生した admin API', { url: page.url(), toasts, apiStatuses })
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
+    await note(testInfo, '詳細直打ち後の URL・トースト・発生した admin API', { url: page.url(), toasts, apiStatuses })
     await expect(page.getByRole('button', { name: 'provision-price-revision', exact: true })).toHaveCount(0)
     for (const s of apiStatuses) expect(s.status, `${s.url} は 401/403`).toBeGreaterThanOrEqual(401)
   } finally {
@@ -702,20 +678,16 @@ test('PR-09b 一般ユーザー（組織 e2e の ADMIN でもある）・他テ�
   }
 })
 
-test('PR-09c 他テナント ADMIN: メニュー導線が無く、直打ちは権限なし表示になる', async ({ browser }, testInfo) => {
+test('PR-09c 他テナント ADMIN: メニュー導線が無く、直打ちは /dashboard へ戻され拒否トーストが出る', async ({ browser }, testInfo) => {
   const state = readState()
   const targetId = state.revisionBId ?? state.draftAId
   const { context, page } = await newLoggedInPage(browser, OTHER_TENANT_ADMIN)
   try {
-    await gotoAndSettle(page, '/system-admin/price-revisions')
-    await page.waitForTimeout(1_500)
+    await expectSystemAdminDenied(page, '/system-admin/price-revisions')
     await shot(page, testInfo, 'tenant-admin-direct-list')
-    await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
     if (targetId) {
-      await gotoAndSettle(page, `/system-admin/price-revisions/${targetId}`)
-      await page.waitForTimeout(1_500)
+      await expectSystemAdminDenied(page, `/system-admin/price-revisions/${targetId}`)
       await shot(page, testInfo, 'tenant-admin-direct-detail')
-      await expect(page.getByText('この画面を表示する権限がありません')).toBeVisible()
     }
   } finally {
     await context.close()

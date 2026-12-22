@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1701",
+  "scope": "app",
+  "implementation": {
+    "pr": 4895,
+    "sha": "15586751b3ef97e803168352f230e00dda6c0163"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "二つの記事詳細画面で、不在・表示範囲外・不正ルートを同じ翻訳済み表示に揃える。",
+      "tests": [
+        {
+          "name": "403/404・不正ルートの共通不在表示",
+          "evidence": "frontend/tests/unit/pages/blogPost.not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "不正なスコープ・個人IDは詳細APIへ送らず、正準Long・プレビュー・既存のペイウォールを維持する。",
+      "tests": [
+        {
+          "name": "Blog source linkの正規scope query",
+          "evidence": "frontend/tests/unit/pages/blogPost.scope-query.spec.ts"
+        },
+        {
+          "name": "個人詳細のLong最大userIdと不正ID",
+          "evidence": "frontend/tests/unit/pages/blogPost.not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存の認証・認可と5xx・通信失敗の診断を維持する。",
+      "tests": [
+        {
+          "name": "5xx・通信失敗は診断経路を使用",
+          "evidence": "frontend/tests/unit/pages/blogPost.not-found.spec.ts"
+        },
+        {
+          "name": "先行採用済みのサーバー側認可と試験",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4897"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "通常ブラウザで記事の一覧から本文に到達し、表示範囲外・不存在・不正入力の画面を照合する。",
+      "tests": [
+        {
+          "name": "BLOG-LIST-REAL と共通不在表示の追試",
+          "evidence": "frontend/tests/e2e/real/blog/blog-list-reading.spec.ts"
+        },
+        {
+          "name": "実機の検証記録",
+          "evidence": "docs/evidence/CMP-261008-1701.json"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46552353033
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4895/files",
+      "summary": "最新 main で先行採用されたサーバーの可視性ガードを維持。画面・正準Long検証・既存診断・6言語・テストの対応を独立した実装担当の差分で照合。匿名公開方針は別戦役で扱う。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1701.json",
+      "summary": "通常のチーム・組織・個人ブログで一覧のタイトルクリックと本文表示を確認。本人編集と新規作成、一般メンバーの編集拒否も確認。表示範囲外と不在が同じ表示になり、不正なスコープと個人IDでは同じ表示で詳細API送信は0件。既存実機試験の本文セレクターは検証用コピーで現行DOMへ同期した。 実機後の変更は英語ロケール内での文言の移動1件。日本語の画面・実行コード・バックエンドの同一性を照合した。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261008-1701.json",
+      "summary": "3名が別の通常アカウントとブラウザコンテキストで独立探索。最終報告を照合し、スマホ幅の一覧は追加確認で空状態を確認した。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "記事詳細の不在・不正入力に汎用通知が出る。個人IDが不正または精度を失った状態でAPIへ送られる。",
+      "test": "blogPost.not-found.spec.ts / blogPost.scope-query.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261008-1701.json",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46552353033"
+    }
+  ],
+  "verification": {
+    "backend": "04d8226f6edda1cf6436b139629f0cf6278856f0",
+    "frontend": "dea4f6c197bde16ea32c976688b28ece37bb53a3",
+    "backendTree": "1b6a85f39d53084d4bcac3e1ffa8876bbc4095b1",
+    "candidateBackendTree": "1b6a85f39d53084d4bcac3e1ffa8876bbc4095b1",
+    "red": {
+      "source": "21a4c3ffab5b764d4c23f26ed53c8028788fd40a",
+      "failures": 23,
+      "passes": 8
+    },
+    "green": {
+      "targetedVitestPasses": 31,
+      "typecheck": "success",
+      "localeConformancePasses": 46,
+      "localeCodes": [
+        "ja",
+        "en",
+        "zh",
+        "ko",
+        "es",
+        "de"
+      ]
+    },
+    "formal": {
+      "exitCode": 0,
+      "scenarios": 1,
+      "fixtureAccounts": 4,
+      "fixtureSystemAdmins": 0,
+      "migrations": 1260,
+      "fixtureCleanup204": 17,
+      "mysql": "8.0.46",
+      "valkey": "8.1.12",
+      "chromium": "148.0.7778.96",
+      "summary": "通常のチーム・組織・個人ブログで一覧のタイトルクリックと本文表示を確認。本人編集と新規作成、一般メンバーの編集拒否も確認。表示範囲外と不在が同じ表示になり、不正なスコープと個人IDでは同じ表示で詳細API送信は0件。既存実機試験の本文セレクターは検証用コピーで現行DOMへ同期した。 実機後の変更は英語ロケール内での文言の移動1件。日本語の画面・実行コード・バックエンドの同一性を照合した。",
+      "sourceHead": "dea4f6c197bde16ea32c976688b28ece37bb53a3"
+    },
+    "exploration": {
+      "A": {
+        "role": "執筆者",
+        "observations": 5,
+        "summary": "ダッシュボードからブログを発見し、自分の投稿と全体一覧の空状態、設定・作成導線、実HTTP 200を確認。作成UIの完了は未確認で再送なし。既存seedに投稿がなく、本文と編集の実探索は未確認。"
+      },
+      "B": {
+        "role": "一般メンバー、390px幅",
+        "observations": 4,
+        "summary": "不正な詳細の共通不在表示を確認。ブログ一覧の読込中を観測し、追加確認では同一ロール・同一幅で空状態まで描画した。表示可能な記事の本文は未確認。"
+      },
+      "C": {
+        "role": "非所属の閲覧者",
+        "observations": 5,
+        "uniqueHttpPairs": 33,
+        "summary": "通常導線でブログと公開チームを発見。観測中に対象外の記事カードや本文は表示されなかった。非公開記事の直接拒否と掲載済み記事の読取は正式実機側で照合した。"
+      }
+    },
+    "cleanup": {
+      "dedicatedContainers": 0,
+      "dedicatedVolumes": 0,
+      "dedicatedListeners": 0,
+      "ownedVerificationCopiesRemaining": 0
+    },
+    "releaseHead": "15586751b3ef97e803168352f230e00dda6c0163",
+    "ci": {
+      "frontendRunID": 46552353033,
+      "vitestPassed": 9734,
+      "vitestSkipped": 5,
+      "typecheck": "success",
+      "smokeRunID": 46552353153,
+      "taskListRunID": 46555453367
+    },
+    "mergeQueue": {
+      "mergedAt": "2026-12-01T01:44:43Z",
+      "mergeCommit": "498848325fd91ccefbc59d9ee59c98d9225f631f",
+      "runs": [
+        {
+          "name": "Backend — CI (PR Check)",
+          "runId": 46555625105,
+          "conclusion": "success"
+        },
+        {
+          "name": "Task-List PR Gate (merge queue)",
+          "runId": 46555625049,
+          "conclusion": "success"
+        },
+        {
+          "name": "OpenAPI Drift Check",
+          "runId": 46555625013,
+          "conclusion": "success"
+        },
+        {
+          "name": "ER Diagram Drift Check",
+          "runId": 46555625082,
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}

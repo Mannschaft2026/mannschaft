@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-1713",
+  "scope": "app",
+  "implementation": {
+    "pr": 5137,
+    "sha": "89146f184394f95576096d0c31d40656e7464ba4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "滞留した送信者向け未確認アラート（CONFIRMABLE_NOTIFICATION_SENDER_ALERT・2026-12-04 より前）をマスター裁定「削除」に従い開発 DB から削除し、前後件数を照合した（2,133,143 件削除・残 0。参照する 4 表に該当 ID の参照 0 を事前確認）",
+      "tests": [
+        {
+          "name": "滞留分の削除と件数照合（運用・データ処理の記録）",
+          "evidence": "docs/evidence/CMP-261207-1713-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "最新 main の BE で確認通知を送り、定期バッチを複数周期回しても同一確認依頼×送信者のアラートが 1 件のままである（実機確認）",
+      "tests": [
+        {
+          "name": "確認通知送信後 7 周期・受信者確認後の再計測",
+          "evidence": "docs/evidence/CMP-261207-1713-real.md"
+        },
+        {
+          "name": "重複抑止の自動テスト（実装 PR #5137）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47235171224
+    },
+    {
+      "runId": 47235171203
+    },
+    {
+      "runId": 47235171287
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5137"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261207-1713-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1422-validation.md"
+    }
+  },
+  "regressions": []
+}

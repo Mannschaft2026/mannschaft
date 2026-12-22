@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.survey.SurveyNotificationLinks;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.fanout.FanoutEnqueueCommand;
@@ -71,7 +72,10 @@ public class OutboxAnnouncementPushEnqueuer implements AnnouncementPushEnqueuer 
                 push.actorUserId(),
                 "SURVEY",
                 push.contentId(),
-                "/surveys/" + push.contentId(),
+                // 本メソッドは @Transactional(MANDATORY) で他ドメインの Repository へ届かせない（D-3T）ため、slug はここで引かず、
+                // 告知のトランザクションの外（BroadcastAudienceResolver）で organization の公開 Service から解決済みの値を使う。
+                // FE のアンケート詳細は scopeSlug に slug しか受け付けない。引けなければスコープ無しの遷移先になる（CMP-261206-0224）。
+                SurveyNotificationLinks.detail(push.contentId(), "ORGANIZATION", push.organizationSlug()),
                 push.includeSupporters(),
                 FanoutMessageKind.SURVEY_PUBLISHED,
                 List.of(push.title()),

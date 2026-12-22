@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.ws;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.common.websocket.StompRejectedException;
 import lombok.RequiredArgsConstructor;
@@ -30,10 +31,16 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li><b>確認状況トピック以外（chat / lobby / match live / corkboard 等）は素通し</b>する。
  *       宛先パターン判定で本機能のトピックに限定し、既存購読を壊さない。</li>
+ *   <li><b>臨時休業の名前空間（{@code /topic/teams/{任意}/emergency-closures} 配下）に入るのに確認状況の厳密形に
+ *       一致しない宛先は {@code INVALID_DESTINATION} で拒否</b>する（ワイルドカード購読による迂回を防ぐ多重防御。
+ *       一次防御は {@code StompDestinationPolicyInterceptor}・websocket_external_broker_valkey.md §2.7）。</li>
  *   <li>認可の正準は {@link AccessControlService#isAdminOrAbove}（ADMIN + DEPUTY_ADMIN を許可）。
  *       独自 visibility 述語・役割 gate は書かない
  *       （メモリ教訓「可視性は必ず F00 / 正準サービス経由」「独自述語は漏洩源」）。
  *       予約一覧の管理操作（{@code canManage=isAdminOrDeputy}）と権限基準を統一する。</li>
+ *   <li>CMP-261124-0159 PR-WS: チームの中身を読む共通の門の親チーム上限（{@link ScopeContentAccessGate#isBeyondTeamContentCap}）を
+ *       AND する（非公開チームでは正式メンバー以上。SYSTEM_ADMIN を免除しない）。判定は送出ガード・既存購読の再認可と共有する
+ *       {@link EmergencyClosureStompAccess} に置く。</li>
  *   <li>teamId は宛先パターンから抽出し、{@code isAdminOrAbove(userId, teamId, "TEAM")} で
  *       <b>その teamId に対する ADMIN / DEPUTY_ADMIN ロール</b>を判定するため、他チーム管理者による越境（IDOR）も遮断される。</li>
  *   <li>未認証（session userId=null）は ADMIN / DEPUTY_ADMIN ではあり得ないため購読を拒否する
@@ -56,8 +63,6 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
     /** CONNECT 時に {@code WebSocketAuthChannelInterceptor} が格納する session 属性キー。 */
     private static final String SESSION_USER_ID = "userId";
 
-    /** チームスコープを表す scopeType 文字列（{@link AccessControlService} の規約）。 */
-    private static final String SCOPE_TEAM = "TEAM";
 
     /**
      * 臨時休業「確認状況」トピックの宛先パターン。
@@ -67,7 +72,13 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
     private static final Pattern CONFIRMATIONS_DESTINATION = Pattern.compile(
             "^/topic/teams/(\\d+)/emergency-closures/(\\d+)/confirmations$");
 
-    private final AccessControlService accessControlService;
+    /**
+     * チーム配下の臨時休業名前空間（{@code /topic/teams/{任意}/emergency-closures} とその配下）。
+     * チーム区間が {@code *}・{@code **} 等でも当たるよう、区間の中身は問わない。
+     */
+    private static final Pattern CLOSURE_NAMESPACE = Pattern.compile("^/topic/teams/.*/emergency-closures(?:/.*)?$");
+
+    private final EmergencyClosureStompAccess emergencyClosureStompAccess;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -84,8 +95,14 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
         }
 
         Matcher matcher = CONFIRMATIONS_DESTINATION.matcher(destination);
-        // 確認状況トピック以外（chat / lobby / match live 等）は認可対象外＝素通し（既存topic非破壊）。
         if (!matcher.matches()) {
+            // 多重防御（websocket_external_broker_valkey.md §2.7）: チーム配下の臨時休業名前空間に入るのに
+            // 確認状況の厳密形に一致しない宛先（ワイルドカード・非数値 ID 等）は、購読が成立すると本認可を迂回されるため拒否する。
+            if (CLOSURE_NAMESPACE.matcher(destination).matches()) {
+                log.debug("臨時休業確認状況の購読を拒否（名前空間内の不正な宛先）");
+                throw new StompRejectedException(StompErrorCode.INVALID_DESTINATION, "臨時休業確認状況の購読先が不正です");
+            }
+            // 確認状況トピック以外（chat / lobby / match live 等）は認可対象外＝素通し（既存topic非破壊）。
             return message;
         }
 
@@ -110,7 +127,7 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
         // 認可の正準（AccessControlService.isAdminOrAbove）へ委譲。
         // ADMIN + DEPUTY_ADMIN を許可。予約一覧の canManage=isAdminOrDeputy と権限基準を統一する。
         // teamId に対する判定を行うため、他チーム管理者による越境（IDOR）も遮断される。
-        if (!accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)) {
+        if (!emergencyClosureStompAccess.permitsTeam(userId, teamId)) {
             log.debug("臨時休業確認状況の購読を拒否: userId={}, teamId={}, destination={}",
                     userId, teamId, destination);
             // 購読を不成立にする（ERROR フレームが返り SUBSCRIBE は確立しない）。

@@ -29,6 +29,7 @@ import java.util.List;
  * Webhookエンドポイント管理コントローラー。
  * Outgoing Webhook のエンドポイント登録・照会・更新・削除APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/webhooks/endpoints")
 @RequiredArgsConstructor

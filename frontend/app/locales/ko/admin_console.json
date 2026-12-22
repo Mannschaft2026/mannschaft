@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "접근할 수 없습니다",
-      "accessDeniedBody": "관리자 권한이 필요합니다"
+      "accessDeniedBody": "관리자 권한이 필요합니다",
+      "scopeSwitchFailedTitle": "범위를 전환할 수 없습니다",
+      "scopeSwitchFailedBody": "소속 정보를 가져오지 못해 화면과 입력 중인 내용은 그대로 유지했습니다. 잠시 후 다시 시도해 주세요"
     },
     "error": {
       "fetchFailedTitle": "권한 정보를 가져오지 못했습니다",
@@ -63,6 +65,7 @@
       "admin": "관리자",
       "backToMember": "멤버 보기로 돌아가기",
       "openConsole": "관리 콘솔 열기",
+      "widgetListFetchFailed": "관리자 위젯 목록을 불러오지 못했습니다. 일부 카드를 표시할 수 없습니다.",
       "widgets": {
         "approvals": "승인 대기",
         "console": "관리 콘솔",
@@ -127,7 +130,83 @@
       }
     },
     "settingsHub": {
-      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다."
+      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다.",
+      "empty": "표시할 수 있는 관리 메뉴가 없습니다.",
+      "groups": {
+        "operations": "운영·설정",
+        "communication": "연락·공개",
+        "members": "멤버",
+        "money": "금전",
+        "facility": "시설"
+      },
+      "scopeIdUnresolved": {
+        "title": "관리 메뉴 일부를 표시할 수 없습니다",
+        "message": "소속 정보에서 이 팀 또는 조직의 번호를 확인할 수 없어 관리 화면 링크를 표시하지 않았습니다. 잠시 후 다시 시도해 주세요."
+      },
+      "modulesLoadError": {
+        "title": "관리 메뉴의 일부를 표시할 수 없습니다",
+        "message": "기능의 활성화 상태를 가져오지 못해 기능에 따른 설정 링크를 표시할 수 없습니다. 다시 시도해 주세요."
+      }
+    },
+    "personReports": {
+    "destination": "신고 대상",
+    "platform": "운영팀",
+    "loading": "불러오는 중",
+    "retry": "다시 시도",
+    "rateLimited": "신고 한도에 도달했습니다. 나중에 다시 시도하세요.",
+    "rateLimitedSeconds": "신고 한도에 도달했습니다. 약 {seconds}초 후 다시 시도하세요.",
+    "conflict": "다른 관리자가 신고를 변경했습니다. 다시 불러오세요.",
+    "contentTab": "콘텐츠 신고",
+    "personTab": "사람 신고",
+
+      "title": "사람 신고",
+      "description": "신고 검토 및 처리",
+      "report": "신고하기",
+      "privacy": "본인을 식별할 수 있는 정보를 입력하지 마세요.",
+      "emptyScopes": "선택할 공통 소속이 없습니다.",
+      "scope": "수신처",
+      "reason": "사유",
+      "details": "추가 설명",
+      "submit": "제출",
+      "sent": "신고를 제출했습니다.",
+      "duplicate": "처리 중인 신고가 이미 있습니다.",
+      "unavailable": "대상 또는 소속을 확인할 수 없습니다.",
+      "error": "처리하지 못했습니다. 다시 시도하세요.",
+      "empty": "신고가 없습니다.",
+      "block": "차단",
+      "blocked": "차단됨",
+      "blockFailed": "차단에 실패하여 결과를 갱신하지 않았습니다.",
+      "blockWarning": "차단하면 이 범위에서 해당 구성원이 제외됩니다.",
+      "resolve": "처리 완료",
+      "dismiss": "기각",
+      "reasons": {
+        "SPAM": "스팸",
+        "HARASSMENT": "괴롭힘",
+        "INAPPROPRIATE": "부적절",
+        "VIOLENCE": "폭력",
+        "MISINFORMATION": "허위 정보",
+        "COPYRIGHT": "저작권 침해",
+        "OTHER": "기타"
+      },
+      "recordFailedAfterBlock": "차단은 완료됐지만 신고 처리 결과는 저장되지 않았습니다. 처리 결과만 다시 시도하세요.",
+      "previous": "이전 페이지",
+      "next": "다음 페이지",
+      "scopeTypes": {
+        "TEAM": "팀",
+        "ORGANIZATION": "조직"
+      },
+      "statuses": {
+        "OPEN": "미처리",
+        "RESOLVED": "처리 완료",
+        "DISMISSED": "기각",
+        "WITHDRAWN": "탈퇴로 종료"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "관리 메뉴의 일부를 표시할 수 없습니다",
+        "message": "소속 정보를 가져오지 못해 관리 화면 링크를 표시할 수 없습니다. 다시 시도해 주세요."
+      }
     }
   },
   "deletedTeams": {

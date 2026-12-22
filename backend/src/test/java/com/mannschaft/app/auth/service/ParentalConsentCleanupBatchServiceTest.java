@@ -3,8 +3,10 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.ParentalConsentLinkStatus;
 import com.mannschaft.app.auth.entity.ParentalConsentLinkEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.event.ParentalConsentAccountAnonymizedEvent;
 import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.mail.outbox.EmailOutboxRequest;
 import com.mannschaft.app.mail.outbox.EmailOutboxService;
 import org.junit.jupiter.api.DisplayName;
@@ -47,6 +49,12 @@ class ParentalConsentCleanupBatchServiceTest {
 
     @Mock
     private EmailOutboxService emailOutboxService;
+
+    @Mock
+    private DomainEventPublisher eventPublisher;
+
+    @Mock
+    private UserEmailRotationState userEmailRotationState;
 
     // ========================================
     // テストヘルパー
@@ -104,6 +112,7 @@ class ParentalConsentCleanupBatchServiceTest {
             cleanupBatchService.execute();
 
             // then: ユーザー取得・メール送信は呼ばれない
+            verify(userEmailRotationState, never()).lockForWriter();
             verify(userRepository, never()).findByIdForUpdateIncludingDeleted(any());
             verify(emailOutboxService, never()).enqueue(any());
         }
@@ -128,6 +137,9 @@ class ParentalConsentCleanupBatchServiceTest {
             cleanupBatchService.execute();
 
             // then: リンクが REVOKED に更新されていること
+            var lockOrder = org.mockito.Mockito.inOrder(userEmailRotationState, userRepository);
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRepository).findByIdForUpdateIncludingDeleted(childUserId);
             assertThat(expiredLink.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
             assertThat(expiredLink.getRevokedBy()).isNull(); // SYSTEM による自動失効
         }
@@ -188,6 +200,11 @@ class ParentalConsentCleanupBatchServiceTest {
             assertThat(childUser.getEmail()).contains("@deleted.mannschaft.internal");
             // softDelete() により deletedAt が設定されている
             assertThat(childUser.getDeletedAt()).isNotNull();
+
+            ArgumentCaptor<ParentalConsentAccountAnonymizedEvent> eventCaptor =
+                    ArgumentCaptor.forClass(ParentalConsentAccountAnonymizedEvent.class);
+            verify(eventPublisher).publish(eventCaptor.capture());
+            assertThat(eventCaptor.getValue().getUserId()).isEqualTo(childUserId);
 
             // then: 削除通知メールが送信されること
             ArgumentCaptor<EmailOutboxRequest> captor = ArgumentCaptor.forClass(EmailOutboxRequest.class);

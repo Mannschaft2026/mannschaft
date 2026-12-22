@@ -2,9 +2,11 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.service.ParkingAccessGuard;
+import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingListingService;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,6 +26,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム譲渡希望コントローラー（7 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/parking/listings")
 @Tag(name = "チーム譲渡希望", description = "F09.3 チーム譲渡希望管理")
@@ -33,6 +36,7 @@ public class TeamParkingListingController {
     private final ParkingListingService listingService;
     private final ParkingSpaceService spaceService;
     private final ParkingAccessGuard parkingAccessGuard;
+    private final ParkingApplicationAccessPolicy accessPolicy;
 
     private static final String SCOPE_TYPE = ParkingScopeType.TEAM.name();
 
@@ -57,7 +61,7 @@ public class TeamParkingListingController {
     public ResponseEntity<ApiResponse<ListingResponse>> create(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateListingRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         ListingResponse result = listingService.create(spaceIds, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
@@ -78,7 +82,7 @@ public class TeamParkingListingController {
     public ResponseEntity<ApiResponse<ListingResponse>> update(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody UpdateListingRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         ListingResponse result = listingService.update(spaceIds, id, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(result));
@@ -87,7 +91,7 @@ public class TeamParkingListingController {
     @DeleteMapping("/{id}")
     @Operation(summary = "チーム譲渡希望削除")
     public ResponseEntity<Void> delete(@PathVariable Long teamId, @PathVariable Long id) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireScopeMemberForWrite(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
         listingService.delete(spaceIds, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
@@ -98,9 +102,10 @@ public class TeamParkingListingController {
     public ResponseEntity<ApiResponse<ApplicationResponse>> apply(
             @PathVariable Long teamId, @PathVariable Long id,
             @Valid @RequestBody ListingApplyRequest request) {
-        parkingAccessGuard.requireScopeMember(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        Long applicantId = accessPolicy.resolveApplicant(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        parkingAccessGuard.requireOwnedVehicle(applicantId, request.getVehicleId());
         List<Long> spaceIds = spaceService.getSpaceIds(SCOPE_TYPE, teamId);
-        ApplicationResponse result = listingService.apply(spaceIds, id, SecurityUtils.getCurrentUserId(), request);
+        ApplicationResponse result = listingService.apply(spaceIds, id, applicantId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
 

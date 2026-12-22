@@ -339,4 +339,50 @@ class PaymentAuthorizationServiceTest {
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
         }
     }
+
+    @Nested
+    @DisplayName("isGuardian — 継続課金の操作認可で使う保護者判定（CMP-261203-2305）")
+    class IsGuardian {
+
+        @Test
+        @DisplayName("承認済み保護者（parental_consent_links）なら true")
+        void 承認済み保護者はtrue() {
+            when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
+
+            assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+        }
+
+        @Test
+        @DisplayName("見守り PARENT（user_care_links ACTIVE）なら true")
+        void 見守り親はtrue() {
+            when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(false);
+            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
+
+            assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+        }
+
+        @Test
+        @DisplayName("どちらのリンクも無ければ false")
+        void リンクなしはfalse() {
+            when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(false);
+            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenReturn(false);
+
+            assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isFalse();
+        }
+
+        @Test
+        @DisplayName("受益者本人は保護者ではない（SELF を許可する authorizePayment と異なり false・リンクも引かない）")
+        void 受益者本人はfalse() {
+            assertThat(service.isGuardian(BENEFICIARY_ID, BENEFICIARY_ID)).isFalse();
+            verifyNoInteractions(parentalConsentService, careLinkService);
+        }
+
+        @Test
+        @DisplayName("null は false")
+        void nullはfalse() {
+            assertThat(service.isGuardian(null, BENEFICIARY_ID)).isFalse();
+            assertThat(service.isGuardian(PAYER_ID, null)).isFalse();
+            verifyNoInteractions(parentalConsentService, careLinkService);
+        }
+    }
 }

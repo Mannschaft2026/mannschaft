@@ -1,6 +1,6 @@
 package com.mannschaft.app.workflow.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.workflow.ApprovalType;
@@ -44,7 +44,8 @@ public class WorkflowApprovalService {
     private final WorkflowTemplateStepRepository templateStepRepository;
     private final WorkflowTemplateService templateService;
     private final WorkflowMapper workflowMapper;
-    private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 承認判断を行う。
@@ -65,8 +66,11 @@ public class WorkflowApprovalService {
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
 
         String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
-        if (!accessControlService.isMember(userId, requestEntity.getScopeId(), canonicalScope)
-                && !accessControlService.isAdminOrAbove(userId, requestEntity.getScopeId(), canonicalScope)) {
+        // 親チーム上限（非公開チームの中身）を ADMIN の判定にも AND する（在籍なし・ロール残存の人を通さない）。
+        boolean scopeVisible = scopeContentAccessGate.canAccessScopeContent(userId, requestEntity.getScopeId(), canonicalScope)
+                || (scopeContentAccessGate.isScopeAdminOrAbove(userId, requestEntity.getScopeId(), canonicalScope)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, requestEntity.getScopeId(), canonicalScope));
+        if (!scopeVisible) {
             // 非所属者にはステータス等の内部状態も観測させない（存在秘匿 → 404）
             throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
         }

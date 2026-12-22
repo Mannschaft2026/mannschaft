@@ -49,6 +49,8 @@ class BudgetCategoryServiceTest {
     private BudgetMapper budgetMapper;
     @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private BudgetCategoryService service;

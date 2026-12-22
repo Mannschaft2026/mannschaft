@@ -1,0 +1,351 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-0729",
+  "scope": "app",
+  "implementation": {
+    "pr": 5402,
+    "sha": "bfbd313c46fb3979b17711857841541340626051",
+    "note": "sha は実装 PR #5402 の head。main 上の squash commit は 74f5f434b3491a6014ad7bd98ce475f21fb269d0"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "PUBLISHED の記事に作者が version の一致する自動保存を送ると 409 CMS_030 で、記事・version・updated_at・リビジョン・本文メディアの紐付けが変わらない（チーム・組織・個人の 3 スコープ）",
+      "tests": [
+        {
+          "name": "AC-1: PUBLISHED の記事に作者が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-1: 本文だけ・題名だけの自動保存も 409 CMS_030（どの分岐でも書き換えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: 公開中のチーム記事・個人記事への作者の自動保存（DB・公開詳細・公開一覧が不変）",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "スコープの ADMIN・DEPUTY_ADMIN（MANAGE_CONTENT）でも PUBLISHED は 409 CMS_030（チーム・組織）",
+      "tests": [
+        {
+          "name": "AC-2/AC-3: チームの ADMIN・DEPUTY_ADMIN でも PUBLISHED・ARCHIVED は 409 CMS_030",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-2/AC-3: 組織の ADMIN・DEPUTY_ADMIN でも PUBLISHED・ARCHIVED は 409 CMS_030",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: チーム ADMIN の自動保存（API）と編集画面（自動保存の通信 0 件）",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ARCHIVED の記事でも 409 CMS_030 で、何も変わらない",
+      "tests": [
+        {
+          "name": "AC-3: ARCHIVED の記事に作者が version 一致の自動保存 → 409 CMS_030・記事/版/メディア不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: ARCHIVED への作者・チーム ADMIN の自動保存と、ARCHIVED 用の案内",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "DRAFT・予約中の DRAFT・PENDING_REVIEW・PENDING_SELF_REVIEW・REJECTED は従来どおり 200 で反映され、version +1、版は作られない（回帰）",
+      "tests": [
+        {
+          "name": "AC-4: 公開側に出ない状態の自動保存は 200 で反映され、version が +1、版は作られない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-4: 予約中の DRAFT（未来の published_at）も 200 で反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: DRAFT・予約中の DRAFT への自動保存（API・画面）",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "UNPUBLISHED（公開後に取り下げた非公開）は裁可どおり自動保存を許可する（200 で反映、UNPUBLISHED のまま）",
+      "tests": [
+        {
+          "name": "CMP-261206-0729: PostStatus の全値が「自動保存を拒否」「許可」のどちらか一方に明示的に分類され、挙動が一致する（状態を足すと赤になる）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceAdditionalTest.java"
+        },
+        {
+          "name": "実機: UNPUBLISHED への自動保存（API 200・画面で自動保存が飛ぶ・未ログインは 404 のまま）",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "判定は書込の門が先: 閲覧できない者には不存在と同じ 404、閲覧だけできる者には 403、未ログインは 401。CMS_030 は書き込める者にしか返らず、DB は変わらない",
+      "tests": [
+        {
+          "name": "AC-6: 閲覧できない部外者（他テナント一般・他スコープ ADMIN）には不存在 ID と同一の 404 CMS_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-6: ARCHIVED の記事でも門が先。部外者にも、書き込めない同スコープ一般メンバーにも不存在 ID と同一の 404 CMS_001（CMS_030 を返さない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-6: 他人の個人ブログの公開記事（PRIVATE）には不存在 ID と同一の 404 CMS_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-6: 閲覧できるが書き込めない同スコープ一般メンバーには 403 COMMON_002（CMS_030 を返さない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-6: 未ログインは 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: ロール別の自動保存（他のメンバー・部外者・他テナント ADMIN・SYSTEM_ADMIN・他人の個人記事・未ログイン・存在しない ID）と編集画面の URL 直打ち",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "version の照合が状態より先: PUBLISHED でも version 不一致は 409 CMS_009、欠落は 400",
+      "tests": [
+        {
+          "name": "AC-7: PUBLISHED の記事に version 不一致の自動保存 → 409 CMS_009（CMS_030 ではない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "AC-7: PUBLISHED の記事に version が欠けた自動保存 → 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "CMP-261206-0729 AC-7: 公開中でも version 不一致なら CMS_009（状態より version 照合が先）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceAdditionalTest.java"
+        },
+        {
+          "name": "実機: 古い version の自動保存（CMS_009）と version 欠落（400）",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "編集中にほかの人が公開した後の自動保存は 409 CMS_009 で、公開中の内容は変わらない（読みと flush の間に公開が確定する競合を含む）",
+      "tests": [
+        {
+          "name": "AC-8: 編集中にほかの人（チーム ADMIN）が公開した後の自動保存は 409 CMS_009 で、公開中の内容は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "読んだ時点で DRAFT・version 一致の自動保存も、flush 前に公開が確定すれば 409 CMS_009 で、公開版は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishRaceIT.java"
+        },
+        {
+          "name": "実機（アリシゼーション）: 別タブで公開・予約公開バッチ・復元の後の元タブの自動保存",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "公開記事で 自動保存(409) → 部外者には元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で元の内容に戻る",
+      "tests": [
+        {
+          "name": "AC-9: 公開記事で 自動保存(409) → 部外者の閲覧は元の内容 → PUT で版に元の公開版 → 部外者は新しい題名 → 復元で公開のまま元の内容に戻り部外者にも即座に元の題名",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "実機: 自動保存 409 → 公開詳細・公開一覧は元の題名 → PUT でリビジョンに版1 → 公開詳細は版2",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "CMS_030 を新設し、GlobalExceptionHandler で 409 に写し、5 言語の messages に訳を置く",
+      "tests": [
+        {
+          "name": "正常系: CMS_030（公開中・アーカイブ済みの記事への自動保存）で409 Conflictが返る（CMP-261206-0729 AC-10）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/GlobalExceptionHandlerTest.java"
+        },
+        {
+          "name": "ErrorMessageI18nGuardTest（全エラーコードの訳の網羅）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/ErrorMessageI18nGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "PUBLISHED・ARCHIVED では保存・版・本文メディアの紐付けを一切呼ばない（単体）",
+      "tests": [
+        {
+          "name": "CMP-261206-0729 AC-11: 公開中・アーカイブ済みは CMS_030 で拒否し、保存・版・メディア紐付けを一切呼ばない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceAdditionalTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "編集画面は読み込んだ記事が PUBLISHED・ARCHIVED なら自動保存を送らず、DRAFT 等では送る",
+      "tests": [
+        {
+          "name": "AC-12（回帰）: %s の記事は 31 秒後に自動保存を送る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "公開中の記事の自動保存（CMP-261206-0729）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "実機（画面）: 公開中・ARCHIVED・個人の公開記事は 33 秒待っても自動保存の通信 0 件、下書き・UNPUBLISHED は 200",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "画面の中で状態が変わるとそれに従う（公開した直後は送らない、下書きに戻すと再開）",
+      "tests": [
+        {
+          "name": "AC-13: DRAFT で開いて公開に成功した後（遷移の前でも）は自動保存を送らない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "5: CMS_030 で止めた後、画面上の状態が公開中以外に変わると（下書きに戻す）自動保存を再開する",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "公開中は自動保存のトグルを無効にし、PUBLISHED・ARCHIVED で書き分けた案内をロケールキーで出す。localStorage の設定値は書き換えない",
+      "tests": [
+        {
+          "name": "AC-14: 公開中は自動保存のトグルを無効にし、案内をロケールキーの文言で出す。設定値（localStorage）は書き換えない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "M-1: ARCHIVED の案内は「履歴に残る」と書かない ARCHIVED 用の文言（ARCHIVED の保存は版を作らない）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "AC-14（回帰）: 下書きではトグルは有効で、案内は出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "実機（画面）: 公開中・ARCHIVED の案内とトグル無効",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "自動保存が 409 CMS_030 を受けたら競合とせず、案内を 1 度出して自動保存だけを止め、保存（PUT）はできる。CMS_009 は従来どおり競合",
+      "tests": [
+        {
+          "name": "AC-15: 自動保存が 409 CMS_030 を受けたら競合の通知を出さず、保存はでき、以後の自動保存は止まる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "AC-15（回帰）: 自動保存が 409 CMS_009 なら従来どおり競合として通知し、自動保存を止める",
+          "evidence": "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts"
+        },
+        {
+          "name": "AC-15: 自動保存が 409 CMS_030 なら suspended を返し、競合として扱わない（通知しない・conflict は false）",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "AC-15: CMS_030 の後も PUT はそのまま送れる（保持中の version で保存できる）",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "実機（アリシゼーション UA2）: CMS_030 を受けた画面の案内・読み込み直す・入力の保持・PUT",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "新しい文言のキーが 6 言語すべてにあり、ja 以外にかなが残っていない",
+      "tests": [
+        {
+          "name": "CMP-261206-0729 blog.autoSave の停止文言の 6 言語パリティ（AC-16）",
+          "evidence": "frontend/tests/unit/i18n/blog-autosave-locale-parity.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "実機で公開記事の編集画面に自動保存が出ないこと・部外者の閲覧・保存で版が残ること・古いタブ相当の API が 409 CMS_030 になることを確かめ、F06.1 を改訂する",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション記録",
+          "evidence": "docs/evidence/CMP-261206-0729-real.md"
+        },
+        {
+          "name": "仕様: F06.1「公開中の記事は自動保存しない」・auto-save の API 表・リビジョンの保存タイミング",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47839462983,
+      "note": "実装PR head bfbd313 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47839463003,
+      "note": "Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 47839462837,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 47839462923,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47839462858,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47839462840,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 47839462904,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5402"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-0729-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-0729-real.md"
+    }
+  },
+  "regressions": []
+}

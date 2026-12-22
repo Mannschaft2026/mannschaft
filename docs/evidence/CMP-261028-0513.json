@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261028-0513",
+  "scope": "app",
+  "implementation": {
+    "pr": 4912,
+    "sha": "78549ab82f73047f42391f504de45832efce2843"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織に所属する非委員には NAME_ONLY の許可された詳細を表示し、メンバー一覧を取得しない。",
+      "tests": [
+        {
+          "name": "H1 組織所属・委員会非所属の描画と members 未送信",
+          "evidence": "frontend/tests/unit/pages/committees/committee-detail-partial.spec.ts"
+        },
+        {
+          "name": "詳細200・myRole=nullと認可境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/committee/CommitteeDetailAccessIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "委員にはメンバーを表示する。取得失敗時にはメンバー欄でエラーを示し、詳細へのアクセスが拒否された時点で旧詳細と権限の状態を破棄する。",
+      "tests": [
+        {
+          "name": "H2・H3のメンバー表示、403と500、再取得の拒否に対する回帰",
+          "evidence": "frontend/tests/unit/pages/committees/committee-detail-partial.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "HIDDEN、他テナント、匿名について既存の認可境界を適用する。",
+      "tests": [
+        {
+          "name": "現役委員・組織非所属・HIDDEN・匿名の実MySQL IT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/committee/CommitteeDetailAccessIT.java"
+        },
+        {
+          "name": "権限別の正式ブラウザと住民3名の独立探索",
+          "evidence": "docs/evidence/CMP-261028-0513.json"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46576063026
+    },
+    {
+      "runId": 46576063140
+    },
+    {
+      "runId": 46576063057
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4912/files",
+      "summary": "差分、受け入れ条件、単体試験、実MySQL ITを照合し、詳細の再取得拒否で古い状態を破棄する回帰を追加した。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261028-0513.json",
+      "summary": "Chromium と実 MySQL 8・Valkey 8 の専用環境で権限別6項目を確認した。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261028-0513.json",
+      "summary": "委員長、組織に所属する非委員、別テナント利用者の3名が、個別の通常アカウントと独立ブラウザで探索し、最終報告を残した。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "members の403後に詳細再取得が403または404の場合に、旧詳細と操作権限が残る問題を解消した。",
+      "test": "committee-detail-partial.spec.ts の詳細再取得拒否2件",
+      "redEvidence": "docs/evidence/CMP-261028-0513.json",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46576063140"
+    }
+  ],
+  "verification": {
+    "source": {
+      "backendHead": "64c81b7b16c461f2fd772c7b17d3bd6278285d68",
+      "frontendHead": "fbb2e774ae5aa3474762d6db0b95861a100352d0",
+      "frontendTree": "002d9743d336eb1cbc3169019b8d4c37b37e6427",
+      "frontendMatchesPrTree": true,
+      "backendMatchesPrBackend": true
+    },
+    "red": {
+      "source": "64c81b7b16c461f2fd772c7b17d3bd6278285d68",
+      "withNewRegressionTests": true,
+      "passed": 17,
+      "failed": 2
+    },
+    "green": {
+      "source": "fbb2e774ae5aa3474762d6db0b95861a100352d0",
+      "passed": 19,
+      "failed": 0,
+      "targetedEslint": "success"
+    },
+    "ci": {
+      "backendRunId": 46576063026,
+      "successfulShards": 8,
+      "committeeIT": {
+        "artifact": "test-results-xml-pr-4912-shard-4",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "frontendRunId": 46576063140,
+      "frontendVitestPassed": 9924,
+      "frontendVitestSkipped": 5,
+      "additionalTestsPassed": 28,
+      "smokeRunId": 46576063057
+    },
+    "formal": {
+      "engine": "MySQL 8",
+      "cache": "Valkey 8",
+      "browser": "Chromium",
+      "flywayApplied": 1260,
+      "flywayFailed": 0,
+      "passed": 6,
+      "observations": [
+        "組織の非委員に NAME_ONLY の名称と説明が表示され、メンバー欄は表示されなかった。",
+        "委員長に NAME_ONLY のメンバー欄と操作導線が表示された。",
+        "他テナントの通常アカウントからは対象詳細が拒否され、委員会本文が表示されなかった。",
+        "匿名時はサインインに遷移した。",
+        "組織の非委員に HIDDEN の内容が表示されなかった。",
+        "HIDDEN の委員長に自身の所属する委員会の詳細とメンバー欄が表示された。"
+      ],
+      "limits": "途中離脱時の状態遷移とメンバー数0の表示条件は単体試験で確認した。実機の委員会には作成時に委員長が必須。"
+    },
+    "exploratory": [
+      {
+        "actor": "A",
+        "role": "委員長",
+        "viewport": "1365×900",
+        "result": "2件を行き来し、詳細・メンバー・招待GET 200、所属と委員長操作の表示を確認した。"
+      },
+      {
+        "actor": "B",
+        "role": "組織メンバー・委員会非所属",
+        "viewport": "375×812",
+        "result": "NAME_ONLY GET 200、名称と説明を表示。横方向のはみ出しなし。HIDDEN は GET 404、本文の表示なし。"
+      },
+      {
+        "actor": "C",
+        "role": "他テナント利用者",
+        "viewport": "1280×800",
+        "result": "対象詳細で GET 403と404、本文の表示なし。その後ダッシュボードへの通常操作に復帰できた。"
+      }
+    ],
+    "explorationNotes": "探索中のフロントエンド停止後、同一ソースで復旧した。各住民は中断したコンテキストを終了して新規の独立コンテキストで完走した。拒否時の全体エラーと再試行案内は現行 main の実装と同じ。各住民の未確認範囲を記録した。",
+    "resources": {
+      "dedicatedListeners": 0,
+      "dedicatedContainers": 0,
+      "dedicatedNetworks": 0,
+      "dedicatedDatastores": 0,
+      "retainedVerificationCopies": 6,
+      "retentionReason": "実行環境のプロセス参照を確認できないため、所有確認済みの一時コピーを保留した。"
+    },
+    "mergeQueue": {
+      "mergedAt": "2026-12-01T09:11:40Z",
+      "mergeCommit": "4b7f32d834fed4069b3c6b7d2b1715311751a533",
+      "runs": [
+        {
+          "name": "Backend — CI (PR Check)",
+          "runId": 46602410829,
+          "conclusion": "success"
+        },
+        {
+          "name": "Task-List PR Gate (merge queue)",
+          "runId": 46602411032,
+          "conclusion": "success"
+        },
+        {
+          "name": "OpenAPI Drift Check",
+          "runId": 46602411062,
+          "conclusion": "success"
+        },
+        {
+          "name": "ER Diagram Drift Check",
+          "runId": 46602410818,
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+}

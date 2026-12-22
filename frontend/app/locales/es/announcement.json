@@ -179,6 +179,10 @@
     "target_range_pick_group": "Seleccionar grupo",
     "preview_loading": "Comprobando destinatarios…",
     "preview_failed": "No se pudieron comprobar los destinatarios",
-    "broadcast_done_title": "Anuncio enviado"
+    "broadcast_done_title": "Anuncio enviado",
+    "feed": {
+      "unavailable": "No se pueden mostrar estos anuncios. Es posible que no existan o que no tengas permiso para verlos.",
+      "load_failed": "No se pudieron cargar los anuncios"
+    }
   }
 }

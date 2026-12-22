@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.pointcard.dto.CreateOrgProviderRequest;
 import com.mannschaft.app.pointcard.dto.CustomerQrResponse;
 import com.mannschaft.app.pointcard.dto.PointCardProviderResponse;
@@ -50,6 +51,7 @@ import java.util.UUID;
  * <h2>レート制限</h2>
  * <p>{@code PointCardRateLimitFilter} に POST / PATCH / DELETE 各 30/h を追加（S2B）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/point-cards/providers")
 @Tag(name = "ポイントカード 自店プロバイダー",

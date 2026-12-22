@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-2346",
+  "scope": "app",
+  "implementation": {
+    "pr": 5062,
+    "sha": "39962c4fe0cf3084d18d1b7d82f3c69a4c0839db"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現役担任が通常の学級画面から朝・時限の記録ゼロで開始し、保存した状態を同じ条件で読み戻せる。",
+      "tests": [
+        { "name": "記録ゼロの名簿と初回保存後の再取得", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java" },
+        { "name": "担任の朝・時限初回登録と再読込", "evidence": "frontend/tests/e2e/real/cmp-260930-2346-attendance-start.real.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未記録と保存済みの未確認を区別し、既存記録の内容を復元する。第1〜第15時限を扱う。",
+      "tests": [
+        { "name": "既存内容の復元、未記録とUNDECIDED、第1・第15時限", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java" },
+        { "name": "日次候補の未記録表示", "evidence": "frontend/tests/unit/components/school/DailyRollCallSheet.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "空名簿・取得中・取得失敗を区別し、日時や学級が変わると以前の状態を失効させる。",
+      "tests": [
+        { "name": "空名簿の応答", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java" },
+        { "name": "権限照会中に名簿・保存UIを描かない", "evidence": "frontend/tests/unit/pages/teams/school-attendance-permission-gate.spec.ts" },
+        { "name": "スマートフォン幅の日付・時限切替", "evidence": "docs/evidence/CMP-260930-2346-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "開始候補と保存に既存の記録権限を適用し、閲覧のみの利用者には既存閲覧を維持する。",
+      "tests": [
+        { "name": "記録権限・既存閲覧・未認証", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java" },
+        { "name": "一般メンバーと他学級の直URL拒否", "evidence": "frontend/tests/e2e/real/cmp-260930-2346-attendance-start.real.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "同時の初回保存は1件だけ成功し、競合は409になる。既存の入力整合・原子性を維持する。",
+      "tests": [
+        { "name": "初回競合は片方だけ保存して他方を409にする", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceInitialSaveConflictIT.java" },
+        { "name": "登録の完全性と原子性", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceRegistrationIntegrityIT.java" },
+        { "name": "登録の原子性", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceRegistrationAtomicityIT.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "200人を超える名簿を安定順で取得し、名簿の人数に比例する行ごとの問い合わせと取得による記録生成を防ぐ。",
+      "tests": [
+        { "name": "200人超の名簿、取得の副作用、SQL数の確認", "evidence": "backend/src/test/java/com/mannschaft/app/school/SchoolAttendanceStartCandidatesIT.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46783402047 }, { "runId": 46783402038 }, { "runId": 46783402025 }, { "runId": 46783402291 }, { "runId": 46783402180 },
+    { "runId": 46783402150 }, { "runId": 46783402283 }, { "runId": 46783402207 }, { "runId": 46783402170 }, { "runId": 46783396391 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5062" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260930-2346-verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260930-2346-verification.md" }
+  },
+  "regressions": [
+    {
+      "description": "権限照会中に点呼の空名簿を表示する。",
+      "test": "日次・時限の権限照会中に名簿・保存UIを描かない",
+      "redEvidence": "docs/evidence/CMP-260930-2346-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260930-2346-verification.md"
+    }
+  ]
+}

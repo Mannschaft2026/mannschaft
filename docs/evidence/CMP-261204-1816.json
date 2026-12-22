@@ -1,0 +1,454 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1816",
+  "scope": "app",
+  "implementation": {
+    "pr": 5362,
+    "sha": "546c8c38640ad7ef4f2ad3794f998504124184fb",
+    "note": "sha は実装 PR #5362 の head。2026-12-05T20:30:38Z に merge、main 上の squash commit は f09c515b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "FE の型（types/chart.ts）が生成型と一致する。Summary と Detail を分け、旧キー（clientName・staffName・sections・notes・status・photoUrl・caption）を持たない。useChartApi の戻り値（list・get・create・update・listMyCharts・getCustomerCharts・copyChart・uploadPhoto）と作成・更新・ピン・共有の引数も BE の形に一致する",
+      "tests": [
+        {
+          "name": "Summary / Detail / Photo / Create / Update が生成型と一致する（型レベル）",
+          "evidence": "frontend/tests/unit/types/chart-generated-parity.spec.ts"
+        },
+        {
+          "name": "旧キー（clientName・staffName・sections・notes・status・photoUrl・caption）を持たない",
+          "evidence": "frontend/tests/unit/types/chart-generated-parity.spec.ts"
+        },
+        {
+          "name": "useChartApi の戻り値が生成型の応答と一致する（list / get / create / update / listMyCharts / getCustomerCharts / copyChart / uploadPhoto）",
+          "evidence": "frontend/tests/unit/types/chart-generated-parity.spec.ts"
+        },
+        {
+          "name": "作成・更新・ピン・共有の引数が BE のリクエスト形になっている",
+          "evidence": "frontend/tests/unit/types/chart-generated-parity.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一覧に顧客名と担当名が出る。名前が無い行は代わりの表記を出す。status バッジ（確定・下書き）は出ない",
+      "tests": [
+        {
+          "name": "AC-2: 顧客名と担当名を出し、status バッジ（確定・下書き）を出さない",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-2・AC-15: 顧客名・担当名が無い行（匿名化カルテ）は代わりの表記を出す",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "CHART-002: 一覧に顧客名・担当名が出て、匿名化カルテは代わりの表記になる（status バッジは無い）",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "詳細が sectionsEnabled={}・{PHOTOS:true}・{PHOTOS:false} のどれでも例外なく開く。キーが無ければ写真・アレルギー欄は有効、明示的に false のときだけ隠す（軍議検分で M5 を逆転）",
+      "tests": [
+        {
+          "name": "sectionsEnabled=$label でも例外なく開き、写真欄の表示は $photosShown",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "ALLERGY が明示的に false のときだけアレルギー欄を隠す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "作成で顧客を候補から選べ、未選択なら作成ボタンが無効。POST の本文は CreateChartRecordRequest のキーだけで、customerUserId と利用者のタイムゾーンでの暦日 visitDate を含み、旧名のキーを含まない",
+      "tests": [
+        {
+          "name": "列挙したキー名は生成型と一致する（型レベル）",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "顧客が未選択なら作成ボタンは無効",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "顧客を選ぶと作成でき、本文は CreateChartRecordRequest のキーだけ（customerUserId・利用者TZの暦日を含む）",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "新規作成の本文をそのまま POST する",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "CHART-003: 顧客を選んでカルテを作成できる（POST 本文が BE の形）",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "編集の導線がある。PUT に version と未編集の既存値をすべて入れ、顧客は変更不可。isSharedToCustomer は PUT に無いので、値が変わったときだけ PATCH /share を別に呼ぶ（AC-5b）",
+      "tests": [
+        {
+          "name": "顧客は変更不可（選択欄を出さず名前だけ表示）・来店日は読み取り専用",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "詳細の「編集」から編集フォームを開き、既存のカルテを渡す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "保存すると PUT し、共有が変わったときだけ PATCH /share を呼び、詳細と version を取り直す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "共有が変わらなければ PATCH /share を呼ばない",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "PUT は成功・PATCH /share は失敗: フォームを閉じ、詳細・一覧と version を取り直してからエラーを出す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-5b: 共有は { isSharedToCustomer } を本文に入れて PATCH する",
+          "evidence": "frontend/tests/unit/composables/useChartApi.spec.ts"
+        },
+        {
+          "name": "CHART-004: 詳細から編集し、version と既存値を PUT する",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "ピンは現在値を反転した {isPinned} を PATCH で送る（旧: 本文なしで 400）",
+      "tests": [
+        {
+          "name": "AC-6: ピン留めは { isPinned } を本文に入れて PATCH する",
+          "evidence": "frontend/tests/unit/composables/useChartApi.spec.ts"
+        },
+        {
+          "name": "AC-6: ピンは現在値を反転して送る",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-6: ピンを押すとそのカルテ（現在の isPinned を含む）を通知する",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "写真は multipart の photo_type で送る（photoType は送らない）。img の src は signedUrl、alt は note",
+      "tests": [
+        {
+          "name": "AC-7: 写真は multipart の photo_type で送る（photoType は送らない）",
+          "evidence": "frontend/tests/unit/composables/useChartApi.spec.ts"
+        },
+        {
+          "name": "AC-7: img の src は signedUrl、alt は note（無ければ種別名）",
+          "evidence": "frontend/tests/unit/components/chart/BeforeAfterPhoto.spec.ts"
+        },
+        {
+          "name": "AC-7: ファイルを選ぶと種別（BEFORE / AFTER）付きで通知する",
+          "evidence": "frontend/tests/unit/components/chart/BeforeAfterPhoto.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "/my/charts が BE 形式（担当名 null を含む）で例外なく表示される。status バッジは出ない",
+      "tests": [
+        {
+          "name": "一覧: 担当名が null なら代わりの表記を出し、status バッジを出さない",
+          "evidence": "frontend/tests/unit/pages/my/charts-be-shape.spec.ts"
+        },
+        {
+          "name": "詳細: 施術メモ・次回推奨・写真（signedUrl）を例外なく表示する",
+          "evidence": "frontend/tests/unit/pages/my/charts-be-shape.spec.ts"
+        },
+        {
+          "name": "詳細: photos が無い応答でも例外にならない",
+          "evidence": "frontend/tests/unit/pages/my/charts-be-shape.spec.ts"
+        },
+        {
+          "name": "CHART-005: 個人カルテページが BE 形式（担当名 null）で表示される（/my/charts）",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "文言を chart_record.json に移し、6 言語のキー集合が揃う。ja 以外に日本語が無く、カルテ画面に日本語の直書きが無い",
+      "tests": [
+        {
+          "name": "CRL-01: 6言語にあり、キー集合が ja と一致",
+          "evidence": "frontend/tests/unit/i18n/chart-record-locale-parity.spec.ts"
+        },
+        {
+          "name": "CRL-03: 空文字が無く、ja 以外に日本語が無い",
+          "evidence": "frontend/tests/unit/i18n/chart-record-locale-parity.spec.ts"
+        },
+        {
+          "name": "${file} に日本語の直書きが無い",
+          "evidence": "frontend/tests/unit/i18n/chart-record-locale-parity.spec.ts"
+        },
+        {
+          "name": "AC-1: en/de/es/ko の全文字列値に仮名・漢字が無い（許容リストを除く）",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "AC-2: zh の全文字列値に仮名が無い",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "e2e の charts.spec.ts の fixture が BE の DTO の形になり、satisfies で生成型を当てている",
+      "tests": [
+        {
+          "name": "CHART-001: カルテページが表示される",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "実機で一覧・詳細・作成（201）・編集（200）を、権限あり（ADMIN）・権限なし（MEMBER・部外者）・未ログインで通す。URL 直打ちまで確認する。DEPUTY_ADMIN と本物の他テナント利用者は未実施",
+      "tests": [
+        {
+          "name": "実機 E2E（モックなし、BE は origin/main）",
+          "evidence": "docs/evidence/CMP-261204-1816-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "来店日・次回推奨日は暦日として整形し、西側のタイムゾーンでも前日にならない",
+      "tests": [
+        {
+          "name": "AC-12: 来店日は暦日として整形する（曜日付き）",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-12: 来店日・次回推奨日は暦日として出す（西側TZでも前日にならない）",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "新規・編集・ピン・写真追加は ADMIN と DEPUTY_ADMIN（canManageScope）にだけ出す。MEMBER には出さない",
+      "tests": [
+        {
+          "name": "AC-13: 管理者には新規作成とピン操作を出す",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-13: 管理者でなければ新規作成とピン操作を出さない",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-13: 追加の権限が無ければ写真追加の入口を出さない（写真自体は見える）",
+          "evidence": "frontend/tests/unit/components/chart/BeforeAfterPhoto.spec.ts"
+        },
+        {
+          "name": "管理者でなければ編集ボタンと写真追加を出さない",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "管理者には編集ボタンと写真追加を出す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "PIN_LIMIT_EXCEEDED・PHOTO_LIMIT_EXCEEDED・写真の形式違反、詳細の 404、更新の 409 を業務エラーとして handleApiError に渡し、トーストで出す",
+      "tests": [
+        {
+          "name": "AC-14: 詳細の 404 は業務エラーとして handleApiError に渡す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-14: 更新の 409 は業務エラーとして handleApiError に渡す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-14: ピン上限（PIN_LIMIT_EXCEEDED）は業務エラーとして handleApiError に渡す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-14: 写真の %s は業務エラーとして handleApiError に渡す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "customerUserId が null の匿名化カルテを、一覧・詳細とも例外なく表示する",
+      "tests": [
+        {
+          "name": "AC-15: 匿名化カルテ（customerUserId・顧客名なし、担当名なし）も例外なく開き、代わりの表記を出す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "AC-2・AC-15: 顧客名・担当名が無い行（匿名化カルテ）は代わりの表記を出す",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "チームのカルテ一覧とマイカルテで、0 件のとき i18n の空表示を出す",
+      "tests": [
+        {
+          "name": "AC-16: 0件は i18n の空表示を出す",
+          "evidence": "frontend/tests/unit/components/chart/ChartList.spec.ts"
+        },
+        {
+          "name": "AC-16: 0件は i18n の空表示を出す",
+          "evidence": "frontend/tests/unit/pages/my/charts-be-shape.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "モバイル幅 375px でカルテ画面が横にはみ出さない",
+      "tests": [
+        {
+          "name": "CHART-006: モバイル幅 375px でページが横にはみ出さない（AC-17）",
+          "evidence": "frontend/tests/e2e/charts/charts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "保存後に詳細と version を更新する",
+      "tests": [
+        {
+          "name": "保存すると PUT し、共有が変わったときだけ PATCH /share を呼び、詳細と version を取り直す",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "PUT で staffUserId を含む既存値を持ち回す。担当が候補外（退任など）でも既存の staffUserId を落とさない",
+      "tests": [
+        {
+          "name": "未編集のまま保存すると version と既存値（staffUserId を含む）をすべて送る",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "一部だけ編集しても他の既存値を落とさない・共有の切り替えは別引数で返す",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "担当が候補外（退任など）でも既存の staffUserId を持ち回す",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "顧客候補の Select は MEMBER だけを出し、絞り込みで探せる。担当の候補は ADMIN・DEPUTY_ADMIN で既定値は自分",
+      "tests": [
+        {
+          "name": "顧客候補は MEMBER だけで、絞り込み検索ができる",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "担当の候補は ADMIN・DEPUTY_ADMIN で、既定値は自分",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "アリシゼーションで見つけた連打による二重送信（ALIC-1）を、作成・保存・ピン・写真で防ぐ。送信中はボタンを無効にし、失敗しても送信中を解除して再送できる",
+      "tests": [
+        {
+          "name": "submitting 中は保存ボタンを無効にし、押しても通知しない",
+          "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts"
+        },
+        {
+          "name": "作成: 送信中に再度押しても POST は 1 回だけで、送信中はボタンを無効にする",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "作成: 失敗しても送信中を解除し、再送できる",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "更新: 送信中に再度押しても PUT・PATCH /share は 1 回だけで、送信中はボタンを無効にする",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "ピン: 送信中に再度押しても PATCH は 1 回だけで、送信中はピンを押せない",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        },
+        {
+          "name": "写真: アップロード中に再度選んでも POST は 1 回だけ",
+          "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47543093419,
+      "note": "実装PR head 546c8c38 に対する Backend — CI (PR Check) が success（Compile & Test success、BE のテストシャードは FE のみの変更のため skipped）"
+    },
+    {
+      "runId": 47543093452,
+      "note": "Frontend — CI (PR Check) が success（Install・typecheck・vitest・guards）"
+    },
+    {
+      "runId": 47543093456,
+      "note": "Frontend — E2E (PR Check) が success（charts.spec.ts の 6 件を含む）"
+    },
+    {
+      "runId": 47543093432,
+      "note": "OpenAPI Drift Check success（API の形は変えていない）"
+    },
+    {
+      "runId": 47543093492,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 47543093459,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 47543093434,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5362"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1816-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1816-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-1: カルテの作成・保存・ピン・写真で、ボタンの連打により二重送信された。作成は連打でカルテが 3 件重複作成され、保存は連打の 2 回目が同時に走った更新どうしの楽観ロックの衝突で 409 になり、エラーのトーストが出た（アリシゼーションで発見、PR #5362 の中で是正）。red の根拠: テストと修正が同じ commit（546c8c38）に入っており red の CI run は残っていない。修正前の実装（6a3e5143）に新しいテストを当てると 5 件 red になる（独立検分で再現を確認）",
+      "test": "作成: 送信中に再度押しても POST は 1 回だけで、送信中はボタンを無効にする / 更新: 送信中に再度押しても PUT・PATCH /share は 1 回だけで、送信中はボタンを無効にする / ピン: 送信中に再度押しても PATCH は 1 回だけで、送信中はピンを押せない / 写真: アップロード中に再度選んでも POST は 1 回だけ（frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts）、submitting 中は保存ボタンを無効にし、押しても通知しない（frontend/tests/unit/components/chart/ChartForm.spec.ts）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5362",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47543093452"
+    }
+  ]
+}

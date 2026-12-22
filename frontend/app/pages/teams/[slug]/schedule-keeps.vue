@@ -16,11 +16,13 @@ definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { t } = useI18n()
 const api = useScheduleKeepApi()
 const { isMember, isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const authStore = useAuthStore()
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 
 const keeps = ref<ScheduleKeepResponse[]>([])
 const loading = ref(true)
@@ -40,6 +42,8 @@ async function fetchKeeps() {
     keeps.value = res.data ?? []
   }
   catch (error) {
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(error)) return
     handleApiError(error, 'schedule-keeps:list')
   }
   finally {
@@ -54,23 +58,30 @@ function canEdit(keep: ScheduleKeepResponse): boolean {
 // === 作成（タイトル1項目のみ必須・AC-01） ===
 const newTitle = ref('')
 const newMemo = ref('')
-const newCandidateDates = ref<Date[]>([])
+const newCandidateDates = ref<Date[] | null>(null)
+const { invalid: candidateDatesInvalid, listeners: candidateDatesListeners } =
+  useDatePickerManualValidation('yy/mm/dd', { multiple: true })
 const showCreateDetails = ref(false)
 const creating = ref(false)
 
 async function onCreate() {
   const title = newTitle.value.trim()
   if (!title) return
+  if (candidateDatesInvalid.value) {
+    showCreateDetails.value = true
+    return
+  }
+
   creating.value = true
   try {
     await api.createScheduleKeep('team', teamSlug, {
       title,
       memo: newMemo.value.trim() || undefined,
-      candidateDates: newCandidateDates.value.map(toLocalDateString),
+      candidateDates: newCandidateDates.value?.map(toLocalDateString) ?? [],
     })
     newTitle.value = ''
     newMemo.value = ''
-    newCandidateDates.value = []
+    newCandidateDates.value = null
     showCreateDetails.value = false
     if (statusFilter.value === 'KEPT' || statusFilter.value === 'ALL') {
       await fetchKeeps()
@@ -197,7 +208,7 @@ watch(statusFilter, () => {
   fetchKeeps()
 })
 
-onMounted(async () => {
+onGateOk(async () => {
   const result = await loadPermissions()
   permissionsLoaded.value = result.ok
   await fetchKeeps()
@@ -205,6 +216,13 @@ onMounted(async () => {
 </script>
 
 <template>
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+      <LoadingBounce />
+    </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
   <div class="mx-auto max-w-3xl p-6">
     <PageHeader :title="t('scheduleKeep.title')" size="sm" help @help="showGuide = true" />
     <p class="mb-4 text-sm text-surface-600 dark:text-surface-300">
@@ -241,7 +259,7 @@ onMounted(async () => {
         >
           {{ showCreateDetails ? t('button.close') : t('scheduleKeep.form.memoLabel') }}
         </button>
-        <div v-if="showCreateDetails" class="flex flex-col gap-2">
+        <div v-show="showCreateDetails" class="flex flex-col gap-2">
           <Textarea
             v-model="newMemo"
             :placeholder="t('scheduleKeep.form.memoLabel')"
@@ -250,15 +268,23 @@ onMounted(async () => {
             data-testid="schedule-keep-memo-input"
           />
           <div>
-            <label class="mb-1 block text-xs text-surface-500">{{ t('scheduleKeep.form.candidateDatesLabel') }}</label>
+            <label for="schedule-keep-candidate-dates" class="mb-1 block text-xs text-surface-500">
+              {{ t('scheduleKeep.form.candidateDatesLabel') }}
+            </label>
             <DatePicker
               v-model="newCandidateDates"
+              input-id="schedule-keep-candidate-dates"
               selection-mode="multiple"
               show-icon
+              :invalid="candidateDatesInvalid"
               class="w-full"
               date-format="yy/mm/dd"
               data-testid="schedule-keep-candidate-dates-input"
+              v-on="candidateDatesListeners"
             />
+            <small v-if="candidateDatesInvalid" class="mt-1 block text-sm text-red-600" role="alert">
+              {{ t('scheduleKeep.form.candidateDatesInvalid') }}
+            </small>
           </div>
         </div>
       </form>
@@ -351,5 +377,7 @@ onMounted(async () => {
     </Dialog>
 
     <ScheduleKeepGuideModal v-model:visible="showGuide" />
+  </div>
+    </template>
   </div>
 </template>

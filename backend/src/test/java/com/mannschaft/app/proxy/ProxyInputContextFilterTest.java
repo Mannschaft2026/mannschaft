@@ -108,7 +108,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(request, response, chain);
 
             assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-            verify(proxyInputContext, never()).activate(anyLong(), anyLong(), any(), any());
+            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any(), any());
         }
     }
 
@@ -254,8 +254,8 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(request, response, chain);
 
             assertThat(response.getStatus()).isEqualTo(HttpStatus.OK.value());
-            // F08.9 P3b: 同意書スコープ集合を伴う 5 引数 activate に変更（スコープ未設定の consent は空集合）
-            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "理事会金庫No.3", java.util.Set.of());
+            // 同意書スコープと検証した代理者を伴う6引数（スコープ未設定なら空集合）。
+            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "理事会金庫No.3", java.util.Set.of(), 200L);
         }
     }
 
@@ -292,7 +292,7 @@ class ProxyInputContextFilterTest {
             verify(proxyInputContext).activate(
                     100L, null, "GUARDIANSHIP_SWITCH",
                     ProxyInputContextFilter.SWITCH_STORAGE_LOCATION_NA,
-                    java.util.Set.of(com.mannschaft.app.proxy.entity.ProxyInputConsentScopeEntity.FeatureScope.PAYMENT));
+                    java.util.Set.of(com.mannschaft.app.proxy.entity.ProxyInputConsentScopeEntity.FeatureScope.PAYMENT), 200L);
         }
 
         @Test
@@ -309,7 +309,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(request, response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
-            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any());
+            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any(), any());
         }
 
         @Test
@@ -326,7 +326,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(request, response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
-            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any());
+            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any(), any());
         }
 
         @Test
@@ -374,7 +374,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest("  paper%2Fcopy+1.pdf  ", null), response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(200);
-            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "paper%2Fcopy+1.pdf", java.util.Set.of());
+            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", "paper%2Fcopy+1.pdf", java.util.Set.of(), 200L);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -385,7 +385,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest(encoded, "uri-component"), response, new MockFilterChain());
 
             assertThat(response.getStatus()).isEqualTo(200);
-            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", decoded, java.util.Set.of());
+            verify(proxyInputContext).activate(100L, 1L, "PAPER_FORM", decoded, java.util.Set.of(), 200L);
         }
 
         static Stream<Arguments> validOriginalStorageCases() {
@@ -405,7 +405,7 @@ class ProxyInputContextFilterTest {
             filter.doFilterInternal(originalStorageRequest(storage, encoding), response, chain);
 
             assertThat(response.getStatus()).isEqualTo(400);
-            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any());
+            verify(proxyInputContext, never()).activate(anyLong(), any(), any(), any(), any(), any());
             assertThat(chain.getRequest()).isNull();
             verifyNoInteractions(proxyInputConsentRepository);
         }

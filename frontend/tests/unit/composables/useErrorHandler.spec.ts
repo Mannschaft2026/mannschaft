@@ -15,6 +15,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  *  EH-007: handleApiError — ENTITLEMENT_003 は従来どおり通知をスキップする（既存挙動の回帰なし）
  *  EH-008: getFieldErrors — 既存の FIELD_ERROR_PATTERNS マッチングは resolveMessage 変更の影響を受けない
  *  EH-009: 確認通知は BE の日本語 message より errorCode のロケール文言を優先する（AC-36）
+ *  EH-010/011: 業務コードの無い失敗は呼び出し側の fallbackMessage、ある失敗は BE の文言（CMP-261206-2114）
  */
 
 // ============================================================
@@ -22,7 +23,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 // error.COMMON_001 のみ翻訳キーが存在する想定にし、
 // error.COMMON_999_UNKNOWN_KEY は存在しないキーとして扱う。
 // ============================================================
-const KNOWN_KEYS = new Set(['error.SOCIAL_104', 'error.SOCIAL_001', 'error.SOCIAL_999', 'error.TEAM_001', 'error.TEAM_006', 'error.COMMON_001', 'error.CONFIRMABLE_NOTIFICATION_RECIPIENTS_EMPTY', 'error.unknown', 'error.server', 'error.server_retry', 'dialog.error', 'invalid_format', 'required'])
+const KNOWN_KEYS = new Set(['error.SOCIAL_104', 'error.SOCIAL_001', 'error.SOCIAL_999', 'error.TEAM_001', 'error.TEAM_006', 'error.MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN', 'error.COMMON_001', 'error.CONFIRMABLE_NOTIFICATION_RECIPIENTS_EMPTY', 'error.unknown', 'error.server', 'error.server_retry', 'dialog.error', 'invalid_format', 'required'])
 
 const tMock = vi.fn((key: string): string => {
   if (key === 'error.SOCIAL_104') return 'Das Zielteam wurde nicht gefunden'
@@ -162,6 +163,23 @@ describe('useErrorHandler', () => {
 
       expect(mockNotifyError).not.toHaveBeenCalled()
     })
+
+    it('EH-010: 業務コードの無い失敗は fallbackMessage を出し、省略時は従来どおり error.unknown（CMP-261206-2114）', () => {
+      const { handleApiError } = useErrorHandler()
+
+      handleApiError(new TypeError('Failed to fetch'), undefined, '複製に失敗しました')
+      expect(mockNotifyError).toHaveBeenLastCalledWith('エラー', '複製に失敗しました')
+
+      handleApiError(new TypeError('Failed to fetch'))
+      expect(mockNotifyError).toHaveBeenLastCalledWith('エラー', 'エラーが発生しました')
+    })
+
+    it('EH-011: 業務コードのある失敗は fallbackMessage より BE の文言を優先する（CMP-261206-2114）', () => {
+      const { handleApiError } = useErrorHandler()
+
+      handleApiError({ data: { error: { code: 'COMMON_001', message: 'BE の理由' } } }, undefined, '複製に失敗しました')
+      expect(mockNotifyError).toHaveBeenCalledWith('エラー', 'BE の理由')
+    })
   })
 
   describe('getFieldErrors', () => {
@@ -197,6 +215,13 @@ describe('フレンドエラーのロケール優先契約', () => {
   })
   it.each(['TEAM_001', 'TEAM_006'])('R4 %sの登録済み翻訳を維持する', (code) => {
     expect(useErrorHandler().resolveMessage(code, 'BEの日本語')).toBe('error.' + code)
+  })
+  it('R5 運営アカウントの所属禁止（MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN）はBEの日本語messageより登録済みの6言語文言を共通のエラー表示に出す', () => {
+    useErrorHandler().handleApiError({
+      statusCode: 403,
+      data: { error: { code: 'MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN', message: '運営アカウントはチーム・組織・委員会に所属できません' } },
+    })
+    expect(mockNotifyError).toHaveBeenCalledWith('エラー', 'error.MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN')
   })
   it('R4 LOYALTY明示対応表とteam-loyalty contextを維持する', () => {
     const handler = useErrorHandler()

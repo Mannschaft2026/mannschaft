@@ -5,6 +5,7 @@ import com.mannschaft.app.advertising.campaign.dto.UserAdPreferenceResponse;
 import com.mannschaft.app.advertising.campaign.service.UserAdPreferenceService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>PUT 更新（初回 PUT で {@code consented_at} を記録）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ad-preferences")
 @Tag(name = "広告受信設定", description = "F09.17 Phase 11-a 受信者の広告受信設定")

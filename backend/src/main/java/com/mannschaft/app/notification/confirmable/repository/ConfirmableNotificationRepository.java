@@ -7,6 +7,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -123,6 +124,12 @@ public interface ConfirmableNotificationRepository
             name = "jakarta.persistence.lock.timeout", value = "0"))
     @Query("SELECT n FROM ConfirmableNotificationEntity n WHERE n.id = :id")
     Optional<ConfirmableNotificationEntity> findByIdForUpdateNoWait(@Param("id") Long id);
+
+    @Modifying
+    @Query(value = "UPDATE confirmable_notifications SET sender_alert_pending = false "
+            + "WHERE id = :id AND sender_alert_pending = true AND status = 'ACTIVE' AND created_by IS NOT NULL",
+            nativeQuery = true)
+    int claimSenderAlert(@Param("id") Long id);
 
     /**
      * CMP-260920-1040: 期限切れ対象の ID だけを抽出する（軍議第8版確定稿 §11.1 手順1）。

@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -12,11 +13,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -55,7 +59,8 @@ class ShiftBudgetRetryExecutorTest {
 
     private ShiftBudgetFailedEventEntity entity(ShiftBudgetFailedEventType type,
                                                 Long sourceId, String payload) {
-        return ShiftBudgetFailedEventEntity.builder()
+        ShiftBudgetFailedEventEntity row = ShiftBudgetFailedEventEntity.builder()
+                .id(1L)
                 .organizationId(1L)
                 .eventType(type)
                 .sourceId(sourceId)
@@ -63,6 +68,8 @@ class ShiftBudgetRetryExecutorTest {
                 .retryCount(0)
                 .status(ShiftBudgetFailedEventStatus.PENDING)
                 .build();
+        given(repository.findForUpdate(row.getId(), row.getOrganizationId())).willReturn(Optional.of(row));
+        return row;
     }
 
     @Test
@@ -109,6 +116,50 @@ class ShiftBudgetRetryExecutorTest {
         // 着手マーク（saveAndFlush）と結果記録（save）の両方が呼ばれていること。
         verify(repository, times(1)).saveAndFlush(e);
         verify(repository, times(1)).save(e);
+    }
+
+    @Test
+    @DisplayName("部分失敗では同じpayloadのuser_idsだけ未成功者へ縮める")
+    void 部分失敗で未成功受信者だけを保持する() throws Exception {
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
+                "{\"user_ids\":[10,11],\"title\":\"t\",\"unknown_field\":\"preserved\"}");
+        willThrow(new ShiftBudgetNotificationResendService.FailedRecipientsException(List.of(11L), 2))
+                .given(notificationResendService).resend(
+                        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        boolean result = executor.execute(e);
+
+        assertThat(result).isFalse();
+        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
+        assertThat(e.getRetryCount()).isEqualTo(1);
+        ObjectMapper mapper = new ObjectMapper();
+        var payload = mapper.readTree(e.getPayload());
+        assertThat(mapper.convertValue(payload.path("user_ids"), new TypeReference<List<Long>>() { }))
+                .containsExactly(11L);
+        assertThat(payload.path("title").asText()).isEqualTo("t");
+        assertThat(payload.path("unknown_field").asText()).isEqualTo("preserved");
+        verify(repository).save(e);
+    }
+
+    @Test
+    @DisplayName("部分失敗IDが元payloadに無ければpayloadを変えず失敗を記録する")
+    void payloadと一致しない失敗IDでは進捗を更新しない() throws Exception {
+        String originalPayload = "{\"user_ids\":[10,11],\"unknown_field\":\"preserved\"}";
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID, originalPayload);
+        willThrow(new ShiftBudgetNotificationResendService.FailedRecipientsException(List.of(12L), 2))
+                .given(notificationResendService).resend(
+                        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        boolean result = executor.execute(e);
+
+        assertThat(result).isFalse();
+        assertThat(e.getPayload()).isEqualTo(originalPayload);
+        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
+        assertThat(e.getRetryCount()).isEqualTo(1);
+        assertThat(e.getErrorMessage()).contains("Failed recipient IDs are not present in payload user_ids");
+        verify(repository).save(e);
     }
 
     @Test
@@ -200,6 +251,7 @@ class ShiftBudgetRetryExecutorTest {
     @DisplayName("MAX_RETRY 到達で EXHAUSTED（境界値の攻め口）")
     void 上限到達でEXHAUSTED() {
         ShiftBudgetFailedEventEntity e = ShiftBudgetFailedEventEntity.builder()
+                .id(1L)
                 .organizationId(1L)
                 .eventType(ShiftBudgetFailedEventType.THRESHOLD_ALERT)
                 .sourceId(null)
@@ -207,6 +259,7 @@ class ShiftBudgetRetryExecutorTest {
                 .retryCount(ShiftBudgetRetryExecutor.MAX_RETRY - 1)
                 .status(ShiftBudgetFailedEventStatus.PENDING)
                 .build();
+        given(repository.findForUpdate(e.getId(), e.getOrganizationId())).willReturn(Optional.of(e));
 
         assertThat(executor.execute(e)).isFalse();
         assertThat(e.getRetryCount()).isEqualTo(ShiftBudgetRetryExecutor.MAX_RETRY);
@@ -220,9 +273,42 @@ class ShiftBudgetRetryExecutorTest {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.CONSUMPTION_RECORD, 7L, "{}");
 
-        assertThat(executor.execute(e)).isFalse();
+        assertThat(executor.retireBatchCandidate(e)).isTrue();
         assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
         verifyNoInteractions(thresholdAlertEvaluationService);
         verifyNoInteractions(notificationResendService);
+    }
+
+    @Test
+    void 自動上限に達した最新行は試行情報を変えず退避する() {
+        LocalDateTime previous = LocalDateTime.of(2026, 1, 1, 0, 0);
+        ShiftBudgetFailedEventEntity row = ShiftBudgetFailedEventEntity.builder()
+                .id(1L).organizationId(1L).eventType(ShiftBudgetFailedEventType.THRESHOLD_ALERT)
+                .retryCount(ShiftBudgetRetryExecutor.MAX_RETRY).status(ShiftBudgetFailedEventStatus.PENDING)
+                .lastRetriedAt(previous).errorMessage("初回診断").build();
+        given(repository.findForUpdate(1L, 1L)).willReturn(Optional.of(row));
+
+        assertThat(executor.retireBatchCandidate(row)).isTrue();
+        assertThat(row.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
+        assertThat(row.getRetryCount()).isEqualTo(ShiftBudgetRetryExecutor.MAX_RETRY);
+        assertThat(row.getLastRetriedAt()).isEqualTo(previous);
+        assertThat(row.getErrorMessage()).isEqualTo("初回診断");
+        verify(repository).save(row);
+        verifyNoInteractions(thresholdAlertEvaluationService, notificationResendService);
+    }
+
+    @Test
+    void 最新行が別の世代なら上限候補の退避で上書きしない() {
+        ShiftBudgetFailedEventEntity latest = ShiftBudgetFailedEventEntity.builder()
+                .id(1L).organizationId(1L).eventType(ShiftBudgetFailedEventType.THRESHOLD_ALERT)
+                .retryCount(4).status(ShiftBudgetFailedEventStatus.EXHAUSTED).build();
+        ShiftBudgetFailedEventEntity candidate = latest.toBuilder()
+                .retryCount(3).status(ShiftBudgetFailedEventStatus.PENDING).build();
+        given(repository.findForUpdate(1L, 1L)).willReturn(Optional.of(latest));
+
+        assertThat(executor.retireBatchCandidate(candidate)).isFalse();
+        assertThat(latest.getRetryCount()).isEqualTo(4);
+        verify(repository, org.mockito.Mockito.never()).save(any());
+        verifyNoInteractions(thresholdAlertEvaluationService, notificationResendService);
     }
 }

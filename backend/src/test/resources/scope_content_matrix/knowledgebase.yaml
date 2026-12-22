@@ -1,0 +1,70 @@
+# CMP-261124-0159 PR-D3: ナレッジベース（F06.5） の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: knowledgebase
+routes:
+  - id: R-knowledgebase-1
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/favorites
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-2
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/pages/{pageId}
+    params: { pageId: "@page" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-3
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/pages
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-4
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/pins
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-5
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/recent
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-6
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/pages/{pageId}/revisions/{revisionId}
+    params: { pageId: "@page", revisionId: "@revision" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-knowledgebase-7
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/pages/{pageId}/revisions
+    params: { pageId: "@page" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-knowledgebase-8
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/search?keyword=PRD3
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-knowledgebase-9
+    method: GET
+    path: /api/v1/teams/{teamId}/knowledge-base/templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

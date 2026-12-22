@@ -48,6 +48,7 @@ class TeamPaymentAdvanceControllerTest {
     private static final Long ACTOR_ID = 700L;
 
     @Mock private TeamPaymentAdvanceService teamPaymentAdvanceService;
+    @Mock private com.mannschaft.app.common.TeamContentCapGuard teamContentCapGuard;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -57,7 +58,7 @@ class TeamPaymentAdvanceControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        TeamPaymentAdvanceController controller = new TeamPaymentAdvanceController(teamPaymentAdvanceService);
+        TeamPaymentAdvanceController controller = new TeamPaymentAdvanceController(teamPaymentAdvanceService, teamContentCapGuard);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

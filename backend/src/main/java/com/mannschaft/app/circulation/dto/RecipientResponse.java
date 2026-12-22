@@ -1,6 +1,8 @@
 package com.mannschaft.app.circulation.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.RequiredArgsConstructor;
 
 import java.time.LocalDateTime;
@@ -24,4 +26,12 @@ public class RecipientResponse {
     private final Boolean isFlipped;
     private final LocalDateTime createdAt;
     private final LocalDateTime updatedAt;
+
+    @Setter
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String skipReason;
+
+    @Setter
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long skippedBy;
 }

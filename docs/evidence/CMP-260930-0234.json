@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-0234",
+  "scope": "app",
+  "implementation": {
+    "pr": 5170,
+    "sha": "2b94e74665179dc8080e030b6ec52b698a7bc89e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "NAME_ONLY の範囲を設計と照合し、親組織の在籍者と管理者を前提とする閲覧範囲を実装する",
+      "tests": [
+        {
+          "name": "委員会の可視性と所属の契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/committee/CommitteeExistenceOracleContractIT.java"
+        },
+        {
+          "name": "委員会詳細の縮小表示",
+          "evidence": "backend/src/test/java/com/mannschaft/app/committee/CommitteeViewProjectionUnitTest.java"
+        },
+        {
+          "name": "通常UIでのNAME_ONLY表示",
+          "evidence": "docs/evidence/CMP-260930-0234-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47247515456 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0234-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0234-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0234-verification.md"
+    }
+  },
+  "regressions": []
+}

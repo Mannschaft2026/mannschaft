@@ -1,6 +1,7 @@
 package com.mannschaft.app.property.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
@@ -43,6 +44,7 @@ class VendorControllerAuthzTest {
 
     @Mock private VendorService vendorService;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     private VendorController controller;
     private MockedStatic<SecurityUtils> securityUtils;
@@ -53,7 +55,7 @@ class VendorControllerAuthzTest {
 
     @BeforeEach
     void setUp() {
-        controller = new VendorController(vendorService, accessControlService);
+        controller = new VendorController(vendorService, accessControlService, scopeContentAccessGate);
         securityUtils = Mockito.mockStatic(SecurityUtils.class);
         securityUtils.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
     }
@@ -133,7 +135,7 @@ class VendorControllerAuthzTest {
     @Test
     @DisplayName("listVendors: TEAMスコープのMEMBERは200相当で取得できる（Wave3-B5契約維持）")
     void listVendors_teamMember_isAllowed() {
-        doNothing().when(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+        doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
         given(vendorService.listActiveVendors(eq("TEAM"), eq(SCOPE_ID), any()))
                 .willReturn(Page.empty(PageRequest.of(0, 20)));
 
@@ -145,7 +147,7 @@ class VendorControllerAuthzTest {
     @DisplayName("listVendors: TEAMスコープの非メンバーは403（COMMON_002）で拒否される")
     void listVendors_teamNonMember_isForbidden() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+                .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
 
         assertThatThrownBy(() -> controller.listVendors("teams", SCOPE_ID, null, null, null, 0, 20))
                 .isInstanceOf(BusinessException.class)
@@ -156,7 +158,7 @@ class VendorControllerAuthzTest {
     @Test
     @DisplayName("searchVendors: TEAMスコープのMEMBERは200相当で取得できる（Wave3-B5契約維持）")
     void searchVendors_teamMember_isAllowed() {
-        doNothing().when(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+        doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
         given(vendorService.suggestByName(eq("TEAM"), eq(SCOPE_ID), any()))
                 .willReturn(java.util.List.of());
 
@@ -167,7 +169,7 @@ class VendorControllerAuthzTest {
     @Test
     @DisplayName("getVendor: TEAMスコープのMEMBERは200相当で取得できる（Wave3-B5契約維持）")
     void getVendor_teamMember_isAllowed() {
-        doNothing().when(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+        doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
         given(vendorService.getVendor("TEAM", SCOPE_ID, VENDOR_ID))
                 .willReturn(VendorEntity.builder()
                         .scopeType("TEAM")
@@ -184,7 +186,7 @@ class VendorControllerAuthzTest {
     @DisplayName("getVendor: TEAMスコープの非メンバーは403（COMMON_002）で拒否される")
     void getVendor_teamNonMember_isForbidden() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+                .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
 
         assertThatThrownBy(() -> controller.getVendor("teams", SCOPE_ID, VENDOR_ID))
                 .isInstanceOf(BusinessException.class)

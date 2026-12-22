@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261208-1636",
+  "scope": "app",
+  "implementation": {
+    "pr": 5551,
+    "sha": "5971e4964addfc5bf2b888bc32fa9d8de88baebc",
+    "note": "sha は実装 PR #5551 の head。main 上の squash commit は 038d9d1333f894acf128d74e87159bba31c69d9a",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48179158439,
+        "baseEvidenceRunIds": [
+          48186015422,
+          48172490605
+        ],
+        "fixPr": 5531,
+        "reason": "PR 軽量検査の 3 ステップ（[Harness] harness と guard coverage の試験・先行リリースのページ棚卸しの整合・先行リリースの範囲内画面→API 正本の整合）が main 由来で落ちた。PR の変更（useBlogDuplicate.ts・vitest・F06.1）とは無関係。同じ時間帯の別ブランチ feature/cmp-261205-2114-chart-customer-membership・feature/cmp-261124-0159-pr-w4 の run も同じ 3 ステップで失敗。1 つ目（completion-evidence.test.mjs AC-3 が .claude/commands/出陣.md を見つけられない）は #5531（2026-12-09T04:18:19Z マージ、ls-tree を -z で読む）で直った。残る 2 つ（docs/features/early_release の scope-in-screen-apis.tsv の再生成漏れ）は、2026-12-09 時点の main の merge_group run 48293916412 でも同じく失敗していて、修正 PR はまだ無い"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "複製の確認ダイアログの承認ボタンをダブルクリックしても（accept が 2 回呼ばれても）、POST /duplicate は 1 回・遷移は 1 回で、複製は 1 件",
+      "tests": [
+        {
+          "name": "確認の承認ボタンをダブルクリックしても（accept が 2 回呼ばれても）複製は 1 回だけ（CMP-261208-1636）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "実機（画面）D1〜D4: 編集画面・マイブログ・チーム一覧（ADMIN）・応答遅延で承認をダブルクリック → POST 1 回、DB と API の一覧で複製 1 件",
+          "evidence": "docs/evidence/CMP-261208-1636-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存の複製の流れ（取消で API を呼ばない・失敗時の通知・ロール別の入口）を壊さない。失敗の後は再び複製できる",
+      "tests": [
+        {
+          "name": "確認で取り消すと API を呼ばず、遷移もしない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.duplicate.spec.ts"
+        },
+        {
+          "name": "編集権の無い人（一般メンバー）には他人の記事の複製を出さない",
+          "evidence": "frontend/tests/unit/pages/blogDuplicate.entry.spec.ts"
+        },
+        {
+          "name": "実機（画面）R とアリシゼーション B1〜B4: 一般メンバーに複製ボタンが無い、部外者の直接 POST は 403、3 連打・Enter 2 回・入口のダブルクリック・失敗後の再試行で複製 1 件",
+          "evidence": "docs/evidence/CMP-261208-1636-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "仕様 F06.1 の画面の入口に、複製中は次の複製を受け付けない旨を記す。実機E2E・アリシゼーションを行う",
+      "tests": [
+        {
+          "name": "仕様: F06.1「記事の複製」の画面の入口",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "実機E2E・アリシゼーション記録",
+          "evidence": "docs/evidence/CMP-261208-1636-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48179158267,
+      "note": "実装PR head 5971e49 に対する Frontend — CI (PR Check) が success（vitest を含む）"
+    },
+    {
+      "runId": 48179158320,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48179158296,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48179158289,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48179158298,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 48179158404,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 48179158379,
+      "note": "Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5551"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-1636-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261208-1636-real.md"
+    }
+  },
+  "regressions": []
+}

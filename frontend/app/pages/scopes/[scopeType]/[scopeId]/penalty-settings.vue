@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import ScopeWaiverLink from '~/components/recruitment/ScopeWaiverLink.vue'
 import { ref, computed, onMounted } from 'vue'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import type {
   RecruitmentPenaltySettingResponse,
   RecruitmentUserPenaltyResponse,
   UpsertPenaltySettingRequest,
-  LiftPenaltyRequest,
 } from '~/types/recruitment'
 
 const route = useRoute()
+// 種類が変数のパス（/scopes/{scopeType}/{scopeId}）は BE が数値 ID のみ受けるため、URL の識別子を数値へ解決して渡す（CMP-261126-1100）
+const { resolveScopeNumericId } = useScopeNumericId()
 const { t } = useI18n()
 const api = useRecruitmentApi()
 const { success, error } = useNotification()
@@ -19,6 +22,14 @@ const scopeId = computed(() => String(route.params.scopeId))
 const setting = ref<RecruitmentPenaltySettingResponse | null>(null)
 const settingLoading = ref(false)
 const settingSaving = ref(false)
+// 取得失敗は握りつぶさず表示する。BE の 403（checkAdminOrAbove）は権限なしとして画面全体に出す
+const settingError = ref<unknown>(null)
+const penaltiesError = ref<unknown>(null)
+const forbiddenError = computed(() =>
+  [settingError.value, penaltiesError.value].find(e => getLoadErrorHttpStatus(e) === 403),
+)
+// BE は未設定のとき既定値を id なし（null）で返す
+const isNotConfigured = computed(() => setting.value !== null && setting.value.id == null)
 
 // フォーム値
 const formIsEnabled = ref(false)
@@ -35,20 +46,17 @@ const penaltiesPage = ref(0)
 const penaltiesPageSize = ref(20)
 const penaltiesTotalElements = ref(0)
 
-// 解除ダイアログ
-const liftDialogVisible = ref(false)
-const liftingPenalty = ref<RecruitmentUserPenaltyResponse | null>(null)
-const liftSubmitting = ref(false)
-
 async function loadSetting() {
   settingLoading.value = true
+  settingError.value = null
   try {
-    const result = await api.getPenaltySetting(scopeType.value, scopeId.value)
+    const result = await api.getPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value))
     setting.value = result.data
     syncFormFromSetting(result.data)
   }
-  catch {
-    // 未設定の場合は null のまま（デフォルト値で新規作成）
+  catch (e) {
+    setting.value = null
+    settingError.value = e
   }
   finally {
     settingLoading.value = false
@@ -75,7 +83,7 @@ async function saveSetting() {
       autoNoShowDetection: formAutoNoShowDetection.value,
       disputeAllowedDays: formDisputeAllowedDays.value,
     }
-    const result = await api.upsertPenaltySetting(scopeType.value, scopeId.value, body)
+    const result = await api.upsertPenaltySetting(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), body)
     setting.value = result.data
     success(t('recruitment.penalty.saveButton'))
   }
@@ -89,10 +97,11 @@ async function saveSetting() {
 
 async function loadPenalties() {
   penaltiesLoading.value = true
+  penaltiesError.value = null
   try {
     const result = await api.getScopePenalties(
       scopeType.value,
-      scopeId.value,
+      await resolveScopeNumericId(scopeType.value, scopeId.value),
       penaltiesPage.value,
       penaltiesPageSize.value,
     )
@@ -100,7 +109,9 @@ async function loadPenalties() {
     penaltiesTotalElements.value = result.meta.total
   }
   catch (e) {
-    error(String(e))
+    penalties.value = []
+    penaltiesTotalElements.value = 0
+    penaltiesError.value = e
   }
   finally {
     penaltiesLoading.value = false
@@ -119,35 +130,6 @@ function penaltyStatusSeverity(p: RecruitmentUserPenaltyResponse): string {
   return 'danger'
 }
 
-function openLiftDialog(p: RecruitmentUserPenaltyResponse) {
-  liftingPenalty.value = p
-  liftDialogVisible.value = true
-}
-
-async function submitLift() {
-  if (!liftingPenalty.value) return
-  liftSubmitting.value = true
-  try {
-    const body: LiftPenaltyRequest = { liftReason: 'ADMIN_MANUAL' }
-    const result = await api.liftPenalty(
-      scopeType.value,
-      scopeId.value,
-      liftingPenalty.value.id,
-      body,
-    )
-    const idx = penalties.value.findIndex(p => p.id === liftingPenalty.value!.id)
-    if (idx >= 0) penalties.value[idx] = result.data
-    success(t('recruitment.penalty.liftButton'))
-    liftDialogVisible.value = false
-  }
-  catch (e) {
-    error(String(e))
-  }
-  finally {
-    liftSubmitting.value = false
-  }
-}
-
 async function onPenaltiesPageChange(event: { page: number }) {
   penaltiesPage.value = event.page
   await loadPenalties()
@@ -160,15 +142,29 @@ onMounted(async () => {
 
 <template>
   <div class="container mx-auto max-w-3xl p-4">
+    <!-- 非管理者の URL 直打ち: BE の 403 を権限なしとして出し、フォーム・操作部品・0件表示は出さない -->
+    <template v-if="forbiddenError">
+      <PageHeader :title="t('recruitment.penalty.pageTitle')" />
+      <DashboardErrorState :error="forbiddenError" />
+    </template>
+
+    <template v-else>
     <!-- ペナルティ設定フォーム -->
     <section class="mb-8">
       <PageHeader :title="t('recruitment.penalty.pageTitle')" />
+      <ScopeWaiverLink :scope-type="scopeType" :scope-id="scopeId" />
 
       <div v-if="settingLoading" class="flex justify-center p-8">
         <LoadingBounce />
       </div>
 
+      <DashboardErrorState v-else-if="settingError" :error="settingError" @retry="loadSetting" />
+
       <SectionCard v-else class="flex flex-col gap-4">
+        <p v-if="isNotConfigured" class="text-sm text-gray-500">
+          {{ t('recruitment.penalty.notConfigured') }}
+        </p>
+
         <!-- 有効/無効 -->
         <div class="flex items-center gap-3">
           <InputSwitch v-model="formIsEnabled" input-id="isEnabled" />
@@ -260,11 +256,13 @@ onMounted(async () => {
         <LoadingBounce />
       </div>
 
+      <DashboardErrorState v-else-if="penaltiesError" :error="penaltiesError" @retry="loadPenalties" />
+
       <div
         v-else-if="penalties.length === 0"
         class="rounded border border-dashed p-8 text-center text-gray-500"
       >
-        {{ t('recruitment.label.noListings') }}
+        {{ t('recruitment.penalty.emptyPenalties') }}
       </div>
 
       <div v-else class="flex flex-col gap-3">
@@ -290,52 +288,22 @@ onMounted(async () => {
                 <span v-if="penalty.expiresAt"> ~ {{ penalty.expiresAt }}</span>
               </div>
               <div v-if="penalty.liftReason" class="text-xs text-gray-500">
-                {{ penalty.liftReason }}
+                {{ penalty.liftReason === 'NO_SHOW_WAIVER' ? t('recruitment.waiver.title') : penalty.liftReason }}
               </div>
             </div>
-            <Button
-              v-if="penalty.active && !penalty.liftedAt"
-              :label="t('recruitment.penalty.liftButton')"
-              severity="secondary"
-              size="small"
-              @click="openLiftDialog(penalty)"
-            />
+
           </div>
         </div>
       </div>
 
       <Paginator
-        v-if="penaltiesTotalElements > penaltiesPageSize"
+        v-if="!penaltiesError && penaltiesTotalElements > penaltiesPageSize"
         :rows="penaltiesPageSize"
         :total-records="penaltiesTotalElements"
         class="mt-4"
         @page="onPenaltiesPageChange"
       />
     </section>
-
-    <!-- ペナルティ解除ダイアログ -->
-    <Dialog
-      v-model:visible="liftDialogVisible"
-      :header="t('recruitment.penalty.liftDialog.title')"
-      modal
-      :style="{ width: '360px' }"
-    >
-      <p class="text-sm text-gray-600">
-        {{ t('recruitment.penalty.liftDialog.adminManual') }}
-      </p>
-      <template #footer>
-        <Button
-          :label="t('recruitment.action.cancel')"
-          severity="secondary"
-          @click="liftDialogVisible = false"
-        />
-        <Button
-          :label="t('recruitment.penalty.liftButton')"
-          :loading="liftSubmitting"
-          severity="danger"
-          @click="submitLift"
-        />
-      </template>
-    </Dialog>
+    </template>
   </div>
 </template>

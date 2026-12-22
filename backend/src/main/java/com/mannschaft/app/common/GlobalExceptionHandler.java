@@ -44,7 +44,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * グローバル例外ハンドラー。
@@ -359,6 +358,7 @@ public class GlobalExceptionHandler {
             // 兄弟の SCHEDULE_KEEP_006 等と同じく 409 Conflict が正準（入力不備の 400 ではない）。
             Map.entry("AUTH_032", HttpStatus.CONFLICT), // 退会申請が存在しない状態での取消要求 → 409
             // CMP-261012-0910 多要素認証(2FA)の穴埋め（AUTH_073/074/080/081 は Severity.WARN 既定の 400 のまま）
+            Map.entry("PAYMENT_APPROVAL_001", HttpStatus.CONFLICT), // 購入内容に束縛した再認証の要求
             Map.entry("AUTH_075", HttpStatus.TOO_MANY_REQUESTS), // MFA 試行回数上限 → 429
             Map.entry("AUTH_076", HttpStatus.TOO_MANY_REQUESTS), // メールOTP 再送待ち → 429
             Map.entry("AUTH_077", HttpStatus.TOO_MANY_REQUESTS), // メールOTP 送信回数上限 → 429
@@ -369,6 +369,10 @@ public class GlobalExceptionHandler {
             Map.entry("AUTH_084", HttpStatus.NOT_FOUND),         // 自分の保留が無い → 404
             Map.entry("AUTH_085", HttpStatus.CONFLICT),          // 保留の状態不正 → 409
             Map.entry("AUTH_086", HttpStatus.CONFLICT),          // 保留の参加処理が進行中 → 409
+            // CMP-261021-1339/1338 パスキー再認証
+            Map.entry("AUTH_087", HttpStatus.FORBIDDEN),         // 再認証が必要（未実施・期限切れ・別セッション・別用途）→ 403
+            Map.entry("AUTH_088", HttpStatus.CONFLICT),          // 保護者招待は同意待ちの本人のみ → 409
+            Map.entry("AUTH_089", HttpStatus.FORBIDDEN),         // 承認者は招待先メールのアカウントのみ → 403
             // F03.3 カレンダー同期: 非メンバーの同期トグルは IDOR 対策で 403 ではなく 404（存在秘匿）
             Map.entry("GCAL_010", HttpStatus.NOT_FOUND),
             // F02.5 行動メモ: IDOR 対策で 403 ではなく 404 を返す
@@ -437,6 +441,8 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_105", HttpStatus.FORBIDDEN),         // FRIEND_INSUFFICIENT_PERMISSION
             Map.entry("SOCIAL_106", HttpStatus.NOT_FOUND),         // FRIEND_RELATION_NOT_FOUND
             Map.entry("SOCIAL_107", HttpStatus.NOT_FOUND),         // FRIEND_VISIBILITY_ADMIN_ONLY（越境の存在秘匿で 404。SOCIAL_106 と同値）
+            Map.entry("SOCIAL_108", HttpStatus.CONFLICT),          // FRIEND_NOWAIT_TIMEOUT
+            Map.entry("SOCIAL_114", HttpStatus.CONFLICT),          // FRIEND_FOLLOW_OPERATION_INVALID
             Map.entry("SOCIAL_109", HttpStatus.FORBIDDEN),         // FRIEND_FEATURE_DISABLED
             // F01.5 フレンドフォルダ
             Map.entry("SOCIAL_110", HttpStatus.NOT_FOUND),         // FRIEND_FOLDER_NOT_FOUND
@@ -461,6 +467,7 @@ public class GlobalExceptionHandler {
             Map.entry("SOCIAL_007", HttpStatus.NOT_FOUND),         // FOLLOW_NOT_FOUND
             Map.entry("SOCIAL_009", HttpStatus.FORBIDDEN),         // FOLLOW_LIST_NOT_PUBLIC（対象ユーザーの存在は既知・一覧のみ非公開）
             Map.entry("SOCIAL_010", HttpStatus.NOT_FOUND),         // FOLLOW_USER_NOT_FOUND
+            Map.entry("SOCIAL_011", HttpStatus.FORBIDDEN),         // FOLLOW_BLOCKED_BY_SELF（自分がブロックしている相手。CMP-261008-1704）
             // F04.10 組織委員会
             Map.entry("COMMITTEE_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("COMMITTEE_MEMBER_NOT_FOUND", HttpStatus.NOT_FOUND),
@@ -515,6 +522,7 @@ public class GlobalExceptionHandler {
             Map.entry("SCHOOL_HOMEROOM_ALREADY_EXISTS", HttpStatus.CONFLICT),
             Map.entry("SCHOOL_DAILY_RECORD_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_DAILY_RECORD_DUPLICATE", HttpStatus.CONFLICT),
+            Map.entry("SCHOOL_INITIAL_ATTENDANCE_SAVE_CONFLICT", HttpStatus.CONFLICT),
             Map.entry("SCHOOL_PERIOD_RECORD_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_FAMILY_NOTICE_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("SCHOOL_FAMILY_NOTICE_ALREADY_APPLIED", HttpStatus.CONFLICT),
@@ -672,6 +680,9 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_045", HttpStatus.FORBIDDEN),                   // SELF_REVIEW_FORBIDDEN
             Map.entry("SHIFT_046", HttpStatus.CONFLICT),                    // MOVE_SOURCE_NOT_ASSIGNED
             Map.entry("SHIFT_048", HttpStatus.CONFLICT),                    // REQUEST_DATE_MOVE_CONFIRMATION_REQUIRED
+            // CMP-261203-1211 PR-2: アーカイブ解除の期限切れ・未公開は、シフト表の状態による競合 → 409
+            Map.entry("SHIFT_051", HttpStatus.CONFLICT),                    // UNARCHIVE_PERIOD_EXPIRED
+            Map.entry("SHIFT_052", HttpStatus.CONFLICT),                    // NEVER_PUBLISHED_SCHEDULE_CANNOT_UNARCHIVE
             // F08.7 シフト予算 (Phase 9-α: 逆算 API)
             Map.entry("SHIFT_BUDGET_001", HttpStatus.SERVICE_UNAVAILABLE),  // FEATURE_DISABLED
             Map.entry("SHIFT_BUDGET_002", HttpStatus.BAD_REQUEST),          // EMPTY_POSITION_LIST
@@ -708,7 +719,15 @@ public class GlobalExceptionHandler {
             // F08.7 シフト予算 (Phase 10-β: 通知失敗リトライ + 失敗イベント管理)
             Map.entry("SHIFT_BUDGET_030", HttpStatus.NOT_FOUND),            // FAILED_EVENT_NOT_FOUND (IDOR 対策で 404)
             Map.entry("SHIFT_BUDGET_031", HttpStatus.CONFLICT),             // FAILED_EVENT_NOT_RETRIABLE
-            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // MONTH_NOT_ENDED（当月・未来月の月次締め）
+            // CMP-261021-0657 → CMP-260909-2152: 締め期間が未終了（036 は欠番）
+            Map.entry("SHIFT_BUDGET_032", HttpStatus.CONFLICT),             // CLOSE_PERIOD_NOT_ENDED
+            Map.entry("SHIFT_BUDGET_033", HttpStatus.CONFLICT),             // ALERT_ALREADY_ACKNOWLEDGED (CMP-260910-1607)
+            Map.entry("SHIFT_BUDGET_034", HttpStatus.CONFLICT),             // CONFIRMED_CONSUMPTIONS_POSTED (CMP-260910-1558)
+            Map.entry("SHIFT_BUDGET_035", HttpStatus.CONFLICT),             // NO_CONFIRMED_CONSUMPTIONS (CMP-260910-1558)
+            // CMP-260909-2152: 組織の締め日と締め期間（036・039 は欠番）
+            Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
+            Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT
+            Map.entry("SHIFT_BUDGET_040", HttpStatus.CONFLICT),             // CLOSE_PERIOD_BOUNDARY_CHANGED (CMP-260909-2152 r18。main の 034 と衝突したため 040 へ繰り上げ)
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -822,6 +841,7 @@ public class GlobalExceptionHandler {
             Map.entry("FILE_SHARING_017", HttpStatus.FORBIDDEN),             // DOWNLOAD_DISABLED（DL 禁止フラグ → 403。閲覧は通し DL URL 発行のみ拒否）
             Map.entry("FILE_SHARING_018", HttpStatus.GONE),                  // LINK_INACTIVE（手動失効した公開リンク → 410 Gone）
             Map.entry("FILE_SHARING_019", HttpStatus.FORBIDDEN),             // LINK_DOWNLOAD_NOT_ALLOWED（DL 未許可リンク → 403）
+            Map.entry("FILE_SHARING_021", HttpStatus.FORBIDDEN),             // LINK_MEMBERS_ONLY_TEAM（CMP-261124-0159 非公開チームのファイルに共有リンクを発行しない → 403）
             // FILE_SHARING_020 (LINK_EXPIRY_INVALID) は Severity.WARN 既定の 400 のまま（発行時バリデーション）
             // 認可監査(Wave6 ロットG): F05.5 ファイル共有の残り未登録分。003(バージョン)/004(権限)/
             // 005(スター)/006(コメント)/008(タグ)は各 Service の findById 直後に認可チェックする実装
@@ -870,6 +890,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_033", HttpStatus.CONFLICT),                      // TODO_ALREADY_LINKED（連携重複 → 409）
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
+            Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
             // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
@@ -931,6 +952,7 @@ public class GlobalExceptionHandler {
             Map.entry("TOUR_048", HttpStatus.CONFLICT),               // ROSTER_DEADLINE_PASSED（締切後ロック・409）
             Map.entry("TOUR_049", HttpStatus.FORBIDDEN),              // ROSTER_MANAGE_FORBIDDEN（主催組織 ADMIN 限定）
             Map.entry("TOUR_050", HttpStatus.NOT_FOUND),              // UNIFORM_SET_NOT_FOUND（IDOR 対策で 404）
+            Map.entry("TOUR_064", HttpStatus.CONFLICT),               // ROSTER_PLAYER_ALREADY_REGISTERED（相手チームが提出済みの選手・409）
             Map.entry("TOUR_051", HttpStatus.NOT_FOUND),              // SUBMISSION_REQ_NOT_FOUND（IDOR 対策で 404）
             Map.entry("TOUR_052", HttpStatus.FORBIDDEN),              // SUBMISSION_REQ_MANAGE_FORBIDDEN
             Map.entry("TOUR_053", HttpStatus.FORBIDDEN),              // SUBMISSION_REQ_VIEW_FORBIDDEN
@@ -1215,10 +1237,11 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_013", HttpStatus.CONFLICT),        // 立替が既に精算済み（重複確認防止・02_api §10 ADVANCE_ALREADY_SETTLED）
             Map.entry("MEMBERSHIP_BILLING_014", HttpStatus.CONFLICT),        // 協会請求の配信で受信者ゼロ（チーム ADMIN 不在・02_api §7 PAYMENT_REQUEST_NO_RECIPIENTS / INVALID_STATUS と分離）
             // F08.9 P5 継続課金（02_api §4）
-            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / IDOR 秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
+            Map.entry("MEMBERSHIP_BILLING_015", HttpStatus.NOT_FOUND),       // 継続課金が見つからない / 無権原（受益者本人を含む）も不在と完全一致で秘匿（02_api §4 SUBSCRIPTION_NOT_FOUND）
             Map.entry("MEMBERSHIP_BILLING_016", HttpStatus.CONFLICT),        // 継続課金が ACTIVE でない（スキップ/再開不可・02_api §4.3 SUBSCRIPTION_NOT_ACTIVE）
             Map.entry("MEMBERSHIP_BILLING_017", HttpStatus.CONFLICT),        // 継続課金が既に今月スキップ済み（二重スキップ防止・02_api §4.3 SUBSCRIPTION_ALREADY_SKIPPED）
-            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 継続課金の操作者がサブスク所有者でない（IDOR・03_security §1 SUBSCRIPTION_NOT_AUTHORIZED）
+            // MEMBERSHIP_BILLING_018 は非推奨・未使用（CMP-261203-2305）。継続課金の無権原は不在と完全一致の 015（404）へ統一した。
+            Map.entry("MEMBERSHIP_BILLING_018", HttpStatus.FORBIDDEN),       // 非推奨・未使用（互換のため残置・旧 SUBSCRIPTION_NOT_AUTHORIZED）
             Map.entry("MEMBERSHIP_BILLING_019", HttpStatus.CONFLICT),        // 加入対象が継続課金項目でない（02_api §4.1 SUBSCRIPTION_ITEM_NOT_RECURRING）
             Map.entry("MEMBERSHIP_BILLING_020", HttpStatus.CONFLICT),        // 継続課金加入に支払い方法が未保存（SetupIntent 導線へ・02_api §4.1 SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED）
             Map.entry("MEMBERSHIP_BILLING_021", HttpStatus.CONFLICT),        // 同一受益者・項目に有効な継続課金が既存（二重加入防止・02_api §4.1 SUBSCRIPTION_ALREADY_EXISTS）
@@ -1226,6 +1249,8 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_BILLING_023", HttpStatus.PAYMENT_REQUIRED), // 保存済みカードが off-session 初回課金に使えない（R2-1・02_api §4.1 SUBSCRIPTION_OFF_SESSION_AUTHENTICATION_REQUIRED）
             Map.entry("MEMBERSHIP_BILLING_024", HttpStatus.CONFLICT),        // Idempotency-Key の別要求への再利用
             Map.entry("MEMBERSHIP_BILLING_025", HttpStatus.NOT_FOUND),       // checkout 状態なし/参照権限なし（IDOR 秘匿）
+            Map.entry("MEMBERSHIP_BILLING_026", HttpStatus.CONFLICT),        // 期末解約の予約中のため加入し直し・再開できない（CMP-261203-1520 SUBSCRIPTION_ENDING_AT_PERIOD_END）
+            Map.entry("MEMBERSHIP_BILLING_027", HttpStatus.CONFLICT),        // 利用者の期末解約を処理中（意図が残存）のためスキップ・再開できない（CMP-261203-2043 SUBSCRIPTION_CANCEL_IN_PROGRESS）
             // セキュリティインシデント（GDPR Article 33）
             Map.entry("SEC_INCIDENT_001", HttpStatus.NOT_FOUND),             // SECURITY_INCIDENT_NOT_FOUND（IDOR 対策で 404）
             // F08.10 試合記録・分析（03 §C.4/C.6: 不在/越境/親子不一致は 404、権限不足は 403、検証系は 400）
@@ -1491,6 +1516,10 @@ public class GlobalExceptionHandler {
             Map.entry("CHART_005", HttpStatus.NOT_FOUND),                 // INTAKE_FORM_TEMPLATE_NOT_FOUND
             Map.entry("CHART_006", HttpStatus.NOT_FOUND),                 // RECORD_TEMPLATE_NOT_FOUND
             Map.entry("CHART_019", HttpStatus.NOT_FOUND),                 // INTAKE_FORM_NOT_FOUND
+            // CMP-261205-2114: カルテの顧客がチームに在籍する有効な正式メンバーでない（存在しない利用者も同一）→ 422
+            Map.entry("CHART_015", HttpStatus.UNPROCESSABLE_ENTITY),      // CUSTOMER_NOT_IN_TEAM
+            // CMP-261206-1753: カルテの担当者がチームの管理者として在籍する有効な利用者でない（存在しない利用者も同一）→ 422
+            Map.entry("CHART_022", HttpStatus.UNPROCESSABLE_ENTITY),      // STAFF_NOT_IN_TEAM
             // 認可根治戦役 Wave 2 トランシェ2B: F07.2 performance の *_NOT_FOUND は、対象エンティティが
             // 自チーム外（BOLA）の場合にも同一コードで返す存在秘匿の要。Severity.WARN 既定の 400 のままだと
             // IDOR 秘匿の慣例（他ドメイン同様）に反するため 404 へ上書きする。
@@ -1736,6 +1765,7 @@ public class GlobalExceptionHandler {
             Map.entry("BUDGET_009", HttpStatus.NOT_FOUND),               // 取引不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_010", HttpStatus.NOT_FOUND),               // 報告書不在／越境（IDOR 秘匿 → 404）
             Map.entry("BUDGET_021", HttpStatus.NOT_FOUND),               // 添付ファイル不在／越境（IDOR 秘匿 → 404）
+            Map.entry("BUDGET_024", HttpStatus.CONFLICT),                // CMP-260909-2152: 期間が未締め
             // 認可根治戦役 Wave3-B9: membership 会員証停止/再開・CheckinLocation は entity 由来 scope 認可。
             Map.entry("MEMBERSHIP_001", HttpStatus.NOT_FOUND),           // 会員証不在（IDOR 秘匿 → 404）
             Map.entry("MEMBERSHIP_019", HttpStatus.NOT_FOUND),           // 拠点不在／越境（IDOR 秘匿 → 404）
@@ -1772,15 +1802,14 @@ public class GlobalExceptionHandler {
             Map.entry("TRANSLATION_002", HttpStatus.NOT_FOUND),          // TRANSLATION_NOT_FOUND（scope束縛・IDOR秘匿→404）
             Map.entry("TRANSLATION_009", HttpStatus.NOT_FOUND),          // ASSIGNMENT_NOT_FOUND（translation/scope束縛・IDOR秘匿→404）
             // 認可根治戦役 Wave3-B7: cms（ブログ）の *_NOT_FOUND は、対象エンティティが自スコープ外
-            // （BOLA・revisionId/shareId が postId 配下でない場合を含む）でも同一コードで返す存在秘匿の要。
+            // （BOLA・revisionId が postId 配下でない場合を含む）でも同一コードで返す存在秘匿の要。
             // Severity.WARN 既定の 400 のままだと IDOR 秘匿の慣例（他ドメイン同様）に反するため 404 へ上書きする。
             Map.entry("CMS_001", HttpStatus.NOT_FOUND),                  // POST_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_002", HttpStatus.NOT_FOUND),                  // TAG_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_003", HttpStatus.NOT_FOUND),                  // SERIES_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("CMS_004", HttpStatus.NOT_FOUND),                  // REVISION_NOT_FOUND（親post不一致BOLA → 404）
-            Map.entry("CMS_019", HttpStatus.NOT_FOUND),                  // SHARE_NOT_FOUND（親post不一致BOLA → 404）
             // 認可監査 Wave6 ロットC: F06.1 CMS・ブログの残り未登録分。
-            //  - CMS_006/008/010/013/021 は重複・状態遷移違反・既に公開済み・既にリアクション済み等の状態競合 → 409
+            //  - CMS_006/008/010/021 は重複・状態遷移違反・既に公開済み・既にリアクション済み等の状態競合 → 409
             //  - CMS_012（ソーシャルプロフィール名義記事の共有不可）は書込禁止リソースへの操作拒否 → 403
             //    （TODO_073 SYSTEM_LABEL_IMMUTABLE と同じ流儀）
             //  - CMS_022（リアクション不在）/024（チーム不在）/025（組織不在）は not-found → 404
@@ -1788,18 +1817,30 @@ public class GlobalExceptionHandler {
             Map.entry("CMS_005", HttpStatus.CONFLICT),                   // DUPLICATE_SLUG（同一スコープの slug 重複）
             Map.entry("CMS_006", HttpStatus.CONFLICT),
             Map.entry("CMS_008", HttpStatus.CONFLICT),
+            Map.entry("CMS_009", HttpStatus.CONFLICT),                   // VERSION_CONFLICT（記事の楽観ロック。PUT・自動保存）
             Map.entry("CMS_010", HttpStatus.CONFLICT),
             Map.entry("CMS_012", HttpStatus.FORBIDDEN),
-            Map.entry("CMS_013", HttpStatus.CONFLICT),
             Map.entry("CMS_021", HttpStatus.CONFLICT),
             Map.entry("CMS_022", HttpStatus.NOT_FOUND),
             Map.entry("CMS_023", HttpStatus.CONFLICT),
             Map.entry("CMS_024", HttpStatus.NOT_FOUND),
             Map.entry("CMS_025", HttpStatus.NOT_FOUND),
-            // CMS_026（予約公開待ち記事の共有不可・issue #2616）は記事の状態と操作の競合 → 409
-            Map.entry("CMS_026", HttpStatus.CONFLICT),
+            // CMS_013・019・026（旧共有 API）は欠番（CMP-261216-1649 で撤去。番号は再利用しない）
             // CMS_027（自動採番 slug の割り当てが同時作成と競合し続けた）は再送で解消する競合 → 409
             Map.entry("CMS_027", HttpStatus.CONFLICT),
+            // CMS_028（記事作成・複製がデッドロックの再試行上限に達した）は一時的な混雑 → 503（再送で解消）
+            Map.entry("CMS_028", HttpStatus.SERVICE_UNAVAILABLE),
+            // CMS_029（閲覧できない状態の記事へのプレビュー発行）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_029", HttpStatus.CONFLICT),
+            // CMS_030（公開中・アーカイブ済みの記事への自動保存・CMP-261206-0729）は記事の状態と操作の競合 → 409
+            Map.entry("CMS_030", HttpStatus.CONFLICT),
+            // CMP-261207-0834 掲載申請: CMS_031（有料記事の申請不可）・CMS_032（審査待ちの重複）・
+            // CMS_034（承認時に申請者が掲載先を脱退済み）は状態と操作の競合 → 409、
+            // CMS_033（申請の不存在。他人・審査権の無い申請も同一に畳む）は存在秘匿の 404
+            Map.entry("CMS_031", HttpStatus.CONFLICT),
+            Map.entry("CMS_032", HttpStatus.CONFLICT),
+            Map.entry("CMS_033", HttpStatus.NOT_FOUND),
+            Map.entry("CMS_034", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave3-B12notif: confirmable notification（F04.9）の NOT_FOUND は存在秘匿の 404。
             // Severity.WARN 既定の 400 のままだと存在有無が漏れる（他ドメイン同様の慣例に合わせて上書き）。
             // CMP-260923-0954 W3b: 他スコープの通知 ID は不在 ID と同一の NOT_FOUND に畳むため、
@@ -1833,6 +1874,8 @@ public class GlobalExceptionHandler {
             Map.entry("TICKET_020", HttpStatus.CONFLICT),
             Map.entry("TICKET_021", HttpStatus.CONFLICT),
             Map.entry("TICKET_022", HttpStatus.CONFLICT),
+            // 陣 A2b: 期限後の消化（ACTIVE のまま期限を過ぎた冊）も状態競合として 409。
+            Map.entry("TICKET_029", HttpStatus.CONFLICT),
             // 認可根治戦役 Wave7: service（F07.1 カスタムフィールド定義・設定、テンプレート）は
             // teamId/organizationId 束縛で fetch した entity 由来スコープで認可する。他スコープの
             // ID を自スコープの scopeId で叩いた場合（BOLA）も同一コードで返す存在秘匿の要のため 404
@@ -1853,6 +1896,9 @@ public class GlobalExceptionHandler {
             Map.entry("SERVICE_RECORD_014", HttpStatus.FORBIDDEN),       // REACTION_NOT_ENABLED
             // 自分以外の記録へのリアクションは対象の存在を知った上での権限不足 → 403
             Map.entry("SERVICE_RECORD_015", HttpStatus.FORBIDDEN),       // NOT_OWN_RECORD
+            // CMP-261216-1048: 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない → 422
+            //（カルテの CHART_022 と同じ判定・同じ扱い。存在しない利用者も同じ 422 にして利用者の有無を漏らさない）。
+            Map.entry("SERVICE_RECORD_023", HttpStatus.UNPROCESSABLE_ENTITY), // STAFF_NOT_IN_TEAM
             // 認可根治戦役 Wave7: proxyvote（F08.3 議案の投票開始/終了）は motionId → session の
             // entity 由来スコープで認可する。存在しない／越境の議案・セッションは同一コードで
             // 秘匿するため 404（Severity.WARN 既定の 400 を上書き）。
@@ -1893,10 +1939,10 @@ public class GlobalExceptionHandler {
             // F02.6 お知らせウィジェット §「認可・可視性」: 不在／非帰属／不可視をすべて
             // ANNOUNCE_001 に畳んで存在を秘匿し、権限不足は ANNOUNCE_002 で 403 を返す契約。
             Map.entry("ANNOUNCE_001", HttpStatus.NOT_FOUND),             // 不在・非帰属・不可視を畳んだ存在秘匿 → 404
-            Map.entry("ANNOUNCE_002", HttpStatus.FORBIDDEN),             // 操作権限なし（著者でも ADMIN でもない）→ 403
+            Map.entry("ANNOUNCE_002", HttpStatus.FORBIDDEN),             // 操作権限なし（著者でも ADMIN でもない。お知らせ化は除く）→ 403
             Map.entry("ANNOUNCE_003", HttpStatus.CONFLICT),              // 同一コンテンツの重複登録 → 409
             Map.entry("ANNOUNCE_004", HttpStatus.CONFLICT),              // ピン留め上限（5件）到達 → 409
-            Map.entry("ANNOUNCE_006", HttpStatus.NOT_FOUND),             // 対象コンテンツ不在 → 404
+            Map.entry("ANNOUNCE_006", HttpStatus.NOT_FOUND),             // 対象コンテンツ不在（お知らせ化の元の他スコープ・個人ブログ・作成資格なしも畳む。CMP-261202-1137）→ 404
             Map.entry("ANNOUNCE_008", HttpStatus.NOT_FOUND),             // テンプレート不在 → 404
             Map.entry("ANNOUNCE_009", HttpStatus.FORBIDDEN),             // テンプレート操作権限なし → 403
             Map.entry("ANNOUNCE_010", HttpStatus.CONFLICT),              // テンプレート上限超過 → 409
@@ -1918,7 +1964,11 @@ public class GlobalExceptionHandler {
             Map.entry("TEAM_070", HttpStatus.NOT_FOUND), // F01.2.1 §11 申請・招待・加盟が見つかりません
             Map.entry("TEAM_071", HttpStatus.CONFLICT), // F01.2.1 §11 この申請・招待はすでに処理されています
             Map.entry("TEAM_072", HttpStatus.BAD_REQUEST), // F01.2.1 §11 指定したチームグループは選択できません
-            Map.entry("TEAM_073", HttpStatus.CONFLICT), // slug 自動採番失敗（候補枯渇／同時作成の競合）
+            // CMP-261124-0159 チーム公開範囲によるコンテンツ閲覧上限（F01.2 02）: 非公開チームへのサポーター追加の拒否は 403、
+            // 公開→メンバー限定の変更で外れる確認（confirmSupporterRemoval）が無いときは 409（何も変更しない）
+            Map.entry("TEAM_073", HttpStatus.FORBIDDEN), // メンバー限定のチームにはサポーターを追加できません
+            Map.entry("TEAM_074", HttpStatus.CONFLICT), // 公開範囲をメンバー限定にするには確認が必要です
+            Map.entry("TEAM_075", HttpStatus.CONFLICT), // slug 自動採番失敗（候補枯渇／同時作成の競合）
             Map.entry("ORG_071", HttpStatus.CONFLICT), // slug 自動採番失敗（候補枯渇／同時作成の競合）
             Map.entry("BROADCAST_006", HttpStatus.BAD_REQUEST), // F01.2.1 §11 指定したチームグループは選択できません
             Map.entry("BROADCAST_007", HttpStatus.BAD_REQUEST), // F01.2.1 §11 この組織ではチームグループ機能が無効です
@@ -1963,6 +2013,7 @@ public class GlobalExceptionHandler {
             Map.entry("RECRUITMENT_308", HttpStatus.CONFLICT),           // CANCELLATION_FEE_MISMATCH → 409
             // F03.11.1 §10.1: 徴収済み（PAID）への免除は「免除」ではなく「返金」の話であり、状態遷移違反 → 409。
             Map.entry("RECRUITMENT_315", HttpStatus.CONFLICT),           // CANCELLATION_FEE_ALREADY_PAID → 409
+            Map.entry("RECRUITMENT_320", HttpStatus.CONFLICT),           // CANCELLATION_POLICY_IN_USE → 409
             // F03.11 市（募集）ErrorCodeHttpStatusDeclarationGuardTest 是正（ロットA）:
             // 募集本体・テンプレート・NO_SHOW記録・ペナルティの不在（IDOR 秘匿含む）→ 404。
             // 全 throw 元（RecruitmentListingService/RecruitmentParticipantService/
@@ -2025,6 +2076,7 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_020", HttpStatus.CONFLICT),           // ATTACHMENT_NOT_DELETABLE
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
+            Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2039,6 +2091,9 @@ public class GlobalExceptionHandler {
             Map.entry("ACTIVITY_009", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_022", HttpStatus.CONFLICT),
             Map.entry("ACTIVITY_023", HttpStatus.CONFLICT),
+            // CMP-261201-2347 A4-5: 添付の検証。他スコープ・不在・閲覧不可の添付は 403、記録の添付外は 404（重複 ACTIVITY_028 は既定 400）
+            Map.entry("ACTIVITY_026", HttpStatus.FORBIDDEN),             // ATTACHMENT_NOT_ALLOWED
+            Map.entry("ACTIVITY_027", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND
 
             // F02.2 ダッシュボード: チャットフォルダの不在/所有者不一致・アイテム不在は 404/403、
             // 同名フォルダ重複は 409（Severity.WARN 既定 400 を上書き）
@@ -2129,6 +2184,9 @@ public class GlobalExceptionHandler {
             Map.entry("PARKING_027", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_STATUS
             Map.entry("PARKING_028", HttpStatus.CONFLICT),               // INVALID_SUBLEASE_APPLICATION_STATUS
             Map.entry("PARKING_031", HttpStatus.FORBIDDEN),              // NOT_OWN_ASSIGNMENT（存在は隠さず権限拒否）
+            Map.entry("PARKING_036", HttpStatus.FORBIDDEN),              // VISITOR_SELF_APPROVAL_FORBIDDEN（自分の予約の承認。存在秘匿は PARKING_006 が先に担う）
+            Map.entry("PARKING_037", HttpStatus.FORBIDDEN),              // VISITOR_SELF_CHECK_IN_DISABLED（本人の予約にのみ返す。存在秘匿は PARKING_006 が先に担う）
+            Map.entry("PARKING_038", HttpStatus.FORBIDDEN),              // VISITOR_CANCEL_MANAGER_ONLY（本人の予約にのみ返す。他人の予約の取消は COMMON_002 が先に担う）
 
             // F02.5 ポイっとメモ: メモ/添付/音声同意の不在は既存 QM_010 の流儀（BOLA 秘匿）に揃え 404、
             // 変換済み・タグ使用中・同名重複は状態競合のため 409
@@ -2192,6 +2250,7 @@ public class GlobalExceptionHandler {
             Map.entry("SEAL_005", HttpStatus.NOT_FOUND),                    // STAMP_LOG_NOT_FOUND
             Map.entry("SEAL_006", HttpStatus.CONFLICT),                     // ALREADY_REVOKED
             Map.entry("SEAL_009", HttpStatus.CONFLICT),                     // SEAL_DELETED
+            Map.entry("SEAL_011", HttpStatus.TOO_MANY_REQUESTS),            // REGENERATE_RATE_LIMITED（1 時間 3 回。A4-5 T9）
 
             // F04.3 プッシュ通知: 通知/購読不在は404。購読の重複登録は409。
             Map.entry("NOTIFICATION_001", HttpStatus.NOT_FOUND),            // NOTIFICATION_NOT_FOUND
@@ -2225,6 +2284,7 @@ public class GlobalExceptionHandler {
             // 固定しており、既定 WARN=400 のままが正しい。
             Map.entry("SIGNAGE_003", HttpStatus.NOT_FOUND),                 // スロット不在
             Map.entry("SIGNAGE_005", HttpStatus.NOT_FOUND),                 // トークン不在
+            Map.entry("SIGNAGE_009", HttpStatus.FORBIDDEN),                 // CMP-261124-0159 非公開チームの画面へのトークン発行拒否
 
             // スキル・資格管理: 資格不在は404。重複登録・楽観ロック不一致・承認対象外ステータスは
             // 409。SKILL_001 は「カテゴリ不在」「名称重複」「非アクティブカテゴリ」の3意味で割れて
@@ -2360,6 +2420,8 @@ public class GlobalExceptionHandler {
             Map.entry("MEMBERSHIP_POSITION_ACTIVE_EXISTS", HttpStatus.CONFLICT),
             Map.entry("MEMBERSHIP_POSITION_NOT_FOUND", HttpStatus.NOT_FOUND),
             Map.entry("MEMBERSHIP_POSITION_CATALOG_NOT_FOUND", HttpStatus.NOT_FOUND),
+            // 戦役 Z-A PR2: 運営アカウント（SYSTEM_ADMIN）はテナントに所属できない。
+            Map.entry("MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN", HttpStatus.FORBIDDEN),
 
             // 認可監査 Wave6 ロットE: 備品管理（EquipmentErrorCode）の残り未登録分。
             // EQUIPMENT_009（SCOPE_MISMATCH）は廃止。他備品の貸出記録は不在と同一の EQUIPMENT_002 で返す（CMP-260821-1027）。
@@ -2476,6 +2538,7 @@ public class GlobalExceptionHandler {
             Map.entry("MODERATION_001", HttpStatus.NOT_FOUND),           // REPORT_NOT_FOUND
             Map.entry("MODERATION_002", HttpStatus.CONFLICT),            // REPORT_ALREADY_EXISTS
             Map.entry("MODERATION_004", HttpStatus.CONFLICT),            // INVALID_REPORT_STATUS
+            Map.entry("MODERATION_007", HttpStatus.TOO_MANY_REQUESTS),
             Map.entry("MODERATION_005", HttpStatus.NOT_FOUND),           // REPORT_TARGET_NOT_FOUND
             // MODERATION_003（自分のコンテンツは通報不可）は入力制約寄りのため見送り（既定 400 のまま）。
 
@@ -2521,6 +2584,8 @@ public class GlobalExceptionHandler {
             Map.entry("NC_002", HttpStatus.PAYMENT_REQUIRED),            // CREDIT_INSUFFICIENT（残高不足・課金ゲート）
             Map.entry("NC_003", HttpStatus.NOT_FOUND),                   // PURCHASE_NOT_FOUND
             // NC_004（Stripe Checkout Session 作成失敗）は Severity.ERROR 既定の 500 のため変更なし。
+            Map.entry("NC_005", HttpStatus.NOT_FOUND),
+            Map.entry("NC_006", HttpStatus.CONFLICT),
 
             // 村コミュニティ機能（VillageErrorCode）: VILLAGE_003（村名重複）/ VILLAGE_005
             // （スラッグ重複）を 409 に統一する。従来は設計書 F17.1_village_community.md §10 が
@@ -2538,6 +2603,7 @@ public class GlobalExceptionHandler {
             // ユーザーブロック機能（UserErrorCode）。
             Map.entry("USER_001", HttpStatus.CONFLICT),                  // 既にブロック済み
             Map.entry("USER_002", HttpStatus.NOT_FOUND),                 // ブロックが見つからない
+            Map.entry("USER_004", HttpStatus.NOT_FOUND),                 // ブロック相手が有効でない（不在・退会申請中・凍結など。CMP-261008-1704）
             // USER_003（自分自身はブロック不可）は入力制約寄りのため見送り（既定 400 のまま）。
 
             // 施設機能（VenueErrorCode）。
@@ -2591,6 +2657,9 @@ public class GlobalExceptionHandler {
             // Gate 基盤工事③: @RequireFeature ゲート拒否は Severity.WARN 既定の 400 ではなく
             // 403 FORBIDDEN（マスター裁可済み）。
             Map.entry("FEATURE_GATE_001", HttpStatus.FORBIDDEN),
+            // 陣 A4-7: 範囲外機能の表示版。取得時と保存時で開閉が違えば 409、ヘッダの欠落・不正は 400。
+            Map.entry("FEATURE_GATE_002", HttpStatus.CONFLICT),
+            Map.entry("FEATURE_GATE_003", HttpStatus.BAD_REQUEST),
 
             // 柱②-2 販促プロビジョニング（試練・.claude/campaigns/2026-09-01-org-governance.md）:
             // 招待不在／メール不一致は状態秘匿のため404/403、期限切れ・取消済・二重承諾競合は409、
@@ -2630,6 +2699,7 @@ public class GlobalExceptionHandler {
             Map.entry("PRICE_REVISION_016", HttpStatus.NOT_FOUND),  // REVISION_NOT_FOUND AC-55/56/102
             Map.entry("PRICE_REVISION_017", HttpStatus.CONFLICT),   // LOCK_VERSION_CONFLICT AC-76/103/115
             Map.entry("PRICE_REVISION_018", HttpStatus.CONFLICT),   // STATE_CONFLICT AC-77/78/94/95/105/106/116
+            Map.entry("PRICE_REVISION_023", HttpStatus.CONFLICT),   // REVISION_ORDER_CONFLICT
             Map.entry("PRICE_REVISION_020", HttpStatus.CONFLICT),   // PROVISION_IN_PROGRESS AC-104/131
             // CMP-260920-1040 F04.9 確認通知「宛先指定」（軍議第8版確定稿 §3.3・§4・AC-36）。
             // TARGETS_EMPTY / TARGETS_AND_GROUP_BOTH_SPECIFIED / DEADLINE_IN_PAST は
@@ -2640,6 +2710,10 @@ public class GlobalExceptionHandler {
             Map.entry("CONFIRMABLE_NOTIFICATION_GROUP_NAME_DUPLICATE", HttpStatus.CONFLICT),
             // NC_002（NotificationCreditErrorCode.CREDIT_INSUFFICIENT）と同じ 402 課金ゲートに統一する。
             Map.entry("CONFIRMABLE_NOTIFICATION_CREDIT_INSUFFICIENT", HttpStatus.PAYMENT_REQUIRED),
+            // CMP-261126-1558: 確認通知の下書き。他人・他スコープも不在と同じ 404（存在秘匿）、上限・版競合は 409。
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_NOT_FOUND", HttpStatus.NOT_FOUND),
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_LIMIT_EXCEEDED", HttpStatus.CONFLICT),
+            Map.entry("CONFIRMABLE_NOTIFICATION_DRAFT_VERSION_CONFLICT", HttpStatus.CONFLICT),
             // CMP-261113-1507: F02.7 マイルストーンロック（専用ハンドラ handleMilestoneLocked と同じ 423）。
             Map.entry("MILESTONE_LOCKED", HttpStatus.LOCKED),
             // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
@@ -2761,6 +2835,34 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
                 new com.mannschaft.app.shift.ShiftHourlyRateMissingErrorResponse(
                         ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getMissingHourlyRates()));
+    }
+
+    /**
+     * CMP-261125-2115: 同じシフト表内で時間が重なる割当（SHIFT_042・409）。重なる相手の枠を
+     * {@code error.details.conflicts} で返す。4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shift.ShiftAssignmentOverlapException.class)
+    public ResponseEntity<com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse> handleShiftAssignmentOverlap(
+            com.mannschaft.app.shift.ShiftAssignmentOverlapException ex) {
+        log.warn("ShiftAssignmentOverlapException: conflictCount={}", ex.getConflicts().size());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shift.ShiftAssignmentOverlapErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()), ex.getConflicts()));
+    }
+
+    /**
+     * CMP-260910-1607 ③: 確認済みの予算警告への再確認（SHIFT_BUDGET_033・409）。既存の確認者・確認時刻を details で返す。
+     * 4xx のため error_reports への記録はしない。
+     */
+    @ExceptionHandler(com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException.class)
+    public ResponseEntity<com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse>
+            handleBudgetAlertAlreadyAcknowledged(
+                    com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException ex) {
+        log.warn("BudgetAlertAlreadyAcknowledgedException: code={}", ex.getErrorCode().getCode());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(
+                new com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedErrorResponse(
+                        ex.getErrorCode().getCode(), resolveMessage(ex.getErrorCode()),
+                        ex.getAcknowledgedBy(), ex.getAcknowledgedByName(), ex.getAcknowledgedAt()));
     }
 
     /**
@@ -2915,10 +3017,10 @@ public class GlobalExceptionHandler {
         ResponseStatusException rse = findResponseStatusExceptionCause(ex);
         boolean notFound = rse != null && rse.getStatusCode().value() == HttpStatus.NOT_FOUND.value();
 
-        // (2) team/organization のスコープ識別子パス変数に非数値 slug が渡り、解決に失敗したケース。
+        // (2) team/organization の slug 解決を許す @PathVariable に非数値 slug が渡り、解決に失敗したケース。
         //     {@link ScopeSlugIdConverter} は不在 slug で 404 を投げるが、Spring の型変換フォールバック
         //     （既定 Long エディタ）が例外を握り潰して NumberFormatException 化するため、原因連鎖からは
-        //     404 意図が失われる。ここでパス変数名と値から補完し、400 でなく 404 を返す。
+        //     404 意図が失われる。ここでパターン上の位置（許可リスト）と値から補完し、400 でなく 404 を返す。
         if (!notFound && isUnresolvedScopeSlug(ex)) {
             notFound = true;
         }
@@ -2935,22 +3037,22 @@ public class GlobalExceptionHandler {
                 .body(localized(CommonErrorCode.COMMON_001));
     }
 
-    /** team / organization のスラッグ解決に使うパス変数名。 */
-    private static final Set<String> SCOPE_ID_PATH_VARS = Set.of("organizationId", "orgId", "teamId");
-
     /**
-     * スコープ識別子（team/organization）のパス変数に非数値 slug が渡り、解決不能だったかを判定する。
+     * スコープ識別子（team/organization）の slug を解決できる入口に非数値が渡り、解決不能だったかを判定する。
+     * 入口の判定は {@link com.mannschaft.app.config.ScopeSlugIdConverter#isSlugResolvable} と同じ規則
+     * （パターン上の直前リテラルが teams / organizations の {@code @PathVariable}）。
+     * クエリ・ヘッダ・許可外の非数値は slug 解決の対象外（数値のみ）なので false（400 のまま）。
      * 数値であれば本来変換可能（＝別要因の 400）なので false。
      */
     private boolean isUnresolvedScopeSlug(MethodArgumentTypeMismatchException ex) {
-        if (!SCOPE_ID_PATH_VARS.contains(ex.getName())) {
-            return false;
-        }
         Class<?> required = ex.getRequiredType();
         if (required != Long.class && required != long.class) {
             return false;
         }
         if (!(ex.getValue() instanceof String s)) {
+            return false;
+        }
+        if (!com.mannschaft.app.config.ScopeSlugIdConverter.isSlugResolvable(ex.getParameter())) {
             return false;
         }
         try {

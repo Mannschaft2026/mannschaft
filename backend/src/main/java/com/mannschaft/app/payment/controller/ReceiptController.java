@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.dto.ReceiptResponse;
 import com.mannschaft.app.payment.service.MemberPaymentReceiptPdfService;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>GET /api/v1/member-payments/{memberPaymentId}/receipt</p>
  * <p>払い手または受益者本人のみアクセス可能（IDOR 防止は ReceiptService で実施）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/member-payments")
 public class ReceiptController {

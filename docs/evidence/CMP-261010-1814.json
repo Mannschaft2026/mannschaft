@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261010-1814",
+  "scope": "app",
+  "implementation": {
+    "pr": 5532,
+    "sha": "85025d93b419c302c2876bc4e534c0c3af752d00",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48228574575,
+        "baseEvidenceRunIds": [
+          48255980705,
+          48254180506
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）に巻き込まれた（失敗ステップ: [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      },
+      {
+        "check": "Install",
+        "failedRunId": 48228574629,
+        "baseEvidenceRunIds": [
+          48227460779,
+          48231625293
+        ],
+        "fixPr": 5598,
+        "reason": "#5530 のマージ（2026-12-09T03:11Z）で main の vitest が赤になった（TeamPageHeader.archive.spec.ts が sm:inline-flex を期待したまま）のに巻き込まれた（失敗ステップ: Unit test (vitest)。#5532 の run で落ちたのはこの spec の1件のみ）。同時間帯に main の push と別ブランチの同ジョブも同じステップ・同じ spec で落ち、#5598 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "shifts.vue: チーム詳細の 403/404 で共通の「見つかりません」へ渡し、エラーページ・トースト・再試行を出さない（5xx は従来どおり）",
+      "tests": [
+        {
+          "name": "shifts.scope-not-found.spec.ts（403/404/5xx）",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts.scope-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開チームの非メンバー（他チーム管理者等）はチーム詳細 200 でも「見つかりません」でシフト一覧を描画しない。権限取得の 403/404 も同じ。メンバーは従来どおり一覧",
+      "tests": [
+        {
+          "name": "shifts.scope-not-found.spec.ts（差し戻し分。red→green）",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts.scope-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "シフト API（schedules / swap-requests）の 403/404 は denied 扱い・トーストなし、board の 403/404 は親シェルへ渡す",
+      "tests": [
+        {
+          "name": "ShiftScheduleList.spec.ts",
+          "evidence": "frontend/app/components/shift/ShiftScheduleList.spec.ts"
+        },
+        {
+          "name": "ShiftSwapList.spec.ts",
+          "evidence": "frontend/tests/unit/components/shift/ShiftSwapList.spec.ts"
+        },
+        {
+          "name": "board.spec.ts 403 でも 404 と同じ表示",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "hourly-rate.vue: チーム詳細・権限の 403/404 は共通表示、5xx はトースト",
+      "tests": [
+        {
+          "name": "settings/hourly-rate.spec.ts 追加3ケース",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機: 公開チームの /shifts を他チーム管理者・非メンバーが直打ちすると「見つかりません」（修正後の再確認で合格）。時給設定は全ロール期待どおり",
+      "tests": [
+        {
+          "name": "実機E2E #5532",
+          "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48228575712,
+      "note": "PR #5532: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 48228574473,
+      "note": "PR #5532: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48228574613,
+      "note": "PR #5532: Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5532"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

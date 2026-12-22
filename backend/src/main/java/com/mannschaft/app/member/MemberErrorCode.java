@@ -57,7 +57,13 @@ public enum MemberErrorCode implements ErrorCode {
     PREVIEW_TOKEN_EXPIRED("MEMBER_015", "プレビュートークンが無効または期限切れです", Severity.WARN),
 
     /** CMP-260919-1140: 一覧タブへの PUBLIC 設定は不可（氏名・役割等を含むため） */
-    MEMBER_LIST_PUBLIC_NOT_ALLOWED("MEMBER_016", "一覧タブは全体公開（PUBLIC）に設定できません", Severity.WARN);
+    MEMBER_LIST_PUBLIC_NOT_ALLOWED("MEMBER_016", "一覧タブは全体公開（PUBLIC）に設定できません", Severity.WARN),
+
+    /** 紹介写真の形式が不正 */
+    INVALID_PROFILE_PHOTO("MEMBER_017", "紹介写真はJPEG、PNG、WebP形式の画像にしてください", Severity.WARN),
+
+    /** 紹介写真のサイズが上限超過 */
+    PROFILE_PHOTO_SIZE_EXCEEDED("MEMBER_018", "紹介写真のサイズは5MB以下にしてください", Severity.WARN);
 
     private final String code;
     private final String message;

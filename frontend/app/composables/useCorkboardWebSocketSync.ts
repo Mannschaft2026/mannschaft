@@ -47,6 +47,7 @@ export function useCorkboardWebSocketSync(
    * リアルタイム同期の停止状態（画面表示用）。
    * - OK:              通常（接続中・再接続中を含む）
    * - DENIED:          閲覧権限がなく購読が拒否された（再接続しない）
+   * - CLOSED:          機能が閉鎖されている（FEATURE_DISABLED。権限なしとは表示を分ける・再接続しない）
    * - UNAUTHENTICATED: ログインの有効期限切れなどで認証できず停止した（再接続しない）
    */
   const realtimeState = computed<CorkboardConnectionState>(

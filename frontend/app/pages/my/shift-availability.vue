@@ -107,7 +107,7 @@ function initDefaults(current: AvailabilityDefaultResponse[]) {
 async function loadForTeam(id: number) {
   loadState.value = 'loading'
   try {
-    const data = await getAvailabilityDefaults(String(id))
+    const data = await getAvailabilityDefaults(id)
     initDefaults(data)
     loadState.value = data.length === 0 ? 'empty' : 'loaded'
   } catch {
@@ -159,7 +159,7 @@ async function save() {
       endTime: day.allDay ? ALL_DAY_END : day.endTime,
       preference: day.preference,
     }))
-    await setAvailabilityDefaults(String(selectedTeamId.value), { availabilities })
+    await setAvailabilityDefaults(selectedTeamId.value, { availabilities })
     loadState.value = 'loaded'
     showSuccess(t('shift.notification.updateSuccess'))
   } catch {
@@ -172,7 +172,7 @@ async function save() {
 async function resetAll() {
   if (!selectedTeamId.value) return
   try {
-    await deleteAvailabilityDefaults(String(selectedTeamId.value))
+    await deleteAvailabilityDefaults(selectedTeamId.value)
     initDefaults([])
     loadState.value = 'empty'
     showSuccess(t('shift.notification.deleteSuccess'))

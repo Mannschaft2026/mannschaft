@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.social.entity.TeamFriendFolderEntity;
@@ -902,27 +903,17 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
         Long permissionId = resolveOrInsertPermissionId(permissionName);
         em.createNativeQuery(
                         "INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                                + "VALUES (:rid, :pid, 1, NOW())")
+                                + "VALUES (:rid, :pid, 1, NOW()) ON DUPLICATE KEY UPDATE is_default = 1")
                 .setParameter("rid", roleId)
                 .setParameter("pid", permissionId)
                 .executeUpdate();
     }
 
     private Long resolveOrInsertRoleId(String roleName) {
-        try {
-            return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
-                    .setParameter("name", roleName)
-                    .getSingleResult()).longValue();
-        } catch (NoResultException e) {
-            em.createNativeQuery(
-                            "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                    + "VALUES (:name, :name, 99, 0, NOW(), NOW())")
-                    .setParameter("name", roleName)
-                    .executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
-                    .setParameter("name", roleName)
-                    .getSingleResult()).longValue();
-        }
+        RoleSeedSupport.ensureCanonical(em, roleName);
+        return ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = :name")
+                .setParameter("name", roleName)
+                .getSingleResult()).longValue();
     }
 
     private Long resolveOrInsertPermissionId(String permissionName) {
@@ -945,23 +936,22 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long insertUser(String email) {
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'ANNAUTHZ', 'テスト', 'ANNAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'ANNAUTHZ', 'テスト', 'ANNAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email).ciphertext())
+                .setParameter("emailLookup", com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email).lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

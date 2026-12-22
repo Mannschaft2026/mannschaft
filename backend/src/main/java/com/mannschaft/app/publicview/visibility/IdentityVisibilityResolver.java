@@ -1,6 +1,8 @@
 package com.mannschaft.app.publicview.visibility;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.publicview.enums.NameDisclosureMode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigInteger;
@@ -8,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 
 /**
  * F19.1 投稿者識別段階的開示の表示識別解決サービス。
@@ -46,6 +49,27 @@ public class IdentityVisibilityResolver {
 
     /** §4.6.4 の shortHash 長（4〜6 文字、設計書推奨値 5）。 */
     private static final int SHORT_HASH_LENGTH = 5;
+
+    /**
+     * 支援者（SUPPORTER）へ氏名を開示してよいか（先行リリース戦役 CMP-261201-2347 陣 A3-4。マスター裁可 2026-12-06）。
+     *
+     * <p>支援者は範囲外機能。範囲外が閉じている間は §4.6.1 の「サポーター」行を適用せず、支援者の閲覧者にも
+     * 未ログイン・非メンバーと同じ汎用ラベル「投稿者」を返す（スコープ設定が DISPLAY_NAME・REAL_NAME のどちらでも）。
+     * メンバー・本人・システム管理者・MINOR 上書き・退会済みの扱いは変えない。</p>
+     */
+    private final BooleanSupplier supporterDisclosureOpen;
+
+    /** 本番の構成。支援者への開示は範囲外の閉鎖（{@link ExtendedScopeGate}）に従う。 */
+    @Autowired
+    public IdentityVisibilityResolver(ExtendedScopeGate extendedScopeGate) {
+        Objects.requireNonNull(extendedScopeGate, "extendedScopeGate must not be null");
+        this.supporterDisclosureOpen = extendedScopeGate::isOpen;
+    }
+
+    /** 閉鎖判定を持たない単体試験用。支援者への開示は常に開（従来の仕様）。 */
+    public IdentityVisibilityResolver() {
+        this.supporterDisclosureOpen = () -> true;
+    }
 
     /** §11.3 MINOR 上書きルール適用時の汎用ラベル。 */
     private static final String MINOR_ANONYMOUS_LABEL = "投稿者";
@@ -95,7 +119,9 @@ public class IdentityVisibilityResolver {
 
         return switch (effectiveStatus) {
             case ANONYMOUS, NON_MEMBER -> anonymousIdentity();
-            case SUPPORTER -> resolveForSupporter(author, scopeSettings);
+            case SUPPORTER -> supporterDisclosureOpen.getAsBoolean()
+                    ? resolveForSupporter(author, scopeSettings)
+                    : anonymousIdentity();
             case MEMBER, SELF, SYSTEM_ADMIN -> resolveRealName(author);
         };
     }

@@ -2,6 +2,7 @@ package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,7 @@ public class AnnouncementRangeTemplateService {
     private final AnnouncementRangeTemplateRepository templateRepository;
     private final AccessControlService accessControlService;
     private final AnnouncementRangeTemplateAuthorizer authorizer;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 1スコープあたりのテンプレート上限件数 */
     private static final int TEMPLATE_LIMIT = 20;
@@ -31,13 +33,17 @@ public class AnnouncementRangeTemplateService {
     /**
      * スコープ内のテンプレート一覧を取得する（MEMBER 以上）。
      *
+     * <p>CMP-261124-0159（AC-0159-97）: 在籍確認は共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess} で行う。
+     * TEAM の非公開チームではそのチームの正式メンバー以上に限り、在籍サポーター等は部外者と同一の 403（COMMON_002）。
+     * ORGANIZATION では従来の {@code checkMembership} と同一の判定（挙動不変）。</p>
+     *
      * @param scopeType     スコープ種別（TEAM / ORGANIZATION）
      * @param scopeId       スコープ ID
      * @param callerUserId  呼び出し元ユーザー ID
      * @return テンプレートリスト（作成日時降順）
      */
     public List<AnnouncementRangeTemplateEntity> findAll(String scopeType, Long scopeId, Long callerUserId) {
-        accessControlService.checkMembership(callerUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(callerUserId, scopeId, scopeType);
         AnnouncementScopeType scopeTypeEnum = AnnouncementScopeType.valueOf(scopeType);
         return templateRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(scopeTypeEnum, scopeId);
     }

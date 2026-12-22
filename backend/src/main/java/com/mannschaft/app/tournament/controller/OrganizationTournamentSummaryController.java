@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.tournament.dto.OrganizationTournamentSummaryResponse;
 import com.mannschaft.app.tournament.service.OrganizationTournamentSummaryService;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  * フロントエンドのダッシュボードは slug を渡すため、{@code @PathVariable Long} のままだと
  * Spring の型変換に失敗して 400 となり、ウィジェットが空表示になっていた（survey の流儀へ整合）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "主催大会サマリ", description = "F08.7.1 組織ダッシュボード 主催大会サマリ")
 @RequiredArgsConstructor

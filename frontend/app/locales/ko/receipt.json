@@ -20,16 +20,26 @@
       },
       "status": {
         "DRAFT": "임시 저장",
-        "ISSUED": "발행 완료"
+        "ISSUED": "발행 완료",
+        "VOIDED": "무효"
       },
       "action": {
         "approve": "승인",
         "void": "무효화",
-        "reissue": "재발행",
+        "reissue": "재발행 미리보기",
         "pdf": "PDF",
         "sendEmail": "이메일 전송"
       },
       "dialog": {
+        "moreMembers": "더 보기",
+        "noMembers": "등록된 수신인이 없습니다",
+        "recipientSelect": "등록된 수신인",
+        "externalRecipient": "외부 수신인 (직접 입력)",
+        "memberError": "멤버를 불러오지 못했습니다",
+        "defaultsError": "기본값을 불러오지 못했습니다",
+        "retry": "다시 시도",
+        "postalCode": "우편번호",
+        "address": "주소",
         "issueTitle": "영수증 발행",
         "recipientName": "수신인",
         "recipientNamePlaceholder": "예: 야마다 다로",
@@ -44,7 +54,22 @@
         "voidTitle": "영수증 무효화",
         "voidReason": "무효화 사유",
         "voidReasonPlaceholder": "예: 금액 오류",
-        "voidSubmit": "무효화하기"
+        "voidSubmit": "무효화하기",
+        "reissuePreviewTitle": "재발행 미리보기",
+        "close": "닫기"
+      },
+      "preview": {
+        "sourceReceiptNumber": "원본 영수증 번호",
+        "receiptNumber": "임시 영수증 번호",
+        "recipient": "수취인",
+        "issuer": "발행자",
+        "paymentDate": "결제일",
+        "description": "용도 문구",
+        "amount": "금액(세금 포함)",
+        "taxRate": "세율",
+        "taxAmount": "세액",
+        "amountExclTax": "세전 금액",
+        "notice": "재발행 전 확인용 미리보기입니다. 발행, 전송, 번호 부여는 하지 않습니다."
       },
       "toast": {
         "loadFailed": "영수증 목록을 가져오지 못했습니다",
@@ -52,9 +77,10 @@
         "approveFailed": "승인에 실패했습니다",
         "voided": "무효화했습니다",
         "voidFailed": "무효화에 실패했습니다",
+        "voidTargetGone": "무효화할 영수증이 현재 목록에서 벗어나 대화 상자를 닫았습니다. 목록에서 다시 선택해 주세요.",
         "reissued": "재발행했습니다",
         "reissueFailed": "재발행에 실패했습니다",
-        "pdfDownloaded": "PDF를 다운로드했습니다",
+        "pdfDownloaded": "PDF 저장을 시작했습니다",
         "pdfDownloadFailed": "PDF 다운로드에 실패했습니다",
         "emailSent": "이메일을 전송했습니다",
         "emailSendFailed": "이메일 전송에 실패했습니다",
@@ -63,10 +89,30 @@
       },
       "notice": {
         "personalScopeUnsupported": "영수증 관리는 개인 스코프에서는 사용할 수 없습니다. 팀 또는 조직 스코프로 전환해 주세요.",
-        "scopeNotReady": "스코프를 선택하면 영수증 목록이 표시됩니다."
+        "scopeNotReady": "스코프를 선택하면 영수증 목록이 표시됩니다.",
+        "checkingPermission": "권한을 확인하는 중…",
+        "permissionLoadFailed": "권한을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요."
       },
       "validation": {
         "voidReasonRequired": "무효화 사유를 입력해 주세요"
+      },
+      "forbidden": {
+        "title": "권한이 없습니다"
+      },
+      "search": {
+        "recipient_name": "수취인",
+        "issued_from": "발행일 시작",
+        "issued_to": "발행일 종료",
+        "amount_min": "최소 금액",
+        "amount_max": "최대 금액",
+        "is_voided": "무효 상태",
+        "all": "전체",
+        "active": "유효",
+        "voided": "무효",
+        "submit": "검색",
+        "clear": "조건 지우기",
+        "empty": "조건에 맞는 영수증이 없습니다.",
+        "limit": "후보가 너무 많습니다. 날짜나 금액으로 범위를 좁혀 다시 검색하세요."
       }
     },
     "settings": {

@@ -1,0 +1,328 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260902-1454",
+  "scope": "app",
+  "implementation": {
+    "pr": 5819,
+    "sha": "e0256cca453c35c596c955baec6778b9d749c032"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じ組織の管理者2名が組織設定画面から購入し、担当交代後も同じ組織 Customer を使う。購入者はそれぞれの操作監査に残る",
+      "tests": [
+        {
+          "name": "同じ組織のCustomer再利用と別組織の分離",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCustomerServiceMySqlIT.java"
+        },
+        {
+          "name": "管理者交代前と後任による組織Customerでの購入、購入者2名の記録",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ操作者による他組織の購入は別 Customer を使い、一般メンバー、他組織の管理者、当該組織の購入権限を持たない SYSTEM_ADMIN は対象への直URLと購入要求で拒否される。Stripe 操作や購入書き込みも発生しない",
+      "tests": [
+        {
+          "name": "組織の購入権限のない要求を拒否するHTTP契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/NotificationCreditApprovalHttpTest.java"
+        },
+        {
+          "name": "組織Customerの分離",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCustomerServiceMySqlIT.java"
+        },
+        {
+          "name": "同じ組織の購入操作と権限のない利用者の直接画面・API",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        },
+        {
+          "name": "SYSTEM_ADMINに対象組織のADMIN割当がなければ直URLを拒否",
+          "evidence": "frontend/tests/unit/middleware/org-role-guard-scope-not-found.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "未作成の組織は初回購入で専用 Customer を作る。既存で照合済みの専用 Customer を再利用する。請求先未設定なら Checkout で必要項目を入力できる。作成中や所有不明の場合は照合を続け、個人 Customer への付け替えや他組織への保存を起こさない",
+      "tests": [
+        {
+          "name": "組織Customerの初回作成、既存再利用、応答喪失後の収束",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCustomerServiceMySqlIT.java"
+        },
+        {
+          "name": "旧Checkoutの初回発行と固定購入内容",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCheckoutServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "同一組織の同時初回購入、Customer 作成応答喪失、Stripe 成功直後の DB 失敗でも、再試行は同じ組織の作成結果へ収束する。冪等キーの保持期間を超え結果が不明な場合は照合・復旧を優先する。既存 Customer の購入ごとに Stripe Customer 作成を繰り返さない",
+      "tests": [
+        {
+          "name": "並行の初回購入と作成の応答喪失を保存キーで回復",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCustomerServiceMySqlIT.java"
+        },
+        {
+          "name": "外側の失敗後も購入とCustomerとキーを保持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPurchaseReservationMySqlIT.java"
+        },
+        {
+          "name": "結果不明の予約は23時間を超えるとStripeに再作成を要求せず、結果が分かっている同じCustomerは再利用する",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "Stripe が支払いを確定した場合のみ、署名済みイベントの購入・Session・Customer・金額・通貨を照合する。不一致と未収は残高や領収書を増やさず、遅延決済の成功、Webhook の並行・再送、順序の入れ替わりでも残高と領収書を一度だけ確定する。一時的な処理失敗は Stripe が再送できる応答か耐久的な再処理へつなぎ、成功応答だけで消失させない",
+      "tests": [
+        {
+          "name": "署名、旧Session・新Intentの照合、決済・残高・領収書の再送と失敗からの復旧",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPurchaseReservationMySqlIT.java"
+        },
+        {
+          "name": "未決済を維持し成功通知で反映する分岐、確認情報の不一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPaymentIntentExecutionTest.java"
+        },
+        {
+          "name": "Stripe の追加認証、署名付き通知、領収書の再配信",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "移行済み DB 上で旧購入・残高・領収書を従来どおり参照できる。稼働中に届いた旧有効 Session の決済確定を保存済み Session ID で処理する。Webhook が閉鎖される場合は決済済み未反映の照合手順と再開条件を確認する",
+      "tests": [
+        {
+          "name": "個人Customer時代の取引は保存済みSessionと円額が一致した場合だけ確定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPurchaseReservationMySqlIT.java"
+        },
+        {
+          "name": "方式・Customer・戻り先が空の旧購入を維持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCheckoutServiceTest.java"
+        },
+        {
+          "name": "移行と旧Hostedセッションを全台で停止する切替手順",
+          "evidence": "docs/features/F09.13_notification_prepaid_credits.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "先行リリースの閉鎖中は購入が拒否され、残高と履歴は従来の権限で確認できる。課金権限付き DEPUTY_ADMIN や降格前に取得した既存 Portal URL から通知クレジット用 Customer には到達できず、通知クレジット Checkout から既存の Billing／個人の支払手段へ到達できない。通知購入と旧 Billing 契約操作が並行しても既定支払手段や紐付けは変わらない",
+      "tests": [
+        {
+          "name": "閉鎖時の購入拒否と残高参照の認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/PaymentDisabledClosureIT.java"
+        },
+        {
+          "name": "組織の既存Billing Portalに対する認可と契約経路",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPortalSessionApiIT.java"
+        },
+        {
+          "name": "閉鎖時の残高表示と購入拒否、降格前Billing Portalのカード分離と副管理者の直接要求",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "Checkout 発行前に購入の操作識別子と照合情報を保存し、Session 作成後の応答喪失や DB 失敗でも同一購入は同一 Session に収束する。明示的に始めた別購入は独立する。発行中に確定イベントが届いた場合も購入を取りこぼさず、整合しないイベントは確定に使わない",
+      "tests": [
+        {
+          "name": "応答喪失、戻り先の変化、同じ組織の同じ購入予約の再利用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditCheckoutServiceTest.java"
+        },
+        {
+          "name": "同時再送、Session保存と先着決済イベントの処理",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPurchaseReservationMySqlIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "保存に同意したカードは同じ組織の権限ある管理者が次回の購入で選べる。同意なしの購入は保存済みカードを作らない。保存カードの削除・差し替え・購入について他組織と権限のない利用者を拒否する",
+      "tests": [
+        {
+          "name": "保存同意、操作時の現役権限、他組織の登録拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditSavedCardServiceTest.java"
+        },
+        {
+          "name": "Stripe登録、保存カード選択、都度払い",
+          "evidence": "frontend/app/pages/organizations/[slug]/settings/notification-credits.spec.ts"
+        },
+        {
+          "name": "実Stripeで法人カードを確認・購入・削除",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "個人に紐づく保存カードは、名義人または指定した管理責任者の降格・離脱・退会時に選べなくなる。発行済み未決済 Checkout との競合、Stripe の取り外し失敗と再試行、遅れて届いたカード登録完了イベントでも再利用できない。完了済み決済の履歴は維持する",
+      "tests": [
+        {
+          "name": "降格・除名による責任者カードの停止",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/event/SavedCardMembershipListenerTest.java"
+        },
+        {
+          "name": "退会・取り外し失敗からの再試行、期限切れの登録",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/entity/SavedCardMembershipTransactionIT.java"
+        },
+        {
+          "name": "旧権限者の拒否、Stripeでの取り外し、履歴の維持を含む交代手順",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "継続利用が確認された法人名義カードは、登録操作者が購入権限を失っても、同じ組織の権限ある後任が使える。管理者への紐付けを選んだ法人名義カードは AC-10 に従う。個人名入りのカードや名義を確認できないカードを、組織に残る区分で登録できない",
+      "tests": [
+        {
+          "name": "法人確認前の保留と管理者紐付けの利用条件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditSavedCardServiceTest.java"
+        },
+        {
+          "name": "非アクティブ・未確認カードを利用できず復活もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/entity/SavedCardLifecycleTest.java"
+        },
+        {
+          "name": "法人カードと責任者カードが混在する実機で管理者を交代",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "発行会社の資料と組織の許可を確認するまで、法人継続カードは購入に使えない。確認は同じ組織の現役 ADMIN が対象カードごとに行い、その確認と取消を監査記録へ残す。カードの差し替えは再確認を要し、確認取消のカードは後任も使えない",
+      "tests": [
+        {
+          "name": "保留から委任された現役管理者が発行会社資料を根拠に確認する状態遷移",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditSavedCardServiceTest.java"
+        },
+        {
+          "name": "取消による利用停止と復活防止",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/entity/SavedCardLifecycleTest.java"
+        },
+        {
+          "name": "画面で根拠を選び5条件すべてを確認",
+          "evidence": "frontend/app/pages/organizations/[slug]/settings/notification-credits.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "パスキーまたは利用可能な登録済み確認済みメールで承認済みの管理者が購入できる。承認なし・期限切れ・確認失敗・権限失効の要求では購入を確定せず Stripe に新規決済を出さない",
+      "tests": [
+        {
+          "name": "パスキーの検証と公開用途との分離",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalPasskeyTest.java"
+        },
+        {
+          "name": "確認済みメールの証拠、変更時の拒否、未承認・不一致の拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalServiceTest.java"
+        },
+        {
+          "name": "追加認証の期限、権限喪失、別セッションの拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPaymentIntentExecutionTest.java"
+        },
+        {
+          "name": "ブラウザとStripeテスト環境でパスキー・登録メール両経路の購入",
+          "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "承認は操作者、セッション、操作、スコープ、価格・品目・支払方法のスナップショットに束縛される。再認証結果を別の組織、金額、操作、ログインセッションや F18 の用途に流用できない",
+      "tests": [
+        {
+          "name": "操作者・セッション・操作・スコープ・金額・品目・支払方法で照合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalStoreTest.java"
+        },
+        {
+          "name": "決済と通常パスキー再認証の用途、セッション、取引境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalPasskeyTest.java"
+        },
+        {
+          "name": "支払い手段と購入内容の照合、Stripe側との金額チェック",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPaymentIntentExecutionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "未検証状態からの確定、並行してのメール／パスキー完了、購入確定の二重送信を検証する。同一承認で新規決済は一度まで。消費後に遅れて二つ目の確認が届いても新しい承認を作らない",
+      "tests": [
+        {
+          "name": "並行する確認と消費が1回ずつ、期限切れや消費後の再発行を拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalStoreTest.java"
+        },
+        {
+          "name": "メール照合後の並行消費と消費済みの取引の再生成を拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PaymentApprovalServiceTest.java"
+        },
+        {
+          "name": "同じ購入のStripe再送と追加認証の再確認が1回の決済へ収束",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/service/NotificationCreditPaymentIntentExecutionTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49606223154
+    },
+    {
+      "runId": 49606223007
+    },
+    {
+      "runId": 49606222838
+    },
+    {
+      "runId": 49606222832
+    },
+    {
+      "runId": 49606222940
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5819"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "実機探索で決済済み購入が購入履歴の表に表示されないことを確認し、金額・付与通数・状態が出る表に変更した。",
+      "test": "決済済みの購入履歴の金額・付与通数・状態を表に表示する",
+      "redEvidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md",
+      "greenEvidence": "frontend/app/pages/organizations/[slug]/settings/notification-credits.spec.ts"
+    },
+    {
+      "description": "共有Webhookの分離で既存のBilling投影が取引境界を失う回帰を検出し、Billingの入口でトランザクションを開始するように戻した。",
+      "test": "BillingInvoiceProjectionTransactionBoundaryIT AC21・AC26 と BillingPlanChangeWebhookRedIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49515035679/job/152443790345",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/billing/invoice/BillingInvoiceProjectionTransactionBoundaryIT.java"
+    },
+    {
+      "description": "探索で組織ADMINを兼ねないSYSTEM_ADMINが通知クレジット管理画面を開ける状態を確認し、対象組織のADMIN割当を画面とサイドバーで要求するよう修正した。",
+      "test": "通知クレジットの直URLは対象組織のADMIN割当に従う",
+      "redEvidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md",
+      "greenEvidence": "frontend/tests/unit/middleware/org-role-guard-scope-not-found.spec.ts"
+    }
+  ]
+}

@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "registrationSource": "アリシゼーションテスト",
+  "trusted": false,
+  "status": "observed-unverified",
+  "sourceHead": "e2b8bda82",
+  "note": "証跡の画像は scratchpad（非公開・揮発）にあり、コミットしない。いずれも未実証の気づきで、仕様か漏れかは未確定。",
+  "runs": [
+    {
+      "runId": "alicization-cmp2258-post-20261205",
+      "date": "2026-12-05",
+      "scope": "アンケート・回覧板の下書き可視性",
+      "observations": [
+        {
+          "id": "ALIC-CMP2258-R1-20261205-I001",
+          "originalObservationId": "search-didyoumean-draft-term",
+          "persona": "一般×隙間狙い（チーム一般メンバー）",
+          "title": "下書きの語が検索の索引・候補に入っている疑い",
+          "detail": "q=CD の didYouMean が \"SD\"、q=CMP2258-CP で \"CMP2258-S…\" を提案した。下書きの語が索引・候補に入り、存在の手がかりになっている疑い。未確認。"
+        },
+        {
+          "id": "ALIC-CMP2258-R1-20261205-I002",
+          "originalObservationId": "survey-responses-me-absent-id-200",
+          "persona": "一般×隙間狙い（チーム一般メンバー）",
+          "title": "/surveys/{id}/responses/me が不在 ID でも 200 [] を返す",
+          "detail": "不在の ID でも 200 と空配列が返る。存在しない場合の 404 との区別が付かない可能性。仕様か漏れかは未確定。"
+        },
+        {
+          "id": "ALIC-CMP2258-R2-20261205-I001",
+          "originalObservationId": "draft-save-notice-questions-present",
+          "persona": "一般×素直（作成者）",
+          "title": "設問がある状態でも「設問を追加して公開してください」と出る",
+          "detail": "下書き保存時の通知「設問を追加して公開してください」と、詳細の「設問がないアンケートは公開できません」が、設問がある状態でも出る。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I001",
+          "originalObservationId": "required-badge-wraps-390",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "390 幅で「必須」バッジが「必/須」と 2 行に割れる",
+          "detail": "幅 390 で「必須」バッジが 2 行に割れた。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I002",
+          "originalObservationId": "tap-targets-under-44",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "44px 未満のタップ領域が複数ある",
+          "detail": "ラジオ 20x20、「掲示板で議論する」170x38、ダッシュボードのタブ高さ 28 など、44px 未満の操作対象を観測した。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I003",
+          "originalObservationId": "drawer-team-popover-overflow",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "チーム一覧ポップオーバー（約384px）がドロワー（約288px）からはみ出す",
+          "detail": "ドロワーのチーム一覧ポップオーバーが約384pxで、約288pxのドロワーからはみ出す。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I004",
+          "originalObservationId": "survey-create-button-shown-to-member",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "一般メンバー・権限なし DEPUTY にも「アンケート作成」ボタンが出る",
+          "detail": "一般メンバーと権限なしの DEPUTY にも「アンケート作成」ボタンが出る。仕様の可能性あり。仕様か漏れかは未確定。"
+        },
+        {
+          "id": "ALIC-CMP2258-R4-20261205-I001",
+          "originalObservationId": "stamped-count-self-or-total",
+          "persona": "高齢・低リテラシー×素直（組織一般メンバー）",
+          "title": "「0/1 押印済み」が自分の状態か全体の進捗か読み分けにくい",
+          "detail": "「0/1 押印済み」が自分の状態なのか全体の進捗なのか読み分けにくい。"
+        },
+        {
+          "id": "ALIC-CMP2258-R4-20261205-I002",
+          "originalObservationId": "org-menu-show-all-goes-notifications",
+          "persona": "高齢・低リテラシー×素直（組織一般メンバー）",
+          "title": "「すべて表示」が /notifications へ飛ぶ",
+          "detail": "組織メニューの「すべて表示」を押すと /notifications へ遷移した。期待した遷移先かは未確認。"
+        },
+        {
+          "id": "ALIC-CMP2258-R4-20261205-I003",
+          "originalObservationId": "folder-word-unclear",
+          "persona": "高齢・低リテラシー×素直（組織一般メンバー）",
+          "title": "「フォルダ」の語が分かりにくい",
+          "detail": "高齢・低リテラシーの住民にとって「フォルダ」の語の意味が分かりにくい。"
+        },
+        {
+          "id": "ALIC-CMP2258-R1-20261205-I003",
+          "originalObservationId": "root-public-top-when-logged-in",
+          "persona": "一般×隙間狙い（チーム一般メンバー）",
+          "title": "ログイン済みで / を開くと公開トップ（Log in / Sign up）のまま",
+          "detail": "ログイン済みで / を開くと、公開トップ（Log in / Sign up）が表示されたままになる。複数住民共通。"
+        },
+        {
+          "id": "ALIC-CMP2258-R1-20261205-I004",
+          "originalObservationId": "login-page-never-finishes-when-logged-in",
+          "persona": "一般×隙間狙い（チーム一般メンバー）",
+          "title": "ログイン済みで /login を直接開くと読み込みが終わらない",
+          "detail": "ログイン済みで /login を直接開くと、読み込み表示が終わらない。"
+        },
+        {
+          "id": "ALIC-CMP2258-R1-20261205-I005",
+          "originalObservationId": "hydration-mismatch-warning",
+          "persona": "一般×隙間狙い（チーム一般メンバー）",
+          "title": "Hydration mismatch の警告が出る",
+          "detail": "コンソールに Hydration mismatch の警告が出る。複数住民共通。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I005",
+          "originalObservationId": "feature-gate-403-server-error-toast",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "403 でも「サーバーエラーが発生しました」トーストが出て、error-reports が 429 で連発する",
+          "detail": "403 FEATURE_GATE_001 でもダッシュボードに「サーバーエラーが発生しました」トーストが出る。error-reports が 429 で連発する。"
+        },
+        {
+          "id": "ALIC-CMP2258-R3-20261205-I006",
+          "originalObservationId": "bulletin-link-numeric-id",
+          "persona": "スマホ片手×表示崩れ（390x844/360x800）",
+          "title": "「掲示板で議論する」のリンクが /organizations/4/bulletin と数字 ID になっている",
+          "detail": "リンク先が /organizations/4/bulletin と数字 ID になっている。"
+        }
+      ]
+    },
+    {
+      "runId": "alicization-cmp0222-20261206",
+      "date": "2026-12-06",
+      "scope": "回覧の一覧と詳細の閲覧範囲",
+      "observations": [
+        {
+          "id": "ALIC-CMP0222-R1-20261206-I001",
+          "originalObservationId": "dashboard-circular-chip-no-nav",
+          "persona": "一般×隙間狙い",
+          "title": "「回覧 3」チップを押しても遷移しない",
+          "detail": "「今やること」の「回覧 3」チップを押しても /dashboard のまま遷移しない。"
+        },
+        {
+          "id": "ALIC-CMP0222-R3-20261206-I001",
+          "originalObservationId": "seal-setup-text-not-link",
+          "persona": "スマホ片手×表示崩れ（390x844、回覧のあて先）",
+          "title": "「設定から印鑑を作成してください」がリンクでない",
+          "detail": "回覧のあて先に出る「設定から印鑑を作成してください」がリンクになっておらず、設定へ辿れない。"
+        },
+        {
+          "id": "ALIC-CMP0222-R2-20261206-I001",
+          "originalObservationId": "unknown-user-for-left-member",
+          "persona": "一般×素直（DEPUTY_ADMIN）",
+          "title": "あて先に「不明なユーザー」と出る",
+          "detail": "退団者の表示名が「不明なユーザー」と出る。"
+        },
+        {
+          "id": "ALIC-CMP0222-R2-20261206-I002",
+          "originalObservationId": "same-name-circulars-indistinct",
+          "persona": "一般×素直（DEPUTY_ADMIN）",
+          "title": "同名の回覧（完了と回覧中）が区別しにくい",
+          "detail": "同名の回覧（完了と回覧中）が一覧で区別しにくい。"
+        },
+        {
+          "id": "ALIC-CMP0222-R2-20261206-I003",
+          "originalObservationId": "draft-row-shows-cancel",
+          "persona": "一般×素直（DEPUTY_ADMIN）",
+          "title": "下書きの行にも「取消」が出る",
+          "detail": "下書きの行にも「取消」が出る。下書きに取消が必要かは未確定。"
+        },
+        {
+          "id": "ALIC-CMP0222-R3-20261206-I002",
+          "originalObservationId": "dashboard-loading-vertical-and-small-targets",
+          "persona": "スマホ片手×表示崩れ（390x844、回覧のあて先）",
+          "title": "loading 要素の縦書き崩れと、チップ・タブ・「回覧板」リンクが 44px 未満",
+          "detail": "ダッシュボードの loading 要素が縦書きに崩れる（全景のみで確認）。チップ・タブ・「回覧板」リンクが 44px 未満。"
+        },
+        {
+          "id": "ALIC-CMP0222-R3-20261206-I003",
+          "originalObservationId": "seals-tab-band-overflow-toast-covers-heading",
+          "persona": "スマホ片手×表示崩れ（390x844、回覧のあて先）",
+          "title": "タブ帯がはみ出し、エラートーストが見出しを覆う",
+          "detail": "/settings/seals でタブ帯がはみ出し、エラートーストが見出しを覆う。"
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+const { emailLookupForTest } = require("./e2e-email-lookup");
 /**
  * F08.10 多競技ライブ記録 実機 E2E 用 seed スクリプト
  *
@@ -14,7 +15,7 @@
  *   チーム: team slug = f0810-basketball-team（バスケ）/ f0810-volleyball-team（バレー）
  *   会員:   f0810-recorder@test.mannschaft.local（両チームの ADMIN・記録者）
  *           f0810-player1..4@test.mannschaft.local（選手・選手グリッドの母集団）
- *           e2e-admin（既存 SYSTEM_ADMIN）も両チーム ADMIN を付与（既存 storageState 流用のため）
+ *           e2e-admin（既存の個人アカウント。SYSTEM_ADMIN は持たない）も両チーム ADMIN を付与（既存 storageState 流用のため）
  *
  * 投入内容:
  *   - 組織 1（COMMUNITY）
@@ -68,8 +69,8 @@ function encryptForTest(plain) {
   // 既存 e2e-admin の ID を取得（前提 seed 実行済みの確認も兼ねる）
   // ------------------------------------------------------------
   const [[adminRow]] = await conn.execute(
-    "SELECT id FROM users WHERE email = ?",
-    ["e2e-admin@test.mannschaft.local"]
+    "SELECT id FROM users WHERE email_lookup = ?",
+    [await emailLookupForTest(conn, "e2e-admin@test.mannschaft.local")]
   );
   if (!adminRow) {
     throw new Error(
@@ -84,14 +85,14 @@ function encryptForTest(plain) {
   async function upsertUser(email, last, first, display) {
     await conn.execute(
       `INSERT IGNORE INTO users
-        (email, password_hash, last_name, first_name, display_name,
+        (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
          is_searchable, encryption_key_version, locale, timezone,
          status, reporting_restricted, created_at, updated_at)
-       VALUES (?,?,?,?,?,1,1,?,?,?,0,?,?)`,
-      [email, passwd, encryptForTest(last), encryptForTest(first), display,
+       VALUES (?,?,?,?,?,?,1,1,?,?,?,0,?,?)`,
+      [encryptForTest(email), await emailLookupForTest(conn, email), passwd, encryptForTest(last), encryptForTest(first), display,
        "ja", "Asia/Tokyo", "ACTIVE", now, now]
     );
-    const [[r]] = await conn.execute("SELECT id FROM users WHERE email = ?", [email]);
+    const [[r]] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [await emailLookupForTest(conn, email)]);
     return Number(r.id);
   }
 
@@ -206,7 +207,7 @@ function encryptForTest(plain) {
   // 組織 ADMIN も付与（観戦/閲覧の組織テナント文脈用）
   await assignRole(recorderId, 2, null, ORG_ID);
 
-  // e2e-admin（既存 SYSTEM_ADMIN / 既存 storageState 流用）にも全チーム ADMIN を付与
+  // e2e-admin（既存の個人アカウント。SYSTEM_ADMIN は持たない / 既存 storageState 流用）にも全チーム ADMIN を付与
   await assignRole(E2E_ADMIN, 2, basketTeamId, null);
   await assignRole(E2E_ADMIN, 2, volleyTeamId, null);
   await assignRole(E2E_ADMIN, 2, scoredTeamId, null);

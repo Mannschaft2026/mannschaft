@@ -9,6 +9,21 @@
         "title": "权限确认失败",
         "message": "由于无法确认权限，已停止操作和列表获取。请检查网络后重试。"
       },
+      "startCandidates": {
+        "loadErrorTitle": "无法加载名册",
+        "loadErrorMessage": "请检查网络连接后重试。",
+        "conflict": "其他用户已先记录考勤。现已显示最新记录，请确认后再次提交。",
+        "latestRecord": "最新已保存记录",
+        "unrecorded": "未记录",
+        "previousPage": "上一页",
+        "nextPage": "下一页",
+        "page": "第 {page} 页"
+      },
+      "navigation": {
+        "title": "学校考勤",
+        "dailyRollCall": "开始早晨点名",
+        "periodAttendance": "开始课时考勤"
+      },
       "status": {
         "ATTENDING": "出席",
         "PARTIAL": "部分出席",
@@ -26,6 +41,7 @@
         "OTHER": "其他"
       },
       "dailyRollCall": {
+        "loadError": "无法加载出勤记录",
         "title": "早点名",
         "date": "日期",
         "submit": "提交点名",
@@ -34,12 +50,15 @@
         "arrivalTime": "到校时间",
         "leaveTime": "离校时间",
         "loading": "加载中...",
-        "noStudents": "未找到学生"
+        "noStudents": "未找到学生",
+        "unknownStudent": "未知学生",
+        "unknownStudentWithId": "未知学生 #{id}"
       },
       "period": {
         "title": "课时出勤",
         "periodNumber": "第{n}节",
         "selectPeriod": "选择课时",
+        "lateMinutes": "迟到 {minutes} 分钟",
         "submit": "记录出勤",
         "submitSuccess": "课时出勤已记录",
         "previousStatus": "上节课时",
@@ -93,6 +112,7 @@
       "attendanceDate": "对象日期",
       "expectedArrivalTime": "预计到校时间",
       "expectedLeaveTime": "预计早退时间",
+      "lateReasonLabel": "迟到原因",
       "reasonDetail": "详情（可选）",
       "unacknowledged": "未确认 {count} 件",
       "noNotices": "暂无联络",
@@ -132,7 +152,15 @@
       "earlyLeaveCount": "早退",
       "subjectBreakdown": "科目出勤率",
       "exportCsv": "导出CSV",
+      "exportError": "无法下载 CSV。请重试。",
       "noData": "暂无数据"
+    },
+    "guardianAttendance": {
+      "title": "孩子的学校考勤",
+      "cardDescription": "查看各课时的考勤并报告缺勤或迟到",
+      "writeNotice": "报告缺勤或迟到",
+      "selectClass": "选择要通知的班级",
+      "noClasses": "没有可以发送通知的在读班级。"
     },
     "timeline": {
       "title": "一日出勤时间线",

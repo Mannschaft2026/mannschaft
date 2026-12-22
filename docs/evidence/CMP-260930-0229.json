@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-0229",
+  "scope": "app",
+  "implementation": {
+    "pr": 5316,
+    "sha": "e729ef2c98915d30c16088e6923841de061a97d6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受信者本人と管理者が画面からスキップできる。",
+      "tests": [
+        {
+          "name": "チーム・組織の本人・管理者スキップ実機",
+          "evidence": "docs/evidence/CMP-260930-0229-verification-20261205.md"
+        },
+        {
+          "name": "詳細画面の本人・管理者スキップと理由検証",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.skip.spec.ts"
+        },
+        {
+          "name": "ダッシュボードの本人スキップ確認と送信",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.skip.spec.ts"
+        },
+        {
+          "name": "採用後の ACTIVE 表示条件",
+          "evidence": "docs/evidence/CMP-260930-0229-baseline-20261213.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "FE と BE のスキップ API のパス・メソッドが一致する。",
+      "tests": [
+        {
+          "name": "本人・管理者の POST と画面操作を通した実機",
+          "evidence": "docs/evidence/CMP-260930-0229-verification-20261205.md"
+        },
+        {
+          "name": "本人・管理者の POST API 契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationStampRecipientAclScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "RecipientResponse が skipReason と skippedBy を返す。",
+      "tests": [
+        {
+          "name": "管理者スキップ応答の監査項目と一般会員への非表示",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationStampRecipientAclScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47495829194
+    },
+    {
+      "runId": 47495829180
+    },
+    {
+      "runId": 47495829207
+    },
+    {
+      "runId": 47495829269
+    },
+    {
+      "runId": 47495829259
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0229-baseline-20261213.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0229-baseline-20261213.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260930-0229-verification-20261205.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "印鑑未設定のダッシュボード回覧確認で本人スキップが見つからなかった。",
+      "test": "ダッシュボード回覧確認のスキップ表示と送信",
+      "redEvidence": "docs/evidence/CMP-260930-0229-verification-20261205.md",
+      "greenEvidence": "docs/evidence/CMP-260930-0229-verification-20261205.md"
+    }
+  ]
+}

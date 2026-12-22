@@ -93,13 +93,16 @@ class MatchProposalServiceTest {
     private MatchingMapper matchingMapper;
     @Mock
     private AccessControlService accessControlService;
+    /** 閲覧の在籍判定（親チーム上限つき）の共通の門。上限を越える（isBeyondTeamContentCap）の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     private MatchProposalService service;
 
     @BeforeEach
     void 実Writerを接続する() {
         service = new MatchProposalService(proposalRepository, proposalDateRepository, requestRepository,
-                ngTeamRepository, matchingMapper, accessControlService,
+                ngTeamRepository, matchingMapper, accessControlService, scopeContentAccessGate,
                 new MatchProposalCancellationWriter(proposalRepository, requestRepository));
     }
 
@@ -145,7 +148,7 @@ class MatchProposalServiceTest {
             MatchRequestEntity request = MatchRequestEntity.builder()
                     .teamId(TEAM_ID).title("募集").status(MatchRequestStatus.OPEN).build();
             given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(request));
-            given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(proposalRepository.findByRequestIdOrderByCreatedAtDesc(REQUEST_ID, pageable))
                     .willReturn(new PageImpl<>(List.<MatchProposalEntity>of()));
 
@@ -406,7 +409,7 @@ class MatchProposalServiceTest {
                     .proposingTeamId(OTHER_TEAM_ID)
                     .build();
             given(proposalRepository.findById(PROPOSAL_ID)).willReturn(Optional.of(proposal));
-            given(accessControlService.isMember(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
 
             // When & Then - status is PENDING so should throw INVALID_PROPOSAL_STATUS
             assertThatThrownBy(() -> service.agreeCancellation(PROPOSAL_ID, ACTOR_ID))
@@ -477,7 +480,7 @@ class MatchProposalServiceTest {
         given(proposalRepository.findById(PROPOSAL_ID)).willReturn(Optional.of(proposal));
         given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(parent));
         given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(parent));
-        given(accessControlService.isMember(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
+        given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.isAdminOrAbove(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
         given(accessControlService.isAdminOrAbove(ACTOR_ID, 999L, "TEAM")).willReturn(true);
@@ -575,7 +578,7 @@ class MatchProposalServiceTest {
             MatchProposalEntity proposal = MatchProposalEntity.builder()
                     .requestId(REQUEST_ID).proposingTeamId(OTHER_TEAM_ID).build();
             given(proposalRepository.findById(PROPOSAL_ID)).willReturn(Optional.of(proposal));
-            given(accessControlService.isMember(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> service.cancelProposal(PROPOSAL_ID, ACTOR_ID,
@@ -599,8 +602,8 @@ class MatchProposalServiceTest {
             given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(request));
             given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(request));
 
-            given(accessControlService.isMember(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, 999L, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, OTHER_TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 999L, "TEAM")).willReturn(true);
 
             // When / Then
             assertThatThrownBy(() -> service.cancelProposal(PROPOSAL_ID, ACTOR_ID,

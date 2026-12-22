@@ -2,6 +2,7 @@ package com.mannschaft.app.facility.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.facility.dto.FacilitySettingsResponse;
 import com.mannschaft.app.facility.dto.FacilityStatsResponse;
 import com.mannschaft.app.facility.dto.UpdateSettingsRequest;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * チーム施設設定・統計コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/facilities")
 @Tag(name = "チーム施設設定", description = "F09.5 チーム施設設定・統計")
@@ -70,7 +72,7 @@ public class TeamFacilitySettingsController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<FacilityStatsResponse>> getStats(
             @PathVariable Long teamId) {
-        accessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        accessGuard.requireScopeAdminForRead(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
         FacilityStatsResponse response = statsService.getStats(SCOPE_TYPE, teamId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

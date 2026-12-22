@@ -92,6 +92,38 @@ test('SCHOOL-REQUIRE-001: リスク生徒一覧が正しく表示される', asy
   await expect(rows).toHaveCount(2)
 })
 
+test('取得拒否では学校出欠の権限エラーだけを表示する', async ({ page }) => {
+  await loginAsTeacher(page)
+  await mockCatchAllApis(page)
+  await page.route('**/api/v1/teams/*/attendance/requirements/at-risk**', (route) =>
+    route.fulfill({ status: 403, json: { error: { code: 'COMMON_002' } } }),
+  )
+
+  await page.goto(REQUIREMENTS_PATH)
+  await expect(page.getByTestId('school-attendance-forbidden')).toBeVisible()
+  await expect(page.getByTestId('at-risk-student-list')).toHaveCount(0)
+  await expect(page.getByTestId('requirements-list-error')).toHaveCount(0)
+})
+
+test('取得失敗では再試行を表示し、再取得成功後に空一覧を表示する', async ({ page }) => {
+  await loginAsTeacher(page)
+  await mockCatchAllApis(page)
+  let failed = true
+  await page.route('**/api/v1/teams/*/attendance/requirements/at-risk**', (route) =>
+    failed
+      ? route.fulfill({ status: 500, json: { error: { code: 'COMMON_999' } } })
+      : route.fulfill({ json: { data: [] } }),
+  )
+
+  await page.goto(REQUIREMENTS_PATH)
+  await expect(page.getByTestId('requirements-list-error')).toBeVisible()
+  await expect(page.getByTestId('at-risk-student-list')).toHaveCount(0)
+  failed = false
+  await page.getByTestId('requirements-list-error-retry').click()
+  await expect(page.getByTestId('at-risk-student-list')).toBeVisible()
+  await expect(page.getByTestId('requirements-list-error')).toHaveCount(0)
+})
+
 // ---------------------------------------------------------------------------
 // SCHOOL-REQUIRE-002: 開示モーダル — WITH_NUMBERS + BOTH + メッセージで POST
 // ---------------------------------------------------------------------------

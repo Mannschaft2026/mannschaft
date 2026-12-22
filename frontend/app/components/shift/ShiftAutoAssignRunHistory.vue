@@ -9,22 +9,22 @@
       class="text-sm"
       @row-click="onRowClick"
     >
-      <Column field="strategy" header="戦略">
+      <Column field="strategy" :header="$t('shift.runHistory.strategy')">
         <template #body="{ data }">
           <span>{{ data.strategy }}</span>
         </template>
       </Column>
-      <Column field="startedAt" header="実行日時">
+      <Column field="startedAt" :header="$t('shift.runHistory.startedAt')">
         <template #body="{ data }">
           {{ formatDate(data.startedAt) }}
         </template>
       </Column>
-      <Column header="充足率">
+      <Column :header="$t('shift.runHistory.fillRate')">
         <template #body="{ data }">
           {{ $t('shift.autoAssign.slotsFilled', { filled: data.slotsFilled, total: data.slotsTotal }) }}
         </template>
       </Column>
-      <Column field="status" header="ステータス">
+      <Column field="status" :header="$t('label.status')">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
@@ -35,28 +35,28 @@
     <Dialog
       v-if="selectedRun"
       v-model:visible="detailVisible"
-      header="実行詳細"
+      :header="$t('shift.runHistory.detailTitle')"
       modal
       :style="{ width: '700px' }"
     >
       <div class="space-y-4">
         <div class="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <span class="text-surface-500">戦略:</span>
+            <span class="text-surface-500">{{ $t('shift.runHistory.strategy') }}:</span>
             <span class="ml-2 font-medium">{{ selectedRun.strategy }}</span>
           </div>
           <div>
-            <span class="text-surface-500">ステータス:</span>
+            <span class="text-surface-500">{{ $t('label.status') }}:</span>
             <Tag :value="selectedRun.status" :severity="statusSeverity(selectedRun.status)" class="ml-2" />
           </div>
           <div>
-            <span class="text-surface-500">充足率:</span>
+            <span class="text-surface-500">{{ $t('shift.runHistory.fillRate') }}:</span>
             <span class="ml-2 font-medium">
-              {{ selectedRun.slotsFilled }}/{{ selectedRun.slotsTotal }} スロット
+              {{ $t('shift.autoAssign.slotsFilled', { filled: selectedRun.slotsFilled, total: selectedRun.slotsTotal }) }}
             </span>
           </div>
           <div>
-            <span class="text-surface-500">実行日時:</span>
+            <span class="text-surface-500">{{ $t('shift.runHistory.startedAt') }}:</span>
             <span class="ml-2">{{ formatDate(selectedRun.startedAt) }}</span>
           </div>
         </div>
@@ -79,12 +79,12 @@
 
         <!-- 割当一覧 -->
         <div v-if="(selectedRun.assignments?.length ?? 0) > 0" class="mt-4">
-          <h4 class="font-medium text-surface-700 mb-2">割当一覧 ({{ selectedRun.assignments?.length ?? 0 }}件)</h4>
+          <h4 class="font-medium text-surface-700 mb-2">{{ $t('shift.runHistory.assignmentsTitle', { count: selectedRun.assignments?.length ?? 0 }) }}</h4>
           <DataTable :value="selectedRun.assignments" class="text-xs" :rows="10" paginator>
-            <Column field="slotId" header="スロットID" />
-            <Column field="userId" header="ユーザーID" />
-            <Column field="status" header="ステータス" />
-            <Column field="score" header="スコア">
+            <Column field="slotId" :header="$t('shift.runHistory.slotId')" />
+            <Column field="userId" :header="$t('shift.runHistory.userId')" />
+            <Column field="status" :header="$t('label.status')" />
+            <Column field="score" :header="$t('shift.runHistory.score')">
               <template #body="{ data }">
                 {{ data.score !== undefined ? data.score.toFixed(3) : '-' }}
               </template>

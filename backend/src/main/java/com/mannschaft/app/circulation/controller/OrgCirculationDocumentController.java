@@ -4,6 +4,7 @@ import com.mannschaft.app.circulation.dto.CreateDocumentRequest;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.DocumentStatsResponse;
 import com.mannschaft.app.circulation.dto.UpdateDocumentRequest;
+import com.mannschaft.app.circulation.service.CirculationScopeAccessGuard;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -38,6 +39,7 @@ public class OrgCirculationDocumentController {
     private static final String SCOPE_TYPE = "ORGANIZATION";
 
     private final CirculationService circulationService;
+    private final CirculationScopeAccessGuard scopeAccessGuard;
 
 
     /**
@@ -51,6 +53,8 @@ public class OrgCirculationDocumentController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // CMP-261206-0222: スコープの中身を読めない相手（退団者・非公開チームの MEMBER 未満）は 403
+        scopeAccessGuard.requireReadableScopeForList(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, orgId);
         Page<DocumentResponse> result = circulationService.listDocuments(
                 SCOPE_TYPE, orgId, status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
@@ -67,6 +71,8 @@ public class OrgCirculationDocumentController {
     public ResponseEntity<ApiResponse<DocumentResponse>> getDocument(
             @PathVariable Long orgId,
             @PathVariable Long documentId) {
+        // CMP-261126-2258: URL のスコープの所属者でなければ、不在と同一応答（他テナントの存在を漏らさない）
+        scopeAccessGuard.requireScopeMemberOrNotFound(SecurityUtils.getCurrentUserId(), SCOPE_TYPE, orgId);
         DocumentResponse response = circulationService.getDocument(SCOPE_TYPE, orgId, documentId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

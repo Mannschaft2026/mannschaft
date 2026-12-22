@@ -82,7 +82,9 @@ class ContentGateResolverContractTest {
     @Test
     @DisplayName("POST Resolver は team/org scope を Repository に委譲し、双方nullは拒否する")
     void postResolverDelegatesScopes() {
-        BlogPostContentGateResolver resolver = new BlogPostContentGateResolver(blogPosts);
+        BlogPostContentGateResolver resolver = new BlogPostContentGateResolver(blogPosts,
+                org.mockito.Mockito.mock(com.mannschaft.app.team.service.TeamService.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.organization.service.OrganizationService.class));
         given(blogPosts.existsByIdAndTeamId(1L, 2L)).willReturn(true);
         given(blogPosts.existsByIdAndOrganizationId(1L, 3L)).willReturn(true);
 

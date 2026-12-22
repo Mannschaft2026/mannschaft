@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.event;
 
 
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
 import com.mannschaft.app.notification.service.NotificationDeliveryResult;
@@ -44,6 +45,7 @@ class ShiftSwapExpiredNotificationListenerTest {
     @Mock private NotificationDeliveryRunner notificationDeliveryRunner;
     @Mock private UserLocaleCache userLocaleCache;
     @Mock private MessageSource messageSource;
+    @Mock private NameResolverService nameResolverService;
 
     @InjectMocks
     private ShiftSwapExpiredNotificationListener listener;
@@ -61,7 +63,7 @@ class ShiftSwapExpiredNotificationListenerTest {
     void 受信者ごとに配送される() {
         given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
 
-        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, List.of(100L, 200L)));
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L, 200L)));
 
         ArgumentCaptor<NotificationDeliveryRequest> captor =
                 ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
@@ -81,7 +83,7 @@ class ShiftSwapExpiredNotificationListenerTest {
                 .willReturn(NotificationDeliveryResult.DELIVERED);
 
         assertThatCode(() -> listener.onShiftSwapExpiredNotification(
-                new ShiftSwapExpiredNotificationEvent(7L, List.of(100L, 200L))))
+                new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L, 200L))))
                 .doesNotThrowAnyException();
 
         verify(notificationDeliveryRunner, times(2)).sendOne(any());
@@ -93,7 +95,7 @@ class ShiftSwapExpiredNotificationListenerTest {
         given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.VISIBILITY_DENIED);
 
         assertThatCode(() -> listener.onShiftSwapExpiredNotification(
-                new ShiftSwapExpiredNotificationEvent(7L, List.of(100L, 200L))))
+                new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L, 200L))))
                 .doesNotThrowAnyException();
 
         verify(notificationDeliveryRunner, times(2)).sendOne(any());
@@ -105,7 +107,7 @@ class ShiftSwapExpiredNotificationListenerTest {
         given(userLocaleCache.getLocales(anyList())).willThrow(new RuntimeException("模擬キャッシュ障害"));
         given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
 
-        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, List.of(100L, 200L)));
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L, 200L)));
 
         verify(notificationDeliveryRunner, times(2)).sendOne(any());
     }
@@ -113,8 +115,40 @@ class ShiftSwapExpiredNotificationListenerTest {
     @Test
     @DisplayName("受信者が空なら配送 Runner を呼ばない")
     void 受信者が空なら何もしない() {
-        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, List.of()));
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of()));
 
         Mockito.verifyNoInteractions(notificationDeliveryRunner);
+    }
+
+    @Test
+    @DisplayName("slug が引ければ actionUrl は /teams/{slug}/shifts?tab=swaps（FE に実在するタブ）")
+    void slugが引ければ交代タブへ() {
+        given(nameResolverService.resolveScopeSlug("TEAM", 3L)).willReturn("sakura-fc");
+        given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
+
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L)));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner).sendOne(captor.capture());
+        assertThat(captor.getValue().actionUrl()).isEqualTo("/teams/sakura-fc/shifts?tab=swaps");
+    }
+
+    @Test
+    @DisplayName("slug が引けなければ（null・例外・teamId 不明）actionUrl は /notifications")
+    void slugが引けなければ通知一覧へ() {
+        given(nameResolverService.resolveScopeSlug("TEAM", 3L)).willReturn(null);
+        given(nameResolverService.resolveScopeSlug("TEAM", 4L)).willThrow(new RuntimeException("模擬障害"));
+        given(notificationDeliveryRunner.sendOne(any())).willReturn(NotificationDeliveryResult.DELIVERED);
+
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 3L, List.of(100L)));
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, 4L, List.of(100L)));
+        listener.onShiftSwapExpiredNotification(new ShiftSwapExpiredNotificationEvent(7L, null, List.of(100L)));
+
+        ArgumentCaptor<NotificationDeliveryRequest> captor =
+                ArgumentCaptor.forClass(NotificationDeliveryRequest.class);
+        verify(notificationDeliveryRunner, times(3)).sendOne(captor.capture());
+        assertThat(captor.getAllValues()).extracting(NotificationDeliveryRequest::actionUrl)
+                .containsOnly("/notifications");
     }
 }

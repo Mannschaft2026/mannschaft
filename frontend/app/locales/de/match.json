@@ -252,6 +252,7 @@
           "connecting": "Verbinden…",
           "reconnecting": "Erneut verbinden…",
           "offline": "Offline",
+          "closed": "Nicht verfügbar",
           "denied": "Kein Zuschauen möglich",
           "unauthenticated": "Anmeldung erforderlich"
         },
@@ -261,6 +262,10 @@
           "COMPLETED": "Beendet",
           "POSTPONED": "Verschoben",
           "CANCELLED": "Abgesagt"
+        },
+        "closed": {
+          "title": "Diese Funktion ist derzeit nicht verfügbar",
+          "detail": "Der Livestream ist derzeit nicht verfügbar."
         },
         "denied": {
           "title": "Dieses Spiel kann nicht angesehen werden",
@@ -276,7 +281,6 @@
       "member_subtitle": "Teamstatistiken dieses Mitglieds",
       "team_context": "Zielteam",
       "unknown_kind": "Sonstige",
-      "forbidden": "Du hast keine Berechtigung, diese Statistiken zu sehen",
       "metric": {
         "total_matches": "Spiele",
         "total_minutes": "Gesamtminuten",

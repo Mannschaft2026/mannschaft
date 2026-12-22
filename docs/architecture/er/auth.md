@@ -91,9 +91,10 @@ erDiagram
     }
     users {
         bigint id PK
-        varchar email UK
         varchar contact_handle UK
         bigint account_created_by_watcher_user_id "ID参照"
+        varchar email_lookup UK
+        varchar email_lookup_next UK
     }
     webauthn_credentials {
         bigint id PK
@@ -141,6 +142,7 @@ erDiagram
 | [_unmapped](_unmapped.md) | `direct_mail_recipients_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `notifications_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `report_actions_archive` | `action_by` | ID参照 | `users` |
+| [_unmapped](_unmapped.md) | `shift_budget_publication_operations` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_daily_posts` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_tags` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memos` | `user_id` | ID参照 | `users` |
@@ -148,6 +150,7 @@ erDiagram
 | [activity](activity.md) | `activity_comments` | `user_id` | ID参照 | `users` |
 | [activity](activity.md) | `activity_participants` | `user_id` | ID参照 | `users` |
 | [activity](activity.md) | `activity_results` | `created_by` | ID参照 | `users` |
+| [activity](activity.md) | `activity_stats_settings` | `updated_by` | ID参照 | `users` |
 | [activity](activity.md) | `activity_templates` | `created_by` | ID参照 | `users` |
 | [admin](admin.md) | `admin_action_templates` | `created_by` | ID参照 | `users` |
 | [admin](admin.md) | `beta_restriction_config` | `updated_by` | ID参照 | `users` |
@@ -214,7 +217,6 @@ erDiagram
 | [circulation](circulation.md) | `circulation_stamp_delegations` | `delegator_user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_post_reactions` | `user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_post_series` | `created_by` | ID参照 | `users` |
-| [cms](cms.md) | `blog_post_shares` | `shared_by` | ID参照 | `users` |
 | [cms](cms.md) | `blog_posts` | `first_published_author_user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_posts` | `user_id` | ID参照 | `users` |
 | [cms](cms.md) | `blog_ranch_admin_commands` | `actor_user_id` | ID参照 | `users` |
@@ -374,6 +376,9 @@ erDiagram
 | [moderation](moderation.md) | `moderation_appeals` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings` | `updated_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `moderation_settings_history` | `changed_by` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_report_history` | `actor_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `reporter_user_id` | ID参照 | `users` |
+| [moderation](moderation.md) | `person_reports` | `target_user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `report_actions` | `action_by` | ID参照 | `users` |
 | [moderation](moderation.md) | `user_violations` | `user_id` | ID参照 | `users` |
 | [moderation](moderation.md) | `warning_re_reviews` | `admin_reviewed_by` | ID参照 | `users` |
@@ -384,6 +389,7 @@ erDiagram
 | [moduleevent](moduleevent.md) | `module_event_resume_actor_states` | `actor_user_id` | ID参照 | `users` |
 | [moduleevent](moduleevent.md) | `module_event_resume_audits` | `actor_user_id` | ID参照 | `users` |
 | [navsettings](navsettings.md) | `user_nav_settings` | `user_id` | ID参照 | `users` |
+| [notification](notification.md) | `confirmable_notification_drafts` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `excluded_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_recipients` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_notification_templates` | `created_by` | ID参照 | `users` |
@@ -391,6 +397,9 @@ erDiagram
 | [notification](notification.md) | `confirmable_notifications` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `confirmable_recipient_groups` | `created_by` | ID参照 | `users` |
 | [notification](notification.md) | `notification_credit_purchases` | `purchased_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `confirmed_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `registered_by_user_id` | ID参照 | `users` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `revoked_by_user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_preferences` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_settings` | `user_id` | ID参照 | `users` |
 | [notification](notification.md) | `notification_type_preferences` | `user_id` | ID参照 | `users` |
@@ -422,9 +431,11 @@ erDiagram
 | [parking](parking.md) | `registered_vehicles` | `user_id` | ID参照 | `users` |
 | [parking](parking.md) | `stripe_connect_accounts` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `content_payment_gates` | `created_by` | ID参照 | `users` |
+| [payment](payment.md) | `escrow_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `recorded_by` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_payer_withdrawal_cancellations` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_subscriptions` | `beneficiary_user_id` | ID参照 | `users` |
@@ -498,8 +509,10 @@ erDiagram
 | [ranch](ranch.md) | `ranch_room_placements` | `user_id` | ID参照 | `users` |
 | [ranch](ranch.md) | `ranch_week_budgets` | `user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_issuer_settings` | `default_seal_user_id` | ID参照 | `users` |
+| [receipt](receipt.md) | `receipt_manual_requests` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_presets` | `created_by` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipt_queue` | `recipient_user_id` | ID参照 | `users` |
+| [receipt](receipt.md) | `receipt_recipient_defaults` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `issued_by` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `recipient_user_id` | ID参照 | `users` |
 | [receipt](receipt.md) | `receipts` | `voided_by` | ID参照 | `users` |
@@ -511,6 +524,8 @@ erDiagram
 | [recruitment](recruitment.md) | `recruitment_listings` | `payee_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `recorded_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_no_show_records` | `user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `actor_user_id` | ID参照 | `users` |
+| [recruitment](recruitment.md) | `recruitment_no_show_waivers` | `target_user_id` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participant_history` | `changed_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `applied_by` | ID参照 | `users` |
 | [recruitment](recruitment.md) | `recruitment_participants` | `cancelled_by` | ID参照 | `users` |
@@ -642,6 +657,8 @@ erDiagram
 | [shift](shift.md) | `shift_assignments` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_change_requests` | `requested_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_hourly_rates` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_overlap_assignment_purges` | `user_id` | ID参照 | `users` |
+| [shift](shift.md) | `shift_requests` | `admin_input_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_requests` | `user_id` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `created_by` | ID参照 | `users` |
 | [shift](shift.md) | `shift_schedules` | `published_by` | ID参照 | `users` |
@@ -650,7 +667,9 @@ erDiagram
 | [shift](shift.md) | `shift_swap_requests` | `target_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `budget_threshold_alerts` | `acknowledged_by` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_allocations` | `created_by` | ID参照 | `users` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_closing_day_changes` | `actor_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_consumptions` | `user_id` | ID参照 | `users` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_monthly_close_events` | `actor_user_id` | ID参照 | `users` |
 | [shiftbudget](shiftbudget.md) | `todo_budget_links` | `created_by` | ID参照 | `users` |
 | [signage](signage.md) | `signage_access_tokens` | `created_by` | ID参照 | `users` |
 | [signage](signage.md) | `signage_emergency_messages` | `dismissed_by` | ID参照 | `users` |
@@ -665,6 +684,7 @@ erDiagram
 | [social](social.md) | `friend_content_forwards` | `forwarded_by` | ID参照 | `users` |
 | [social](social.md) | `friend_content_forwards` | `revoked_by` | ID参照 | `users` |
 | [social](social.md) | `team_friend_folder_members` | `added_by` | ID参照 | `users` |
+| [social](social.md) | `team_friend_follow_operations` | `actor_user_id` | ID参照 | `users` |
 | [social](social.md) | `user_social_profiles` | `user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_covenants` | `signer_user_id` | ID参照 | `users` |
 | [succession](succession.md) | `succession_pre_registrations` | `owner_user_id` | ID参照 | `users` |
@@ -1040,7 +1060,6 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
 | `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `email` | `varchar(255)` | NO | （なし） |  |
 | `password_hash` | `varchar(255)` | YES | NULL |  |
 | `last_name` | `text` | NO | （なし） | 姓（AES-256-GCM暗号化） |
 | `first_name` | `text` | NO | （なし） | 名（AES-256-GCM暗号化） |
@@ -1094,6 +1113,10 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `birth_year` | `smallint unsigned` | YES | NULL | F09.17 Phase B: AGE_RANGE セグメント用。birth_date の年のみ平文保存 |
 | `public_profile_enabled` | `tinyint(1)` | NO | `0` |  |
 | `birth_profile_version` | `bigint` | NO | `0` |  |
+| `email_verified_at` | `datetime(6)` | YES | NULL |  |
+| `email_ciphertext` | `text` | NO | （なし） |  |
+| `email_lookup` | `varchar(64)` | NO | （なし） |  |
+| `email_lookup_next` | `varchar(64)` | YES | NULL |  |
 
 ### `webauthn_credentials`
 

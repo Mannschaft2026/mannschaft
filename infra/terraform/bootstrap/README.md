@@ -242,8 +242,8 @@ apply 前未検証のため、万一トンネルへルーティングされな�
 （骨子のみ記録・実装は必要になった時点で行う）:
 
 1. Tunnel に public hostname `api.<domain>` を持たせる
-   — Terraform: `cloudflare_zero_trust_tunnel_cloudflared_config` の `ingress_rule` に
-   `hostname = "api.<domain>"` を追加し、`cloudflare_record` で `api.<domain>` →
+   — Terraform: `cloudflare_zero_trust_tunnel_cloudflared_config` の `config.ingress` に
+   `hostname = "api.<domain>"` を追加し、`cloudflare_dns_record` で `api.<domain>` →
    `<tunnel_id>.cfargotunnel.com` の proxied CNAME を作成
    （ダッシュボード: Zero Trust → Tunnels → Public Hostname から追加）
 2. Origin Rule の `action_parameters.origin.host` を `api.<domain>` へ変更

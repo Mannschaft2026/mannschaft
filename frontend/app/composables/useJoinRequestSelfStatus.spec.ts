@@ -20,7 +20,7 @@ vi.mock('#app', async (importOriginal) => {
 
 const { useJoinRequestSelfStatus } = await import('./useJoinRequestSelfStatus')
 
-function makeRequest(overrides: Partial<{ status: 'PENDING' | 'APPROVED' | 'REJECTED', createdAt: string, reviewedAt: string | null }> = {}) {
+function makeRequest(overrides: Partial<{ id: string, status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN', createdAt: string, reviewedAt: string | null, withdrawnAt: string | null }> = {}) {
   return {
     id: 'req-1',
     scopeType: 'TEAM' as const,
@@ -30,6 +30,7 @@ function makeRequest(overrides: Partial<{ status: 'PENDING' | 'APPROVED' | 'REJE
     status: 'PENDING' as const,
     reviewerUserId: null,
     reviewedAt: null,
+    withdrawnAt: null,
     createdAt: '2026-09-01T00:00:00Z',
     ...overrides,
   }
@@ -243,5 +244,70 @@ describe('useJoinRequestSelfStatus', () => {
     await firstPromise
 
     expect(joinRequestStatus.value).toBe('PENDING')
+  })
+
+  // ── CMP-260909-1033 申請者本人の取消 ──
+  describe('取消（withdrawPendingJoinRequest）', () => {
+    it('直近の結果が WITHDRAWN なら WITHDRAWN（取消後の再申請は可能）', async () => {
+      mockApi.mockResolvedValueOnce({
+        data: [
+          makeRequest({ status: 'WITHDRAWN', createdAt: '2026-09-03T00:00:00Z', withdrawnAt: '2026-09-04T00:00:00Z' }),
+          makeRequest({ status: 'REJECTED', createdAt: '2026-08-01T00:00:00Z', reviewedAt: '2026-08-02T00:00:00Z' }),
+        ],
+      })
+      const { joinRequestStatus, fetchJoinRequestStatus } = useJoinRequestSelfStatus('team')
+      await fetchJoinRequestStatus(12)
+      expect(joinRequestStatus.value).toBe('WITHDRAWN')
+    })
+
+    it('取得した PENDING 申請の ID で withdraw を叩き、成功すると WITHDRAWN になる', async () => {
+      mockApi.mockResolvedValueOnce({ data: [makeRequest({ id: 'req-9', status: 'PENDING' })] })
+      mockApi.mockResolvedValueOnce({ data: makeRequest({ id: 'req-9', status: 'WITHDRAWN' }) })
+      const { joinRequestStatus, withdrawLoading, fetchJoinRequestStatus, withdrawPendingJoinRequest } = useJoinRequestSelfStatus('team')
+      await fetchJoinRequestStatus(12)
+
+      const promise = withdrawPendingJoinRequest(12)
+      expect(withdrawLoading.value).toBe(true)
+      await promise
+
+      expect(mockApi).toHaveBeenLastCalledWith('/api/v1/teams/12/join-requests/req-9/withdraw', { method: 'POST' })
+      expect(joinRequestStatus.value).toBe('WITHDRAWN')
+      expect(withdrawLoading.value).toBe(false)
+      expect(notificationSuccessMock).toHaveBeenCalledWith('joinRequest.withdrawSuccess')
+    })
+
+    it('申請直後（再取得前）でも、送信した申請の ID で取消できる', async () => {
+      mockApi.mockResolvedValueOnce({ data: [] })
+      mockApi.mockResolvedValueOnce({ data: makeRequest({ id: 'req-new', status: 'PENDING' }) })
+      mockApi.mockResolvedValueOnce({ data: makeRequest({ id: 'req-new', status: 'WITHDRAWN' }) })
+      const { joinRequestStatus, fetchJoinRequestStatus, applyJoinRequest, withdrawPendingJoinRequest } = useJoinRequestSelfStatus('organization')
+      await fetchJoinRequestStatus(7)
+      await applyJoinRequest(7)
+      await withdrawPendingJoinRequest(7)
+
+      expect(mockApi).toHaveBeenLastCalledWith('/api/v1/organizations/7/join-requests/req-new/withdraw', { method: 'POST' })
+      expect(joinRequestStatus.value).toBe('WITHDRAWN')
+    })
+
+    it('取消が失敗したら（例: 先に承認されて409）エラーを通知し、BE の現在の状態を取り直す', async () => {
+      mockApi.mockResolvedValueOnce({ data: [makeRequest({ id: 'req-9', status: 'PENDING' })] })
+      mockApi.mockRejectedValueOnce(new Error('409'))
+      mockApi.mockResolvedValueOnce({ data: [makeRequest({ id: 'req-9', status: 'APPROVED', reviewedAt: '2026-09-02T00:00:00Z' })] })
+      const { joinRequestStatus, fetchJoinRequestStatus, withdrawPendingJoinRequest } = useJoinRequestSelfStatus('team')
+      await fetchJoinRequestStatus(12)
+
+      await withdrawPendingJoinRequest(12)
+
+      expect(handleApiErrorMock).toHaveBeenCalled()
+      expect(joinRequestStatus.value).toBe('APPROVED')
+    })
+
+    it('PENDING 申請が無ければ何も送らない', async () => {
+      mockApi.mockResolvedValueOnce({ data: [] })
+      const { fetchJoinRequestStatus, withdrawPendingJoinRequest } = useJoinRequestSelfStatus('team')
+      await fetchJoinRequestStatus(12)
+      await withdrawPendingJoinRequest(12)
+      expect(mockApi).toHaveBeenCalledTimes(1)
+    })
   })
 })

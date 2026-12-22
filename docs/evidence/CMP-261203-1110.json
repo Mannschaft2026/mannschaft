@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1110",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5193,
+    "sha": "ae6be1b0021c4ac2097be29071a9fd43a7a998e1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受付 workflow（on: pull_request・権限なし）とゲート（on: workflow_run）の2段構成で、PR の head に Task-List PR Gate が報告される",
+      "tests": [
+        {
+          "name": "task-list-pr-gate-workflow.test.mjs",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "検査ロジック・信頼境界（PR 側のコードを checkout・実行しない）が不変",
+      "tests": [
+        {
+          "name": "task-list-pr-gate.test.mjs",
+          "evidence": "scripts/task-list-pr-gate.test.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47019086857,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 47019086815,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5193"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "変更が CI（.github・scripts・docs）のみで画面・APIの挙動を変えない。以後の PR（#5179・#5189・#5185・#5187・#5188 等）でゲート合格を確認済み"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "変更が CI（.github・scripts・docs）のみで画面・APIの挙動を変えない。以後の PR（#5179・#5189・#5185・#5187・#5188 等）でゲート合格を確認済み"
+    }
+  },
+  "regressions": []
+}

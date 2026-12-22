@@ -1,0 +1,45 @@
+[owner-teams] main 内ボタン=["戻る","JIKKI3605-j3605c-o-t-mxo","市の管理","札を立てる","チームに告知を送る","チームをアーカイブ","次へ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / 活動記録 ほか2件 ","やること・確認 TODO / プロジェクト ほか","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 大会成績 / 順位表 ほか2件 "]
+[owner-teams] ≡ ボタン候補数=1 label=メニュー
+[owner-teams] 運営・予算カテゴリ=1
+[owner-teams] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":true},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[owner-teams] 「領収書」クリック後 url=http://localhost:3001/admin/receipts 見出し=1 権限なし表示=0 行数=10
+[deputy-teams] main 内ボタン=["戻る","JIKKI3605-j3605c-o-t-mxo","市の管理","札を立てる","チームに告知を送る","チームから退出","チームをアーカイブ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / 活動記録 ほか2件 ","やること・確認 TODO / プロジェクト ほか","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 大会成績 / 順位表 ほか2件 "]
+[deputy-teams] ≡ ボタン候補数=1 label=メニュー
+[deputy-teams] 運営・予算カテゴリ=1
+[deputy-teams] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":true},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[deputy-teams] 「領収書」クリック後 url=http://localhost:3001/admin/receipts 見出し=1 権限なし表示=0 行数=10
+[owner-organizations] main 内ボタン=["JIKKI3605-j3605c-o-o-mxo","市の管理","札を立てる","組織内告知","次へ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / カレンダー ほか2件","やること・確認 プロジェクト / 回覧板 ほか2","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 主催大会サマリ 1"]
+[owner-organizations] ≡ ボタン候補数=1 label=メニュー
+[owner-organizations] 運営・予算カテゴリ=0
+[owner-organizations] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":false},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":false}]
+[owner-organizations] 「領収書」項目なし
+[deputy-organizations] main 内ボタン=["JIKKI3605-j3605c-o-o-mxo","市の管理","札を立てる","組織内告知","組織から退出","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / カレンダー ほか2件","やること・確認 プロジェクト / 回覧板 ほか2","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 主催大会サマリ 1"]
+[deputy-organizations] ≡ ボタン候補数=1 label=メニュー
+[deputy-organizations] 運営・予算カテゴリ=0
+[deputy-organizations] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":false},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":false}]
+[deputy-organizations] 「領収書」項目なし
+[owner-teams-390] main 内ボタン=["戻る","JIKKI3605-j3605c-o-t-mxo","その他の操作","次へ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / 活動記録 ほか2件 ","やること・確認 TODO / プロジェクト ほか","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 大会成績 / 順位表 ほか2件 "]
+[owner-teams-390] ≡ ボタン候補数=1 label=メニュー
+[owner-teams-390] 運営・予算カテゴリ=1
+[owner-teams-390] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":true},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[owner-teams-390] 「領収書」クリック後 url=http://localhost:3001/admin/receipts 見出し=1 権限なし表示=0 行数=10
+[deputy2-teams] main 内ボタン=["戻る","JIKKI3605-j3605c-o-t-mxo","市の管理","札を立てる","チームに告知を送る","チームから退出","チームをアーカイブ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / 活動記録 ほか2件 ","やること・確認 TODO / プロジェクト ほか","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 大会成績 / 順位表 ほか2件 "]
+[deputy2-teams] ≡ ボタン候補数=1 label=メニュー
+[deputy2-teams] 運営・予算カテゴリ=1
+[deputy2-teams] メニュー展開後の領収書要素=[{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[deputy2-teams] 「領収書」項目なし
+[owner-organizations] main 内ボタン=["JIKKI3605-j3605c-o-o-mxo","市の管理","札を立てる","組織内告知","次へ","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / カレンダー ほか2件","やること・確認 プロジェクト / 回覧板 ほか2","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 主催大会サマリ 1"]
+[owner-organizations] ≡ ボタン候補数=1 label=メニュー
+[owner-organizations] 領収書を含むカテゴリ=["収益・外部連携"]
+[owner-organizations] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":true},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[owner-organizations] 「領収書」クリック後 url=http://localhost:3001/admin/receipts 見出し=1 権限なし表示=0 行数=10
+[deputy-organizations] main 内ボタン=["JIKKI3605-j3605c-o-o-mxo","市の管理","札を立てる","組織内告知","組織から退出","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / カレンダー ほか2件","やること・確認 プロジェクト / 回覧板 ほか2","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 主催大会サマリ 1"]
+[deputy-organizations] ≡ ボタン候補数=1 label=メニュー
+[deputy-organizations] 領収書を含むカテゴリ=["収益・外部連携"]
+[deputy-organizations] メニュー展開後の領収書要素=[{"text":"領収書","href":"/admin/receipts","visible":true},{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[deputy-organizations] 「領収書」クリック後 url=http://localhost:3001/admin/receipts 見出し=1 権限なし表示=0 行数=10
+[deputy2-organizations] main 内ボタン=["JIKKI3605-j3605c-o-o-mxo","市の管理","札を立てる","組織内告知","組織から退出","メニュー","メンバー","管理者","ウィジェット設定","予定・活動 今後の予定 / カレンダー ほか2件","やること・確認 プロジェクト / 回覧板 ほか2","連絡・共有 掲示板 / タイムライン ほか3件 ","成績・メンバー 主催大会サマリ 1"]
+[deputy2-organizations] ≡ ボタン候補数=1 label=メニュー
+[deputy2-organizations] 領収書を含むカテゴリ=[]
+[deputy2-organizations] メニュー展開後の領収書要素=[{"text":"領収書の発行者設定","href":"/admin/receipt-settings","visible":true}]
+[deputy2-organizations] 「領収書」項目なし

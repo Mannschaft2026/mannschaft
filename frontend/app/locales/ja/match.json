@@ -252,6 +252,7 @@
           "connecting": "接続中…",
           "reconnecting": "再接続中…",
           "offline": "オフライン",
+          "closed": "提供していません",
           "denied": "観戦できません",
           "unauthenticated": "ログインが必要です"
         },
@@ -261,6 +262,10 @@
           "COMPLETED": "試合終了",
           "POSTPONED": "延期",
           "CANCELLED": "中止"
+        },
+        "closed": {
+          "title": "この機能は現在提供していません",
+          "detail": "ライブ配信は現在ご利用いただけません。"
         },
         "denied": {
           "title": "この試合は観戦できません",
@@ -276,7 +281,6 @@
       "member_subtitle": "このメンバーのチーム別統計です",
       "team_context": "対象チーム",
       "unknown_kind": "その他",
-      "forbidden": "この統計を閲覧する権限がありません",
       "metric": {
         "total_matches": "出場試合",
         "total_minutes": "総出場時間(分)",

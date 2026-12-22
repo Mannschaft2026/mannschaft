@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { EXTENDED_SCOPE_PROFILE_COMPONENTS } from '~/utils/extendedScopeWidgets'
 import type { SocialProfile } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
 
+const extendedScopeOpen = useExtendedScopeOpen()
+const ExtendedPersonReportDialog = EXTENDED_SCOPE_PROFILE_COMPONENTS['person-report-dialog']
 const route = useRoute()
 const handle = computed(() => route.params.handle as string)
 const socialApi = useSocialProfileApi()
@@ -12,24 +15,18 @@ const profile = ref<SocialProfile | null>(null)
 const loading = ref(true)
 const activeTab = ref('0')
 
+let profileRequest = 0
 async function loadProfile() {
+  const request = ++profileRequest
+  profile.value = null
   loading.value = true
   try {
-    profile.value = await socialApi.getByHandle(handle.value)
+    const result = await socialApi.getByHandle(handle.value)
+    if (request === profileRequest) profile.value = result
   } catch {
-    notification.error('プロフィールが見つかりませんでした')
+    if (request === profileRequest) notification.error('プロフィールが見つかりませんでした')
   } finally {
-    loading.value = false
-  }
-}
-
-function handleFollowToggle(isFollowing: boolean) {
-  if (profile.value) {
-    profile.value = {
-      ...profile.value,
-      isFollowing,
-      followerCount: profile.value.followerCount + (isFollowing ? 1 : -1),
-    }
+    if (request === profileRequest) loading.value = false
   }
 }
 
@@ -39,6 +36,7 @@ watch(handle, loadProfile)
 
 <template>
   <div class="mx-auto max-w-2xl">
+    <ExtendedPersonReportDialog v-if="profile && extendedScopeOpen" :key="handle" target-type="SOCIAL_PROFILE" :target-key="handle" />
     <PageLoading v-if="loading" />
 
     <template v-else-if="profile">
@@ -60,24 +58,18 @@ watch(handle, loadProfile)
           <p class="text-surface-500">@{{ profile.handle }}</p>
           <p v-if="profile.bio" class="mt-2 text-sm">{{ profile.bio }}</p>
           <div class="mt-3 flex items-center gap-4">
-            <NuxtLink
+            <GuardedLink
               :to="`/users/${profile.id}/followers`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followerCount }}</strong> {{ $t('label.followers') }}
-            </NuxtLink>
-            <NuxtLink
+            </GuardedLink>
+            <GuardedLink
               :to="`/users/${profile.id}/following`"
               class="text-sm hover:underline"
             >
               <strong>{{ profile.followingCount }}</strong> {{ $t('label.following') }}
-            </NuxtLink>
-            <FollowButton
-              followed-type="SOCIAL_PROFILE"
-              :followed-id="profile.id"
-              :is-following="profile.isFollowing ?? false"
-              @toggle="handleFollowToggle"
-            />
+            </GuardedLink>
           </div>
         </div>
       </div>

@@ -107,10 +107,13 @@ class BillingPlanChangeConfirmationOrderingTest {
                 webhookContractRepository, invoiceProjectionService, gate, parser,
                 mock(BillingPayerHandoverService.class),
                 mock(BillingContractOperationRecoveryService.class),
-                confirmationService, FIXED_CLOCK);
+                confirmationService, FIXED_CLOCK,
+                mock(org.springframework.context.ApplicationEventPublisher.class),
+                mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
+                mock(BillingContractPriceReconcileRequestRecorder.class));
 
         // Saga は PR6a 資産。ここでは「reflection を1回実行して結果を返す」ことだけを模す。
-        given(sagaService.applyAndFinalize(any(UUID.class), any())).willAnswer(invocation -> {
+        given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {
             java.util.function.Supplier<?> reflection = invocation.getArgument(1);
             return reflection.get();
         });
@@ -159,6 +162,8 @@ class BillingPlanChangeConfirmationOrderingTest {
         UUID contractId = UUID.randomUUID();
         BillingContractChangeEntity change = changeFixture(
                 contractId, BillingContractChangeStatus.REQUIRES_ACTION);
+        // 本検体の焦点はpaid/appliedの逆順。対象invoiceは同期応答で既に保存済みとする。
+        change.setStripeInvoiceRef("in_upgrade");
         change.setPendingUpdateExpiresAt(Instant.parse("2026-09-17T06:00:00Z"));
         change.setPendingUpdateTargetSnapshot("{\"items\":[{\"price\":\"price_full\"}]}");
         BillingContractEntity contract = contractFixture(contractId);

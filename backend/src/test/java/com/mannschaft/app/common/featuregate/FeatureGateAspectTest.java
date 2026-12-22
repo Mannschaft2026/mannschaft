@@ -32,6 +32,7 @@ class FeatureGateAspectTest {
     private static final String FLAG_A = "FEATURE_SHIFT_ENABLED";
     private static final String FLAG_B = "FEATURE_MARKET_ENABLED";
     private static final String UNKNOWN_FLAG = "FEATURE_NO_SUCH_ROW_ENABLED";
+    private static final String FLAG_CLOSURE = "FEATURE_EXTENDED_SCOPE_ENABLED";
 
     private FeatureFlagService featureFlagService;
 
@@ -123,7 +124,7 @@ class FeatureGateAspectTest {
     }
 
     // ===============================================================
-    // AC-4: クラスレベル付与が全 public メソッドに効く / メソッドレベルが優先される
+    // AC-4: クラスレベル付与が全 public メソッドに効く / メソッド・クラス両方を AND 評価する
     // ===============================================================
 
     @Test
@@ -144,19 +145,80 @@ class FeatureGateAspectTest {
         assertThat(target.invocations).as("2メソッドとも本体未実行").isZero();
     }
 
+    // AC-4b は陣 A1（範囲外 API の閉鎖 AC7）で改訂した。
+    // 旧仕様「メソッドレベルがクラスレベルを上書きし、クラスレベルは見ない」では、
+    // メソッド単位注釈を持つ Controller にクラス単位の閉鎖キーを足しても素通りしてしまう。
+    // 新仕様はメソッド・クラス両方の value を合わせて AND 評価する。
+
     @Test
-    @DisplayName("(AC-4b) メソッドレベル付与がクラスレベル付与より優先される")
-    void ac4b_メソッドレベルがクラスレベルより優先される() {
-        // クラスレベル = FLAG_A（無効）、メソッドレベル = FLAG_B（有効）。
-        // メソッドレベルが優先されるなら本体は実行され、FLAG_A は評価されない。
+    @DisplayName("(AC-4b-1) クラス無効・メソッド有効なら拒否される（クラスレベルも評価する）")
+    void ac4b1_クラス無効メソッド有効なら拒否される() {
         when(featureFlagService.isEnabled(FLAG_A)).thenReturn(false);
         when(featureFlagService.isEnabled(FLAG_B)).thenReturn(true);
 
-        ClassLevelService svc = proxy(new ClassLevelServiceImpl());
+        ClassLevelServiceImpl target = new ClassLevelServiceImpl();
+        ClassLevelService svc = proxy(target);
+
+        assertThatThrownBy(svc::overridden)
+                .as("クラスレベルのキー（FLAG_A）が無効なら、メソッドレベルが有効でも拒否されること")
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001);
+        assertThat(target.invocations).isZero();
+        verify(featureFlagService).isEnabled(FLAG_A);
+    }
+
+    @Test
+    @DisplayName("(AC-4b-2) クラス有効・メソッド無効なら拒否される")
+    void ac4b2_クラス有効メソッド無効なら拒否される() {
+        when(featureFlagService.isEnabled(FLAG_A)).thenReturn(true);
+        when(featureFlagService.isEnabled(FLAG_B)).thenReturn(false);
+
+        ClassLevelServiceImpl target = new ClassLevelServiceImpl();
+        ClassLevelService svc = proxy(target);
+
+        assertThatThrownBy(svc::overridden)
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001);
+        assertThat(target.invocations).isZero();
+    }
+
+    @Test
+    @DisplayName("(AC-4b-3) クラス・メソッド両方有効なら本体が実行され、両キーとも評価される")
+    void ac4b3_両方有効なら実行され両キーとも評価される() {
+        when(featureFlagService.isEnabled(FLAG_A)).thenReturn(true);
+        when(featureFlagService.isEnabled(FLAG_B)).thenReturn(true);
+
+        ClassLevelServiceImpl target = new ClassLevelServiceImpl();
+        ClassLevelService svc = proxy(target);
 
         assertThat(svc.overridden()).isEqualTo("EXECUTED");
+        assertThat(target.invocations).isEqualTo(1);
+        verify(featureFlagService).isEnabled(FLAG_A);
         verify(featureFlagService).isEnabled(FLAG_B);
-        verify(featureFlagService, never()).isEnabled(FLAG_A);
+    }
+
+    @Test
+    @DisplayName("(AC-4b-4) クラス単位の配列（閉鎖キー＋機能別キー）とメソッド単位の配列も全キー AND で評価される")
+    void ac4b4_クラス配列とメソッド配列の全キーをANDで評価する() {
+        when(featureFlagService.isEnabled(FLAG_A)).thenReturn(true);
+        when(featureFlagService.isEnabled(FLAG_B)).thenReturn(true);
+        when(featureFlagService.isEnabled(FLAG_CLOSURE)).thenReturn(false);
+
+        ClosureClassLevelServiceImpl target = new ClosureClassLevelServiceImpl();
+        ClosureClassLevelService svc = proxyClassBased(target);
+
+        assertThatThrownBy(svc::methodGated)
+                .as("クラス配列の閉鎖キーが無効なら、機能別キー・メソッドキーが有効でも拒否されること")
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001);
+        assertThat(target.invocations).isZero();
+
+        when(featureFlagService.isEnabled(FLAG_CLOSURE)).thenReturn(true);
+        assertThat(svc.methodGated()).isEqualTo("EXECUTED");
+        assertThat(target.invocations).isEqualTo(1);
     }
 
     // ===============================================================
@@ -405,6 +467,22 @@ class FeatureGateAspectTest {
         @Override
         @RequireFeature("FEATURE_MARKET_ENABLED")
         public String overridden() {
+            invocations++;
+            return "EXECUTED";
+        }
+    }
+
+    interface ClosureClassLevelService {
+        String methodGated();
+    }
+
+    @RequireFeature({"FEATURE_EXTENDED_SCOPE_ENABLED", "FEATURE_SHIFT_ENABLED"})
+    static class ClosureClassLevelServiceImpl implements ClosureClassLevelService {
+        int invocations;
+
+        @Override
+        @RequireFeature("FEATURE_MARKET_ENABLED")
+        public String methodGated() {
             invocations++;
             return "EXECUTED";
         }

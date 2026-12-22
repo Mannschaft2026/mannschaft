@@ -13,10 +13,15 @@ const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget: ref(true), ensureLoaded: vi.fn() }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget: ref(true), canViewBudget: ref(true), ensureLoaded: vi.fn() }),
 }))
 mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '10' } }))
 mockNuxtImport('useNotification', () => () => notify)
+// 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
+vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
+  const { ref } = await import('vue')
+  return { useShiftBudgetViewGuard: () => ({ ready: ref(true) }) }
+})
 mockNuxtImport('useShiftBudgetApi', () => () => api)
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 

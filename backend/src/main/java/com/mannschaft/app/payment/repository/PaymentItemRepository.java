@@ -55,9 +55,26 @@ public interface PaymentItemRepository extends JpaRepository<PaymentItemEntity, 
             + "FROM payment_items WHERE id = :id", nativeQuery = true)
     Optional<PaymentItemReceiptContext> findReceiptContextById(@Param("id") Long id);
 
+    /**
+     * 本人の支払い履歴表示用に、論理削除済みを含む支払い項目文脈をページ単位で取得する。
+     *
+     * <p>履歴は削除後も領収書・監査のため保持する。Entity の {@code @SQLRestriction} を通す
+     * JPQL では削除済み項目が失われるため、単件領収書取得と同じ native query を使う。</p>
+     */
+    @Query(value = "SELECT id, name, type, amount, currency, team_id AS teamId, "
+            + "organization_id AS organizationId FROM payment_items WHERE id IN (:ids)", nativeQuery = true)
+    List<PaymentItemListContext> findPaymentListContextsByIds(@Param("ids") List<Long> ids);
+
     interface PaymentItemReceiptContext {
         String getName();
         Long getTeamId();
         Long getOrganizationId();
+    }
+
+    interface PaymentItemListContext extends PaymentItemReceiptContext {
+        Long getId();
+        String getType();
+        java.math.BigDecimal getAmount();
+        String getCurrency();
     }
 }

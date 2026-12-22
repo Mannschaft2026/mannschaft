@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-0956",
+  "scope": "app",
+  "implementation": {
+    "pr": 5290,
+    "sha": "43d148169ea33be068c087505f0cd527155cedee"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "処理件数は、正常に受け取ったDELIVEREDをキャンペーン×受信者ごとに1件合算する。複数チャネルでも重複計上しない。",
+      "tests": [
+        {
+          "name": "runDelivery: 複数campaignのDELIVEREDをcampaign×user単位で合算する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        },
+        {
+          "name": "runDelivery: 実BatchExecutionAspect経由では正常DELIVEREDのcampaign×user件数を完了ログへ渡す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "BANNERは実表示ではなく予約確定を成功とし、DELIVERED outcomeの組を数える。",
+      "tests": [
+        {
+          "name": "D3: BANNER予約commit失敗はclaimとFreqCapを返却し、別受信者と再試行を阻害しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        },
+        {
+          "name": "D3: BANNER予約確定後に親TXがcommit失敗しても予約・claim・FreqCapを部分確定し重複させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryDispatcherRollbackIntegrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "対象なし、skip、claim済み、失敗は件数へ加えず0件。workerの例外処理で後続campaignを継続する。",
+      "tests": [
+        {
+          "name": "runDelivery: claim済みとSKIPPEDは処理件数へ含めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        },
+        {
+          "name": "runDelivery: 対象がなければ処理件数は0",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        },
+        {
+          "name": "runDelivery: 対象キャンペーンを順次処理する（個別失敗で全体停止しない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "BatchExecutionAspectがworker戻り値をprocessedCountに保存する。ShedLock未取得とfeature gate停止は誤った件数を作らない。",
+      "tests": [
+        {
+          "name": "runDelivery: 実BatchExecutionAspect経由では正常DELIVEREDのcampaign×user件数を完了ログへ渡す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerTest.java"
+        },
+        {
+          "name": "D4: 同一実DBの2 ShedLock proxyが競合すると、実worker本体に到達するのは片方だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        },
+        {
+          "name": "D1: 機能フラグ FEATURE_PROMOTION_ENABLED が閉じていると本体はスキップされる（ゲートの開閉を本当に通っている対照）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/campaign/service/AdCampaignDeliveryWorkerIntegrationTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47595646515
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5290"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-0956.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-0956.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は実Aspectの完了ログが期待2件に対して0件だった。修正後はworker戻り値がAspect経由で完了件数へ渡る。",
+      "test": "runDelivery: 実BatchExecutionAspect経由では正常DELIVEREDのcampaign×user件数を完了ログへ渡す",
+      "redEvidence": "docs/evidence/CMP-261203-0956.md",
+      "greenEvidence": "docs/evidence/CMP-261203-0956.md"
+    }
+  ]
+}

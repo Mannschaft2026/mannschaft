@@ -13,6 +13,7 @@ import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.event.DailyRollCallRecordedEvent;
 import com.mannschaft.app.school.entity.FamilyAttendanceNoticeEntity;
 import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyRollCallBatchWriter;
 import com.mannschaft.app.school.repository.FamilyAttendanceNoticeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +49,7 @@ import java.util.stream.Collectors;
 public class DailyAttendanceService {
 
     private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
+    private final DailyRollCallBatchWriter dailyRollCallBatchWriter;
     private final FamilyAttendanceNoticeRepository familyAttendanceNoticeRepository;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -73,47 +74,13 @@ public class DailyAttendanceService {
         // （拒否時は行を作らず・通知イベントも発行せず・何も走らせない）。
         validateEntries(teamId, request);
 
+        var recordedIds = dailyRollCallBatchWriter.save(teamId, request.getAttendanceDate(),
+                request.getEntries(), operatorUserId);
         int presentCount = 0;
         int absentCount = 0;
         int undecidedCount = 0;
-        // 保護者通知の対象（Issue #2990 L6）。業務TX内では登録した行の ID を積むだけに留め、
-        // 実配送は commit 後に SchoolAttendanceNotificationListener が行う。
-        List<Long> recordedIds = new ArrayList<>();
 
         for (var entry : request.getEntries()) {
-            var existing = dailyAttendanceRecordRepository
-                    .findByTeamIdAndStudentUserIdAndAttendanceDate(
-                            teamId, entry.getStudentUserId(), request.getAttendanceDate());
-
-            DailyAttendanceRecordEntity record;
-            if (existing.isPresent()) {
-                // 既存レコードを更新
-                // toBuilder().build() で作り直すと BaseEntity.id が引き継がれず INSERT 化する（行重複）。
-                // managed entity を直接ミューテートし JPA dirty checking で UPDATE する。
-                record = existing.get();
-                record.applyRollCallUpdate(entry.getStatus(), entry.getAbsenceReason(),
-                        entry.getArrivalTime(), entry.getLeaveTime(),
-                        entry.getComment(), entry.getFamilyNoticeId(), operatorUserId);
-            } else {
-                // 新規レコードを作成
-                record = DailyAttendanceRecordEntity.builder()
-                        .teamId(teamId)
-                        .studentUserId(entry.getStudentUserId())
-                        .attendanceDate(request.getAttendanceDate())
-                        .status(entry.getStatus())
-                        .absenceReason(entry.getAbsenceReason())
-                        .arrivalTime(entry.getArrivalTime())
-                        .leaveTime(entry.getLeaveTime())
-                        .comment(entry.getComment())
-                        .familyNoticeId(entry.getFamilyNoticeId())
-                        .recordedBy(operatorUserId)
-                        .build();
-            }
-
-            record = dailyAttendanceRecordRepository.save(record);
-            recordedIds.add(record.getId());
-
-            // 集計
             switch (entry.getStatus()) {
                 case ATTENDING, PARTIAL -> presentCount++;
                 case ABSENT -> absentCount++;
@@ -190,8 +157,10 @@ public class DailyAttendanceService {
         List<DailyAttendanceRecordEntity> records =
                 dailyAttendanceRecordRepository.findByTeamIdAndAttendanceDate(teamId, date);
 
+        // 生徒氏名（studentDisplayName）は他ドメイン(auth)参照のため D-3T により本 TX 内では解決しない。
+        // DailyAttendanceFacade（TX の外）が付与する。ここでは null のまま返す。
         List<DailyAttendanceResponse> responseList = records.stream()
-                .map(DailyAttendanceResponse::from)
+                .map(r -> DailyAttendanceResponse.from(r))
                 .toList();
 
         int presentCount = (int) records.stream()
@@ -214,6 +183,21 @@ public class DailyAttendanceService {
                 .absentCount(absentCount)
                 .undecidedCount(undecidedCount)
                 .build();
+    }
+
+    /** 開始候補ページに含まれる生徒の日次記録を一括で返す。 */
+    @Transactional(readOnly = true)
+    public Map<Long, DailyAttendanceResponse> getStartCandidateRecords(
+            Long teamId, LocalDate date, List<Long> studentUserIds) {
+        if (studentUserIds.isEmpty()) {
+            return Map.of();
+        }
+        return dailyAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        DailyAttendanceRecordEntity::getStudentUserId,
+                        DailyAttendanceResponse::from));
     }
 
     // ========================================

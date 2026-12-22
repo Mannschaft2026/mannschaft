@@ -3,6 +3,7 @@ package com.mannschaft.app.filesharing.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFileRequest;
 import com.mannschaft.app.filesharing.dto.FileResponse;
 import com.mannschaft.app.filesharing.dto.SharedFileDownloadUrlResponse;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 共有ファイルコントローラー。ファイルのCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files")
 @Tag(name = "ファイル共有 - ファイル", description = "F05.5 ファイルCRUD")

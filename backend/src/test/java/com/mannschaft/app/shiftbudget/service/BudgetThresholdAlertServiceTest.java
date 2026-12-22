@@ -3,7 +3,6 @@ package com.mannschaft.app.shiftbudget.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.AlertResponse;
@@ -34,7 +33,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -79,7 +77,8 @@ class BudgetThresholdAlertServiceTest {
     void setUp() {
         service = new BudgetThresholdAlertService(
                 alertRepository, allocationRepository, featureService,
-                accessControlService, auditLogService);
+                accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(
+                        accessControlService, teamIds -> java.util.Set.of()), auditLogService);
 
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
@@ -118,7 +117,7 @@ class BudgetThresholdAlertServiceTest {
     void list_正常系() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        // checkPermission は void 。例外なしで成功扱い
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         given(alertRepository.findUnacknowledgedByOrg(eq(ORG_ID), any(Pageable.class)))
                 .willReturn(List.of(sampleAlert()));
 
@@ -135,9 +134,8 @@ class BudgetThresholdAlertServiceTest {
     void list_権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW");
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_VIEW")).willReturn(false);
 
         assertThatThrownBy(() -> service.list(ORG_ID, 0, 20))
                 .isInstanceOf(BusinessException.class)
@@ -150,16 +148,60 @@ class BudgetThresholdAlertServiceTest {
     void acknowledge_正常系() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         BudgetThresholdAlertEntity alert = sampleAlert();
-        given(alertRepository.findById(ALERT_ID)).willReturn(Optional.of(alert));
+        given(alertRepository.findByIdAndOrganizationIdForUpdate(ALERT_ID, ORG_ID)).willReturn(Optional.of(alert));
         given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_ID, ORG_ID))
                 .willReturn(Optional.of(sampleAllocation(ORG_ID)));
         given(alertRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
-        AlertResponse result = service.acknowledge(ORG_ID, ALERT_ID, "了解、来月予算追加");
+        AlertResponse result = service.acknowledge(ORG_ID, ALERT_ID, "了解、来月予算追加", false);
 
         assertThat(result.acknowledgedBy()).isEqualTo(USER_ID);
         assertThat(result.acknowledgedAt()).isNotNull();
+        verify(auditLogService).record(eq("BUDGET_THRESHOLD_ALERT_ACKNOWLEDGED"),
+                eq(USER_ID), any(), any(), eq(ORG_ID), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("acknowledge: 確認済み + 上書き指定なし → 409 ALERT_ALREADY_ACKNOWLEDGED。保存・監査ログなし")
+    void acknowledge_確認済みは409() {
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
+        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        BudgetThresholdAlertEntity alert = sampleAlert();
+        alert.acknowledge(99L);
+        given(alertRepository.findByIdAndOrganizationIdForUpdate(ALERT_ID, ORG_ID)).willReturn(Optional.of(alert));
+        given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_ID, ORG_ID))
+                .willReturn(Optional.of(sampleAllocation(ORG_ID)));
+
+        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null, false))
+                .isInstanceOf(com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException.class)
+                .satisfies(e -> {
+                    var ex = (com.mannschaft.app.shiftbudget.BudgetAlertAlreadyAcknowledgedException) e;
+                    assertThat(ex.getAcknowledgedBy()).isEqualTo(99L);
+                });
+
+        verify(alertRepository, never()).save(any());
+        verify(auditLogService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("acknowledge: 確認済み + overwrite=true → 確認者を上書きして成功し監査ログ記録")
+    void acknowledge_上書き指定は成功() {
+        given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
+        given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        BudgetThresholdAlertEntity alert = sampleAlert();
+        alert.acknowledge(99L);
+        given(alertRepository.findByIdAndOrganizationIdForUpdate(ALERT_ID, ORG_ID)).willReturn(Optional.of(alert));
+        given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_ID, ORG_ID))
+                .willReturn(Optional.of(sampleAllocation(ORG_ID)));
+        given(alertRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+
+        AlertResponse result = service.acknowledge(ORG_ID, ALERT_ID, null, true);
+
+        assertThat(result.acknowledgedBy()).isEqualTo(USER_ID);
         verify(auditLogService).record(eq("BUDGET_THRESHOLD_ALERT_ACKNOWLEDGED"),
                 eq(USER_ID), any(), any(), eq(ORG_ID), any(), any(), any(), any());
     }
@@ -169,12 +211,13 @@ class BudgetThresholdAlertServiceTest {
     void acknowledge_別組織は404() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        given(alertRepository.findById(ALERT_ID)).willReturn(Optional.of(sampleAlert()));
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(alertRepository.findByIdAndOrganizationIdForUpdate(ALERT_ID, ORG_ID)).willReturn(Optional.of(sampleAlert()));
         // allocation は ORG_ID では見つからない（実は OTHER_ORG_ID 所属だが、ORG_ID 検索では Optional.empty）
         given(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(ALLOCATION_ID, ORG_ID))
                 .willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null))
+        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null, false))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.ALERT_NOT_FOUND.getCode()));
@@ -187,16 +230,15 @@ class BudgetThresholdAlertServiceTest {
     void acknowledge_権限なし() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .given(accessControlService)
-                .checkPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(accessControlService.hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN")).willReturn(false);
 
-        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null))
+        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null, false))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.BUDGET_ADMIN_REQUIRED.getCode()));
 
-        verify(alertRepository, never()).findById(anyLong());
+        verify(alertRepository, never()).findByIdAndOrganizationIdForUpdate(anyLong(), anyLong());
     }
 
     @Test
@@ -204,9 +246,10 @@ class BudgetThresholdAlertServiceTest {
     void acknowledge_alert不在() {
         given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
         given(accessControlService.isMember(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
-        given(alertRepository.findById(ALERT_ID)).willReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(accessControlService.hasPermission(org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.eq(ORG_ID), org.mockito.ArgumentMatchers.eq("ORGANIZATION"), org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
+        given(alertRepository.findByIdAndOrganizationIdForUpdate(ALERT_ID, ORG_ID)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null))
+        assertThatThrownBy(() -> service.acknowledge(ORG_ID, ALERT_ID, null, false))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(e -> assertThat(((BusinessException) e).getErrorCode().getCode())
                         .isEqualTo(ShiftBudgetErrorCode.ALERT_NOT_FOUND.getCode()));
@@ -222,6 +265,6 @@ class BudgetThresholdAlertServiceTest {
         List<AlertResponse> result = service.list(ORG_ID, 0, 20);
 
         assertThat(result).hasSize(2);
-        verify(accessControlService, never()).checkPermission(any(), any(), any(), any());
+        verify(accessControlService, never()).hasPermission(any(), any(), any(), any());
     }
 }

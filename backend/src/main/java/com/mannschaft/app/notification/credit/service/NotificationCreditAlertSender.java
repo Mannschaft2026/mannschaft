@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.credit.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.role.service.RoleService;
@@ -56,6 +57,11 @@ public class NotificationCreditAlertSender {
     private final RoleService roleService;
     /** Issue #2715 CMP-055 ロットC-1: 通知本文の i18n。locale 解決自体は notifyAllLocalized 内部の UserLocaleCache が担う。 */
     private final MessageSource messageSource;
+    /**
+     * 範囲外（決済を含む）の閉鎖判定（戦役 CMP-261201-2347 陣 A3-2）。閉鎖中はクレジットを購入できないため、
+     * 残高マイナス警告は購入を促さず、超過分の送信が猶予の後に止まる旨を伝える文面にする。
+     */
+    private final ExtendedScopeGate extendedScopeGate;
 
     /**
      * 残高マイナス警告をADMINへ非同期送信する。
@@ -66,6 +72,7 @@ public class NotificationCreditAlertSender {
     @Async("event-pool")
     public void sendNegativeBalanceAlert(Long organizationId, Long creditBalance) {
         try {
+            boolean closed = extendedScopeGate.isClosed();
             List<Long> adminUserIds = roleService.getAdminUserIdsByOrganizationId(organizationId);
             if (adminUserIds.isEmpty()) {
                 return;
@@ -83,11 +90,18 @@ public class NotificationCreditAlertSender {
                             messageSource.getMessage(
                                     "notification.credit.negativeBalance.title", null,
                                     "通知クレジット残高がマイナスです", locale),
-                            messageSource.getMessage(
-                                    "notification.credit.negativeBalance.body",
-                                    new Object[]{creditBalance},
-                                    "猶予期間中の超過分が相殺された結果、クレジット残高がマイナスになりました。"
-                                            + "残高: " + creditBalance + "通。クレジットを購入してください。", locale))
+                            closed
+                                    ? messageSource.getMessage(
+                                            "notification.credit.negativeBalance.bodyClosed",
+                                            new Object[]{creditBalance},
+                                            "猶予期間中の超過分が相殺された結果、クレジット残高がマイナスになりました。"
+                                                    + "残高: " + creditBalance + "通。無料枠を超える送信は、"
+                                                    + "72時間の猶予の後に停止します。無料枠は毎月1日に戻ります。", locale)
+                                    : messageSource.getMessage(
+                                            "notification.credit.negativeBalance.body",
+                                            new Object[]{creditBalance},
+                                            "猶予期間中の超過分が相殺された結果、クレジット残高がマイナスになりました。"
+                                                    + "残高: " + creditBalance + "通。クレジットを購入してください。", locale))
             );
             log.info("残高マイナスアラート送信: organizationId={}, balance={}", organizationId, creditBalance);
         } catch (Exception e) {

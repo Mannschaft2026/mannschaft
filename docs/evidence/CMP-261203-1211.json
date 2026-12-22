@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1211",
+  "scope": "app",
+  "implementation": {
+    "pr": 5357,
+    "sha": "0f17f55f01459aa838c4371c367eb9ead9197471",
+    "note": "本戦役の実装は 4 PR にまたがる: #5357（PR-1 ToDo の取消理由 cancel_reason とアーカイブ時の取消の ToDo ドメインへの移設）、#5373（PR-2 アーカイブ解除の BE）、#5543（PR-3 解除の FE と公開・アーカイブ確認の影響表示）、#5575（アリシゼーション指摘の修正）。証拠 JSON の implementation は 1 PR しか書けないため、マージ時点の世代の check がすべて成功している #5357 を記す。#5373・#5543 は Install（npm audit の許可されない脆弱性 @mapbox/node-pre-gyp）、#5575 は PR 軽量検査（既存の完了証拠 CMP-261007-1125 の参照ファイル欠落）がマージ時点の世代で failure で、いずれも PR の差分ではなく main 側の状態による失敗だが baseFailureWaivers の照合はしていない。他の 3 PR は AC の証拠に GitHub URL で挙げる"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "アーカイブしたシフト表を元に戻せる（ARCHIVED → PUBLISHED の専用 API）。期間終了から 7 日以内・一度公開済みの表だけ解除でき、条件外は 409（SHIFT_051 / SHIFT_052）。他チームの管理者は 404（SHIFT_001）、管理者でないメンバーは 403。解除では公開通知を出さない（#5373）",
+      "tests": [
+        { "name": "ShiftScheduleUnarchiveContractIT AC-1〜AC-6・AC-13・汎用遷移 API では解除できないこと（実DB）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleUnarchiveContractIT.java" },
+        { "name": "ShiftScheduleStatusTransitionTableTest（遷移表）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleStatusTransitionTableTest.java" },
+        { "name": "PR-2 アーカイブ解除の BE", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5373" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "アーカイブで取り消した ToDo だけを解除で戻す。ToDo にシステム取消の理由 cancel_reason（SHIFT_ARCHIVED / SHIFT_UNASSIGNED）を持たせ、割当解除・本人の取消・割当から外れた人・終わった枠・論理削除済みは戻さない。アーカイブで取り消された予算消化は解除で計上し直す（#5357・#5373）",
+      "tests": [
+        { "name": "ShiftTodoCancelReasonContractIT（アーカイブ・割当解除・本人取消の理由。実DB）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTodoCancelReasonContractIT.java" },
+        { "name": "ShiftScheduleUnarchiveContractIT AC-7〜AC-11（再開の範囲と予算の再計上）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleUnarchiveContractIT.java" },
+        { "name": "TodoEntityCancelReasonTest", "evidence": "backend/src/test/java/com/mannschaft/app/todo/entity/TodoEntityCancelReasonTest.java" },
+        { "name": "FlywayExistingDataTodoCancelReasonMigrationTest（V284 の既存データ）", "evidence": "backend/src/test/java/com/mannschaft/app/todo/migration/FlywayExistingDataTodoCancelReasonMigrationTest.java" },
+        { "name": "ShiftScheduleTodoArchiveServiceTest（取消と再開）", "evidence": "backend/src/test/java/com/mannschaft/app/todo/service/ShiftScheduleTodoArchiveServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "アーカイブ・解除は確認ダイアログを経て行い、影響（取り消される ToDo の件数・再開される件数・予算の計上し直し・通知が出ないこと・解除できる期限）を示す。キャンセルや × では何も変わらない。影響件数は実際に取り消し・再開される件数と一致する（#5373・#5543）",
+      "tests": [
+        { "name": "useShiftScheduleTransitionConfirm.spec.ts（ARCHIVE・UNARCHIVE の影響件数、0 件、取得失敗、キャンセル・× で false）", "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts" },
+        { "name": "ShiftScheduleList.spec.ts（一覧のアーカイブ確認）", "evidence": "frontend/app/components/shift/ShiftScheduleList.spec.ts" },
+        { "name": "ShiftScheduleUnarchiveContractIT AC-12（status-impact の件数が実際の取消・再開と一致）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleUnarchiveContractIT.java" },
+        { "name": "PR-3 解除の FE と確認の影響表示", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5543" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "詳細画面にアーカイブ解除ボタンを置き、解除できない条件（期限切れ・未公開）ではボタンを無効にして理由を出す（#5543）",
+      "tests": [
+        { "name": "schedule-unarchive.spec.ts（詳細画面の解除）", "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts" },
+        { "name": "shiftUnarchive.spec.ts（解除可否と理由の判定）", "evidence": "frontend/app/utils/shiftUnarchive.spec.ts" },
+        { "name": "shiftStatusTransition.spec.ts", "evidence": "frontend/tests/unit/utils/shiftStatusTransition.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "アリシゼーションで確定した不備 3 件を直す: ALIC-1 アーカイブ確認の文言を実際の取消範囲（日付によらず未完了の ToDo 全件）に合わせる、ALIC-2 詳細画面で 409 SHIFT_012（状態の競合）のとき読み直す、ALIC-3 解除確認の状態名を画面の「確定済み」に揃える（#5575）",
+      "tests": [
+        { "name": "useShiftScheduleTransitionConfirm.spec.ts「取消は日付を問わない未完了の ToDo 全件で…（ALIC-1）」と解除確認の状態名", "evidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts" },
+        { "name": "schedule-unarchive.spec.ts（アーカイブ・解除で SHIFT_012 後に読み直し、500 では読み直さない）", "evidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts" },
+        { "name": "shiftUnarchive.spec.ts（isShiftStatusConflict）", "evidence": "frontend/app/utils/shiftUnarchive.spec.ts" },
+        { "name": "アリシゼーション指摘の修正", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5575" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "実機（実 BE・実 FE・実 MySQL・モックなし）: ADMIN が詳細画面で影響件数を見てアーカイブし ToDo が取り消される。MANAGE_SHIFTS 付き副管理者が確認を経て解除すると ToDo が開き直り予算が計上し直され通知は出ない。権限なしの MEMBER には解除ボタンが出ず API は 403、他テナントの ADMIN は一覧にも詳細にも出ず API は 404、URL 直打ちも同じ。条件外の表は解除できない。一覧のアーカイブもキャンセルでは実行しない。アリシゼーション（住民 5 体）でも確定した 3 件以外の範囲内の不備は見つからない",
+      "tests": [
+        { "name": "実機E2E シナリオ 2〜7（PR #5572）", "evidence": "frontend/tests/e2e/real/cmp-261203-1211-shift-campaign.real.spec.ts" },
+        { "name": "実機E2E 結果（8 件全 PASS）", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+        { "name": "アリシゼーション（住民 5 体）", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47539339294, "note": "実装 PR #5357 head 0f17f55 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47539339371, "note": "PR #5357: PR 軽量検査 success" },
+    { "runId": 47539339352, "note": "PR #5357: OpenAPI Drift Check success" },
+    { "runId": 47539339308, "note": "PR #5357: ER Diagram Drift Check success" },
+    { "runId": 47539339266, "note": "PR #5357: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5357" },
+    "real": { "status": "passed", "evidence": "docs/evidence/cmp-261203-1211-shift-real-e2e-20261209.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261203-1211-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-1: アーカイブ確認が「まだ先の日付の担当者の ToDo」と出るが、実際は日付によらず未完了の ToDo を全件取り消していた。修正前は expected 'This shift schedule will be archived.…' to contain '2 unfinished assignee ToDo(s) will be…' で red",
+      "test": "useShiftScheduleTransitionConfirm.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5575",
+      "greenEvidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+    },
+    {
+      "description": "ALIC-2: 詳細画面で 409 SHIFT_012 のときトーストだけ出て読み直さず、古い状態のまま残っていた。修正前は expected \"vi.fn()\" to be called 2 times, but got 1 times で red",
+      "test": "schedule-unarchive.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5575",
+      "greenEvidence": "frontend/tests/unit/pages/shift/schedule-unarchive.spec.ts"
+    },
+    {
+      "description": "ALIC-3: 解除確認の「公開中の状態」が画面の状態名「確定済み」と食い違っていた。修正前は expected 'This shift schedule will return to th…' to contain '\"Published\" state' で red",
+      "test": "useShiftScheduleTransitionConfirm.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5575",
+      "greenEvidence": "frontend/app/composables/useShiftScheduleTransitionConfirm.spec.ts"
+    }
+  ]
+}

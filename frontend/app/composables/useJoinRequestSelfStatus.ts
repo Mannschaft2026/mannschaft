@@ -16,7 +16,7 @@ import type { JoinRequestResponse, JoinRequestScopeType, JoinRequestUiStatus } f
  * スコープと一致する場合のみ状態を書き換える（第3巡 P1）。
  */
 export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
-  const { createJoinRequest, listMyJoinRequests } = useJoinRequestApi()
+  const { createJoinRequest, listMyJoinRequests, withdrawJoinRequest } = useJoinRequestApi()
   const { handleApiError } = useErrorHandler()
   const notification = useNotification()
   // useI18n() は setup コンテキスト外（本 composable のような素の関数呼び出し）では
@@ -25,6 +25,10 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
 
   const joinRequestStatus = ref<JoinRequestUiStatus>('UNKNOWN')
   const joinRequestLoading = ref(false)
+  /** 表示中スコープでの自分の PENDING 申請 ID（取消の対象。PENDING でなければ null）。 */
+  const pendingRequestId = ref<string | null>(null)
+  /** 取消の送信中か（CMP-260909-1033）。 */
+  const withdrawLoading = ref(false)
 
   // Codex 検分第2巡 P1-2 是正: 取得世代番号と対象 scopeId を保持し、
   // 完了時に「自分が最新の呼び出しであり、かつ同一スコープ宛てである」ことを
@@ -37,22 +41,24 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
 
   /**
    * BE の申請一覧（`me`）から UI 表示用ステートを導出する。
-   * PENDING が1件でもあれば最優先。無ければ直近の審査結果（APPROVED/REJECTED）を見る。
-   * どちらも無ければ未申請（NONE）。
+   * PENDING が1件でもあれば最優先。無ければ直近の結果（APPROVED/REJECTED/WITHDRAWN）を見る。
+   * どれも無ければ未申請（NONE）。
    *
-   * REJECTED は「再申請できない」ことを意味しない。BE は既存の PENDING のみを
-   * 重複扱いし、却下後の新規申請を許可している（JoinRequestService.java）ため、
-   * REJECTED は「前回は却下された」という参考情報であり、申請操作は NONE と
-   * 同様に有効のままにする（呼び出し側の判定に使う）。
+   * REJECTED・WITHDRAWN は「再申請できない」ことを意味しない。BE は既存の PENDING のみを
+   * 重複扱いし、却下後・取消後の新規申請を許可している（JoinRequestService.java）ため、
+   * これらは「前回の結果」という参考情報であり、申請操作は NONE と同様に有効のままにする
+   * （呼び出し側の判定に使う）。直近の判定には決着した時刻（審査日時・取消日時）を使う。
    */
   function deriveStatus(list: JoinRequestResponse[]): JoinRequestUiStatus {
     if (list.some(r => r.status === 'PENDING')) return 'PENDING'
-    const reviewed = [...list]
+    const settledAt = (r: JoinRequestResponse) => r.reviewedAt ?? r.withdrawnAt ?? r.createdAt
+    const settled = [...list]
       .filter(r => r.status !== 'PENDING')
-      .sort((a, b) => (a.reviewedAt ?? a.createdAt).localeCompare(b.reviewedAt ?? b.createdAt))
-    const latest = reviewed.at(-1)
+      .sort((a, b) => settledAt(a).localeCompare(settledAt(b)))
+    const latest = settled.at(-1)
     if (latest?.status === 'APPROVED') return 'APPROVED'
     if (latest?.status === 'REJECTED') return 'REJECTED'
+    if (latest?.status === 'WITHDRAWN') return 'WITHDRAWN'
     return 'NONE'
   }
 
@@ -67,10 +73,12 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
     const seq = ++fetchSeq
     currentScopeId = scopeId
     joinRequestStatus.value = 'LOADING'
+    pendingRequestId.value = null
     try {
       const res = await listMyJoinRequests(scopeType, scopeId)
       if (seq !== fetchSeq || currentScopeId !== scopeId) return
       joinRequestStatus.value = deriveStatus(res.data)
+      pendingRequestId.value = res.data.find(r => r.status === 'PENDING')?.id ?? null
     }
     catch (error) {
       if (seq !== fetchSeq || currentScopeId !== scopeId) return
@@ -82,7 +90,7 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
   async function applyJoinRequest(scopeId: number) {
     joinRequestLoading.value = true
     try {
-      await createJoinRequest(scopeType, scopeId)
+      const res = await createJoinRequest(scopeType, scopeId)
       // Codex 検分第3巡 P1 是正: 送信先スコープが「今も表示中のスコープ」であることを
       // 確認してから状態を書き換える。確認せずに fetchSeq を進めて PENDING に上書きすると、
       // 申請中に別スコープへ遷移していた場合、後発の正当な新スコープ取得（世代検証で
@@ -92,6 +100,7 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
         // 今まさに確定した PENDING を上書きしないよう世代を進めておく。
         fetchSeq += 1
         joinRequestStatus.value = 'PENDING'
+        pendingRequestId.value = res.data.id
       }
       notification.success(t('common.scopeShell.join_request_applied'))
     }
@@ -103,10 +112,41 @@ export function useJoinRequestSelfStatus(scopeType: JoinRequestScopeType) {
     }
   }
 
+  /**
+   * 表示中スコープの自分の PENDING 申請を取り消す（CMP-260909-1033）。
+   *
+   * 成功時は、送信先スコープが今も表示中である場合だけ WITHDRAWN へ書き換える（申請送信と同じ理由）。
+   * 失敗時（例: 管理者の承認・却下が先に確定して 409）はエラーを通知したうえで、
+   * BE の現在の状態を取り直して表示を実態に合わせる（PENDING のまま取り残さない）。
+   */
+  async function withdrawPendingJoinRequest(scopeId: number) {
+    const requestId = pendingRequestId.value
+    if (!requestId || currentScopeId !== scopeId) return
+    withdrawLoading.value = true
+    try {
+      await withdrawJoinRequest(scopeType, scopeId, requestId)
+      if (currentScopeId === scopeId) {
+        fetchSeq += 1
+        joinRequestStatus.value = 'WITHDRAWN'
+        pendingRequestId.value = null
+      }
+      notification.success(t('joinRequest.withdrawSuccess'))
+    }
+    catch (error) {
+      handleApiError(error, '参加申請の取消')
+      if (currentScopeId === scopeId) await fetchJoinRequestStatus(scopeId)
+    }
+    finally {
+      withdrawLoading.value = false
+    }
+  }
+
   return {
     joinRequestStatus,
     joinRequestLoading,
+    withdrawLoading,
     fetchJoinRequestStatus,
     applyJoinRequest,
+    withdrawPendingJoinRequest,
   }
 }

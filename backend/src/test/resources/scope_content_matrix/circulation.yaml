@@ -1,0 +1,26 @@
+# CMP-261124-0159 PR-D3: 回覧（F05.2。受信者 ACL と AND） の読み取り経路の Matrix 表（F00 §20.6）。
+# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動のまま。権限なしは部外者と同一応答（既定 OUTSIDER）。
+package: circulation
+routes:
+  - id: R-circulation-1
+    method: GET
+    path: /api/v1/teams/{teamId}/circulations/{documentId}
+    params: { documentId: "@document" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-circulation-2
+    method: GET
+    path: /api/v1/teams/{teamId}/circulations/stats
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-circulation-3
+    method: GET
+    path: /api/v1/teams/{teamId}/circulations
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

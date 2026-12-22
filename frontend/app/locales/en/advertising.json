@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "Impressions",
+      "clicks": "Clicks",
+      "ctr": "CTR",
+      "spend": "Ad spend",
+      "average_cpm": "Average CPM",
+      "average_cpc": "Average CPC",
+      "conversions": "Conversions",
+      "cvr": "CVR",
+      "cpa": "CPA",
+      "benchmark": "Benchmark comparison",
+      "platform_average_ctr": "Platform average CTR",
+      "your_ctr_percentile": "Your CTR percentile",
+      "same_template_average_ctr": "Average CTR for the same template",
+      "same_template_average_cpc": "Average CPC for the same template",
+      "daily": "Daily trends",
+      "period": "Period",
+      "impressions_column": "Impressions",
+      "clicks_column": "Clicks",
+      "cost": "Cost",
+      "creative_comparison": "Creative comparison",
+      "creative": "Creative",
+      "winner": "Winner: Ad #{adId} — {reason}",
+      "breakdown": "Breakdown ({group})",
+      "segment": "Segment"
+    },
     "ad_label": "Ad",
     "account_settings": {
       "title": "Account Settings",

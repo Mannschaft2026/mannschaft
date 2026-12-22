@@ -9,6 +9,21 @@
         "title": "Berechtigungen konnten nicht geprüft werden",
         "message": "Da die Berechtigungen nicht geprüft werden konnten, sind Aktionen und das Laden von Listen gesperrt. Prüfen Sie die Verbindung und versuchen Sie es erneut."
       },
+      "startCandidates": {
+        "loadErrorTitle": "Klassenliste konnte nicht geladen werden",
+        "loadErrorMessage": "Prüfen Sie die Verbindung und versuchen Sie es erneut.",
+        "conflict": "Eine andere Person hat die Anwesenheit bereits erfasst. Die aktuellen Einträge werden angezeigt; prüfen Sie sie und reichen Sie erneut ein.",
+        "latestRecord": "Zuletzt gespeicherter Eintrag",
+        "unrecorded": "Nicht erfasst",
+        "previousPage": "Vorherige Seite",
+        "nextPage": "Nächste Seite",
+        "page": "Seite {page}"
+      },
+      "navigation": {
+        "title": "Schulanwesenheit",
+        "dailyRollCall": "Morgenappell starten",
+        "periodAttendance": "Stunden-Anwesenheit starten"
+      },
       "status": {
         "ATTENDING": "Anwesend",
         "PARTIAL": "Teilweise anwesend",
@@ -26,6 +41,7 @@
         "OTHER": "Sonstiges"
       },
       "dailyRollCall": {
+        "loadError": "Anwesenheitsdaten konnten nicht geladen werden",
         "title": "Morgenappell",
         "date": "Datum",
         "submit": "Appell einreichen",
@@ -34,12 +50,15 @@
         "arrivalTime": "Ankunftszeit",
         "leaveTime": "Abgangszeit",
         "loading": "Wird geladen...",
-        "noStudents": "Keine Schüler gefunden"
+        "noStudents": "Keine Schüler gefunden",
+        "unknownStudent": "Unbekannter Schüler",
+        "unknownStudentWithId": "Unbekannter Schüler #{id}"
       },
       "period": {
         "title": "Stunden-Anwesenheit",
         "periodNumber": "Stunde {n}",
         "selectPeriod": "Stunde auswählen",
+        "lateMinutes": "{minutes} Minuten verspätet",
         "submit": "Anwesenheit erfassen",
         "submitSuccess": "Stunden-Anwesenheit wurde aufgezeichnet",
         "previousStatus": "Vorherige Stunde",
@@ -93,6 +112,7 @@
       "attendanceDate": "Zieldatum",
       "expectedArrivalTime": "Voraussichtliche Ankunftszeit",
       "expectedLeaveTime": "Voraussichtliche Abgangszeit",
+      "lateReasonLabel": "Grund für die Verspätung",
       "reasonDetail": "Details (optional)",
       "unacknowledged": "{count} unbestätigt",
       "noNotices": "Keine Benachrichtigungen",
@@ -132,7 +152,15 @@
       "earlyLeaveCount": "Frühzeitige Abgänge",
       "subjectBreakdown": "Aufschlüsselung nach Fach",
       "exportCsv": "CSV exportieren",
+      "exportError": "Die CSV-Datei konnte nicht heruntergeladen werden. Bitte versuche es erneut.",
       "noData": "Keine Daten verfügbar"
+    },
+    "guardianAttendance": {
+      "title": "Schulanwesenheit der Kinder",
+      "cardDescription": "Anwesenheit je Unterrichtsstunde ansehen und Fehlen oder Verspätung melden",
+      "writeNotice": "Fehlen oder Verspätung melden",
+      "selectClass": "Klasse für die Meldung auswählen",
+      "noClasses": "Für keine der belegten Klassen kann eine Meldung gesendet werden."
     },
     "timeline": {
       "title": "Tägliche Anwesenheitszeitachse",

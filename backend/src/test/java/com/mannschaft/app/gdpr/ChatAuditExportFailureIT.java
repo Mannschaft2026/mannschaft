@@ -59,7 +59,7 @@ class ChatAuditExportFailureIT extends AbstractMySqlIntegrationTest {
     private Long exportId;
 
     @ParameterizedTest
-    @ValueSource(strings = {"chat_messages", "audit_logs"})
+    @ValueSource(strings = {"chat_messages", "audit_logs", "recruitment_no_show_waivers"})
     void G6_事前取得が欠けたら空の成功ZIPを出さずFAILEDをcommitする(String category) {
         assertFailed(category, PrefetchedPersonalData.none(),
                 category + " は PersonalDataPrefetcher による事前取得が必要", null);

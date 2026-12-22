@@ -5,6 +5,7 @@ import com.mannschaft.app.chart.dto.UpdateBodyMarksRequest;
 import com.mannschaft.app.chart.service.ChartBodyMarkService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 身体チャートコントローラー。身体チャートマークの一括更新APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/charts/{id}/body-marks")
 @Tag(name = "身体チャート", description = "F07.4 身体チャートマーク一括更新")

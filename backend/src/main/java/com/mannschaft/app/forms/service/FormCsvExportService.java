@@ -59,6 +59,7 @@ public class FormCsvExportService {
     private final FormSubmissionValueRepository valueRepository;
     private final AuditLogService auditLogService;
     private final AccessControlService accessControlService;
+    private final com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * テンプレート単位の提出を CSV 文字列に変換する。
@@ -86,6 +87,10 @@ public class FormCsvExportService {
                 .findByIdAndScopeTypeAndScopeId(templateId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(FormErrorCode.TEMPLATE_NOT_FOUND));
         // 認可根治戦役 Wave3-B4: CSV エクスポートは ADMIN/DEPUTY_ADMIN 以上のみ許可する
+        // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者には出さない（権限なしと同一の COMMON_002）
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(currentUserId, scopeId, FormScopes.canonical(scopeType))) {
+            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         accessControlService.checkAdminOrAbove(currentUserId, scopeId, FormScopes.canonical(scopeType));
 
         List<FormTemplateFieldEntity> fields =

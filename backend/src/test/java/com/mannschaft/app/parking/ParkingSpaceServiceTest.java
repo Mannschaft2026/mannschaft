@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.parking.dto.*;
 import com.mannschaft.app.parking.entity.ParkingSpaceEntity;
@@ -40,6 +41,9 @@ class ParkingSpaceServiceTest {
     @Mock private ParkingSpacePriceHistoryRepository priceHistoryRepository;
     @Mock private ParkingMapper parkingMapper;
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ParkingSpaceService service;
 
     private static final String SCOPE_TYPE = "TEAM";

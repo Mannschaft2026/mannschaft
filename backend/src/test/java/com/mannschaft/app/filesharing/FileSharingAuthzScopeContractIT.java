@@ -89,7 +89,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  *
  * <p>スコープ別の存在秘匿ポリシー: PERSONAL は所有者以外に 404（{@code FILE_SHARING_001} /
- * {@code FILE_SHARING_002}）、TEAM / ORGANIZATION は非メンバー・権限不足に 403（{@code COMMON_002}）。</p>
+ * {@code FILE_SHARING_002}）、ファイル ID 起点の閲覧は TEAM / ORGANIZATION の非メンバーも不在と同一の 404（{@code FILE_SHARING_002}）、所属者の権限不足は 403（{@code COMMON_002}）。</p>
  *
  * <p>金型: {@code TodoPersonalScopeContractIT}（{@code @AutoConfigureMockMvc(addFilters=false)} ＋
  * 実 MySQL ＋ 手動 SecurityContext ＋ {@code @EnabledIf isDockerAvailable}）。
@@ -109,6 +109,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("F05.5 ファイル共有 認可契約テスト")
 class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired
+    private com.mannschaft.app.common.token.SecretTokenVault vault;
 
     @Autowired
     private MockMvc mockMvc;
@@ -481,7 +484,10 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(outsiderId);
             mockMvc.perform(post("/api/v1/shared-links/{token}/access", personalLinkToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.id").value(personalFileId.intValue()));
+                    .andExpect(jsonPath("$.data.name").exists())
+                    .andExpect(jsonPath("$.data.fileKey").doesNotExist())
+                    .andExpect(jsonPath("$.data.createdBy").doesNotExist())
+                    .andExpect(jsonPath("$.data.id").doesNotExist());
         }
     }
 
@@ -714,11 +720,20 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("SharedFileController#getFile: 非メンバーのチームファイルは403")
-        void 非メンバーのチームファイルは403() throws Exception {
+        @DisplayName("SharedFileController#getFile: 非メンバーのチームファイルは不在と同一の404 FILE_SHARING_002（CMP-261125-1108・存在秘匿。権限不足の403とは分ける）")
+        void 非メンバーのチームファイルは不在と同一の404() throws Exception {
             setAuth(outsiderId);
+            // 根拠: 越境の拒否が 403 だと「実在するが権限なし」が漏れる（docs/security/01_authorization_baseline.md §3.3.2）。
+            String absent = mockMvc.perform(get("/api/v1/files/{fileId}", 999999999L))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
+                    .andReturn().getResponse().getContentAsString();
+            // JsonPath.read の総称戻り値は value(Matcher) へ解決され ClassCastException になるため、String に受けてから比較する。
+            String absentMessage = com.jayway.jsonpath.JsonPath.read(absent, "$.error.message");
             mockMvc.perform(get("/api/v1/files/{fileId}", teamOpenFileId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_002"))
+                    .andExpect(jsonPath("$.error.message").value(absentMessage));
         }
 
         @Test
@@ -894,7 +909,7 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                           String passwordHash, boolean active, Long createdBy) {
         SharedFileLinkEntity.SharedFileLinkEntityBuilder<?, ?> builder = SharedFileLinkEntity.builder()
                 .fileId(fileId)
-                .token(token)
+                .tokenHash(vault.hash(token))
                 .expiresAt(expiresAt)
                 .active(active)
                 .createdBy(createdBy);
@@ -931,25 +946,25 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'FSAUTHZ', 'テスト', 'FSAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:ciphertext, :lookup, 'FSAUTHZ', 'テスト', 'FSAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug) {

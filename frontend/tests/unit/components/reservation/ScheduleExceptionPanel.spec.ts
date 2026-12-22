@@ -33,7 +33,8 @@ vi.mock('~/composables/useReservationApi', () => ({
   }),
 }))
 
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
+const userTimezone = ref('Asia/Tokyo')
+mockNuxtImport('useDatetime', () => () => ({ userTimezone }))
 
 const mockNotifySuccess = vi.fn()
 const mockNotifyError = vi.fn()
@@ -89,6 +90,7 @@ const targetDate = dayjs().add(2, 'day').toDate()
 const targetDateIso = dayjs(targetDate).format('YYYY-MM-DD')
 
 beforeEach(() => {
+  userTimezone.value = 'Asia/Tokyo'
   mockGetBlockedTimeImpact.mockReset()
   mockCreateBlockedTime.mockReset()
   mockListBlockedTimes.mockReset()
@@ -116,6 +118,23 @@ async function clickDate(wrapper: Awaited<ReturnType<typeof mountSuspended>>) {
 }
 
 describe('ScheduleExceptionPanel.vue（例外日カレンダー・F03.4.5 §3.3）', () => {
+  it('CMP-260910-1557: プロフィールと端末のタイムゾーンが異なっても選んだ営業日を送る', async () => {
+    userTimezone.value = 'Etc/GMT+12'
+    const wrapper = await mountSuspended(ScheduleExceptionPanel, { props: { teamId: 'team-slug' } })
+    try {
+      await wrapper.findComponent({ name: 'DatePicker' }).vm.$emit('date-select', new Date(2026, 11, 15))
+      await flushPromises()
+      findInBody<HTMLButtonElement>('exception-choice-close')!.click()
+      await flushPromises()
+      expect(mockGetBlockedTimeImpact).toHaveBeenCalledWith('team-slug', { date: '2026-12-15', resourceType: 'TEAM' })
+      findInBody<HTMLButtonElement>('exception-close-submit')!.click()
+      await flushPromises()
+      expect(mockCreateBlockedTime).toHaveBeenCalledWith('team-slug', expect.objectContaining({ blockedDate: '2026-12-15' }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('AC-FE13: 日クリックで「休業にする/臨時営業する」2択ダイアログが出る', async () => {
     const wrapper = await mountSuspended(ScheduleExceptionPanel, {
       props: { teamId: 'team-slug' },

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { useNuxtApp } from '#app'
 import { setActivePinia, createPinia } from 'pinia'
 import type { RouteLocationRaw } from 'vue-router'
 import { useCorkboardDetail } from '~/composables/useCorkboardDetail'
@@ -182,6 +183,9 @@ async function mountWithRoute(
 describe('useCorkboardDetail', () => {
   beforeEach(async () => {
     setActivePinia(createPinia())
+    // 範囲外ルートは feature-gate が閉鎖する。本スペックは閉鎖ではなく対象の振る舞いを検証するので、
+    // route 指定の遷移で閉鎖表示（404）に落ちないよう閉鎖状態を「開」に固定する（閉鎖自体は feature-gate.closure.spec.ts が検証）。
+    useFeatureFlagStore(useNuxtApp().$pinia).closureState = 'open'
     currentUserId = 99
 
     mockGetBoardDetail.mockReset()

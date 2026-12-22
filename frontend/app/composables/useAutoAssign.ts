@@ -7,64 +7,59 @@ import type {
 export function useAutoAssign(scheduleId: Ref<number>) {
   const shiftApi = useShiftApi()
   const runs = ref<AssignmentRun[]>([])
-  const currentRun = ref<AssignmentRun | null>(null)
   const isRunning = ref(false)
 
   async function runAutoAssign(
+    targetScheduleId: number,
     strategy: AssignmentStrategyType,
     params: AssignmentParameters,
   ): Promise<void> {
     isRunning.value = true
     try {
-      const res = await shiftApi.runAutoAssign(scheduleId.value, {
+      const res = await shiftApi.runAutoAssign(targetScheduleId, {
         strategy,
-        parameters: params as Record<string, unknown>,
+        parameters: { ...params },
       })
-      const data = (res as { data: AssignmentRun }).data
-      currentRun.value = data
-      await fetchRuns()
+      const run = (res as { data: AssignmentRun }).data
+      if (scheduleId.value === targetScheduleId) {
+        runs.value = [run, ...runs.value.filter((existing) => existing.id !== run.id)]
+      }
     } finally {
       isRunning.value = false
     }
   }
 
   async function confirmAutoAssign(
+    targetScheduleId: number,
     runId: number,
     assignmentIds: number[],
     scheduleVersion: number,
   ): Promise<void> {
-    await shiftApi.confirmAutoAssign(scheduleId.value, { runId, assignmentIds, scheduleVersion })
-    await fetchRuns()
-    if (currentRun.value?.id === runId) {
-      await fetchRunDetail(runId)
+    await shiftApi.confirmAutoAssign(targetScheduleId, { runId, assignmentIds, scheduleVersion })
+  }
+
+  async function revokeAutoAssign(targetScheduleId: number, runId: number): Promise<void> {
+    await shiftApi.revokeAutoAssign(targetScheduleId, runId)
+  }
+
+  async function fetchRuns(targetScheduleId = scheduleId.value): Promise<void> {
+    const res = await shiftApi.getAssignmentRuns(targetScheduleId)
+    if (scheduleId.value === targetScheduleId) {
+      runs.value = (res as { data: AssignmentRun[] }).data
     }
   }
 
-  async function revokeAutoAssign(runId: number): Promise<void> {
-    await shiftApi.revokeAutoAssign(scheduleId.value, runId)
-    currentRun.value = null
-    await fetchRuns()
-  }
-
-  async function fetchRuns(): Promise<void> {
-    const res = await shiftApi.getAssignmentRuns(scheduleId.value)
-    runs.value = (res as { data: AssignmentRun[] }).data
-  }
-
-  async function fetchRunDetail(runId: number): Promise<void> {
+  async function fetchRunDetail(runId: number): Promise<AssignmentRun> {
     const res = await shiftApi.getAssignmentRunDetail(runId)
-    currentRun.value = (res as { data: AssignmentRun }).data
+    return (res as { data: AssignmentRun }).data
   }
 
   async function confirmVisualReview(runId: number, note?: string): Promise<void> {
     await shiftApi.confirmVisualReview(runId, note)
-    await fetchRunDetail(runId)
-    await fetchRuns()
   }
 
   return {
     runs,
-    currentRun,
     isRunning,
     runAutoAssign,
     confirmAutoAssign,

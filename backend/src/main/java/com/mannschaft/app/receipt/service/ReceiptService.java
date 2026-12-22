@@ -2,9 +2,12 @@ package com.mannschaft.app.receipt.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
@@ -42,10 +45,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -69,7 +74,7 @@ public class ReceiptService {
 
     /**
      * 領収書を発行する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）発行可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -80,7 +85,7 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse createReceipt(ReceiptScopeType scopeType, Long scopeId,
                                          Long userId, CreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
 
         ReceiptIssuerSettingsEntity settings = issuerSettingsRepository
                 .findByScopeTypeAndScopeIdForUpdate(scopeType, scopeId)
@@ -174,9 +179,35 @@ public class ReceiptService {
         return buildReceiptResponse(saved, lineItems, warnings);
     }
 
+    /** 呼び出し元が認可・受領者の確定を済ませた手動発行。取引は呼び出し元が管理する。 */
+    ReceiptResponse createManualReceipt(ReceiptScopeType scopeType, Long scopeId, Long userId,
+                                        com.mannschaft.app.receipt.dto.ManualIssueReceiptRequest request,
+                                        String recipientName, ReceiptIssuerSettingsEntity settings) {
+        BigDecimal taxRate = new BigDecimal("10.00");
+        BigDecimal taxAmount = calculateTaxAmount(request.amount(), taxRate);
+        int number = settings.incrementReceiptNumber(1);
+        issuerSettingsRepository.save(settings);
+        LocalDateTime issuedAt = LocalDateTime.ofInstant(Instant.now(), UserZoneLocalDateTimeParser.SERVER_ZONE);
+        ReceiptEntity receipt = ReceiptEntity.builder()
+                .scopeType(scopeType).scopeId(scopeId).status(ReceiptStatus.ISSUED)
+                .receiptNumber(formatReceiptNumber(settings.getReceiptNumberPrefix(), number))
+                .recipientUserId(request.recipientUserId()).recipientName(recipientName)
+                .recipientPostalCode(request.recipientPostalCode()).recipientAddress(request.recipientAddress())
+                .issuerName(settings.getIssuerName()).issuerPostalCode(settings.getPostalCode())
+                .issuerAddress(settings.getAddress()).issuerPhone(settings.getPhone())
+                .isQualifiedInvoice(settings.getIsQualifiedInvoicer())
+                .invoiceRegistrationNumber(Boolean.TRUE.equals(settings.getIsQualifiedInvoicer())
+                        ? settings.getInvoiceRegistrationNumber() : null)
+                .description(request.description() != null ? request.description() : "")
+                .amount(request.amount()).taxRate(taxRate).taxAmount(taxAmount)
+                .amountExclTax(request.amount().subtract(taxAmount))
+                .paymentDate(issuedAt.toLocalDate()).issuedAt(issuedAt).issuedBy(userId).build();
+        return buildReceiptResponse(receiptRepository.save(receipt), Collections.emptyList(), Collections.emptyList());
+    }
+
     /**
      * 領収書を一括発行する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）発行可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -187,7 +218,7 @@ public class ReceiptService {
     @Transactional
     public BulkResultResponse bulkCreateReceipts(ReceiptScopeType scopeType, Long scopeId,
                                                   Long userId, BulkCreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
 
         if (request.getMemberPaymentIds().size() > 50) {
             throw new BusinessException(ReceiptErrorCode.BULK_LIMIT_EXCEEDED);
@@ -265,7 +296,7 @@ public class ReceiptService {
     /**
      * 領収書を無効化する。
      * 認可: 領収書が実在するスコープ（entity由来。path/requestのscopeIdを鵜呑みにしない）の
-     * ADMIN/DEPUTY_ADMIN のみ無効化可能。
+     * ADMIN のみ無効化可能（SYSTEM_ADMIN 資格だけでは許可しない）。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -277,8 +308,15 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse voidReceipt(ReceiptScopeType scopeType, Long scopeId,
                                        Long receiptId, Long userId, VoidReceiptRequest request) {
-        ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(userId, receipt.getScopeId(), receipt.getScopeType().name());
+        // 入力スコープの ADMIN 判定を先に行い、通過後に ID とスコープを束縛して領収書行を排他ロックで読む
+        // （権限のない者が正当な処理のロック待ちに並ばない・不在 ID でも実在 ID と同じ 403 にする）。
+        // 承認と同じ行ロック規約にし、ロック取得後の状態で再判定する。ロックなしで読むと、並行する承認が採番した
+        // 領収書番号を、承認前の状態で読んだエンティティの保存が上書きし得る（PR #3605 3回目検分 P1）。
+        if (!accessControlService.isAdmin(userId, scopeId, scopeType.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(receiptId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ReceiptErrorCode.RECEIPT_NOT_FOUND));
 
         if (receipt.isVoided()) {
             throw new BusinessException(ReceiptErrorCode.ALREADY_VOIDED);
@@ -296,8 +334,8 @@ public class ReceiptService {
 
     /**
      * 領収書を一括無効化する。
-     * 認可: 指定スコープの ADMIN/DEPUTY_ADMIN のみ無効化可能。
-     * 個々の領収書は {@code findByIdAndScopeTypeAndScopeId} でスコープ一致するもののみ対象となるため、
+     * 認可: 指定スコープの ADMIN のみ無効化可能（SYSTEM_ADMIN 資格だけでは許可しない）。
+     * 個々の領収書は {@code findByIdAndScopeTypeAndScopeIdForUpdate}（ID 昇順に行ロック）でスコープ一致するもののみ対象となるため、
      * 別スコープの領収書IDを紛れ込ませても無効化されない（BOLA遮断）。
      *
      * @param scopeType スコープ種別
@@ -309,7 +347,9 @@ public class ReceiptService {
     @Transactional
     public BulkVoidResultResponse bulkVoidReceipts(ReceiptScopeType scopeType, Long scopeId,
                                                     Long userId, BulkVoidReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        if (!accessControlService.isAdmin(userId, scopeId, scopeType.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         if (request.getReceiptIds().size() > 50) {
             throw new BusinessException(ReceiptErrorCode.BULK_LIMIT_EXCEEDED);
@@ -318,9 +358,14 @@ public class ReceiptService {
         int voidedCount = 0;
         int skippedCount = 0;
 
-        for (Long id : request.getReceiptIds()) {
-            ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeId(id, scopeType, scopeId)
-                    .orElse(null);
+        // 単発無効化・承認と同じく領収書行を排他ロックしてから状態を再判定する。複数行を握るため、
+        // ロック順を ID 昇順に固定してデッドロックを避ける（重複 ID は 2 件目が無効化済みとして skip される）。
+        List<Long> lockOrder = request.getReceiptIds().stream()
+                .sorted(Comparator.nullsLast(Comparator.naturalOrder()))
+                .toList();
+        for (Long id : lockOrder) {
+            ReceiptEntity receipt = id == null ? null
+                    : receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(id, scopeType, scopeId).orElse(null);
             if (receipt == null || receipt.isVoided()) {
                 skippedCount++;
                 continue;
@@ -338,7 +383,7 @@ public class ReceiptService {
 
     /**
      * 下書き領収書を承認する（DRAFT → ISSUED）。
-     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ承認可能。
+     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）承認可能。
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
@@ -349,9 +394,20 @@ public class ReceiptService {
     @Transactional
     public ReceiptResponse approveReceipt(ReceiptScopeType scopeType, Long scopeId,
                                            Long receiptId, Long userId) {
-        ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(userId, receipt.getScopeId(), receipt.getScopeType().name());
+        // 状態確認（DRAFT か）と承認・採番を原子的にするため、領収書行を排他ロックで読む。
+        // ロックなしで読むと、同じ下書きへの並行承認が両方とも DRAFT と判定し、発行者設定のロック待ちの後に
+        // 2 回採番して、先に返した領収書番号を後続が上書きする（PR #3605 再検分 P1）。
+        // ロック順は 領収書行 → 発行者設定行（findByScopeTypeAndScopeIdForUpdate）で固定する。
+        // 認可は入力スコープで先に行い、通過後に ID とスコープを束縛して行ロックを取る（権限のない要求が
+        // 正当な処理のロック待ちに並ばない・不在 ID でも実在 ID と同じ 403。PR #3605 3回目検分 P2）。
+        ReceiptManageAccessGuard.requireManage(accessControlService, userId, scopeType, scopeId);
+        ReceiptEntity receipt = receiptRepository.findByIdAndScopeTypeAndScopeIdForUpdate(receiptId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ReceiptErrorCode.RECEIPT_NOT_FOUND));
 
+        // ロック取得後の状態で再判定する。並行する無効化が先に確定した下書きは承認・採番しない。
+        if (receipt.isVoided()) {
+            throw new BusinessException(ReceiptErrorCode.ALREADY_VOIDED);
+        }
         if (receipt.getStatus() != ReceiptStatus.DRAFT) {
             throw new BusinessException(ReceiptErrorCode.NOT_DRAFT);
         }
@@ -377,7 +433,7 @@ public class ReceiptService {
 
     /**
      * 発行前プレビューを取得する。
-     * 認可: 発行先スコープの ADMIN/DEPUTY_ADMIN のみ実行可能（発行フローの一部）。
+     * 認可: 発行先スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）実行可能（発行フローの一部）。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -387,7 +443,7 @@ public class ReceiptService {
      */
     public ReceiptPreviewResponse previewReceipt(ReceiptScopeType scopeType, Long scopeId,
                                                   Long actorUserId, CreateReceiptRequest request) {
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
 
         ReceiptIssuerSettingsEntity settings = issuerSettingsRepository
                 .findByScopeTypeAndScopeId(scopeType, scopeId)
@@ -428,7 +484,7 @@ public class ReceiptService {
 
     /**
      * 無効化済み領収書のデータを流用して再発行プレビューを取得する。
-     * 認可: 元領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ実行可能。
+     * 認可: 元領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）実行可能。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -440,7 +496,7 @@ public class ReceiptService {
     public ReceiptPreviewResponse reissuePreview(ReceiptScopeType scopeType, Long scopeId,
                                                   Long receiptId, Long actorUserId, ReissueReceiptRequest request) {
         ReceiptEntity original = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(actorUserId, original.getScopeId(), original.getScopeType().name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, original.getScopeType(), original.getScopeId());
 
         if (!original.isVoided()) {
             throw new BusinessException(ReceiptErrorCode.NOT_VOIDED);
@@ -501,7 +557,7 @@ public class ReceiptService {
 
     /**
      * 発行済み領収書一覧を取得する（{@code /api/v1/admin/receipts} 用、ページネーション対応）。
-     * 認可: 指定スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（認可根治戦役 CMP-260917-1350 Phase 1）。
+     * 認可: 指定スコープの ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ閲覧可能（CMP-261208-1107。旧: 認可根治戦役 CMP-260917-1350 Phase 1 で ADMIN/DEPUTY_ADMIN）。
      * 組織サイドバーで ADMIN/DEPUTY_ADMIN 限定表示している機能のため、従来の checkMembership
      * （MEMBER も閲覧可能だった）から checkAdminOrAbove へ引き上げた。メンバー本人用の
      * {@code /api/v1/my/receipts}（{@link com.mannschaft.app.receipt.service.ReceiptMyService} 等）
@@ -516,7 +572,7 @@ public class ReceiptService {
      */
     public PagedResponse<ReceiptSummaryResponse> listReceipts(ReceiptScopeType scopeType, Long scopeId,
                                                                int page, int size, Long actorUserId) {
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, scopeType, scopeId);
 
         Pageable pageable = PageRequest.of(page, size);
         Page<ReceiptEntity> receiptPage = receiptRepository
@@ -527,6 +583,43 @@ public class ReceiptService {
                 receiptPage.getTotalElements(), page, size, receiptPage.getTotalPages());
 
         return PagedResponse.of(data, meta);
+    }
+
+    /** 認可後に非PII条件で候補を絞り、名前指定時のみ上限を確認してから照合する。 */
+    public PagedResponse<ReceiptSummaryResponse> searchReceipts(ReceiptScopeType scopeType, Long scopeId,
+            int page, int size, String recipientName, LocalDate issuedFrom, LocalDate issuedTo,
+            BigDecimal amountMin, BigDecimal amountMax, Boolean voided) {
+        if ((issuedFrom != null && issuedTo != null && issuedFrom.isAfter(issuedTo))
+                || (amountMin != null && amountMin.signum() < 0)
+                || (amountMax != null && amountMax.signum() < 0)
+                || (amountMin != null && amountMax != null && amountMin.compareTo(amountMax) > 0)) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        Pageable pageable = PageRequests.of(page, size);
+        int pageSize = pageable.getPageSize();
+        LocalDateTime from = issuedFrom == null ? null : issuedFrom.atStartOfDay();
+        LocalDateTime to = issuedTo == null ? null : issuedTo.atTime(23, 59, 59, 999_999_000);
+        String name = recipientName == null ? "" : recipientName.strip();
+        if (name.isEmpty()) {
+            Page<ReceiptEntity> result = receiptRepository.findSearchPage(scopeType, scopeId, from, to,
+                    amountMin, amountMax, voided, pageable);
+            return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(result.getContent()),
+                    new PagedResponse.PageMeta(result.getTotalElements(), page, pageSize, result.getTotalPages()));
+        }
+        final int candidateLimit = 500;
+        int candidatePageSize = candidateLimit + 1;
+        List<Long> ids = receiptRepository.findSearchCandidateIds(scopeType, scopeId, from, to,
+                amountMin, amountMax, voided, PageRequests.of(0, candidatePageSize, candidatePageSize));
+        if (ids.size() > candidateLimit) {
+            throw new BusinessException(ReceiptErrorCode.SEARCH_CANDIDATE_LIMIT);
+        }
+        List<ReceiptEntity> matches = ids.isEmpty() ? List.of() : receiptRepository.findSearchCandidates(scopeType, scopeId, ids)
+                .stream().filter(receipt -> receipt.getRecipientName() != null && receipt.getRecipientName().contains(name)).toList();
+        int start = (int) Math.min(pageable.getOffset(), matches.size());
+        int end = (int) Math.min((long) start + pageSize, matches.size());
+        int totalPages = (int) ((matches.size() + (long) pageSize - 1) / pageSize);
+        return PagedResponse.of(receiptMapper.toReceiptSummaryResponseList(matches.subList(start, end)),
+                new PagedResponse.PageMeta(matches.size(), page, pageSize, totalPages));
     }
 
     /**
@@ -552,8 +645,10 @@ public class ReceiptService {
     }
 
     /**
-     * 認可前に領収書と入力scopeを照合する。自ドメインのscalarだけをTX外へ返す。
-     * 不一致・不在の既存404を認可より先に維持し、entityを持ち出さない。
+     * 管理用の詳細・PDF で、入力 scope の認可（{@code ReceiptManagementReadFacade} が先に
+     * {@link ReceiptManageAccessGuard#requireManage} で行う）を通った後に、領収書と入力 scope を照合する。
+     * 不在・scope 不一致は 404（RECEIPT_002）。権限のない者は照合に届かないため、不在と実在で応答が割れない。
+     * 自ドメインの scalar だけを TX 外へ返し、entity を持ち出さない。
      */
     public ReceiptReadScope resolveManagementReadScope(ReceiptScopeType scopeType, Long scopeId, Long receiptId) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
@@ -565,7 +660,7 @@ public class ReceiptService {
 
     /**
      * 領収書メールを送信する。
-     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN/DEPUTY_ADMIN のみ送信可能。
+     * 認可: 領収書が実在するスコープ（entity由来）の ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN のみ（CMP-261208-1107）送信可能。
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープID
@@ -578,7 +673,7 @@ public class ReceiptService {
     public SendEmailResponse sendEmail(ReceiptScopeType scopeType, Long scopeId,
                                         Long receiptId, Long actorUserId, SendEmailRequest request) {
         ReceiptEntity receipt = findReceiptOrThrow(scopeType, scopeId, receiptId);
-        accessControlService.checkAdminOrAbove(actorUserId, receipt.getScopeId(), receipt.getScopeType().name());
+        ReceiptManageAccessGuard.requireManage(accessControlService, actorUserId, receipt.getScopeType(), receipt.getScopeId());
 
         String email = request.getEmail();
         if ((email == null || email.isBlank()) && receipt.getRecipientUserId() == null) {

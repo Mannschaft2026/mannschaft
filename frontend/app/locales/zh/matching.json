@@ -31,6 +31,25 @@
     "create": {
       "button": "创建招募"
     },
+    "received": {
+      "title": "收到的报名",
+      "requests": "本队招募",
+      "empty": "暂无招募",
+      "emptyProposals": "暂无报名",
+      "proposalCount": "{count} 条报名",
+      "venue": "建议场地",
+      "status": { "PENDING": "待处理", "ACCEPTED": "已接受", "REJECTED": "已拒绝", "CANCELLED": "已取消", "WITHDRAWN": "已撤回" },
+      "accept": "接受",
+      "reject": "拒绝",
+      "cancel": "取消",
+      "acceptConfirmTitle": "要接受此报名吗？",
+      "acceptConfirmBody": "接受此报名后，同一招募的其他报名将被拒绝。",
+      "accepted": "已接受报名",
+      "rejected": "已拒绝报名",
+      "loadFailed": "加载收到的报名失败",
+      "updateFailed": "更新报名失败",
+      "notFound": "未找到指定的招募或报名"
+    },
     "guide": {
       "title": "对战・交流 — 使用说明",
       "browse": {

@@ -2,6 +2,7 @@ package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.dto.CsvImportConfirmRequest;
 import com.mannschaft.app.repairplan.module.RequireRepairPlanModule;
 import com.mannschaft.app.repairplan.dto.CsvImportConfirmResponse;
@@ -25,6 +26,7 @@ import org.springframework.web.multipart.MultipartFile;
  * 同じパス階層下に CSV インポート専用エンドポイント 2 本を提供する。</p>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan/items")
 @RequiredArgsConstructor

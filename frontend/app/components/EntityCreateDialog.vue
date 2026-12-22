@@ -36,6 +36,7 @@ const { checkTeamSlugAvailable } = useTeamApi()
 const { checkOrganizationSlugAvailable } = useOrganizationApi()
 const authStore = useAuthStore()
 const submitting = ref(false)
+const supporterHelpVisible = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
 
 const prefectures = ref<PrefectureResponse[]>([])
@@ -81,7 +82,7 @@ watch(selectedCity, (city) => {
 })
 
 const isTeam = computed(() => props.entityType === 'team')
-const title = computed(() => (isTeam.value ? 'チームを作成' : '組織を作成'))
+const title = computed(() => t(isTeam.value ? 'entity_create.create_team' : 'entity_create.create_organization'))
 
 const form = ref({
   name: '',
@@ -116,6 +117,9 @@ const entityDraftKey = computed(
   () => `entity-create-draft-${authStore.currentUser?.id ?? 'guest'}-${props.entityType}`,
 )
 
+const slug = ref('')
+const slugManuallyEdited = ref(false)
+
 interface EntityDraftShape {
   name: string
   nameKana: string
@@ -125,6 +129,8 @@ interface EntityDraftShape {
   supporterEnabled: boolean
   template: string
   orgType: string
+  slug?: string
+  slugManuallyEdited?: boolean
 }
 
 const entityFormSnapshot = computed<EntityDraftShape>(() => ({
@@ -136,6 +142,8 @@ const entityFormSnapshot = computed<EntityDraftShape>(() => ({
   supporterEnabled: form.value.supporterEnabled,
   template: form.value.template,
   orgType: form.value.orgType,
+  slug: slug.value,
+  slugManuallyEdited: slugManuallyEdited.value,
 }))
 
 const { clear: clearEntityDraft, restore: restoreEntityDraft } = useFormDraft<EntityDraftShape>(
@@ -144,9 +152,6 @@ const { clear: clearEntityDraft, restore: restoreEntityDraft } = useFormDraft<En
 )
 
 // === slug（村方式: ユーザーが任意入力。空欄なら BE が名前から自動生成） ===
-const slug = ref('')
-// ユーザーが slug 欄を手動編集したら、名前変更による自動提案の上書きを止める。
-const slugManuallyEdited = ref(false)
 type SlugStatus = 'idle' | 'checking' | 'available' | 'unavailable' | 'invalid'
 const slugStatus = ref<SlugStatus>('idle')
 // available=false のとき BE が返す理由コード。表示メッセージのマッピングに使う。
@@ -266,33 +271,35 @@ const otherFieldErrors = computed(() =>
   Object.entries(fieldErrors.value).filter(([field]) => !INLINE_ERROR_FIELDS.includes(field)),
 )
 
-const templateOptions = [
-  { label: 'クラブ・サークル', value: 'CLUB' },
-  { label: 'クリニック', value: 'CLINIC' },
-  { label: 'クラス', value: 'CLASS' },
-  { label: 'コミュニティ', value: 'COMMUNITY' },
-  { label: '企業', value: 'COMPANY' },
-  { label: '家族', value: 'FAMILY' },
-  { label: '飲食店', value: 'RESTAURANT' },
-  { label: '美容院・サロン', value: 'BEAUTY' },
-  { label: '店舗・小売', value: 'STORE' },
-  { label: 'ボランティア・NPO', value: 'VOLUNTEER' },
-  { label: '自治会', value: 'NEIGHBORHOOD' },
-  { label: 'マンション管理組合', value: 'CONDO' },
-  { label: 'その他', value: 'OTHER' },
-]
+const { templateLabel } = useScopeLabels()
+const templateOptions = computed(() => [
+  { label: t('entity_create.team_types.CLUB'), value: 'CLUB' },
+  { label: t('entity_create.team_types.CLINIC'), value: 'CLINIC' },
+  { label: templateLabel.SCHOOL, value: 'SCHOOL' },
+  { label: t('entity_create.team_types.CLASS'), value: 'CLASS' },
+  { label: t('entity_create.team_types.COMMUNITY'), value: 'COMMUNITY' },
+  { label: t('entity_create.team_types.COMPANY'), value: 'COMPANY' },
+  { label: t('entity_create.team_types.FAMILY'), value: 'FAMILY' },
+  { label: t('entity_create.team_types.RESTAURANT'), value: 'RESTAURANT' },
+  { label: t('entity_create.team_types.BEAUTY'), value: 'BEAUTY' },
+  { label: t('entity_create.team_types.STORE'), value: 'STORE' },
+  { label: t('entity_create.team_types.VOLUNTEER'), value: 'VOLUNTEER' },
+  { label: t('entity_create.team_types.NEIGHBORHOOD'), value: 'NEIGHBORHOOD' },
+  { label: t('entity_create.team_types.CONDO'), value: 'CONDO' },
+  { label: t('entity_create.team_types.OTHER'), value: 'OTHER' },
+])
 
-const orgTypeOptions = [
-  { label: '行政・官公庁', value: 'GOVERNMENT' },
-  { label: '自治体（市区町村）', value: 'MUNICIPALITY' },
-  { label: '会社・企業', value: 'COMPANY' },
-  { label: '病院・医療機関', value: 'HOSPITAL' },
-  { label: '協会・連盟', value: 'ASSOCIATION' },
-  { label: '学校・教育機関', value: 'SCHOOL' },
-  { label: 'NPO・非営利団体', value: 'NPO' },
-  { label: 'コミュニティ', value: 'COMMUNITY' },
-  { label: 'その他', value: 'OTHER' },
-]
+const orgTypeOptions = computed(() => [
+  { label: t('entity_create.org_types.GOVERNMENT'), value: 'GOVERNMENT' },
+  { label: t('entity_create.org_types.MUNICIPALITY'), value: 'MUNICIPALITY' },
+  { label: t('entity_create.org_types.COMPANY'), value: 'COMPANY' },
+  { label: t('entity_create.org_types.HOSPITAL'), value: 'HOSPITAL' },
+  { label: t('entity_create.org_types.ASSOCIATION'), value: 'ASSOCIATION' },
+  { label: t('entity_create.org_types.SCHOOL'), value: 'SCHOOL' },
+  { label: t('entity_create.org_types.NPO'), value: 'NPO' },
+  { label: t('entity_create.org_types.COMMUNITY'), value: 'COMMUNITY' },
+  { label: t('entity_create.org_types.OTHER'), value: 'OTHER' },
+])
 
 // CMP-260901-1538 柱③-A: BE の同名確認フロー（409 DUPNAME_001）に対応するダイアログの状態。
 const duplicateConfirmVisible = ref(false)
@@ -373,7 +380,7 @@ async function performSubmit(body: EntityCreateBody) {
       body,
     })
     clearEntityDraft()
-    notification.success(`${isTeam.value ? 'チーム' : '組織'}を作成しました`)
+    notification.success(t(isTeam.value ? 'entity_create.team_created' : 'entity_create.organization_created'))
     emit('created', response.data)
     emit('update:visible', false)
     resetForm()
@@ -393,7 +400,7 @@ async function performSubmit(body: EntityCreateBody) {
     // handleApiError の通常経路（BE message をそのまま通知）に委ねる。
     fieldErrors.value = getFieldErrors(error)
     if (Object.keys(fieldErrors.value).length === 0) {
-      handleApiError(error, isTeam.value ? 'チーム作成' : '組織作成')
+      handleApiError(error, title.value)
     }
   } finally {
     submitting.value = false
@@ -461,9 +468,18 @@ function close() {
 watch(
   () => props.visible,
   (nowVisible) => {
-    if (!nowVisible) return
+    if (!nowVisible) {
+      supporterHelpVisible.value = false
+      return
+    }
     const saved = restoreEntityDraft()
     if (saved) {
+      // 旧下書きには手入力の印がないため、名前から候補を生成する。
+      slugManuallyEdited.value = saved.slugManuallyEdited === true && typeof saved.slug === 'string'
+      if (slugManuallyEdited.value && typeof saved.slug === 'string') {
+        slug.value = saved.slug
+        scheduleSlugCheck()
+      }
       form.value.name = saved.name ?? ''
       form.value.nameKana = saved.nameKana ?? ''
       form.value.nickname1 = saved.nickname1 ?? ''
@@ -491,7 +507,7 @@ watch(
       <!-- 名前 -->
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >名前 <span class="text-red-500">*</span></label
+          >{{ t('entity_create.name') }} <span class="text-red-500">*</span></label
         >
         <InputText v-model="form.name" class="min-h-11 w-full" :class="{ 'p-invalid': fieldErrors.name }" />
         <small v-if="fieldErrors.name" class="text-red-500">{{ fieldErrors.name }}</small>
@@ -534,19 +550,19 @@ watch(
 
       <!-- 名前（カナ） -->
       <div>
-        <label class="mb-1 block text-sm font-medium">名前（カナ）</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.name_kana') }}</label>
         <InputText v-model="form.nameKana" class="min-h-11 w-full" />
       </div>
 
       <!-- ニックネーム -->
       <div>
-        <label class="mb-1 block text-sm font-medium">ニックネーム</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.nickname') }}</label>
         <InputText v-model="form.nickname1" class="min-h-11 w-full" />
       </div>
 
       <!-- ジャンル（チームのみ） -->
       <div v-if="isTeam">
-        <label class="mb-1 block text-sm font-medium">ジャンル</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.genre') }}</label>
         <Select
           v-model="form.template"
           :options="templateOptions"
@@ -558,7 +574,7 @@ watch(
 
       <!-- ジャンル（組織のみ） -->
       <div v-if="!isTeam">
-        <label class="mb-1 block text-sm font-medium">ジャンル</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.genre') }}</label>
         <Select
           v-model="form.orgType"
           :options="orgTypeOptions"
@@ -570,7 +586,7 @@ watch(
 
       <!-- 公開設定 -->
       <div>
-        <label class="mb-1 block text-sm font-medium">公開設定</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.visibility') }}</label>
         <Select
           v-model="form.visibility"
           :options="visibilityOptions"
@@ -588,27 +604,27 @@ watch(
       <!-- 都道府県 + 市区町村 -->
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="mb-1 block text-sm font-medium">都道府県</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('entity_create.prefecture') }}</label>
           <Select
             v-model="selectedPref"
             :options="prefectures"
             option-label="name"
-            placeholder="選択してください"
+            :placeholder="t('entity_create.select')"
             filter
-            filter-placeholder="都道府県を検索"
+            :filter-placeholder="t('entity_create.search_prefecture')"
             show-clear
             class="min-h-11 w-full"
           />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">市区町村</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('entity_create.city') }}</label>
           <Select
             v-model="selectedCity"
             :options="cities"
             option-label="name"
-            placeholder="都道府県を先に選択"
+            :placeholder="t('entity_create.select_prefecture_first')"
             filter
-            filter-placeholder="市区町村を検索"
+            :filter-placeholder="t('entity_create.search_city')"
             show-clear
             :disabled="!selectedPref || citiesLoading"
             :loading="citiesLoading"
@@ -619,7 +635,7 @@ watch(
 
       <!-- 説明 -->
       <div>
-        <label class="mb-1 block text-sm font-medium">説明</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('entity_create.description') }}</label>
         <Textarea v-model="form.description" rows="3" class="w-full" />
       </div>
 
@@ -632,6 +648,19 @@ watch(
           data-testid="entity-create-supporter-label"
           >{{ t('entity_create.supporter_label') }}</label
         >
+        <Button
+          v-if="isTeam"
+          type="button"
+          icon="pi pi-question-circle"
+          :aria-label="t('entity_create.supporter_help_title')"
+          aria-haspopup="dialog"
+          :aria-expanded="supporterHelpVisible"
+          class="min-h-11 min-w-11 shrink-0"
+          text
+          rounded
+          data-testid="entity-create-supporter-help"
+          @click="supporterHelpVisible = true"
+        />
       </div>
 
       <!-- 対応する入力欄が無い項目のエラーも取りこぼさず表示する -->
@@ -650,7 +679,7 @@ watch(
     </div>
 
     <template #footer>
-      <Button label="キャンセル" class="min-h-11 min-w-11" text @click="close" />
+      <Button :label="t('button.cancel')" class="min-h-11 min-w-11" text @click="close" />
       <Button
         class="min-h-11 min-w-11"
         :label="title"
@@ -663,10 +692,33 @@ watch(
     </template>
   </Dialog>
 
+  <Dialog
+    v-if="isTeam"
+    v-model:visible="supporterHelpVisible"
+    modal
+    :header="t('entity_create.supporter_help_title')"
+    class="mx-4 w-full max-w-md"
+    data-testid="entity-create-supporter-help-dialog"
+  >
+    <p class="text-sm">{{ t('entity_create.supporter_help_description') }}</p>
+    <p class="mt-3 text-sm text-surface-600 dark:text-surface-300">
+      {{ t('entity_create.supporter_help_creation') }}
+    </p>
+    <template #footer>
+      <Button
+        type="button"
+        :label="t('button.close')"
+        class="min-h-11"
+        text
+        @click="supporterHelpVisible = false"
+      />
+    </template>
+  </Dialog>
+
   <!-- CMP-260901-1538 柱③-A: 同名確認ダイアログ（409 DUPNAME_001） -->
   <Dialog
     :visible="duplicateConfirmVisible"
-    :header="t('duplicate_name.title', { entity: isTeam ? 'チーム' : '組織' })"
+    :header="t('duplicate_name.title', { entity: t(isTeam ? 'entity_create.team' : 'entity_create.organization') })"
     :style="{ width: '480px' }"
     :pt="{ pcCloseButton: { root: { class: 'min-h-11 min-w-11' } } }"
     modal
@@ -674,7 +726,7 @@ watch(
     @update:visible="cancelDuplicateConfirm"
   >
     <p class="mb-3 text-sm">
-      {{ t('duplicate_name.description', { entity: isTeam ? 'チーム' : '組織' }) }}
+      {{ t('duplicate_name.description', { entity: t(isTeam ? 'entity_create.team' : 'entity_create.organization') }) }}
     </p>
     <ul v-if="duplicateCandidates.length" class="mb-3 list-disc pl-5 text-sm">
       <li v-for="candidate in duplicateCandidates" :key="candidate.id">
@@ -684,7 +736,7 @@ watch(
     <p v-if="duplicateHiddenCount > 0" class="text-sm text-gray-500">
       {{
         t('duplicate_name.hidden_note', {
-          entity: isTeam ? 'チーム' : '組織',
+          entity: t(isTeam ? 'entity_create.team' : 'entity_create.organization'),
           count: duplicateHiddenCount,
         })
       }}

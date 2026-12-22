@@ -42,7 +42,8 @@ const rawId = Array.isArray(route.params.slug) ? route.params.slug[0] : route.pa
 const teamSlug = String(rawId)
 
 // パスパラメータが空の場合は 404
-if (!teamSlug) {
+// 予約語（search 等）は同じパス位置の公開 API（/api/v1/public/teams/search 等）に当たるため 404（CMP-261010-1813）
+if (!teamSlug || isReservedSlug(teamSlug)) {
   throw createError({
     statusCode: 404,
     statusMessage: t('public.error.notFound'),
@@ -64,6 +65,10 @@ if (teamError.value || !team.value) {
     fatal: true,
   })
 }
+
+// 先行リリース A4-2: 公開イベント・FAQ は範囲外機能。閉鎖中・閉鎖状態が未取得のときはタブも節も出さず API も呼ばない（fail-closed）。
+// 閉鎖状態は起動時プラグインが SSR でも取るので、SSR 出力にも反映される。ページは閉鎖中も 200 のまま。
+const extendedOpen = useExtendedScopeOpen()
 
 // 投稿一覧（ページング）
 const currentPage = ref(0)
@@ -109,13 +114,13 @@ async function goTimelinePage(next: number) {
 const eventCurrentPage = ref(0)
 const { data: eventsPage, refresh: refreshEvents } = await useAsyncData<SpringPage<PublicEventResponse>>(
   `public-team-${teamSlug}-events`,
-  () => team.value?.timelinePostsPublic
+  () => extendedOpen.value && team.value?.timelinePostsPublic
     ? fetchPublicTeamEvents(teamSlug, eventCurrentPage.value, pageSize)
     : Promise.resolve({ content: [], totalElements: 0, totalPages: 0, number: 0, size: pageSize, first: true, last: true, empty: true, numberOfElements: 0 }),
-  { watch: [eventCurrentPage] },
+  { watch: [eventCurrentPage, extendedOpen] },
 )
 
-const events = computed(() => eventsPage.value?.content ?? [])
+const events = computed(() => (extendedOpen.value ? eventsPage.value?.content : undefined) ?? [])
 const eventsTotalPages = computed(() => eventsPage.value?.totalPages ?? 1)
 const eventsTotalElements = computed(() => eventsPage.value?.totalElements ?? 0)
 
@@ -156,10 +161,10 @@ function activityDetailHref(activityId: number): string {
 const { fetchPublicTeamFaqs } = useFaqApi()
 const { data: faqsData } = await useAsyncData<PublicFaqItem[]>(
   `public-team-${teamSlug}-faqs`,
-  () => fetchPublicTeamFaqs(teamSlug),
-  { default: () => [] },
+  () => (extendedOpen.value ? fetchPublicTeamFaqs(teamSlug) : Promise.resolve([] as PublicFaqItem[])),
+  { default: () => [], watch: [extendedOpen] },
 )
-const faqs = computed((): PublicFaqItem[] => faqsData.value ?? [])
+const faqs = computed((): PublicFaqItem[] => (extendedOpen.value ? faqsData.value : undefined) ?? [])
 
 /**
  * 公開 FAQ 1 件の表示用質問文を解決する。
@@ -292,7 +297,7 @@ const activeTab = ref('posts')
       <TabList>
         <Tab value="posts">{{ t('public.tabs.posts') }}</Tab>
         <Tab v-if="team.timelinePostsPublic" value="timeline">{{ t('public.tabs.timeline') }}</Tab>
-        <Tab v-if="team.timelinePostsPublic" value="events">{{ t('public.tabs.events') }}</Tab>
+        <Tab v-if="extendedOpen && team.timelinePostsPublic" value="events">{{ t('public.tabs.events') }}</Tab>
         <Tab value="activities">{{ t('public.tabs.activities') }}</Tab>
       </TabList>
       <TabPanels>
@@ -410,7 +415,7 @@ const activeTab = ref('posts')
         </TabPanel>
 
         <!-- F19.1 Phase 7: イベントタブ（timelinePostsPublic = true の場合のみ表示） -->
-        <TabPanel v-if="team.timelinePostsPublic" value="events">
+        <TabPanel v-if="extendedOpen && team.timelinePostsPublic" value="events">
           <section
             data-testid="public-events-section"
             aria-labelledby="public-events-heading"

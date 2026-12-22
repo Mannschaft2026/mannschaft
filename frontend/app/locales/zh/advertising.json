@@ -1,5 +1,31 @@
 {
   "advertising": {
+    "campaign_performance": {
+      "impressions": "展示次数",
+      "clicks": "点击次数",
+      "ctr": "点击率",
+      "spend": "广告支出",
+      "average_cpm": "平均千次展示费用",
+      "average_cpc": "平均单次点击费用",
+      "conversions": "转化次数",
+      "cvr": "转化率",
+      "cpa": "单次转化费用",
+      "benchmark": "基准比较",
+      "platform_average_ctr": "平台平均点击率",
+      "your_ctr_percentile": "您的点击率百分位",
+      "same_template_average_ctr": "同一模板的平均点击率",
+      "same_template_average_cpc": "同一模板的平均单次点击费用",
+      "daily": "每日趋势",
+      "period": "期间",
+      "impressions_column": "展示次数",
+      "clicks_column": "点击次数",
+      "cost": "费用",
+      "creative_comparison": "广告素材比较",
+      "creative": "广告素材",
+      "winner": "表现最佳：广告 #{adId} — {reason}",
+      "breakdown": "明细（{group}）",
+      "segment": "细分"
+    },
     "ad_label": "广告",
     "account_settings": {
       "title": "账户设置",

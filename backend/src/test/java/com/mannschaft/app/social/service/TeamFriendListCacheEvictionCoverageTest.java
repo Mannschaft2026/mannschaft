@@ -2,6 +2,7 @@ package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.social.dto.PastForwardHandling;
 import com.mannschaft.app.team.dto.UpdateTeamRequest;
+import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <tr><td>{@code TeamService#updateTeam}</td>
  *       <td>チーム名が変わる＝キャッシュ済み {@code friendTeamName} が stale 化する</td></tr>
  *   <tr><td>{@code TeamService#deleteTeam}</td><td>削除済みチームがキャッシュに残らないようにする</td></tr>
+ *   <tr><td>{@code TeamRestoreService#restoreTeam}</td><td>削除中にキャッシュされた空のチーム名を失効させる</td></tr>
  * </table>
  */
 @DisplayName("teamFriendList キャッシュ 失効網羅 番人 (issue #2496)")
@@ -144,7 +146,7 @@ class TeamFriendListCacheEvictionCoverageTest {
         // toView の teamRepository.findById(...).orElse(null)（@SQLRestriction で削除済みは引けない）により
         // friendTeamName = null がキャッシュされる。restoreTeam が失効させないと、
         // 復元後もフレンド名が空欄のまま最大 30 分表示され続ける。
-        assertEvictsAllEntries(TeamService.class, "restoreTeam", Long.class, Long.class);
+        assertEvictsAllEntries(TeamRestoreService.class, "restoreTeam", Long.class, Long.class);
     }
 
     @Test

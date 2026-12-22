@@ -1,5 +1,8 @@
 package com.mannschaft.app.role;
 
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
@@ -84,6 +87,13 @@ class RoleServiceTest {
     @Mock private UserRowLockService userRowLockService;
     @Mock private RolePermissionCleanupService rolePermissionCleanupService;
     @Mock private AdminRoleMutationLockService adminRoleMutationLockService;
+
+    @org.mockito.Mock
+    private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+    /** CMP-261124-0159: 入口の関所の判定（既定は公開チーム扱い＝false・何もしない）。 */
+    @Mock private MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    /** CMP-261212-1852: 先行リリースの閉鎖（既定は Mockito の false＝開放中）。 */
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private RoleService roleService;
@@ -401,6 +411,241 @@ class RoleServiceTest {
                             .isEqualTo("ROLE_001"));
 
             verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+        }
+    }
+
+    // ========================================
+    // changeRole: 所属の区分（memberships.role_kind）との整合（CMP-261124-0159 PR-RC）
+    // ========================================
+
+    @Nested
+    @DisplayName("changeRole_所属の区分の整合（PR-RC）")
+    class ChangeRoleMembershipKind {
+
+        private static final Long SUPPORTER_ROLE_ID = 105L;
+        private static final Long GUEST_ROLE_ID = 106L;
+
+        @BeforeEach
+        void stubActorAdminOnTeam() {
+            given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID))
+                    .willReturn(Optional.of(operatorAdminRole()));
+            lenient().when(roleRepository.findById(ADMIN_ROLE_ID)).thenReturn(Optional.of(createAdminRole()));
+            lenient().when(roleRepository.findById(MEMBER_ROLE_ID)).thenReturn(Optional.of(createMemberRole()));
+            lenient().when(roleRepository.findById(SUPPORTER_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(SUPPORTER_ROLE_ID).name("SUPPORTER").displayName("サポーター").priority(5).isSystem(true).build()));
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6).isSystem(true).build()));
+            lenient().when(userRoleRepository.isActiveUser(TARGET_USER_ID)).thenReturn(true);
+        }
+
+        private void stubTarget(Long roleId, RoleKind kind) {
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(roleId == null
+                    ? Optional.empty()
+                    : Optional.of(UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(roleId).teamId(SCOPE_ID)
+                            .build()));
+            given(membershipService.findActiveRoleKindForUpdate(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID))
+                    .willReturn(Optional.ofNullable(kind));
+        }
+
+        private MembershipCreateRequest capturedJoin() {
+            ArgumentCaptor<MembershipCreateRequest> captor = ArgumentCaptor.forClass(MembershipCreateRequest.class);
+            verify(membershipService).join(captor.capture());
+            return captor.getValue();
+        }
+
+        @Test
+        @DisplayName("MEMBER→SUPPORTER: 旧在籍を区分の付け替えとして終え、SUPPORTER の在籍を作る。user_roles 行は作らない")
+        void MEMBERからSUPPORTERへの降格は在籍を付け替える() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID);
+
+            InOrder order = inOrder(userRoleRepository, membershipService);
+            order.verify(userRoleRepository).delete(any(UserRoleEntity.class));
+            order.verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.SUPPORTER, USER_ID);
+            order.verify(membershipService).join(any(MembershipCreateRequest.class));
+            assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.SUPPORTER);
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membersOnlyTeamEntryGuard).assertSupporterEntryAllowed(SCOPE_ID);
+            // D-3T: 役職の Repository へ届く退出の窓口（leave）は使わない
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("MEMBER→GUEST: 旧在籍を区分の付け替えとして終え、在籍は作らない（GUEST は user_roles 行だけ）")
+        void MEMBERからGUESTへの降格は在籍を終える() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(GUEST_ROLE_ID), USER_ID);
+
+            verify(membershipService).endForRoleKindChange(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, null, USER_ID);
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            ArgumentCaptor<UserRoleEntity> saved = ArgumentCaptor.forClass(UserRoleEntity.class);
+            verify(userRoleRepository).save(saved.capture());
+            assertThat(saved.getValue().getRoleId()).isEqualTo(GUEST_ROLE_ID);
+        }
+
+        @Test
+        @DisplayName("所属だけのサポーター→MEMBER: ROLE_001 にならず、MEMBER 行を作り、旧在籍を TRANSFER で終えて MEMBER の在籍を作る")
+        void 所属だけのサポーターをMEMBERへ昇格できる() {
+            stubTarget(null, RoleKind.SUPPORTER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(MEMBER_ROLE_ID), USER_ID);
+
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+            ArgumentCaptor<UserRoleEntity> saved = ArgumentCaptor.forClass(UserRoleEntity.class);
+            verify(userRoleRepository).save(saved.capture());
+            assertThat(saved.getValue().getRoleId()).isEqualTo(MEMBER_ROLE_ID);
+            assertThat(saved.getValue().getTeamId()).isEqualTo(SCOPE_ID);
+            verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.MEMBER, USER_ID);
+            assertThat(capturedJoin().getRoleKind()).isEqualTo(RoleKind.MEMBER);
+        }
+
+        @Test
+        @DisplayName("MEMBER→ADMIN（区分は MEMBER のまま）: 在籍は終えない")
+        void 区分が同じなら在籍は動かさない() {
+            stubTarget(MEMBER_ROLE_ID, RoleKind.MEMBER);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(ADMIN_ROLE_ID), USER_ID);
+
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(userRoleRepository).save(any(UserRoleEntity.class));
+        }
+
+        @Test
+        @DisplayName("ロール行も在籍も無い（範囲外の）利用者は ROLE_001 で、何も変えない")
+        void 範囲外はROLE_001() {
+            stubTarget(null, null);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(MEMBER_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo("ROLE_001"));
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
+            verify(membershipService, never()).leaveByUserAndScope(any(), any(), any(), any(), any());
+        }
+    }
+
+    // ========================================
+    // changeRole: 閉鎖中の SUPPORTER への変更（CMP-261212-1852・early_release A3-4）
+    // ========================================
+
+    @Nested
+    @DisplayName("changeRole_閉鎖中の SUPPORTER への変更（CMP-261212-1852）")
+    class ChangeRoleSupporterClosure {
+
+        private static final Long SUPPORTER_ROLE_ID = 105L;
+        private static final Long GUEST_ROLE_ID = 106L;
+
+        @BeforeEach
+        void stubRoles() {
+            lenient().when(roleRepository.findById(ADMIN_ROLE_ID)).thenReturn(Optional.of(createAdminRole()));
+            lenient().when(roleRepository.findById(MEMBER_ROLE_ID)).thenReturn(Optional.of(createMemberRole()));
+            lenient().when(roleRepository.findById(SUPPORTER_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(SUPPORTER_ROLE_ID).name("SUPPORTER").displayName("サポーター").priority(5).isSystem(true).build()));
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(RoleEntity.builder()
+                    .id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6).isSystem(true).build()));
+            lenient().when(userRoleRepository.isActiveUser(TARGET_USER_ID)).thenReturn(true);
+        }
+
+        private void stubActorAdmin(String scopeType) {
+            UserRoleEntity actor = operatorAdminRole();
+            if ("TEAM".equals(scopeType)) {
+                given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID)).willReturn(Optional.of(actor));
+            } else {
+                given(userRoleRepository.findByUserIdAndOrganizationId(USER_ID, SCOPE_ID)).willReturn(Optional.of(actor));
+            }
+        }
+
+        private void stubMemberTarget(String scopeType) {
+            UserRoleEntity.UserRoleEntityBuilder row = UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID)
+                    .roleId(MEMBER_ROLE_ID);
+            if ("TEAM".equals(scopeType)) {
+                lenient().when(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID))
+                        .thenReturn(Optional.of(row.teamId(SCOPE_ID).build()));
+                lenient().when(membershipService.findActiveRoleKindForUpdate(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID))
+                        .thenReturn(Optional.of(RoleKind.MEMBER));
+            } else {
+                lenient().when(userRoleRepository.findByUserIdAndOrganizationId(TARGET_USER_ID, SCOPE_ID))
+                        .thenReturn(Optional.of(row.organizationId(SCOPE_ID).build()));
+                lenient().when(membershipService.findActiveRoleKindForUpdate(
+                                TARGET_USER_ID, ScopeType.ORGANIZATION, SCOPE_ID))
+                        .thenReturn(Optional.of(RoleKind.MEMBER));
+            }
+        }
+
+        private void assertNoSideEffects() {
+            verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
+            verify(userRoleRepository, never()).save(any(UserRoleEntity.class));
+            verify(membershipService, never()).endForRoleKindChange(any(), any(), any(), any(), any());
+            verify(membershipService, never()).join(any(MembershipCreateRequest.class));
+            verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
+            verify(eventPublisher, never()).publishEvent(any());
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("閉鎖中: MEMBER→SUPPORTER は副作用（ロール行・在籍・権限グループ・イベント）より前に 403 FEATURE_GATE_001")
+        void 閉鎖中はSUPPORTERへの変更を副作用より前に拒否する(String scopeType) {
+            stubActorAdmin(scopeType);
+            stubMemberTarget(scopeType);
+            given(extendedScopeGate.isClosed()).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, scopeType, TARGET_USER_ID,
+                    new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(FeatureGateErrorCode.FEATURE_GATE_001));
+            assertNoSideEffects();
+            // 閉鎖は全体にかかるので、非公開チームの関所（TEAM_073）より先に返す
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.ValueSource(strings = {"TEAM", "ORGANIZATION"})
+        @DisplayName("閉鎖中: 権限のない操作者は従来どおり COMMON_002 で、閉鎖の状態を読まない（判定順: 認可 → 閉鎖）")
+        void 閉鎖中も権限なしは閉鎖を読まずCOMMON_002(String scopeType) {
+            stubMemberTarget(scopeType);
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, scopeType, TARGET_USER_ID,
+                    new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002));
+            verify(extendedScopeGate, never()).isClosed();
+            verify(extendedScopeGate, never()).isOpen();
+            assertNoSideEffects();
+        }
+
+        @Test
+        @DisplayName("閉鎖中: MEMBER→GUEST は閉鎖の対象外で従来どおり変更できる")
+        void 閉鎖中もGUESTへの変更はできる() {
+            stubActorAdmin("TEAM");
+            stubMemberTarget("TEAM");
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(true);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(GUEST_ROLE_ID), USER_ID);
+
+            verify(membershipService).endForRoleKindChange(TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, null, USER_ID);
+        }
+
+        @Test
+        @DisplayName("開放中: MEMBER→SUPPORTER は従来どおり（在籍を SUPPORTER に付け替える）")
+        void 開放中はSUPPORTERへ変更できる() {
+            stubActorAdmin("TEAM");
+            stubMemberTarget("TEAM");
+            lenient().when(extendedScopeGate.isClosed()).thenReturn(false);
+
+            roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID, new RoleChangeRequest(SUPPORTER_ROLE_ID), USER_ID);
+
+            verify(membershipService).endForRoleKindChange(
+                    TARGET_USER_ID, ScopeType.TEAM, SCOPE_ID, RoleKind.SUPPORTER, USER_ID);
+            verify(membershipService).join(any(MembershipCreateRequest.class));
         }
     }
 
@@ -940,6 +1185,10 @@ class RoleServiceTest {
             verify(userRoleRepository).delete(targetUserRole);
             verify(userRoleRepository).delete(currentUserRole);
             verify(userRowLockService).lockAll(USER_ID, TARGET_USER_ID);
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED, false, true));
+            verify(eventPublisher).publishEvent(new MembershipChangedEvent(
+                    TARGET_USER_ID, "ORGANIZATION", SCOPE_ID, MembershipChangedEvent.ChangeType.CHANGED));
             // F00.5 認可基盤根治（防御補填）: 譲渡当事者両名に冪等 join を補填する
             ArgumentCaptor<MembershipCreateRequest> captor =
                     ArgumentCaptor.forClass(MembershipCreateRequest.class);
@@ -1055,5 +1304,106 @@ class RoleServiceTest {
     private UserRoleEntity operatorAdminRole() {
         return UserRoleEntity.builder()
                 .id(99L).userId(USER_ID).roleId(ADMIN_ROLE_ID).organizationId(SCOPE_ID).build();
+    }
+
+    // ========================================
+    // 入口の関所の判定順（CMP-261124-0159: 既存の認可 → 公開範囲）
+    // ========================================
+
+    @Nested
+    @DisplayName("入口の関所の判定順")
+    class EntryGateOrdering {
+
+        private static final Long DEPUTY_ROLE_ID = 102L;
+        private static final Long GUEST_ROLE_ID = 103L;
+
+        private void stubDeputyActorAndAdminTarget() {
+            stubDeputyActor();
+            given(roleRepository.findById(ADMIN_ROLE_ID)).willReturn(Optional.of(createAdminRole()));
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(ADMIN_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+        }
+
+        private void stubDeputyActor() {
+            given(userRoleRepository.isActiveUser(USER_ID)).willReturn(true);
+            given(userRoleRepository.findByUserIdAndTeamId(USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(98L).userId(USER_ID).roleId(DEPUTY_ROLE_ID).teamId(SCOPE_ID).build()));
+            given(roleRepository.findById(DEPUTY_ROLE_ID)).willReturn(Optional.of(
+                    RoleEntity.builder().id(DEPUTY_ROLE_ID).name("DEPUTY_ADMIN").displayName("副管理者").priority(2)
+                            .isSystem(true).build()));
+            // GUEST への変更を扱わないケース（関所の対象外の変更）でも共通で使うため lenient。
+            lenient().when(roleRepository.findById(GUEST_ROLE_ID)).thenReturn(Optional.of(
+                    RoleEntity.builder().id(GUEST_ROLE_ID).name("GUEST").displayName("ゲスト").priority(6)
+                            .isSystem(true).build()));
+        }
+
+        @Test
+        @DisplayName("changeRole: DEPUTY_ADMIN が現職 ADMIN を GUEST へ降格しようとすると、公開範囲より先に COMMON_002")
+        void changeRoleは降格権限が先() {
+            stubDeputyActorAndAdminTarget();
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("changeRole: ADMIN 専用権限グループを持つ非 ADMIN メンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に COMMON_002")
+        void changeRoleは管理者専用の剥奪権限が先() {
+            stubDeputyActor();
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+            given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
+            given(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                    TARGET_USER_ID, SCOPE_ID, "TEAM", "GUEST")).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("changeRole: 関所の対象外のロール変更（DEPUTY_ADMIN へ）で対象が凍結済みなら、剥奪権限より先に ROLE_001")
+        void changeRole関所対象外は生存確認が先() {
+            stubDeputyActor();
+            given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
+                    UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
+                            .build()));
+            given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
+            // isActiveUser(TARGET_USER_ID) は未スタブ（false = 凍結済み）
+            // 剥奪権限の判定が先に走れば COMMON_002 になる状態にしておく（Codex 再指摘 P2: 返すエラーが
+            // ROLE_001 から COMMON_002 に変わる回帰の固定）。正しい順序では呼ばれないので lenient。
+            lenient().when(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
+                    TARGET_USER_ID, SCOPE_ID, "TEAM", "DEPUTY_ADMIN")).thenReturn(true);
+
+            assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
+                    new RoleChangeRequest(DEPUTY_ROLE_ID), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("ROLE_001");
+            verify(rolePermissionCleanupService, never()).wouldRemoveAdminOnlyAssignments(any(), any(), any(), any());
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
+
+        @Test
+        @DisplayName("assignRole: DEPUTY_ADMIN が現職 ADMIN を GUEST で上書きしようとすると、公開範囲より先に COMMON_002")
+        void assignRoleは降格権限が先() {
+            stubDeputyActorAndAdminTarget();
+            given(userRoleRepository.isActiveUser(TARGET_USER_ID)).willReturn(true);
+
+            assertThatThrownBy(() -> roleService.assignRole(SCOPE_ID, "TEAM", TARGET_USER_ID, GUEST_ROLE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
+                    .isEqualTo("COMMON_002");
+            verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
+        }
     }
 }

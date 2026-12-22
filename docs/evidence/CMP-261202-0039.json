@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-0039",
+  "scope": "app",
+  "implementation": {
+    "pr": 5493,
+    "sha": "5f84f6ae1404b15209c2925a80843da10ea47d5b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MEMBER（および MANAGE_PARKING を持たない DEPUTY_ADMIN・SUPPORTER）は、来客予約の一覧で本人の予約だけを得る。date を指定しても同じ。ADMIN と MANAGE_PARKING を持つ DEPUTY_ADMIN は同スコープの全件を得る（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "AbstractParkingVisitorReservationVisibilityContractIT（MEMBERの一覧は本人分のみ・date指定時もMEMBERは本人分・ADMINは全件・DEPUTYの一覧はMANAGE_PARKINGで分かれる。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java" },
+        { "name": "ParkingVisitorReservationVisibilityContractIT（TEAM。12 ケース）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingVisitorReservationVisibilityContractIT.java" },
+        { "name": "ParkingOrgVisitorReservationVisibilityContractIT（ORGANIZATION。12 ケース）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgVisitorReservationVisibilityContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一覧の絞り込みはページングより前に DB で行い、meta.total・totalPages も本人分になる（size=1 の複数ページでも他人の件数が漏れない）",
+      "tests": [
+        { "name": "MEMBERのmetaは本人分（両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java" },
+        { "name": "ParkingVisitorReservationServiceTest（本人に絞る場合の list・getDetail の単体テスト 4 件追加）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingVisitorReservationServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他人の予約の詳細は、全件を閲覧できない利用者（MEMBER・権限なし DEPUTY_ADMIN）には、不在 ID と同じ応答（status・error.code・message が一致する 404 PARKING_006）になる。本人の予約は 200、ADMIN と権限ありの DEPUTY_ADMIN は他人の予約も 200",
+      "tests": [
+        { "name": "MEMBERの他人の詳細は不在と同一応答・権限なしDEPUTYの他人の詳細は不在と同一応答・MEMBERは本人の詳細を得る・ADMINと権限ありDEPUTYは他人の詳細を得る（両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "他テナントは 403 COMMON_002（他スコープの ADMIN）。他スコープの予約を自スコープの URL で引いた場合は 404 PARKING_006 で存在を漏らさない。空き照会は別契約として現行どおり（他人の予約も区画の埋まりとして反映し、予約者は返さない）",
+      "tests": [
+        { "name": "他テナントADMINの一覧は403・他テナントの詳細・空き照会は現行どおり（両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機（実 BE・実 DB・モックなし。チーム・組織の両スコープ、ロール横断、検証した main は 61c2f39b2。106 項目すべて PASS）: ADMIN・MANAGE_PARKING を持つ DEPUTY は全件、権限なし DEPUTY・MEMBER・SUPPORTER は本人分のみ（meta も本人分）、他人の詳細は 404 PARKING_006、不在 ID も 404、他テナントは 403 COMMON_002、未認証は 401。availability は全員 200。20 並列の一覧でも他人の混入 0、権限解除は即時反映。FE に来客予約の画面導線は無く、画面からの確認はできない（画面 URL の直打ちは「このページは見つかりませんでした」）。初回マトリクスの NG 12 項目は準備漏れ（権限の付け忘れ）で、付与後に全 PASS",
+      "tests": [
+        { "name": "実機E2E（API 権限マトリクス・画面導線と URL 直打ちの確認）", "evidence": "docs/evidence/CMP-261202-0039-real.md" },
+        { "name": "アリシゼーション（権限の付き方・状態遷移・入力の隙間・並走・スマホ 360px）", "evidence": "docs/evidence/CMP-261202-0039-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47996079895, "note": "実装 PR #5493 head 5f84f6a に対する Backend — CI (PR Check) が success（Test shard 0〜7・ArchUnit を含む）" },
+    { "runId": 47996079892, "note": "PR #5493: PR 軽量検査 success" },
+    { "runId": 47996079888, "note": "PR #5493: OpenAPI Drift Check success" },
+    { "runId": 47996079841, "note": "PR #5493: ER Diagram Drift Check success" },
+    { "runId": 47996079904, "note": "PR #5493: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5493" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261202-0039-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261202-0039-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、来客予約の一覧を区画・日付だけで絞り、詳細も所属確認しかしていなかったため、MEMBER や権限なし DEPUTY_ADMIN が他人の予約（予約者・来客者名など）を一覧・詳細で取得でき、meta.total にも他人の件数が漏れていた",
+      "test": "ParkingVisitorReservationVisibilityContractIT・ParkingOrgVisitorReservationVisibilityContractIT（実装前は 24 件中 12 件が失敗: 両スコープの 6 ケース。expected: 404 but was: 200、expected: 2L but was: 6L など）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5493",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java"
+    }
+  ]
+}

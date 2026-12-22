@@ -1,16 +1,21 @@
 import { test, expect } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { fillPasskeyRegistrationCode, reauthenticateForPasskeyManage } from '../helpers/passkey-reauth'
 
 const email = process.env.TEST_USER_EMAIL ?? 'e2e-user@test.mannschaft.local'
 const password = process.env.TEST_USER_PASSWORD ?? 'TestPass2026!'
 const apiBase = process.env.API_BASE_URL ?? 'http://localhost:8082'
 
 test.use({ storageState: { cookies: [], origins: [] } })
+test.describe.configure({ mode: 'serial' })
 
 test('不正形式のメールではパスキー開始APIを呼ばずログイン画面に留まる', async ({ page }) => {
-  const beginRequests: string[] = []
+  const emailBeginRequests: string[] = []
   page.on('request', request => {
-    if (request.url().includes('/api/v1/auth/webauthn/login/begin')) beginRequests.push(request.url())
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/api/v1/auth/webauthn/login/begin') && url.searchParams.has('email')) {
+      emailBeginRequests.push(request.url())
+    }
   })
   await page.goto('/login', { waitUntil: 'domcontentloaded' })
   await waitForHydration(page)
@@ -28,7 +33,7 @@ test('不正形式のメールではパスキー開始APIを呼ばずログイ�
 
   await expect(emailInput).toBeFocused()
   expect(await emailInput.evaluate(input => (input as HTMLInputElement).validity.typeMismatch)).toBe(true)
-  expect(beginRequests).toHaveLength(0)
+  expect(emailBeginRequests).toHaveLength(0)
   await expect(page).toHaveURL(/\/login$/)
   await expect(page.locator('[data-passkey-login]')).toBeEnabled()
 })
@@ -56,6 +61,15 @@ for (const settingsPath of ['/settings/security', '/settings/account']) {
       const registerButton = page.getByRole('button', { name: 'パスキーを登録', exact: true })
       const registerButtonBounds = await registerButton.boundingBox()
       await registerButton.click()
+      // 登録前の本人確認（CMP-261021-1338）が先。このユーザーは 2FA 無効なのでパスワードと登録メールで確認する。
+      // 本人確認ダイアログとデバイス名ダイアログは重ならない（モーダル on モーダルにしない）
+      const reauthDialog = page.getByRole('dialog', { name: '本人確認', exact: true })
+      await expect(reauthDialog, '登録前に本人確認ダイアログが開くこと').toBeVisible()
+      await expect(page.getByRole('dialog', { name: 'パスキーを登録' })).toHaveCount(0)
+      await reauthDialog.locator('#passkeyReauthPassword').fill(password)
+      await fillPasskeyRegistrationCode(page, reauthDialog, email)
+      await reauthDialog.getByRole('button', { name: '本人確認する', exact: true }).click()
+      await expect(reauthDialog).toBeHidden()
       const dialog = page.getByRole('dialog', { name: 'パスキーを登録' })
       await expect(dialog).toBeVisible()
       await dialog.evaluate(async node => {
@@ -111,6 +125,8 @@ for (const settingsPath of ['/settings/security', '/settings/account']) {
           const fixtures = credentials.filter(value => value.deviceName === deviceName)
           if (registrationConfirmed) expect(fixtures).toHaveLength(1)
           for (const credential of fixtures) {
+            // 削除にも再認証が要る（仮想認証器が生きているうちに、この試験で作ったパスキーで再認証する）
+            await reauthenticateForPasskeyManage(page, { apiBase, password })
             const deleted = await page.request.delete(`${apiBase}/api/v1/auth/webauthn/credentials/${credential.id}`)
             expect(deleted.ok(), '試験用パスキーの削除').toBe(true)
           }

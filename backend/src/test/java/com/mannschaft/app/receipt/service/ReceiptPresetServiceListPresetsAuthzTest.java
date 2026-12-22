@@ -30,7 +30,7 @@ import static org.mockito.Mockito.doThrow;
  * {@code ReceiptAuthzContractTest}「AC-2-1c: teamAの非ADMINメンバーはプリセット一覧を
  * 閲覧できる → 200」が TEAM スコープでの MEMBER 閲覧可を意図的に固定した契約であることが
  * 判明した。よって {@code DirectMailService#listMails} と同型のスコープ分岐にする：
- * ORGANIZATION のみ ADMIN 必須、TEAM は checkMembership のまま維持する。</p>
+ * ORGANIZATION のみ ADMIN 必須、TEAM は在籍確認（共通の門 checkScopeContentAccess。CMP-261124-0159 PR-W4 で親チーム上限を追加）のまま維持する。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ReceiptPresetService 認可単体テスト（listPresets・スコープ差分）")
@@ -39,6 +39,7 @@ class ReceiptPresetServiceListPresetsAuthzTest {
     @Mock private ReceiptPresetRepository presetRepository;
     @Mock private ReceiptMapper receiptMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private ReceiptPresetService service;
@@ -85,7 +86,7 @@ class ReceiptPresetServiceListPresetsAuthzTest {
         @Test
         @DisplayName("MEMBERは200相当で取得できる（スコープ契約維持）")
         void member_isAllowed() {
-            doNothing().when(accessControlService).checkMembership(eq(ACTOR_ID), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
+            doNothing().when(scopeContentAccessGate).checkScopeContentAccess(eq(ACTOR_ID), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
             given(presetRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(java.util.List.of());
             given(receiptMapper.toPresetResponseList(java.util.List.of())).willReturn(java.util.List.of());
@@ -97,7 +98,7 @@ class ReceiptPresetServiceListPresetsAuthzTest {
         @DisplayName("非メンバーは403（COMMON_002）で拒否される")
         void nonMember_isForbidden() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(eq(ACTOR_ID), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
+                    .when(scopeContentAccessGate).checkScopeContentAccess(eq(ACTOR_ID), eq(SCOPE_ID), eq(SCOPE_TYPE.name()));
 
             assertThatThrownBy(() -> service.listPresets(SCOPE_TYPE, SCOPE_ID, ACTOR_ID))
                     .isInstanceOf(BusinessException.class)

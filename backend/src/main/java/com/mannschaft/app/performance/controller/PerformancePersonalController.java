@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.MyPerformanceResponse;
 import com.mannschaft.app.performance.dto.TemplateListResponse;
 import com.mannschaft.app.performance.service.PerformanceMetricService;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.security.AuthorizedByPathConfig;
  * パフォーマンス個人・テンプレートコントローラー。
  * チーム横断の個人パフォーマンス・指標テンプレート一覧APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/performance")
 @Tag(name = "パフォーマンス個人", description = "F07.2 個人パフォーマンス・指標テンプレート")

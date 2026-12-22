@@ -5,6 +5,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
 import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.shift.repository.MemberAvailabilityDefaultRepository;
+import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class ShiftAvailabilityPurgeEventListener {
 
     private final MemberAvailabilityDefaultRepository memberAvailabilityDefaultRepository;
+    /** 管理者入力の操作者への紐付けを断つ（CMP-261204-2259）。希望そのものは業務記録として残す。 */
+    private final ShiftRequestRepository shiftRequestRepository;
     private final AccountPurgeCompletionService completionService;
 
     /** 30日後の強匿名化。所有データの削除コミット後にのみ完了を記録する。 */
@@ -58,5 +61,6 @@ public class ShiftAvailabilityPurgeEventListener {
     /** 同じ所有domain内の全削除を一つのTXで実行し、途中失敗を伝播させる。対象0件でも成功とする。 */
     private void purgeOwnedRows(Long userId) {
         memberAvailabilityDefaultRepository.deleteAllOwnedByUserId(userId);
+        shiftRequestRepository.clearAdminInputBy(userId);
     }
 }

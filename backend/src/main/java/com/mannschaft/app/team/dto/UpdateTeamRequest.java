@@ -66,12 +66,20 @@ public class UpdateTeamRequest {
     private Long version;
 
     /**
+     * CMP-261124-0159: 公開範囲をメンバー限定以外から {@code MEMBERS_AND_ABOVE} に変えるときは {@code true} 必須
+     * （サポーター・ゲストが外れることへの同意）。未指定・false なら 409 {@code TEAM_074}（何も変更しない）。
+     * それ以外の変更では無視する。
+     */
+    @Schema(description = "公開範囲をメンバー限定へ変えるときは true 必須（サポーター・ゲストが外れることの確認）。それ以外では無視")
+    private Boolean confirmSupporterRemoval;
+
+    /**
      * 後方互換用コンストラクタ（地域コードなし・既存 11 引数シグネチャ）。
      */
     public UpdateTeamRequest(String name, String nameKana, String nickname1, String nickname2,
                              String template, String prefecture, String city, String visibility,
                              Boolean supporterEnabled, String mapEmbedUrl, Long version) {
         this(null, name, nameKana, nickname1, nickname2, template, prefecture, city,
-                null, null, visibility, supporterEnabled, mapEmbedUrl, version);
+                null, null, visibility, supporterEnabled, mapEmbedUrl, version, null);
     }
 }

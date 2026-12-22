@@ -2,6 +2,8 @@ package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetThresholdAlertMessages;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -43,20 +45,16 @@ public class ShiftBudgetRetryExecutor {
     private final ObjectMapper objectMapper;
 
     /**
-     * 1 件の失敗イベントを再実行する。
+     * 呼び出し元が選んだ世代の失敗イベントを再実行する。
      *
      * @return 成功 true / 失敗（再試行待ち or EXHAUSTED）false
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean execute(ShiftBudgetFailedEventEntity entity) {
-        if (entity.getEventType() == null || !entity.getEventType().supportsRetry()) {
-            // 非対応イベントもキューから退避し、後続イベントの処理枠を塞がない。
-            // 元処理を実行していないので診断・試行情報は保持する。
-            entity.markExhausted();
-            repository.saveAndFlush(entity);
-            log.warn("F08.7 再実行非対応イベントを手動補正待ちへ移行: id={}, eventType={}",
-                    entity.getId(), entity.getEventType());
-            return false;
+    public boolean execute(ShiftBudgetFailedEventEntity snapshot) {
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
+        if (!sameGeneration(snapshot, entity) || !canRetryManually(entity)) {
+            throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
         // 着手マーク（PENDING → RETRYING + retry_count++ + last_retried_at セット）
         entity.markRetrying();
@@ -77,10 +75,74 @@ public class ShiftBudgetRetryExecutor {
         } catch (Exception e) {
             log.error("F08.7 リトライ失敗: id={}, eventType={}, retryCount={}",
                     entity.getId(), entity.getEventType(), entity.getRetryCount(), e);
+            if (entity.getEventType() == ShiftBudgetFailedEventType.NOTIFICATION_SEND
+                    && e instanceof ShiftBudgetNotificationResendService.FailedRecipientsException partialFailure) {
+                retainFailedRecipients(entity, partialFailure);
+            }
             entity.markFailed(formatError(e), MAX_RETRY);
             repository.save(entity);
             return false;
         }
+    }
+
+    private void retainFailedRecipients(ShiftBudgetFailedEventEntity entity,
+                                        ShiftBudgetNotificationResendService.FailedRecipientsException failure) {
+        try {
+            Map<String, Object> payload = parsePayload(entity);
+            Object rawUserIds = payload.get("user_ids");
+            if (!(rawUserIds instanceof List<?> currentUserIds) || currentUserIds.isEmpty()) {
+                throw new IllegalStateException("NOTIFICATION_SEND payload has no valid user_ids list");
+            }
+            List<Long> currentIds = currentUserIds.stream()
+                    .map(this::toLong)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (currentIds.isEmpty() || currentIds.size() != currentUserIds.size()
+                    || !currentIds.containsAll(failure.failedUserIds())) {
+                throw new IllegalStateException("Failed recipient IDs are not present in payload user_ids");
+            }
+            payload.put("user_ids", failure.failedUserIds());
+            entity.replacePayload(objectMapper.writeValueAsString(payload));
+        } catch (Exception payloadFailure) {
+            // 進捗を書けない場合は元payloadを保ち、次回に未送信者を失わないよう失敗理由へ併記する。
+            failure.addSuppressed(payloadFailure);
+            log.error("F08.7 通知再送の受信者進捗をpayloadへ保存できない: id={}", entity.getId(), payloadFailure);
+        }
+    }
+
+    /** 上限到達・非対応の自動候補を、同じ世代の行が残っている場合に限り退避する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean retireBatchCandidate(ShiftBudgetFailedEventEntity snapshot) {
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(snapshot.getId(), snapshot.getOrganizationId())
+                .orElse(null);
+        if (entity == null || !sameGeneration(snapshot, entity)
+                || (entity.getStatus() != ShiftBudgetFailedEventStatus.PENDING
+                    && entity.getStatus() != ShiftBudgetFailedEventStatus.RETRYING)
+                || !mustRetireFromBatch(entity)) {
+            return false;
+        }
+        // 元処理が未実行の行は試行情報と初回診断を保持してキューから退避する。
+        entity.markExhausted();
+        repository.save(entity);
+        return true;
+    }
+
+    public static boolean mustRetireFromBatch(ShiftBudgetFailedEventEntity entity) {
+        return entity.getEventType() == null || !entity.getEventType().supportsRetry()
+                || (entity.getRetryCount() != null && entity.getRetryCount() >= MAX_RETRY);
+    }
+
+    static boolean canRetryManually(ShiftBudgetFailedEventEntity entity) {
+        return entity.getEventType() != null && entity.getEventType().supportsRetry()
+                && entity.getStatus() != ShiftBudgetFailedEventStatus.SUCCEEDED
+                && entity.getStatus() != ShiftBudgetFailedEventStatus.MANUAL_RESOLVED;
+    }
+
+    /** バッチが取得時に適用した状態・試行回数・待機間隔の条件も、同じ世代なら変わっていない。 */
+    private static boolean sameGeneration(ShiftBudgetFailedEventEntity snapshot, ShiftBudgetFailedEventEntity entity) {
+        return snapshot.getStatus() == entity.getStatus()
+                && Objects.equals(snapshot.getRetryCount(), entity.getRetryCount())
+                && Objects.equals(snapshot.getLastRetriedAt(), entity.getLastRetriedAt());
     }
 
     private void retryThresholdAlert(ShiftBudgetFailedEventEntity entity) {
@@ -190,6 +252,12 @@ public class ShiftBudgetRetryExecutor {
 
     private String formatError(Throwable t) {
         String msg = t.getClass().getSimpleName() + ": " + t.getMessage();
+        if (t instanceof ShiftBudgetNotificationResendService.FailedRecipientsException) {
+            for (Throwable suppressed : t.getSuppressed()) {
+                msg += " (payload progress update failed: " + suppressed.getClass().getSimpleName()
+                        + ": " + suppressed.getMessage() + ")";
+            }
+        }
         return msg.length() > 4000 ? msg.substring(0, 4000) : msg;
     }
 

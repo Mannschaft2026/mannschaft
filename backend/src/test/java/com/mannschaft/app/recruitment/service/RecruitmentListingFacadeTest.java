@@ -60,6 +60,8 @@ class RecruitmentListingFacadeTest {
     @Mock private RecruitmentTemplateService templateService;
     @Mock private AccessControlService accessControlService;
     @Mock private ContentVisibilityChecker visibilityChecker;
+    /** 在籍の判定（親チーム上限つき）の共通の門。canAccessScopeContent は既定 false・isBeyondTeamContentCap は既定 false。 */
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     private static final Long LISTING_ID = 100L;
     private static final Long TEMPLATE_ID = 300L;
@@ -71,7 +73,7 @@ class RecruitmentListingFacadeTest {
 
     private RecruitmentListingFacade facade() {
         return new RecruitmentListingFacade(listingService, participantService, templateService,
-                accessControlService, visibilityChecker);
+                accessControlService, visibilityChecker, scopeContentAccessGate);
     }
 
     private static ListingAccessScope teamListing(RecruitmentListingStatus status, RecruitmentVisibility visibility) {
@@ -111,7 +113,7 @@ class RecruitmentListingFacadeTest {
             order.verify(accessControlService).isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM");
             order.verify(listingService).publish(LISTING_ID, ADMIN_ID);
             verify(accessControlService, never()).isSystemAdmin(anyLong());
-            verify(accessControlService, never()).isMember(anyLong(), anyLong(), anyString());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(anyLong(), anyLong(), anyString());
         }
 
         @Test
@@ -132,7 +134,7 @@ class RecruitmentListingFacadeTest {
         void memberAndSystemAdmin_areForbidden() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
-            lenient().when(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            lenient().when(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
             lenient().when(accessControlService.isSystemAdmin(OUTSIDER_ID)).thenReturn(true);
 
             assertThatThrownBy(() -> facade().update(LISTING_ID, MEMBER_ID, null))
@@ -243,7 +245,7 @@ class RecruitmentListingFacadeTest {
         void draft_splitsByKnowledge() {
             given(listingService.resolveListingScope(LISTING_ID))
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
-            lenient().when(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            lenient().when(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).thenReturn(true);
             lenient().when(accessControlService.isSystemAdmin(77L)).thenReturn(true);
             RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
             given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
@@ -302,7 +304,7 @@ class RecruitmentListingFacadeTest {
                     .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
             given(visibilityChecker.canView(ReferenceType.RECRUITMENT_LISTING, LISTING_ID, MEMBER_ID))
                     .willReturn(false);
-            given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
             ApplyToRecruitmentRequest request = mock(ApplyToRecruitmentRequest.class);
 
             assertThatThrownBy(() -> facade().apply(LISTING_ID, MEMBER_ID, request))
@@ -367,13 +369,13 @@ class RecruitmentListingFacadeTest {
         @DisplayName("GET: 在籍メンバーは isMember 1 本だけで許可（SYSTEM_ADMIN・管理者の判定を足さない）")
         void get_memberIsAllowedWithSingleQuery() {
             givenTemplate();
-            given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
             RecruitmentTemplateResponse response = mock(RecruitmentTemplateResponse.class);
             given(templateService.getTemplate(TEMPLATE_ID)).willReturn(response);
 
             assertThat(facade().getTemplate(TEMPLATE_ID, MEMBER_ID)).isSameAs(response);
 
-            verify(accessControlService).isMember(MEMBER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM");
             verifyNoMoreInteractions(accessControlService);
         }
 
@@ -399,7 +401,7 @@ class RecruitmentListingFacadeTest {
         void write_splitsByKnowledge() {
             givenTemplate();
             given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
-            given(accessControlService.isMember(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             facade().archiveTemplate(TEMPLATE_ID, ADMIN_ID);
             assertThatThrownBy(() -> facade().archiveTemplate(TEMPLATE_ID, MEMBER_ID))
@@ -409,6 +411,49 @@ class RecruitmentListingFacadeTest {
 
             verify(templateService, Mockito.times(1)).archive(TEMPLATE_ID);
             verify(templateService, never()).update(anyLong(), any());
+        }
+    }
+
+    // ========================================
+    // CMP-261124-0159 PR-W9: 読み取りの管理者要求・下書きの親チーム上限
+    // ========================================
+
+    @Nested
+    @DisplayName("PR-W9 親チーム上限（参加者一覧・配信対象・下書き）")
+    class ParentTeamCap {
+
+        @Test
+        @DisplayName("参加者一覧・配信対象: 在籍なしでロールだけ残った管理者（上限越え）は部外者と同一応答（非公開物は不在の 404）。tx 本体へ進まない")
+        void roleOnlyAdminBeyondCap_isConcealedOnReads() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.OPEN, RecruitmentVisibility.SCOPE_ONLY));
+            given(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+
+            assertThatThrownBy(() -> facade().listParticipants(LISTING_ID, ADMIN_ID, PageRequest.of(0, 20)))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+            assertThatThrownBy(() -> facade().getDistributionTargets(LISTING_ID, ADMIN_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
+
+            verifyNoInteractions(participantService);
+            verify(listingService, never()).getDistributionTargets(anyLong());
+        }
+
+        @Test
+        @DisplayName("下書き: 作成者を兼ねる SYSTEM_ADMIN には上限を適用しない（従来どおり閲覧できる）。上限越えの作成者は不在と同一の 404")
+        void draft_systemAdminCreatorUnchanged_cappedCreatorConcealed() {
+            given(listingService.resolveListingScope(LISTING_ID))
+                    .willReturn(teamListing(RecruitmentListingStatus.DRAFT, RecruitmentVisibility.SCOPE_ONLY));
+            given(scopeContentAccessGate.isBeyondTeamContentCap(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(true);
+            RecruitmentListingResponse response = mock(RecruitmentListingResponse.class);
+            given(listingService.findAuthorizedDraftListing(LISTING_ID)).willReturn(java.util.Optional.of(response));
+
+            assertThat(facade().getListing(LISTING_ID, ADMIN_ID)).isSameAs(response);
+
+            given(scopeContentAccessGate.isSystemAdmin(ADMIN_ID)).willReturn(false);
+            assertThatThrownBy(() -> facade().getListing(LISTING_ID, ADMIN_ID))
+                    .satisfies(e -> assertThat(codeOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));
         }
     }
 }

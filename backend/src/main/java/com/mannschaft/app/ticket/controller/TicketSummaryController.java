@@ -1,9 +1,11 @@
 package com.mannschaft.app.ticket.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.ticket.dto.TicketSummaryResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.ticket.service.TicketAccessGuard;
+import com.mannschaft.app.ticket.service.TicketContentAccessGate;
 import com.mannschaft.app.ticket.service.TicketBookService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 入口で {@link TicketAccessGuard#requireTeamAdmin} を通し、当該チームの ADMIN/DEPUTY_ADMIN に限定する。
  * サマリの中身は {@code teamId} で束縛済みのため、他チームの顧客を指定しても空サマリに留まる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/users/{userId}")
 @Tag(name = "顧客チケットサマリ", description = "F08.5 顧客チケット横断サマリ")
@@ -30,6 +33,8 @@ public class TicketSummaryController {
 
     private final TicketBookService bookService;
     private final TicketAccessGuard ticketAccessGuard;
+    /** CMP-261124-0159: 中身を返す読み取りの入口（親チーム上限つきの共通の門）。 */
+    private final TicketContentAccessGate contentGate;
 
     /**
      * 顧客の全チケット残数を横断表示する（ADMIN）。
@@ -40,7 +45,7 @@ public class TicketSummaryController {
     public ResponseEntity<ApiResponse<TicketSummaryResponse>> getTicketSummary(
             @PathVariable Long teamId,
             @PathVariable Long userId) {
-        ticketAccessGuard.requireTeamAdmin(teamId, SecurityUtils.getCurrentUserId());
+        contentGate.requireAdminReadable(teamId, SecurityUtils.getCurrentUserId());
         TicketSummaryResponse response = bookService.getTicketSummary(teamId, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }

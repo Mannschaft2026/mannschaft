@@ -73,6 +73,7 @@
       "connecting": "연결 중…",
       "reconnecting": "재연결 중…",
       "offline": "오프라인",
+      "closed": "제공하지 않음",
       "denied": "열람 권한이 없습니다",
       "unauthenticated": "로그인이 필요합니다"
     },

@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-0440",
+  "scope": "app",
+  "implementation": {
+    "pr": 5618,
+    "sha": "a71fcc113f256c9503e042f811f6962e3ff752c7",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48706091337,
+        "baseEvidenceRunIds": [48705627970, 48705089970],
+        "fixPr": 5650,
+        "reason": "main の FE テスト赤に巻き込まれた。失敗ステップは「Unit test (vitest)」の 1 つで、落ちたのは tests/unit/pages/teamAccessShellAll.spec.ts の 1 ファイルだけ（モックが現行実装と合っていない）。#5618 はこのファイルを変更しておらず、同じ時間帯の無関係な PR（feature/CMP-261207-0833-blog-scope-settings の run 48705627970、feature/CMP-261202-1736-blog-preview-token の run 48705089970）でも同じジョブ・同じステップが落ちている。#5650 でモックを現行実装に合わせて直す"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "設計書どおり、予約者本人が自分の来客予約をチェックイン・完了できる（駐車場設定 visitorSelfCheckInAllowed が ON、既定 ON。チーム・組織の両スコープ）。ADMIN と MANAGE_PARKING 保有 DEPUTY_ADMIN は設定に関わらず他人の予約もチェックイン・完了できる",
+      "tests": [
+        { "name": "ParkingVisitorSelfCheckInContractIT（TEAM。ADMIN・権限あり DEPUTY は設定 ON/OFF とも 200、本人は設定 ON で CONFIRMED→CHECKED_IN→COMPLETED、設定未作成なら既定 ON）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingVisitorSelfCheckInContractIT.java" },
+        { "name": "ParkingOrgVisitorSelfCheckInContractIT（ORGANIZATION。同上）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgVisitorSelfCheckInContractIT.java" },
+        { "name": "AbstractParkingVisitorSelfCheckInContractIT（両スコープ共通の契約 15 ケース。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "スコープ単位の設定 visitorSelfCheckInAllowed が OFF のとき、予約者本人のチェックイン・完了は 403 PARKING_037 で状態は変わらない。ADMIN・権限あり DEPUTY は OFF でも 200。判定は状態不正（409）より先に行う",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfCheckInContractIT（設定 OFF の本人は check-in・complete とも 403 PARKING_037・状態不変。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java" },
+        { "name": "ParkingVisitorReservationServiceTest（Service が Controller から渡された判定結果に従う。35 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingVisitorReservationServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者以外が他人の予約・存在しない ID・他スコープの予約 ID を操作すると 404 PARKING_006 で、存在が漏れない（権限なし DEPUTY・別 MEMBER を含む）。非所属（他テナント）は 403 COMMON_002",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfCheckInContractIT（他人の予約と存在しない ID は同一の 404、非所属は 403、自スコープ URL で他スコープの予約を引くと 404。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "状態不正（PENDING_APPROVAL へのチェックイン、CONFIRMED への完了、2 回目のチェックイン）は本人・管理者とも 409 PARKING_023",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfCheckInContractIT（AC5: 状態不正は本人・管理者とも 409）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "駐車場設定の GET が visitorSelfCheckInAllowed を返し（設定未作成は true）、PUT で ADMIN・MANAGE_PARKING 保有者が切り替えられ、省略した PUT は現在値を保つ。DB に visitor_self_check_in_allowed 列（NOT NULL・既定 TRUE）を追加し、E-R 図と設計書 F09.3 の権限表・設定表・API 表・変更履歴を更新した",
+      "tests": [
+        { "name": "AbstractParkingVisitorSelfCheckInContractIT（AC6・AC7: 設定 GET の既定と保存値、PUT での切替と省略時の保持。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java" },
+        { "name": "ParkingSettingsServiceTest（3 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSettingsServiceTest.java" },
+        { "name": "Flyway migration と E-R 図・設計書 F09.3", "evidence": "backend/src/main/resources/db/migration/V292.20261211025329__add_visitor_self_check_in_allowed_to_parking_settings.sql" },
+        { "name": "設計書 F09.3 の来場者予約の認可・設定・変更履歴", "evidence": "docs/features/F09.3_parking.md" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "設定画面（駐車場ページ）に ADMIN・MANAGE_PARKING 保有者だけが操作できるトグルと保存を出し、権限なし DEPUTY・MEMBER・他テナントには出さない。予約者本人のボタン表示条件を関数（visitorReservationActions.ts）にし、i18n 6 言語を追加した",
+      "tests": [
+        { "name": "ParkingSettingsForm.spec.ts（トグル・保存の表示と操作。3 件）", "evidence": "frontend/app/components/parking/ParkingSettingsForm.spec.ts" },
+        { "name": "visitorReservationActions.spec.ts（本人・管理者・設定 ON/OFF の表示条件。6 件）", "evidence": "frontend/app/composables/parking/visitorReservationActions.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "実機（実 BE・実 FE・実 DB・モックなし。チーム・組織の両スコープ、設定 ON・OFF、ロール横断）で check-in・complete の 166 行が期待どおり、設定 GET・PUT、存在しない ID・他スコープの ID、設定画面（ADMIN の切替・保存・再読み込み・復元）も期待どおり。実行スクリプトの自己判定は文字列比較の不具合で全行 FAIL と表示されたため、出力をステータスで再集計して一致を確認した。FE に来客予約の画面は無く（CMP-261210-0652 で起票済み）、本人のボタン表示は画面では確認できない。アリシゼーションで確定した新しい欠陥 3 件（同時実行・過去日・設定 PUT の 500）は CMP-261211-1840・1841・1842 として起票した",
+      "tests": [
+        { "name": "実機E2E（check-in・complete のロール横断 166 行・設定 GET/PUT・存在しない ID と他スコープ ID・設定画面）", "evidence": "docs/evidence/CMP-261209-0440-real.md" },
+        { "name": "アリシゼーション（権限なし DEPUTY × 隙間狙い・高齢の ADMIN × 素直（1440 と 390 幅・en・de）・MEMBER × 連打の住民 3 体。確定した欠陥 3 件を台帳へ起票）", "evidence": "docs/evidence/CMP-261209-0440-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48706091292, "note": "実装 PR #5618 head a71fcc1 に対する Backend — CI (PR Check) が success" },
+    { "runId": 48706091386, "note": "PR #5618: PR 軽量検査 success" },
+    { "runId": 48706091361, "note": "PR #5618: OpenAPI Drift Check success" },
+    { "runId": 48706091378, "note": "PR #5618: ER Diagram Drift Check success" },
+    { "runId": 48706091401, "note": "PR #5618: API Drift — Check (PR) success" },
+    { "runId": 48706091271, "note": "PR #5618: Frontend — E2E (PR Check) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5618" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0440-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0440-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、設計書が「予約者本人 or ADMIN」とするチェックイン・完了を、実装が管理者以上のみに限っており、予約者本人（MEMBER）は 403 COMMON_002 になっていた（仕様と実装の不一致）",
+      "test": "AbstractParkingVisitorSelfCheckInContractIT の「設定 ON なら予約者本人は CONFIRMED→CHECKED_IN→COMPLETED と進められる」ほか（実装前は本人の操作が expected 200 but was 403 で失敗）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5618",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorSelfCheckInContractIT.java"
+    }
+  ]
+}

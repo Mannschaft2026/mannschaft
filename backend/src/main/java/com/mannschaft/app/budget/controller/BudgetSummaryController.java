@@ -4,6 +4,7 @@ import com.mannschaft.app.budget.dto.BudgetSummaryResponse;
 import com.mannschaft.app.budget.dto.CategorySummaryResponse;
 import com.mannschaft.app.budget.service.BudgetSummaryService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 予算サマリーコントローラー。
  * 会計年度・カテゴリ単位の予算サマリー取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget/fiscal-years/{fiscalYearId}")
 @RequiredArgsConstructor

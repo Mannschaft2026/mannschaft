@@ -2,6 +2,7 @@ package com.mannschaft.app.service.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.service.dto.CreateFieldRequest;
 import com.mannschaft.app.service.dto.FieldResponse;
 import com.mannschaft.app.service.dto.FieldSortOrderRequest;
@@ -31,6 +32,7 @@ import java.util.List;
 /**
  * カスタムフィールド定義・設定コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}")
 @Tag(name = "サービス履歴フィールド・設定", description = "F07.1 カスタムフィールド定義・設定管理")

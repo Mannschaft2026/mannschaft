@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0650",
+  "scope": "app",
+  "implementation": {
+    "pr": 5766,
+    "sha": "3c2f80eef8a760b0337382d541610e19d67850a4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームの交代一覧に申請者、承諾した相手、勤務日、開始・終了時刻を表示し、未承諾、取得できない表示情報、翌日終了を区別する。",
+      "tests": [
+        {
+          "name": "一覧の表示情報を実DB・実APIで確認する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "表示名・勤務日時・欠落・日跨ぎを確認する",
+          "evidence": "frontend/tests/unit/components/shift/ShiftSwapList.spec.ts"
+        },
+        {
+          "name": "通常枠と日跨ぎ枠の実機一往復",
+          "evidence": "docs/evidence/CMP-261021-0650-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "依頼理由を画面の言語で任意の入力欄として表示する。",
+      "tests": [
+        {
+          "name": "理由（任意）は訳済みの一つのラベルとして表示する",
+          "evidence": "frontend/app/components/shift/ShiftSwapRequestFormDialog.spec.ts"
+        },
+        {
+          "name": "実機で理由のラベルから入力欄を操作する",
+          "evidence": "docs/evidence/CMP-261021-0650-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "不正な action は既存の入力エラー400 COMMON_001として拒否し、交代申請や割当を変更しない。",
+      "tests": [
+        {
+          "name": "AC-14: resolve の action 不正値・小文字は400 COMMON_001 field=actionで交代申請不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftErrorHandlingContractIT.java"
+        },
+        {
+          "name": "承諾済み依頼に不正値を送信し、一覧と割当の前後が一致する",
+          "evidence": "docs/evidence/CMP-261021-0650-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "表示用データは認可された関連行だけについて一括取得し、既存の役割別表示範囲と操作権限を維持する。",
+      "tests": [
+        {
+          "name": "関係する依頼だけの枠と氏名を一括解決する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java"
+        },
+        {
+          "name": "同一チームと別チームの一覧認可を保つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java"
+        },
+        {
+          "name": "管理者・一般会員・別チームの実機確認と独立探索",
+          "evidence": "docs/evidence/CMP-261021-0650-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49122174037
+    },
+    {
+      "runId": 49122174018
+    },
+    {
+      "runId": 49122174140
+    },
+    {
+      "runId": 49122174116
+    },
+    {
+      "runId": 49122174122
+    },
+    {
+      "runId": 49122174042
+    },
+    {
+      "runId": 49122174088
+    },
+    {
+      "runId": 49122174017
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0650-real.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0650-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0650-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "交代一覧の名前と勤務枠が人の識別に使えず、画面に内部IDが表示されていた。",
+      "test": "ShiftSwapScopeContractIT の一覧の表示情報とShiftSwapList.spec.tsの氏名・欠落・日跨ぎ",
+      "redEvidence": "docs/evidence/CMP-261021-0650-real.md",
+      "greenEvidence": "docs/evidence/CMP-261021-0650-real.md"
+    },
+    {
+      "description": "交代依頼の理由欄に任意ラベルの未解決キーが表示されていた。",
+      "test": "ShiftSwapRequestFormDialog.spec.tsの理由（任意）ラベル",
+      "redEvidence": "docs/evidence/CMP-261021-0650-real.md",
+      "greenEvidence": "docs/evidence/CMP-261021-0650-real.md"
+    }
+  ]
+}

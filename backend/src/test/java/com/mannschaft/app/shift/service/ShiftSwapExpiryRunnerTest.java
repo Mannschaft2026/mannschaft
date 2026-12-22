@@ -1,8 +1,11 @@
 package com.mannschaft.app.shift.service;
 
 import com.mannschaft.app.shift.SwapRequestStatus;
+import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSwapRequestEntity;
 import com.mannschaft.app.shift.event.ShiftSwapExpiredNotificationEvent;
+import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
+import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,8 @@ import static org.mockito.Mockito.verify;
 class ShiftSwapExpiryRunnerTest {
 
     @Mock private ShiftSwapRequestRepository swapRepository;
+    @Mock private ShiftSlotRepository slotRepository;
+    @Mock private ShiftScheduleRepository scheduleRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
@@ -41,6 +46,7 @@ class ShiftSwapExpiryRunnerTest {
 
     private ShiftSwapRequestEntity pendingSwap(Long id, Long targetUserId) {
         ShiftSwapRequestEntity swap = ShiftSwapRequestEntity.builder()
+                .slotId(50L)
                 .requesterId(100L)
                 .targetUserId(targetUserId)
                 .build();
@@ -101,5 +107,37 @@ class ShiftSwapExpiryRunnerTest {
 
         verify(swapRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any(ShiftSwapExpiredNotificationEvent.class));
+    }
+
+    @Test
+    @DisplayName("通知の遷移先 slug を引くため、枠→スケジュール→チームを辿った teamId がイベントに載る")
+    void 所属チームIDがイベントに載る() {
+        ShiftSwapRequestEntity swap = pendingSwap(1L, null);
+        given(swapRepository.findById(1L)).willReturn(Optional.of(swap));
+        given(slotRepository.findScheduleIdById(50L)).willReturn(Optional.of(60L));
+        ShiftScheduleEntity schedule = ShiftScheduleEntity.builder().teamId(3L).build();
+        given(scheduleRepository.findById(60L)).willReturn(Optional.of(schedule));
+
+        runner.cancelOne(1L);
+
+        ArgumentCaptor<ShiftSwapExpiredNotificationEvent> captor =
+                ArgumentCaptor.forClass(ShiftSwapExpiredNotificationEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().teamId()).isEqualTo(3L);
+    }
+
+    @Test
+    @DisplayName("所属チームが引けなくてもキャンセルは確定し、teamId は null（通知は通知一覧へ退避）")
+    void 所属チームが引けなくても確定する() {
+        ShiftSwapRequestEntity swap = pendingSwap(1L, null);
+        given(swapRepository.findById(1L)).willReturn(Optional.of(swap));
+        given(slotRepository.findScheduleIdById(50L)).willReturn(Optional.empty());
+
+        assertThat(runner.cancelOne(1L)).isTrue();
+
+        ArgumentCaptor<ShiftSwapExpiredNotificationEvent> captor =
+                ArgumentCaptor.forClass(ShiftSwapExpiredNotificationEvent.class);
+        verify(eventPublisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().teamId()).isNull();
     }
 }

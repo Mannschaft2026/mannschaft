@@ -10,6 +10,7 @@ import com.mannschaft.app.billing.api.dto.CreateBillingQuoteRequest;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -59,6 +60,7 @@ import java.util.function.Supplier;
  * 予約（PROCESSING）→ commit → 外部 Stripe → CAS 確定、という設計順序を成立させるため、
  * 境界は各ポート実装（アダプタ）側の短いトランザクションに置いている。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - 見積り/Checkout", description = "PR4 quote 発行と Stripe Checkout Session 作成")

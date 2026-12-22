@@ -63,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p><b>応答コードの方針:</b></p>
  * <ul>
- *   <li>パスにスコープを持つ {@code /schedules/&#123;scheduleId&#125;/...} 系 … 非 ADMIN は 403、
+ *   <li>パスにスコープを持つ {@code /schedules/&#123;scheduleId&#125;/...} 系 … 非 ADMIN は実行・一覧が 403、run を指す確定・破棄は 404（run の実在を隠す。CMP-261125-2114）、
  *       body の runId がパスのスケジュールに属さない場合は 404（存在秘匿）</li>
  *   <li>パスにスコープを持たない {@code /assignment-runs/&#123;runId&#125;} 系 … 越境は 404（存在秘匿。
  *       403 と撃ち分けると runId の実在が観測できるため）</li>
@@ -320,13 +320,14 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは403（管理操作）")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("非ADMINメンバーは404 SHIFT_024（run の実在を隠す。CMP-261125-2114）")
+        void 非ADMINメンバーは404() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/shifts/schedules/{id}/auto-assign/confirm", scheduleAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(confirmBody(confirmedRunAId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
         }
 
         @Test
@@ -381,13 +382,14 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは403")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("非ADMINメンバーは404 SHIFT_024（run の実在を隠す。CMP-261125-2114）")
+        void 非ADMINメンバーは404() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(delete("/api/v1/shifts/schedules/{id}/auto-assign", scheduleAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(String.valueOf(revokableRunAId)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_024"));
         }
 
         @Test
@@ -437,12 +439,18 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
         }
 
+        /**
+         * CMP-260905-1630 で 403 から反転（意図した変更）。scheduleA は DRAFT（未公開）なので、閲覧権限の無い
+         * 同チームの一般メンバーには不在 ID と同じ 404 SHIFT_001 で存在を隠す。公開側の 403 は
+         * {@code ShiftUnpublishedReadConcealmentContractIT} が固定する。
+         */
         @Test
-        @DisplayName("非ADMINメンバーは403（管理者専用の運用情報）")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("非ADMINメンバーは未公開（DRAFT）なら不在と同じ404（CMP-260905-1630 で 403 から反転）")
+        void 非ADMINメンバーは未公開なら404() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(get("/api/v1/shifts/schedules/{id}/assignment-runs", scheduleAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
         }
 
         @Test
@@ -607,7 +615,7 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(post("/api/v1/shifts/schedules/{id}/auto-assign/confirm", scheduleAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(confirmBody(confirmedRunAId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
     }
 
@@ -667,14 +675,14 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-1: 同チームの非ADMINメンバーは、管理EPは403、パスにscopeの無い run 系は不在と同じ404")
+        @DisplayName("AC-2/AC-1: 同チームの非ADMINメンバーは、管理EP（実行）は403、未公開（DRAFT）の履歴一覧は不在と同じ404（CMP-260905-1630 で 403 から反転）、run を指す EP（確定・破棄・詳細・目視確認）は不在と同じ404")
         void AC2_同チーム非ADMINの応答() throws Exception {
             setAuth(memberTeamAId);
-            for (String kind : List.of("run", "runs", "confirm", "revoke")) {
-                org.assertj.core.api.Assertions.assertThat(call(kind, realId(kind)).getResponse().getStatus())
-                        .as(kind).isEqualTo(403);
-            }
-            for (String kind : List.of("detail", "visual")) {
+            org.assertj.core.api.Assertions.assertThat(call("run", realId("run")).getResponse().getStatus())
+                    .as("run").isEqualTo(403);
+            // scheduleA は DRAFT（未公開）。閲覧権限の無い一般メンバーには不在と同じ応答で存在を隠す。
+            assertSameError(call("runs", realId("runs")), call("runs", 999_999_999L));
+            for (String kind : List.of("confirm", "revoke", "detail", "visual")) {
                 assertSameError(call(kind, realId(kind)), call(kind, 999_999_999L));
             }
         }
@@ -705,27 +713,26 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3: user_roles のみの ADMIN は管理EP（run/runs/detail/visual）で許可され 404 に化けない")
+        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は管理できず、在籍の無い所属者として同チーム非管理者と同じ応答（実行・一覧は403、run を指す EP は不在と同じ404）")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
-            org.assertj.core.api.Assertions.assertThat(call("run", scheduleAId).getResponse().getStatus())
-                    .isEqualTo(201);
-            org.assertj.core.api.Assertions.assertThat(call("runs", scheduleAId).getResponse().getStatus())
-                    .isEqualTo(200);
-            org.assertj.core.api.Assertions.assertThat(call("detail", confirmedRunAId).getResponse().getStatus())
-                    .isEqualTo(200);
-            org.assertj.core.api.Assertions.assertThat(call("visual", succeededRunAId).getResponse().getStatus())
-                    .isEqualTo(200);
+            for (String kind : List.of("run", "runs")) {
+                org.assertj.core.api.Assertions.assertThat(call(kind, realId(kind)).getResponse().getStatus())
+                        .as(kind).isEqualTo(403);
+            }
+            for (String kind : List.of("confirm", "revoke", "detail", "visual")) {
+                assertSameError(call(kind, realId(kind)), call(kind, 999_999_999L));
+            }
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーの SYSTEM_ADMIN は通る")
-        void AC5_systemAdminは通る() throws Exception {
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たない SYSTEM_ADMIN は通らず、部外者と同じ 404")
+        void AC5_systemAdminは短絡で通らない() throws Exception {
             setAuth(systemAdminId);
             org.assertj.core.api.Assertions.assertThat(call("runs", scheduleAId).getResponse().getStatus())
-                    .isEqualTo(200);
+                    .isEqualTo(404);
             org.assertj.core.api.Assertions.assertThat(call("detail", confirmedRunAId).getResponse().getStatus())
-                    .isEqualTo(200);
+                    .isEqualTo(404);
         }
 
         @Test
@@ -803,25 +810,25 @@ class ShiftAutoAssignScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'WAVE7', 'テスト', 'WAVE7 テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'WAVE7', 'テスト', 'WAVE7 テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

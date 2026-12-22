@@ -40,6 +40,8 @@ public class BulletinAnnouncementPreviewReader {
     private static final String UNKNOWN_USER_DISPLAY_NAME = "不明なユーザー";
 
     private final BulletinThreadRepository threadRepository;
+    /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
+    private final BulletinSurveyDraftGate surveyDraftGate;
     private final BulletinCategoryRepository categoryRepository;
     private final BulletinReadStatusRepository readStatusRepository;
     private final BulletinReactionRepository reactionRepository;
@@ -50,6 +52,8 @@ public class BulletinAnnouncementPreviewReader {
     public ThreadResponse readThread(ScopeType scopeType, Long scopeId, Long threadId, Long viewerId) {
         BulletinThreadEntity entity = threadRepository.findByIdAndScopeTypeAndScopeId(threadId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
+        surveyDraftGate.requireVisible(entity, viewerId, BulletinErrorCode.THREAD_NOT_FOUND);
         Long authorId = entity.getAuthorId();
         Set<Long> authorIds = authorId == null ? Set.of() : Set.of(authorId);
         Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);

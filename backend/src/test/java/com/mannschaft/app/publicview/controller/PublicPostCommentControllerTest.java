@@ -2,6 +2,7 @@ package com.mannschaft.app.publicview.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.cms.service.BlogPostIdReadGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.ProxyInputContext;
@@ -9,6 +10,9 @@ import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
 import com.mannschaft.app.publicview.error.PublicViewErrorCode;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
+import com.mannschaft.app.publicview.service.PublicPostCommentResponseAssembler;
+import com.mannschaft.app.publicview.service.PublicPostCommentRow;
 import com.mannschaft.app.publicview.service.PublicPostCommentService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -29,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -36,6 +42,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -56,9 +63,11 @@ import com.mannschaft.app.common.security.AccessGuard;
  *   <li>COMM_006: DELETE 自分のコメント → 204</li>
  *   <li>COMM_007: DELETE 他人のコメント（非ADMIN）→ 403（PUBLIC_010）</li>
  *   <li>COMM_008: DELETE 存在しないコメント → 404（PUBLIC_009）</li>
+ *   <li>COMM_009/010: コメント対象でない記事（CMP-261125-2120）の GET/POST → 404（PUBLIC_008）、サービスを呼ばない</li>
  * </ul>
  */
 @WebMvcTest(PublicPostCommentController.class)
+@Import(PublicPostCommentResponseAssembler.class)
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("PublicPostCommentController 結合テスト (F19.1 Phase 6-B)")
 class PublicPostCommentControllerTest {
@@ -75,6 +84,14 @@ class PublicPostCommentControllerTest {
 
     @MockitoBean
     private PublicPostCommentService commentService;
+
+    /** CMP-261125-2120: コメント対象の判定（公開ページの記事詳細と同じ判定）。既定はコメント対象とする。 */
+    @MockitoBean
+    private BlogPostIdReadGate blogPostIdReadGate;
+
+    /** CMP-261218-1621: 応答組み立て（実物）が作者の表示名・有効判定に使う auth の窓口。 */
+    @MockitoBean
+    private UserStatusLookupService userStatusLookupService;
 
     // WebMvcTest が要求する依存の最小モック注入
     @MockitoBean
@@ -93,6 +110,7 @@ class PublicPostCommentControllerTest {
     @BeforeEach
     void clearContext() {
         SecurityContextHolder.clearContext();
+        given(blogPostIdReadGate.isPublicCommentTarget(any(), any())).willReturn(true);
     }
 
     @AfterEach
@@ -107,7 +125,7 @@ class PublicPostCommentControllerTest {
     @Test
     @DisplayName("COMM_001: GET comments 未ログイン → 200（空リスト）")
     void getComments_anonymous_emptyList_returns200() throws Exception {
-        Page<PublicPostCommentResponse> emptyPage = new PageImpl<>(
+        Page<PublicPostCommentRow> emptyPage = new PageImpl<>(
                 List.of(), PageRequest.of(0, 20), 0);
         given(commentService.getComments(eq(POST_ID), any(Pageable.class)))
                 .willReturn(emptyPage);
@@ -122,16 +140,17 @@ class PublicPostCommentControllerTest {
     @Test
     @DisplayName("COMM_002: GET comments 未ログイン → 200（コメントあり）")
     void getComments_anonymous_withComments_returns200() throws Exception {
-        Page<PublicPostCommentResponse> page = new PageImpl<>(
+        Page<PublicPostCommentRow> page = new PageImpl<>(
                 List.of(
-                        sampleCommentResponse(COMMENT_ID, "テストコメント1"),
-                        sampleCommentResponse(UUID.randomUUID(), "テストコメント2")
+                        sampleRow(COMMENT_ID, "テストコメント1"),
+                        sampleRow(UUID.randomUUID(), "テストコメント2")
                 ),
                 PageRequest.of(0, 20),
                 2
         );
         given(commentService.getComments(eq(POST_ID), any(Pageable.class)))
                 .willReturn(page);
+        given(userStatusLookupService.findDisplayNames(any())).willReturn(Map.of(USER_ID, "テストユーザー"));
 
         mockMvc.perform(get("/api/v1/public/blog-posts/{postId}/comments", POST_ID))
                 .andExpect(status().isOk())
@@ -140,6 +159,9 @@ class PublicPostCommentControllerTest {
                 .andExpect(jsonPath("$.content[0].commentId").value(COMMENT_ID.toString()))
                 .andExpect(jsonPath("$.content[0].content").value("テストコメント1"))
                 .andExpect(jsonPath("$.content[0].authorDisplayName").value("テストユーザー"))
+                // CMP-261218-1621: 作者 ID は返さず、未ログインの閲覧者には mine=false
+                .andExpect(jsonPath("$.content[0].authorId").doesNotExist())
+                .andExpect(jsonPath("$.content[0].mine").value(false))
                 .andExpect(jsonPath("$.totalElements").value(2));
     }
 
@@ -166,7 +188,9 @@ class PublicPostCommentControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.commentId").value(COMMENT_ID.toString()))
-                .andExpect(jsonPath("$.content").value("新しいコメントです"));
+                .andExpect(jsonPath("$.content").value("新しいコメントです"))
+                .andExpect(jsonPath("$.authorId").doesNotExist())
+                .andExpect(jsonPath("$.mine").value(true));
     }
 
     @Test
@@ -200,6 +224,33 @@ class PublicPostCommentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("COMM_009: GET comments コメント対象でない記事 → 404（PUBLIC_008）、未ログインは閲覧者 null で判定しサービスを呼ばない")
+    void getComments_notCommentTarget_returns404WithoutCallingService() throws Exception {
+        given(blogPostIdReadGate.isPublicCommentTarget(POST_ID, null)).willReturn(false);
+
+        mockMvc.perform(get("/api/v1/public/blog-posts/{postId}/comments", POST_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PUBLIC_008"));
+        verifyNoInteractions(commentService);
+    }
+
+    @Test
+    @DisplayName("COMM_010: POST comment コメント対象でない記事 → 404（PUBLIC_008）、投稿者自身で判定しサービスを呼ばない")
+    void postComment_notCommentTarget_returns404WithoutCallingService() throws Exception {
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                USER_ID.toString(), null, List.of());
+        SecurityContextHolder.getContext().setAuthentication(auth);
+        given(blogPostIdReadGate.isPublicCommentTarget(POST_ID, USER_ID)).willReturn(false);
+
+        mockMvc.perform(post("/api/v1/public/blog-posts/{postId}/comments", POST_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new PublicPostCommentRequest("コメント"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PUBLIC_008"));
+        verifyNoInteractions(commentService);
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -261,10 +312,14 @@ class PublicPostCommentControllerTest {
     private PublicPostCommentResponse sampleCommentResponse(UUID commentId, String content) {
         return new PublicPostCommentResponse(
                 commentId.toString(),
-                USER_ID,
                 "テストユーザー",
                 content,
-                OffsetDateTime.now()
+                OffsetDateTime.now(),
+                true
         );
+    }
+
+    private PublicPostCommentRow sampleRow(UUID commentId, String content) {
+        return new PublicPostCommentRow(commentId.toString(), USER_ID, content, OffsetDateTime.now());
     }
 }

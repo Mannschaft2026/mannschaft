@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.TimetableErrorCode;
 import com.mannschaft.app.timetable.TimetableStatus;
@@ -48,6 +49,8 @@ public class TimetableService {
     private final TimetableTermRepository termRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 認可根治Wave2: F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -56,7 +59,7 @@ public class TimetableService {
      * チームの時間割一覧を取得する。
      */
     public List<TimetableEntity> getByTeamId(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return timetableRepository.findByTeamIdOrderByEffectiveFromDesc(teamId);
     }
 
@@ -132,9 +135,14 @@ public class TimetableService {
      * 取得後に entity 由来の teamId で {@code checkMembership} する。</p>
      */
     public TimetableEntity getById(Long timetableId, Long teamId, Long actorUserId) {
+        // 親チームの上限（非公開チーム）に該当する利用者だけは、存在確認より先に拒否する。不在 ID との応答の差で
+        // 時間割の存在を悟らせない（部外者と同一応答）。公開チームでは従来の判定順（不在は 404、在籍判定は取得後）を保つ。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
+        }
         TimetableEntity entity = timetableRepository.findByIdAndTeamId(timetableId, teamId)
                 .orElseThrow(() -> new BusinessException(TimetableErrorCode.TIMETABLE_NOT_FOUND));
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         return entity;
     }
 
@@ -147,7 +155,7 @@ public class TimetableService {
     public TimetableEntity getByIdWithoutTeam(Long timetableId, Long actorUserId) {
         TimetableEntity entity = timetableRepository.findById(timetableId)
                 .orElseThrow(() -> new BusinessException(TimetableErrorCode.TIMETABLE_NOT_FOUND));
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TEAM);
         return entity;
     }
 
@@ -155,7 +163,7 @@ public class TimetableService {
      * 指定日に有効な時間割を取得する。
      */
     public Optional<TimetableEntity> getEffective(Long teamId, LocalDate date, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return timetableRepository.findEffective(teamId, date).stream().findFirst();
     }
 

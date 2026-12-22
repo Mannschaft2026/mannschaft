@@ -1,6 +1,8 @@
 package com.mannschaft.app.tournament.roster.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -36,6 +38,9 @@ public class SubmitRosterRequest {
 
         private Boolean isStarter;
 
+        /** 背番号（FE の入力範囲 1〜999 と同じ） */
+        @Min(1)
+        @Max(999)
         private Integer jerseyNumber;
 
         @Size(max = 30)

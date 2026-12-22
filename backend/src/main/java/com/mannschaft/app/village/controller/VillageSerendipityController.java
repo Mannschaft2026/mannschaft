@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.VillageSerendipityRankingResponse;
 import com.mannschaft.app.village.dto.VillageSerendipityScoreResponse;
 import com.mannschaft.app.village.service.VillageSerendipityService;
@@ -31,6 +32,7 @@ import java.util.UUID;
  *   <li>{@code GET /api/v1/villages/{villageId}/serendipity-scores/ranking?limit=N} — ランキング</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/serendipity-scores")
 @Tag(name = "村ご縁スコア (F17.1)",

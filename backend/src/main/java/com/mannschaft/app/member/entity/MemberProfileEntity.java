@@ -79,6 +79,16 @@ public class MemberProfileEntity extends BaseEntity {
     }
 
     /**
+     * 写真専用経路で検証済みのストレージキーを更新する。
+     *
+     * <p>任意のキーを受け取る通常の更新経路と混同しないため、写真バイトを検証し、チーム・
+     * プロフィール帰属の名前空間をサーバーで採番した後だけに利用する。</p>
+     */
+    public void updatePhotoS3Key(String photoS3Key) {
+        this.photoS3Key = photoS3Key;
+    }
+
+    /**
      * 表示順を更新する。
      */
     public void updateSortOrder(int sortOrder) {

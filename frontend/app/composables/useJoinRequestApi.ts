@@ -6,6 +6,7 @@
  *   - GET  /api/v1/{teams|organizations}/{scopeId}/join-requests/me        自分の申請一覧
  *   - GET  /api/v1/{teams|organizations}/{scopeId}/join-requests           審査一覧（ADMIN/DEPUTY_ADMIN）
  *   - POST /api/v1/{teams|organizations}/{scopeId}/join-requests/{id}/approve|reject
+ *   - POST /api/v1/{teams|organizations}/{scopeId}/join-requests/{id}/withdraw  申請者本人の取消（CMP-260909-1033）
  *
  * # スコープ ID について
  *  BE の `{teamId}` / `{organizationId}` パス変数は `Long` 専用（slug 非対応）。
@@ -22,15 +23,14 @@
  *  実際の BE DTO（`JoinRequestResponse`/`JoinRequestCreateRequest`/`JoinRequestReviewRequest`）に
  *  忠実なローカル型を手書きする（`useTeamSupporters.ts` 等、既存コードベースの慣行と同型）。
  *
- * # 取り下げ（withdraw）が無いことについて
- *  村の参加申請には `POST .../join-requests/{id}/withdraw` があるが、
- *  team/organization の参加申請（PR #3139）には取り下げ API が実装されていない。
- *  BE 未実装の機能を FE だけで偽装しない（対処療法禁止の原則）ため、
- *  本 composable・関連 UI は取り下げを提供しない。将来 BE に追加された時点で FE も追随する。
+ * # 取消（withdraw）について（CMP-260909-1033）
+ *  申請者本人は自分の PENDING 申請を取り消せる（PENDING → WITHDRAWN）。スコープ一致・申請者本人・
+ *  PENDING の3条件は BE（JoinRequestService#withdraw）が検証し、他人の申請は 404、
+ *  PENDING でない申請（審査済み・取消済み）は 409 になる。取消後は再申請できる。
  */
 
 export type JoinRequestScopeType = 'team' | 'organization'
-export type JoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type JoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
 
 /**
  * 「自分の参加申請状態」の UI 表示用ステート（Codex 検分 CMP-260901-1538 P1-1 是正）。
@@ -40,7 +40,7 @@ export type JoinRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
  * fail-close（申請操作を無効化）する。取得失敗を握りつぶして `NONE` に潰すと
  * 「未申請」と誤表示したまま再送信可能になる fail-open になるため、必ず区別する。
  */
-export type JoinRequestUiStatus = 'UNKNOWN' | 'LOADING' | 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'ERROR'
+export type JoinRequestUiStatus = 'UNKNOWN' | 'LOADING' | 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'ERROR'
 
 export interface JoinRequestResponse {
   id: string
@@ -52,6 +52,8 @@ export interface JoinRequestResponse {
   reviewerUserId: number | null
   reviewedAt: string | null
   reviewComment: string | null
+  /** 申請者本人が取り消した日時（WITHDRAWN のときのみ）。 */
+  withdrawnAt: string | null
   createdAt: string
 }
 
@@ -129,11 +131,24 @@ export function useJoinRequestApi() {
     )
   }
 
+  /** 申請者本人による取消（PENDING のみ。CMP-260909-1033）。 */
+  async function withdrawJoinRequest(
+    scopeType: JoinRequestScopeType,
+    scopeId: number,
+    id: string,
+  ) {
+    return api<{ data: JoinRequestResponse }>(
+      `${scopeBase(scopeType, scopeId)}/${id}/withdraw`,
+      { method: 'POST' },
+    )
+  }
+
   return {
     createJoinRequest,
     listMyJoinRequests,
     listJoinRequestsForReview,
     approveJoinRequest,
     rejectJoinRequest,
+    withdrawJoinRequest,
   }
 }

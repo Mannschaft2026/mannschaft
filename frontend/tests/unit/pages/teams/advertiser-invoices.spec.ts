@@ -25,6 +25,7 @@ vi.mock('~/composables/useAdvertiserApi', () => ({
   }),
 }))
 
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' } }))
 
 beforeAll(async () => {

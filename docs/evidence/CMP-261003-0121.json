@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261003-0121",
+  "scope": "app",
+  "implementation": {
+    "pr": 5737,
+    "sha": "9112c7e02f7e206621351c2982e28dc515b3612b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "回答者一覧または結果の再読込が成功すると詳細も静かに再取得し、保存済み回答数を上部へ反映する。回答者一覧と結果の両経路、回答数0、公開時の固定対象数、逆順応答を確認する。",
+      "tests": [
+        {
+          "name": "回答者一覧の再読込が成功したら最新回答数へ更新し、targetCountは維持する",
+          "evidence": "frontend/app/pages/surveys/[surveyId].silentRefresh.spec.ts"
+        },
+        {
+          "name": "結果の再読込成功後に詳細も取り直し、上部回答数を同期する",
+          "evidence": "frontend/app/pages/surveys/[surveyId].silentRefresh.spec.ts"
+        },
+        {
+          "name": "詳細の古い応答が遅れて返っても、後から取得した回答数へ巻き戻らない",
+          "evidence": "frontend/app/pages/surveys/[surveyId].silentRefresh.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "部分再読込に失敗した場合は保存済み表示を保ち、再試行可能な状態を示す。子パネルの失敗時には親の詳細再取得を通知せず、成功後だけ通知する。",
+      "tests": [
+        {
+          "name": "結果の再読込後に詳細取得が失敗したら旧値を保持し、再試行成功で更新する",
+          "evidence": "frontend/app/pages/surveys/[surveyId].silentRefresh.spec.ts"
+        },
+        {
+          "name": "回答者一覧の再読込失敗では親へ通知せず、再試行成功時だけ通知する",
+          "evidence": "frontend/tests/unit/components/survey/SurveyRespondentsList.spec.ts"
+        },
+        {
+          "name": "結果の手動再読込は成功後にだけ親へ詳細再取得を通知する",
+          "evidence": "frontend/tests/unit/components/survey/SurveyResultsPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機で回答者一覧・集計結果の各経路を別アンケートで確認し、回答後の上部回答数と子パネルの反映を確認する。管理者・回答者・非所属者の通常導線を探索する。",
+      "tests": [
+        {
+          "name": "CMP-261003-0121 候補HEADでの実機・独立探索",
+          "evidence": "docs/evidence/CMP-261003-0121-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "既存の結果公開条件と匿名回答の保護を維持し、権限がない利用者に集計結果を表示しない。",
+      "tests": [
+        {
+          "name": "集計取得の403で再試行を出さず権限エラーを表示する",
+          "evidence": "frontend/tests/unit/components/survey/SurveyResultsPanel.spec.ts"
+        },
+        {
+          "name": "匿名アンケートの集計公開条件",
+          "evidence": "frontend/tests/unit/utils/surveyResultPrivacy.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49043258573,
+      "note": "Backend — CI (PR Check): success"
+    },
+    {
+      "runId": 49043258365,
+      "note": "ER Diagram Drift Check: success"
+    },
+    {
+      "runId": 49043258477,
+      "note": "Frontend — CI (PR Check): success"
+    },
+    {
+      "runId": 49043258420,
+      "note": "Frontend — E2E (PR Check): success"
+    },
+    {
+      "runId": 49043258428,
+      "note": "Lighthouse CI: success"
+    },
+    {
+      "runId": 49043258397,
+      "note": "OpenAPI Drift Check: success"
+    },
+    {
+      "runId": 49043258399,
+      "note": "PR 軽量検査: success"
+    },
+    {
+      "runId": 49043258476,
+      "note": "Task-List PR Gate trigger: success"
+    },
+    {
+      "runId": 49044323352,
+      "note": "Task-List PR Gate trigger: success"
+    },
+    {
+      "runId": 49114471940,
+      "note": "Task-List PR Gate trigger: success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5737"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261003-0121-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261003-0121-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "回答者一覧と結果パネルの子データだけを再読込しても、詳細API由来の上部回答数が古いまま残る。子の再読込成功通知を親で受け、静かな詳細再取得で同期する。失敗時は旧値を保持して再試行を出し、取得順が逆転しても最新値へ巻き戻らない。",
+      "test": "結果の再読込後の上部同期、詳細取得失敗と再試行、両パネルの再読込成功通知",
+      "redEvidence": "docs/evidence/CMP-261003-0121-real.md",
+      "greenEvidence": "docs/evidence/CMP-261003-0121-real.md"
+    }
+  ]
+}

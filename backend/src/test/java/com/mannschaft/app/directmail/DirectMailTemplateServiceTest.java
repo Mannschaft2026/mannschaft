@@ -1,6 +1,9 @@
 package com.mannschaft.app.directmail;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.directmail.dto.CreateDirectMailTemplateRequest;
 import com.mannschaft.app.directmail.dto.DirectMailTemplateResponse;
@@ -29,6 +32,15 @@ class DirectMailTemplateServiceTest {
 
     /** 認可根治戦役 Wave2 トランシェ2C: 認可検証はスコープ契約IT側で実施。UTでは素通し（void mockは何もしない） */
     @Mock private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    /** 親チーム上限（CMP-261124-0159 PR-W7）の門は、公開側のチームの挙動（従来の所属判定）へ委譲する。 */
+    @BeforeEach
+    void delegateScopeContentGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
     @Mock private DirectMailTemplateRepository templateRepository;
     @Mock private DirectMailMapper directMailMapper;
     @InjectMocks private DirectMailTemplateService service;

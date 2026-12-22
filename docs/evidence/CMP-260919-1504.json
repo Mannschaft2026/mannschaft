@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260919-1504",
+  "scope": "app",
+  "implementation": {
+    "pr": 5184,
+    "sha": "6e6cd020c9da28c0c37cd69cbb1db773b8d8929b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームADMINの解約・再開が memberships 正準の所属判定で成功する（200）",
+      "tests": [
+        {
+          "name": "BillingCancelResumeAuthzRedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCancelResumeAuthzRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "memberships のみのメンバー・サポーターは管理者限定操作が 403（ENTITLEMENT_005）、非所属者は 404（ENTITLEMENT_007）",
+      "tests": [
+        {
+          "name": "BillingPlanChangeAuthzRedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPlanChangeAuthzRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "BillingAccessRepository.existsScopeRole が memberships を所属判定に使う",
+      "tests": [
+        {
+          "name": "BillingAccessRepositoryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingAccessRepositoryIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47056130685,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 47056130775,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5184"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5184",
+      "note": "実機: 権限あり(チームADMIN)の解約は200、memberships のみのメンバー・サポーターは管理者のみ表示＋API 403(ENTITLEMENT_005)、非所属者は 404(ENTITLEMENT_007)。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5184",
+      "note": "アリシゼーションは住民サブエージェントを起動できず、検証担当が人格を設定して実施した（手順逸脱）。"
+    }
+  },
+  "regressions": []
+}

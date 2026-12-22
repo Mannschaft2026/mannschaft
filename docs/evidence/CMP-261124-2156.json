@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-2156",
+  "scope": "app",
+  "implementation": {
+    "pr": 4897,
+    "sha": "69b2c6a712d5713870727395fdec6ced9756da85"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じチームのメンバーが他人の下書きを slug で取得すると、不存在 slug と同一の 404 CMS_001（同一メッセージ）になる",
+      "tests": [
+        {
+          "name": "存在オラクル: 同じチームのメンバーが他人の下書きを slug で引いても、不存在 slug と同一応答（404 CMS_001・同一メッセージ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "組織スコープの slug 詳細: 他人の下書きの slug と不存在 slug が同一応答（404 CMS_001・同一メッセージ）、作者本人は 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "個人ブログの slug 詳細（/users/{id}/blog/posts/{slug}）: 他人の下書きの slug と不存在 slug が同一応答、作者本人は 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "リビジョン一覧・みたよ！追加/削除でも、他人の下書きの ID は不存在 ID と同一の 404 CMS_001 になり、作者本人・閲覧可能な記事は成功する",
+      "tests": [
+        {
+          "name": "リビジョン一覧: 他人の下書きの ID と不存在 ID が同一応答（404 CMS_001・同一メッセージ）、作者本人は 200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "みたよ！追加: 他人の下書きの ID と不存在 ID が同一応答（404 CMS_001・同一メッセージ）、閲覧可能な記事は 201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        },
+        {
+          "name": "みたよ！削除: 他人の下書きの ID と不存在 ID が同一応答（404 CMS_001・同一メッセージ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "閲覧不可（VISIBILITY_001/004）は 404 CMS_001 に畳み、それ以外の業務例外は畳まずに伝播する",
+      "tests": [
+        {
+          "name": "異常系: ContentVisibilityChecker が権限不足（VISIBILITY_001）を投げると不存在と同一の 404 CMS_001 に畳む（存在オラクル対策）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceAdditionalTest.java"
+        },
+        {
+          "name": "異常系: ContentVisibilityChecker が NOT_FOUND（VISIBILITY_004）を投げると 404 CMS_001 に畳む（存在オラクル対策）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceAdditionalTest.java"
+        },
+        {
+          "name": "存在オラクル: Checker が VISIBILITY_004（対象不在）を投げても slug 取得は 404 CMS_001 に畳む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceTest.java"
+        },
+        {
+          "name": "存在オラクル: 閲覧不可以外の BusinessException（VISIBILITY_003 等）は畳まず同一インスタンスのまま伝播する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostServiceTest.java"
+        },
+        {
+          "name": "非メンバーの一覧取得は不存在と同一の404 CMS_001(assertCanView相当・存在オラクル対策)",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsBlogPostWriteScopeContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45605255849,
+      "note": "実装PR head 69b2c6a に対する Backend — CI (PR Check) が success（attempt 2）"
+    },
+    {
+      "runId": 45605255696,
+      "note": "PR 軽量検査 success"
+    },
+    {
+      "runId": 45605255678,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 45605255642,
+      "note": "ER Diagram Drift Check success"
+    },
+    {
+      "runId": 45605255599,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 45605525363,
+      "note": "Task-List PR Gate success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4897"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2156-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-2156-real.md"
+    }
+  },
+  "regressions": []
+}

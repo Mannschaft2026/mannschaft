@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * 通知プリペイドクレジット購入履歴エンティティ。
@@ -52,6 +53,17 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
     @Column(nullable = false, precision = 12, scale = 0)
     private BigDecimal priceJpy;
 
+    /** 新規購入に使った組織 Customer。旧購入は両列とも null。 */
+    @Column(length = 255)
+    private String stripeCustomerRef;
+
+    @Column(length = 20)
+    private String customerScope;
+
+    /** 予約時の戻り先。組織 slug が変更されても、同じ Stripe リクエストを再送する。 */
+    @Column(length = 500)
+    private String hostedCheckoutReturnUrl;
+
     /** Stripe Checkout Session ID */
     @Column(length = 200)
     private String stripeCheckoutSessionId;
@@ -59,6 +71,20 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
     /** Stripe Payment Intent ID */
     @Column(length = 200)
     private String stripePaymentIntentId;
+
+    /** 手動確認方式の購入だけが保持する支払手段とログインセッションのダイジェスト。 */
+    private UUID savedCardId;
+
+    @Column(length = 200)
+    private String paymentMethodRef;
+
+    @Column(length = 64)
+    private String paymentSessionDigest;
+
+    private Integer paymentConfirmationStep;
+
+    @Column(length = 64)
+    private String paymentActionDigest;
 
     /** 決済ステータス */
     @Enumerated(EnumType.STRING)
@@ -127,6 +153,24 @@ public class NotificationCreditPurchaseEntity extends BaseEntity {
      */
     public void assignCheckoutSession(String checkoutSessionId) {
         this.stripeCheckoutSessionId = checkoutSessionId;
+    }
+
+    /** この購入では支払手段を差し替えず、未決済の終了を記録する。 */
+    public void cancelPendingPayment() {
+        if (paymentStatus == NotificationCreditPurchaseStatus.PENDING) {
+            paymentStatus = NotificationCreditPurchaseStatus.CANCELLED;
+        }
+    }
+
+    public void assignPaymentIntent(String paymentIntentId) {
+        this.stripePaymentIntentId = paymentIntentId;
+    }
+
+    public void recordPaymentActionRequested(String digest) {
+        if (!digest.equals(paymentActionDigest)) {
+            paymentActionDigest = digest;
+            paymentConfirmationStep++;
+        }
     }
 
     /**

@@ -143,4 +143,36 @@ class BudgetFiscalYearServiceTest {
 
         verify(fiscalYearRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("CMP-260909-2152 r20 P1 delete: 認可の後に年度行を FOR UPDATE で取ってから取引履歴を検査し、論理削除する（締めの Post と直列化）")
+    void delete_locksFiscalYearRowBeforeHistoryCheck() {
+        BudgetFiscalYearEntity existing = existingFiscalYear(BudgetFiscalYearStatus.OPEN);
+        given(fiscalYearRepository.findById(FY_ID)).willReturn(Optional.of(existing));
+        given(fiscalYearRepository.findByIdForUpdate(FY_ID)).willReturn(Optional.of(existing));
+        given(transactionRepository.countAllHistoryByFiscalYearIdForShare(FY_ID)).willReturn(0L);
+
+        service.delete(FY_ID);
+
+        org.mockito.InOrder order = Mockito.inOrder(accessControlService, fiscalYearRepository, transactionRepository);
+        order.verify(accessControlService).checkAdminOrAbove(CURRENT_USER_ID, SCOPE_ID, SCOPE_TYPE);
+        order.verify(fiscalYearRepository).findByIdForUpdate(FY_ID);
+        order.verify(transactionRepository).countAllHistoryByFiscalYearIdForShare(FY_ID);
+        order.verify(fiscalYearRepository).save(existing);
+        assertThat(existing.getDeletedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("CMP-260909-2152 r20 P1 delete: 締めの Post が先に仕訳を残していれば（ロック取得後の取引履歴あり）削除しない")
+    void delete_rejectsWhenPostedJournalExistsAfterLock() {
+        BudgetFiscalYearEntity existing = existingFiscalYear(BudgetFiscalYearStatus.OPEN);
+        given(fiscalYearRepository.findById(FY_ID)).willReturn(Optional.of(existing));
+        given(fiscalYearRepository.findByIdForUpdate(FY_ID)).willReturn(Optional.of(existing));
+        given(transactionRepository.countAllHistoryByFiscalYearIdForShare(FY_ID)).willReturn(1L);
+
+        assertThatThrownBy(() -> service.delete(FY_ID)).isInstanceOf(BusinessException.class);
+
+        verify(fiscalYearRepository, never()).save(any());
+        assertThat(existing.getDeletedAt()).isNull();
+    }
 }

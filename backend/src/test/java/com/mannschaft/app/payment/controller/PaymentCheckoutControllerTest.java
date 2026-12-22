@@ -10,7 +10,6 @@ import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.dto.ConnectCheckoutStatusResponse;
 import com.mannschaft.app.payment.dto.MembershipCheckoutRequest;
 import com.mannschaft.app.payment.service.MemberPaymentService;
-import com.mannschaft.app.payment.service.PaymentItemService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -69,7 +68,7 @@ class PaymentCheckoutControllerTest {
     private MemberPaymentService memberPaymentService;
 
     @Mock
-    private PaymentItemService paymentItemService;
+    private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -80,7 +79,7 @@ class PaymentCheckoutControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        PaymentCheckoutController controller = new PaymentCheckoutController(memberPaymentService, paymentItemService);
+        PaymentCheckoutController controller = new PaymentCheckoutController(memberPaymentService, paymentItemAccessFacade);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -107,7 +106,7 @@ class PaymentCheckoutControllerTest {
         ConnectCheckoutResponse serviceResponse =
                 new ConnectCheckoutResponse("pi_test_secret_001", 42L, escrowId);
 
-        given(memberPaymentService.createConnectCheckout(
+        given(paymentItemAccessFacade.createConnectCheckout(
                 eq(ITEM_ID), eq(BENEFICIARY_USER_ID), eq(PAYER_USER_ID), anyString()))
                 .willReturn(serviceResponse);
 
@@ -132,7 +131,7 @@ class PaymentCheckoutControllerTest {
         ConnectCheckoutResponse serviceResponse =
                 new ConnectCheckoutResponse("pi_test_secret_002", 43L, escrowId);
 
-        given(memberPaymentService.createConnectCheckout(
+        given(paymentItemAccessFacade.createConnectCheckout(
                 eq(ITEM_ID), eq(BENEFICIARY_USER_ID), eq(PAYER_USER_ID), eq(fixedKey)))
                 .willReturn(serviceResponse);
 
@@ -155,7 +154,7 @@ class PaymentCheckoutControllerTest {
     @DisplayName("T-CC-02: 無権原（払い手 ≠ 受益者・権原なし）→ 403（MEMBERSHIP_BILLING_001）")
     void createConnectCheckout_notAuthorized_403() throws Exception {
         Long otherUserId = 999L;
-        given(memberPaymentService.createConnectCheckout(
+        given(paymentItemAccessFacade.createConnectCheckout(
                 eq(ITEM_ID), eq(otherUserId), eq(PAYER_USER_ID), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
 
@@ -177,7 +176,7 @@ class PaymentCheckoutControllerTest {
     @Test
     @DisplayName("T-CC-03: 重複払い（既に PAID 記録あり）→ 409（MEMBERSHIP_BILLING_002）")
     void createConnectCheckout_alreadyPaid_409() throws Exception {
-        given(memberPaymentService.createConnectCheckout(
+        given(paymentItemAccessFacade.createConnectCheckout(
                 eq(ITEM_ID), eq(BENEFICIARY_USER_ID), eq(PAYER_USER_ID), anyString()))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_ALREADY_PAID));
 
@@ -199,7 +198,7 @@ class PaymentCheckoutControllerTest {
     @Test
     @DisplayName("T-CC-04: 受領口座 READY でない → 409（PAYMENT_C030）")
     void createConnectCheckout_connectAccountNotReady_409() throws Exception {
-        given(memberPaymentService.createConnectCheckout(
+        given(paymentItemAccessFacade.createConnectCheckout(
                 eq(ITEM_ID), eq(BENEFICIARY_USER_ID), eq(PAYER_USER_ID), anyString()))
                 .willThrow(new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
 

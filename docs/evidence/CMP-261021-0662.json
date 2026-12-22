@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0662",
+  "scope": "app",
+  "implementation": {
+    "pr": 5381,
+    "sha": "a7c7c6326b18d04094506a397e4aee299f1b6cc8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "モバイル幅ではチームと組織のイベント一覧の公開範囲列を折り返さず読める。ページ全体の横スクロールは発生させない。",
+      "tests": [
+        {
+          "name": "Playwright イベント一覧 /teams/1/events 390px で公開範囲が画面幅に合う",
+          "evidence": "frontend/tests/e2e/teams/events-mobile-visibility.spec.ts"
+        },
+        {
+          "name": "Playwright イベント一覧 /organizations/1/events 390px で公開範囲が画面幅に合う",
+          "evidence": "frontend/tests/e2e/teams/events-mobile-visibility.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "幅390pxの実画面で、チームと組織の各3種類の公開範囲が1行で表示されることを実APIで確認する。",
+      "tests": [
+        {
+          "name": "合成データと実APIでの Chromium 390×844 計測（チーム・組織）",
+          "evidence": "docs/evidence/CMP-261021-0662.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47591591691 },
+    { "runId": 47591591712 },
+    { "runId": 47591591700 },
+    { "runId": 47591591708 },
+    { "runId": 47591591652 },
+    { "runId": 47591591654 },
+    { "runId": 47591591669 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5381"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0662.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0662.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "390pxで公開範囲の3ラベルが3・4・6行に折れる事象を再現し、修正後はすべて1行。1280pxの折り返し規則と詳細リンクを保持した。",
+      "test": "events-mobile-visibility.spec.ts のチーム390px・組織390px・チーム1280px各ケース",
+      "redEvidence": "docs/evidence/CMP-261021-0662.md",
+      "greenEvidence": "docs/evidence/CMP-261021-0662.md"
+    }
+  ]
+}

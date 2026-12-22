@@ -1,5 +1,6 @@
 /* eslint-disable no-empty-pattern -- Playwright は test 関数の第 1 引数に分割代入パターンを要求する（fixture を使わないテストは空パターンになる） */
-import { test, expect, type Browser, type Page, type Response } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { test, expect, type Browser, type Page, type Request, type Response } from '@playwright/test'
 import JA from '../../../app/locales/ja/school.json' with { type: 'json' }
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
@@ -19,7 +20,7 @@ import { waitForHydration } from '../helpers/wait'
  * 前提データはすべてアプリの API で作る（DB 直接 DML なし）:
  *   使い捨てチーム T（FAMILY）を ADMIN が作成 → 招待トークンで各ロールが参加 → DEPUTY_ADMIN へロール変更 →
  *   権限グループ（VIEW_ATTENDANCE）を委任者へ割当 → 学級担任設定（現役 / 前年度の終了済み）→ 生徒の点呼・時限レコード。
- *   他テナント = 別の使い捨てチーム O の ADMIN。保護者 = シード済みの user_care_links（e2e-user → 生徒 user 4）。
+ *   他テナント = 別の使い捨てチーム O の ADMIN。保護者 = シード済みの user_care_links（e2e-user → e2e-dummy-2）。
  *   後始末: 使い捨てチーム T / O を API で論理削除する。
  *
  * 資格情報: ダミーユーザー（e2e-dummy-N）と e2e-outsider / e2e-user / e2e-admin は frontend/.env.test の
@@ -43,7 +44,6 @@ const MARKER = `DENIED-${STAMP}`
 const PERMISSION_ID_VIEW_ATTENDANCE = 37
 const ROLE_ID_MEMBER = 4
 const ROLE_ID_DEPUTY_ADMIN = 3
-const STUDENT_USER_ID = 4 // e2e-dummy-2。e2e-user がシード済みの ACTIVE な見守り者（保護者）
 
 type Role =
   | 'admin' | 'deputy' | 'homeroom' | 'assistant' | 'delegate'
@@ -61,7 +61,7 @@ const EMAIL: Record<Role, string> = {
   guardian: `e2e-user@${DOMAIN}`, // 保護者（生徒への ACTIVE な見守りのみ。T には非所属）
   otherAdmin: `e2e-dummy-10@${DOMAIN}`, // 他テナント O の ADMIN
   outsider: `e2e-outsider@${DOMAIN}`, // どこにも所属しない
-  sysAdmin: `e2e-admin@${DOMAIN}`, // SYSTEM_ADMIN（T には非所属）
+  sysAdmin: `e2e-operator@${DOMAIN}`, // SYSTEM_ADMIN（T には非所属）
 }
 
 /** 閲覧 V のロールと、登録 R の可否（期待する BE 判定結果）。 */
@@ -88,6 +88,7 @@ let lastLoginAt = 0
 let teamSlug = ''
 let teamNumericId = 0
 let otherSlug = ''
+let studentUserId: number
 let homeroomRowId = 0
 let browserRef: Browser
 
@@ -225,6 +226,8 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       const s = await session(role)
       await mustOk(await api(s.page, 'POST', `/invite/${token}/join`, {}), `${role} 参加`)
     }
+    // 生徒IDをシード登録順に依存させず、ログイン中のアカウントから取得する。
+    studentUserId = (await session('student')).userId
     // --- DEPUTY_ADMIN へロール変更 ---
     await mustOk(
       await api(admin.page, 'PATCH', `/teams/${teamSlug}/members/${(await session('deputy')).userId}/role`, { roleId: ROLE_ID_DEPUTY_ADMIN }),
@@ -284,14 +287,14 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     await mustOk(
       await api(hrPage, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
         attendanceDate: TODAY,
-        entries: [{ studentUserId: STUDENT_USER_ID, status: 'UNDECIDED' }],
+        entries: [{ studentUserId, status: 'UNDECIDED' }],
       }),
       '日次レコード前提作成',
     )
     await mustOk(
       await api(hrPage, 'POST', `/teams/${teamSlug}/attendance/periods/1`, {
         attendanceDate: TODAY,
-        entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING' }],
+        entries: [{ studentUserId, status: 'ATTENDING' }],
       }),
       '時限レコード前提作成',
     )
@@ -320,15 +323,16 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       expect(daily.status).toBe(200)
       expect(daily.perm.data).toMatchObject({ canView: true, canRecordDaily: canRecord, canRecordPeriod: canRecord })
       await expect(page.getByTestId('school-attendance-forbidden')).toHaveCount(0)
-      await expect(page.getByTestId(`roll-call-row-${STUDENT_USER_ID}`)).toBeVisible()
+      await expect(page.getByTestId(`roll-call-row-${studentUserId}`)).toBeVisible()
       const submit = page.getByTestId('daily-roll-call-submit')
-      if (canRecord) await expect(submit).toBeEnabled()
-      else {
+      const dailyStatus = page.getByTestId(`roll-call-row-${studentUserId}-absent`)
+      if (canRecord) {
+        await expect(dailyStatus).toBeEnabled()
+        await dailyStatus.click()
+        await expect(submit).toBeEnabled()
+      } else {
+        await expect(dailyStatus).toBeDisabled()
         await expect(submit).toBeDisabled()
-        // 閲覧のみ: 状態ボタンを押しても提出はできない（FE の仕様は提出ボタン非活性）。ボタン自体は表示される点を記録する。
-        await page.getByTestId(`roll-call-row-${STUDENT_USER_ID}-absent`).click()
-        await expect(submit).toBeDisabled()
-        testInfo.annotations.push({ type: 'view-only-status-buttons', description: 'delegate: 状態ボタンは表示・クリック可能だが提出は非活性' })
       }
       await shot(page, testInfo, `${role}-daily`)
 
@@ -336,10 +340,17 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       const period = await visit(page, 'period-attendance')
       expect(period.perm.data.canView).toBe(true)
       await expect(page.getByTestId('school-attendance-forbidden')).toHaveCount(0)
-      await expect(page.getByTestId(`period-row-${STUDENT_USER_ID}`)).toBeVisible()
+      await expect(page.getByTestId(`period-row-${studentUserId}`)).toBeVisible()
       const psubmit = page.getByTestId('period-attendance-submit')
-      if (canRecord) await expect(psubmit).toBeEnabled()
-      else await expect(psubmit).toBeDisabled()
+      const periodStatus = page.getByTestId(`period-row-${studentUserId}-absent`)
+      if (canRecord) {
+        await expect(periodStatus).toBeEnabled()
+        await periodStatus.click()
+        await expect(psubmit).toBeEnabled()
+      } else {
+        await expect(periodStatus).toBeDisabled()
+        await expect(psubmit).toBeDisabled()
+      }
 
       // 移動検知アラート
       await visit(page, 'transition-alerts')
@@ -355,21 +366,33 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await page.getByTestId('statistics-tab-term').click()
       const csvBtn = page.getByTestId('statistics-export-csv')
       await expect(csvBtn).toBeEnabled()
-      // CSV: 画面のボタンが export URL へのダウンロードを開始する。
-      // 注: FE は href を相対パス（/api/v1/...）に固定しているため、API が別オリジンの開発構成（FE:3001 / BE:8081、
-      //     NUXT_API_PROXY なし）ではダウンロード自体は FE 側で 404 になる（本番は FE/BE 同一オリジンで該当しない）。
-      //     そのためここでは「ダウンロード要求が正しい URL・ファイル名で出ること」を画面操作で確かめ、CSV の中身は同じ権限の BE 直接取得で確かめる。
-      const dlP = page.waitForEvent('download', { timeout: 20_000 })
-      await csvBtn.click()
-      const dl = await dlP
-      expect(dl.url()).toContain(`/api/v1/teams/${teamSlug}/attendance/export?from=`)
-      expect(dl.suggestedFilename()).toMatch(/^attendance_.*\.csv$/)
-      const csvRes = await api(page, 'GET', `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`)
+      const from = jstDate(-30)
+      const dates = page.getByTestId('statistics-page').locator('input[type="date"]')
+      await dates.nth(0).fill(from)
+      await dates.nth(1).fill(TODAY)
+      const exportPath = `/api/v1/teams/${teamSlug}/attendance/export`
+      const [csvRes, download] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url())
+          return url.origin === new URL(API).origin
+            && url.pathname === exportPath
+            && response.request().method() === 'GET'
+        }, { timeout: 20_000 }),
+        page.waitForEvent('download', { timeout: 20_000 }),
+        csvBtn.click(),
+      ])
+
       expect(csvRes.status(), await csvRes.text()).toBe(200)
-      expect(csvRes.headers()['content-type']).toContain('csv')
-      const csv = await csvRes.text()
-      expect(csv.length, 'CSV が空').toBeGreaterThan(0)
-      expect(csv, 'CSV に HTML が返っている').not.toMatch(/<!doctype html|<html/i)
+      expect(csvRes.headers()['content-type']).toContain('text/csv')
+      const { searchParams } = new URL(csvRes.url())
+      expect(searchParams.get('from')).toBe(from)
+      expect(searchParams.get('to')).toBe(TODAY)
+      expect(download.suggestedFilename()).toBe(`attendance_${from}_${TODAY}.csv`)
+      const downloadedCsv = await readFile(await download.path(), 'utf8')
+      expect(downloadedCsv).toBe(await csvRes.text())
+      const csvLines = downloadedCsv.split(/\r?\n/)
+      expect(csvLines).toContain('studentUserId,attendanceDate,status,absenceReason,arrivalTime,leaveTime,comment')
+      expect(csvLines).toContain(`${studentUserId},${TODAY},UNDECIDED,,,,`)
       await shot(page, testInfo, `${role}-statistics`)
     })
   }
@@ -381,16 +404,16 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     test(`AC-8/10 R: ${label} は画面から日次点呼（欠席+理由）を提出でき 201 になる`, async ({}, testInfo) => {
       const { page } = await session(role)
       await visit(page, 'daily-roll-call')
-      const row = page.getByTestId(`roll-call-row-${STUDENT_USER_ID}`)
+      const row = page.getByTestId(`roll-call-row-${studentUserId}`)
       await expect(row).toBeVisible()
-      await page.getByTestId(`roll-call-row-${STUDENT_USER_ID}-absent`).click()
+      await page.getByTestId(`roll-call-row-${studentUserId}-absent`).click()
       await row.locator('.p-select').click()
       await page.getByRole('option', { name: REASONS.SICK, exact: true }).click()
       const resP = page.waitForResponse(isRollCall, { timeout: 30_000 })
       await page.getByTestId('daily-roll-call-submit').click()
       const res = await resP
       expect(res.status(), await res.text()).toBe(201)
-      expect(res.request().postDataJSON().entries[0]).toMatchObject({ studentUserId: STUDENT_USER_ID, status: 'ABSENT', absenceReason: 'SICK' })
+      expect(res.request().postDataJSON().entries[0]).toMatchObject({ studentUserId, status: 'ABSENT', absenceReason: 'SICK' })
       await expect(page.getByText(JA.school.attendance.dailyRollCall.submitSuccess).first()).toBeVisible()
       await expect(page.getByTestId('daily-roll-call-summary')).toBeVisible()
       await shot(page, testInfo, `${role}-roll-call-submitted`)
@@ -401,9 +424,9 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     test(`AC-10 R: ${role === 'homeroom' ? '現役の担任' : '現役の副担任'} は画面から時限点呼を提出でき 2xx になる`, async ({}, testInfo) => {
       const { page } = await session(role)
       await visit(page, 'period-attendance')
-      const row = page.getByTestId(`period-row-${STUDENT_USER_ID}`)
+      const row = page.getByTestId(`period-row-${studentUserId}`)
       await expect(row).toBeVisible()
-      await page.getByTestId(`period-row-${STUDENT_USER_ID}-absent`).click()
+      await page.getByTestId(`period-row-${studentUserId}-absent`).click()
       const resP = page.waitForResponse(isPeriodPost, { timeout: 30_000 })
       await page.getByTestId('period-attendance-submit').click()
       const res = await resP
@@ -419,7 +442,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     const { page } = await session('admin')
     const res = await api(page, 'GET', `/teams/${teamSlug}/attendance/daily?date=${TODAY}`)
     const body = (await res.json()) as { data: { records: { studentUserId: number; status: string; absenceReason?: string }[] } }
-    const rec = body.data.records.find((r) => r.studentUserId === STUDENT_USER_ID)
+    const rec = body.data.records.find((r) => r.studentUserId === studentUserId)
     expect(rec, JSON.stringify(body)).toBeTruthy()
     expect(rec).toMatchObject({ status: 'ABSENT', absenceReason: 'SICK' })
   })
@@ -428,10 +451,39 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
   // 権限なしロール: 4 画面は「権限がありません」。操作ボタンは出ない。一覧 API も呼ばない。BE も 403。
   // ---------------------------------------------------------------------------------------------
   for (const { role, label } of DENIED_ROLES) {
-    test(`AC-1/6/7/8/18 拒否: ${label} は 4 画面すべてで「権限がありません」・操作ボタン無し・一覧 API 未呼出・BE は 403`, async ({}, testInfo) => {
+    test(`AC-1/6/7/8/18 拒否: ${label} は 4 画面すべてで出欠への導線無し・一覧 API 未呼出・BE は 403`, async ({}, testInfo) => {
       const { page } = await session(role)
 
       for (const sub of ['daily-roll-call', 'period-attendance', 'transition-alerts', 'statistics']) {
+        // 非公開チームの別テナントには、出欠の権限照会より先にチーム詳細が閲覧不可となる。
+        if (role === 'otherAdmin') {
+          const attendanceRequests: string[] = []
+          const recordAttendanceRequest = (req: Request) => {
+            if (new URL(req.url()).pathname.startsWith(`/api/v1/teams/${teamSlug}/attendance/`)) {
+              attendanceRequests.push(req.url())
+            }
+          }
+          page.on('request', recordAttendanceRequest)
+          try {
+            const deniedTeamResponse = page.waitForResponse(
+              res => res.request().method() === 'GET'
+                && new URL(res.url()).pathname === `/api/v1/teams/${teamSlug}`,
+            )
+            await page.goto(`/teams/${teamSlug}/school-attendance/${sub}`, { waitUntil: 'domcontentloaded' })
+            await waitForHydration(page)
+            expect((await deniedTeamResponse).status()).toBe(403)
+            await expect(page.getByTestId('scope-not-found')).toBeVisible()
+            await expect(page.getByTestId('daily-roll-call-submit')).toHaveCount(0)
+            await expect(page.getByTestId('period-attendance-submit')).toHaveCount(0)
+            await expect(page.getByTestId('statistics-export-csv')).toHaveCount(0)
+            await expect(page.locator('[data-testid^="roll-call-row-"], [data-testid^="period-row-"], [data-testid="transition-alert-list"]')).toHaveCount(0)
+            expect(attendanceRequests, `${sub}: チーム閲覧拒否後は出欠 API を呼ばない`).toEqual([])
+          } finally {
+            page.off('request', recordAttendanceRequest)
+          }
+          continue
+        }
+
         const v = await visit(page, sub)
         expect(v.status, `${sub} の権限照会（権限なしは 200 の全 false）`).toBe(200)
         expect(v.perm.data).toMatchObject({ canView: false, canRecordDaily: false, canRecordPeriod: false })
@@ -456,15 +508,15 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
         ['GET', `/teams/${teamSlug}/attendance/transition-alerts?date=${TODAY}`],
         ['GET', `/teams/${teamSlug}/attendance/statistics/monthly?year=${TODAY.slice(0, 4)}&month=${Number(TODAY.slice(5, 7))}`],
         ['GET', `/teams/${teamSlug}/attendance/export?from=${jstDate(-30)}&to=${TODAY}`],
-        ['POST', `/teams/${teamSlug}/attendance/daily/roll-call`, { attendanceDate: TODAY, entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING', comment: MARKER }] }],
-        ['POST', `/teams/${teamSlug}/attendance/periods/1`, { attendanceDate: TODAY, entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING', comment: MARKER }] }],
+        ['POST', `/teams/${teamSlug}/attendance/daily/roll-call`, { attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }] }],
+        ['POST', `/teams/${teamSlug}/attendance/periods/1`, { attendanceDate: TODAY, entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }] }],
       ]
       for (const [method, path, data] of probes) {
         const res = await api(page, method, path, data)
         const text = await res.text()
         expect(res.status(), `${role} ${method} ${path}: ${text}`).toBe(403)
         expect(JSON.parse(text).error.code).toBe('COMMON_002')
-        expect(text, '403 本文に生徒情報が含まれてはならない').not.toContain(String(STUDENT_USER_ID) + ',')
+        expect(text, '403 本文に生徒情報が含まれてはならない').not.toContain(String(studentUserId) + ',')
       }
     })
   }
@@ -497,12 +549,12 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     // 委任者（V だが R でない）の登録は BE も 403
     const res = await api(delegate, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
       attendanceDate: TODAY,
-      entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING', comment: MARKER }],
+      entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
     })
     expect(res.status(), await res.text()).toBe(403)
     const pres = await api(delegate, 'POST', `/teams/${teamSlug}/attendance/periods/1`, {
       attendanceDate: TODAY,
-      entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING', comment: MARKER }],
+      entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
     })
     expect(pres.status(), await pres.text()).toBe(403)
 
@@ -564,7 +616,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
     const permP = page.waitForResponse(isPermissions, { timeout: 30_000 })
     await page.getByTestId('school-attendance-permission-error-retry').click()
     expect((await permP).status()).toBe(200)
-    await expect(page.getByTestId(`roll-call-row-${STUDENT_USER_ID}`)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId(`roll-call-row-${studentUserId}`)).toBeVisible({ timeout: 30_000 })
     await expect(err).toHaveCount(0)
     await page.unroute('**/attendance/permissions')
   })
@@ -601,7 +653,7 @@ test.describe.serial('CMP-261001-0630 / CMP-260930-0230 学校出欠の認可 �
       await expect(page.getByTestId('daily-roll-call-submit')).toHaveCount(0)
       const res = await api(page, 'POST', `/teams/${teamSlug}/attendance/daily/roll-call`, {
         attendanceDate: TODAY,
-        entries: [{ studentUserId: STUDENT_USER_ID, status: 'ATTENDING', comment: MARKER }],
+        entries: [{ studentUserId, status: 'ATTENDING', comment: MARKER }],
       })
       expect(res.status(), `${role} 外れた後の登録`).toBe(403)
       if (role === 'homeroom') await shot(page, testInfo, 'former-homeroom-forbidden')

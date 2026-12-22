@@ -4,6 +4,8 @@ import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.notification.NotificationErrorCode;
 import com.mannschaft.app.notification.NotificationMapper;
@@ -61,6 +63,8 @@ public class NotificationPreferenceService {
     private final MessageSource messageSource;
     private final AccessControlService accessControlService;
     private final CommitteeAccessGuard committeeAccessGuard;
+    /** 先行リリース（戦役 CMP-261201-2347）で範囲外（委員会）が閉じているかの判定（陣 A3-1）。 */
+    private final ExtendedScopeGate extendedScopeGate;
 
     // ============================================================
     // スコープ別設定（notification_preferences）
@@ -258,7 +262,7 @@ public class NotificationPreferenceService {
      *     <td>SYSTEM_ADMIN || ADMIN以上(user_roles) || メンバー(memberships)</td></tr>
      * <tr><td>ORGANIZATION</td><td>必須（直接所属のみ。配下チーム所属は対象外）</td>
      *     <td>SYSTEM_ADMIN || ADMIN以上(user_roles) || メンバー(memberships)</td></tr>
-     * <tr><td>COMMITTEE</td><td>必須</td><td>委員会の現役メンバー</td></tr>
+     * <tr><td>COMMITTEE</td><td>必須</td><td>委員会の現役メンバー（範囲外が閉じている間は 403 FEATURE_GATE_001）</td></tr>
      * <tr><td>PERSONAL</td><td>null または自分の userId</td><td>常に可（他人の userId は拒否）</td></tr>
      * <tr><td>SYSTEM</td><td>null のみ</td><td>常に可（非 null は 400）</td></tr>
      * <tr><td>FRIEND_FOLDER</td><td>-</td><td>常に拒否（使用箇所ゼロ）</td></tr>
@@ -293,6 +297,10 @@ public class NotificationPreferenceService {
                 requireTeamOrOrganizationAccess(userId, scopeId, "ORGANIZATION");
             }
             case COMMITTEE -> {
+                // 委員会は範囲外。閉鎖中は委員会の資格検証へ届く前に拒否する（陣 A3-1）。
+                if (extendedScopeGate.isClosed()) {
+                    throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+                }
                 requireScopeId(scopeId);
                 committeeAccessGuard.requireCommitteeMember(scopeId, userId);
             }

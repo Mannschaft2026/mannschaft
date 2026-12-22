@@ -59,7 +59,7 @@ onMounted(async () => {
 <template>
   <div class="flex flex-col min-h-screen">
     <header class="flex items-center gap-3 px-4 py-3 border-b border-surface-200 dark:border-surface-700 bg-surface-0 dark:bg-surface-900">
-      <BackButton to="/me" :label="$t('common.back')" />
+      <BackButton to="/my" :label="$t('common.back')" />
       <h1 class="text-lg font-bold m-0" data-testid="family-notices-page-title">
         {{ $t('school.familyNotice.title') }}
       </h1>
@@ -103,7 +103,7 @@ onMounted(async () => {
       </div>
 
       <!-- 送信履歴 -->
-      <div>
+      <div id="family-notice-history">
         <h2 class="text-base font-semibold mb-3">
           {{ $t('school.familyNotice.history') }}
         </h2>

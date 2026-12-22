@@ -62,6 +62,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | [_unmapped](_unmapped.md) | `billing_customer_migrations` | `organization_id` | ID参照 | `organizations` |
 | [_unmapped](_unmapped.md) | `billing_membership_price_adjustments` | `organization_id` | ID参照 | `organizations` |
+| [_unmapped](_unmapped.md) | `notification_credit_customers` | `organization_id` | ID参照 | `organizations` |
 | [_unmapped](_unmapped.md) | `notifications_archive` | `organization_id` | ID参照 | `organizations` |
 | [actionmemo](actionmemo.md) | `action_memos` | `organization_id` | ID参照 | `organizations` |
 | [auth](auth.md) | `audit_logs` | `organization_id` | ID参照 | `organizations` |
@@ -80,9 +81,10 @@ erDiagram
 | [billing](billing.md) | `billing_return_state_nonces` | `organization_id` | ID参照 | `organizations` |
 | [billing](billing.md) | `entitlements` | `organization_id` | ID参照 | `organizations` |
 | [chat](chat.md) | `chat_channels` | `organization_id` | ID参照 | `organizations` |
+| [cms](cms.md) | `blog_post_publication_requests` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_post_series` | `organization_id` | ID参照 | `organizations` |
-| [cms](cms.md) | `blog_post_shares` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_posts` | `organization_id` | ID参照 | `organizations` |
+| [cms](cms.md) | `blog_scope_settings` | `organization_id` | ID参照 | `organizations` |
 | [cms](cms.md) | `blog_tags` | `organization_id` | ID参照 | `organizations` |
 | [committee](committee.md) | `committees` | `organization_id` | ID参照 | `organizations` |
 | [equipment](equipment.md) | `equipment_items` | `organization_id` | ID参照 | `organizations` |
@@ -97,7 +99,9 @@ erDiagram
 | [member](member.md) | `team_pages` | `organization_id` | ID参照 | `organizations` |
 | [moduleevent](moduleevent.md) | `event_publication_attempts` | `organization_id` | ID参照 | `organizations` |
 | [moduleevent](moduleevent.md) | `module_event_notice_outbox` | `organization_id` | ID参照 | `organizations` |
+| [notification](notification.md) | `notification_credit_card_registrations` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_credit_purchases` | `organization_id` | ID参照 | `organizations` |
+| [notification](notification.md) | `notification_credit_saved_cards` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_fanout_audiences` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_fanout_jobs` | `organization_id` | ID参照 | `organizations` |
 | [notification](notification.md) | `notification_monthly_usage` | `organization_id` | ID参照 | `organizations` |
@@ -149,6 +153,9 @@ erDiagram
 | [school](school.md) | `attendance_requirement_rules` | `organization_id` | ID参照 | `organizations` |
 | [service](service.md) | `service_record_templates` | `organization_id` | ID参照 | `organizations` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_allocations` | `organization_id` | ID参照 | `organizations` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_close_periods` | `organization_id` | ID参照 | `organizations` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_closing_day_changes` | `organization_id` | ID参照 | `organizations` |
+| [shiftbudget](shiftbudget.md) | `shift_budget_closing_settings` | `organization_id` | ID参照 | `organizations` |
 | [shiftbudget](shiftbudget.md) | `shift_budget_failed_events` | `organization_id` | ID参照 | `organizations` |
 | [social](social.md) | `social_notification_outbox` | `organization_id` | ID参照 | `organizations` |
 | [succession](succession.md) | `delinquency_escalations` | `organization_id` | ID参照 | `organizations` |

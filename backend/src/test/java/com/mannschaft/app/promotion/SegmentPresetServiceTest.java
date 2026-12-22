@@ -1,6 +1,9 @@
 package com.mannschaft.app.promotion;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.promotion.dto.CreateSegmentPresetRequest;
 import com.mannschaft.app.promotion.dto.SegmentPresetResponse;
@@ -35,6 +38,14 @@ class SegmentPresetServiceTest {
     @Mock private PromotionMapper promotionMapper;
     @Mock private AccessControlService accessControlService;
 
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    /** 親チーム上限（CMP-261124-0159 PR-W7）の門は、公開側のチームの挙動（従来の所属判定）へ委譲する。 */
+    @BeforeEach
+    void delegateScopeContentGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
     @InjectMocks private SegmentPresetService service;
 
     private static final String SCOPE_TYPE = "TEAM";

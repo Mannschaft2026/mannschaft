@@ -71,5 +71,6 @@ export function useChatApi() {
     wsConnectionFailed: ws.wsConnectionFailed,
     wsUnauthenticated: ws.wsUnauthenticated,
     isChannelDenied: ws.isChannelDenied,
+    isChannelClosed: ws.isChannelClosed,
   }
 }

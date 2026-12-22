@@ -26,7 +26,11 @@
       "visibility_to_org": "Sichtbarkeit in der Organisation",
       "start_date": "Startdatum",
       "end_date": "Enddatum",
-      "member_count": "Mitglieder"
+      "member_count": "Mitglieder",
+      "chair": "Vorsitz",
+      "status": "Status",
+      "period": "Aktivitätszeitraum",
+      "period_separator": "bis"
     },
     "visibility": {
       "HIDDEN": "Versteckt",
@@ -35,6 +39,7 @@
     },
     "detail": {
       "members": "Mitglieder",
+      "members_load_failed": "Die Mitgliederliste konnte nicht geladen werden.",
       "invite": "Mitglieder einladen",
       "distributions": "Verteilungshistorie",
       "activate": "Aktivieren",
@@ -42,7 +47,9 @@
       "archive": "Archivieren",
       "leave": "Komitee verlassen",
       "remove_member": "Mitglied entfernen",
-      "remove_member_confirm": "{name} aus dem Komitee entfernen?"
+      "remove_member_confirm": "{name} aus dem Komitee entfernen?",
+      "edit": "Ausschussdaten bearbeiten",
+      "edit_saved": "Ausschussdaten wurden aktualisiert"
     },
     "distributions": {
       "title": "Verteilungshistorie",
@@ -96,7 +103,25 @@
       "invitee": "Eingeladener"
     },
     "create_dialog": {
-      "title": "Komitee gründen"
+      "title": "Komitee gründen",
+      "chair_placeholder": "Vorsitz auswählen",
+      "purpose_placeholder": "Zweck-Tag auswählen"
+    },
+    "purpose_tag": {
+      "TOURNAMENT": "Turnier",
+      "GOVERNANCE": "Governance",
+      "ELECTION": "Wahl",
+      "PROJECT": "Projekt",
+      "OTHER": "Sonstiges"
+    },
+    "disclose": {
+      "title": "Für Organisationsmitglieder sichtbare Angaben",
+      "hint": "Der Name des Ausschusses ist immer sichtbar. Die übrigen Angaben sehen Organisationsmitglieder außerhalb des Ausschusses nur, wenn Sie sie auswählen.",
+      "status": "Status",
+      "period": "Aktivitätszeitraum",
+      "purpose_tag": "Zweck-Tag",
+      "description": "Beschreibung",
+      "always_on": "Bei dieser Sichtbarkeitseinstellung sind Zweck-Tag und Beschreibung immer sichtbar."
     }
   }
 }

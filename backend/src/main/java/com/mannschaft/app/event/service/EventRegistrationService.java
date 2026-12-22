@@ -1,5 +1,6 @@
 package com.mannschaft.app.event.service;
 
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -11,6 +12,7 @@ import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.GuestRegistrationRequest;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.entity.EventEntity;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.event.entity.EventGuestInviteTokenEntity;
 import com.mannschaft.app.event.entity.EventRegistrationEntity;
 import com.mannschaft.app.event.entity.EventTicketTypeEntity;
@@ -36,6 +38,7 @@ public class EventRegistrationService {
     private final EventRegistrationRepository registrationRepository;
     private final EventTicketTypeRepository ticketTypeRepository;
     private final EventGuestInviteTokenRepository inviteTokenRepository;
+    private final SecretTokenVault vault;
     private final EventService eventService;
     private final EventTicketService ticketService;
     private final EventMapper eventMapper;
@@ -52,7 +55,8 @@ public class EventRegistrationService {
     public Page<RegistrationResponse> listRegistrations(Long eventId, String status, Pageable pageable) {
         Page<EventRegistrationEntity> page;
         if (status != null) {
-            RegistrationStatus regStatus = RegistrationStatus.valueOf(status);
+            // HTTP 由来の値。未定義値は 400 COMMON_001（認可は controller で済んでいる）
+            RegistrationStatus regStatus = EnumInputParser.parse(RegistrationStatus.class, status, "status");
             page = registrationRepository.findByEventIdAndStatusOrderByCreatedAtDesc(eventId, regStatus, pageable);
         } else {
             page = registrationRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable);
@@ -136,7 +140,7 @@ public class EventRegistrationService {
         EventEntity event = eventService.findEventOrThrow(eventId);
         validateRegistrationOpen(event);
 
-        EventGuestInviteTokenEntity token = inviteTokenRepository.findByToken(request.getInviteToken())
+        EventGuestInviteTokenEntity token = inviteTokenRepository.findByTokenHash(vault.hash(request.getInviteToken()))
                 .orElseThrow(() -> new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN));
 
         if (!token.isUsable()) {

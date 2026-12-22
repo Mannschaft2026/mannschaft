@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import type { SidebarCategory } from '~/types/sidebar'
+import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
+import { getScopeAdminMenuItems, type ScopeAdminMenuKey } from '~/composables/useScopeAdminMenuItems'
 
 const props = defineProps<{
   orgId: string
   /** 管理者/メンバーレンズが「メンバー」プレビュー中か。BaseSidebar.vue へそのまま転送する。 */
   memberLensActive?: boolean
 }>()
+
+// /admin/* の管理メニュー項目は設定ハブと共通の定義から組み立てる（CMP-260902-1016）。
+// 遷移先は数値スコープ ID で動くため、所属一覧から slug で解決する（slug を scopeId に流さない）。
+// /admin/* 画面は useScopeStore().current で動くため、数値 ID が確定・変化したら current をこのスコープへ揃え、
+// 揃っていると確認できた間だけ /admin/* 項目を出す（AC-7。ルート同期の所属取得が失敗した後に別経路の取得が
+// 成功しても、current が直前の別団体のまま /admin/* へ遷移させない）。
+// 所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして出す（AC-10。Codex6 P2-b）。
+const { alignedNumericScopeId, loadError: adminMenuLoadError, retry: retryAdminMenu } = useSidebarAdminMenuScope('organization', () => props.orgId)
+
+const { isRouteAvailable } = useRouteAvailability()
+
+const adminMenuItems = computed(() => {
+  const scope = { scopeType: 'organization' as const, slug: props.orgId, numericScopeId: alignedNumericScopeId.value }
+  return new Map(getScopeAdminMenuItems(scope, isRouteAvailable).map(item => [item.key, item]))
+})
+/** 共通定義の項目（数値 ID 未確定・current 未一致の間は無い）。 */
+function adminItems(...keys: ScopeAdminMenuKey[]): SidebarItem[] {
+  return keys.flatMap(key => adminMenuItems.value.get(key) ?? [])
+}
 
 const categories = computed<SidebarCategory[]>(() => [
   {
@@ -80,7 +100,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.signage', icon: 'pi pi-desktop', path: 'signage', moduleSlug: null, requiredRole: 'ADMIN' },
       // CMP-260909-1141 Phase 3: 業者マスタ（/admin/vendors）。repair_longterm_plan は ORGANIZATION/TEAM
       // 両レベルで有効化可能（V13.053）。TeamSidebar と同じ根拠で DEPUTY_ADMIN・クエリ付き absolutePath。
-      { labelKey: 'orgSidebar.vendors', icon: 'pi pi-briefcase', path: '', absolutePath: `/admin/vendors?scope=organizations&scopeId=${props.orgId}`, moduleSlug: 'repair_longterm_plan', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('vendors'),
     ],
   },
   {
@@ -100,6 +120,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.kb', icon: 'pi pi-book', path: 'kb', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.analytics', icon: 'pi pi-chart-line', path: 'analytics', moduleSlug: 'analytics', requiredRole: 'ADMIN' },
       { labelKey: 'orgSidebar.budget', icon: 'pi pi-wallet', path: 'budget', moduleSlug: 'budget', requiredRole: 'ADMIN' },
+      { labelKey: 'admin.quickLinks.shiftBudget', icon: 'pi pi-wallet', path: '', absolutePath: '/admin/shift-budget/dashboard', moduleSlug: null, requiredRole: 'MEMBER', access: 'shift-budget-view' },
       { labelKey: 'orgSidebar.auditLogs', icon: 'pi pi-list', path: 'audit-logs', moduleSlug: 'audit_log', requiredRole: 'ADMIN' },
     ],
   },
@@ -137,8 +158,9 @@ const categories = computed<SidebarCategory[]>(() => [
       // 領収書は「決済（payment）」モジュールの一部（モジュール説明にも「領収書発行を含む」と明記）なので、
       // 無効な組織では BaseSidebar の moduleSlug 判定により項目自体が出ない（死んだ導線を作らない）。
       // 操作は BE 側で checkAdminOrAbove を要求するため DEPUTY_ADMIN 以上に限る。
-      { labelKey: 'orgSidebar.receipts', icon: 'pi pi-receipt', path: '', absolutePath: '/admin/receipts', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'orgSidebar.receiptSettings', icon: 'pi pi-id-card', path: '', absolutePath: '/admin/receipt-settings', moduleSlug: 'payment', requiredRole: 'DEPUTY_ADMIN' },
+      // CMP-261208-1107: 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（発行者設定は従来どおり DEPUTY_ADMIN 以上）。
+      ...adminItems('receipts'),
+      ...adminItems('receipt-settings'),
       { labelKey: 'orgSidebar.directMail', icon: 'pi pi-envelope', path: 'direct-mail', moduleSlug: 'direct_mail', requiredRole: 'ADMIN' },
       { labelKey: 'orgSidebar.advertiser', icon: 'pi pi-megaphone', path: 'advertiser', moduleSlug: 'ad_display', requiredRole: 'ADMIN' },
       { labelKey: 'orgSidebar.webhooks', icon: 'pi pi-code', path: 'webhooks', moduleSlug: null, requiredRole: 'ADMIN' },
@@ -152,21 +174,23 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.guide', icon: 'pi pi-book', path: 'guide', moduleSlug: null, requiredRole: 'MEMBER' },
       // F10.1.1 P2a: 管理コンソール（L2 ハブ）への入口。DEPUTY_ADMIN 以上に表示。
       { labelKey: 'orgSidebar.adminConsole', icon: 'pi pi-shield', path: 'admin', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'orgSidebar.memberPermissions', icon: 'pi pi-user-edit', path: '', absolutePath: '/admin/member-permissions', moduleSlug: null, requiredRole: 'ADMIN' },
+      ...adminItems('member-permissions'),
       { labelKey: 'orgSidebar.settingsModules', icon: 'pi pi-sliders-h', path: 'modules', moduleSlug: null, requiredRole: 'ADMIN' },
-      { labelKey: 'orgSidebar.notificationCredits', icon: 'pi pi-bell', path: 'settings/notification-credits', moduleSlug: null, requiredRole: 'ADMIN' },
+      { labelKey: 'orgSidebar.notificationCredits', icon: 'pi pi-bell', path: 'settings/notification-credits', moduleSlug: null, requiredRole: 'ADMIN', access: 'scope-admin' },
       { labelKey: 'orgSidebar.todoStatusLabels', icon: 'pi pi-tags', path: 'settings/todo-status-labels', moduleSlug: null, requiredRole: 'ADMIN' },
       { labelKey: 'orgSidebar.faqSettings', icon: 'pi pi-question-circle', path: 'settings/faq-settings', moduleSlug: null, requiredRole: 'ADMIN' },
+      // CMP-261207-0833: ブログ設定（掲載申請の承認不要設定）。ADMIN と MANAGE_CONTENT の DEPUTY_ADMIN だけ（BE と同じ判定）。
+      { labelKey: 'orgSidebar.blogSettings', icon: 'pi pi-pen-to-square', path: 'settings/blog', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'content-manage' },
 
       // F20.1: 課金・プラン管理（閲覧はメンバー可・操作はADMIN限定。ナビはメンバー以上に表示）
       { labelKey: 'orgSidebar.billing', icon: 'pi pi-credit-card', path: 'settings/billing', moduleSlug: null, requiredRole: 'MEMBER' },
       // CMP-260909-1141 Phase 3: TeamSidebar と同じ根拠（LineBotConfigService/SnsFeedConfigService の
       // checkAdminOrAbove → DEPUTY_ADMIN、moduleSlug は該当モジュール無しのため null）。
-      { labelKey: 'orgSidebar.lineSettings', icon: 'pi pi-comment', path: '', absolutePath: '/admin/line-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'orgSidebar.snsSettings', icon: 'pi pi-share-alt', path: '', absolutePath: '/admin/sns-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'orgSidebar.scheduleSettings', icon: 'pi pi-calendar-times', path: '', absolutePath: '/admin/schedule-settings', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('line-settings'),
+      ...adminItems('sns-settings'),
+      ...adminItems('schedule-settings'),
       // カテゴリ CRUD は requireManageContent を要求する（TeamSidebar と同じ根拠）。
-      { labelKey: 'orgSidebar.bulletinCategories', icon: 'pi pi-tags', path: '', absolutePath: '/admin/bulletin-categories', moduleSlug: 'bulletin', requiredRole: 'DEPUTY_ADMIN' },
+      ...adminItems('bulletin-categories'),
     ],
   },
 ])
@@ -180,5 +204,17 @@ const categories = computed<SidebarCategory[]>(() => [
     :scope-id="props.orgId"
     :categories="categories"
     :member-lens-active="props.memberLensActive"
-  />
+  >
+    <template #notices>
+      <DashboardErrorState
+        v-if="adminMenuLoadError !== null"
+        :error="adminMenuLoadError"
+        :title="$t('adminConsole.sidebarAdminMenu.loadError.title')"
+        :message="$t('adminConsole.sidebarAdminMenu.loadError.message')"
+        :show-retry="true"
+        testid="scope-sidebar-admin-menu-error"
+        @retry="retryAdminMenu"
+      />
+    </template>
+  </BaseSidebar>
 </template>

@@ -1,0 +1,10 @@
+-- CMP-261202-1548 V279.20261203043714 ロールバック手順（手動実行用、Flyway 自動実行されない）
+-- 配置場所: db/rollback/ 配下は Flyway スキャン対象外であり、手動コピー＆実行のテンプレートとして使用する。
+--
+-- 戻せるのは索引だけ。データの補正（終了済みシフト ToDo の COMPLETED 化・担当者行の追加）は戻さない:
+--   - 補正前の状態（どの ToDo が OPEN / IN_PROGRESS だったか、どの担当者行が無かったか）を記録していない
+--   - 補正後に本人が操作した行と区別できない
+--   - 戻すとマイ TODO から本人のシフト ToDo が消え、詳細・状態変更が 404 に戻る（是正前の欠陥の再発）
+--
+-- DROP INDEX idx_todos_status_shift_slot ON todos;
+-- DELETE FROM flyway_schema_history WHERE version = '279.20261203043714';

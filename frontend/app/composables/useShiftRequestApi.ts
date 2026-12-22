@@ -1,4 +1,5 @@
 import type {
+  AdminShiftRequestInputRequest,
   CreateShiftRequestRequest,
   ShiftRequestResponse,
   ShiftRequestSummaryResponse,
@@ -12,6 +13,7 @@ import type {
  * - `GET    /api/v1/shifts/requests`           希望一覧（管理者用、scheduleId クエリ必須）
  * - `GET    /api/v1/shifts/my/requests`        マイ希望一覧
  * - `POST   /api/v1/shifts/requests`           希望提出
+ * - `POST   /api/v1/shifts/requests/admin-input` シフト管理者によるメンバーの希望入力（CMP-261204-2259）
  * - `PATCH  /api/v1/shifts/requests/{id}`      希望更新
  * - `DELETE /api/v1/shifts/requests/{id}`      希望削除
  * - `GET    /api/v1/shifts/requests/summary`   提出サマリー
@@ -50,6 +52,20 @@ export function useShiftRequestApi() {
    */
   async function submitRequest(payload: CreateShiftRequestRequest): Promise<ShiftRequestResponse> {
     const res = await api<{ data: ShiftRequestResponse }>(`${BASE}/requests`, {
+      method: 'POST',
+      body: payload,
+    })
+    return res.data
+  }
+
+  /**
+   * シフト管理者がメンバーの希望を新規入力する（「管理者入力」。CMP-261204-2259）。
+   * 受付中（COLLECTING）・調整中（ADJUSTING）のシフト表だけ受け付ける。
+   * 既存の希望の変更・削除は {@link updateRequest}・{@link deleteRequest} を管理者が呼べば管理者入力として扱われる。
+   * @param payload 入力リクエスト
+   */
+  async function submitAdminInput(payload: AdminShiftRequestInputRequest): Promise<ShiftRequestResponse> {
+    const res = await api<{ data: ShiftRequestResponse }>(`${BASE}/requests/admin-input`, {
       method: 'POST',
       body: payload,
     })
@@ -97,6 +113,7 @@ export function useShiftRequestApi() {
     listRequests,
     listMyRequests,
     submitRequest,
+    submitAdminInput,
     updateRequest,
     deleteRequest,
     getRequestSummary,

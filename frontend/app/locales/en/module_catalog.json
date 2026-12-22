@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "QR Membership Card",
+      "description": "Issue QR code membership cards"
+    },
+    "payment": {
+      "name": "Payments",
+      "description": "Collect online payments and issue receipts"
+    },
+    "reservation": {
+      "name": "Reservations",
+      "description": "Book facilities and services"
+    },
+    "service_record": {
+      "name": "Service Records",
+      "description": "Manage treatment and service histories"
+    },
+    "equipment": {
+      "name": "Equipment",
+      "description": "Manage equipment and facilities"
+    },
+    "gallery": {
+      "name": "Gallery",
+      "description": "Share photos and videos"
+    },
+    "shift": {
+      "name": "Shift Management",
+      "description": "Create and manage shifts"
+    },
+    "voting": {
+      "name": "Voting",
+      "description": "Collect and tally votes and surveys, including proxy votes and authorizations"
+    },
+    "resident_register": {
+      "name": "Resident Registry",
+      "description": "Manage resident and member records"
+    },
+    "parking": {
+      "name": "Parking",
+      "description": "Assign and manage parking spaces"
+    },
+    "medical_record": {
+      "name": "Medical Records",
+      "description": "Manage medical and treatment records"
+    },
+    "gamification": {
+      "name": "Gamification",
+      "description": "Use points, badges, and rankings"
+    },
+    "knowledge_base": {
+      "name": "Knowledge Base",
+      "description": "Share knowledge with a wiki and FAQs"
+    },
+    "incident_management": {
+      "name": "Incident and Maintenance Management",
+      "description": "Manage incidents and maintenance schedules"
+    },
+    "webhook_api": {
+      "name": "Webhooks and External APIs",
+      "description": "Connect external services with webhooks and manage API keys"
+    },
+    "digital_signage": {
+      "name": "Digital Signage",
+      "description": "Manage digital signage"
+    },
+    "multilingual_content": {
+      "name": "Multilingual Content",
+      "description": "Manage and translate content in multiple languages"
+    },
+    "property_history": {
+      "name": "Property History",
+      "description": "Track renovations, repairs, incidents, and inspections for buildings and facilities"
+    },
+    "real_estate_disclosure": {
+      "name": "Real Estate Disclosure Documents",
+      "description": "Export property sale disclosure documents as PDF, Excel, or Word files"
+    },
+    "repair_longterm_plan": {
+      "name": "Long-Term Repair Planning",
+      "description": "Manage long-term repair plans, reserve fund simulations, a kanban board for comparative estimates, and handover PDFs"
+    },
+    "village": {
+      "name": "Village",
+      "description": "Connect communities across organizations and teams"
+    },
+    "tournament": {
+      "name": "Tournaments",
+      "description": "Organize and manage tournaments"
+    },
+    "event": {
+      "name": "Events",
+      "description": "Plan events and manage participation"
+    },
+    "budget": {
+      "name": "Budget Management",
+      "description": "Plan budgets and track spending and results"
+    },
+    "school_attendance": {
+      "name": "School Attendance",
+      "description": "Manage attendance and school activities"
+    },
+    "timetable": {
+      "name": "Timetables",
+      "description": "Create and manage timetables"
+    },
+    "recruitment": {
+      "name": "Recruitment",
+      "description": "Recruit members and participants and manage applications"
+    },
+    "job_matching": {
+      "name": "Job Matching",
+      "description": "Post jobs and match with applicants"
+    },
+    "committee": {
+      "name": "Committees",
+      "description": "Manage committees and boards"
+    },
+    "promotion": {
+      "name": "Promotions and Coupons",
+      "description": "Manage coupon and campaign distribution"
+    },
+    "point_card": {
+      "name": "Point Cards",
+      "description": "Issue point cards and manage points"
+    },
+    "blog_cms": {
+      "name": "Blog and CMS",
+      "description": "Create and publish blog posts and content"
+    },
+    "memo": {
+      "name": "Memos",
+      "description": "Save memos and quick notes"
+    },
+    "contact": {
+      "name": "Contacts and Inquiries",
+      "description": "Manage contacts and receive inquiries"
+    },
+    "social": {
+      "name": "Social",
+      "description": "Follow others and use the timeline"
+    },
+    "reflection": {
+      "name": "Reflections",
+      "description": "Record reflections on activities"
+    },
+    "family": {
+      "name": "Family and Household",
+      "description": "Manage family and household members"
+    },
+    "succession": {
+      "name": "Business Succession",
+      "description": "Manage succession plans and procedures"
+    },
+    "market": {
+      "name": "Market",
+      "description": "List, buy, and sell products"
+    },
+    "form": {
+      "name": "Forms and Applications",
+      "description": "Create forms and receive submissions"
+    },
+    "workflow": {
+      "name": "Application and Approval Workflows",
+      "description": "Manage application and approval workflows"
+    },
+    "ticket": {
+      "name": "Ticket Books and Sales",
+      "description": "Sell and manage the use of ticket books and tickets"
+    }
+  }
+}

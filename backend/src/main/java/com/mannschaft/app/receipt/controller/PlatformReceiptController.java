@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.receipt.dto.IssuerSettingsResponse;
 import com.mannschaft.app.receipt.dto.PageResponse;
@@ -39,6 +40,7 @@ import java.util.List;
  * 必ず併せて見直すこと。</p>
  */
 @AuthorizedByPathConfig("/api/v1/system-admin/**")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/system-admin")
 @Tag(name = "運営領収書", description = "F08.12 運営領収書・適格請求書発行（PLATFORM スコープ）")

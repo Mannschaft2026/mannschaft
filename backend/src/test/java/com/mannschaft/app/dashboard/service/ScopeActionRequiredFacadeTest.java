@@ -38,6 +38,10 @@ import static org.mockito.Mockito.verify;
 @DisplayName("ScopeActionRequiredFacade 単体テスト")
 class ScopeActionRequiredFacadeTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private CirculationService circulationService;
 

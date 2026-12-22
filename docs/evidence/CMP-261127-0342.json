@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-0342",
+  "scope": "app",
+  "implementation": {
+    "pr": 4945,
+    "sha": "3c7333df25b9092ff9c09aed113dd0c8b84fb137"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "テンプレ適用で apply-template API が呼ばれ成功通知が出る（setup 内で取得した composable を使う）",
+      "tests": [
+        {
+          "name": "RS-001 テンプレ適用で apply-template API が呼ばれ成功通知が出る",
+          "evidence": "frontend/tests/unit/pages/tournaments/roster-composable-in-setup.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "メンバー表の提出が成功・失敗とも画面に反映される",
+      "tests": [
+        {
+          "name": "RS-002 提出で PUT API が呼ばれ成功通知が出る / RS-003 提出 API 失敗時に失敗通知が出る",
+          "evidence": "frontend/tests/unit/pages/tournaments/roster-composable-in-setup.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "useNotification（PrimeVue Toast 注入）をクリック時（setup 外）に呼ばない。主催者側 rosters.vue も同様",
+      "tests": [
+        {
+          "name": "RS-004 / RS-005 / RS-006",
+          "evidence": "frontend/tests/unit/pages/tournaments/roster-composable-in-setup.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機でテンプレ適用ダイアログが開き適用 API が呼ばれ、提出で成功トーストが出て、Console に No PrimeVue Toast provided! が出ない",
+      "tests": [
+        {
+          "name": "実機E2E A・B",
+          "evidence": "docs/evidence/CMP-261127-2135-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45880142233
+    },
+    {
+      "runId": 45880142352
+    },
+    {
+      "runId": 45880142224
+    },
+    {
+      "runId": 45880142236
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4945"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2135-real.md",
+      "summary": "2026-12-01 main 16b87154、BE 8080・FE 3001、モックなし。提出→再提出・テンプレ上書き適用・権限横断を画面操作で確認、5xx 0 件。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2135-exploratory.md",
+      "summary": "住民3体の探索。範囲外の既存欠陥は CMP-261201-2239・CMP-261201-2240 へ起票。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "roster.vue の applyTemplate・submitRoster がクリック時に useMatchRoster を呼び No PrimeVue Toast provided! で API が送られない",
+      "test": "roster-composable-in-setup.spec.ts RS-001〜005",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4945",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/45880142233"
+    }
+  ]
+}

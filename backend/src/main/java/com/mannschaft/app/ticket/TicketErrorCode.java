@@ -93,7 +93,10 @@ public enum TicketErrorCode implements ErrorCode {
     STRIPE_API_ERROR("TICKET_027", "決済サービスとの通信に失敗しました", Severity.ERROR),
 
     /** 権限不足 */
-    INSUFFICIENT_PERMISSION("TICKET_028", "この操作に必要な権限がありません", Severity.WARN);
+    INSUFFICIENT_PERMISSION("TICKET_028", "この操作に必要な権限がありません", Severity.WARN),
+
+    /** 有効期限切れ（期限後の消化は不可） */
+    TICKET_EXPIRED("TICKET_029", "チケットの有効期限が切れています", Severity.WARN);
 
     private final String code;
     private final String message;

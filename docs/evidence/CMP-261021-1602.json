@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1602",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 4030,
+    "sha": "418b9f67677123cbe86d4adc1e9c5c617f9d3255",
+    "note": "L0-S の結論と §11.2 の確定DDL。L0-C の集計スクリプトは #4028（head 6fcb947585649ee0fa1b1d22257a83e0decab66b、マージ済み・失敗checkなし）。L0-M は計画書 §5.1.1 の裁可により計測スキップ（基準計測未完了・性能未実証のまま。計測成功扱いにしない）。"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "計画書 §5.1/§9.1 の L0-M について、基準計測未完了の裁可記録（計画 §5.1.1）がある",
+      "tests": [
+        { "name": "計画書 §5.1.1 L0-M計測スキップの限定裁可", "evidence": "docs/architecture/modular_monolith_boundary_debt_repayment.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "L0-S の確認1〜8 の結論と、確定DDL（計画書 §11.2）がそろう",
+      "tests": [
+        { "name": "L0-S Modulith スパイク 8項目の結論", "evidence": "docs/evidence/CMP-261021-1602-modulith-spike.md" },
+        { "name": "計画書 §11.2 Registry DDL", "evidence": "docs/architecture/modular_monolith_boundary_debt_repayment.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "L0-C の各ストア合計一致・空0 を検査する集計スクリプトがある",
+      "tests": [
+        { "name": "collect_archunit_debt の単体テスト", "evidence": "backend/scripts/test_collect_archunit_debt.py" },
+        { "name": "集計スクリプト", "evidence": "backend/scripts/collect_archunit_debt.py" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 39599150383 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4030"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "設計書・証跡ドキュメントと開発用スクリプトだけの変更で、画面・APIの挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "設計書・証跡ドキュメントと開発用スクリプトだけの変更で、利用者の導線を変えない"
+    }
+  },
+  "regressions": []
+}

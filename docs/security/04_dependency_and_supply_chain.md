@@ -108,7 +108,7 @@ updates:
 
 ### 4.3. picomatch の期限付き個別例外（2026-11-18）と、撤去済みの node-forge / braces 例外
 
-現状（2026-11-18〜）: **GHSA-fc5q-39xc-vjpf（picomatch <=4.0.7、extglob の ReDoS、CVSS 7.5）の1件のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-02T00:00:00Z に失効。2026-12-01 UTC 末日まで有効）に除外している。理由: `first_patched_version` が無く、npm の最新も 4.0.7 のため、更新・overrides では解消できない。picomatch はビルド時のファイル探索（tinyglobby / unplugin / vite / nuxt 等）にだけ使われ、本番で利用者入力の glob を受けない。`@dxup/nuxt` 等の high はすべてこの1件が伝播したもの。除外は GHSA 単位で、別の high/critical advisory が1つでも混ざれば従来どおり拒否する。修正版が出たら更新して本例外を撤去する（追跡: CMP-261118-0628）。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。
+現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-31T00:00:00Z に失効。2026-12-30 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。2026-12-16 マスター承認で期限を 2026-12-30 まで延長（上流の node-pre-gyp 2.0.3 / @vercel/nft 1.11.23 は 2026-12-16 時点で tar 7 系のまま）。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
 
 （以下は撤去済みの旧例外の記録）
 旧状態: 監査例外の仕組み（`EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。
@@ -154,6 +154,22 @@ Webhook の URL は Zod 4 により前後の空白と ASCII tab/CR/LF を除い�
 正規 `npm ci` / `npm ls`、全体 lint と8GBヒープの型検査、実 `useForm` 7件と監査関連の Node 回帰27件を確認した。実監査では Zod・旧 adapter・happy-dom の finding は消失したが、当初はnode-forgeの例外期限切れで監査ゲートが赤だった。node-forge の例外は後に撤去した（§4.3）。全量 Vitest の fixture 補完再試行と既存 SSR の5件 skip を含む検証記録は `docs/task-list.md` の CMP-261024-0528 に記載する。
 
 解除条件は、公式の安定版 adapter が修正済み Zod 4 と互換であり、初期値/default/reset・非同期検証・送信出力・エラーの契約試験と実機確認を通過すること。その時にこの互換層を撤去する。版指定や単体試験だけで出荷済みとは扱わず、正規 `npm ci`、`npm ls`、実監査、lint/typecheck、既存フォームの回帰と実機試験の結果を別途記録する。監査例外の追加や閾値緩和は行わない。
+
+### 4.8. Nitro/MLLY の限定モジュール解決補正（2026-11-12）
+
+Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が `fileURLToPath` の native 逆slashと正規化済みidを直接比較し、主entry/公開subpathの一致を見失う。また MLLY 1.8.2 の `lookupNodeModuleSubpath` は対象fileに近い入れ子manifestを読み、Vue の root exports から正式な `./server-renderer` を逆引きできない。この2点だけを `frontend/scripts/patch-nitro-module-resolution.mjs` で補正する。Nitroは返却pathを既存の `normalize` へ通し、MLLYはparse済みのdir/nameでroot package.jsonを読む（CJS/ESM双方）。非公開 `vue/server-renderer/index.mjs` を公開したり、exportsの制限を迂回したりしない。
+
+| 対象（版） | 公式配布物SHA256 | 補正後SHA256 |
+|---|---|---|
+| nitropack 2.13.4 `dist/rollup/index.mjs` | `847ad3149fd532c8241293de7d8d08b1b181fe2ddc4793f1b1add59c4ad5a5ae` | `fad016c0a5be7bbf31874aee444272e02807ceab06107c942cfe7f61aee743aa` |
+| mlly 1.8.2 `dist/index.cjs` | `5eff0719b8c589ec720f013928a4b61063077b6220e5babc6133d81febf8d901` | `280232f73546025e6cb314bd618b0b0798e883fa78a0cffd7d129c62cd4cd0c1` |
+| mlly 1.8.2 `dist/index.mjs` | `170c8b21a62adf2803ad08305b5b7d1c0ad1c45db35136f5ffaa4572bf961656` | `a828dca32ee48caad4a6fe14c4d699ddbb5e305cc99e777d25ceef6030963612` |
+
+正規npm ci（Node 22.23.2/npm 10.9.8）のintegrity検証を通った対象bytesからSHAを採取し、lockは変更しない。3対象を固定版・全byteSHA・唯一一致置換・補正後SHAで限定し、同一適用済みbytesだけ冪等とする。所有frontendの実dirを起点とし、任意path引数・symlinkを拒否する。全対象を事前検証し、未知版/bytesが1つでもあれば全無書込。途中write失敗や書込後SHA不一致は非0となり、postinstallの `&& nuxt prepare` へ進まない。既存DevTools補正の後に実行し、Docker依存stageのCOPYと既存FE CIのNode回帰試験にも接続する。依存版・lock・SSR/CSP/auth・監査閾値/例外は変更しない。
+
+回帰は実MLLYのCJS/ESM公開APIでroot exports逆引き・公開guessの同一実file・主entry・非公開subpath拒否を検査する。Nitroは実配布物のtryResolveを切り出し、Windowsの実native pathと正規化済みidの一致を検査する。Linux上の逆slash合成境界試験は実Windows試験と区別する。固定bytesの唯一置換/冪等と、最終対象の未知bytes・後段版不一致・linkでの先行対象無書込も検査する。代表条件 `node/import/production` の単体回帰は実builderの全条件やbuild完走の証明ではない。標準SSR production build終端、実BE/FE/DBを使う権限横断UI、実機後のfresh3、独立検分とCIは別途必要で、単体GREENだけでは戦役完了としない（CMP-261112-0158）。
+
+解除条件は公式の安定版Nitro/MLLYが両原因を解消し、公開API回帰とWindows標準SSR production build・実機・CIを通ること。その時にhelper/test・postinstall挿入・Docker COPYを除去し、CIの試験列挙を更新する。版やSHAの検査を緩めて更新を通す運用は行わない。
 
 ## 5. 脆弱性対応フロー
 

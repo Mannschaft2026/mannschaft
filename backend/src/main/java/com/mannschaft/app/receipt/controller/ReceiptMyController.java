@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptArchiveKind;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.AnnualSummaryResponse;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
  *   <li>GET /api/v1/my/receipts/annual-summary  — 年間サマリー</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/my/receipts")
 @Tag(name = "領収書マイページ", description = "F08.4 自分宛の領収書取得")

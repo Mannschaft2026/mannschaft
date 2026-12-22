@@ -41,6 +41,10 @@ import static org.mockito.Mockito.verify;
 @DisplayName("AuthRegistrationService - F01.9 birth_date / 未成年判定")
 class AuthRegistrationServiceBirthDateTest {
 
+    // 年齢判定の現在時刻。BirthDate 系の verifyEmail は現在の実時刻で判定する（境界の固定は AuthRegistrationServiceTest）
+    @Mock
+    private java.time.Clock clock;
+
     @InjectMocks
     private AuthRegistrationService authRegistrationService;
 
@@ -156,6 +160,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));
@@ -188,6 +193,7 @@ class AuthRegistrationServiceBirthDateTest {
             // given
             Long userId = 1L;
             String rawToken = "rawToken";
+            given(clock.instant()).willReturn(java.time.Instant.parse("2026-12-02T03:00:00Z"));
             given(authTokenService.hashToken(rawToken)).willReturn("hashedToken");
             given(emailVerificationTokenRepository.findByTokenHash("hashedToken"))
                     .willReturn(Optional.of(buildVerificationToken(userId)));
@@ -238,12 +244,15 @@ class AuthRegistrationServiceBirthDateTest {
                     .birthDate(null)
                     .build();
             given(userRepository.findById(userId)).willReturn(Optional.of(oldUser));
+            var verifiedAt = java.time.Instant.parse("2026-12-15T01:00:00Z");
+            given(clock.instant()).willReturn(verifiedAt);
 
             // when
             authRegistrationService.verifyEmail(rawToken);
 
             // then: ACTIVE に遷移（移行期の旧アカウントはそのまま通す）
             assertThat(oldUser.getStatus()).isEqualTo(UserEntity.UserStatus.ACTIVE);
+            assertThat(oldUser.getEmailVerifiedAt()).isEqualTo(verifiedAt);
         }
     }
 }

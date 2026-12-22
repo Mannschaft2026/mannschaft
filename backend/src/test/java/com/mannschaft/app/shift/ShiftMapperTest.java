@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -53,9 +54,10 @@ class ShiftMapperTest {
                     .teamId(10L).title("3月シフト")
                     .periodType(ShiftPeriodType.WEEKLY)
                     .startDate(LocalDate.of(2026, 3, 1)).endDate(LocalDate.of(2026, 3, 31))
-                    .status(ShiftScheduleStatus.DRAFT).note("備考テスト").build();
+                    .status(ShiftScheduleStatus.DRAFT).note("備考テスト").version(7L).build();
             ShiftScheduleResponse response = mapper.toScheduleResponse(entity);
             assertThat(response).isNotNull();
+            assertThat(response.getVersion()).isEqualTo(7L);
             assertThat(response.getContent().periodType()).isEqualTo("WEEKLY");
             assertThat(response.getStatus().status()).isEqualTo("DRAFT");
         }
@@ -72,7 +74,7 @@ class ShiftMapperTest {
             ShiftScheduleEntity entity = ShiftScheduleEntity.builder()
                     .teamId(1L).title("月次").periodType(ShiftPeriodType.MONTHLY)
                     .startDate(LocalDate.of(2026, 4, 1)).endDate(LocalDate.of(2026, 4, 30))
-                    .status(ShiftScheduleStatus.PUBLISHED).build();
+                    .status(ShiftScheduleStatus.PUBLISHED).publishedAt(LocalDateTime.of(2026, 3, 20, 10, 0)).build();
             assertThat(mapper.toScheduleResponse(entity).getContent().periodType()).isEqualTo("MONTHLY");
         }
     }

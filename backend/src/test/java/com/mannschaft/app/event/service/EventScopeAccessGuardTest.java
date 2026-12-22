@@ -3,6 +3,7 @@ package com.mannschaft.app.event.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.entity.EventEntity;
@@ -16,7 +17,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 /**
  * {@link EventScopeAccessGuard} ドメイン単体テスト（F03.8 イベント詳細 IDOR 根治）。
@@ -39,6 +43,8 @@ class EventScopeAccessGuardTest {
     private EventService eventService;
     @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private EventScopeAccessGuard guard;
@@ -64,7 +70,8 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("別チームIDで他チームのイベントを引くと 404 EVENT_NOT_FOUND（IDOR 秘匿）")
         void mismatchedTeamId_throws404() {
-            // URL は teams/304 だがイベントは team303 帰属 → 帰属不一致
+            // URL は teams/304 だがイベントは team303 帰属 → 帰属不一致（URL のチームの閲覧権は持つ）
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, OTHER_TEAM_ID, "TEAM")).willReturn(true);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
 
             assertThatThrownBy(() -> guard.requireScopeMember(
@@ -90,15 +97,31 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("帰属一致でも非メンバーなら 403 COMMON_002")
         void belongsButNotMember_throws403() {
-            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireScopeMember(
                     USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_002);
+            // 閲覧上限の拒否はイベントの存在確認より先（不在 ID と応答が分かれない。CMP-261124-0159 PR-W9）
+            verify(eventService, never()).findEventOrThrow(any());
+        }
+
+        @Test
+        @DisplayName("非公開チームの在籍サポーター（親チーム上限越え）は、存在するイベントでも不在のイベントでも同じ 403")
+        void cappedSupporter_sameResponseForExistingAndAbsentEvent() {
+            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            for (Long eventId : new Long[]{EVENT_ID, 999_999L}) {
+                assertThatThrownBy(() -> guard.requireScopeMember(USER_ID, EventScopeType.TEAM, TEAM_ID, eventId))
+                        .isInstanceOf(BusinessException.class)
+                        .extracting(e -> ((BusinessException) e).getErrorCode())
+                        .isEqualTo(CommonErrorCode.COMMON_002);
+            }
+            verify(eventService, never()).findEventOrThrow(any());
         }
 
         @Test
@@ -107,7 +130,7 @@ class EventScopeAccessGuardTest {
             EventEntity event = teamEvent(TEAM_ID);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             EventEntity result = guard.requireScopeMember(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
 
@@ -129,13 +152,29 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("未認証（userId=null）は 403")
         void nullUser_throws403() {
-            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-
             assertThatThrownBy(() -> guard.requireScopeMember(
                     null, EventScopeType.TEAM, TEAM_ID, EVENT_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    @Nested
+    @DisplayName("requireScopeMember（組織スコープは従来の確認順）")
+    class RequireScopeMemberOrganization {
+
+        @Test
+        @DisplayName("組織の非所属者が別スコープのイベントを指定すると、従来どおり 404 EVENT_NOT_FOUND（在籍判定へ進まない）")
+        void organization_mismatch_stays404() {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
+
+            assertThatThrownBy(() -> guard.requireScopeMember(
+                    USER_ID, EventScopeType.ORGANIZATION, TEAM_ID, EVENT_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(EventErrorCode.EVENT_NOT_FOUND);
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(any(), any(), any());
         }
     }
 
@@ -194,7 +233,7 @@ class EventScopeAccessGuardTest {
         void requireMemberByEventId_notMember_throws403() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireMemberByEventId(USER_ID, EVENT_ID))
                     .isInstanceOf(BusinessException.class)
@@ -208,7 +247,7 @@ class EventScopeAccessGuardTest {
             EventEntity event = teamEvent(TEAM_ID);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
             given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
-            given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             EventEntity result = guard.requireMemberByEventId(USER_ID, EVENT_ID);
 
@@ -263,6 +302,25 @@ class EventScopeAccessGuardTest {
             EventEntity result = guard.requireAdminByEventId(USER_ID, EVENT_ID);
 
             assertThat(result).isSameAs(event);
+        }
+    }
+
+    /** CMP-261124-0159 PR-W9: チャット連携の在籍判定に親チーム上限を課す（管理者向けの閲覧の上限は Controller が課す）。 */
+    @Nested
+    @DisplayName("PR-W9 親チーム上限（isEventScopeMember）")
+    class ParentTeamCap {
+
+        @Test
+        @DisplayName("isEventScopeMember（チャット用）: 在籍の判定は共通の門を通る（上限越えは false）")
+        void isEventScopeMember_usesGate() {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
+            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertThat(guard.isEventScopeMember(USER_ID, EVENT_ID)).isFalse();
+
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            assertThat(guard.isEventScopeMember(USER_ID, EVENT_ID)).isTrue();
         }
     }
 }

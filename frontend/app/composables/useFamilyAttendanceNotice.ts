@@ -103,7 +103,9 @@ export function useFamilyAttendanceNoticeForm() {
   async function loadMyNotices(from: string, to: string): Promise<void> {
     historyLoading.value = true
     try {
-      myNotices.value = await api.getMyNotices(from, to)
+      const notices = await api.getMyNotices(from, to)
+      // 履歴は出欠対象日ではなく送信日時（APIのISO日時）を基準にする。
+      myNotices.value = [...notices].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)
     } catch {
       notifyError(t('school.familyNotice.title'))
     } finally {

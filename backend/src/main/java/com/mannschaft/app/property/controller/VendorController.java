@@ -1,9 +1,11 @@
 package com.mannschaft.app.property.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.property.VendorCategory;
 import com.mannschaft.app.property.dto.VendorRequest;
 import com.mannschaft.app.property.dto.VendorResponse;
@@ -47,6 +49,7 @@ import java.util.List;
  * BOLA（IDOR）防止は従来どおり {@code VendorService} 側の
  * {@code ensureScopeMatches}（scope 不一致は PROPERTY_005 で存在秘匿）に委ねる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scope}/{scopeId}/vendors")
 @RequiredArgsConstructor
@@ -54,6 +57,8 @@ public class VendorController {
 
     private final VendorService vendorService;
     private final AccessControlService accessControlService;
+
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // =========================================================================
     // 一覧 / 検索
@@ -186,7 +191,7 @@ public class VendorController {
         if ("ORGANIZATION".equals(scopeType)) {
             accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
         } else {
-            accessControlService.checkMembership(userId, scopeId, scopeType);
+            scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
         }
     }
 

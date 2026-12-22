@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1046",
+  "scope": "app",
+  "implementation": {
+    "pr": 5264,
+    "sha": "bc75831a1afb898fb6f372645ad3fe7d83573cf4",
+    "note": "sha は実装 PR #5264 の head（完了証拠ゲートは PR head SHA と照合する）。main 上の squash commit は 9fef89d5c437fa9f9a65f484f5cc20be4a514447"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作者とそのスコープ（チーム・組織）の ADMIN・DEPUTY_ADMIN だけが GET /api/v1/blog/posts/{id}/edit-source で 200 になり、閲覧不可（他チームの ADMIN・MEMBER・部外者・別スコープの組織 ADMIN）は 404 CMS_001、閲覧可だが書込不可（SYSTEM_ADMIN のみ）は 403、未ログインは 401。本文の署名 URL は解決せず生キーで返し、audit.version を含む",
+      "tests": [
+        {
+          "name": "BlogPostEditSourceIT（18 件: 作者・ADMIN・DEPUTY_ADMIN は 200、他チームの ADMIN・組織 ADMIN・MEMBER・部外者・SYSTEM_ADMIN のみは 404/403、未ログインは 401、論理削除は 404、アーカイブ済みチームでも作者と ADMIN は 200、生のメディアキー）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostEditSourceIT.java"
+        },
+        {
+          "name": "BlogPostControllerTest（edit-source の委譲）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "編集画面は edit-source で取得し、作者以外には公開ページ表示トグルを出さず案内文を出す。セルフレビュー欄は作者以外に出さない",
+      "tests": [
+        {
+          "name": "blogEdit.edit-source.spec.ts（取得先、作者以外にトグルとセルフレビュー欄が出ないこと）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.edit-source.spec.ts"
+        },
+        {
+          "name": "blogEdit.version-wiring.spec.ts（version を PUT・自動保存へ送る配線）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "BlogPostList が管理者にも編集ボタンを出す（記事ごとに BE の canWrite と同じスコープ判定）。チーム・組織のブログ一覧の canManage を canManageScope に替え、SYSTEM_ADMIN だけでは管理ボタンが出ない",
+      "tests": [
+        {
+          "name": "BlogPostList.spec.ts（管理者に編集ボタン、記事ごとの判定）",
+          "evidence": "frontend/app/components/blog/BlogPostList.spec.ts"
+        },
+        {
+          "name": "teamOrgBlog.can-manage.spec.ts（SYSTEM_ADMIN だけを持つ者に管理ボタンが出ない）",
+          "evidence": "frontend/tests/unit/pages/teamOrgBlog.can-manage.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機で、管理者が一覧の編集ボタンから他人の記事の編集画面へ到達し、編集・保存できる。権限のない者は URL 直打ちでも編集できない（ロール横断）",
+      "tests": [
+        {
+          "name": "実機 E2E（モックなし・Chromium）。ロール×操作の結果表は実機記録に記載",
+          "evidence": "docs/evidence/CMP-261202-1046-real.md"
+        },
+        {
+          "name": "E2E BLOG-IMG-01 を edit-source の検証へ置き換え（CI の実装 PR head の Frontend — E2E は success）",
+          "evidence": "frontend/tests/e2e/real/blog/blog-body-image-signed-url.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "新設 API を ApiGate の台帳に反映する（BlogPostController 15 から 16、総数 3785 から 3786）",
+      "tests": [
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47346668952, "note": "実装 PR head bc75831 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47346668927, "note": "Frontend — CI (PR Check) success" },
+    { "runId": 47346668901, "note": "Frontend — E2E (PR Check) success" },
+    { "runId": 47346669252, "note": "PR 軽量検査 success" },
+    { "runId": 47346668951, "note": "OpenAPI Drift Check success" },
+    { "runId": 47346669042, "note": "ER Diagram Drift Check success" },
+    { "runId": 47346668915, "note": "型定義自動生成チェック success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5264"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1046-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1046-real.md"
+    }
+  },
+  "regressions": []
+}

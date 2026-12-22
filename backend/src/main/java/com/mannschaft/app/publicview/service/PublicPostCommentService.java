@@ -2,9 +2,6 @@ package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.cms.PostStatus;
-import com.mannschaft.app.cms.Visibility;
-import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
@@ -19,7 +16,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -50,35 +46,33 @@ public class PublicPostCommentService {
     private final UserRepository userRepository;
 
     /**
-     * 指定した投稿のコメント一覧を取得する（未ログインでも取得可能）。
+     * 指定した投稿のコメント行を取得する（未ログインでも取得可能）。
      *
      * <p>投稿が {@code public_visible=true} かつ {@code status=PUBLISHED} かつ
      * {@code visibility=PUBLIC} でない場合は {@link PublicViewErrorCode#PUBLIC_008}（404）を返す。</p>
+     *
+     * <p><b>作者は照会しない</b>（CMP-261218-1621）: 作者の表示名・有効判定と閲覧者の {@code mine} は、
+     * 本取引が閉じた後に {@link PublicPostCommentResponseAssembler} が auth の窓口で一括照会して組み立てる
+     * （publicview の取引の中から auth を呼ばない。D-3T）。返す行の作者 ID は応答に載せないこと。</p>
      *
      * <p>TODO: publicview → cms クロスドメイン参照。将来はイベント駆動化候補。</p>
      *
      * @param postId   対象 BlogPost の ID
      * @param pageable ページネーション
-     * @return 有効なコメントのページ（作成日時 ASC）
+     * @return 有効なコメント行のページ（作成日時 ASC）
      * @throws BusinessException 投稿が存在しないか非公開（{@link PublicViewErrorCode#PUBLIC_008}、404 へ正規化）
      */
     @Transactional(readOnly = true)
-    public Page<PublicPostCommentResponse> getComments(Long postId, Pageable pageable) {
+    public Page<PublicPostCommentRow> getComments(Long postId, Pageable pageable) {
         // 投稿の存在確認（public_visible=true かつ visibility=PUBLIC かつ status=PUBLISHED）
         validatePublicPost(postId);
 
-        Page<PublicPostCommentEntity> comments = commentRepository.findActiveByPostId(postId, pageable);
-        if (comments.isEmpty()) {
-            return comments.map(comment -> toResponse(comment, "退会済みユーザー"));
-        }
-
-        Map<Long, String> authorNames = userRepository.findNameMapByIdIn(comments.stream()
-                .map(PublicPostCommentEntity::getAuthorId)
-                .collect(java.util.stream.Collectors.toSet()));
-        return comments.map(comment -> toResponse(
-                comment,
-                authorNames.getOrDefault(comment.getAuthorId(), "退会済みユーザー")
-        ));
+        return commentRepository.findActiveByPostId(postId, pageable)
+                .map(comment -> new PublicPostCommentRow(
+                        comment.getId().toString(),
+                        comment.getAuthorId(),
+                        comment.getContent(),
+                        comment.getCreatedAt()));
     }
 
     /**
@@ -117,7 +111,13 @@ public class PublicPostCommentService {
         log.debug("コメントを投稿しました: commentId={}, postId={}, authorId={}",
                 saved.getId(), postId, authorId);
 
-        return toResponse(saved, author.getDisplayName());
+        // 投稿者は直前に有効（users 行あり・未退会）であることを確認済みの本人なので mine=true
+        return new PublicPostCommentResponse(
+                saved.getId().toString(),
+                author.getDisplayName(),
+                saved.getContent(),
+                saved.getCreatedAt(),
+                true);
     }
 
     /**
@@ -159,24 +159,9 @@ public class PublicPostCommentService {
      */
     private void validatePublicPost(Long postId) {
         // TODO: publicview → cms クロスドメイン参照
-        BlogPostEntity post = blogPostRepository.findById(postId)
-                .orElseThrow(() -> new BusinessException(PublicViewErrorCode.PUBLIC_008));
-
-        if (post.getVisibility() != Visibility.PUBLIC
-                || post.getStatus() != PostStatus.PUBLISHED
-                || !post.isPublicVisible()) {
+        // CMP-261124-0159: 公開条件と「非公開チームの記事ではないこと」（不在の記事と同一応答）を cms 側の 1 本の判定に委ねる。
+        if (!blogPostRepository.isPubliclyCommentable(postId)) {
             throw new BusinessException(PublicViewErrorCode.PUBLIC_008);
         }
-    }
-
-    /** コメントエンティティをレスポンス DTO に変換する（著者名を引数で受取）。 */
-    private PublicPostCommentResponse toResponse(PublicPostCommentEntity comment, String authorDisplayName) {
-        return new PublicPostCommentResponse(
-                comment.getId().toString(),
-                comment.getAuthorId(),
-                authorDisplayName,
-                comment.getContent(),
-                comment.getCreatedAt()
-        );
     }
 }

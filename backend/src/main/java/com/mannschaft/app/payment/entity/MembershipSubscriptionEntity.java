@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.entity;
 
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import com.mannschaft.app.payment.BillingInterval;
+import com.mannschaft.app.payment.MembershipSubscriptionCancelReason;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import jakarta.persistence.Column;
@@ -171,6 +172,30 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
     @Builder.Default
     private Boolean cancelAtPeriodEnd = false;
 
+    /**
+     * 期末解約の由来（{@code cancel_reason}・CMP-261203-1520）。{@code cancel_at_period_end=false} のときは常に NULL。
+     * 本人の明示解約（USER）は上書きしない。
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", length = 32)
+    private MembershipSubscriptionCancelReason cancelReason;
+
+    /**
+     * 適格喪失の期末解約を Stripe へ発行する意図（{@code eligibility_cancel_intent_id}・CMP-261203-1520 S1/S2）。
+     * 発行の<b>前</b>に永続化し、DB 確定（または適格に戻って Stripe を揃えたとき）に NULL へ戻す。
+     * Stripe の冪等キーの世代にもなる。
+     */
+    @Column(name = "eligibility_cancel_intent_id", columnDefinition = "BINARY(16)")
+    private UUID eligibilityCancelIntentId;
+
+    /**
+     * 利用者（払い手本人・後見保護者）の期末解約を Stripe へ発行する意図（{@code user_cancel_intent_id}・CMP-261203-2043）。
+     * 発行の<b>前</b>に永続化し、DB 確定（USER の予約の反映）で NULL へ戻す。Stripe の冪等キー {@code sub-cancel-{意図}} の
+     * 世代にもなる（再試行は同じ意図を使い回して同じキーで収束する）。UUIDv7 なので作成時刻を内包する。
+     */
+    @Column(name = "user_cancel_intent_id", columnDefinition = "BINARY(16)")
+    private UUID userCancelIntentId;
+
     /** CANCELLED 遷移日時。 */
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
@@ -274,23 +299,82 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
     }
 
     /**
-     * 期末解約を予約する（cancel_at_period_end=true）。期末まで利用可・日割り返金なし・期末前は再有効化可。
+     * 期末解約を予約する（cancel_at_period_end=true）。期末まで利用可・日割り返金なし。
      *
-     * <p>ACTIVE/PAST_DUE のみ予約可（02_api §4.1）。それ以外（PENDING/CANCELLED/EXPIRED）は不正。</p>
+     * <p>ACTIVE/PAST_DUE のみ予約可（02_api §4.1）。それ以外（PENDING/CANCELLED/EXPIRED）は不正。
+     * 期末前の再有効化は払い手退会の取消（{@link MembershipSubscriptionCancelReason#PAYER_WITHDRAWAL}）だけが行える。</p>
      *
+     * @param reason 予約の由来（非 null）
      * @throws IllegalStateException ACTIVE/PAST_DUE 以外から呼んだ場合
      */
-    public void scheduleCancelAtPeriodEnd() {
+    public void scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason reason) {
+        if (reason == null) {
+            throw new IllegalArgumentException("期末解約の由来（cancelReason）は必須です");
+        }
         if (this.status != MembershipSubscriptionStatus.ACTIVE
                 && this.status != MembershipSubscriptionStatus.PAST_DUE) {
             throw new IllegalStateException(
                     "ACTIVE/PAST_DUE のみ期末解約を予約できます（現状態=" + this.status + "）");
         }
         this.cancelAtPeriodEnd = true;
+        this.cancelReason = reason;
     }
 
     /**
-     * 期末解約の予約を取り消す（再有効化・期末前のみ）。
+     * 受益者の適格喪失（{@link MembershipSubscriptionCancelReason#ELIGIBILITY_LOST}）を反映する（CMP-261203-1520）。
+     *
+     * <ul>
+     *   <li>未予約 → 期末解約を予約し由来を ELIGIBILITY_LOST にする。</li>
+     *   <li>予約済みで由来が PAYER_WITHDRAWAL（または不明の NULL）→ 由来だけを ELIGIBILITY_LOST へ上書きする。
+     *       払い手の退会取消で予約が戻らないようにするため（再加入は新規加入）。</li>
+     *   <li>予約済みで由来が USER → 本人の明示解約を尊重し何もしない。</li>
+     *   <li>予約済みで由来が既に ELIGIBILITY_LOST → 何もしない（冪等）。</li>
+     * </ul>
+     *
+     * @return 状態を変えた（通知すべき）なら true
+     * @throws IllegalStateException 未予約で ACTIVE/PAST_DUE 以外から呼んだ場合
+     */
+    public boolean applyEligibilityLoss() {
+        if (!Boolean.TRUE.equals(this.cancelAtPeriodEnd)) {
+            scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+            return true;
+        }
+        if (this.cancelReason == MembershipSubscriptionCancelReason.USER
+                || this.cancelReason == MembershipSubscriptionCancelReason.ELIGIBILITY_LOST) {
+            return false;
+        }
+        this.cancelReason = MembershipSubscriptionCancelReason.ELIGIBILITY_LOST;
+        return true;
+    }
+
+    /** 適格喪失の期末解約を Stripe へ発行する意図を記録する（発行の前に永続化する）。 */
+    public void recordEligibilityCancelIntent(UUID intentId) {
+        if (intentId == null) {
+            throw new IllegalArgumentException("意図の ID は必須です");
+        }
+        this.eligibilityCancelIntentId = intentId;
+    }
+
+    /** 発行の意図を消す（DB 確定、または適格に戻って Stripe を揃えたあと）。 */
+    public void clearEligibilityCancelIntent() {
+        this.eligibilityCancelIntentId = null;
+    }
+
+    /** 利用者の期末解約を Stripe へ発行する意図を記録する（発行の前に永続化する・CMP-261203-2043）。 */
+    public void recordUserCancelIntent(UUID intentId) {
+        if (intentId == null) {
+            throw new IllegalArgumentException("意図の ID は必須です");
+        }
+        this.userCancelIntentId = intentId;
+    }
+
+    /** 利用者の期末解約の意図を消す（DB 確定、または Stripe が予約しないまま期限を過ぎたとき）。 */
+    public void clearUserCancelIntent() {
+        this.userCancelIntentId = null;
+    }
+
+    /**
+     * 期末解約の予約を取り消す（払い手退会の取消による復旧のみ）。由来も NULL に戻す。
      *
      * @throws IllegalStateException 期末解約が予約されていない場合
      */
@@ -299,6 +383,7 @@ public class MembershipSubscriptionEntity extends UuidV7Entity {
             throw new IllegalStateException("期末解約が予約されていません");
         }
         this.cancelAtPeriodEnd = false;
+        this.cancelReason = null;
     }
 
     /**

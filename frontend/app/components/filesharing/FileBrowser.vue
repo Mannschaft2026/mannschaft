@@ -81,7 +81,7 @@ async function loadFolder(folderId: number | null) {
       currentFolderId.value = null
     }
   } catch {
-    showError('フォルダの読み込みに失敗しました')
+    showError(t('file_sharing.browser.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -92,7 +92,7 @@ async function onDownload(file: SharedFile) {
     const res = await getDownloadUrl(file.id)
     window.open(res.data.downloadUrl, '_blank')
   } catch {
-    showError('ダウンロードに失敗しました')
+    showError(t('file_sharing.browser.downloadFailed'))
   }
 }
 
@@ -100,9 +100,9 @@ async function onDeleteFile(file: SharedFile) {
   try {
     await deleteFile(file.id)
     files.value = files.value.filter(f => f.id !== file.id)
-    showSuccess('ファイルを削除しました')
+    showSuccess(t('file_sharing.browser.fileDeleted'))
   } catch {
-    showError('削除に失敗しました')
+    showError(t('file_sharing.browser.deleteFailed'))
   }
 }
 
@@ -131,14 +131,14 @@ async function onCreateFolder() {
         ...security,
       })
     }
-    showSuccess('フォルダを作成しました')
+    showSuccess(t('file_sharing.browser.folderCreated'))
     showNewFolderDialog.value = false
     newFolderName.value = ''
     newFolderMinRole.value = null
     newFolderDownloadDisabled.value = false
     loadFolder(currentFolderId.value)
   } catch {
-    showError('作成に失敗しました')
+    showError(t('file_sharing.browser.createFailed'))
   }
 }
 
@@ -228,7 +228,7 @@ onMounted(() => loadFolder(null))
   <div>
     <!-- ブレッドクラム -->
     <div class="mb-4 flex items-center gap-2 text-sm">
-      <button class="text-primary hover:underline" @click="loadFolder(null)">ルート</button>
+      <button class="text-primary hover:underline" @click="loadFolder(null)">{{ t('file_sharing.browser.root') }}</button>
       <template v-for="bc in breadcrumbs" :key="bc.id">
         <i class="pi pi-chevron-right text-xs text-surface-400" />
         <button class="text-primary hover:underline" @click="loadFolder(bc.id)">{{ bc.name }}</button>
@@ -237,7 +237,7 @@ onMounted(() => loadFolder(null))
 
     <!-- アクション -->
     <div class="mb-4 flex items-center gap-2">
-      <Button label="フォルダ作成" icon="pi pi-folder-plus" text size="small" @click="showNewFolderDialog = true" />
+      <Button :label="t('file_sharing.browser.createFolder')" icon="pi pi-folder-plus" text size="small" @click="showNewFolderDialog = true" />
       <Button
         :label="t('settings.fileBrowser.upload_button')"
         icon="pi pi-upload"
@@ -283,7 +283,7 @@ onMounted(() => loadFolder(null))
         <div class="min-w-0 flex-1">
           <p class="text-sm font-medium">{{ folder.name }}</p>
           <div class="flex items-center gap-2">
-            <p class="text-xs text-surface-400">{{ folder.fileCount }}ファイル</p>
+            <p class="text-xs text-surface-400">{{ t('file_sharing.browser.fileCount', { count: folder.fileCount }) }}</p>
             <Tag
               v-if="roleLabel(folder.minVisibleRole)"
               :value="roleLabel(folder.minVisibleRole) ?? ''"
@@ -362,14 +362,14 @@ onMounted(() => loadFolder(null))
 
       <div v-if="folders.length === 0 && files.length === 0" class="py-12 text-center">
         <i class="pi pi-folder-open mb-3 text-4xl text-surface-300" />
-        <p class="text-surface-400">ファイルがありません</p>
+        <p class="text-surface-400">{{ t('file_sharing.browser.empty') }}</p>
       </div>
     </div>
 
     <!-- 新規フォルダダイアログ -->
-    <Dialog v-model:visible="showNewFolderDialog" header="フォルダ作成" modal class="w-full max-w-md">
+    <Dialog v-model:visible="showNewFolderDialog" :header="t('file_sharing.browser.createFolder')" modal class="w-full max-w-md">
       <div class="flex flex-col gap-4">
-        <InputText v-model="newFolderName" class="w-full" placeholder="フォルダ名" />
+        <InputText v-model="newFolderName" class="w-full" :placeholder="t('file_sharing.browser.folderNamePlaceholder')" />
         <!-- F05.5 (B/C) セキュリティ設定 -->
         <FileSecurityFields
           v-model:min-visible-role="newFolderMinRole"

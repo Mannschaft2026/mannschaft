@@ -3,6 +3,7 @@ package com.mannschaft.app.skill.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.skill.SkillMapper;
 import com.mannschaft.app.skill.dto.CreateSkillCategoryRequest;
 import com.mannschaft.app.skill.dto.SkillCategoryResponse;
@@ -28,6 +29,7 @@ import java.util.List;
  * スキルカテゴリ管理コントローラー。
  * チームスコープのスキルカテゴリの一覧取得・作成・更新・削除を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor

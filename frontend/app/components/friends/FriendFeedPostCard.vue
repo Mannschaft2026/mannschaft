@@ -8,11 +8,14 @@ const props = defineProps<{
     content: string
     createdAt: string
     isForwarded?: boolean
+    canRevoke?: boolean
   }
+  revoking?: boolean
 }>()
 
 const emit = defineEmits<{
   forward: [postId: number]
+  revoke: [postId: number]
 }>()
 
 const { formatRelative } = useRelativeTime()
@@ -38,13 +41,22 @@ const { formatRelative } = useRelativeTime()
         {{ props.post.content }}
       </p>
 
-      <!-- フッタ: 転送ボタン or 転送済みバッジ -->
-      <div class="flex items-center justify-end gap-2">
-        <Tag
-          v-if="props.post.isForwarded"
-          severity="success"
-          :value="t('friend_feed.forwarded_badge')"
-        />
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <template v-if="props.post.isForwarded">
+          <Tag severity="success" :value="t('friend_feed.forwarded_badge')" />
+          <Button
+            v-if="props.post.canRevoke"
+            :label="t('friend_feed.forward.revoke')"
+            icon="pi pi-undo"
+            severity="danger"
+            size="small"
+            outlined
+            :loading="props.revoking"
+            :disabled="props.revoking"
+            data-testid="friend-feed-revoke"
+            @click="emit('revoke', props.post.id)"
+          />
+        </template>
         <Button
           v-else
           :label="t('friend_feed.forward.button')"

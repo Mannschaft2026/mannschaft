@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.auth.service.AuthPasswordResetService;
 import com.mannschaft.app.auth.service.ParentalConsentService;
+import com.mannschaft.app.auth.service.UserEmailRotationState;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.service.CareLinkService;
@@ -44,11 +45,11 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>子に既存（ルーティング可能な）メールあり ＋ {@code childEmail} 指定 → 400
  *       （既存メールの上書きはメール変更フローの迂回ゆえ拒否）。</li>
  *   <li>子に既存メールあり ＋ {@code childEmail} なし → 既存メールへパスワード設定リンク送付。</li>
- *   <li>子にメールなし ＋ {@code childEmail} 指定 → 重複チェック後 {@code users.email} へ登録してから送付。</li>
+ *   <li>子にメールなし ＋ {@code childEmail} 指定 → 重複チェック後、暗号化メール列と一意照合列へ登録してから送付。</li>
  *   <li>子にメールなし ＋ {@code childEmail} なし → 400（{@code GUARDIANSHIP_HANDOVER_EMAIL_REQUIRED}）。</li>
  * </ul>
  *
- * <p>{@code users.email} は NOT NULL UNIQUE のため、新規登録された子も何らかのメールを持つ。
+ * <p>暗号化メール列は NOT NULL、メール照合列は NOT NULL UNIQUE のため、新規登録された子も何らかのメールを持つ。
  * 「メールなし」は内部用プレースホルダ（{@code *.mannschaft.internal} ＝退会匿名化等の非ルーティング値）の場合を指す。
  * 通常の子は実メールを持つため {@code childEmail} 指定は 400 となる（設計意図どおり）。</p>
  *
@@ -67,6 +68,7 @@ public class GuardianshipHandoverService {
     private final CareLinkService careLinkService;
     private final UserRepository userRepository;
     private final UserRowLockService userRowLockService;
+    private final UserEmailRotationState userEmailRotationState;
     private final AuthPasswordResetService authPasswordResetService;
     private final AuthenticationCriticalOperationGuard authenticationCriticalOperationGuard;
     private final AuditLogService auditLogService;
@@ -84,7 +86,12 @@ public class GuardianshipHandoverService {
     public void initiateHandover(Long guardianUserId, Long childUserId, String childEmail, String ipAddress) {
         // 1. acting-as（後見切替セッション）中は拒否。本操作は保護者本人の権原で行う。
         authenticationCriticalOperationGuard.assertNotActingAs();
-        // 複数usersをID昇順で先にlockし、旧managed/detachedプロフィールを後から保存しない。
+        String requestedEmail = normalizeOrNull(childEmail);
+        if (requestedEmail != null) {
+            // 新しいメールを登録し得る操作は、照合状態を利用者行より先にロックする。
+            userEmailRotationState.lockForWriter();
+        }
+        // 利用者行はID昇順でロックし、古いプロフィールを後から保存しない。
         userRowLockService.lockAll(guardianUserId, childUserId);
 
         // 2. 有効な保護者リンク検証（IDOR 防止）。リンクなし／他人の子は 403。
@@ -105,7 +112,6 @@ public class GuardianshipHandoverService {
         }
 
         boolean hasUsableEmail = hasRoutableEmail(child);
-        String requestedEmail = normalizeOrNull(childEmail);
 
         String targetEmail;
         boolean registeredNewEmail = false;

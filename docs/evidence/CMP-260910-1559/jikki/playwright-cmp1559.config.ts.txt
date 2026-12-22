@@ -1,0 +1,24 @@
+import { defineConfig, devices } from '@playwright/test'
+
+/** CMP-260910-1559 人別消化サマリ（記録時給内訳）実機E2E 専用設定（検証 BE 8083 / FE 3003・分離 DB）。 */
+process.env.API_BASE_URL ||= 'http://localhost:8083'
+process.env.BASE_URL ||= 'http://localhost:3003'
+
+export default defineConfig({
+  testDir: './tests/e2e/real',
+  testMatch: ['cmp-260910-1559-rate-breakdown.real.spec.ts'],
+  fullyParallel: false,
+  retries: 0,
+  workers: 1,
+  reporter: [['list']],
+  use: {
+    ...devices['Desktop Chrome'],
+    baseURL: process.env.BASE_URL,
+    screenshot: 'only-on-failure',
+    locale: 'ja-JP',
+    timezoneId: 'Asia/Tokyo',
+    launchOptions: { args: ['--host-resolver-rules=MAP localhost 127.0.0.1'] },
+  },
+  timeout: 300_000,
+  expect: { timeout: 15_000 },
+})

@@ -106,12 +106,17 @@ describe.each(['TEAM', 'ORGANIZATION'] as const)('%s グリッドの導線', (sc
     expect(view.findComponent({ name: 'TimelineFeed' }).exists()).toBe(true)
     expect(view.findComponent({ name: 'ScopeActionRequiredWidget' }).exists()).toBe(true)
   })
-  it('表示OFFの機能は子widgetをmountせず全要対応OFFでは追加取得入口も消す', async () => {
+  // CMP-261002-1602 PR2（AC2-3）: 確認通知はモジュールの表示設定に依らないので、
+  // 回覧板・アンケート・出席確認が全部 OFF でも要対応ウィジェットは mount する（確認通知の有無は取得して決める）。
+  // 確認通知が 0 件のときに何も出さないのはウィジェット側の責務（ScopeActionRequiredWidget.spec.ts）。
+  it('表示OFFの機能は子widgetをmountせず、要対応は確認通知の件数を見るために mount する', async () => {
     const view = render(scopeType)
     await view.setProps({ isFeatureVisible: () => false })
     expect(view.find('button').exists()).toBe(false)
     expect(view.findComponent({ name: 'TimelineFeed' }).exists()).toBe(false)
-    expect(view.findComponent({ name: 'ScopeActionRequiredWidget' }).exists()).toBe(false)
+    const onlyConfirmable = view.findComponent({ name: 'ScopeActionRequiredWidget' })
+    expect(onlyConfirmable.exists()).toBe(true)
+    expect(onlyConfirmable.props('sections')).toEqual({ circulation: false, survey: false, attendance: false, confirmable: true })
     await view.setProps({ isFeatureVisible: (key: string) => key === 'surveys' })
     const actions = view.findComponent({ name: 'ScopeActionRequiredWidget' })
     expect(actions.exists()).toBe(true)

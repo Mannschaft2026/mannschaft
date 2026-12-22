@@ -48,8 +48,9 @@ public class TicketExpiryBatchService {
     /**
      * 期限切れチケットを EXPIRED に遷移する。毎日 00:30 JST に実行。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。チケットの期限切れ遷移・放置分のキャンセル・期限前事前通知。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は回数券の期限切れ遷移が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 期限切れ通知は期限から 24 時間以内に限り古いものは黙って EXPIRED にし（閉鎖中に期限を迎えた分は延長せず失効）、期限後の消化は共通検証が拒否するため遷移前の ACTIVE も使われない")
     @BatchEndpoint(name = "ticket-expiry-daily", description = "期限切れチケットを毎日 00:30 に EXPIRED へ遷移する")
     @Scheduled(cron = "0 30 0 * * *", zone = "Asia/Tokyo")
     // 起動間隔は日次 00:30。期限切れチケットの一括状態遷移でチケット数に比例する。余裕を取り 1 時間を上限とする。
@@ -81,8 +82,9 @@ public class TicketExpiryBatchService {
     /**
      * PENDING のまま放置されたチケットをクリーンアップする。毎日 01:00 JST に実行。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。チケットの期限切れ遷移・放置分のキャンセル・期限前事前通知。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は PENDING のまま放置された回数券のキャンセルが止まる。「2 時間以上 PENDING」を毎回現在時刻から判定して拾い直す状態遷移で、再開後の初回実行で追いつく。通知は出さない")
     @BatchEndpoint(name = "ticket-pending-cleanup-daily", description = "PENDING のまま 2 時間放置されたチケットを毎日 01:00 にキャンセルする")
     @Scheduled(cron = "0 0 1 * * *", zone = "Asia/Tokyo")
     // 起動間隔は日次 01:00。2 時間以上 PENDING のチケットのキャンセルのみで対象は少数。余裕を取り 30 分を上限とする。
@@ -108,8 +110,9 @@ public class TicketExpiryBatchService {
     /**
      * 期限切れ事前通知を送信する。毎日 09:00 JST に実行。
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。チケットの期限切れ遷移・放置分のキャンセル・期限前事前通知。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は期限 30/7/3/1 日前の事前通知が止まる。対象は「期限日がちょうど今日 + N 日」の暦日に限る窓なので、再開後は過去の日の分を遡って送らず、その日の対象だけを送る。止まっている間に通過した日の事前通知は送られない")
     @BatchEndpoint(name = "ticket-expiry-pre-notification-daily", description = "チケット期限 30/7/3/1 日前の事前通知を毎日 09:00 に送信する")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")
     // 起動間隔は日次 09:00。30/7/3/1 日前の事前通知送出で通知件数に比例する。余裕を取り 1 時間を上限とする。

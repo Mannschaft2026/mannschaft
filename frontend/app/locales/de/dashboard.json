@@ -153,7 +153,8 @@
       "org-tournament-summary": "Turnierübersicht",
       "team-match-summary": "Spielübersicht",
       "projects": "Projekte",
-      "my-timeline": "Gesammelte Zeitleiste"
+      "my-timeline": "Gesammelte Zeitleiste",
+      "personal-effort": "Anstrengungsprotokoll"
     },
     "widget_descriptions": {
       "event-dismissal-reminder": "Erinnerung für Veranstaltungen, deren Auflösungsbenachrichtigung noch nicht gesendet wurde",
@@ -197,7 +198,8 @@
       "org-tournament-summary": "Übersicht der von dir veranstalteten Turniere",
       "team-match-summary": "Letzte Spielergebnisse und Statistiken",
       "projects": "Projektfortschritt und Liste",
-      "my-timeline": "Beiträge deiner Teams und Organisationen im Überblick"
+      "my-timeline": "Beiträge deiner Teams und Organisationen im Überblick",
+      "personal-effort": "Einträge von heute und letzte Einträge"
     },
     "notices": {
       "actionRequiredTab": "Handlungsbedarf",
@@ -211,6 +213,7 @@
       "chipCirculation": "Umlaufmappe",
       "chipSurvey": "Umfrage",
       "chipAttendance": "Anwesenheit",
+      "chipConfirmable": "Bestätigungen",
       "chipOverdueTodo": "Überfällige Aufgaben",
       "deadlineOverdue": "Überfällig",
       "deadlineToday": "Heute",
@@ -329,7 +332,8 @@
         "status": {
           "draft": "Entwurf",
           "published": "Veröffentlicht",
-          "scheduled": "Geplant"
+          "scheduled": "Geplant",
+          "unpublished": "Nicht veröffentlicht"
         }
       },
       "myCalendar": {
@@ -404,6 +408,16 @@
         "chatTitle": "Chat",
         "chatDesc": "Ungelesene Nachrichten",
         "empty": "Nichts ungelesen"
+      },
+      "personalEffort": {
+        "title": "Anstrengungsprotokoll",
+        "todayCount": "Heute: {count} Eintrag/Einträge",
+        "todayCountAtLeast": "Heute: {count} oder mehr Einträge",
+        "recent": "Letzte Einträge",
+        "empty": "Noch keine Einträge",
+        "error": "Das Anstrengungsprotokoll konnte nicht geladen werden",
+        "record": "Eintragen",
+        "review": "Rückblick"
       }
     }
   },
@@ -444,6 +458,8 @@
       "circulation": "Umlaufmappe",
       "survey": "Umfrage",
       "attendance": "Anwesenheit",
+      "confirmable": "Bestätigungsmitteilungen",
+      "confirmableViewAll": "Alle Bestätigungsmitteilungen ansehen",
       "unconfirmed": "{count} unbestätigt",
       "unanswered": "{count} unbeantwortet",
       "empty": "Keine Aufgaben erforderlich",
@@ -456,7 +472,8 @@
         "noSealMessage": "Kein Siegel konfiguriert. Bitte zuerst ein Siegel einrichten.",
         "goToSealSettings": "Zu den Siegeleinstellungen",
         "stampSuccess": "Gestempelt",
-        "stampError": "Stempeln fehlgeschlagen"
+        "stampError": "Stempeln fehlgeschlagen",
+        "sealLoadError": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen."
       },
       "surveyModal": {
         "loadError": "Umfrage konnte nicht geladen werden"

@@ -37,13 +37,13 @@ const showIndicator = computed(
     </template>
 
     <!-- コンフリクトバッジ -->
-    <NuxtLink
+    <GuardedLink
       v-if="hasConflicts"
       to="/sync/conflicts"
       class="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-800 hover:bg-red-200 dark:bg-red-900 dark:text-red-200 dark:hover:bg-red-800"
     >
       <i class="pi pi-exclamation-triangle text-xs" />
       {{ t('sync.conflict_found', { count: syncStore.conflictCount }) }}
-    </NuxtLink>
+    </GuardedLink>
   </div>
 </template>

@@ -1,5 +1,8 @@
 package com.mannschaft.app.mail.outbox;
 
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneDeserializer;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.EmailTemplateRenderer;
 import com.mannschaft.app.common.EncryptionService;
@@ -48,6 +51,14 @@ class EmailOutboxServiceTest {
     @Spy private MeterRegistry meterRegistry = new SimpleMeterRegistry();
     @Mock private EmailOutboxMicrometerMetrics metrics;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
+
+    /** CMP-261021-1341: next_attempt_at の基準時刻を固定する壁時計（実時刻から離した値）。 */
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 1, 15, 12, 0, 0);
+
+    @Spy
+    private Clock wallClock = Clock.fixed(
+            FIXED_NOW.atZone(LocalDateTimeTimezoneDeserializer.SERVER_ZONE).toInstant(),
+            LocalDateTimeTimezoneDeserializer.SERVER_ZONE);
 
     @InjectMocks private EmailOutboxServiceImpl service;
 

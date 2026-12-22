@@ -3,6 +3,7 @@ package com.mannschaft.app.team.batch;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.recruitment.service.RecruitmentNoShowWaiverReasonRecovery;
 import com.mannschaft.app.team.repository.PendingClosureGenerationByOrganizationRow;
 import com.mannschaft.app.team.repository.TeamOrgAffiliationRestrictionRepository;
 import com.mannschaft.app.team.repository.TeamOrgMembershipRepository;
@@ -46,15 +47,29 @@ public class TeamOrgLifecycleCleanupBatch {
     private final TeamOrgAffiliationRestrictionRepository restrictionRepository;
     private final TeamAffiliationOrganizationPort organizationPort;
     private final TeamOrgLifecycleCleanupService cleanupService;
+    private final RecruitmentNoShowWaiverReasonRecovery waiverReasonRecovery;
 
     /** アーカイブ済み・削除済みの組織／チームに残った加盟と制限を片付ける。 */
     @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "teamOrgLifecycleCleanup", lockAtMostFor = "PT30M", lockAtLeastFor = "PT1M")
     @BatchEndpoint(name = BATCH_NAME,
-            description = "アーカイブ済み・削除済みの組織／チームに残ったチーム加盟の PENDING と制限を片付ける（日次 03:30）")
+            description = "閉鎖済みスコープの加盟申請・制限と削除済みスコープの募集免除理由を片付ける（日次 03:30）")
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "止めるとイベントの取りこぼしで残った PENDING がチームの同時申請枠を埋め続け、取消の通知も届かない")
     public void cleanUp() {
+        try {
+            cleanUpAffiliations();
+        } finally {
+            // 加盟の有無や処理成否にかかわらず、免除理由の取りこぼしを独立して回復する。
+            try {
+                waiverReasonRecovery.recoverDeletedScopes();
+            } catch (RuntimeException e) {
+                log.error("募集欠席免除の理由消去の回復に失敗した（次回の実行で拾い直す）", e);
+            }
+        }
+    }
+
+    private void cleanUpAffiliations() {
         int organizations = 0;
         int teams = 0;
         int failures = 0;

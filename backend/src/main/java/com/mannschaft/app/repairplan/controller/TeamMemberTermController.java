@@ -2,6 +2,7 @@ package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.dto.CreateTermRequest;
 import com.mannschaft.app.repairplan.dto.TermDto;
 import com.mannschaft.app.repairplan.module.RequireRepairPlanModule;
@@ -37,7 +38,8 @@ import java.util.UUID;
  *   <li>DELETE /{termId} — 任期削除（ADMIN 以上）</li>
  * </ul>
  */
-@RequireRepairPlanModule
+@RequireRepairPlanModule(scopeIdParam = "teamId", fixedScopeType = "TEAM")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/repair-plan/terms")
 @Tag(name = "理事任期", description = "F08.8 Phase 5 — 理事任期管理")

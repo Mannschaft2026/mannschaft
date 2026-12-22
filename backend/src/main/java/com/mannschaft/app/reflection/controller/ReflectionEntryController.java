@@ -3,6 +3,7 @@ package com.mannschaft.app.reflection.controller;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reflection.dto.CreateRecallAttemptRequest;
 import com.mannschaft.app.reflection.dto.ExportToBlogRequest;
 import com.mannschaft.app.reflection.dto.RecallAttemptResponse;
@@ -34,6 +35,7 @@ import java.util.UUID;
  *
  * <p>認可は全エンドポイント「認証必須＋本人所有のみ」。マスク適用はサービス／Mapper 側（§3.2）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections")
 @Tag(name = "振り返りエントリ", description = "F06.5 アクティブリコール学習機能 — 振り返り・想起テスト")

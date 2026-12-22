@@ -46,8 +46,8 @@ class OnboardingReminderBatchServiceTest {
     @Test
     @DisplayName("対象が無ければ Runner を呼ばない")
     void processReminders_noTargets_noRunnerCall() {
-        given(progressRepository.findByStatusAndDeadlineAtBefore(
-                eq(OnboardingProgressStatus.IN_PROGRESS), any())).willReturn(List.of());
+        given(progressRepository.findOverdueReminderTargets(
+                eq(OnboardingProgressStatus.IN_PROGRESS), any(), any())).willReturn(List.of());
         given(progressRepository.findByStatusAndDeadlineAtBetween(
                 eq(OnboardingProgressStatus.IN_PROGRESS), any(), any())).willReturn(List.of());
 
@@ -59,8 +59,8 @@ class OnboardingReminderBatchServiceTest {
     @Test
     @DisplayName("期限超過は OVERDUE、期限前は DEADLINE_APPROACHING の種別で Runner に渡す")
     void processReminders_assignsKindPerBucket() {
-        given(progressRepository.findByStatusAndDeadlineAtBefore(
-                eq(OnboardingProgressStatus.IN_PROGRESS), any()))
+        given(progressRepository.findOverdueReminderTargets(
+                eq(OnboardingProgressStatus.IN_PROGRESS), any(), any()))
                 .willReturn(List.of(buildProgress(1L)));
         given(progressRepository.findByStatusAndDeadlineAtBetween(
                 eq(OnboardingProgressStatus.IN_PROGRESS), any(), any()))
@@ -77,8 +77,8 @@ class OnboardingReminderBatchServiceTest {
     @Test
     @DisplayName("AC-1: 1件が失敗しても後続の進捗は処理される（catch はオーケストレータ側）")
     void processReminders_oneFails_continuesWithRest() {
-        given(progressRepository.findByStatusAndDeadlineAtBefore(
-                eq(OnboardingProgressStatus.IN_PROGRESS), any()))
+        given(progressRepository.findOverdueReminderTargets(
+                eq(OnboardingProgressStatus.IN_PROGRESS), any(), any()))
                 .willReturn(List.of(buildProgress(1L), buildProgress(2L), buildProgress(3L)));
         given(progressRepository.findByStatusAndDeadlineAtBetween(
                 eq(OnboardingProgressStatus.IN_PROGRESS), any(), any())).willReturn(List.of());
@@ -91,6 +91,22 @@ class OnboardingReminderBatchServiceTest {
         verify(onboardingReminderRunner).remindOne(eq(1L), any(), any());
         verify(onboardingReminderRunner).remindOne(eq(2L), any(), any());
         verify(onboardingReminderRunner).remindOne(eq(3L), any(), any());
+    }
+
+    @Test
+    @DisplayName("AC6: 期限超過の抽出は「期限が now−7日以降」かつ「期限後に未送信」の下限付きで行う")
+    void 期限超過抽出_鮮度下限7日で問い合わせる() {
+        LocalDateTime now = LocalDateTime.of(2026, 6, 10, 9, 0);
+        given(progressRepository.findOverdueReminderTargets(
+                OnboardingProgressStatus.IN_PROGRESS, now, now.minusDays(7))).willReturn(List.of());
+        given(progressRepository.findByStatusAndDeadlineAtBetween(
+                eq(OnboardingProgressStatus.IN_PROGRESS), any(), any())).willReturn(List.of());
+
+        batchService.processRemindersAt(now);
+
+        verify(progressRepository).findOverdueReminderTargets(
+                OnboardingProgressStatus.IN_PROGRESS, now, now.minusDays(7));
+        verify(onboardingReminderRunner, never()).remindOne(any(), any(), any());
     }
 
     private OnboardingProgressEntity buildProgress(Long id) {

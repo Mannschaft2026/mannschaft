@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 /** 開始時刻を迎えた価格版を、公開参照に先立って原子的に昇格する。 */
@@ -21,12 +22,7 @@ public class BillingPricePromotionService {
             String productKey,
             EntitlementScopeKind scopeKind,
             Instant now) {
-        if (priceVersionRepository.findEffectiveCandidates(
-                productKind,
-                productKey,
-                scopeKind,
-                List.of(BillingPriceVersionStatus.SCHEDULED),
-                now).isEmpty()) {
+        if (priceVersionRepository.countStartedScheduled(productKind, productKey, scopeKind, now) == 0L) {
             return false;
         }
 
@@ -34,62 +30,60 @@ public class BillingPricePromotionService {
                 priceVersionRepository.findAllForUpdate(productKind, productKey, scopeKind);
         List<BillingPriceVersionEntity> due = revisions.stream()
                 .filter(revision -> revision.getStatus() == BillingPriceVersionStatus.SCHEDULED)
-                .filter(revision -> isEffectiveAt(revision, now))
+                .filter(revision -> !revision.getEffectiveFrom().isAfter(now))
                 .toList();
         if (due.isEmpty()) {
             return false;
         }
 
+        List<BillingPriceVersionEntity> effective = due.stream()
+                .filter(revision -> isEffectiveAt(revision, now))
+                .toList();
         List<BillingPriceVersionEntity> active = revisions.stream()
                 .filter(revision -> revision.getStatus() == BillingPriceVersionStatus.ACTIVE)
                 .toList();
-        if (due.size() != 1 || active.size() > 1) {
+        if (effective.size() > 1 || active.size() > 1) {
             return false;
         }
 
-        BillingPriceVersionEntity next = due.getFirst();
-        List<BillingPriceBandVersionEntity> nextBands =
-                priceBandVersionRepository.findAllByPriceVersionIdForUpdate(next.getId());
-        if (nextBands.isEmpty()
-                || nextBands.stream().anyMatch(band -> !isReadyForPromotion(next, band, now))) {
-            return false;
+        List<PriceTransition> transitions = new ArrayList<>();
+        for (BillingPriceVersionEntity revision : due) {
+            List<BillingPriceBandVersionEntity> bands =
+                    priceBandVersionRepository.findAllByPriceVersionIdForUpdate(revision.getId());
+            if (!BillingPriceSnapshotReader.bandsMatch(revision, bands)) {
+                return false;
+            }
+            // A→B→C の切替時刻を一度に過ぎた場合、Bは区間を保ったまま履歴へ進める。
+            BillingPriceVersionStatus target = isEffectiveAt(revision, now)
+                    ? BillingPriceVersionStatus.ACTIVE : BillingPriceVersionStatus.RETIRED;
+            transitions.add(new PriceTransition(revision, bands, target));
         }
 
-        BillingPriceVersionEntity current = active.isEmpty() ? null : active.getFirst();
-        List<BillingPriceBandVersionEntity> currentBands = current == null
-                ? List.of()
-                : priceBandVersionRepository.findAllByPriceVersionIdForUpdate(current.getId());
-        if (current != null && (currentBands.isEmpty()
-                || currentBands.stream().anyMatch(band -> band.getStatus() != BillingPriceVersionStatus.ACTIVE))) {
-            return false;
+        if (!active.isEmpty()) {
+            BillingPriceVersionEntity current = active.getFirst();
+            if (!effective.isEmpty() || !isEffectiveAt(current, now)) {
+                List<BillingPriceBandVersionEntity> bands =
+                        priceBandVersionRepository.findAllByPriceVersionIdForUpdate(current.getId());
+                if (!BillingPriceSnapshotReader.bandsMatch(current, bands)) {
+                    return false;
+                }
+                transitions.add(new PriceTransition(current, bands, BillingPriceVersionStatus.RETIRED));
+            }
         }
 
-        if (current != null) {
-            current.setStatus(BillingPriceVersionStatus.RETIRED);
-            currentBands.forEach(band -> band.setStatus(BillingPriceVersionStatus.RETIRED));
-        }
-        next.setStatus(BillingPriceVersionStatus.ACTIVE);
-        nextBands.forEach(band -> band.setStatus(BillingPriceVersionStatus.ACTIVE));
+        transitions.forEach(transition -> {
+            transition.revision().setStatus(transition.status());
+            transition.bands().forEach(band -> band.setStatus(transition.status()));
+        });
         return true;
     }
+
+    private record PriceTransition(BillingPriceVersionEntity revision,
+            List<BillingPriceBandVersionEntity> bands, BillingPriceVersionStatus status) {}
 
     private static boolean isEffectiveAt(BillingPriceVersionEntity revision, Instant at) {
         return !revision.getEffectiveFrom().isAfter(at)
                 && (revision.getEffectiveUntil() == null || at.isBefore(revision.getEffectiveUntil()));
     }
 
-    private static boolean isReadyForPromotion(
-            BillingPriceVersionEntity revision,
-            BillingPriceBandVersionEntity band,
-            Instant at) {
-        return band.getStatus() == BillingPriceVersionStatus.SCHEDULED
-                && revision.getId().equals(band.getPriceVersionId())
-                && revision.getProductKind() == band.getProductKind()
-                && revision.getProductKey().equals(band.getProductKey())
-                && revision.getScopeKind() == band.getScopeKind()
-                && revision.getEffectiveFrom().equals(band.getEffectiveFrom())
-                && java.util.Objects.equals(revision.getEffectiveUntil(), band.getEffectiveUntil())
-                && !band.getEffectiveFrom().isAfter(at)
-                && (band.getEffectiveUntil() == null || at.isBefore(band.getEffectiveUntil()));
-    }
 }

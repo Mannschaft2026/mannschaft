@@ -21,7 +21,10 @@ public enum NotificationCreditErrorCode implements ErrorCode {
     PURCHASE_NOT_FOUND("NC_003", "指定された購入記録が見つかりません", Severity.WARN),
 
     /** Stripe Checkout Session の作成に失敗した */
-    CHECKOUT_FAILED("NC_004", "決済セッションの作成に失敗しました", Severity.ERROR);
+    CHECKOUT_FAILED("NC_004", "決済セッションの作成に失敗しました", Severity.ERROR),
+
+    SAVED_CARD_NOT_FOUND("NC_005", "指定されたカードまたは登録操作が見つかりません", Severity.WARN),
+    SAVED_CARD_REGISTRATION_INVALID("NC_006", "カードの登録または確認を完了できません", Severity.WARN);
 
     private final String code;
     private final String message;

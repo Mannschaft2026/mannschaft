@@ -7,6 +7,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const adminApi = useAdminDashboardApi()
 const notification = useNotification()
 
@@ -93,8 +94,8 @@ async function toggle(item: ModuleCatalogItem, enabled: boolean) {
     enabledCount.value += enabled ? 1 : -1
     notification.success(
       enabled
-        ? t('module_settings.toggle_success_on', { name: item.name ?? '' })
-        : t('module_settings.toggle_success_off', { name: item.name ?? '' }),
+        ? t('module_settings.toggle_success_on', { name: moduleName(item) })
+        : t('module_settings.toggle_success_off', { name: moduleName(item) }),
     )
   }
   catch (err) {
@@ -168,9 +169,9 @@ onMounted(fetchCatalog)
             <i class="pi pi-th-large text-base" />
           </div>
           <div class="min-w-0">
-            <p class="font-medium leading-tight">{{ item.name }}</p>
-            <p v-if="item.description" class="mt-0.5 text-xs text-gray-400">
-              {{ item.description }}
+            <p class="font-medium leading-tight">{{ moduleName(item) }}</p>
+            <p v-if="moduleDescription(item)" class="mt-0.5 text-xs text-gray-400">
+              {{ moduleDescription(item) }}
             </p>
             <span
               v-if="badgeLabel(item)"

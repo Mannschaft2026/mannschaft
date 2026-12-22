@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "无法访问",
-      "accessDeniedBody": "需要管理员权限"
+      "accessDeniedBody": "需要管理员权限",
+      "scopeSwitchFailedTitle": "无法切换范围",
+      "scopeSwitchFailedBody": "由于无法获取所属信息，页面和正在输入的内容已保持不变。请稍后重试"
     },
     "error": {
       "fetchFailedTitle": "无法获取权限信息",
@@ -63,6 +65,7 @@
       "admin": "管理员",
       "backToMember": "返回成员视图",
       "openConsole": "打开管理控制台",
+      "widgetListFetchFailed": "无法获取管理员小组件列表。部分卡片无法显示。",
       "widgets": {
         "approvals": "待审批",
         "console": "管理控制台",
@@ -127,7 +130,83 @@
       }
     },
     "settingsHub": {
-      "readOnly": "仅供查看。只有管理员可以编辑这些标签。"
+      "readOnly": "仅供查看。只有管理员可以编辑这些标签。",
+      "empty": "没有可显示的管理菜单。",
+      "groups": {
+        "operations": "运营与设置",
+        "communication": "联络与公开",
+        "members": "成员",
+        "money": "资金",
+        "facility": "设施"
+      },
+      "scopeIdUnresolved": {
+        "title": "无法显示部分管理菜单",
+        "message": "无法从您的所属信息中确认该团队或组织的编号，因此未显示管理页面的链接。请稍后重试。"
+      },
+      "modulesLoadError": {
+        "title": "无法显示部分管理菜单",
+        "message": "无法获取功能的启用状态，因此无法显示依赖于功能的设置链接。请重试。"
+      }
+    },
+    "personReports": {
+    "destination": "发送对象",
+    "platform": "平台",
+    "loading": "加载中",
+    "retry": "重试",
+    "rateLimited": "已达到举报上限，请稍后重试。",
+    "rateLimitedSeconds": "已达到举报上限，请约 {seconds} 秒后重试。",
+    "conflict": "其他管理员已更新此举报，请重新加载。",
+    "contentTab": "内容举报",
+    "personTab": "人员举报",
+
+      "title": "人员举报",
+      "description": "查看并处理举报",
+      "report": "举报此人",
+      "privacy": "请勿填写可识别您身份的信息。",
+      "emptyScopes": "没有可选的共同组织。",
+      "scope": "接收方",
+      "reason": "原因",
+      "details": "补充说明",
+      "submit": "提交",
+      "sent": "举报已提交。",
+      "duplicate": "已有未处理的举报。",
+      "unavailable": "无法确认对象或成员资格。",
+      "error": "操作失败，请重试。",
+      "empty": "暂无举报。",
+      "block": "屏蔽",
+      "blocked": "已屏蔽",
+      "blockFailed": "屏蔽失败，举报结果未更新。",
+      "blockWarning": "屏蔽将移除此人的成员资格。",
+      "resolve": "标记为已处理",
+      "dismiss": "驳回",
+      "reasons": {
+        "SPAM": "垃圾信息",
+        "HARASSMENT": "骚扰",
+        "INAPPROPRIATE": "不当内容",
+        "VIOLENCE": "暴力",
+        "MISINFORMATION": "错误信息",
+        "COPYRIGHT": "侵犯版权",
+        "OTHER": "其他"
+      },
+      "recordFailedAfterBlock": "已屏蔽此人，但举报结果未保存。请仅重试处理结果。",
+      "previous": "上一页",
+      "next": "下一页",
+      "scopeTypes": {
+        "TEAM": "团队",
+        "ORGANIZATION": "组织"
+      },
+      "statuses": {
+        "OPEN": "待处理",
+        "RESOLVED": "已处理",
+        "DISMISSED": "已驳回",
+        "WITHDRAWN": "因退会关闭"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "无法显示部分管理菜单",
+        "message": "无法获取所属信息，因此无法显示管理页面的链接。请重试。"
+      }
     }
   },
   "deletedTeams": {

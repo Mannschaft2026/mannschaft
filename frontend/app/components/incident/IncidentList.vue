@@ -14,6 +14,7 @@ const emit = defineEmits<{
 }>()
 
 const { listIncidents } = useIncidentApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { relativeTime } = useRelativeTime()
 const { formatDateTime } = useDatetime()
 
@@ -83,7 +84,7 @@ async function loadItems() {
   loading.value = true
   loadError.value = false
   try {
-    const res = await listIncidents(props.scopeType, props.scopeId, {
+    const res = await listIncidents(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId), {
       status: filterStatus.value || undefined,
       page: page.value,
       size: size.value,

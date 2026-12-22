@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import MyPageHub from '~/pages/my/index.vue'
 import { matchGateKey } from '~/constants/featureGates'
+import type { CareLinkResponse } from '~/types/careLink'
 
 /**
  * マイページハブ `pages/my/index.vue` の機能フラグ連動のユニットテスト。
@@ -37,6 +39,10 @@ mockNuxtImport('useOnboardingApi', () => () => ({
   listMyProgresses: mockListMyProgresses,
 }))
 
+type CareRecipient = Pick<CareLinkResponse, 'careRecipientUserId' | 'careRecipientDisplayName' | 'careCategory' | 'status'>
+const mockGetMyRecipients = vi.fn<() => Promise<{ data: CareRecipient[] }>>()
+mockNuxtImport('useCareLinkApi', () => () => ({ getMyRecipients: mockGetMyRecipients }))
+
 const mockCaptureQuiet = vi.fn()
 mockNuxtImport('useErrorReport', () => () => ({
   captureQuiet: mockCaptureQuiet,
@@ -45,7 +51,12 @@ mockNuxtImport('useErrorReport', () => () => ({
 
 // ── 機能フラグストアのスタブ（middleware 側のテストと同じ差し替え方） ──
 let disabledKeys: Set<string>
+// 先行リリースの閉鎖状態（A4-2）。既存の各ケースは開で検証し、閉鎖中・未取得は専用ケースで切り替える。
+let closureState: 'open' | 'closed' | 'unknown' = 'open'
 mockNuxtImport('useFeatureFlagStore', () => () => ({
+  get closureState() {
+    return closureState
+  },
   publicLoaded: true,
   isEnabled: (key: string) => !disabledKeys.has(key),
   loadPublicFlags: vi.fn(async () => {}),
@@ -67,7 +78,10 @@ const SHIFT_AVAILABILITY = '/my/shift-availability'
 /** 描画されたカードの遷移先パス一覧を取る（文言に依存しないのでロケール非依存）。 */
 async function renderedLinks(): Promise<string[]> {
   const wrapper = await mountSuspended(MyPageHub)
-  return wrapper.findAll('a[href]').map((a) => a.attributes('href') ?? '')
+  await flushPromises()
+  const links = wrapper.findAll('a[href]').map((a) => a.attributes('href') ?? '')
+  wrapper.unmount()
+  return links
 }
 
 /**
@@ -82,6 +96,7 @@ async function renderedLinks(): Promise<string[]> {
  */
 beforeAll(async () => {
   disabledKeys = new Set()
+  mockGetMyRecipients.mockResolvedValue({ data: [] })
   const warmup = await mountSuspended(MyPageHub)
   warmup.unmount()
 })
@@ -89,7 +104,9 @@ beforeAll(async () => {
 describe('pages/my/index.vue — カードの機能フラグ連動', () => {
   beforeEach(() => {
     disabledKeys = new Set()
+    closureState = 'open'
     mockListMyProgresses.mockClear()
+    mockGetMyRecipients.mockReset().mockResolvedValue({ data: [] })
   })
 
   it('MY-005: ゲート対応表の前提（金銭3画面の gate_key）', () => {
@@ -163,5 +180,95 @@ describe('pages/my/index.vue — カードの機能フラグ連動', () => {
     expect(links).toContain(RECEIPTS)
     expect(links).toContain(BULK_PAYMENT)
     expect(links).toContain(TOURNAMENT_FEES)
+  })
+
+  it('有効な児童のケアリンクだけから子ども別カードを1人1枚表示する', async () => {
+    const first = { careRecipientUserId: 101, careRecipientDisplayName: 'Child A', careCategory: 'MINOR', status: 'ACTIVE' } as const
+    mockGetMyRecipients.mockResolvedValue({ data: [
+      first,
+      first,
+      { ...first, careRecipientUserId: 202, careRecipientDisplayName: 'Child B' },
+      { ...first, careRecipientUserId: 303, status: 'PENDING' },
+      { ...first, careRecipientUserId: 404, status: 'REVOKED' },
+      { ...first, careRecipientUserId: 505, careCategory: 'ELDERLY' },
+    ] })
+
+    const links = await renderedLinks()
+
+    expect(links.filter((href) => href.startsWith('/my/school-attendance/'))).toEqual([
+      '/my/school-attendance/101', '/my/school-attendance/202',
+    ])
+    expect(links).toContain(MY_SHIFT)
+  })
+
+  it.each(['FEATURE_FAMILY_CARE_ENABLED', 'FEATURE_EXTENDED_SCOPE_ENABLED'])('%s が無効ならケア対象取得を行わず、既存カードを表示する', async (key) => {
+    disabledKeys = new Set([key])
+
+    const links = await renderedLinks()
+
+    expect(matchGateKey('/my/school-attendance/101')).toBe('FEATURE_FAMILY_CARE_ENABLED')
+    expect(mockGetMyRecipients).not.toHaveBeenCalled()
+    expect(links.some((href) => href.startsWith('/my/school-attendance/'))).toBe(false)
+    expect(links).toContain(MY_SHIFT)
+  })
+
+  it('ケア対象を取得できない場合はエラーを表示し、既存カードを維持する', async () => {
+    mockGetMyRecipients.mockRejectedValue(new Error('unavailable'))
+
+    const wrapper = await mountSuspended(MyPageHub)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="guardian-school-attendance-error"]').exists()).toBe(true)
+    expect(wrapper.findAll('a[href^="/my/school-attendance/"]')).toHaveLength(0)
+    expect(wrapper.find(`a[href="${MY_SHIFT}"]`).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each(['closed', 'unknown'] as const)('閉鎖状態 %s ではケア対象の取得をしない', async (state) => {
+    closureState = state
+
+    const links = await renderedLinks()
+
+    expect(mockGetMyRecipients).not.toHaveBeenCalled()
+    expect(links.some((href) => href.startsWith('/my/school-attendance/'))).toBe(false)
+    expect(links).toContain('/my/join-requests')
+  })
+
+  // 先行リリース A4-2（CMP-261201-2347）: 範囲外（閉鎖表）のカードは閉鎖中・閉鎖状態が未取得なら出さない。
+  it.each(['closed', 'unknown'] as const)('MY-009: 閉鎖状態 %s では閉鎖先のカードが消え、範囲内カードは残る', async (state) => {
+    closureState = state
+    const links = await renderedLinks()
+    // 大会参加費・領収書は閉鎖表に当たる（機能別キーは全 ON のまま）。
+    expect(links).not.toContain(TOURNAMENT_FEES)
+    expect(links).not.toContain(RECEIPTS)
+    expect(links).not.toContain(MY_SHIFT)
+    // 範囲内（閉鎖表に無い）のカードは残る（全部消える退化を殺す対のアサーション）。
+    expect(links).toContain('/my/join-requests')
+  })
+
+  it('MY-010: 閉鎖が開なら閉鎖先のカードも従来どおり出る', async () => {
+    closureState = 'open'
+    const links = await renderedLinks()
+    expect(links).toContain(TOURNAMENT_FEES)
+    expect(links).toContain(RECEIPTS)
+  })
+
+  // 先行リリース A4-2（AC-1/4/5）: オンボーディングは範囲外。閉鎖中・未取得ではカードを出さず、進捗 API も呼ばない。
+  it.each(['closed', 'unknown'] as const)(
+    'MY-011: 閉鎖状態 %s ではオンボーディングのカードを出さず、進捗 API を呼ばない',
+    async (state) => {
+      closureState = state
+      const links = await renderedLinks()
+      expect(links).not.toContain('/my/onboarding')
+      expect(links).toContain('/my/join-requests')
+      expect(mockListMyProgresses).not.toHaveBeenCalled()
+    },
+  )
+
+  it('MY-012: 閉鎖が開ならオンボーディングのカードを出し、進捗 API を呼ぶ', async () => {
+    closureState = 'open'
+    const links = await renderedLinks()
+    expect(links).toContain('/my/onboarding')
+    expect(mockListMyProgresses).toHaveBeenCalledTimes(1)
   })
 })

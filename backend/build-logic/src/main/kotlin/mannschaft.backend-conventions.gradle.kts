@@ -33,6 +33,8 @@ dependencies {
     // L1-M: Boot 3.5 系で実測した版を固定。公開 Registry SPI は compile classpath に置く。
     implementation("org.springframework.modulith:spring-modulith-starter-jpa:1.4.13")
     implementation("org.springframework.modulith:spring-modulith-events-core:1.4.13")
+    // 本番のモジュール検出で、共通監査マーカーを型単位で公開する。
+    implementation("org.springframework.modulith:spring-modulith-core:1.4.13")
     // Modulith の推移依存による番人の版上げを防ぎ、採用版を全構成で固定する。
     constraints {
         implementation("com.tngtech.archunit:archunit") {
@@ -115,11 +117,12 @@ dependencies {
 
     // Test
     testImplementation("org.springframework.boot:spring-boot-starter-test")
-    // L1-M: モジュール検証レポートの ApplicationModules / Violations はテストだけで使う。
-    testImplementation("org.springframework.modulith:spring-modulith-core:1.4.13")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:mysql")
+    // 試験用のドライバ層の問い合わせ割り込み（support.test.BoundSqlCapture）が Connector/J の QueryInterceptor を
+    // 実装するため、コンパイルクラスパスにも乗せる（実行時は runtimeOnly で既に存在する同じ成果物。追加取得なし）。
+    testCompileOnly("com.mysql:mysql-connector-j")
     // [test-jvm-heap] 計測用 LauncherSessionListener（TestJvmHeapLoggingLauncherSessionListener）が
     // org.junit.platform.launcher.LauncherSessionListener を実装するため、testRuntimeOnly から
     // testImplementation へ変更しコンパイルクラスパスにも乗せる（実行時の挙動は変わらない。
@@ -232,6 +235,14 @@ tasks.withType<Test> {
     // だけが実行する。純ロジックの単体テストはタグを付けず通常の `test` で走る。
     // =====================================================================
     val isErDiagramTask = name == "generateErDiagrams" || name == "checkErDiagrams"
+    // =====================================================================
+    // @Tag("authz-patrol") 運用（戦役 CMP-261216-0851・認可の機械巡回試験）
+    // ---------------------------------------------------------------------
+    // 先行リリース範囲内の全 API を複数の主体で叩く巡回試験（Docker の MySQL を使う IT 4 shard ＋ 非 Docker の番人）は、
+    // 現状の違反を数え上げるのが目的で壁時計も食うため、通常の `test` と `archTest` からはタグ "authz-patrol" を除外し、
+    // 専用タスク `authzPatrolTest`（下で register）だけが実行する（当面は夜間実行の想定。PR 必須ジョブには載せない）。
+    // =====================================================================
+    val isAuthzPatrolTask = name == "authzPatrolTest"
     // main 側（CMP-261002-1606 以前からの既存機構）: archUnitTest は各 runner で
     // 全 ArchUnit エンジンの番人（@AnalyzeClasses による走査）を Spring テストとは別の JVM で
     // まとめて実行する（includeEngines("archunit") により junit-jupiter 側のテストは含めない）。
@@ -254,11 +265,12 @@ tasks.withType<Test> {
             isPerfTask -> includeTags("perf")
             isArchTask -> {
                 includeTags("archunit")
-                excludeTags("perf", "er-diagram")
+                excludeTags("perf", "er-diagram", "authz-patrol")
             }
             isArchUnitTask -> excludeTags("perf")
             isErDiagramTask -> includeTags("er-diagram")
-            else -> excludeTags("perf", "archunit", "er-diagram")
+            isAuthzPatrolTask -> includeTags("authz-patrol")
+            else -> excludeTags("perf", "archunit", "er-diagram", "authz-patrol")
         }
     }
     // テスト数が 180+ の SpringBootTest を含み、累積でヒープが膨らむ。
@@ -321,14 +333,16 @@ tasks.withType<Test> {
     // perfTask は単一クラスの重量級 IT ゆえ forkEvery=0（1 JVM 共有）で無駄な再 fork を避ける。
     // archTest は取り込み結果を JVM 内で共有することが目的のため forkEvery=0・並列 fork なし（1 JVM）。
     // fork し直すと取り込みが JVM の数だけ繰り返され、並列 fork すると取り込みの複製がワーカー数だけ増える。
-    setForkEvery(if (isPerfTask || isArchTask || isErDiagramTask) 0L else ((project.findProperty("fork.every") as String?)?.toLong() ?: 180L))
+    // ArchUnit engine も全 compiled class を選別する。通常の180 class毎の再起動では
+    // 毎runnerで多数JVMを作るため、全ルールの取り込みを1 JVMにまとめる。
+    setForkEvery(if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask || isAuthzPatrolTask) 0L else ((project.findProperty("fork.every") as String?)?.toLong() ?: 180L))
     // ローカル（WSL2 Docker）環境では Testcontainers の並列コンテナ起動が WSL2 ポートミラーリングの
     // タイミング問題を引き起こすため、-Pmax.parallel.forks=1 で上書きできるようにする。
     // CI 環境ではデフォルト 2 のまま動作する。
     // perfTask は単一クラスのため並列 fork しない（Testcontainer/測定の相互干渉を避ける）。
     // archUnitTest（main 既存機構・archunit エンジン分離）も main と同様に並列 fork 1 を維持する。
     maxParallelForks =
-        if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask) 1 else (
+        if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask || isAuthzPatrolTask) 1 else (
             (project.findProperty("max.parallel.forks") as String?)?.toInt() ?: 2
             )
     // GC を明示し OOM 時にヒープダンプを残す（CI で再発時の調査用）
@@ -527,7 +541,7 @@ tasks.withType<Test> {
         // 取り込みが shard 数だけ繰り返されるだけで速くならない）。CI では専用ジョブで 1 回だけ走らせる。
         logger.lifecycle("[archTest] -Pshard.* は archTest には適用しない（全 ArchUnit テストを 1 JVM で実行する）")
     }
-    if (!isArchTask && !isErDiagramTask && !isFreezeIntegrityTask && shardTotal != null && shardIndex != null && shardTotal > 1) {
+    if (!isArchTask && !isArchUnitTask && !isErDiagramTask && !isAuthzPatrolTask && !isFreezeIntegrityTask && shardTotal != null && shardIndex != null && shardTotal > 1) {
         require(shardIndex in 0 until shardTotal) {
             "shard.index ($shardIndex) は 0..${shardTotal - 1} の範囲でなければならない（shard.total=$shardTotal）"
         }
@@ -536,19 +550,23 @@ tasks.withType<Test> {
         // verifyShardCoverage タスクも同じ関数・同じ実行集合の作り方を使う（二重実装の禁止）。
         val weightsFile = file("src/test/resources/shard-weights.properties")
         val weights = ShardAssignment.loadWeights(weightsFile)
+        // Spring テストコンテキスト構成の対応表（CMP-261108-1103）。同じ構成のクラスを同じ shard へ寄せる。
+        // 表が無ければ従来どおりクラス単位の LPT になる。
+        val contextGroupsFile = file("src/test/resources/shard-context-groups.properties")
+        val contextGroups = ShardAssignment.loadContextGroups(contextGroupsFile)
         // 実行対象のトップレベルクラス集合は、コンパイル済みクラスから「クラス走査の直前（実行時）」に
         // 1 回だけ作る（構成時にはまだコンパイルされていない）。重み表に無いクラスもハッシュではなく
         // 既定重み（重み表の中央値）付きで貪欲法に参加させる。
         val assignment by lazy {
             val compiled = CompiledTestClassScanner.scan(testClassesDirs.files)
             val runnable = ShardAssignment.runnableTopLevelClasses(compiled, excludeMigrationTests, isArchUnitTask)
-            val result = ShardAssignment.assignShards(runnable, weights, shardTotal)
+            val result = ShardAssignment.assignShards(runnable, weights, shardTotal, contextGroups)
             val defaultWeight = ShardAssignment.defaultWeight(weights)
-            val shardTotals = DoubleArray(shardTotal)
-            result.forEach { (fqcn, idx) -> shardTotals[idx] += weights[fqcn] ?: defaultWeight }
+            val shardTotals = ShardAssignment.predictedShardSeconds(result, weights, shardTotal, contextGroups)
             logger.lifecycle(
                 "[shard] 重み表 ${weightsFile.name}（${weights.size} 件・既定重み %.3f 秒）で".format(defaultWeight) +
                     " ${result.size} クラス（うち未掲載 ${ShardBalanceGuard.unlistedCount(runnable, weights)}）を貪欲法で割り付けた" +
+                    "（構成対応 ${if (contextGroups.isEmpty()) "なし" else "${contextGroups.classKey.size} クラス・${contextGroups.keyCost.size} 構成"}）" +
                     "（excludeMigrationTests=$excludeMigrationTests）。" +
                     "shard 別予測合計(秒): " + shardTotals.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
             )
@@ -634,7 +652,7 @@ tasks.withType<Test> {
 }
 
 // 全 ArchUnit engine の番人を新しい JVM で実行する。クラス名で選別しない。
-// withType<Test> の同じ heap・タグ・シャード/profile フィルタを継承する。
+// withType<Test> の heap・タグ・profile 設定を継承する。shard 分割はせず各 runner で全件実解析する。
 // 通常 test の必須依存なので、番人の失敗は既存の CI ゲートを失敗させる。
 val archUnitTest = tasks.register<Test>("archUnitTest") {
     group = "verification"
@@ -733,6 +751,21 @@ tasks.named("check") {
 }
 
 // =============================================================================
+// authzPatrolTest: @Tag("authz-patrol") の認可の機械巡回試験だけを実行する専用タスク（戦役 CMP-261216-0851）
+// -----------------------------------------------------------------------------
+// 通常の `test` / `archTest` には含まれない（withType<Test> のタグ分岐）。check/build にも載せない（明示実行のみ）。
+// 使い方・読み方: docs/security/authz_matrix_patrol.md   例: ./scripts/gradle-turnstile.sh ./gradlew authzPatrolTest
+// =============================================================================
+tasks.register<Test>("authzPatrolTest") {
+    group = "verification"
+    description = "@Tag(\"authz-patrol\") の認可の機械巡回試験（先行リリース範囲内の全 API × 複数の主体）だけを実行する（CMP-261216-0851）"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+}
+
+// =============================================================================
 // generateErDiagrams / checkErDiagrams: ER 図（docs/architecture/er/）の生成と照合（CMP-261103-1940）
 // -----------------------------------------------------------------------------
 // どちらも Flyway 全適用済み MySQL（Testcontainers）を要する @Tag("er-diagram") のテストだけを走らせる。
@@ -825,6 +858,7 @@ tasks.register("verifyShardCoverage") {
 
         val weightsFile = file("src/test/resources/shard-weights.properties")
         val rawWeights = ShardAssignment.loadWeights(weightsFile)
+        val contextGroups = ShardAssignment.loadContextGroups(file("src/test/resources/shard-context-groups.properties"))
         // 実行側（Test.exclude）と同じ走査・同じ関数で「実行対象のトップレベルクラス集合」を作る。
         val compiledTestClasses = CompiledTestClassScanner.scan(classesDirs)
 
@@ -833,14 +867,15 @@ tasks.register("verifyShardCoverage") {
             excludeMigrationTests: Boolean,
             weightsInput: Map<String, Double>,
             archUnitTask: Boolean = false,
+            groupsInput: ShardAssignment.ContextGroups = ShardAssignment.ContextGroups.EMPTY,
         ) {
             // Test.exclude 側と同じ関数・同じ集合の作り方で割り当てを求める（二重実装の禁止）。
             val runnable = ShardAssignment.runnableTopLevelClasses(compiledTestClasses, excludeMigrationTests, archUnitTask)
-            val assignment = ShardAssignment.assignShards(runnable, weightsInput, total)
+            val assignment = ShardAssignment.assignShards(runnable, weightsInput, total, groupsInput)
             val defaultWeight = ShardAssignment.defaultWeight(weightsInput)
+            val predicted = ShardAssignment.predictedShardSeconds(assignment, weightsInput, total, groupsInput)
 
             val shardCounts = IntArray(total)
-            val shardSeconds = DoubleArray(total)
             val zeroButShouldBeOne = mutableListOf<String>()
             val multiAssigned = mutableListOf<Pair<String, Int>>()
             val migrationLeaked = mutableListOf<String>()
@@ -864,10 +899,7 @@ tasks.register("verifyShardCoverage") {
                     val executedHere = !shardExcluded && !migrationFilterExcluded
                     if (executedHere) {
                         includedCount++
-                        if (isTopLevelFile) {
-                            shardCounts[shardIndex]++
-                            shardSeconds[shardIndex] += (weightsInput[cf.topLevelFqcn] ?: defaultWeight)
-                        }
+                        if (isTopLevelFile) shardCounts[shardIndex]++
                     }
                 }
                 if (migrationExcluded) {
@@ -914,8 +946,9 @@ tasks.register("verifyShardCoverage") {
             logger.lifecycle(
                 "[verifyShardCoverage] [$label] shard別実行クラス数: " +
                     shardCounts.mapIndexed { i, c -> "$i=$c" }.joinToString(", ") +
-                    " / shard別予測合計秒(未掲載は既定重み ${"%.3f".format(defaultWeight)} 秒): " +
-                    shardSeconds.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
+                    " / shard別予測合計秒(未掲載は既定重み ${"%.3f".format(defaultWeight)} 秒" +
+                    (if (groupsInput.isEmpty()) "" else "・構成対応あり（正味＋構成ごとの読み込み1回）") + "): " +
+                    predicted.mapIndexed { i, t -> "$i=${"%.1f".format(t)}" }.joinToString(", ")
             )
 
             if (zeroButShouldBeOne.isNotEmpty()) {
@@ -957,13 +990,15 @@ tasks.register("verifyShardCoverage") {
 
         verifyProfile("重み表なし・migration除外なし（フル実行プロファイル）", false, emptyMap())
         verifyProfile("重み表なし・migration除外あり（通常PRプロファイル）", true, emptyMap())
-        verifyProfile("重み表あり・migration除外なし（nightly-fullプロファイル）", false, rawWeights)
-        verifyProfile("重み表あり・migration除外あり（通常PRプロファイル）", true, rawWeights)
+        verifyProfile("重み表あり・migration除外なし（nightly-fullプロファイル）", false, rawWeights, groupsInput = contextGroups)
+        verifyProfile("重み表あり・migration除外あり（通常PRプロファイル）", true, rawWeights, groupsInput = contextGroups)
+        // 構成対応表が無い・読めない場合の従来経路（クラス単位の LPT）も同じ検査を通ることを確かめる。
+        verifyProfile("重み表あり・構成対応なし・migration除外あり", true, rawWeights)
         // archUnitTest（@AnalyzeClasses も実行集合に数える）の割り当てでも同じ検査を行う。
         verifyProfile("archUnitTest・重み表あり・migration除外なし", false, rawWeights, archUnitTask = true)
         verifyProfile("archUnitTest・重み表あり・migration除外あり", true, rawWeights, archUnitTask = true)
 
-        logger.lifecycle("[verifyShardCoverage] OK: 通常 :test の4プロファイルと archUnitTest の2プロファイルで、全クラスが" +
+        logger.lifecycle("[verifyShardCoverage] OK: 通常 :test の5プロファイルと archUnitTest の2プロファイルで、全クラスが" +
             "ちょうど1 shard・migration漏れ・ネスト分断なしを確認した")
 
         // 重み表の鮮度と shard 偏りの番人（CMP-261111-0508）。full 集合（migration 込み）で未掲載数を1回、
@@ -974,12 +1009,12 @@ tasks.register("verifyShardCoverage") {
             "[verifyShardCoverage] 番人実測: 実行対象 ${fullRunnable.size} クラス / 重み表未掲載 " +
                 "${ShardBalanceGuard.unlistedCount(fullRunnable, rawWeights)} 件（上限 ${ShardBalanceGuard.MAX_UNLISTED_CLASSES}） / " +
                 "予測 max/avg 比 full=%.4f, migration除外=%.4f（上限 %.2f）".format(
-                    ShardBalanceGuard.predictedImbalanceRatio(fullRunnable, rawWeights, total),
-                    ShardBalanceGuard.predictedImbalanceRatio(migrationExcludedRunnable, rawWeights, total),
+                    ShardBalanceGuard.predictedImbalanceRatio(fullRunnable, rawWeights, total, contextGroups),
+                    ShardBalanceGuard.predictedImbalanceRatio(migrationExcludedRunnable, rawWeights, total, contextGroups),
                     ShardBalanceGuard.MAX_IMBALANCE_RATIO,
                 )
         )
-        val balanceViolations = ShardBalanceGuard.violations(fullRunnable, rawWeights, total)
+        val balanceViolations = ShardBalanceGuard.violations(fullRunnable, rawWeights, total, contextGroups)
         balanceViolations.forEach { logger.error("[verifyShardCoverage] $it") }
         require(balanceViolations.isEmpty()) {
             "重み表の鮮度または shard 偏りの番人に違反した（${balanceViolations.size} 件。詳細は上のログを参照）"

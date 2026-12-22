@@ -12,6 +12,7 @@ import com.mannschaft.app.pointcard.repository.PointCardProviderRepository;
 import com.mannschaft.app.pointcard.repository.PointCardProviderSynonymRepository;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -171,12 +172,8 @@ class TournamentEntryPkTypeFlywayIT {
     @BeforeEach
     void setUp() {
         suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        jdbc.update("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                + "SELECT 'ADMIN', '管理者', 2, 0, NOW(), NOW() FROM DUAL "
-                + "WHERE NOT EXISTS (SELECT 1 FROM roles WHERE name = 'ADMIN')");
-        jdbc.update("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                + "SELECT 'MEMBER', 'メンバー', 4, 0, NOW(), NOW() FROM DUAL "
-                + "WHERE NOT EXISTS (SELECT 1 FROM roles WHERE name = 'MEMBER')");
+        RoleSeedSupport.ensureCanonical(jdbc, "ADMIN");
+        RoleSeedSupport.ensureCanonical(jdbc, "MEMBER");
 
         orgId = insertOrganization("PK型ORG" + suffix);
         teamId = insertTeam("PK型TEAM" + suffix);
@@ -625,15 +622,16 @@ class TournamentEntryPkTypeFlywayIT {
     }
 
     private Long insertUser(String email) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
         jdbc.update("INSERT INTO users ("
-                + "email, last_name, first_name, display_name, status, "
+                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, 'PK型', 'テスト', 'PK型テスト', 'ACTIVE', "
-                + "1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "VALUES (?, ?, 'PK型', 'テスト', 'PK型テスト', 'ACTIVE', "
+                + "1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", columns.ciphertext(), columns.lookup());
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, columns.lookup());
     }
 
     private Long insertOrganization(String name) {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { NotificationResponse } from '~/types/notification'
@@ -10,6 +10,10 @@ import NotificationList from '~/components/notification/NotificationList.vue'
 type ConfirmableNotificationFixture = NotificationResponse & { isConfirmed?: boolean | null }
 
 const mocks = vi.hoisted(() => ({
+  authStore: {
+    user: { id: 42, timezone: 'Asia/Tokyo' } as { id: number; timezone: string } | null,
+  },
+  notificationStore: { latestNotification: null as { id: number; userId: number } | null },
   notificationApi: {
     getNotifications: vi.fn(),
     markAsRead: vi.fn(),
@@ -27,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   captureQuiet: vi.fn(),
   toastAdd: vi.fn(),
   routerPush: vi.fn(),
+  navigateTo: vi.fn(),
 }))
 
 vi.mock('~/composables/useNotificationApi', () => ({
@@ -48,20 +53,24 @@ vi.mock('~/composables/useRelativeTime', () => ({
   useRelativeTime: () => ({ relativeTime: () => '今' }),
 }))
 vi.mock('~/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ user: { timezone: 'Asia/Tokyo' } }),
+  useAuthStore: () => mocks.authStore,
+}))
+vi.mock('~/stores/useNotificationStore', () => ({
+  useNotificationStore: () => mocks.notificationStore,
 }))
 vi.mock('nuxt/app', async () => {
   const actual = await vi.importActual<typeof import('nuxt/app')>('nuxt/app')
   return {
     ...actual,
     useRouter: () => ({ push: mocks.routerPush }),
+    navigateTo: mocks.navigateTo,
     useState: (_key: string, init: () => unknown) => ref(init()),
   }
 })
 vi.mock('#app/composables/router', async () => {
   const actual =
     await vi.importActual<typeof import('#app/composables/router')>('#app/composables/router')
-  return { ...actual, useRouter: () => ({ push: mocks.routerPush }) }
+  return { ...actual, useRouter: () => ({ push: mocks.routerPush }), navigateTo: mocks.navigateTo }
 })
 vi.mock('#app/composables/state', async () => {
   const actual =
@@ -74,6 +83,7 @@ vi.mock('#imports', () => ({
   ref,
   watch,
   onMounted,
+  onUnmounted,
   useState: (_key: string, init: () => unknown) => ref(init()),
   useNotificationApi: () => mocks.notificationApi,
   useConfirmableNotificationApi: () => mocks.confirmableApi,
@@ -82,8 +92,10 @@ vi.mock('#imports', () => ({
   useNotification: () => ({ showError: mocks.showError }),
   useI18n: () => ({ t: (key: string) => key }),
   useRouter: () => ({ push: mocks.routerPush }),
+  navigateTo: mocks.navigateTo,
   useRelativeTime: () => ({ relativeTime: () => '今' }),
-  useAuthStore: () => ({ user: { timezone: 'Asia/Tokyo' } }),
+  useAuthStore: () => mocks.authStore,
+  useNotificationStore: () => mocks.notificationStore,
   useToast: () => ({ add: mocks.toastAdd }),
 }))
 
@@ -120,8 +132,8 @@ const stubs = {
     template:
       '<button type="button" :data-label="label" :data-testid="label === \'notification.list.markAllRead\' ? \'mark-all-read\' : undefined" @click="$emit(\'click\', $event)">{{ label }}</button>',
   },
-  SelectButton: { template: '<div />' },
-  Menu: { template: '<div />' },
+  SelectButton: { props: ['modelValue'], emits: ['update:modelValue'], template: '<div />' },
+  Menu: { props: ['model'], template: '<div />' },
   LoadingBounce: { template: '<div />' },
 }
 
@@ -152,11 +164,30 @@ async function mountList(row: ConfirmableNotificationFixture) {
 describe('通知の既読と確認状態', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.authStore = reactive({ user: { id: 42, timezone: 'Asia/Tokyo' } })
+    mocks.notificationStore = reactive({ latestNotification: null })
     mocks.notificationApi.markAsRead.mockResolvedValue(undefined)
     mocks.notificationApi.markAsUnread.mockResolvedValue(undefined)
     mocks.notificationApi.markAllAsRead.mockResolvedValue(undefined)
     mocks.confirmableApi.confirmNotification.mockResolvedValue(undefined)
     mocks.confirmableApi.confirmPersonalNotification.mockResolvedValue(undefined)
+  })
+
+  it.each(['teams', 'organizations'])('料金確認の通知から %s の課金設定をページごと開く', async (segment) => {
+    const url = `/${segment}/test-scope/settings/billing?priceReconcileContractId=12345678-1234-7123-8123-123456789abc`
+    const wrapper = await mountList({
+      ...notification(null, false),
+      notificationType: 'BILLING_PRICE_RECONCILE_HELD',
+      actionUrl: url,
+    })
+    await flushPromises()
+
+    await wrapper.get('[role="button"]').trigger('click')
+
+    expect(mocks.notificationApi.markAsRead).toHaveBeenCalledWith(3255966, { keepalive: true })
+    expect(mocks.navigateTo).toHaveBeenCalledWith(url, { external: true })
+    expect(mocks.routerPush).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('既読状態にかかわらず未確認だけ確認ボタン、確認済みだけ確認済み表示を出す', async () => {

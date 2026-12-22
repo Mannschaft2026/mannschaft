@@ -2,6 +2,7 @@ package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.ChangeRequestResponse;
 import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
 import com.mannschaft.app.shift.dto.ReviewChangeRequestRequest;
@@ -29,6 +30,7 @@ import java.util.List;
  * シフト変更依頼コントローラー。
  * A-1確定前変更・A-2個別交代・A-3オープンコールの依頼 API を提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/change-requests")
 @Tag(name = "シフト変更依頼管理", description = "F03.5 シフト変更依頼の申請・審査フロー")
@@ -90,9 +92,9 @@ public class ShiftChangeRequestController {
     }
 
     /**
-     * 変更依頼を審査する（ADMIN のみ）。
+     * 変更依頼を審査する（ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN のみ）。
      *
-     * <p>per-scope 認可（SYSTEM_ADMIN 短絡 or 当該シフトの所属チーム ADMIN/DEPUTY_ADMIN）は
+     * <p>per-scope 認可（当該シフトの所属チームの ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない）は
      * {@code scheduleId} がパス変数ではなく依頼エンティティ由来のため、
      * {@code @accessGuard} の SpEL では表現できない。よって認可の真の強制点は
      * {@code ShiftChangeRequestFacade#review} 内の明示呼出（Gate）に置く。

@@ -198,7 +198,22 @@
         "register_confirm": "Register",
         "register_cancel": "Cancel",
         "register_success": "Passkey registered successfully",
-        "register_error": "Failed to register passkey"
+        "register_error": "Failed to register passkey",
+        "register_interrupted": "Passkey registration was interrupted. Select Register again to continue.",
+        "reauth": {
+          "title": "Verify your identity",
+          "description": "Before registering or deleting a passkey, we need to verify your identity.",
+          "password_label": "Current password",
+          "otp_label": "Verification code (6 digits)",
+          "submit": "Verify",
+          "failed": "Verification failed. Please check what you entered.",
+          "expired": "Your verification has expired. Please verify again.",
+          "passkey_failed": "Could not verify you with your passkey.",
+          "uv_unavailable": "This device cannot verify you with biometrics or a screen lock, so passkeys cannot be registered or deleted.",
+          "retry_button": "Verify again",
+          "leftover_passkey": "A passkey left on your authenticator can be removed from your device's settings."
+        },
+        "register_unsupported": "This browser does not support passkeys"
       },
       "session": {
         "device_label": "{browser} on {os}",
@@ -247,6 +262,8 @@
           "saved_check": "I have saved my backup codes in a safe place"
         },
         "reauth": {
+          "show_password": "Show password",
+          "hide_password": "Hide password",
           "disable_title": "Disable two-factor authentication",
           "regenerate_title": "Regenerate backup codes",
           "disable_description": "Please verify your identity by entering all of the following.",
@@ -298,6 +315,8 @@
       "line_linked_at": "Connected: {date}",
       "line_unlink_button": "Disconnect LINE",
       "line_not_linked": "No LINE account connected",
+      "line_loading": "Loading the LINE connection status",
+      "line_load_failed": "Could not load the LINE connection status",
       "line_link_instruction": "Connect LINE from the LINE app",
       "toast": {
         "load_error": "Failed to load linked accounts",
@@ -305,6 +324,7 @@
         "unlink_error": "Failed to disconnect",
         "line_unlink_success": "LINE disconnected",
         "line_unlink_error": "Failed to disconnect LINE",
+        "line_load_error": "Failed to load the LINE connection status",
         "link_success": "Linked with {provider}",
         "link_error": "Failed to get link URL",
         "already_linked": "This account is already linked to {provider}",
@@ -409,7 +429,9 @@
         "regenerate_success": "Seal regenerated",
         "regenerate_error": "Failed to regenerate (up to 3 times per hour)",
         "save_defaults_success": "Default settings saved",
-        "save_defaults_error": "Failed to save settings"
+        "save_defaults_error": "Failed to save settings",
+        "load_error": "Failed to load your seals.",
+        "load_defaults_error": "Failed to load the default seal settings."
       },
       "scope_defaults": {
         "section_title": "Default seals by scope",
@@ -565,7 +587,8 @@
         "description": "Login and authentication history"
       },
       "linkedAccounts": {
-        "description": "Manage OAuth and LINE connections"
+        "description": "Manage OAuth and LINE connections",
+        "descriptionOauthOnly": "Manage OAuth connections"
       },
       "appearance": {
         "description": "Theme, background color, display settings"

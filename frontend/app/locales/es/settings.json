@@ -198,7 +198,22 @@
         "register_confirm": "Registrar",
         "register_cancel": "Cancelar",
         "register_success": "Clave de acceso registrada correctamente",
-        "register_error": "Error al registrar la clave de acceso"
+        "register_error": "Error al registrar la clave de acceso",
+        "register_interrupted": "Se interrumpió el registro de la llave de acceso. Selecciona Registrar de nuevo para continuar.",
+        "reauth": {
+          "title": "Verifica tu identidad",
+          "description": "Antes de registrar o eliminar una llave de acceso, debemos verificar tu identidad.",
+          "password_label": "Contraseña actual",
+          "otp_label": "Código de verificación (6 dígitos)",
+          "submit": "Verificar",
+          "failed": "La verificación falló. Revisa lo que has introducido.",
+          "expired": "La verificación ha caducado. Vuelve a verificar tu identidad.",
+          "passkey_failed": "No se pudo verificar tu identidad con la llave de acceso.",
+          "uv_unavailable": "Este dispositivo no puede verificar tu identidad con biometría ni con bloqueo de pantalla, por lo que no se pueden registrar ni eliminar llaves de acceso.",
+          "retry_button": "Verificar de nuevo",
+          "leftover_passkey": "La llave de acceso que quedó en tu autenticador se puede eliminar desde los ajustes del dispositivo."
+        },
+        "register_unsupported": "Este navegador no admite llaves de acceso"
       },
       "session": {
         "device_label": "{browser} en {os}",
@@ -247,6 +262,8 @@
           "saved_check": "He guardado los códigos de respaldo en un lugar seguro"
         },
         "reauth": {
+          "show_password": "Mostrar contraseña",
+          "hide_password": "Ocultar contraseña",
           "disable_title": "Desactivar la autenticación de dos factores",
           "regenerate_title": "Regenerar códigos de respaldo",
           "disable_description": "Para verificar tu identidad, introduce toda la información siguiente.",
@@ -298,6 +315,8 @@
       "line_linked_at": "Conectado: {date}",
       "line_unlink_button": "Desconectar LINE",
       "line_not_linked": "No hay cuenta LINE conectada",
+      "line_loading": "Cargando el estado de la conexión de LINE",
+      "line_load_failed": "No se pudo cargar el estado de la conexión de LINE",
       "line_link_instruction": "Conecte LINE desde la aplicación LINE",
       "toast": {
         "load_error": "Error al cargar las cuentas vinculadas",
@@ -305,6 +324,7 @@
         "unlink_error": "Error al desconectar",
         "line_unlink_success": "LINE desconectado",
         "line_unlink_error": "Error al desconectar LINE",
+        "line_load_error": "No se pudo cargar el estado de la conexión de LINE",
         "link_success": "Vinculado con {provider}",
         "link_error": "Error al obtener URL de vinculación",
         "already_linked": "Esta cuenta ya está vinculada a {provider}",
@@ -409,7 +429,9 @@
         "regenerate_success": "Sello regenerado",
         "regenerate_error": "Error al regenerar (hasta 3 veces por hora)",
         "save_defaults_success": "Configuración predeterminada guardada",
-        "save_defaults_error": "Error al guardar la configuración"
+        "save_defaults_error": "Error al guardar la configuración",
+        "load_error": "No se pudieron cargar tus sellos.",
+        "load_defaults_error": "No se pudo cargar la configuración predeterminada."
       },
       "scope_defaults": {
         "section_title": "Sellos predeterminados por ámbito",
@@ -565,7 +587,8 @@
         "description": "Historial de inicio de sesión y autenticación"
       },
       "linkedAccounts": {
-        "description": "Gestionar conexiones OAuth y LINE"
+        "description": "Gestionar conexiones OAuth y LINE",
+        "descriptionOauthOnly": "Gestionar conexiones OAuth"
       },
       "appearance": {
         "description": "Tema, color de fondo, configuración de visualización"

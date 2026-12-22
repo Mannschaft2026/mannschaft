@@ -151,14 +151,19 @@ public class QueueTicketService {
     }
 
     /**
-     * ユーザーの当日チケット一覧を取得する。
+     * ユーザーの当日チケット一覧を、URL パスのスコープ（カテゴリの所属スコープ）のものだけ取得する。
      *
-     * @param userId ユーザーID
+     * <p>CMP-261124-0159: 従来はスコープを問わず本人の全チケットを返しており、別チーム（非公開チームの上限を越える
+     * 立場になったチームを含む）のチケットがこのスコープの一覧に混ざっていた。スコープで絞る。</p>
+     *
+     * @param userId    ユーザーID
+     * @param scopeType スコープ種別（URL パス由来）
+     * @param scopeId   スコープ ID（URL パス由来）
      * @return チケット一覧
      */
-    public List<TicketResponse> listMyTickets(Long userId) {
+    public List<TicketResponse> listMyTickets(Long userId, QueueScopeType scopeType, Long scopeId) {
         List<QueueTicketEntity> tickets = ticketRepository
-                .findByUserIdAndIssuedDateOrderByCreatedAtDesc(userId, LocalDate.now());
+                .findMyTicketsInScope(userId, LocalDate.now(), scopeType, scopeId);
         return queueMapper.toTicketResponseList(tickets);
     }
 

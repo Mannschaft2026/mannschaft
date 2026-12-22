@@ -1,3 +1,4 @@
+import type { components } from '~/types/generated'
 export interface ActivityRecordResponse {
   id: number
   scopeType: 'TEAM' | 'ORGANIZATION'
@@ -151,11 +152,71 @@ export interface ActivityComment {
   updatedAt: string
 }
 
+/** 活動統計の集計単位（F06.4 §15.2） */
+export type ActivityStatsGranularity = 'WEEK' | 'MONTH' | 'QUARTER' | 'YEAR'
+
+/** テンプレート別の件数。テンプレート無し（別スコープのテンプレートを含む）は templateId / templateName が null */
+export interface ActivityStatsTemplateCount {
+  templateId: number | null
+  templateName: string | null
+  count: number
+}
+
+/** 集計単位ごとの件数（期間内の全バケットを 0 埋めして昇順） */
+export interface ActivityStatsPeriodCount {
+  /** バケットの開始日（YYYY-MM-DD。WEEK は月曜） */
+  periodStart: string
+  /** WEEK=YYYY-MM-DD / MONTH=YYYY-MM / QUARTER=YYYY-Qn / YEAR=YYYY */
+  periodLabel: string
+  count: number
+  participations: number
+}
+
+/** 上位参加者。退会受付済み（匿名化済み）の利用者は userId・displayName とも null */
+export interface ActivityStatsTopParticipant {
+  userId: number | null
+  displayName: string | null
+  participationCount: number
+}
+
+/**
+ * 活動統計（GET /api/v1/activities/stats の data。F06.4 §15.2）。
+ * 閲覧者によらず全員共通の数字。上位参加者だけは topParticipantsVisible=false の閲覧者に null。
+ */
 export interface ActivityStats {
+  scopeType: string
+  scopeId: number
+  /** 既定値を補った実際の集計期間（YYYY-MM-DD） */
+  dateFrom: string
+  dateTo: string
+  granularity: ActivityStatsGranularity
   totalActivities: number
-  totalParticipants: number
-  averageParticipants: number
-  monthlyBreakdown: Array<{ month: string; count: number }>
+  totalParticipations: number
+  uniqueParticipants: number
+  /** 対象 0 件なら null */
+  averageParticipants: number | null
+  byTemplate: ActivityStatsTemplateCount[]
+  byPeriod: ActivityStatsPeriodCount[]
+  topParticipantsVisible: boolean
+  /** 見せない閲覧者には null（空配列と区別する） */
+  topParticipants: ActivityStatsTopParticipant[] | null
+}
+
+/** 活動統計の取得条件。省略した項目は送らない（BE の既定値を使う） */
+export interface ActivityStatsQuery {
+  dateFrom?: string
+  dateTo?: string
+  granularity?: ActivityStatsGranularity
+  templateId?: number
+}
+
+/** 上位参加者の公開設定（GET/PUT /api/v1/activities/stats/settings。F06.4 §15.3） */
+export interface ActivityStatsSettings {
+  scopeType: string
+  scopeId: number
+  topParticipantsVisibleToMembers: boolean
+  /** 楽観ロックの版。設定行が未作成なら null */
+  version: number | null
 }
 
 /**
@@ -213,3 +274,13 @@ export interface PublicActivityResponse {
  * **一覧は詳細より広い項目を持ってはならない。**
  */
 export type PublicActivitySummaryResponse = PublicActivityResponse
+
+/**
+ * 活動記録の添付 1 件（`GET /api/v1/activities/{activityId}/attachments`。A4-5 T7）。
+ * 見られない添付は `available: false` で、`name`・`downloadDisabled` は null。
+ */
+export type ActivityAttachment = components['schemas']['ActivityAttachmentResponse']
+
+/** 活動記録の添付の DL 用署名 URL（`.../attachments/{fileId}/download-url`）。 */
+export type ActivityAttachmentDownloadUrl =
+  components['schemas']['ActivityAttachmentDownloadUrlResponse']

@@ -14,6 +14,7 @@ const emit = defineEmits<{
 }>()
 
 const { reportIncident, getIncident, updateIncident, listCategories } = useIncidentApi()
+const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
 
 const title = ref('')
@@ -33,7 +34,7 @@ const priorityOptions = [
 
 async function loadCategories() {
   try {
-    const res = await listCategories(props.scopeType, props.scopeId)
+    const res = await listCategories(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     categories.value = res.data.filter((c: IncidentCategoryResponse) => c.isActive)
   } catch { /* silent */ }
 }

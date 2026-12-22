@@ -3,6 +3,7 @@ package com.mannschaft.app.reservation.service;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.reservation.entity.ReservationEntity;
 import com.mannschaft.app.reservation.entity.ReservationReminderEntity;
 import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
@@ -15,6 +16,9 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +49,14 @@ import java.util.stream.Collectors;
  * reservation（受信者 {@code userId}・{@code teamId}・{@code reservationSlotId}）→ slot（タイトル・開始日時）
  * の順に辿って解決する。N+1 を避けるため reservation / slot を一括取得してからループ処理する。
  * 解決できない行（予約が論理削除された等）は PENDING のままスキップする（送れないので印を立てない）。</p>
+ *
+ * <h2>再開時の下限（陣 A2b AC8 — {@code BackgroundFeatureMode} 第二の型の是正）</h2>
+ * <p>対象抽出は「PENDING かつ {@code remind_at <= now}」という<b>未処理フラグ＋上限だけ</b>であり、
+ * 停止や障害を跨いで再開すると、とうに始まった枠のリマインドまで一度に吐き出していた。
+ * リマインドは「これから来る予約」の知らせなので、<b>枠開始（{@code slot_date + start_time}、チームの TZ）が
+ * まだ未来のものだけを送る</b>。開始を過ぎたものは送らず、条件付き UPDATE で {@code CANCELLED} へ送って
+ * 次周回で拾い直さない（{@link ReservationReminderDispatchRunner#cancelStale}）。
+ * 判定は注入 {@link Clock} の瞬間で行い、ゲートが {@code ALWAYS} のままでも成り立つ（AC14）。</p>
  */
 @Slf4j
 @Service
@@ -55,6 +67,8 @@ public class ReservationReminderDispatchBatchService {
     private final ReservationRepository reservationRepository;
     private final ReservationSlotRepository slotRepository;
     private final ReservationReminderDispatchRunner reminderRunner;
+    private final TeamTimezoneResolver timezoneResolver;
+    private final Clock clock;
 
     /**
      * {@code remind_at} が到来した PENDING リマインダーを拾って配送要求を publish する。
@@ -64,8 +78,9 @@ public class ReservationReminderDispatchBatchService {
      */
     @BatchEndpoint(name = "reservation-reminder-dispatch",
             description = "予約リマインド（remind_at 到来済み PENDING）を 1 分毎に通知送出する")
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。予約リマインドの配信。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は予約リマインドの送信が止まる。再開しても安全な根拠は陣 A2b-1 の下限是正: 送るのは枠開始が未来のリマインドだけで、開始済みの枠の PENDING は送らず CANCELLED にする")
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "reservationReminderDispatchBatch", lockAtLeastFor = "30s", lockAtMostFor = "5m")
     public void dispatchDueReminders() {
@@ -88,8 +103,14 @@ public class ReservationReminderDispatchBatchService {
         Map<Long, ReservationSlotEntity> slotMap = slotRepository.findAllById(slotIds)
                 .stream()
                 .collect(Collectors.toMap(ReservationSlotEntity::getId, s -> s));
+        // 枠開始の判定に使うチーム TZ は件数によらず 1 回で引く（N+1 を作らない）。
+        Map<Long, ZoneId> zones = timezoneResolver.resolveZones(reservationMap.values().stream()
+                .map(ReservationEntity::getTeamId)
+                .collect(Collectors.toSet()));
+        Instant now = clock.instant();
 
         int published = 0;
+        int cancelled = 0;
         for (ReservationReminderEntity reminder : dueReminders) {
             ReservationEntity reservation = reservationMap.get(reminder.getReservationId());
             if (reservation == null) {
@@ -102,6 +123,20 @@ public class ReservationReminderDispatchBatchService {
             if (slot == null) {
                 log.warn("予約リマインド送出スキップ: 枠が解決できません reminderId={}, reservationId={}, slotId={}",
                         reminder.getId(), reservation.getId(), reservation.getReservationSlotId());
+                continue;
+            }
+            if (!ReservationSlotStartBoundary.startsAfter(timezoneResolver, slot.getSlotDate(), slot.getStartTime(),
+                    zones.getOrDefault(reservation.getTeamId(), ReservationSlotStartBoundary.defaultZone()), now)) {
+                // 枠開始を過ぎたリマインドは送る意味が無い（停止明けの吐き出し禁止）。CANCELLED へ送って拾い直さない。
+                try {
+                    if (reminderRunner.cancelStale(reminder.getId())) {
+                        cancelled++;
+                    }
+                } catch (Exception e) {
+                    // CANCELLED にできなかった行は PENDING のまま残り、次周回で同じ判定により再度 CANCELLED を試みる（送信はしない）。
+                    log.error("開始済み枠の予約リマインドの取消に失敗（次回再試行・送信はしない）: reminderId={}, reservationId={}",
+                            reminder.getId(), reservation.getId(), e);
+                }
                 continue;
             }
             try {
@@ -122,6 +157,7 @@ public class ReservationReminderDispatchBatchService {
                         reminder.getId(), reservation.getId(), e);
             }
         }
-        log.info("予約リマインド送出バッチ: 対象{}件中 {}件の配送要求を発行", dueReminders.size(), published);
+        log.info("予約リマインド送出バッチ: 対象{}件中 {}件の配送要求を発行・枠開始済み {}件を CANCELLED",
+                dueReminders.size(), published, cancelled);
     }
 }

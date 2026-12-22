@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.filesharing.dto.StarResponse;
 import com.mannschaft.app.filesharing.service.SharedFileStarService;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ファイルスターコントローラー。ファイルのお気に入り管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files/{fileId}/stars")
 @Tag(name = "ファイル共有 - スター", description = "F05.5 ファイルスター管理")

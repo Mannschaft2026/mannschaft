@@ -32,8 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>PERSONAL: {@code scopeId} をクライアントから受け取らず、常にサーバー側で
  *       {@link com.mannschaft.app.common.SecurityUtils#getCurrentUserId()} を用いるため
  *       構造的に越境不能（C2 対応）</li>
- *   <li>TEAM 一覧 / ORGANIZATION 一覧: 当該スコープの所属メンバー以上
- *       （{@code @accessGuard.isScopeMember}）</li>
+ *   <li>TEAM 一覧: 当該チームの中身を読めること（{@code @accessGuard.canAccessScopeContent}。非公開チームでは
+ *       正式メンバー以上。CMP-261124-0159）／ ORGANIZATION 一覧: 当該組織の所属メンバー以上（{@code @accessGuard.isScopeMember}）</li>
  *   <li>TEAM 作成・更新・削除 / ORGANIZATION 作成・更新・削除: 当該スコープの ADMIN / DEPUTY_ADMIN
  *       （{@code @accessGuard.isScopeAdmin}）</li>
  * </ul>
@@ -114,7 +114,9 @@ public class TagController {
 
     @GetMapping("/api/v1/teams/{teamId}/tags")
     @Operation(summary = "チームタグ一覧")
-    @PreAuthorize("@accessGuard.isScopeMember(authentication, #teamId, 'TEAM')")
+    // CMP-261124-0159 PR-Z: チームの中身の読み取り（共通の門）。非公開チームでは正式メンバー以上だけ（在籍サポーター等は
+    // 部外者と同一の 403 COMMON_002）。在籍の無い運用管理者は部外者と同一（docs/security/03 §3.6・#4965）
+    @PreAuthorize("@accessGuard.canAccessScopeContent(authentication, #teamId, 'TEAM')")
     public ResponseEntity<PagedResponse<TagResponse>> listTeamTags(
             @PathVariable Long teamId,
             @RequestParam(defaultValue = "1") int page,

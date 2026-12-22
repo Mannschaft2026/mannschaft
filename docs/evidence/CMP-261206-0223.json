@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-0223",
+  "scope": "app",
+  "implementation": {
+    "pr": 5456,
+    "sha": "319202a86a36495d209d8f249389b0e7708df9cc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "390px・360px の回覧板一覧で、行の題名・状態・作成者・時刻が読め、押印状況と操作ボタンが題名を潰さない（題名は 2 行まで、状態バッジとメタは折り返さない）。PC 1280px では従来の横並びを保つ",
+      "tests": [
+        { "name": "circulation-list-mobile-layout（390/360/1280px の実ブラウザ検査。題名幅・題名 2 行まで・バッジ 1 行・メタ 1 行・押印数 1 行・横スクロールなし・1280 で横並び）", "evidence": "frontend/tests/e2e/teams/circulation-list-mobile-layout.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取消・削除ボタンはスマホ幅で高さ 44px 以上、ラベルが 1 行で、行からはみ出さない",
+      "tests": [
+        { "name": "circulation-list-mobile-layout（取消・削除ボタンの高さとラベル）", "evidence": "frontend/tests/e2e/teams/circulation-list-mobile-layout.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機（実 BE・実 FE・モックなし）: チーム・組織とも ADMIN とあて先の一般メンバーで、390・360・1280 の各幅の一覧が崩れない（横スクロールなし。長い題名・区切り無し題名も 2 行で省略）。アリシゼーションでも範囲内の不備は見つからない",
+      "tests": [
+        { "name": "実機 E2E（DOM 計測とスクリーンショット）", "evidence": "docs/evidence/CMP-261206-0223-real.md" },
+        { "name": "アリシゼーション（スマホ片手×表示崩れ・一般×素直）", "evidence": "docs/evidence/CMP-261206-0223-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47723926351, "note": "実装 PR #5456 head 319202a に対する Backend — CI (PR Check) が success" },
+    { "runId": 47723926472, "note": "PR #5456: Frontend — CI (PR Check) success" },
+    { "runId": 47723926459, "note": "PR #5456: Frontend — E2E (PR Check) success" },
+    { "runId": 47723926349, "note": "PR #5456: PR 軽量検査 success" },
+    { "runId": 47723926395, "note": "PR #5456: OpenAPI Drift Check success" },
+    { "runId": 47723926383, "note": "PR #5456: ER Diagram Drift Check success" },
+    { "runId": 47723926421, "note": "PR #5456: Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5456" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0223-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0223-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は 390・360px で下書き行の題名 h3 の幅が 0 になり読めなかった（Expected: > 120 / Received: 0。1280px は通過）",
+      "test": "circulation-list-mobile-layout.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5456",
+      "greenEvidence": "frontend/tests/e2e/teams/circulation-list-mobile-layout.spec.ts"
+    }
+  ]
+}

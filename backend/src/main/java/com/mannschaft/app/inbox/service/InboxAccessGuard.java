@@ -1,6 +1,7 @@
 package com.mannschaft.app.inbox.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.entity.NotificationLabelEntity;
 import com.mannschaft.app.inbox.error.InboxErrorCode;
@@ -8,6 +9,8 @@ import com.mannschaft.app.inbox.repository.NotificationLabelRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import com.mannschaft.app.notification.service.NotificationExtendedScopeGate;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -37,6 +40,10 @@ public class InboxAccessGuard {
 
     private final NotificationLabelRepository labelRepository;
     private final InboxItemVisibilityChecker visibilityChecker;
+    /** 先行リリース（戦役 CMP-261201-2347 陣 A3-5b）: 閉鎖中の範囲外スコープ（委員会）の通知への操作を拒む。 */
+    private final ExtendedScopeTypeGuard extendedScopeTypeGuard;
+    /** 通知・確認通知の所属スコープ種別の窓口（notification ドメイン。実体・Repository は読まない）。 */
+    private final NotificationExtendedScopeGate notificationExtendedScopeGate;
 
     /**
      * 本人所有のラベルを取得する。
@@ -77,5 +84,32 @@ public class InboxAccessGuard {
         if (!isSourceVisible(userId, sourceType, sourceId)) {
             throw new BusinessException(InboxErrorCode.INBOX_SOURCE_NOT_FOUND);
         }
+    }
+
+    /**
+     * 閉鎖中に、本人に可視な通知が範囲外スコープ（委員会）なら 403 {@code FEATURE_GATE_001} を投げる（陣 A3-5b）。
+     *
+     * <p>本人に可視でない対象は何もしない（従来どおりの不在 404 に任せ、実在を漏らさない）。開放中は照会もしない。</p>
+     *
+     * <p><b>inbox の {@code @Transactional} 入口の外（コントローラ・{@link InboxBulkService}）から呼ぶこと。</b>
+     * 照会先は notification ドメインの Repository なので、トランザクション入口の中から呼ぶと
+     * D-3T（{@code @Transactional} は単一ドメイン内に閉じる）に反する。</p>
+     *
+     * @param userId     操作ユーザー ID（認証主体）
+     * @param sourceType 通知ソース種別
+     * @param sourceId   各ソース PK
+     */
+    public void requireSourceInScope(Long userId, InboxSourceType sourceType, Long sourceId) {
+        if (!extendedScopeTypeGuard.shouldExcludeOutOfScope()) {
+            return;
+        }
+        // 範囲外スコープ（委員会）を持ち得るのは通知・確認通知だけ（お知らせはチーム・組織の所属スコープだけを引き、
+        // メンション・ToDo はスコープ種別に範囲外を持たない）
+        Optional<String> scopeType = switch (sourceType) {
+            case NOTIFICATION -> notificationExtendedScopeGate.ownNotificationScopeType(userId, sourceId);
+            case CONFIRMABLE -> notificationExtendedScopeGate.ownConfirmableRecipientScopeType(userId, sourceId);
+            case ANNOUNCEMENT, MENTION, TODO_DUE -> Optional.empty();
+        };
+        scopeType.ifPresent(extendedScopeTypeGuard::requireInScope);
     }
 }

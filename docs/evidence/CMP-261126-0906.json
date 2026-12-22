@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-0906",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 4931,
+    "sha": "f28c45666fdced9776643a1c3845a05748d5eff4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "roles への書き込みを正準 priority で upsert する RoleSeedSupport.ensureCanonical 経由だけに限り、テストが誤った priority を commit したまま残さない。汚染行を commit してから hasRoleOrAbove の判定まで確かめる",
+      "tests": [
+        {
+          "name": "RoleSeedSupportIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/RoleSeedSupportIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "roles への priority 直書きを SQL と JPA の両経路で禁じる番人。修正前のコードで 9 か所を検出して落ち、KNOWN_VIOLATIONS には陳腐化防止と @Transactional の検査が付く（5/5 緑）",
+      "tests": [
+        {
+          "name": "RolesPriorityLiteralGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/RolesPriorityLiteralGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同一 JVM（-Pmax.parallel.forks=1 -Pfork.every=0）で DuplicateNameHttpConflictRedIT の後に OrgMemberProfileViewContractIT を走らせても全件緑（修正前の origin/main では 61 件中 3 件が AC-06 ほかで落ちた）",
+      "tests": [
+        {
+          "name": "OrgMemberProfileViewContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/member/OrgMemberProfileViewContractIT.java"
+        },
+        {
+          "name": "DuplicateNameHttpConflictRedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/duplicatename/DuplicateNameHttpConflictRedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "TEST_CONVENTION.md §9.7a に roles への書き込み規約（ensureCanonical 経由のみ）を追記した",
+      "tests": [
+        {
+          "name": "RolesPriorityLiteralGuardTest（規約を機械的に強制）",
+          "evidence": "TEST_CONVENTION.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46070608219 },
+    { "runId": 46070608200 },
+    { "runId": 46070608217 },
+    { "runId": 46070608173 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4931"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト基盤（backend/src/test と TEST_CONVENTION.md）だけの変更で、本番コードにも画面にも変更がなく、ユーザー視点の挙動は変わらない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テスト基盤だけの変更で画面・導線を変えないため、住民が探索する対象が無い"
+    }
+  },
+  "regressions": [
+    {
+      "description": "テストが roles 表に誤った priority を commit したまま残し、同じ JVM の後続 IT で SUPPORTER が MEMBER 以上と誤判定される汚染（PR #4891 の CI shard 2、job 139365598816 で表面化）",
+      "test": "RolesPriorityLiteralGuardTest / RoleSeedSupportIT",
+      "redEvidence": "docs/evidence/CMP-261126-0906-regression.md",
+      "greenEvidence": "docs/evidence/CMP-261126-0906-regression.md"
+    }
+  ]
+}

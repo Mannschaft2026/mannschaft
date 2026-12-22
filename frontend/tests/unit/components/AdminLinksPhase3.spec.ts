@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { useTeamStore } from '~/stores/useTeamStore'
+import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { scopeRouteMountOptions, signOutFromScopeRoute, warmUpScopeRoute } from '../helpers/scopeRoute'
 
 /**
  * CMP-260909-1141 Phase 3 のユニットテスト。
@@ -50,15 +54,16 @@ const TeamSidebar = (await import('~/components/TeamSidebar.vue')).default
 const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue')).default
 const SystemAdminQuickLinks = (await import('~/components/system-admin/SystemAdminQuickLinks.vue')).default
 
+// /admin/* 項目は current を部品のスコープへ揃えてから出す。揃える書き込みはルートがそのスコープのときだけなので、ログイン済みでスコープのページに載せる（CMP-260902-1016 AC-7）。
 async function mountTeamSidebar() {
-  const wrapper = await mountSuspended(TeamSidebar, { props: { teamId: 'team-1' } })
+  const wrapper = await mountSuspended(TeamSidebar, { ...scopeRouteMountOptions('team', 'team-1'), props: { teamId: 'team-1' } })
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()
   return wrapper
 }
 
 async function mountOrgSidebar() {
-  const wrapper = await mountSuspended(OrganizationSidebar, { props: { orgId: 'org-1' } })
+  const wrapper = await mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'org-1'), props: { orgId: 'org-1' } })
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()
   return wrapper
@@ -67,13 +72,22 @@ async function mountOrgSidebar() {
 describe('Phase 3 運営管理ページ導線', () => {
   // mountSuspended の初回マウントが timeout を食う既知の罠への対処（既存作法に倣うウォームアップ）。
   beforeAll(async () => {
+    await warmUpScopeRoute()
+    // ウォームアップの描画でも所属一覧を置いておく。空だと実 API へ取りに行き、失敗応答が後のテストの最中に届いて
+    // beforeEach で置いた所属一覧を空へ書き換える（数値 ID が消えて /admin/* が出なくなる）。
+    useTeamStore().myTeams = [{ id: 101, slug: 'team-1', name: 'T', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }]
     await mountTeamSidebar()
   }, 30000)
 
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
     vi.clearAllMocks()
+    // 業者マスタの scopeId は数値 ID。所属一覧（ストア）から slug で解決する（slug を scopeId に流さない。CMP-260902-1016）。
+    useTeamStore().myTeams = [{ id: 101, slug: 'team-1', name: 'T', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
+    useOrganizationStore().myOrganizations = [{ id: 201, slug: 'org-1', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 }]
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }]
   })
@@ -81,7 +95,7 @@ describe('Phase 3 運営管理ページ導線', () => {
   it('P3-TEAM-001: DEPUTY_ADMIN + repair_longterm_plan 有効なら vendors がクエリ付きで出る', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     const wrapper = await mountTeamSidebar()
-    expect(wrapper.html()).toContain('href="/admin/vendors?scope=teams&amp;scopeId=team-1"')
+    expect(wrapper.html()).toContain('href="/admin/vendors?scope=teams&amp;scopeId=101"')
   })
 
   it('P3-TEAM-002: repair_longterm_plan 無効なら vendors は出ない', async () => {
@@ -111,20 +125,24 @@ describe('Phase 3 運営管理ページ導線', () => {
     ]
     const wrapper = await mountTeamSidebar()
     const html = wrapper.html()
-    expect(html).toContain('href="/admin/line-settings"')
-    expect(html).toContain('href="/admin/sns-settings"')
-    expect(html).toContain('href="/admin/schedule-settings"')
-    expect(html).toContain('href="/admin/bulletin-categories"')
+    expect(html).toContain('href="/admin/line-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/sns-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/schedule-settings?scope=teams&amp;scopeId=101"')
+    expect(html).toContain('href="/admin/bulletin-categories?scope=teams&amp;scopeId=101"')
   })
 
   it('P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     const wrapper = await mountOrgSidebar()
-    expect(wrapper.html()).toContain('href="/admin/vendors?scope=organizations&amp;scopeId=org-1"')
+    expect(wrapper.html()).toContain('href="/admin/vendors?scope=organizations&amp;scopeId=201"')
   })
 })
 
 describe('Phase 3 SYSTEM_ADMIN クイックリンク', () => {
+  // サイドバーの検証はログイン済みでスコープのページに載せる。この部品は '/' で描画するので、元の未ログインの前提へ戻す
+  // （ログイン済みのまま '/' へ移ると別画面へ転送され、その読み込みで時間切れになる）。
+  beforeEach(signOutFromScopeRoute)
+
   async function mountQuickLinks() {
     return mountSuspended(SystemAdminQuickLinks)
   }

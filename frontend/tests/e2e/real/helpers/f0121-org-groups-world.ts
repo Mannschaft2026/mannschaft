@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path'
 import { expect, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
+import { activateRegisteredFixture, assertUnusedFixtureName } from './registered-fixture'
 
 /**
  * F01.2.1（組織がチームをグループ化）実機E2E の共通土台。
@@ -26,8 +27,8 @@ if (process.env[F0121_CONFIG_MARK] !== '1') {
   throw new Error('F01.2.1 の実機E2E は playwright-f0121.config.ts から実行すること（globalTeardown による後始末のため）')
 }
 export const PASSWORD = 'Passw0rd!2026'
-const SYSTEM_ADMIN_EMAIL = process.env.TEST_ADMIN_EMAIL ?? 'e2e-admin@test.mannschaft.local'
-const SYSTEM_ADMIN_PASSWORD = process.env.TEST_ADMIN_PASSWORD ?? 'TestPass2026!'
+const SYSTEM_ADMIN_EMAIL = process.env.TEST_OPERATOR_EMAIL ?? 'e2e-operator@test.mannschaft.local'
+const SYSTEM_ADMIN_PASSWORD = process.env.TEST_OPERATOR_PASSWORD ?? 'TestPass2026!'
 
 /**
  * 実行ごとに一意な接尾辞（slug・メールアドレス・名前に付ける）。失敗でワーカーが再起動しても
@@ -169,7 +170,7 @@ export const systemAdmin: Actor = {
   email: SYSTEM_ADMIN_EMAIL,
   password: SYSTEM_ADMIN_PASSWORD,
   id: 0,
-  nickname: 'e2e-admin',
+  nickname: 'e2e-operator',
 }
 
 /** 共有 Valkey 上の「1 つのキー」を消す（パターン削除はしない。並行セッションの状態を変えないため）。 */
@@ -216,6 +217,7 @@ export async function createActor(label: string, spec: string): Promise<Actor> {
   const specSlug = spec.toLowerCase().replace(/[^a-z0-9]/g, '')
   const email = `e2e-og-${specSlug}-${slug}-${RUN}@test.mannschaft.local`
   const nickname = `og${specSlug}${slug}${RUN}`
+  assertUnusedFixtureName(sql, nickname)
   resetRegisterLimitForThisClient()
   const register = await netFetch(`${API}/api/v1/auth/register`, {
     method: 'POST',
@@ -237,10 +239,7 @@ export async function createActor(label: string, spec: string): Promise<Actor> {
   if (register.status !== 201) {
     throw new Error(`利用者登録失敗 ${label}: ${register.status} ${await register.text()}`)
   }
-  sql(
-    `UPDATE users SET status='ACTIVE' WHERE email='${email}' AND display_name='${nickname}' AND status='PENDING_VERIFICATION';`,
-  )
-  const id = Number(sql(`SELECT id FROM users WHERE email='${email}';`))
+  const id = activateRegisteredFixture(sql, nickname)
   const actor = { label, email, password: PASSWORD, id, nickname }
   await bearer(actor, true)
   return actor

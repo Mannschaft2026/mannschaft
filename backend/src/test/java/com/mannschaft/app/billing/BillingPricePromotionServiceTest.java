@@ -31,9 +31,9 @@ class BillingPricePromotionServiceTest {
         BillingPriceVersionEntity next = version("next", BillingPriceVersionStatus.SCHEDULED, now, null);
         BillingPriceBandVersionEntity currentBand = band(current, BillingPriceVersionStatus.ACTIVE);
         BillingPriceBandVersionEntity nextBand = band(next, BillingPriceVersionStatus.SCHEDULED);
-        given(versionRepository.findEffectiveCandidates(BillingProductKind.PLAN, "FULL",
-                EntitlementScopeKind.USER, List.of(BillingPriceVersionStatus.SCHEDULED), now))
-                .willReturn(List.of(next), List.of());
+        given(versionRepository.countStartedScheduled(BillingProductKind.PLAN, "FULL",
+                EntitlementScopeKind.USER, now))
+                .willReturn(1L, 0L);
         given(versionRepository.findAllForUpdate(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER))
                 .willReturn(List.of(current, next));
         given(bandRepository.findAllByPriceVersionIdForUpdate(next.getId())).willReturn(List.of(nextBand));
@@ -55,9 +55,9 @@ class BillingPricePromotionServiceTest {
         Instant now = Instant.parse("2026-09-01T00:00:00Z");
         BillingPriceVersionEntity first = version("first", BillingPriceVersionStatus.SCHEDULED, now, null);
         BillingPriceVersionEntity second = version("second", BillingPriceVersionStatus.SCHEDULED, now, null);
-        given(versionRepository.findEffectiveCandidates(BillingProductKind.PLAN, "FULL",
-                EntitlementScopeKind.USER, List.of(BillingPriceVersionStatus.SCHEDULED), now))
-                .willReturn(List.of(first, second));
+        given(versionRepository.countStartedScheduled(BillingProductKind.PLAN, "FULL",
+                EntitlementScopeKind.USER, now))
+                .willReturn(2L);
         given(versionRepository.findAllForUpdate(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER))
                 .willReturn(List.of(first, second));
         BillingPricePromotionService service = new BillingPricePromotionService(versionRepository, bandRepository);
@@ -77,9 +77,9 @@ class BillingPricePromotionServiceTest {
         BillingPriceVersionEntity next = version("next", BillingPriceVersionStatus.SCHEDULED, now, null);
         BillingPriceBandVersionEntity inconsistentBand = band(next, BillingPriceVersionStatus.SCHEDULED);
         inconsistentBand.setEffectiveFrom(now.plusSeconds(1));
-        given(versionRepository.findEffectiveCandidates(BillingProductKind.PLAN, "FULL",
-                EntitlementScopeKind.USER, List.of(BillingPriceVersionStatus.SCHEDULED), now))
-                .willReturn(List.of(next));
+        given(versionRepository.countStartedScheduled(BillingProductKind.PLAN, "FULL",
+                EntitlementScopeKind.USER, now))
+                .willReturn(1L);
         given(versionRepository.findAllForUpdate(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER))
                 .willReturn(List.of(current, next));
         given(bandRepository.findAllByPriceVersionIdForUpdate(next.getId()))
@@ -90,6 +90,61 @@ class BillingPricePromotionServiceTest {
         assertThat(current.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
         assertThat(next.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
         verify(bandRepository, never()).findAllByPriceVersionIdForUpdate(current.getId());
+    }
+
+    @Test
+    @DisplayName("Bを過ぎて初回読取がCの場合はBの期間を保持して退役させ、Cを適用する")
+    void catchesUpWithoutPublishingAlreadyExpiredRevision() {
+        Instant now = Instant.parse("2026-09-03T00:00:00Z");
+        Instant boundaryB = now.minusSeconds(86_400);
+        BillingPriceVersionEntity current = version("A", BillingPriceVersionStatus.ACTIVE,
+                boundaryB.minusSeconds(86_400), boundaryB);
+        BillingPriceVersionEntity skipped = version("B", BillingPriceVersionStatus.SCHEDULED, boundaryB, now);
+        BillingPriceVersionEntity next = version("C", BillingPriceVersionStatus.SCHEDULED, now, null);
+        BillingPriceBandVersionEntity currentBand = band(current, BillingPriceVersionStatus.ACTIVE);
+        BillingPriceBandVersionEntity skippedBand = band(skipped, BillingPriceVersionStatus.SCHEDULED);
+        BillingPriceBandVersionEntity nextBand = band(next, BillingPriceVersionStatus.SCHEDULED);
+        given(versionRepository.countStartedScheduled(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, now))
+                .willReturn(2L, 0L);
+        given(versionRepository.findAllForUpdate(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER))
+                .willReturn(List.of(current, skipped, next));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(current.getId())).willReturn(List.of(currentBand));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(skipped.getId())).willReturn(List.of(skippedBand));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(next.getId())).willReturn(List.of(nextBand));
+        BillingPricePromotionService service = new BillingPricePromotionService(versionRepository, bandRepository);
+
+        assertThat(service.promoteDue(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, now)).isTrue();
+        assertThat(current.getStatus()).isEqualTo(BillingPriceVersionStatus.RETIRED);
+        assertThat(skipped.getStatus()).isEqualTo(BillingPriceVersionStatus.RETIRED);
+        assertThat(skippedBand.getStatus()).isEqualTo(BillingPriceVersionStatus.RETIRED);
+        assertThat(skipped.getEffectiveFrom()).isEqualTo(boundaryB);
+        assertThat(skipped.getEffectiveUntil()).isEqualTo(now);
+        assertThat(next.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
+        assertThat(nextBand.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
+        assertThat(service.promoteDue(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, now)).isFalse();
+    }
+
+    @Test
+    @DisplayName("価格が空白の時刻は、期限切れ予約だけを退役させて次の未来予約を維持する")
+    void retiresExpiredReservationsInGapWithoutAnActivePrice() {
+        Instant now = Instant.parse("2026-09-03T00:00:00Z");
+        BillingPriceVersionEntity skipped = version("B", BillingPriceVersionStatus.SCHEDULED,
+                now.minusSeconds(86_400), now);
+        BillingPriceVersionEntity future = version("C", BillingPriceVersionStatus.SCHEDULED,
+                now.plusSeconds(86_400), null);
+        BillingPriceBandVersionEntity skippedBand = band(skipped, BillingPriceVersionStatus.SCHEDULED);
+        given(versionRepository.countStartedScheduled(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, now))
+                .willReturn(1L);
+        given(versionRepository.findAllForUpdate(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER))
+                .willReturn(List.of(skipped, future));
+        given(bandRepository.findAllByPriceVersionIdForUpdate(skipped.getId())).willReturn(List.of(skippedBand));
+        BillingPricePromotionService service = new BillingPricePromotionService(versionRepository, bandRepository);
+
+        assertThat(service.promoteDue(BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, now)).isTrue();
+        assertThat(skipped.getStatus()).isEqualTo(BillingPriceVersionStatus.RETIRED);
+        assertThat(skippedBand.getStatus()).isEqualTo(BillingPriceVersionStatus.RETIRED);
+        assertThat(future.getStatus()).isEqualTo(BillingPriceVersionStatus.SCHEDULED);
+        verify(bandRepository, never()).findAllByPriceVersionIdForUpdate(future.getId());
     }
 
     private static BillingPriceVersionEntity version(

@@ -19,11 +19,11 @@ output "cloudflared_tunnel_id" {
 
 output "cloudflared_tunnel_cname" {
   description = "Cloudflare Tunnel の CNAME（<tunnel_id>.cfargotunnel.com）。origin CNAME の向き先"
-  value       = cloudflare_zero_trust_tunnel_cloudflared.this.cname
+  value       = local.tunnel_cname
 }
 
 output "cloudflared_tunnel_token" {
   description = "cloudflared サイドカーの run トークン。apply 後に AWS Secrets Manager の箱（<prefix>/cloudflared-tunnel-token）へ手動投入する"
-  value       = cloudflare_zero_trust_tunnel_cloudflared.this.tunnel_token
+  value       = data.cloudflare_zero_trust_tunnel_cloudflared_token.this.token
   sensitive   = true
 }

@@ -9,6 +9,17 @@ defineProps<{
 }>()
 
 const form = defineModel<ScheduleEventFormState>('form', { required: true })
+const startDateValidation = useDatePickerManualValidation('yy/mm/dd')
+const endDateValidation = useDatePickerManualValidation('yy/mm/dd')
+
+watch(form, () => {
+  startDateValidation.reset()
+  endDateValidation.reset()
+})
+
+defineExpose({
+  hasInvalidDateInput: () => startDateValidation.invalid.value || endDateValidation.invalid.value,
+})
 </script>
 
 <template>
@@ -56,7 +67,12 @@ const form = defineModel<ScheduleEventFormState>('form', { required: true })
         date-format="yy/mm/dd"
         class="w-full [&_.p-datepicker-dropdown]:min-h-11 [&_.p-datepicker-dropdown]:min-w-11 [&_input]:min-h-11"
         show-icon
+        :invalid="startDateValidation.invalid.value"
+        v-on="startDateValidation.listeners"
       />
+      <small v-if="startDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+        {{ $t('common.dateInputInvalid') }}
+      </small>
     </div>
     <div v-if="!form.allDay">
       <label class="mb-1 block text-sm font-medium">{{ $t('schedule.form.startTime') }}</label>
@@ -79,7 +95,12 @@ const form = defineModel<ScheduleEventFormState>('form', { required: true })
         date-format="yy/mm/dd"
         class="w-full [&_.p-datepicker-dropdown]:min-h-11 [&_.p-datepicker-dropdown]:min-w-11 [&_input]:min-h-11"
         show-icon
+        :invalid="endDateValidation.invalid.value"
+        v-on="endDateValidation.listeners"
       />
+      <small v-if="endDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+        {{ $t('common.dateInputInvalid') }}
+      </small>
     </div>
     <div v-if="!form.allDay">
       <label class="mb-1 block text-sm font-medium">{{ $t('schedule.form.endTime') }}</label>

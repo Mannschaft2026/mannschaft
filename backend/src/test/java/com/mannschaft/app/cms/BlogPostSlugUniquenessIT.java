@@ -6,6 +6,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -155,10 +156,10 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
         long otherId = create(teamBody(teamAId, "t2", "other-slug")).path("id").asLong();
 
         mockMvc.perform(put(POSTS + "/{id}", otherId).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "taken-slug"))))
+                        .content(objectMapper.writeValueAsString(updateBody(otherId, "t2", "taken-slug"))))
                 .andExpect(status().isConflict());
         mockMvc.perform(put(POSTS + "/{id}", otherId).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2 改", "other-slug"))))
+                        .content(objectMapper.writeValueAsString(updateBody(otherId, "t2 改", "other-slug"))))
                 .andExpect(status().isOk());
     }
 
@@ -170,12 +171,12 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
 
         // DB の照合順序は大文字小文字を区別しないため、文字列比較で自分を除くと自分自身に一致して 409 になっていた
         MvcResult ok = mockMvc.perform(put(POSTS + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "CASE-SLUG"))))
+                        .content(objectMapper.writeValueAsString(updateBody(id, "t2", "CASE-SLUG"))))
                 .andExpect(status().isOk()).andReturn();
         assertThat(objectMapper.readTree(ok.getResponse().getContentAsString())
                 .path("data").path("content").path("slug").asText()).isEqualTo("CASE-SLUG");
         mockMvc.perform(put(POSTS + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateBody("t2", "TAKEN-CASE"))))
+                        .content(objectMapper.writeValueAsString(updateBody(id, "t2", "TAKEN-CASE"))))
                 .andExpect(status().isConflict());
     }
 
@@ -218,8 +219,13 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
         return body;
     }
 
-    private Map<String, Object> updateBody(String title, String slug) {
+    /** version は必須（楽観ロック。CMP-261202-1739）。保存済みの値を送る。 */
+    private Map<String, Object> updateBody(long postId, String title, String slug) {
+        em.flush();
+        Number version = (Number) em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getSingleResult();
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("version", version.intValue());
         body.put("title", title);
         body.put("body", "更新本文");
         body.put("slug", slug);
@@ -244,23 +250,19 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertRoleIfAbsent() {
-        Number count = (Number) em.createNativeQuery("SELECT COUNT(*) FROM roles WHERE name = 'ADMIN'")
-                .getSingleResult();
-        if (count.longValue() == 0) {
-            em.createNativeQuery("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                    + "VALUES ('ADMIN', '管理者', 2, 0, NOW(), NOW())").executeUpdate();
-        }
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
     }
 
     private Long insertUser(String email) {
-        em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+        em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, online_visibility, "
                         + "dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, "
                         + "follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:email, 'slug', '一意', 'slug一意', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                        + "VALUES (:email, :emailLookup, 'slug', '一意', 'slug一意', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("email", email).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup()).executeUpdate();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

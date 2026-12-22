@@ -1,5 +1,8 @@
 package com.mannschaft.app.service.service;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.service.dto.ExportResponse;
 import com.mannschaft.app.service.entity.ServiceRecordEntity;
@@ -44,6 +47,13 @@ class ServiceRecordExportServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
+    @BeforeEach
+    void delegateScopeContentAccessGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
 
     @InjectMocks
     private ServiceRecordExportService serviceRecordExportService;

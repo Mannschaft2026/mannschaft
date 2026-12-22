@@ -6,6 +6,7 @@ import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingSummaryResponse;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -44,8 +45,17 @@ class OrganizationRecruitmentListingControllerTest {
     @Mock
     private RecruitmentListingService listingService;
 
+    /** 一覧の閲覧に親チーム上限を課す共通の門（void。許可側は何もしない）。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private OrganizationRecruitmentListingController controller;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     private void setUpSecurityContext() {
         UsernamePasswordAuthenticationToken auth =
@@ -140,7 +150,7 @@ class OrganizationRecruitmentListingControllerTest {
                     java.util.List.of(summary), PageRequest.of(0, 20), 1);
 
             given(listingService.listByScope(
-                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any(), any()))
+                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any()))
                     .willReturn(page);
 
             ResponseEntity<PagedResponse<RecruitmentListingSummaryResponse>> result =
@@ -160,7 +170,7 @@ class OrganizationRecruitmentListingControllerTest {
                     new PageImpl<>(java.util.List.of(), PageRequest.of(0, 20), 0);
 
             given(listingService.listByScope(
-                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any(), any()))
+                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any()))
                     .willReturn(emptyPage);
 
             ResponseEntity<PagedResponse<RecruitmentListingSummaryResponse>> result =

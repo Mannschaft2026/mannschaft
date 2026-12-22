@@ -2,6 +2,13 @@ package com.mannschaft.app.billing.invoice;
 
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
+import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.BillingProductKind;
+import com.mannschaft.app.billing.BillingTaxBehavior;
+import com.mannschaft.app.billing.ContractKind;
+import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.api.BillingCustomerEntity;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
@@ -21,7 +28,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * F20.1 PR5: Stripe invoice を {@code billing_invoices} / {@code billing_invoice_lines} へ投影する。
@@ -40,7 +49,7 @@ import java.util.Optional;
  * 新規列を足さずに単調性を判定できるようにしている。</p>
  *
  * <p><b>トランザクション境界</b>: 本サービスは自前で {@code @Transactional} を宣言しない。
- * 呼び出し元（webhook 1 イベントの処理）のトランザクションに必ず参加させ、
+ * 呼び出し元（{@code BillingSubscriptionWebhookService#handleSubscriptionEventIfBilling}）のトランザクションに必ず参加させ、
  * 「invoice 投影と契約期間延長が一体に成否する」ことを担保するためである（AC-20 / AC-26）。</p>
  */
 @Slf4j
@@ -57,6 +66,7 @@ public class BillingInvoiceProjectionService {
     private final StripeBillingPayloadParser parser;
     private final BillingCustomerJpaRepository billingCustomerRepository;
     private final BillingContractRepository billingContractRepository;
+    private final BillingPriceBandVersionRepository bandRepository;
     private final BillingInvoiceJpaRepository invoiceRepository;
     private final BillingInvoiceLineJpaRepository invoiceLineRepository;
     private final StripeSubscriptionMetadataVerifier subscriptionMetadataVerifier;
@@ -175,6 +185,7 @@ public class BillingInvoiceProjectionService {
         validateHeader(invoice);
         // 明細に依存する検査（税の裏付け・line 税込合計 == total）は、全明細が揃ってから行う。
         validateLines(invoice);
+        Map<String, UUID> verifiedBands = resolveRetiredContractBands(invoice, owner);
         String incomingStatus = mapStatus(invoice.status());
 
         // 適用時刻と lifecycle の判定材料は「いま適用する検体の出どころ」で決める（下の Javadoc 参照）。
@@ -213,7 +224,7 @@ public class BillingInvoiceProjectionService {
         entity.setUpdatedAt(appliedInstant);
 
         BillingInvoiceEntity saved = invoiceRepository.saveAndFlush(entity);
-        projectLines(saved, invoice);
+        projectLines(saved, invoice, verifiedBands);
     }
 
     /**
@@ -246,7 +257,7 @@ public class BillingInvoiceProjectionService {
      * false になることはない（取得できなければ投影自体を見送る）。それでも条件を残すのは、
      * 将来この経路が増えたときに「不完全な payload で全置換する」誤りを構造で止めるためである。</p>
      */
-    private void projectLines(BillingInvoiceEntity invoiceEntity, InvoiceView invoice) {
+    private void projectLines(BillingInvoiceEntity invoiceEntity, InvoiceView invoice, Map<String, UUID> verifiedBands) {
         Map<String, BillingInvoiceLineEntity> existingByRef = new LinkedHashMap<>();
         for (BillingInvoiceLineEntity row : invoiceLineRepository.findByInvoiceId(invoiceEntity.getId())) {
             existingByRef.put(row.getPspLineRef(), row);
@@ -276,7 +287,13 @@ public class BillingInvoiceProjectionService {
                         .build();
             }
             entity.setOrganizationId(invoiceEntity.getOrganizationId());
+            if (!Objects.equals(entity.getStripePriceRef(), line.priceRef())) {
+                entity.setPriceBandVersionId(null);
+            }
             entity.setStripePriceRef(line.priceRef());
+            if (verifiedBands.containsKey(line.id())) {
+                entity.setPriceBandVersionId(verifiedBands.get(line.id()));
+            }
             entity.setDescriptionSnapshot(line.description());
             entity.setQuantity(line.quantity());
             entity.setAmountExcludingTax(excluding);
@@ -301,6 +318,78 @@ public class BillingInvoiceProjectionService {
             // flush して DB 制約違反をこの場で顕在化させる（握り潰さず呼び出し元の境界に伝える）。
             invoiceLineRepository.saveAllAndFlush(toSave);
         }
+    }
+
+    /**
+     * 販売時の now selector を使わず、契約が保存した履歴 band を照合する。
+     * 別 Price の行は予定変更や別商品の可能性があるため、この照合の対象にしない。
+     * 日割り・割引・数量が1以外の行は、この flat price の照合では判定できない。
+     */
+    private Map<String, UUID> resolveRetiredContractBands(InvoiceView invoice, BillingInvoiceOwner owner) {
+        if (!"subscription_cycle".equals(invoice.billingReason()) || owner.contractId() == null) {
+            return Map.of();
+        }
+        List<InvoiceLineView> flatLines = invoice.lines().stream()
+                .filter(line -> !line.proration() && line.discountAmount() == 0
+                        && line.quantity().compareTo(BigDecimal.ONE) == 0)
+                .toList();
+        if (flatLines.isEmpty()) {
+            return Map.of();
+        }
+        BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(owner.contractId())
+                .orElseThrow(() -> new IllegalStateException("請求に紐づく契約を解決できません: contract=" + owner.contractId()));
+        if (contract.getPriceBandVersionId() == null
+                || contract.getStatus() == ContractStatus.PENDING
+                || contract.getStatus() == ContractStatus.PENDING_HANDOVER
+                || contract.getScopeKind() != owner.scopeKind()
+                || !Objects.equals(contract.getScopeId(), owner.scopeId())
+                || !Objects.equals(contract.getPspSubscriptionRef(), invoice.subscriptionRef())) {
+            return Map.of();
+        }
+        BillingPriceBandVersionEntity band = bandRepository.findByIdAndDeletedAtIsNull(contract.getPriceBandVersionId())
+                .orElseThrow(() -> new IllegalStateException("契約の保存済み価格帯を解決できません: contract=" + contract.getId()));
+        if (band.getStatus() != BillingPriceVersionStatus.RETIRED) {
+            return Map.of();
+        }
+        if (band.getStripePriceRef() == null || band.getStripePriceRef().isBlank()) {
+            throw new IllegalStateException("契約の保存済み価格帯にStripe Priceがありません: contract=" + contract.getId());
+        }
+        for (InvoiceLineView line : flatLines) {
+            if ((line.subscriptionItem() || invoice.lines().size() == 1)
+                    && (line.priceRef() == null || line.priceRef().isBlank())) {
+                throw new IllegalStateException("継続請求のStripe Priceを確認できません: line=" + line.id());
+            }
+        }
+        List<InvoiceLineView> candidates = flatLines.stream()
+                .filter(line -> band.getStripePriceRef().equals(line.priceRef()))
+                .toList();
+        if (candidates.isEmpty()) {
+            return Map.of();
+        }
+        BillingProductKind expectedKind = contract.getContractKind() == ContractKind.PLAN
+                ? BillingProductKind.PLAN : BillingProductKind.ADDON;
+        String expectedKey = contract.getContractKind() == ContractKind.PLAN
+                ? contract.getPlanKey() : contract.getFeatureKey();
+        if (band.getProductKind() != expectedKind || !Objects.equals(band.getProductKey(), expectedKey)
+                || band.getScopeKind() != contract.getScopeKind() || !"JPY".equalsIgnoreCase(band.getCurrency())
+                || contract.getPriceJpySnapshot() == null
+                || !Objects.equals(contract.getPriceJpySnapshot().longValue(), band.getAmountIncludingTax())) {
+            throw new IllegalStateException("契約の保存済み価格帯が契約と一致しません: contract=" + contract.getId());
+        }
+        Map<String, UUID> result = new LinkedHashMap<>();
+        for (InvoiceLineView line : candidates) {
+            boolean inclusive = band.getTaxBehavior() == BillingTaxBehavior.INCLUSIVE;
+            long expectedAmount = inclusive ? band.getAmountIncludingTax() : band.getAmountExcludingTax();
+            // taxNameSnapshot はアプリの税マスタ表示名、line.taxName は Stripe の表示名。
+            // 名称には共通の正規化・同一性の契約がないため、税率・税額・税込方式を照合する。
+            if (!line.comparableNumbersPresent() || band.getTaxBehavior() == null || line.taxInclusive() != inclusive
+                    || line.amount() != expectedAmount || !Objects.equals(line.taxAmount(), band.getTaxAmount())
+                    || !Objects.equals(line.taxRateBasisPoints(), band.getTaxRateBasisPoints())) {
+                throw new IllegalStateException("契約の保存済み価格帯と請求明細の金額または税が一致しません: line=" + line.id());
+            }
+            result.put(line.id(), band.getId());
+        }
+        return result;
     }
 
     // ───────────── fail-closed 検証 ─────────────
@@ -358,7 +447,12 @@ public class BillingInvoiceProjectionService {
             if (line.id() == null || line.description() == null) {
                 throw reject("line の識別子/名称が欠けているため投影しない: invoice=%s".formatted(invoice.id()));
             }
-            if (line.amount() < 0 || line.discountAmount() < 0 || line.taxAmount() < 0) {
+            // 上位変更の差額請求では、旧プランの未使用分が負額の日割り明細になる。
+            boolean prorationCredit = "subscription_update".equals(invoice.billingReason())
+                    && line.proration() && line.amount() < 0;
+            if (line.discountAmount() < 0
+                    || (prorationCredit ? line.discountAmount() != 0 || line.taxAmount() > 0
+                            : line.amount() < 0 || line.taxAmount() < 0)) {
                 throw reject("line の金額が負のため投影しない: invoice=%s, line=%s"
                         .formatted(invoice.id(), line.id()));
             }
@@ -371,7 +465,7 @@ public class BillingInvoiceProjectionService {
                 throw reject("税率が範囲外のため投影しない: invoice=%s, line=%s, basisPoints=%d"
                         .formatted(invoice.id(), line.id(), bp));
             }
-            if (line.taxAmount() > 0 && (bp == null || line.taxName() == null)) {
+            if (line.taxAmount() != 0 && (bp == null || line.taxName() == null)) {
                 throw reject("税額があるのに税率/税名の裏付けが無いため投影しない: invoice=%s, line=%s"
                         .formatted(invoice.id(), line.id()));
             }

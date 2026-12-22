@@ -55,6 +55,9 @@ class BulletinTournamentScopeAccessGuardTest {
     @Mock private BulletinThreadRepository threadRepository;
     @Mock private BulletinReplyRepository replyRepository;
     @Mock private BulletinAttachmentRepository attachmentRepository;
+    @Mock
+    private com.mannschaft.app.bulletin.service.BulletinThreadScopeGate scopeGate;
+
     @InjectMocks private BulletinTournamentScopeAccessGuard guard;
 
     private static BulletinThreadEntity thread(ScopeType scopeType, Long authorId, boolean locked) {

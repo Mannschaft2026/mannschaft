@@ -3,10 +3,8 @@ package com.mannschaft.app.school.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
-import com.mannschaft.app.family.repository.UserCareLinkRepository;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
@@ -46,8 +44,6 @@ public class FamilyAttendanceNoticeService {
     private static final Duration DOWNLOAD_URL_TTL = Duration.ofHours(1);
 
     private final FamilyAttendanceNoticeRepository noticeRepository;
-    private final UserCareLinkRepository userCareLinkRepository;
-    private final AccessControlService accessControlService;
     private final StorageService storageService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
@@ -59,15 +55,14 @@ public class FamilyAttendanceNoticeService {
     /**
      * 保護者が欠席・遅刻連絡を送信する。
      *
-     * <p>送信者が対象生徒への ACTIVE なケアリンクを持つか検証してから保存する。</p>
+     * <p>ACTIVE なケアリンクと送信先への在籍は {@link GuardianSchoolAttendanceFacade} が
+     * 業務トランザクションの外で検証する。</p>
      *
      * @param submitterUserId 送信者（保護者）のユーザーID
      * @param req             連絡送信リクエスト
      * @return 保存された連絡レスポンス
      */
-    public FamilyAttendanceNoticeResponse submitNotice(Long submitterUserId, FamilyAttendanceNoticeRequest req) {
-        accessControlService.checkCareLink(submitterUserId, req.getStudentUserId());
-
+    FamilyAttendanceNoticeResponse saveAuthorizedNotice(Long submitterUserId, FamilyAttendanceNoticeRequest req) {
         FamilyAttendanceNoticeEntity entity = FamilyAttendanceNoticeEntity.builder()
                 .teamId(req.getTeamId())
                 .studentUserId(req.getStudentUserId())
@@ -108,7 +103,7 @@ public class FamilyAttendanceNoticeService {
      * 「学校チーム（クラス）の ADMIN/DEPUTY_ADMIN ＝教員相当」として per-scope 認可する。</p>
      *
      * <p><b>保護者経路を設けない理由</b>: 本 EP は担任が連絡を受理する教職員側の操作であり、
-     * 保護者は送信（{@link #submitNotice}）と自分の履歴（{@link #getMyNotices}）で完結する。
+     * 保護者は送信（{@link GuardianSchoolAttendanceFacade#submitNotice}）と自分の履歴（{@link #getMyNotices}）で完結する。
      * PR #2242 の二経路（教職員＋保護者）は「生徒個人のデータを保護者も閲覧する」read に適用される型で、
      * 本 EP には該当しない。</p>
      *

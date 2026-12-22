@@ -2,6 +2,7 @@ package com.mannschaft.app.jobmatching.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.jobmatching.controller.dto.CheckInResponse;
 import com.mannschaft.app.jobmatching.controller.dto.RecordCheckInRequest;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>path は設計書と既存流儀の中間を取り {@code /api/v1/jobs/check-ins} とする。
  * 契約 ID は request body（{@code contractId}）で受け取り、認可は Service 側で Worker 本人性を確認する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/jobs/check-ins")
 @Tag(name = "QR チェックイン")

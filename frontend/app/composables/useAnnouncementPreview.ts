@@ -1,4 +1,5 @@
 import type { components } from '~/types/generated'
+import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
 import { onScopeDispose, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApi } from '~/composables/useApi'
@@ -34,6 +35,33 @@ function isGone(error: unknown): boolean {
   return value?.data?.error?.code === 'ANNOUNCE_001'
 }
 
+/**
+ * LOCKED のロック表示（CMP-261205-0005）を検証して PaywallLock の型へ写す。
+ * null は「ロック表示なし（旧 BE）」として null を返す（画面は従来の文言にフォールバック）。
+ * accessible=false・titleHidden=false・項目の形が揃っていなければ例外（fail-closed）。payable は true のときだけ true。
+ */
+export function toLockedPaywall(value: AnnouncementPreviewResponse['paywall'] | undefined): GateCheckResponse | null {
+  if (value === null || value === undefined) return null
+  if (value.accessible !== false || value.titleHidden !== false || !Array.isArray(value.requiredItems)) {
+    throw new Error('Invalid announcement preview paywall')
+  }
+  const requiredItems = value.requiredItems.map((item): RequiredPaymentItem => {
+    if (!item || !Number.isSafeInteger(item.paymentItemId) || (item.paymentItemId ?? 0) <= 0
+      || typeof item.name !== 'string' || typeof item.faceAmount !== 'number' || !Number.isFinite(item.faceAmount)
+      || typeof item.satisfied !== 'boolean') {
+      throw new Error('Invalid announcement preview paywall item')
+    }
+    return {
+      paymentItemId: item.paymentItemId as number,
+      name: item.name,
+      faceAmount: item.faceAmount,
+      satisfied: item.satisfied,
+      payable: item.payable === true,
+    }
+  })
+  return { accessible: false, titleHidden: false, requiredItems }
+}
+
 /** 元ページは対象種別に対応する内部 path だけ。外部URLや protocol-relative URL は拒否する。 */
 export function isAnnouncementSourceUrl(url: string | null, type: AnnouncementPreviewResponse['sourceType'], target?: Pick<AnnouncementPreviewTarget, 'scopeType' | 'scopeId'>): boolean {
   if (!url || !url.startsWith('/') || url.startsWith('//') || url.includes('\\')) return false
@@ -57,6 +85,8 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
   const state = ref<AnnouncementPreviewState>('CLOSED')
   const item = shallowRef<AnnouncementPreviewTarget | null>(null)
   const preview = shallowRef<AnnouncementPreviewResponse | null>(null)
+  /** LOCKED のときのロック表示（無ければ null）。FULL では常に null。 */
+  const paywall = shallowRef<GateCheckResponse | null>(null)
   const error = shallowRef<unknown>(null)
   const trigger = shallowRef<HTMLElement | null>(null)
   let sequence = 0
@@ -83,6 +113,7 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
 
   function clearBody(): void {
     preview.value = null
+    paywall.value = null
     error.value = null
   }
 
@@ -112,6 +143,7 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
         if (data.sourceType !== null || data.sourceId !== null || data.sourceUrl !== null || data.blogPost !== null || data.bulletinThread !== null || data.attachments.length !== 0) {
           throw new Error('Locked announcement preview contains protected content')
         }
+        paywall.value = toLockedPaywall(data.paywall)
         state.value = 'LOCKED'
         return
       }
@@ -120,7 +152,8 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
       const sourceUrlAcceptable = data.sourceUrl === null
         ? data.attachments.length === 0
         : isAnnouncementSourceUrl(data.sourceUrl, data.sourceType, target)
-      if (data.accessState !== 'FULL' || !sourceUrlAcceptable
+      // FULL にロック表示が付いているのは契約違反（本文とロックが矛盾する）。表示しない（fail-closed）。
+      if (data.accessState !== 'FULL' || (data.paywall !== null && data.paywall !== undefined) || !sourceUrlAcceptable
         || !Number.isSafeInteger(data.sourceId) || (data.sourceId ?? 0) <= 0
         || (data.sourceType === 'BLOG_POST' && (data.blogPost?.id !== data.sourceId || data.bulletinThread !== null))
         || (data.sourceType === 'BULLETIN_THREAD' && (data.bulletinThread?.id !== data.sourceId || data.blogPost !== null))) {
@@ -189,5 +222,5 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
   }
 
   onScopeDispose(close)
-  return { state, item, preview, error, trigger, open, close, retry, markDisplayed }
+  return { state, item, preview, paywall, error, trigger, open, close, retry, markDisplayed }
 }

@@ -2,6 +2,7 @@ package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.CoinTossRequest;
 import com.mannschaft.app.family.dto.CoinTossResponse;
 import com.mannschaft.app.family.service.CoinTossService;
@@ -22,6 +23,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * コイントスコントローラー。ランダム決定機能のAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/coin-toss")
 @Tag(name = "コイントス", description = "F01.4 困ったらコイントス")

@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.scorekeeper;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.scorekeeper.dto.CreateScorekeeperRequest;
 import com.mannschaft.app.tournament.scorekeeper.dto.ScorekeeperResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +42,7 @@ import java.util.UUID;
  *   <li>第一防御（Service 層）: {@link TournamentScorekeeperService} が大会の組織帰属＋主催組織 ADMIN を再検証する。</li>
  * </ol>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tId}/scorekeepers")
 @Tag(name = "大会スコアキーパー指名", description = "F08.7 順位UI 項目③ スコア入力編集権限の細分化")

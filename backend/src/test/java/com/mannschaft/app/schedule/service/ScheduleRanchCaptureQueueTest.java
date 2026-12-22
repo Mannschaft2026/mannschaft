@@ -1,5 +1,6 @@
 package com.mannschaft.app.schedule.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.dto.DeliveryUserState;
 import com.mannschaft.app.auth.service.UserRewardDeliveryGuard;
 import com.mannschaft.app.schedule.dto.ScheduleRanchRewardPayload;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,6 +40,8 @@ class ScheduleRanchCaptureQueueTest {
     private final UserRewardDeliveryGuard users = mock(UserRewardDeliveryGuard.class);
     private final ScheduleRanchTransportWriter writer = mock(ScheduleRanchTransportWriter.class);
     private final ScheduleRanchCaptureTelemetry telemetry = mock(ScheduleRanchCaptureTelemetry.class);
+    /** 範囲外の閉鎖判定（陣 A3-6）。既定は開（mock の isClosed()=false）。閉鎖の試験だけ明示的に閉じる。 */
+    private final ExtendedScopeGate scope = mock(ExtendedScopeGate.class);
 
     @Test
     void 飽和時の第四受付は呼出threadで配送せず短い期限で戻る() throws Exception {
@@ -47,7 +51,7 @@ class ScheduleRanchCaptureQueueTest {
         var rejected = capture(4L);
         var release = new CountDownLatch(1);
         var entered = blockDeliveries(release);
-        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, 1);
+        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
         var executor = executor(queue);
         var caller = Executors.newSingleThreadExecutor();
         var callerThread = new AtomicReference<Thread>();
@@ -81,7 +85,7 @@ class ScheduleRanchCaptureQueueTest {
 
     @Test
     void 終了後の受付は例外を漏らさず拒否され配送しない() throws Exception {
-        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, 1);
+        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
         var executor = executor(queue);
         try {
             queue.close();
@@ -105,9 +109,9 @@ class ScheduleRanchCaptureQueueTest {
         var fresh = capture(5L);
         var release = new CountDownLatch(1);
         var entered = blockDeliveries(release);
-        var oldQueue = new ScheduleRanchCaptureQueue(users, writer, telemetry, 1);
+        var oldQueue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
         var oldExecutor = executor(oldQueue);
-        var newQueue = new ScheduleRanchCaptureQueue(users, writer, telemetry, 1);
+        var newQueue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
         var newExecutor = executor(newQueue);
         try {
             saturate(oldQueue, oldExecutor, entered, first, pending, secondWorker);
@@ -132,6 +136,71 @@ class ScheduleRanchCaptureQueueTest {
             oldQueue.close();
             newQueue.close();
             stop(oldExecutor, newExecutor);
+        }
+    }
+
+    /**
+     * 陣 A3-6: 先行リリースで範囲外（ranch）が閉じている間は、範囲内の出欠 から ranch の源 outbox（witness・outbox 行）へ
+     * 書き込まない。受付キューにも載せず、未受付の理由を {@code EXTENDED_SCOPE_CLOSED} として計測に残す（黙って捨てない）。
+     */
+    @Test
+    void 範囲外の閉鎖中は受付せず源outboxへ書かず閉鎖を理由に記録する() throws Exception {
+        when(scope.isClosed()).thenReturn(true);
+        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
+        var executor = executor(queue);
+        try {
+            queue.offer(capture(7L));
+
+            queue.close();
+            assertThat(executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            assertThat(executor.getCompletedTaskCount()).as("閉鎖中は executor へ投入しない").isZero();
+            verify(telemetry).lost(ScheduleRanchCaptureTelemetry.Reason.EXTENDED_SCOPE_CLOSED);
+            verifyNoInteractions(users, writer);
+        } finally {
+            queue.close();
+            stop(executor);
+        }
+    }
+
+    /** 閉鎖判定そのものが失敗したら、閉鎖キーの既定（フェイルクローズ）に合わせて書かない。呼出元（本体保存）へ例外を漏らさない。 */
+    @Test
+    void 閉鎖判定の故障時は例外を漏らさず書かず判定不能を理由に記録する() throws Exception {
+        when(scope.isClosed()).thenThrow(new IllegalStateException("feature flag 読取失敗"));
+        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
+        var executor = executor(queue);
+        try {
+            queue.offer(capture(8L));
+
+            queue.close();
+            assertThat(executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            verify(telemetry).lost(ScheduleRanchCaptureTelemetry.Reason.EXTENDED_SCOPE_UNKNOWN);
+            verifyNoInteractions(users, writer);
+        } finally {
+            queue.close();
+            stop(executor);
+        }
+    }
+
+    /** 対照: 範囲外が開いていれば従来どおり源 outbox へ配送する（閉鎖判定は開いている間の振る舞いを変えない）。 */
+    @Test
+    void 範囲外が開いていれば従来どおり配送する() throws Exception {
+        when(scope.isClosed()).thenReturn(false);
+        var release = new CountDownLatch(1);
+        release.countDown();
+        blockDeliveries(release);
+        var open = capture(9L);
+        var queue = new ScheduleRanchCaptureQueue(users, writer, telemetry, scope, 1);
+        var executor = executor(queue);
+        try {
+            queue.offer(open);
+
+            queue.close();
+            assertThat(executor.awaitTermination(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+            verify(writer).accept(open);
+            verifyNoInteractions(telemetry);
+        } finally {
+            queue.close();
+            stop(executor);
         }
     }
 

@@ -50,7 +50,8 @@ class CorkboardServiceTest {
     @BeforeEach
     void wireService() {
         service = new CorkboardService(corkboardRepository, cardRepository, groupRepository,
-                corkboardMapper, eventPublisher, accessControlService, corkboardPermissionService,
+                corkboardMapper, eventPublisher, accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
+                corkboardPermissionService,
                 new CorkboardAccessGuard(corkboardRepository));
     }
 

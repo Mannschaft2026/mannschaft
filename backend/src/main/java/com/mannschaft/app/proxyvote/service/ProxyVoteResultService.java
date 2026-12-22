@@ -1,6 +1,7 @@
 package com.mannschaft.app.proxyvote.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.proxyvote.DelegationStatus;
 import com.mannschaft.app.proxyvote.MotionResult;
 import com.mannschaft.app.proxyvote.ProxyVoteErrorCode;
@@ -43,6 +44,20 @@ public class ProxyVoteResultService {
     private final ProxyVoteRepository voteRepository;
     private final ProxyDelegationRepository delegationRepository;
     private final ProxyVoteQuorumCalculator quorumCalculator;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
+    /**
+     * スコープの中身を読めることを要求する（親チーム上限つき。CMP-261124-0159 PR-W8）。
+     *
+     * <p>{@link ProxyVoteSessionService} のコンストラクタ署名は ArchUnit 凍結ストアの照合キーに載っているため、
+     * 門へはこの協力クラス経由で届かせる（セッション・委任状・コメント・エクスポートの各サービスの入口）。
+     * セッションのスコープは呼び出し側が entity から {@code resolveScopeId()} / {@code scopeTypeName()} で渡す
+     * （service API にエンティティを露出させない）。違反時は 403（COMMON_002。{@code checkMembership} の非所属拒否と同一）。</p>
+     */
+    public void checkScopeContentAccess(Long currentUserId, Long scopeId, String scopeType) {
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, scopeId, scopeType);
+    }
 
     /**
      * 結果を確定する（CLOSED → FINALIZED）。

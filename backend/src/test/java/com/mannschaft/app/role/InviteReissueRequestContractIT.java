@@ -146,7 +146,7 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requesterDisplayName")).isEqualTo(a.requesterName());
         assertThat(JsonPath.<String>read(json, "$.data.content[0].roleName")).isEqualTo("MEMBER");
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requestedAt")).isNotBlank();
-        String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, a.requester());
+        String email = new com.mannschaft.app.auth.entity.UserEmailConverter().convertToEntityAttribute(jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, a.requester()));
         String hash = (String) fx.pendingRow(a.requester()).get("token_hash");
         assertThat(json).doesNotContain(email).doesNotContain(hash).doesNotContain(other.pendingId().toString())
                 .doesNotContain("tokenHash").doesNotContain("email");
@@ -174,6 +174,10 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
     void othersAreForbidden(String type, String role) throws Exception {
         ReissueFixtures.Case c = fx.reissueRequested(type);
         Long actor = "OUTSIDER".equals(role) ? user() : actorWithRole(c.scope(), role, ReissueFixtures.priority(role));
+        if ("DEPUTY_ADMIN".equals(role) || "MEMBER".equals(role)) {
+            // 在籍のある DEPUTY・MEMBER として、親チーム上限ではなく招待権限の判定で拒否されることを見る（PR-ALIC-BE）
+            fx.seat(c.scope(), actor);
+        }
 
         list(c, actor, "").andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
         reissue(c, actor).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
@@ -458,6 +462,11 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
             + "承認で ROLE_009（UNAVAILABLE）にならない")
     void grantRoleIsConsistent(String original, String expected) throws Exception {
         ReissueFixtures.Case c = fx.reissueRequested("TEAM", original);
+        if ("SUPPORTER".equals(original)) {
+            // 非公開（MEMBERS_AND_ABOVE）チームへの SUPPORTER 付与は CMP-261124-0159 で入口拒否になった。
+            // ここは「非特権ロールの引き継ぎ」の検証なので公開チームで行う（非公開側の拒否は I2b で固定する）。
+            fx.makePublic(c.scope());
+        }
 
         assertThat(JsonPath.<String>read(body(list(c, c.admin(), "").andExpect(status().isOk())),
                 "$.data.content[0].roleName")).isEqualTo(expected);
@@ -466,6 +475,19 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
         Map<String, Object> token = fx.tokensFor(c).get(0);
         assertThat(fx.roleName(token.get("role_id"))).isEqualTo(expected);
         assertThat(pending().accept(c.requester()).status()).isEqualTo("JOINED");
+    }
+
+    @Test
+    @DisplayName("I2b: 非公開（MEMBERS_AND_ABOVE）チームで元の招待が SUPPORTER の再招待は 403 TEAM_073 で拒否され、"
+            + "新しい招待トークンも作られない（CMP-261124-0159）")
+    void supporterReissueIntoMembersOnlyTeamIsRejected() throws Exception {
+        ReissueFixtures.Case c = fx.reissueRequested("TEAM", "SUPPORTER");
+        int tokensBefore = fx.tokensFor(c).size();
+
+        reissue(c, c.admin()).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("TEAM_073"));
+
+        assertThat(fx.tokensFor(c)).hasSize(tokensBefore);
     }
 
     @ParameterizedTest
@@ -793,6 +815,7 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
     void scopeAggregateDependsOnPermission(String type) throws Exception {
         ReissueFixtures.Case c = fx.reissueRequested(type);
         Long plainDeputy = actorWithRole(c.scope(), "DEPUTY_ADMIN", 3);
+        fx.seat(c.scope(), plainDeputy);
         Long inviter = fx.deputyWithInviteMembers(c.scope());
 
         Map<String, Object> admin = scopeAggregate(c, c.admin(), 3);

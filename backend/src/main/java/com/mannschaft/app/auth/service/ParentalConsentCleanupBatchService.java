@@ -4,6 +4,8 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.auth.ParentalConsentLinkStatus;
 import com.mannschaft.app.auth.entity.ParentalConsentLinkEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.event.ParentalConsentAccountAnonymizedEvent;
+import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.auth.repository.ParentalConsentLinkRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
@@ -40,6 +42,8 @@ public class ParentalConsentCleanupBatchService {
     private final ParentalConsentLinkRepository parentalConsentLinkRepository;
     private final UserRepository userRepository;
     private final EmailOutboxService emailOutboxService;
+    private final DomainEventPublisher eventPublisher;
+    private final UserEmailRotationState userEmailRotationState;
 
     /**
      * 保護者同意期限切れリンクをクリーンアップするバッチ処理。
@@ -65,6 +69,8 @@ public class ParentalConsentCleanupBatchService {
             return;
         }
 
+        // バックフィルと同じ順序で照合状態を先に固定する。
+        userEmailRotationState.lockForWriter();
         Map<Long, Optional<UserEntity>> lockedUsers = new LinkedHashMap<>();
         for (Long childId : affectedChildUserIds) {
             // ACTIVE限定ではない。PENDINGの同意待ち子と論理削除済み/orphanリンクも処理対象として保持する。
@@ -112,13 +118,14 @@ public class ParentalConsentCleanupBatchService {
                     user.anonymize();
                     user.softDelete();
                     userRepository.save(user);
+                    eventPublisher.publish(new ParentalConsentAccountAnonymizedEvent(childUserId));
 
                     // アカウント削除通知メール（退避したアドレス宛に送信）
                     emailOutboxService.enqueue(new EmailOutboxRequest(
                             "PARENTAL_CONSENT_EXPIRED_ACCOUNT_DELETED",
                             "ja",
                             email,
-                            Map.of(),
+                            ParentalConsentMailContent.expiredAccountDeleted(),
                             "auth",
                             null,
                             null,

@@ -1,0 +1,147 @@
+{
+  "list": {
+    "width": 390,
+    "height": 844,
+    "documentWidth": 390,
+    "maxObservedX": 0
+  },
+  "badges": [
+    {
+      "label": "公開中",
+      "x": 68,
+      "right": 110,
+      "lines": [
+        {
+          "char": "公",
+          "x": 68,
+          "y": 736
+        },
+        {
+          "char": "開",
+          "x": 81.984375,
+          "y": 736
+        },
+        {
+          "char": "中",
+          "x": 95.984375,
+          "y": 736
+        }
+      ]
+    },
+    {
+      "label": "公開中",
+      "x": 68,
+      "right": 110,
+      "lines": [
+        {
+          "char": "公",
+          "x": 68,
+          "y": 957
+        },
+        {
+          "char": "開",
+          "x": 81.984375,
+          "y": 957
+        },
+        {
+          "char": "中",
+          "x": 95.984375,
+          "y": 957
+        }
+      ]
+    },
+    {
+      "label": "公開中",
+      "x": 68,
+      "right": 110,
+      "lines": [
+        {
+          "char": "公",
+          "x": 68,
+          "y": 1158
+        },
+        {
+          "char": "開",
+          "x": 81.984375,
+          "y": 1158
+        },
+        {
+          "char": "中",
+          "x": 95.984375,
+          "y": 1158
+        }
+      ]
+    }
+  ],
+  "main": {
+    "width": 390,
+    "height": 844,
+    "documentWidth": 390,
+    "maxObservedX": 0
+  },
+  "card": {
+    "card": {
+      "x": 40,
+      "y": 592,
+      "width": 310,
+      "height": 212,
+      "top": 592,
+      "right": 350,
+      "bottom": 804,
+      "left": 40
+    },
+    "nameLines": [
+      {
+        "x": 136,
+        "y": 612,
+        "width": 73.171875,
+        "height": 24,
+        "top": 612,
+        "right": 209.171875,
+        "bottom": 636,
+        "left": 136
+      },
+      {
+        "x": 136,
+        "y": 636,
+        "width": 134.484375,
+        "height": 24,
+        "top": 636,
+        "right": 270.484375,
+        "bottom": 660,
+        "left": 136
+      },
+      {
+        "x": 136,
+        "y": 660,
+        "width": 134.265625,
+        "height": 24,
+        "top": 660,
+        "right": 270.265625,
+        "bottom": 684,
+        "left": 136
+      }
+    ],
+    "icon": {
+      "x": 190,
+      "y": 740,
+      "width": 44,
+      "height": 44,
+      "top": 740,
+      "right": 234,
+      "bottom": 784,
+      "left": 190
+    },
+    "iconOverlap": false,
+    "edit": {
+      "x": 238,
+      "y": 740,
+      "width": 92,
+      "height": 44,
+      "top": 740,
+      "right": 330,
+      "bottom": 784,
+      "left": 238
+    }
+  }
+}

@@ -63,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>既存6群の一覧/集計はPR #3323で実装済みのcharacterization（初回greenが正常）。
  * 組織の他人宛領収書詳細/PDFと画面詳細の3ケースは、一覧の拒否を迂回する兄弟経路のred試練。
- * TEAM会員閲覧とReceiptMyController#listMyReceipts / #downloadMyReceiptPdfは維持する。
+ * ReceiptMyController#listMyReceipts / #downloadMyReceiptPdfは維持する（TEAM会員の管理用領収書閲覧は CMP-261208-1107 で 403 に反転）。
  * 認可・取得・JWTはモックせず、外部R2のみ既存ReceiptPdfArchiveContractITと同じ方式で代替する。
  * 保存済みPDF原本を用い、フォント/生成障害を認可のredと混同しない。</p>
  */
@@ -152,7 +152,13 @@ class OrganizationAdminReadScopeContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @ParameterizedTest @EnumSource(Group.class)
-    void 既実装_組織副管理者は一覧集計200(Group group) throws Exception {
+    void 既実装_組織副管理者は一覧集計200_領収書だけは委譲なしで403(Group group) throws Exception {
+        if (group == Group.RECEIPTS) {
+            // CMP-261208-1107: 領収書は ADMIN と RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ（委譲なしは 403）。
+            call(DEPUTY, path(group)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            return;
+        }
         call(DEPUTY, path(group)).andExpect(status().isOk()).andExpect(jsonPath("$.data").exists());
     }
 
@@ -190,12 +196,18 @@ class OrganizationAdminReadScopeContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    void 管理者と副管理者は兄弟詳細とPDFを取得できる() throws Exception {
+    void 管理者は兄弟詳細とPDFを取得でき副管理者は画面詳細だけ取得できる() throws Exception {
+        call(ADMIN, receiptPath(otherReceiptId, orgId, false)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recipientName").value("1350宛先" + OTHER_RECIPIENT));
+        call(ADMIN, receiptPath(otherReceiptId, orgId, true)).andExpect(status().isOk())
+                .andExpect(content().bytes(PDF));
+        // CMP-261208-1107: RECEIPT_MANAGE を委譲されていない副管理者は領収書の詳細・PDF を取得できない
+        // （委譲ありの副管理者は ReceiptManageRoleMatrixIT で 200 を固定）。
+        call(DEPUTY, receiptPath(otherReceiptId, orgId, false)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        call(DEPUTY, receiptPath(otherReceiptId, orgId, true)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         for (long actor : List.of(ADMIN, DEPUTY)) {
-            call(actor, receiptPath(otherReceiptId, orgId, false)).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.recipientName").value("1350宛先" + OTHER_RECIPIENT));
-            call(actor, receiptPath(otherReceiptId, orgId, true)).andExpect(status().isOk())
-                    .andExpect(content().bytes(PDF));
             call(actor, "/api/v1/signage/screens/" + screenId).andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.id").value(screenId));
         }
@@ -218,10 +230,16 @@ class OrganizationAdminReadScopeContractIT extends AbstractMySqlIntegrationTest 
                 "/api/v1/teams/" + teamId + "/vendors",
                 "/api/v1/signage/screens?scopeType=TEAM&scopeId=" + teamId,
                 "/api/v1/signage/screens/" + teamScreenId,
-                "/api/v1/teams/" + teamId + "/analytics",
-                "/api/v1/admin/receipts/" + teamReceiptId + "?scopeType=TEAM&scopeId=" + teamId)) {
+                "/api/v1/teams/" + teamId + "/analytics")) {
             call(MEMBER, path).andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void TEAM会員は管理用の領収書詳細を閲覧できない() throws Exception {
+        // CMP-261208-1107: TEAM でも領収書の管理経路は ADMIN と RECEIPT_MANAGE 付き DEPUTY_ADMIN だけ（旧: 会員にも 200）。
+        call(MEMBER, "/api/v1/admin/receipts/" + teamReceiptId + "?scopeType=TEAM&scopeId=" + teamId)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
     @Test

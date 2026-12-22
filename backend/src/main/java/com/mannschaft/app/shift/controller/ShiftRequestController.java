@@ -1,6 +1,8 @@
 package com.mannschaft.app.shift.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.shift.dto.AdminShiftRequestInputRequest;
 import com.mannschaft.app.shift.dto.CreateShiftRequestRequest;
 import com.mannschaft.app.shift.dto.ShiftRequestResponse;
 import com.mannschaft.app.shift.dto.ShiftRequestSummaryResponse;
@@ -30,6 +32,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * シフト希望コントローラー。シフト希望の提出・更新・サマリー取得APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts")
 @Tag(name = "シフト希望管理", description = "F03.5 シフト希望の提出・管理")
@@ -77,6 +80,19 @@ public class ShiftRequestController {
     public ResponseEntity<ApiResponse<ShiftRequestResponse>> submitRequest(
             @Valid @RequestBody CreateShiftRequestRequest request) {
         ShiftRequestResponse response = requestFacade.submitRequest(request, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+    }
+
+    /**
+     * シフト管理者がメンバーのシフト希望を新規入力する（CMP-261204-2259）。
+     * 他人分の変更・削除は {@code PATCH}・{@code DELETE /requests/{requestId}} を管理者が呼ぶと管理者入力として扱う。
+     */
+    @PostMapping("/requests/admin-input")
+    @Operation(summary = "シフト希望の管理者入力")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "入力成功")
+    public ResponseEntity<ApiResponse<ShiftRequestResponse>> submitAdminInput(
+            @Valid @RequestBody AdminShiftRequestInputRequest request) {
+        ShiftRequestResponse response = requestFacade.submitAdminInput(request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

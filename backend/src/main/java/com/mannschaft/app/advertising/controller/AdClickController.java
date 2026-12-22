@@ -4,6 +4,7 @@ import com.mannschaft.app.advertising.dto.AdClickResponse;
 import com.mannschaft.app.advertising.dto.RecordAdClickRequest;
 import com.mannschaft.app.advertising.service.AdClickService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.IntentionallyPublic;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,7 @@ import java.time.LocalDateTime;
  * 当該 DTO の変更時は本注釈の妥当性を再評価すること。</p>
  */
 @IntentionallyPublic("/api/v1/ads/*/click")
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/ads/{adId}/click")
 @RequiredArgsConstructor

@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.personal.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.WeekPattern;
 import com.mannschaft.app.timetable.personal.dto.BulkPersonalTimetableSlotRequest;
 import com.mannschaft.app.timetable.personal.dto.PersonalSlotLinkRequest;
@@ -36,6 +37,7 @@ import java.util.List;
  *
  * <p>Phase 2 ではリンク機能（POST/DELETE /slots/{slotId}/link）は実装しない（Phase 4 で追加）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/personal-timetables/{id}")
 @Tag(name = "個人時間割 コマ", description = "F03.15 個人時間割のコマ・週間ビュー・今日のコマ")

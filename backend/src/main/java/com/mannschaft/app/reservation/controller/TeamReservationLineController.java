@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CreateReservationLineRequest;
 import com.mannschaft.app.reservation.dto.ReservationLineResponse;
 import com.mannschaft.app.reservation.dto.UpdateReservationLineRequest;
@@ -27,6 +28,7 @@ import java.util.List;
 /**
  * チーム予約ラインコントローラー。予約メニュー（ライン）のCRUD APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-lines")
 @Tag(name = "予約ライン管理", description = "F03.4 チーム予約ラインCRUD")

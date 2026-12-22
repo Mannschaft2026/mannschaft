@@ -89,6 +89,19 @@ public class StripeBillingPayloadParser {
                 .map(this::toInvoice);
     }
 
+    /** 署名検証済みイベントの API リクエスト帰属。欠落時は自然イベントとして扱う。 */
+    public String eventRequestIdempotencyKey(String payload) {
+        JsonNode node = root(payload).orElse(null);
+        if (node == null) {
+            return "UNKNOWN_REQUEST";
+        }
+        JsonNode request = node.path("request");
+        if (request.isMissingNode() || !request.isNull() && !request.isObject()) {
+            return "UNKNOWN_REQUEST";
+        }
+        return text(request, "idempotency_key");
+    }
+
     /** {@code data.object} が charge のときだけ {@link ChargeView} を返す。 */
     public Optional<ChargeView> parseCharge(String payload) {
         return dataObject(payload, "charge").map(node -> {
@@ -230,6 +243,14 @@ public class StripeBillingPayloadParser {
         }
 
         BigDecimal quantity = new BigDecimal(l.path("quantity").asLong(1L)).setScale(3, java.math.RoundingMode.UNNECESSARY);
+        JsonNode parent = l.path("parent");
+        String parentType = parent.path("type").asText();
+        boolean proration = parent.isObject()
+                ? parent.path(parentType).path("proration").asBoolean(false)
+                : l.path("proration").asBoolean(false);
+        String legacyPrice = text(l.path("price"), "id");
+        String pricingPrice = text(l.path("pricing").path("price_details"), "price");
+        String priceRef = legacyPrice == null ? pricingPrice : legacyPrice;
         return new InvoiceLineView(
                 text(l, "id"),
                 text(l, "description"),
@@ -238,11 +259,15 @@ public class StripeBillingPayloadParser {
                 sumAmounts(l.path("discount_amounts")),
                 taxAmount,
                 inclusive,
+                proration,
                 basisPoints,
                 taxName,
-                l.path("price").path("id").isMissingNode() ? null : text(l.path("price"), "id"),
+                priceRef,
                 longOrNull(l.path("period"), "start"),
-                longOrNull(l.path("period"), "end"));
+                longOrNull(l.path("period"), "end"),
+                l.path("amount").isIntegralNumber() && l.path("amount").canConvertToLong()
+                        && l.path("quantity").isIntegralNumber() && l.path("quantity").canConvertToLong(),
+                "subscription_item_details".equals(parentType) || "subscription".equals(text(l, "type")));
     }
 
     private long sumAmounts(JsonNode arrayNode) {

@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.notes.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.notes.dto.AttachmentConfirmRequest;
 import com.mannschaft.app.timetable.notes.dto.AttachmentDownloadUrlResponse;
 import com.mannschaft.app.timetable.notes.dto.AttachmentPresignRequest;
@@ -28,6 +29,7 @@ import java.util.List;
 /**
  * F03.15 Phase 3 メモ添付ファイル コントローラ。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/timetable-slot-notes")
 @Tag(name = "個人メモ-添付", description = "F03.15 メモ添付ファイル（R2 ストレージ）")

@@ -72,8 +72,9 @@ public class VillagePilgrimageBatchService {
      * <p>cron 表現 {@code "0 0 9 * * *"} は JST 09:00 ちょうどに発火。
      * 朝のログイン時に「今日の村」を提示できるタイミングを優先した。</p>
      */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。村の巡礼推薦の生成であり、再開後の実行で作り直される。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は村の巡礼推薦の日次生成が止まる。当日分をユーザーごとに 1 行作る処理で、existsByUserIdAndRecommendedDate により冪等なため、再開後の初回実行で当日分が作られる。止まった間の日の推薦を遡って作ることはない")
     @BatchEndpoint(name = "village-pilgrimage-daily", description = "村の巡礼推薦を毎日 09:00 にユーザー別に生成する")
     @Scheduled(cron = "0 0 9 * * *", zone = "Asia/Tokyo")
     @SchedulerLock(

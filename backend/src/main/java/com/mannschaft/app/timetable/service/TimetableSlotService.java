@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.TimetableChangeType;
 import com.mannschaft.app.timetable.TimetableErrorCode;
@@ -40,6 +41,8 @@ public class TimetableSlotService {
     private final TimetableRepository timetableRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** 認可根治Wave2: F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -60,7 +63,7 @@ public class TimetableSlotService {
      */
     public List<TimetableSlotEntity> getSlots(Long timetableId, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        accessControlService.checkMembership(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
         return slotRepository.findByTimetableIdOrderByDayOfWeekAscPeriodNumberAsc(timetableId);
     }
 
@@ -69,7 +72,7 @@ public class TimetableSlotService {
      */
     public List<TimetableSlotEntity> getSlotsByDay(Long timetableId, String dayOfWeek, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        accessControlService.checkMembership(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
         return slotRepository.findByTimetableIdAndDayOfWeek(timetableId, dayOfWeek);
     }
 
@@ -154,7 +157,7 @@ public class TimetableSlotService {
      */
     public List<ResolvedSlot> getTodaySlots(Long timetableId, TimetableEntity timetable, Long actorUserId) {
         // Controller で解決済みの timetable だが、Service 層でも entity 由来 scope で二重防御する。
-        accessControlService.checkMembership(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
         LocalDate today = LocalDate.now();
         String todayDow = today.getDayOfWeek().name().substring(0, 3); // MONDAY → MON
 
@@ -177,7 +180,7 @@ public class TimetableSlotService {
     public WeeklyViewData getWeeklyView(Long timetableId, TimetableEntity timetable, LocalDate weekOf,
                                          Long actorUserId) {
         // Controller で解決済みの timetable だが、Service 層でも entity 由来 scope で二重防御する。
-        accessControlService.checkMembership(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
         LocalDate weekStart = weekOf.with(DayOfWeek.MONDAY);
         LocalDate weekEnd = weekStart.plusDays(6);
 
@@ -237,7 +240,7 @@ public class TimetableSlotService {
      * チームの教科名候補を取得する。
      */
     public List<String> getSubjectSuggestions(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         return slotRepository.findDistinctSubjectNamesByTeamId(teamId);
     }
 

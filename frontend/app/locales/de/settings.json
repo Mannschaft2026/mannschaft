@@ -198,7 +198,22 @@
         "register_confirm": "Registrieren",
         "register_cancel": "Abbrechen",
         "register_success": "Passkey erfolgreich registriert",
-        "register_error": "Passkey-Registrierung fehlgeschlagen"
+        "register_error": "Passkey-Registrierung fehlgeschlagen",
+        "register_interrupted": "Die Passkey-Registrierung wurde unterbrochen. Wähle erneut „Registrieren“, um fortzufahren.",
+        "reauth": {
+          "title": "Identität bestätigen",
+          "description": "Bevor ein Passkey registriert oder gelöscht wird, müssen wir Ihre Identität bestätigen.",
+          "password_label": "Aktuelles Passwort",
+          "otp_label": "Bestätigungscode (6 Stellen)",
+          "submit": "Bestätigen",
+          "failed": "Bestätigung fehlgeschlagen. Bitte prüfen Sie Ihre Eingabe.",
+          "expired": "Die Bestätigung ist abgelaufen. Bitte bestätigen Sie Ihre Identität erneut.",
+          "passkey_failed": "Die Identität konnte nicht per Passkey bestätigt werden.",
+          "uv_unavailable": "Dieses Gerät kann Sie weder per Biometrie noch per Bildschirmsperre verifizieren, daher können Passkeys nicht registriert oder gelöscht werden.",
+          "retry_button": "Erneut verifizieren",
+          "leftover_passkey": "Ein auf dem Authentikator verbliebener Passkey lässt sich in den Geräteeinstellungen löschen."
+        },
+        "register_unsupported": "Dieser Browser unterstützt keine Passkeys"
       },
       "session": {
         "device_label": "{browser} unter {os}",
@@ -247,6 +262,8 @@
           "saved_check": "Ich habe die Backup-Codes an einem sicheren Ort gespeichert"
         },
         "reauth": {
+          "show_password": "Passwort anzeigen",
+          "hide_password": "Passwort verbergen",
           "disable_title": "Zwei-Faktor-Authentifizierung deaktivieren",
           "regenerate_title": "Backup-Codes neu erzeugen",
           "disable_description": "Bitte bestätigen Sie Ihre Identität, indem Sie alle folgenden Angaben machen.",
@@ -298,6 +315,8 @@
       "line_linked_at": "Verbunden: {date}",
       "line_unlink_button": "LINE trennen",
       "line_not_linked": "Kein LINE-Konto verbunden",
+      "line_loading": "Status der LINE-Verknüpfung wird geladen",
+      "line_load_failed": "Der Status der LINE-Verknüpfung konnte nicht geladen werden",
       "line_link_instruction": "Verbinden Sie LINE über die LINE-App",
       "toast": {
         "load_error": "Verknüpfte Konten konnten nicht geladen werden",
@@ -305,6 +324,7 @@
         "unlink_error": "Trennung fehlgeschlagen",
         "line_unlink_success": "LINE getrennt",
         "line_unlink_error": "LINE-Trennung fehlgeschlagen",
+        "line_load_error": "Der Status der LINE-Verknüpfung konnte nicht geladen werden",
         "link_success": "Mit {provider} verknüpft",
         "link_error": "Verknüpfungs-URL konnte nicht abgerufen werden",
         "already_linked": "Dieses Konto ist bereits mit {provider} verknüpft",
@@ -409,7 +429,9 @@
         "regenerate_success": "Siegel neu generiert",
         "regenerate_error": "Neu generieren fehlgeschlagen (bis zu 3 Mal pro Stunde)",
         "save_defaults_success": "Standardeinstellungen gespeichert",
-        "save_defaults_error": "Einstellungen konnten nicht gespeichert werden"
+        "save_defaults_error": "Einstellungen konnten nicht gespeichert werden",
+        "load_error": "Ihre Siegel konnten nicht geladen werden.",
+        "load_defaults_error": "Die Standardeinstellungen konnten nicht geladen werden."
       },
       "scope_defaults": {
         "section_title": "Standard-Stempel pro Bereich",
@@ -565,7 +587,8 @@
         "description": "Anmelde- und Authentifizierungsverlauf"
       },
       "linkedAccounts": {
-        "description": "OAuth- und LINE-Verknüpfungen verwalten"
+        "description": "OAuth- und LINE-Verknüpfungen verwalten",
+        "descriptionOauthOnly": "OAuth-Verknüpfungen verwalten"
       },
       "appearance": {
         "description": "Design, Hintergrundfarbe, Anzeigeeinstellungen"

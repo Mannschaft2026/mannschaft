@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
+import { classifyLoadError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
+  /** 紹介 API 用の数値スコープ ID。 */
+  profileScopeId?: number | null
   canChangeRole: boolean
   canRemove: boolean
-  /** チームの権限グループ割当（F01.2.1 8-D）の入口を操作列に出す。チーム ADMIN・管理レンズ ON のときだけ親が true にする。 */
+  /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
 }>()
 
@@ -14,7 +18,7 @@ const emit = defineEmits<{
   roleChanged: []
   memberRemoved: []
   /** 「権限グループ」ボタンが押された。ダイアログは親が開く。 */
-  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] }]
+  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }]
 }>()
 
 interface Member {
@@ -24,7 +28,7 @@ interface Member {
   roleName: string
   joinedAt: string
   calendarColor?: string | null
-  permissionGroups?: { id: number, name: string }[]
+  permissionGroups?: { id: number, name: string }[] | null
 }
 
 interface PagedMembers {
@@ -37,6 +41,84 @@ const notification = useNotification()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
 const members = ref<Member[]>([])
+const profileApi = useMemberProfileApi()
+const profileByUser = ref(new Map<number, MemberProfile>())
+const profileLoadError = ref(false)
+const profileDetail = ref<MemberProfile | null>(null)
+const profileDetailVisible = ref(false)
+let profileSequence = 0
+let profileDetailSequence = 0
+let profileFocus: HTMLElement | null = null
+function isMainPage(page: TeamPage, scopeId: number): boolean {
+  return page.pageType === 'MAIN' && page.status === 'PUBLISHED'
+    && (props.scopeType === 'team'
+      ? page.teamId === scopeId && page.organizationId === null
+      : page.organizationId === scopeId && page.teamId === null)
+}
+async function loadProfiles() {
+  const sequence = ++profileSequence
+  const scopeId = props.profileScopeId
+  profileByUser.value = new Map()
+  profileLoadError.value = false
+  if (scopeId == null) return
+  try {
+    const query = props.scopeType === 'team' ? { teamId: scopeId } : { organizationId: scopeId }
+    let pageIndex = 0
+    let pageCount = 1
+    let main: TeamPage | undefined
+    while (!main && pageIndex < pageCount) {
+      const result = await profileApi.listPages({ ...query, page: pageIndex, size: 100 })
+      main = result.data.find(page => isMainPage(page, scopeId))
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (!main) return
+    const page = await profileApi.getPage(main.id)
+    if (!isMainPage(page, scopeId)) return
+    const found = new Map<number, MemberProfile>()
+    pageIndex = 0
+    pageCount = 1
+    while (pageIndex < pageCount) {
+      const result = await profileApi.listMembers(page.id, pageIndex, 100)
+      for (const profile of result.data) {
+        if (profile.teamPageId === page.id && profile.isVisible === true && profile.userId != null) found.set(profile.userId, profile)
+      }
+      pageCount = result.meta.totalPages
+      pageIndex++
+    }
+    if (sequence === profileSequence) profileByUser.value = found
+  } catch (error) {
+    if (sequence === profileSequence) profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+  }
+}
+async function openProfile(userId: number) {
+  const item = profileByUser.value.get(userId)
+  const scopeId = props.profileScopeId
+  if (!item || scopeId == null) return
+  const sequence = profileSequence
+  const detailSequence = ++profileDetailSequence
+  const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  try {
+    const page = await profileApi.getPage(item.teamPageId)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || !isMainPage(page, scopeId)) return
+    const profile = await profileApi.getMember(item.id)
+    if (sequence !== profileSequence || detailSequence !== profileDetailSequence || profile.teamPageId !== page.id || profile.userId !== userId || profile.isVisible !== true) return
+    profileFocus = focus
+    profileDetail.value = profile
+    profileDetailVisible.value = true
+  } catch (error) {
+    if (sequence === profileSequence && detailSequence === profileDetailSequence) {
+      profileLoadError.value = classifyLoadError(error) !== 'forbidden'
+      profileByUser.value.delete(userId)
+    }
+  }
+}
+function setProfileDetailVisible(value: boolean) {
+  if (!value) profileDetailSequence++
+  profileDetailVisible.value = value
+}
+function restoreProfileFocus() { profileFocus?.focus({ preventScroll: true }) }
+
 const totalRecords = ref(0)
 const loading = ref(false)
 const removingMemberId = ref<number | null>(null)
@@ -50,6 +132,9 @@ const selectedReturnStayPlan = ref<TeamReturnStayPlan | null>(null)
 const returnStayDetailVisible = ref(false)
 const returnStayDetailFocus = ref<HTMLButtonElement | null>(null)
 let returnStayRequestSequence = 0
+// 帰省は範囲外（先行リリース A4-5 T5）。閉鎖・未取得・取得失敗（fail-closed）では列を描かず、一括取得も呼ばない。
+// 開放が確定したら（取得済みのメンバーに対して）取り直し、閉鎖になったら旧結果を捨てる。
+const scopeOpen = useExtendedScopeOpen()
 let memberRequestSequence = 0
 let memberController: AbortController | null = null
 function openReturnStayDetail(plan: TeamReturnStayPlan) {
@@ -67,7 +152,7 @@ function returnStayLocation(plan: TeamReturnStayPlan): string {
 }
 async function loadReturnStayPlans() {
   const sequence = ++returnStayRequestSequence
-  if (props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
+  if (!scopeOpen.value || props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
   returnStayLoadError.value = false
   returnStayLoading.value = true
   try {
@@ -79,7 +164,22 @@ async function loadReturnStayPlans() {
   finally { if (sequence === returnStayRequestSequence) returnStayLoading.value = false }
 }
 
-async function loadMembers() {
+// 最新の一覧取得。後の loadMembers() が先の取得を中断しても、ロールの変更中ロックは最後の取得が終わるまで解かない。
+let latestMembersLoad: Promise<void> = Promise.resolve()
+async function awaitLatestMembersLoad() {
+  let observed: Promise<void>
+  do {
+    observed = latestMembersLoad
+    await observed
+  } while (observed !== latestMembersLoad)
+}
+
+function loadMembers(): Promise<void> {
+  latestMembersLoad = fetchMembers()
+  return latestMembersLoad
+}
+
+async function fetchMembers() {
   const sequence = ++memberRequestSequence
   memberController?.abort()
   memberController = new AbortController()
@@ -104,35 +204,66 @@ async function loadMembers() {
   }
 }
 
+// 変更先のロール（BE の roles 初期データの ID。招待のロール選択と同じ値）。
+// DEPUTY_ADMIN ⇔ MEMBER だけにする。SUPPORTER・GUEST への降格は、BE の RoleService#changeRole が
+// memberships.role_kind を書き換えない欠陥の修正まで UI に出さない（メンバー限定の 60d 契約もこの形で満たす）。
+const ROLE_CHOICES = [
+  { name: 'DEPUTY_ADMIN', id: 3 },
+  { name: 'MEMBER', id: 4 },
+] as const
+const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.id, label: t(`role.${choice.name}`) })))
+/**
+ * 「現在のロール」（操作対象になるか）は「変更先の候補」とは別に判定する。
+ * Select は user_roles を持つ行（現ロールが MEMBER / DEPUTY_ADMIN / GUEST）にだけ出す。GUEST は昇格の導線のために操作対象に含める。
+ * 所属だけのサポーターや ADMIN の行には出さない。
+ */
+const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUEST: 6 }
+function currentRoleId(roleName: string): number | null {
+  return OPERABLE_ROLES[roleName] ?? null
+}
+/** 変更中（PATCH〜一覧の再同期）の行。その行の Select は無効にする。 */
+const changingRoleUserIds = ref<number[]>([])
+/** 失敗時に Select を確定済みのロールへ戻すための再描画キー（PrimeVue の Select は内部値を持つため）。 */
+const roleSelectRevisions = ref<Record<number, number>>({})
+
 async function onChangeRole(userId: number, roleId: number) {
+  if (changingRoleUserIds.value.includes(userId)) return
+  changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/role`, {
       method: 'PATCH',
       body: { roleId },
     })
-    notification.success('ロールを変更しました')
+    notification.success(t('member.roleChanged'))
     await loadMembers()
+    await awaitLatestMembersLoad()
     emit('roleChanged')
   }
-  catch {
-    notification.error('ロール変更に失敗しました')
+  catch (error) {
+    // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
+    roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
+    const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : t('member.roleChangeFailed'))
+  }
+  finally {
+    changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
   }
 }
 
 async function onRemoveMember(userId: number, displayName: string) {
   if (removingMemberId.value !== null) return
-  if (!confirm(`${displayName} をメンバーから除外しますか？`)) return
+  if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
   removingMemberId.value = userId
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}`, { method: 'DELETE' })
-    notification.success('メンバーを除外しました')
+    notification.success(t('member.removed'))
     await loadMembers()
     emit('memberRemoved')
   }
   catch {
-    notification.error('メンバー除外に失敗しました')
+    notification.error(t('member.removeFailed'))
   }
   finally {
     removingMemberId.value = null
@@ -176,12 +307,18 @@ function formatMemberDate(dateStr: string): string {
   return formatDate(dateStr)
 }
 
-onMounted(() => loadMembers())
+onMounted(() => { loadMembers(); loadProfiles() })
+watch(() => [props.scopeType, props.scopeId, props.profileScopeId], () => { setProfileDetailVisible(false); profileDetail.value = null; loadProfiles() })
 watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
-onBeforeUnmount(() => memberController?.abort())
+watch(scopeOpen, (open) => {
+  // 閉鎖になったら、開いている詳細ダイアログも選択済みの予定も捨てる（列の外のダイアログが帰省先・期間を出し続けない）
+  if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
+  void loadReturnStayPlans()
+})
+onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 </script>
@@ -198,25 +335,46 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     data-key="userId"
     @page="onPage"
   >
-    <Column header="メンバー" field="displayName">
+    <Column :header="$t('member.columns.name')" field="displayName">
       <template #body="{ data }">
         <div class="flex items-center gap-3">
           <Avatar
+            class="shrink-0"
             :image="data.avatarUrl"
             :label="data.avatarUrl ? undefined : data.displayName?.charAt(0)"
             shape="circle"
             size="normal"
           />
-          <span class="font-medium">{{ data.displayName }}</span>
+          <div class="flex min-w-28 flex-col items-start sm:min-w-0 sm:flex-row sm:items-center sm:gap-3">
+            <span class="break-words font-medium">{{ data.displayName }}</span>
+            <Button v-if="profileByUser.has(data.userId)" :data-testid="`member-profile-open-${data.userId}`" :label="t('memberProfile.detail.open')" text size="small" @click="openProfile(data.userId)" />
+          </div>
         </div>
       </template>
     </Column>
-    <Column header="ロール" field="roleName" style="width: 160px">
+    <Column :header="$t('member.columns.role')" field="roleName" style="min-width: 160px">
       <template #body="{ data }">
-        <RoleBadge :role="data.roleName" />
+        <div class="flex flex-col gap-1">
+          <RoleBadge :role="data.roleName" />
+          <Select
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
+            :disabled="changingRoleUserIds.includes(data.userId)"
+            :model-value="currentRoleId(data.roleName)"
+            :options="roleChoices"
+            :placeholder="t(`role.${data.roleName}`)"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-full"
+            :aria-label="t('inviteToken.role')"
+            :data-testid="`member-role-select-${data.userId}`"
+            @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
+          />
+        </div>
       </template>
     </Column>
-    <Column :header="t('schedule.memberColor.column')" style="width: 170px">
+    <Column :header="t('schedule.memberColor.column')" header-class="whitespace-nowrap" style="min-width: 170px">
       <template #body="{ data }">
         <div class="flex items-center gap-2">
           <span
@@ -248,12 +406,12 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column header="参加日" field="joinedAt" style="width: 120px">
+    <Column :header="$t('member.columns.joinedAt')" field="joinedAt" style="min-width: 120px">
       <template #body="{ data }">
         {{ formatMemberDate(data.joinedAt) }}
       </template>
     </Column>
-    <Column v-if="scopeType === 'team'" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
+    <Column v-if="scopeType === 'team' && scopeOpen" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
       <template #body="{ data }">
         <div v-if="returnStayLoading" class="text-xs text-surface-400">{{ $t('button.loading') }}</div>
         <div v-else-if="returnStayLoadError" class="flex items-center gap-1 text-xs text-surface-400">
@@ -267,7 +425,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" header="操作" style="width: 140px">
+    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" :header="$t('member.columns.actions')" style="min-width: 140px">
       <template #body="{ data }">
         <div class="flex gap-1">
           <Button
@@ -288,7 +446,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             text
             rounded
             size="small"
-            :aria-label="`${data.displayName}をメンバーから除外`"
+            :aria-label="$t('member.removeAria', { name: data.displayName })"
             :data-testid="`member-remove-${data.userId}`"
             :disabled="removingMemberId !== null"
             :loading="removingMemberId === data.userId"
@@ -299,10 +457,15 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <template #empty>
       <div class="p-4 text-center text-surface-500">
-        メンバーはまだいません
+        {{ $t('member.empty') }}
       </div>
     </template>
   </DataTable>
+  <div v-if="profileLoadError" data-testid="member-profile-load-error" class="flex items-center gap-2 text-sm text-surface-500">
+    <span>{{ t('memberProfile.loadFailed') }}</span>
+    <Button :label="t('memberProfile.detail.retry')" text size="small" @click="loadProfiles" />
+  </div>
+  <MemberProfileDetailDialog :visible="profileDetailVisible" :profile="profileDetail" @update:visible="setProfileDetailVisible" @hide="restoreProfileFocus" />
   <Dialog v-model:visible="returnStayDetailVisible" modal closable close-on-escape dismissable-mask class="return-stay-detail-dialog" :header="$t('returnStayPlan.dialog.title')" :style="{ width: 'min(34rem, calc(100vw - 2rem))' }" :breakpoints="{ '640px': '100vw' }" @show="focusReturnStayDetail">
     <dl v-if="selectedReturnStayPlan" class="grid gap-3">
       <div><dt class="text-sm text-surface-500">{{ $t('returnStayPlan.form.type') }}</dt><dd class="font-medium">{{ $t(`returnStayPlan.planType.${selectedReturnStayPlan.planType}`) }}</dd></div>

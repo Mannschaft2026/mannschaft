@@ -159,7 +159,12 @@ defineExpose({ refresh: loadEvents })
           <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="公開範囲" style="width: 100px">
+      <Column
+        header="公開範囲"
+        style="width: 100px"
+        header-class="max-md:whitespace-nowrap"
+        body-class="max-md:whitespace-nowrap"
+      >
         <template #body="{ data }">
           <span v-if="data.visibility === 'PUBLIC'" class="text-sm text-green-600">
             <i class="pi pi-eye mr-1" />{{ $t('event.visibility.PUBLIC') }}

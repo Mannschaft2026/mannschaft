@@ -1,6 +1,9 @@
 package com.mannschaft.app.social.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.social.dto.FriendNotificationDeliveryResponse;
@@ -43,6 +46,7 @@ public class FriendNotificationController {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final FriendNotificationService friendNotificationService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * フレンド受信通知一覧を取得する。
@@ -64,6 +68,12 @@ public class FriendNotificationController {
         int safeSize = Math.min(size, MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(page, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
         Long userId = SecurityUtils.getCurrentUserId();
+        // CMP-261124-0159: フレンド受信通知は自チームの中身を返す読み取り。権限（ロールだけで通る経路を含む）に親チーム上限を AND し、
+        // 非公開チームの正式メンバー以上でない者は権限なしと同一の 403（COMMON_002）にする。
+        // FriendNotificationService はコンストラクタ署名が凍結ストア（D-5）の照合キーのため、門はトランザクションの外のここで通す。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, id, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         Page<NotificationResponse> result =
                 friendNotificationService.listFriendNotifications(id, userId, isRead, pageable);
         return ResponseEntity.ok(ApiResponse.of(result));

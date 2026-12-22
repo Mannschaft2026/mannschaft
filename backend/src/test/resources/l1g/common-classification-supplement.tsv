@@ -1,0 +1,59 @@
+# 付録A固定基準後の18型（ネスト型 ScopeClosureState$DeletedGenerationRow を除く）と CMP-260909-2152 の NonTransactionalEntryGuard（Spring の TX 状態だけを見る静的番人）。Javadocを確認し既存分類へ明示補足する。
+com.mannschaft.app.common.MembersOnlyTeamQuery	業務返却
+com.mannschaft.app.common.ScopeClosureState	業務返却
+com.mannschaft.app.common.ScopeClosureState$DeletedGenerationRow	業務返却
+com.mannschaft.app.common.MembersOnlyTeamEntryGuard	業務返却
+com.mannschaft.app.common.ScopeContentAccessGate	業務返却
+com.mannschaft.app.common.TeamContentCapGuard	業務返却
+com.mannschaft.app.common.TeamRecipientAccessQuery	業務返却
+com.mannschaft.app.common.annotation.TransitionalBridge	kernel
+com.mannschaft.app.common.event.ModuleEventListener	kernel
+com.mannschaft.app.common.event.ReliableEvent	kernel
+com.mannschaft.app.common.i18n.EarlyErrorResponseWriter	kernel
+com.mannschaft.app.common.i18n.ErrorMessageResolver	kernel
+com.mannschaft.app.common.i18n.RequestLocaleResolution	kernel
+com.mannschaft.app.common.security.IpAllowList	kernel
+com.mannschaft.app.common.security.TrustedProxyClientIpResolver	kernel
+com.mannschaft.app.common.token.BearerSecretValkeyKey	kernel
+com.mannschaft.app.common.token.PlaintextSecretRequired	kernel
+com.mannschaft.app.common.token.PlaintextTokenDebt	kernel
+com.mannschaft.app.common.transaction.NonTransactionalEntryGuard	kernel
+com.mannschaft.app.common.visibility.MembersOnlyTeamQueryService	業務返却
+com.mannschaft.app.common.visibility.TeamRecipientAccessQueryService	業務返却
+com.mannschaft.app.common.websocket.StompErrorCode	kernel
+com.mannschaft.app.common.websocket.StompErrorCodeErrorHandler	kernel
+com.mannschaft.app.common.websocket.StompRejectedException	kernel
+com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor	kernel
+com.mannschaft.app.common.websocket.StompDestinationPolicyInterceptor$SubscribableDestination	kernel
+com.mannschaft.app.common.websocket.StompAccessInvalidatedEvent	kernel
+com.mannschaft.app.common.websocket.StompAccessKeys	kernel
+com.mannschaft.app.common.websocket.StompDestinationAuthorizer	kernel
+# CMP-261204-1815: ページング引数の検証ヘルパ。依存は kernel 型（BusinessException / CommonErrorCode / CommonConstants / ErrorResponse）と Spring Data の PageRequest / Sort だけで、業務パッケージを参照しない（EnumInputParser と同じ入力検証部品）。
+com.mannschaft.app.common.paging.PageRequests	kernel
+# CMP-261201-2347（陣 A3-0）: 範囲外機能の閉鎖キーの判定を範囲内へ公開する入口。FeatureFlagService（admin）に委ねるため、同じ featuregate の FeatureGateAspect と同じく業務返却。
+com.mannschaft.app.common.featuregate.ExtendedScopeGate	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeInterceptor	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeBodyAdvice	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeTypeWebConfig	業務返却
+# CMP-261217-2355（陣 A4-7 T0）: 範囲外機能の表示版ヘッダ。既存の featuregate の型（ExtendedScopeGate 等）と同じ区分。
+com.mannschaft.app.common.featuregate.ExtendedScopeView	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeView$Mode	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$Target	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$HeaderKind	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewInterceptor	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewWebConfig	業務返却
+# CMP-261124-0159 PR-SA: 現在の処理が読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外）かを判定する静的部品。依存は Spring の RequestContextHolder だけで業務パッケージを参照しない。
+com.mannschaft.app.common.ReadRequestContext	kernel
+# CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。
+com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
+# CMP-260902-1454: 決済確定時に、組織管理者の権限を取引内で読み直してロックするための認可ポート。
+com.mannschaft.app.common.OrganizationAdminLock	認可 interface
+# CMP-261207-0834: 掲載申請の画像複製で、複製先の CLAIMED ACL を一括登録する入力と、容量の契約行をロックして一括加算する入力（親クラスと同じ分類）。
+com.mannschaft.app.common.storage.acl.StorageAclService$ClaimedRegistration	業務返却
+com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務返却
+# CMP-261008-1704: FOLLOWERS_ONLY の事前読込結果（AbstractContentVisibilityResolver の内部レコード。親クラスと同じ分類）。
+com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowContext	業務返却
+# CMP-260901-1246: 予定と TODO が共用する表示色の導出。スコープキーと固定パレットを使い、依存は JDK のみ。
+com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel

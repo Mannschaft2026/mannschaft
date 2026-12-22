@@ -20,6 +20,7 @@ import com.mannschaft.app.match.entity.MatchEventEntity;
 import com.mannschaft.app.match.repository.MatchAttachmentRepository;
 import com.mannschaft.app.match.repository.MatchEventRepository;
 import com.mannschaft.app.match.repository.MatchRepository;
+import com.mannschaft.app.match.service.MatchAccessService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -139,6 +140,9 @@ class MatchScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MatchRepository matchRepository;
+
+    @Autowired
+    private MatchAccessService matchAccessService;
 
     @Autowired
     private MatchEventRepository matchEventRepository;
@@ -653,6 +657,52 @@ class MatchScopeContractIT extends AbstractMySqlIntegrationTest {
                     .hasSize(2);
         }
 
+        @Test
+        @DisplayName("開始記録はメタ編集不可の相手ADMINにも許可し、進行中statusを保存する")
+        void timelineOnlyActorCanStart() throws Exception {
+            MatchEntity match = matchRepository.findById(matchA1Id).orElseThrow();
+            match.setOpponentTeamId(teamA2Id);
+            match.setStatus(MatchStatus.SCHEDULED);
+            matchRepository.saveAndFlush(match);
+            assertThat(matchAccessService.canRecordTimeline(adminA2Id, match)).isTrue();
+            assertThat(matchAccessService.canEditMeta(adminA2Id, match)).isFalse();
+            setAuth(adminA2Id);
+            Map<String, Object> body = eventBody("相手チームによる開始", null);
+            body.put("eventType", MatchEventType.PERIOD_START.name());
+            body.put("minute", 0);
+            body.put("teamSide", TeamSide.AWAY.name());
+            mockMvc.perform(post("/api/v1/organizations/{orgId}/matches/{matchId}/events", orgAId, matchA1Id)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isCreated());
+            em.flush();
+            em.clear();
+            assertThat(matchRepository.findById(matchA1Id).orElseThrow().getStatus()).isEqualTo(MatchStatus.IN_PROGRESS);
+        }
+
+        @Test
+        @DisplayName("メンバー・部外者・他テナントのSTART拒否ではevent/statusを変更しない")
+        void unauthorizedStartsLeaveStatusUnchanged() throws Exception {
+            MatchEntity match = matchRepository.findById(matchA1Id).orElseThrow();
+            match.setStatus(MatchStatus.SCHEDULED);
+            matchRepository.saveAndFlush(match);
+            Map<String, Object> body = eventBody("不許可の開始", null);
+            body.put("eventType", MatchEventType.PERIOD_START.name());
+            for (Long actor : List.of(memberA1Id, outsiderId)) {
+                setAuth(actor);
+                mockMvc.perform(post("/api/v1/organizations/{orgId}/matches/{matchId}/events", orgAId, matchA1Id)
+                                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                        .andExpect(status().isForbidden());
+            }
+            setAuth(adminBId);
+            mockMvc.perform(post("/api/v1/organizations/{orgId}/matches/{matchId}/events", orgBId, matchA1Id)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isNotFound());
+            em.flush();
+            em.clear();
+            assertThat(matchRepository.findById(matchA1Id).orElseThrow().getStatus()).isEqualTo(MatchStatus.SCHEDULED);
+            assertThat(matchEventRepository.findByMatchIdOrderByPeriodAscMinuteAscSortSeqAsc(matchA1Id)).hasSize(1);
+        }
+
         /**
          * AC-M2-10: <b>連鎖参照（linked_event_id）の帰属検証</b> — 同一組織の別試合のイベントを
          * 連鎖先に指定すると 404 かつイベントは作られない。
@@ -1120,25 +1170,25 @@ class MatchScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'MATCHAUTHZ', 'テスト', 'MATCHAUTHZ テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'MATCHAUTHZ', 'テスト', 'MATCHAUTHZ テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260907-0002",
+  "scope": "app",
+  "implementation": {
+    "pr": 5012,
+    "sha": "57e8f6cf8b0ba2f3517a0ea05c8b82d51ecad576"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理領収書一覧からPDF実体を保存でき、空・非PDF・API失敗を成功扱いまたは保存扱いにしない。",
+      "tests": [
+        {
+          "name": "RECEIPT-004: 領収書をダウンロードできる（GET /pdf）— クリックでPDF実体を保存すること",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "RECEIPT-007: 空PDF・非PDF・API失敗では保存も成功表示もしない",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "PDF は Blob を保存し、空または PDF でない応答を成功扱いにしない",
+          "evidence": "frontend/app/pages/admin/receipts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "無効化済み領収書の再発行操作は読み取り専用プレビューとして表示し、発行や状態変更を行わない。空応答・下書き由来の元番号なし・連打・遅延応答を適切に扱う。",
+      "tests": [
+        {
+          "name": "RECEIPT-006: 無効化済み領収書だけ再発行プレビューを表示し、発行しない",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "RECEIPT-008: 空のプレビュー応答後は再試行でだけダイアログを開く",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "RECEIPT-008a: DRAFT由来で元番号がnullでも有効なプレビューを表示する",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "RECEIPT-009: 連打は1リクエストだけ送り、スコープ切替後の遅延応答は表示しない",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理領収書の一覧・操作とプレビューは管理権限のある利用者にのみ表示し、支払日を暦日として表示する。",
+      "tests": [
+        {
+          "name": "MEMBER: 通常のスコープで管理領収書画面は利用できない; OUTSIDER: 所属のない通常UIでは対象管理データへ進めない",
+          "evidence": "docs/evidence/CMP-260907-0002-verification.md"
+        },
+        {
+          "name": "RECEIPT-010: ブラウザとプロフィールTZが異なっても支払LocalDateを前日にしない",
+          "evidence": "frontend/tests/e2e/receipts/receipts.spec.ts"
+        },
+        {
+          "name": "支払日のLocalDateはプロフィールTZへ変換せず暦日として整形する",
+          "evidence": "frontend/app/pages/admin/receipts.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46450844056 },
+    { "runId": 46450843968 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5012"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260907-0002-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260907-0002-verification.md"
+    }
+  },
+  "regressions": []
+}

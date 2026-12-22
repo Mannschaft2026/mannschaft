@@ -1,5 +1,7 @@
 package com.mannschaft.app.team;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -131,7 +133,7 @@ class TeamSlugCollisionServiceTest {
             CreateTeamRequest req = new CreateTeamRequest(
                     "My Club", null, null, null, null, null, null, null, false, null);
 
-            var result = service.createTeam(USER_ID, req);
+            var result = judged(general(USER_ID), () -> service.createTeam(USER_ID, req));
 
             assertFree(result.getData().getSlug());
         }
@@ -147,7 +149,7 @@ class TeamSlugCollisionServiceTest {
             CreateTeamRequest req = new CreateTeamRequest(
                     "新チーム", null, null, null, null, null, null, "gone-team", false, null);
 
-            assertThatThrownBy(() -> service.createTeam(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> service.createTeam(USER_ID, req)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TEAM_062"));
@@ -234,15 +236,15 @@ class TeamSlugCollisionServiceTest {
         }
 
         @Test
-        void E5_slug未指定の自動採番で保存時に一意制約違反_TEAM_073で500にしない() {
+        void E5_slug未指定の自動採番で保存時に一意制約違反_TEAM_075で500にしない() {
             saveViolatesUniqueIndex();
             CreateTeamRequest req = new CreateTeamRequest(
                     "My Club", null, null, null, null, null, null, null, false, null);
 
-            Throwable thrown = catchThrowable(() -> service.createTeam(USER_ID, req));
+            Throwable thrown = catchThrowable(() -> judged(general(USER_ID), () -> service.createTeam(USER_ID, req)));
 
             assertThat(thrown).isInstanceOf(BusinessException.class);
-            assertThat(((BusinessException) thrown).getErrorCode().getCode()).isEqualTo("TEAM_073");
+            assertThat(((BusinessException) thrown).getErrorCode().getCode()).isEqualTo("TEAM_075");
         }
 
         @Test
@@ -251,7 +253,7 @@ class TeamSlugCollisionServiceTest {
             CreateTeamRequest req = new CreateTeamRequest(
                     "My Club", null, null, null, null, null, null, "my-club", false, null);
 
-            Throwable thrown = catchThrowable(() -> service.createTeam(USER_ID, req));
+            Throwable thrown = catchThrowable(() -> judged(general(USER_ID), () -> service.createTeam(USER_ID, req)));
 
             assertThat(thrown).isInstanceOf(BusinessException.class);
             assertThat(((BusinessException) thrown).getErrorCode().getCode()).isEqualTo("TEAM_062");
@@ -266,7 +268,7 @@ class TeamSlugCollisionServiceTest {
             CreateTeamRequest req = new CreateTeamRequest(
                     "My Club", null, null, null, null, null, null, null, false, null);
 
-            assertThatThrownBy(() -> service.createTeam(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> service.createTeam(USER_ID, req)))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
     }

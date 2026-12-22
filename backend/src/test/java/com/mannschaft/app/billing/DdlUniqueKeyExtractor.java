@@ -15,8 +15,8 @@ import java.util.stream.Stream;
 
 /**
  * PR6b-1 残務①: {@code billing} ドメインの migration SQL から {@code UNIQUE KEY} 制約
- * （{@code CREATE TABLE} 内の宣言と、後続 migration の {@code ALTER TABLE ... ADD UNIQUE KEY} の
- * 両方）を実読して抽出する共通ヘルパ。
+ * （{@code UNIQUE KEY 名前 (...)} と、{@code CONSTRAINT 名前 UNIQUE (...)} の両方）を実読して
+ * 抽出する共通ヘルパ。
  *
  * <p><b>なぜ SQL ファイルを実読するのか</b>: {@code test} profile の schema は Entity 由来の
  * DDL 自動生成（{@code ddl-auto=create}）で構築され、V196 等の migration 自体は再現されない
@@ -34,8 +34,9 @@ final class DdlUniqueKeyExtractor {
 
     private static final Pattern STATEMENT_SPLIT = Pattern.compile(";");
 
-    private static final Pattern CREATE_TABLE_UNIQUE = Pattern.compile(
-            "UNIQUE\\s+KEY\\s+(\\w+)\\s*\\(([^)]+)\\)");
+    private static final Pattern NAMED_UNIQUE = Pattern.compile(
+            "(?:UNIQUE\\s+KEY\\s+`?(\\w+)`?|CONSTRAINT\\s+`?(\\w+)`?\\s+UNIQUE)\\s*\\(([^)]+)\\)",
+            Pattern.CASE_INSENSITIVE);
 
     private DdlUniqueKeyExtractor() {
     }
@@ -68,10 +69,10 @@ final class DdlUniqueKeyExtractor {
                 if (!isCreate && !isAlter) {
                     continue;
                 }
-                Matcher m = CREATE_TABLE_UNIQUE.matcher(statement);
+                Matcher m = NAMED_UNIQUE.matcher(statement);
                 while (m.find()) {
-                    String name = m.group(1);
-                    TreeSet<String> columns = Stream.of(m.group(2).split(","))
+                    String name = m.group(1) != null ? m.group(1) : m.group(2);
+                    TreeSet<String> columns = Stream.of(m.group(3).split(","))
                             .map(String::trim)
                             .map(s -> s.replace("`", ""))
                             .collect(Collectors.toCollection(TreeSet::new));

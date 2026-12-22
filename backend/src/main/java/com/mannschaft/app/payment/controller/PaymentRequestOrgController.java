@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.PaymentRequestStatus;
 import com.mannschaft.app.payment.dto.CreatePaymentRequestRequest;
 import com.mannschaft.app.payment.dto.PaymentRequestResponse;
@@ -36,6 +37,7 @@ import java.util.UUID;
  * 自分の発行請求を一覧する。認可は {@link PaymentRequestService} 内部の {@code requireOrgAdmin}
  * （{@code AccessControlService} 経由）で行う（既存 payment コントローラー同様にコントローラーは薄く保つ）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/payment-requests")
 @Tag(name = "協会請求（協会視点）", description = "F08.9 P7 協会→加盟チーム請求の発行・配信・取消・一覧")

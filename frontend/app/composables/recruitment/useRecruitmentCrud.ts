@@ -3,6 +3,11 @@ import type {
   CancellationFeeEstimateResponse,
   CancellationPolicyResponse,
   CreateCancellationPolicyRequest,
+  CreateRecruitmentFromTemplate,
+  RecruitmentManagementScope,
+  RecruitmentTemplate,
+  RecruitmentTemplateCreate,
+  RecruitmentTemplateUpdate,
   CreateRecruitmentListingRequest,
   CreateRecruitmentSubcategoryRequest,
   RecruitmentCategoryResponse,
@@ -214,6 +219,35 @@ export function useRecruitmentCrud() {
     )
   }
 
+  function scopePath(scope: RecruitmentManagementScope, id: string) {
+    return `/api/v1/${scope === 'TEAM' ? 'teams' : 'organizations'}/${id}`
+  }
+
+  function listTemplates(scope: RecruitmentManagementScope, id: string, page: number, size: number) {
+    return api<{ data: RecruitmentTemplate[]; meta: { total: number; totalPages: number } }>(
+      `${scopePath(scope, id)}/recruitment-templates?page=${page}&size=${size}`,
+    )
+  }
+
+  function createTemplate(scope: RecruitmentManagementScope, id: string, body: RecruitmentTemplateCreate) {
+    return api<ApiResponse<RecruitmentTemplate>>(`${scopePath(scope, id)}/recruitment-templates`, { method: 'POST', body })
+  }
+
+  function updateTemplate(id: number, body: RecruitmentTemplateUpdate) {
+    return api<ApiResponse<RecruitmentTemplate>>(`/api/v1/recruitment-templates/${id}`, { method: 'PATCH', body })
+  }
+
+  function archiveTemplate(id: number) {
+    return api(`/api/v1/recruitment-templates/${id}/archive`, { method: 'POST' })
+  }
+
+  function createFromTemplate(scope: RecruitmentManagementScope, id: string, body: CreateRecruitmentFromTemplate) {
+    return api<ApiResponse<RecruitmentListingResponse>>(
+      `${scopePath(scope, id)}/recruitment-listings/from-template`,
+      { method: 'POST', body },
+    )
+  }
+
   // ===========================================
   // キャンセルポリシー (§9.9)
   // ===========================================
@@ -287,6 +321,11 @@ export function useRecruitmentCrud() {
     cancelListing,
     archiveListing,
     estimateCancellationFee,
+    listTemplates,
+    createTemplate,
+    updateTemplate,
+    archiveTemplate,
+    createFromTemplate,
     listTeamCancellationPolicies,
     createCancellationPolicy,
     getCancellationPolicy,

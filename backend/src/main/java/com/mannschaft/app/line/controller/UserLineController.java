@@ -1,6 +1,7 @@
 package com.mannschaft.app.line.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.line.dto.LinkLineRequest;
 import com.mannschaft.app.line.dto.UserLineStatusResponse;
 import com.mannschaft.app.line.service.UserLineConnectionService;
@@ -20,6 +21,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 /**
  * ユーザーLINE連携コントローラー。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/line")
 @RequiredArgsConstructor

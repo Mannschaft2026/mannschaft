@@ -178,6 +178,12 @@ export interface BatchStatusResponse {
   lastJobLog: BatchJobLogResponse | null
 }
 
+/** バッチ実行履歴応答（GET /api/v1/system-admin/batch/{name}/history。page は 0 始まり） */
+export interface BatchHistoryResponse {
+  data: BatchJobLogResponse[]
+  meta: { total: number; page: number; size: number; totalPages: number }
+}
+
 /** バッチ起動応答（POST /api/v1/system-admin/batch/{name}/trigger） */
 export interface BatchTriggerResponse {
   name: string

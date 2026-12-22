@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.pdf.PdfGeneratorService;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
@@ -77,6 +78,7 @@ public class FormPdfService {
     private final StorageAccessService storageAccessService;
     private final AuditLogService auditLogService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 提出済みフォームの PDF を生成し R2/S3 にアップロードする。
@@ -242,6 +244,14 @@ public class FormPdfService {
             FormSubmissionEntity submission, FormTemplateEntity template, Long userId,
             String scopeType, Long scopeId) {
         if (userId == null) {
+            throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
+        }
+        // 親チーム上限（F00 §20.4・AC-0159-22）: 提出者本人・テンプレート作成者の成功経路にも上限を AND する。
+        // 非公開チームの MEMBER 未満には、権限なし（提出者でも作成者でも管理者でもない者）と同一の応答を返す。
+        // PDF 生成は POST だが、中身を返す読み取り相当で既存の認可（提出者本人・作成者・管理者）を下で必ず通す。要求のメソッドに
+        // 頼らず区分 (a) を明示し、従来この認可を通っていた SYSTEM_ADMIN の生成を維持する（CMP-261124-0159 PR-SA・規則 6）。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdminForContentRead(
+                userId, scopeId, FormScopes.canonical(scopeType))) {
             throw new BusinessException(FormErrorCode.PDF_ACCESS_DENIED);
         }
         boolean isSubmitter = userId.equals(submission.getSubmittedBy());

@@ -100,6 +100,15 @@ public class PlatformReceiptIssueService {
         }
     }
 
+    /** 入金イベントの再配信では、既に発行済みの領収書を無効化後に再発行しない。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void issueOnceForPayment(PlatformReceiptIssueCommand command) {
+        if (!receiptRepository.existsByScopeTypeAndSourceTypeAndSourceRef(
+                ReceiptScopeType.PLATFORM, command.sourceType(), command.sourceRef().value())) {
+            issueFor(command);
+        }
+    }
+
     /** 領収書行を作って保存する。番号は採番専用表から払い出す（発行者設定行はロックしない）。 */
     private ReceiptEntity persist(PlatformReceiptIssueCommand command) {
         ReceiptIssuerSettingsEntity settings = issuerSettingsRepository

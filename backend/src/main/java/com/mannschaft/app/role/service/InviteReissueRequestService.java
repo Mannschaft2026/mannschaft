@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.PendingInviteStatus;
 import com.mannschaft.app.auth.dto.PendingReissueRequestRow;
@@ -10,6 +11,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.organization.service.OrganizationInviteQueryService;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.provisioning.service.ProvisioningGate;
@@ -95,6 +97,9 @@ public class InviteReissueRequestService {
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private final ExtendedScopeGate extendedScopeGate;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールを招待権限者扱いしない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 再招待で付与するロール（設計 d）。招待で付与できるロール（{@link InviteRolePolicy#isInvitable}: MEMBER/SUPPORTER。
@@ -110,6 +115,12 @@ public class InviteReissueRequestService {
     public Page<InviteReissueRequestResponse> list(String scopeType, String slug, Long actorUserId, int page, int size) {
         Long scopeId = resolveScopeId(scopeType, slug);
         requireInviter(actorUserId, scopeType, scopeId);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: 招待権限の判定は user_roles だけを見るため、非公開チームでは在籍を失って
+        // ロールだけが残った元管理者にも依頼者の表示名・アバターを返していた。一覧（読み取り）には親チーム上限（区分 (b)。
+        // docs/security/03 §3.6 により SYSTEM_ADMIN も免除しない）を AND し、越える人には部外者と同じ 403 COMMON_002。
+        if (TEAM.equals(scopeType) && scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
         int safePage = Math.max(page, 0);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         PageRequest pageable = PageRequest.of(safePage, safeSize);
@@ -224,15 +235,24 @@ public class InviteReissueRequestService {
 
     private Long grantRoleId(String originalTokenHash) {
         String grant = resolveGrantRole(inviteTokenRepository.findRoleNameByTokenHash(originalTokenHash).orElse(null));
+        // 閉鎖中は応援者の再招待を作らない（陣 A3-4 追補）。
+        InviteRolePolicy.requireOpenFor(grant, extendedScopeGate);
         return roleRepository.findByName(grant)
                 .map(RoleEntity::getId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
     }
 
-    private void activateOrFail(UUID pendingId, Long tokenId, Long requester) {
+    /** テストから直接呼ぶため package-private。 */
+    void activateOrFail(UUID pendingId, Long tokenId, Long requester) {
         boolean activated;
         try {
             activated = issuer.activateStaged(tokenId, requester);
+        } catch (BusinessException e) {
+            // 業務上の拒否（非公開化による TEAM_073 など）はサーバー障害に畳まず、そのまま伝える。
+            // 仮発行の印のままの招待は誰も使えず、窓を過ぎた次の参照で失効する。
+            log.warn("再招待の招待を有効化しなかった（業務上の拒否。保留は PENDING）: pendingId={}, tokenId={}, code={}",
+                    pendingId, tokenId, e.getErrorCode().getCode());
+            throw e;
         } catch (RuntimeException e) {
             log.error("再招待の招待を有効化できなかった（保留は PENDING。窓を過ぎた次の参照で EXPIRED になり再依頼できる）: "
                     + "pendingId={}, tokenId={}", pendingId, tokenId, e);

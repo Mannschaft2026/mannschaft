@@ -2,6 +2,7 @@ package com.mannschaft.app.ranch.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.ranch.dto.CommandResult;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** 本人の成功commandと私的履歴だけを公開する。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch")
 @RequiredArgsConstructor

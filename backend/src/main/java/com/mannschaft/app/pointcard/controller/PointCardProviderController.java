@@ -1,5 +1,6 @@
 package com.mannschaft.app.pointcard.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.pointcard.dto.PointCardProviderResponse;
 import com.mannschaft.app.pointcard.service.PointCardProviderService;
@@ -22,6 +23,7 @@ import java.util.Map;
  * <p>カード追加フォームのプリセットボタンに表示する人気プロバイダー一覧を返す。
  * 認証必須・レート制限 60/min（{@code PointCardRateLimitFilter}）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/point-cards/providers")
 @Tag(name = "ポイントカード プロバイダー", description = "F18 プロバイダー（運営マスタ）一覧")

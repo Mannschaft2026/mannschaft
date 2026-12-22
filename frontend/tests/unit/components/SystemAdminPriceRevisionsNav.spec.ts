@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createJaLocaleT } from '../helpers/localeJson'
+import { GATE_ROUTE_MAP } from '~/constants/featureGates'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * テスト環境（jsdom）は navigator.language が既定で 'en-US' になり、@nuxtjs/i18n の
@@ -29,6 +31,10 @@ const SystemAdminQuickLinks = (await import('~/components/system-admin/SystemAdm
 
 describe('システム管理メニュー → 価格改定の導線', () => {
   it('管理メニューに /system-admin/price-revisions へのリンクがあり、ラベルは「価格改定」', async () => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開・機能別キーは全 ON にして従来の導線を検証する（閉鎖中は scope-admin-closed-links.spec.ts で検証）。
+    const store = useFeatureFlagStore()
+    store.closureState = 'open'
+    store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
     const wrapper = await mountSuspended(SystemAdminQuickLinks)
 
     const link = wrapper.find('a[href="/system-admin/price-revisions"]')

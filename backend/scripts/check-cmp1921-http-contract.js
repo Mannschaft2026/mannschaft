@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const { emailLookupForTest } = require('./e2e-email-lookup');
 
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 const invariant = (ok, label) => {
@@ -12,7 +13,7 @@ const invariant = (ok, label) => {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const labels = ['member', 'admin', 'outsider'];
 const receipt = { state: 'STARTED', requests: [], limitations: [
-  'ブラウザ・住民・UI直接URLは未検証', 'admin fixture は SYSTEM_ADMIN 兼任、pure ADMIN は未検証',
+  'ブラウザ・住民・UI直接URLは未検証', '運営(SYSTEM_ADMIN)アカウントの挙動は未検証（admin fixture は SYSTEM_ADMIN を持たない純粋なチーム/JFA ADMIN）',
 ] };
 let output;
 let privateDir;
@@ -39,7 +40,8 @@ function setup() {
   } else invariant(receipt.binding.head === checkout, '非 PR head と checkout 不一致');
   receipt.sourcePins = [
     '.github/workflows/e2e-real-smoke.yml', 'backend/scripts/seed-e2e-data.js',
-    'backend/scripts/check-cmp1921-http-contract.js',
+    'backend/scripts/check-cmp1921-http-contract.js', 'backend/scripts/e2e-email-lookup.js',
+    'backend/src/main/resources/application-ci.yml',
     'backend/src/main/java/com/mannschaft/app/config/OpenApiConfig.java',
     'backend/src/main/java/com/mannschaft/app/match/controller/MatchRecordController.java',
     'backend/src/main/java/com/mannschaft/app/match/controller/MatchStatsController.java',
@@ -86,14 +88,16 @@ async function fixture() {
     const users = {};
     for (const label of labels) {
       const name = label === 'member' ? 'user' : label;
-      users[label] = await one('SELECT id FROM users WHERE email = ? AND status = ?', [`e2e-${name}@test.mannschaft.local`, 'ACTIVE'], 'user fixture 不一致');
+      const lookup = await emailLookupForTest(db, `e2e-${name}@test.mannschaft.local`);
+      users[label] = await one('SELECT id FROM users WHERE email_lookup = ? AND status = ?', [lookup, 'ACTIVE'], 'user fixture 不一致');
     }
     invariant(new Set(labels.map(label => String(users[label].id))).size === 3, 'actor fixture が重複');
     for (const label of ['member', 'admin']) await one('SELECT role_kind FROM memberships WHERE user_id = ? AND scope_type = ? AND scope_id = ? AND left_at IS NULL AND role_kind = ?', [users[label].id, 'TEAM', team.id, 'MEMBER'], 'target membership 不一致');
     invariant((await query('SELECT id FROM memberships WHERE user_id = ? AND left_at IS NULL', [users.outsider.id])).length === 0, 'outsider membership が存在');
     invariant((await query('SELECT id FROM user_roles WHERE user_id = ?', [users.outsider.id])).length === 0, 'outsider role が存在');
     const roles = await query('SELECT r.name, ur.team_id, ur.organization_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?', [users.admin.id]);
-    invariant(roles.some(r => r.name === 'SYSTEM_ADMIN') && roles.some(r => r.name === 'ADMIN' && String(r.team_id) === String(team.id)) && roles.some(r => r.name === 'ADMIN' && String(r.organization_id) === String(jfa.id)), 'admin 兼任 fixture 不一致');
+    // 戦役Z: 運営アカウントはテナントに所属できないため、E2E_ADMIN は SYSTEM_ADMIN を持たない純粋な ADMIN（運営は e2e-operator に分離）。
+    invariant(!roles.some(r => r.name === 'SYSTEM_ADMIN') && roles.some(r => r.name === 'ADMIN' && String(r.team_id) === String(team.id)) && roles.some(r => r.name === 'ADMIN' && String(r.organization_id) === String(jfa.id)), 'admin fixture 不一致（SYSTEM_ADMIN なしの team/JFA ADMIN）');
     const memberRoles = await query('SELECT r.name, ur.team_id, ur.organization_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?', [users.member.id]);
     invariant(!memberRoles.some(r => r.name === 'SYSTEM_ADMIN' || (String(r.team_id) === String(team.id) && ['ADMIN', 'DEPUTY_ADMIN'].includes(r.name))), 'member target role precondition 不成立');
     // 空 seed fixture に固定。非空 DB の氏名・試合情報を artifact に出さない。

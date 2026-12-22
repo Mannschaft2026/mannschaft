@@ -6,5 +6,6 @@ public enum PenaltyLiftReason {
     /** 管理者手動解除 */
     ADMIN_MANUAL,
     /** 異議申立 REVOKED による解除 */
-    DISPUTE_REVOKED
+    DISPUTE_REVOKED,
+    NO_SHOW_WAIVER
 }

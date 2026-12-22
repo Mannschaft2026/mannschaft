@@ -65,7 +65,9 @@ class InboxTriageServiceTest {
     @BeforeEach
     void wireService() {
         triageService = new InboxTriageService(itemStateRepository,
-                new InboxAccessGuard(labelRepository, visibilityChecker));
+                new InboxAccessGuard(labelRepository, visibilityChecker,
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.notification.service.NotificationExtendedScopeGate.class)));
     }
 
     /** JST(+09:00) オフセット。アプリは JVM 既定 TZ を Asia/Tokyo に固定しているため、これが壁時計の基準。 */

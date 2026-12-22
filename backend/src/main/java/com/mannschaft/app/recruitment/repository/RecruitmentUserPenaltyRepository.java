@@ -44,6 +44,45 @@ public interface RecruitmentUserPenaltyRepository extends JpaRepository<Recruitm
             @Param("liftedAt") LocalDateTime liftedAt,
             @Param("reason") PenaltyLiftReason reason);
 
+    String APPLICABLE_WAIVER_PENALTY = """
+            FROM RecruitmentUserPenaltyEntity p
+            WHERE p.userId = :userId AND p.penaltyType = 'NO_SHOW' AND p.liftedAt IS NULL
+              AND (p.scopeType = com.mannschaft.app.recruitment.RecruitmentScopeType.GLOBAL
+                   OR (p.scopeType = :scopeType AND p.scopeId = :scopeId))
+            """;
+
+    @Query("SELECT p.id " + APPLICABLE_WAIVER_PENALTY + " ORDER BY p.id")
+    List<Long> findUnliftedWaiverPenaltyIds(
+            @Param("userId") Long userId, @Param("scopeType") RecruitmentScopeType scopeType,
+            @Param("scopeId") Long scopeId);
+
+    @Query("SELECT p " + APPLICABLE_WAIVER_PENALTY + " AND p.expiresAt > :cutoff ORDER BY p.id")
+    List<RecruitmentUserPenaltyEntity> findActiveWaiverPenalties(
+            @Param("userId") Long userId, @Param("scopeType") RecruitmentScopeType scopeType,
+            @Param("scopeId") Long scopeId, @Param("cutoff") LocalDateTime cutoff);
+
+    @Modifying
+    @Query("""
+            UPDATE RecruitmentUserPenaltyEntity p SET p.liftedAt = :cutoff, p.liftedBy = :actorId,
+                p.liftReason = com.mannschaft.app.recruitment.PenaltyLiftReason.NO_SHOW_WAIVER
+            WHERE p.id = :penaltyId AND p.liftedAt IS NULL AND p.expiresAt > :cutoff
+              AND EXISTS (SELECT s.id FROM RecruitmentPenaltySettingEntity s
+                          WHERE s.id = p.triggeredBySettingId AND s.enabled = true
+                            AND s.thresholdCount = :threshold AND s.thresholdPeriodDays = :windowDays)
+            """)
+    int liftForWaiver(
+            @Param("penaltyId") Long penaltyId, @Param("actorId") Long actorId,
+            @Param("cutoff") LocalDateTime cutoff, @Param("threshold") int threshold,
+            @Param("windowDays") int windowDays);
+
+    // 旧列の UTC 値はネイティブ SQL で取得し、新規履歴の Instant とは分けて扱う。
+    @Query(value = """
+            SELECT TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', MAX(lifted_at))
+            FROM recruitment_user_penalties
+            WHERE user_id = :targetId AND lifted_by = :actorId AND lift_reason = 'ADMIN_MANUAL'
+            """, nativeQuery = true)
+    Long findLatestLegacyManualLiftMicros(@Param("targetId") Long targetId, @Param("actorId") Long actorId);
+
     /** アクティブペナルティの取得（liftedAt IS NULL かつ expiresAt 未来）。 */
     @Query("""
             SELECT p FROM RecruitmentUserPenaltyEntity p

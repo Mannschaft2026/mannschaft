@@ -1,5 +1,8 @@
 package com.mannschaft.app.service;
 
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.ScopeContentAccessGateDelegation;
+import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.service.dto.CreateFieldRequest;
@@ -34,6 +37,13 @@ class ServiceRecordFieldServiceTest {
     @Mock private ObjectMapper objectMapper;
     /** 認可 Wave7 で注入された依存。ここでは認可の可否ではなく業務ロジックを検証するため素通し（mock）。 */
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
+
+    @BeforeEach
+    void delegateScopeContentAccessGate() {
+        ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
 
     @InjectMocks
     private ServiceRecordFieldService service;

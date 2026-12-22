@@ -2,6 +2,7 @@ package com.mannschaft.app.school.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.dto.ClassHomeroomCreateRequest;
@@ -52,6 +53,8 @@ class ClassHomeroomServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @Spy
     private ObjectMapper objectMapper;

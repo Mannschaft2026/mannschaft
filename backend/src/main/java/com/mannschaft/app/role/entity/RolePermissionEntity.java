@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -16,9 +17,14 @@ import java.time.LocalDateTime;
 
 /**
  * ロール−パーミッション関連エンティティ。ロールに紐づくパーミッションを管理する。
+ *
+ * <p>(role_id, permission_id) の一意制約は Flyway {@code V2.005__create_role_permissions_table.sql} の
+ * {@code uq_role_permissions} と同じものを宣言する。test プロファイルは schema を Entity から作るため、
+ * 宣言が無いと本番では入り得ない重複行が入り、権限解決（{@code Collectors.toMap}）が 500 になる。</p>
  */
 @Entity
-@Table(name = "role_permissions")
+@Table(name = "role_permissions", uniqueConstraints = @UniqueConstraint(
+        name = "uq_role_permissions", columnNames = {"role_id", "permission_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

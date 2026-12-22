@@ -1,5 +1,6 @@
 package com.mannschaft.app.diagnosis.controller;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import org.springframework.web.bind.annotation.PutMapping;
 import com.mannschaft.app.diagnosis.service.DiagnosisSessionInputParser;
 import com.mannschaft.app.diagnosis.dto.DiagnosisSessionResponse;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /** 本人結果API。resultId/refの所有はprincipalを付けた各domain queryで確認する。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/diagnoses")
 @RequiredArgsConstructor

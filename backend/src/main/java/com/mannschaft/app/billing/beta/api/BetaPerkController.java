@@ -6,6 +6,7 @@ import com.mannschaft.app.billing.beta.dto.BetaGrantItem;
 import com.mannschaft.app.billing.beta.dto.MyBetaPerksResponse;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ import java.util.List;
  *
  * <p>レスポンスは {@link BetaGrantItem}（審査系フィールドを含まない・03 §3・AC-A7）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "ベータ特典", description = "F20.3 自分・団体のベータ特典照会")

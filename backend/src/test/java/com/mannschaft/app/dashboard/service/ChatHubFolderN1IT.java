@@ -112,6 +112,11 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
         dm(small, sp, base);
         ChatContactFolderEntity sf = folder(small, "sf", 0);
         folderItem(sf.getId(), FolderItemType.CONTACT, sp, null);
+        // CMP-261124-0159: チームチャンネルの親チーム上限の判定（チーム数に比例しない一括判定）は、チームチャンネルを持つときだけ
+        // 撃たれる。比較の前提を揃えるため small にもチームチャンネルを 1 本置く（本テストの関心は DM 数・フォルダ数への依存）。
+        Long smallTeam = seed.team("N1-hub-team-small", null);
+        ChatChannelEntity stc = channel(ChannelType.TEAM_PUBLIC, smallTeam, "general-small", base);
+        member(stc.getId(), small, base, 0);
 
         // large: DM 4 本（うち相手 1 名は退会）+ GROUP_DM 1 本 + チームチャンネル 1 本 + フォルダ 3 個
         Long large = seed.user("hub-large");

@@ -1,5 +1,6 @@
 package com.mannschaft.app.survey.listener;
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.notification.NotificationPriority;
@@ -9,6 +10,7 @@ import com.mannschaft.app.notification.fanout.NotificationFanoutJobService;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import com.mannschaft.app.role.fanout.OrgFanoutRecipientSource;
 import com.mannschaft.app.survey.DistributionMode;
+import com.mannschaft.app.survey.SurveyNotificationLinks;
 import com.mannschaft.app.survey.SurveyNotificationType;
 import com.mannschaft.app.survey.entity.SurveyTargetEntity;
 import com.mannschaft.app.survey.event.SurveyPublishedEvent;
@@ -62,6 +64,8 @@ public class SurveyPublishNotificationListener {
     private final NotificationHelper notificationHelper;
     private final NotificationFanoutJobService fanoutJobService;
     private final MessageSource messageSource;
+    /** 通知の遷移先に載せるスコープ slug の解決（CMP-261206-0224）。 */
+    private final NameResolverService nameResolverService;
 
     /**
      * アンケート公開イベントを受信して配信母集団へ公開通知を送信する。
@@ -100,7 +104,7 @@ public class SurveyPublishNotificationListener {
                         new String[]{event.getTitle()},    // 利用者が書いたアンケート名（翻訳しない）
                         NotificationPriority.NORMAL,
                         "SURVEY", event.getSurveyId(),
-                        "/surveys/" + event.getSurveyId(),
+                        SurveyNotificationLinks.detail(nameResolverService, event.getSurveyId(), event.getScopeType(), event.getScopeId()),
                         event.getActorId(),
                         event.isIncludeSupporters());                      // 応援者トグルをジョブへ運搬
                 log.info("アンケート公開通知を enqueue: surveyId={} orgId={} includeSupporters={}（受信者展開はワーカーへ移譲）",
@@ -127,7 +131,7 @@ public class SurveyPublishNotificationListener {
                     event.getSurveyId(),
                     notifScope,
                     event.getScopeId(),
-                    "/surveys/" + event.getSurveyId(),
+                    SurveyNotificationLinks.detail(nameResolverService, event.getSurveyId(), event.getScopeType(), event.getScopeId()),
                     event.getActorId(),
                     (userId, locale) -> new NotificationHelper.LocalizedMessage(
                             messageSource.getMessage(

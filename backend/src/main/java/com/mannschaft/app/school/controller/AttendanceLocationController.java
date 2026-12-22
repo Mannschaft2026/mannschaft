@@ -2,6 +2,7 @@ package com.mannschaft.app.school.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.school.dto.LocationChangeRequest;
 import com.mannschaft.app.school.dto.LocationChangeResponse;
 import com.mannschaft.app.school.dto.LocationListResponse;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** F03.13 学校出欠 Phase 9: 学習場所変化記録・参照エンドポイント。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "学校出欠管理")

@@ -1,6 +1,7 @@
 package com.mannschaft.app.school.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.school.dto.CreateRequirementRuleRequest;
 import com.mannschaft.app.school.dto.RequirementRuleListResponse;
@@ -29,6 +30,7 @@ public class AttendanceRequirementService {
 
     private final AttendanceRequirementRuleRepository ruleRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // スコープ種別文字列（AccessControlService の用法に合わせる）。
     private static final String SCOPE_ORGANIZATION = "ORGANIZATION";
@@ -50,7 +52,7 @@ public class AttendanceRequirementService {
      */
     @Transactional(readOnly = true)
     public RequirementRuleListResponse listOrganizationRules(Long orgId, short academicYear, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, orgId, SCOPE_ORGANIZATION);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, SCOPE_ORGANIZATION);
         List<RequirementRuleResponse> rules = ruleRepository
                 .findByOrganizationIdAndAcademicYear(orgId, academicYear, LocalDate.now())
                 .stream()
@@ -74,7 +76,7 @@ public class AttendanceRequirementService {
      */
     @Transactional(readOnly = true)
     public RequirementRuleListResponse listTeamRules(Long teamId, short academicYear, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         List<RequirementRuleResponse> rules = ruleRepository
                 .findByTeamIdAndAcademicYear(teamId, academicYear, LocalDate.now())
                 .stream()

@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-0529",
+  "scope": "app",
+  "implementation": {
+    "pr": 5390,
+    "sha": "1d8d6b92e491cefaf606edd1ece658a53f66eb3a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受付時刻から5分未満は送信者警告を保留し、バッチ開始時点で5分以上なら既存閾値で判定する。",
+      "tests": [
+        {
+          "name": "5分未満・ちょうど・以後と既存閾値のテスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationSenderAlertGraceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "対象の送信者警告は自然な定期バッチで1回だけ送る。",
+      "tests": [
+        {
+          "name": "旧 head の実機で5分未満は0件、356秒後と後続の観測で1件",
+          "evidence": "docs/evidence/CMP-261204-0529.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "受信者の通常通知・リマインド経路を維持し、受信者側の保存失敗から送信者警告を独立させる。",
+      "tests": [
+        {
+          "name": "受信者への通常通知と詳細確認（旧 head の実機）",
+          "evidence": "docs/evidence/CMP-261204-0529.md"
+        },
+        {
+          "name": "既存のバッチ単体テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchServiceTest.java"
+        },
+        {
+          "name": "保存失敗時のトランザクション結合テスト",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationReminderBatchTransactionIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47716073790
+    },
+    {
+      "runId": 47716073733
+    },
+    {
+      "runId": 47716073787
+    },
+    {
+      "runId": 47716073738
+    },
+    {
+      "runId": 47716073710
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5390"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-0529.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-0529.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "受付直後に確認率0%の送信者警告が出る",
+      "test": "送信後の自然な定期バッチを使った実機シナリオ",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5390#検証",
+      "greenEvidence": "docs/evidence/CMP-261204-0529.md"
+    }
+  ]
+}

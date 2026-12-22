@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1137",
+  "scope": "app",
+  "implementation": {
+    "pr": 5486,
+    "sha": "600e96ad641a43ffd511941f8221bd12ad166a9c",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48021780191,
+        "baseEvidenceRunIds": [48021743385],
+        "fixPr": 5565,
+        "reason": "main の完了証拠テスト・先行リリースのページ棚卸し・範囲内画面→API 正本の不整合に巻き込まれた（同じ時間帯に別ブランチの run 48021743385 も同じ3ステップで失敗）。修正 PR #5565 で復旧する"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開済みでも他スコープ（種別の取り違えを含む）の元は、著者本人・ADMIN を含む全区分で不在と同一の 404 ANNOUNCE_006",
+      "tests": [
+        { "name": "AnnouncementCreateSourceConcealmentIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementCreateSourceConcealmentIT.java" },
+        { "name": "AnnouncementSourceResolverConcealmentTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceResolverConcealmentTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "個人ブログ／ソーシャルプロフィール投稿は著者本人でも不在と同一（旧 400 ANNOUNCE_007 を出さない）",
+      "tests": [
+        { "name": "AnnouncementSourceResolverConcealmentTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceResolverConcealmentTest.java" },
+        { "name": "AnnouncementCreateSourceConcealmentIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementCreateSourceConcealmentIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "著者でも ADMIN でもない者は不在と同一（旧 403 ANNOUNCE_002）",
+      "tests": [
+        { "name": "AnnouncementCreateSourceConcealmentIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementCreateSourceConcealmentIT.java" },
+        { "name": "AnnouncementFeedServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedServiceTest.java" },
+        { "name": "AnnouncementFeedControllerTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedControllerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "判定順は権限 → 重複。409 ANNOUNCE_003 は作成資格がある者だけに返し、資格なしは重複照会にも到達しない",
+      "tests": [
+        { "name": "AnnouncementFeedServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "拒否で行を作らない",
+      "tests": [
+        { "name": "AnnouncementCreateSourceConcealmentIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementCreateSourceConcealmentIT.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "旧コード ANNOUNCE_005 / ANNOUNCE_007 / 作成での ANNOUNCE_002 を出さない（RETIRED_CODES）。アンケート・回覧板のお知らせ化の既存挙動も不在と同一へ更新",
+      "tests": [
+        { "name": "AnnouncementCreateSourceConcealmentIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementCreateSourceConcealmentIT.java" },
+        { "name": "AnnouncementSurveyCirculationSourcePublicationIT", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSurveyCirculationSourcePublicationIT.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "TODO / SCHEDULE / ADVERTISER_CAMPAIGN は従来どおり不在と同一",
+      "tests": [
+        { "name": "AnnouncementSourceResolverConcealmentTest", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceResolverConcealmentTest.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "DB 障害等の非業務例外は不在へ握りつぶさず伝播",
+      "tests": [
+        { "name": "dataAccessFailureIsPropagated", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceResolverConcealmentTest.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48021779693 },
+    { "runId": 48021779602 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5486"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1137-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1137-exploratory.md"
+    }
+  },
+  "regressions": []
+}

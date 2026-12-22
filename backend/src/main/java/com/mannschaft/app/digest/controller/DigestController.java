@@ -1,6 +1,8 @@
 package com.mannschaft.app.digest.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.digest.DigestScopeType;
 import com.mannschaft.app.digest.dto.DigestDetailResponse;
 import com.mannschaft.app.digest.dto.DigestEditRequest;
 import com.mannschaft.app.digest.dto.DigestGenerateRequest;
@@ -38,6 +40,11 @@ import com.mannschaft.app.common.SecurityUtils;
 public class DigestController {
 
     private final DigestGenerationService digestGenerationService;
+    /**
+     * CMP-261124-0159: ダイジェストの読み取り（履歴一覧・詳細）の共通の門（親チーム上限）。非公開チームでは正式メンバー以上だけが
+     * 読める。拒否は従来の所属検証と同一の 403（COMMON_002）。判定はトランザクションの外（本 Controller）で行う。
+     */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * ダイジェスト手動生成。
@@ -81,8 +88,10 @@ public class DigestController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long cursor,
             @RequestParam(required = false) Integer limit) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, DigestScopeType.valueOf(scopeType).name());
         DigestListResponse response = digestGenerationService.list(
-                scopeType, scopeId, status, cursor, limit, SecurityUtils.getCurrentUserId());
+                scopeType, scopeId, status, cursor, limit, userId);
         return ResponseEntity.ok(response);
     }
 
@@ -92,7 +101,10 @@ public class DigestController {
     @GetMapping("/{id}")
     @Operation(summary = "ダイジェスト詳細取得")
     public ResponseEntity<ApiResponse<DigestDetailResponse>> getDetail(@PathVariable Long id) {
-        DigestDetailResponse response = digestGenerationService.getDetail(id, SecurityUtils.getCurrentUserId());
+        // entity 由来のスコープで門を通す（BOLA 対策。不在は DIGEST_011 の 404）
+        DigestGenerationService.DigestScope scope = digestGenerationService.findDigestScope(id);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scope.scopeId(), scope.scopeType());
+        DigestDetailResponse response = digestGenerationService.getDetail(id);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

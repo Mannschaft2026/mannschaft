@@ -1,0 +1,50 @@
+# CMP-261124-0159 PR-W7（AC-0159-25）プロモーション・クーポン・セグメントプリセット（チーム）。回帰固定:
+# 権限あり=既存の認可どおり、権限なし（在籍サポーター・ゲスト・部外者・他チーム・他組織）=部外者と同一応答（403 COMMON_002）。
+# 詳細・統計は上限の判定を存在確認より先に行うため、不在 ID の 404 とは分かれず、権限なしは常に 403 COMMON_002。
+package: promotion
+routes:
+  - id: R-promotion-1
+    method: GET
+    path: /api/v1/teams/{teamId}/coupons/{couponId}
+    params: { couponId: "@coupon" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-promotion-2
+    method: GET
+    path: /api/v1/teams/{teamId}/coupons
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-promotion-3
+    method: GET
+    path: /api/v1/teams/{teamId}/promotions/{promotionId}
+    params: { promotionId: "@promotion" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-promotion-4
+    method: GET
+    path: /api/v1/teams/{teamId}/promotions/{promotionId}/stats
+    params: { promotionId: "@promotion" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-promotion-5
+    method: GET
+    path: /api/v1/teams/{teamId}/promotions
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-promotion-6
+    method: GET
+    path: /api/v1/teams/{teamId}/segment-presets
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

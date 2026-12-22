@@ -84,6 +84,8 @@ python docs/prototypes/generate-beta-inventory-board-data.py
 
 2026-10-28のアリシゼーション run-20261028（戦役 CMP-260827-1152）の住民4体は、公開選択観測 `docs/evidence/CMP-260827-1152/resident-observations.json` を出所に、同累積正本へ4 persona / 4 journey / 19 insightだけ追記する。旧26/26/55の全フィールドを保持して30/30/74とする。runIdは `alicization-cmp1152-run-20261028`、sourceHeadは `dae9f24a922cd9b06d87e4ec4d46e4f55ab65004`（`d3e0d74f2d` + 実機spec 1件）。住民は一般×中断・放棄（チームADMIN）、一般×隙間狙い（部外者）、スマホ片手×表示崩れ（MEMBER）、一般×連打（SYSTEM_ADMIN）。registrationSource=actual-resident-artifacts・trusted=false・observed-unverifiedを維持し、確定不具合2件（CMP-261028-2328・CMP-261028-2329）も住民insight側は未実証ラベルのままとする。画像実体は含めず、private原本 `.claude/worktrees/agent-a7d0f0151e64065b2/frontend/test-results/alicization/run-20261028/resident{1..4}/` へのpath参照のみ。再生成用copyは `.b0-local/run-alicization-cmp1152-20261028.json`。通常validatorは既知のGitHub snapshot参照集合不一致で失敗しており、overlay限定検査（`validateRunOverlay` と `--self-test-overlay` ブロックの抜き出し実行）の合格と混同しない。
 
+2026-10-29 CMP-261004-1819の3住民を同累積正本へ3 persona / 3 journey / 3 insight追記。旧33/33/75全フィールドをdeep保持し36/36/78。公開選択要約は `docs/evidence/CMP-261004-1819/resident-observations.json`、actor/runIdを保持、journeyIdのみ登録時付与。実FE8fe/BE304を分離し、1達成2部分・画像評価なし・未実証・coverage不昇格を保持。通常validator全体とoverlay限定検査を区別する。
+
 ### CMP-260908-2116 run08 の観測追加（2026-10-29）
 
 通常generatorの出力はprivate比較証拠へSHA付きで保持した。今回の目的は観測反映だけであり、最新task-listに由来する無関係なcampaign派生同期は含めないというroot裁定により、生成JSはbaselineの全fieldを保持してb0RunOverlayだけを正本へ置換した。outside-overlay baseline deepEqualとoverlay正本deepEqualを限定確認し、通常global validatorの既存GitHubスナップショット不整合FAILは保持する。実UIは既存decisionのB4で新4件と登録元・元run・sourceを確認し、reloadの既存autoloadによる再取込後も4件で非重複だった。新ブラウザは専有context・profileだけを閉鎖した。cleanupは完了したが実74.024秒で予定reserve60秒を超過したため、上限遵守は主張しない（全経過102.758秒）。
@@ -186,3 +188,40 @@ admin06-02は権限初期設定dialog後の操作期限切れで目的未達・�
 最終静的ボードの証拠は [board-ui-followup-20261116.json](../evidence/CMP-261028-2304/board-ui-followup-20261116.json)。新隔離IndexedDBへ旧154件を実importしraw保存、自然時計経過後に新155件へ更新し、旧154全fieldの厳密一致・新1件だけ追加・重複0・reload155全field不変を確認した。新1件の人間用statusをGUIでinbox→plannedにしてreload保存、sourceStatus=observed-unverified・trusted=false・出典不変、他154全field不変を確認した。カード画像を実閲覧済み。context/browser/server正常閉鎖・既知所有PID/start世代不在・native exit0、pageErrors/remote requests0。Windows既存toolchainは読取借用のみ、WSL/runtime06借用0、製品app/API/DB操作0。前Windows試行は旧import途中24/154でassertion失敗・native1、正常closeと既知11世代不在を保持。2回目は意味上の契約に成功したがWindows CRLF入力由来のsourcePinとcommit raw LF不一致が判明し最終採用を保留した。正規入力をcommit raw bytesへ合わせ、通常再生成・全検査・最終LF bytesのfresh UI試験を改めて実施した。raw件数完了の有界受動pollで判定し、再import送信や時計固定で成功へ合わせていない。旧R15のUI証拠は流用しない。
 
 最新main `0d42a48763a749aa0da8b677107e719b13ba9712` への通常追従では、台帳の独立した末尾追加だけが衝突した。最新mainの全台帳rawを保持して既存の試合状態同期P2行を末尾1行として再配置し、main側の新しいworktree運用CMP行と既存全行を保持した。B0 overlay・HTML・計画・分類はmain側変更0、d5f10fの88/88/155全fieldと再生成copyは不変。通常generatorで746 campaignへ更新し、生成sourcesのSHA5個は現commit rawと一致、通常generator/validator/自己検証/diff checkは各native0。参照番号集合は834件で変わらず、既成功の正規同期snapshot bytesを採用し再同期0とした。新しいGitHub状態の再取得成功とは主張しない。旧d5f10fの全8 CI成功は旧head履歴として保持し、新headのgreenへ流用しない。最終data bytesでは新隔離IDBのfresh静的UIを再資格した。自然clock4796ms、旧154→新155・旧全field保持・reload・人間status1件保存・他154不変・source flags保持を確認。profile不在・既知8世代不在・正常close/native0、全130.638秒。
+
+## 戦役 CMP-261002-1602 のアリシゼーション住民観測の登録（2026-12-04）
+
+確認通知の受信側（`/confirmations/{id}`、インボックスの確認必須、個人ダッシュボードの今やること・要対応、チーム/組織パネルの要対応ウィジェット、脱退後の扱い）を探索した住民3体を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 94 persona / 94 journey / 160 insight（runEnvironments 25）の全フィールドを保持し、**旧 94/94/160 → 新 97/97/169**（runEnvironments 26）とする。公開選択観測は `docs/evidence/CMP-261002-1602/resident-observations.json`。
+
+- runId は `alicization-cmp1602-20261202`（原本に ID が無いため登録時付与）。sourceHead は FE ブランチの検証 head `db14bf99f`（BE を含む）、実施日 2026-12-02。登録時の main や後続 head とは区別する。persona/journey/insight の ID も登録時付与で、固定 P01〜P20 へは変換しない。
+- 住民: 一般×素直（受信者メンバー。目的達成・新規気づき0）、スマホ片手×表示崩れ（390/360 幅、ja と de。insight 6）、一般×隙間狙い（配下チームだけを脱退した人。insight 2）。
+- insight 9件は全て `registrationSource` 住民観測・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。殿が確定し修正済みの3件（de の長い見出し 2f3fb1253、確認ページの de 長語折り返し 99ee0c369、配下チーム脱退後に上位組織宛て確認通知を読めて confirm できる漏れ BE 711922c08・回帰テスト ConfirmableNotificationMembershipLeaveIT）も、住民 insight 側は未実証ラベルのままとし、確定・修正の事実は別フィールド `confirmedDefect` と観測 JSON の `confirmedDefects` に分けて記す。残る6件（トーストのヘッダー重なり、お知らせのタブ切れ、カレンダー祝日名の切れと de の英語残り、アンケートのアイコンの画面外、小さいタップ領域、メンバーがチームの送信済み通知一覧を見られる点）は未実証の気づき。
+- 画像実体はコミットしない。private 原本（`/tmp/claude-0/-home-user-mannschaft/0bbfcd05-4a05-57a7-852b-847426a6a679/scratchpad/alic/{r1,r2,r3,tono,tono2}/`）への path 参照と SHA256 だけを残す。この場所は揮発する scratchpad で、後から再取得できるとは限らない。
+- 検証: overlay 限定検査（`validateRunOverlay` と `--self-test-overlay` ブロックの抜き出し実行）は 97/97/169 を受理し、不正10例を拒否してexit0。通常 validator（`node docs/prototypes/validate-beta-inventory-board.mjs`）は台帳の新配置（月別ファイル）で CMP 正本行数と参照抽出数が一致せず、今回の変更と無関係に失敗する。これは overlay 限定検査の合格とは別で、通常 validator の合格ではない。
+- ボード再生成（`generate-beta-inventory-board-data.py`）は実行したが、台帳の新配置に生成器が追従しておらず `beta-inventory-board-data.js` の差分が約9万行に膨らんだため採用せず戻した。よって `beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（未実施）。再生成用 copy `.b0-local/run-cmp1602-20261202.json` は作業後に削除した。
+
+## アリシゼーション2回分の未実証の気づきの登録（2026-12-06）
+
+アンケート・回覧板の下書き可視性（2026-12-05）と、回覧の一覧と詳細の閲覧範囲（2026-12-06）を探索した住民7体の観測を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 97 persona / 97 journey / 169 insight（runEnvironments 26）の全フィールドを保持し、**旧 97/97/169 → 新 104/104/191**（runEnvironments 28）とする。公開の観測 JSON は `docs/evidence/observations/alicization-20261205-06/resident-observations.json`。
+
+- runId は `alicization-cmp2258-post-20261205`（住民4・insight 15）と `alicization-cmp0222-20261206`（住民3・insight 7）。原本に ID が無いため persona/journey/insight の ID は登録時付与で、固定 P01〜P20 へは変換しない。sourceHead は登録時の main 先頭 `e2b8bda82` で、観測時の head とは限らない。
+- 全 insight は `registrationSource` アリシゼーションテスト・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。仕様か漏れかは未確定で、確定した欠陥は含まない。
+- 既存エントリとの照合（公開トップ、数字 ID リンク、ドロワーのポップオーバー、44px 未満のタップ領域など）では、同内容の既存 insight は見つからなかったため、再観測扱いにせず全て新規として登録した。
+- 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
+- 検証: overlay の JSON 構文・件数・ID 一意・persona/journey/insight の相互参照を限定検査した。通常 validator（`validate-beta-inventory-board.mjs`）は台帳の新配置のため今回の変更と無関係に失敗しうるが、これは通常 validator の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。
+
+## シフト戦役（CMP-261203-1211 ほか）のアリシゼーションの気づきの登録（2026-12-09）
+
+シフト表のアーカイブ解除・確認ダイアログ・公開通知のリンク先を探索した住民5体の観測を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 104 persona / 104 journey / 191 insight（runEnvironments 28）の全フィールドを保持し、**旧 104/104/191 → 新 109/109/195**（runEnvironments 29）とする。公開の観測 JSON は `docs/evidence/observations/alicization-20261209-shift/resident-observations.json`、探索全体の記録は `docs/evidence/CMP-261203-1211-exploratory.md`。
+
+- runId は `alicization-cmp1211-20261209`（原本に ID が無いため登録時付与）。persona/journey/insight の ID も登録時付与で、固定 P01〜P20 へは変換しない。sourceHead `a3678fd8d` は観測時の main 先頭の推定値（#5543 取り込み後・#5575 より前。探索用 worktree は撤去済みで再確認できない）。
+- 住民5体（MANAGE_SHIFTS 付き副管理者、ADMIN、権限なしの一般メンバー、スマホの担当メンバー、別チームの管理者）を全員 persona/journey として登録した。権限なしの一般メンバー（r3）は結果の記録ファイルが残っていないため、journey の `executionCompleted` は false とした。
+- insight 4件は本戦役の差分外の未実証の気づき（ステッパーにアーカイブの段が無い、公開通知の本文からどの表か分からない、ダッシュボードの 44px 未満のタップ領域、マイシフトのカードで枠名が切れる）。全て `registrationSource` アリシゼーションテスト・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。タップ領域は既存の ALIC-CMP2258-R3-20261205-I002 の再観測、ステッパーは台帳 CMP-261203-1215 に近い内容で、いずれも別エントリとして残した。確定して #5575 で修正した欠陥 ALIC-1〜3 は insight に含めない。観測者の割当（ステッパーを r1 とする等）はスクリーンショットの出所からの推定。
+- 証跡のスクリーンショットは scratchpad（非公開・揮発）にあり、コミットしない。`screenshotPath` は null。
+- 検証: `validateRunOverlay` を抜き出して累積 overlay に適用し、109/109/195 の受理と ID 一意を確かめた。通常 validator（`validate-beta-inventory-board.mjs`）の合格ではない。`beta-inventory-board-data.js` の `b0RunOverlay` は今回の追加を含まない（ボード再生成は未実施）。
+
+## CMP-260905-0514 ログイン後の独立3住民観測（2026-12-20）
+
+累積正本の旧115 persona /115 journey /201 insight・31 runの全fieldとトップrunId/environmentを保持し、3/3/3・1runを追記して118/118/204・32runとする。元runは`cmp0514-alicization-261220-run4`、sourceは`7828999f8d2ca62a295249493105f2935caeff37`。原resident IDを保持し、persona/journey IDだけ登録時付与。選別正本は`docs/evidence/CMP-260905-0514/resident-observations-20261220.json`。秘密・本人値・画面rawを公開せず、root実見済み6画像と原reportのhashで来歴を結ぶ。
+
+全3ログイン目的の達成と未実証観測3件の状態を分離し、`actual-resident-artifacts / trusted=false / observed-unverified / coveragePassed=false`を維持する。旧sourceの押印エラーはmain #5967で解消済み。TODOラベル・小control・他403は仕様/現main未照合で確定不具合にしない。生成dataは既存global snapshotを更新せず`b0RunOverlay`だけを同期する。通常generatorは既存Phase2分類が現45機能・能力集合と不一致でexit1。通常生成成功とは扱わず、既存dataのglobal値を保持して正本overlayだけを同期した。通常validatorと自己検証全体は既存CMP正本行数不一致（L79）で各exit1、既知snapshot不一致より手前で停止した。合格へ換算しない。既存validatorのoverlay宣言部分限定検査はexit0・不正10例拒否。通常validator全体の合格とは別名で記録する。旧dataは97/97/164で、既存正本との差18/18/37件を同期してから今回3/3/3件を追加した。共通IDの既存値変更0・削除0・trust昇格0、data overlay外はdeepEqual。ボードUI再試験や現mergehead製品実機を行ったとは主張しない。

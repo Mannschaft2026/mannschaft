@@ -1,10 +1,16 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.AlwaysReachable;
+import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
+import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
+import com.mannschaft.app.family.CareCategory;
+import com.mannschaft.app.family.CareLinkStatus;
 import com.mannschaft.app.family.dto.CareLinkNotifySettingsRequest;
 import com.mannschaft.app.family.dto.CareLinkResponse;
 import com.mannschaft.app.family.dto.InviteRecipientRequest;
@@ -12,8 +18,10 @@ import com.mannschaft.app.family.dto.InviteWatcherRequest;
 import com.mannschaft.app.family.service.CareLinkService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -26,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * ケアリンクコントローラー（認証済みユーザー操作）。
@@ -45,6 +54,8 @@ import java.util.List;
  *
  * <p>契約は {@code CareLinkInvitationScopeContractIT} で固定する。</p>
  */
+// 先行リリース 陣 A3-6: マスター裁可 2026-12-06（論点5）で範囲内へ編入したため閉鎖キーを外した。
+// A1 より前と同じくクラス単位の機能別キーは持たず、各メソッドを常時到達（CORE）として宣言する。
 @RestController
 @RequestMapping("/api/v1/me/care-links")
 @Tag(name = "ケアリンク", description = "F03.12 ケア対象者イベント参加見守り通知システム")
@@ -52,6 +63,8 @@ import java.util.List;
 public class CareLinkController {
 
     private final CareLinkService careLinkService;
+    private final NameResolverService nameResolverService;
+    private final PrivateSelfAccessGuard privateSelfAccessGuard;
 
     /**
      * 自分がケア対象者として登録されているアクティブな見守り者一覧を取得する。
@@ -72,12 +85,40 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("当事者の自分側 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定"
             + "（CareLinkService#getActiveLinksForWatcher）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/recipients")
     @Operation(summary = "ケア対象者一覧取得（見守り者視点）")
-    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients() {
+    public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getActiveRecipients(HttpServletRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(
-                careLinkService.getActiveLinksForWatcher(currentUserId)));
+        List<CareLinkResponse> links = careLinkService.getActiveLinksForWatcher(currentUserId);
+        // 変身時は従来のリンク情報を維持し、新たな児童名を照会しない。
+        if (!privateSelfAccessGuard.isAdminImpersonation(request)) {
+            links = withActiveMinorDisplayNames(currentUserId, links);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(links));
+    }
+
+    /** 正規の本人が現在見守る児童だけ、実名ではなくニックネームを一括で取得する。 */
+    private List<CareLinkResponse> withActiveMinorDisplayNames(Long watcherId, List<CareLinkResponse> links) {
+        List<Long> minorIds = links.stream()
+                .filter(link -> isActiveMinorLinkFor(link, watcherId))
+                .map(CareLinkResponse::getCareRecipientUserId)
+                .distinct()
+                .toList();
+        if (minorIds.isEmpty()) {
+            return links;
+        }
+        Map<Long, String> names = nameResolverService.resolveUserDisplayNames(minorIds);
+        return links.stream().map(link -> {
+            String name = isActiveMinorLinkFor(link, watcherId) ? names.get(link.getCareRecipientUserId()) : null;
+            return name == null || name.isBlank() ? link : link.toBuilder().careRecipientDisplayName(name).build();
+        }).toList();
+    }
+
+    private boolean isActiveMinorLinkFor(CareLinkResponse link, Long watcherId) {
+        return watcherId.equals(link.getWatcherUserId()) && link.getCareRecipientUserId() != null
+                && link.getStatus() == CareLinkStatus.ACTIVE && link.getCareCategory() == CareCategory.MINOR;
     }
 
     /**
@@ -85,6 +126,8 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("当事者の自分側 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定"
             + "（CareLinkService#getPendingInvitationsForUser）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @GetMapping("/invitations")
     @Operation(summary = "保留中招待一覧取得")
     public ResponseEntity<ApiResponse<List<CareLinkResponse>>> getPendingInvitations() {
@@ -98,6 +141,8 @@ public class CareLinkController {
      */
     @SelfScopedEndpoint("自分側の当事者 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定であり、"
             + "PENDING で作成されるだけで相手の承認がない限り成立しない（CareLinkService#inviteWatcher）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/invite-watcher")
     @Operation(summary = "見守り者招待（ケア対象者から）")
     public ResponseEntity<ApiResponse<CareLinkResponse>> inviteWatcher(
@@ -113,6 +158,8 @@ public class CareLinkController {
     @SelfScopedEndpoint("自分側の当事者 ID は SecurityUtils.getCurrentUserId() で確定した認証主体固定であり、"
             + "PENDING で作成されるだけで相手の承認がない限り成立しない"
             + "（CareLinkService#inviteCareRecipient）")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PostMapping("/invite-recipient")
     @Operation(summary = "ケア対象者招待（見守り者から）")
     public ResponseEntity<ApiResponse<CareLinkResponse>> inviteRecipient(
@@ -131,6 +178,8 @@ public class CareLinkController {
      * 不存在の linkId は {@code FAMILY_025}（404）。</p>
      */
     @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @PatchMapping("/{linkId}")
     @Operation(summary = "ケアリンク通知設定更新")
     public ResponseEntity<ApiResponse<CareLinkResponse>> updateNotifySettings(
@@ -150,6 +199,8 @@ public class CareLinkController {
      * 不存在の linkId は {@code FAMILY_025}（404）。解除は当事者のどちらからでも行える。</p>
      */
     @AuthorizedInService
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE,
+            reason = "Guardianship の子アカウント切替・代理操作が依存する CareLink。先行リリース陣 A3-6 で範囲内へ編入（マスター裁可 2026-12-06）")
     @DeleteMapping("/{linkId}")
     @Operation(summary = "ケアリンク解除")
     public ResponseEntity<Void> revokeLink(@PathVariable Long linkId) {

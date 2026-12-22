@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { VueWrapper } from '@vue/test-utils'
 import type { TeamResponse } from '~/types/team'
@@ -10,6 +10,12 @@ import type { JoinRequestUiStatus } from '~/composables/useJoinRequestApi'
 import TeamPageHeader from '~/components/team/TeamPageHeader.vue'
 import OrgPageHeader from '~/components/organization/OrgPageHeader.vue'
 import FavoriteToggleButton from '~/components/favorites/FavoriteToggleButton.vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+// 先行リリースの閉鎖は開（フォロー・サポーターは範囲外機能。従来の期待を保つ。閉鎖中は scopeHeaderFollow.closure.spec.ts）。
+beforeEach(() => {
+  useFeatureFlagStore().closureState = 'open'
+})
 
 /**
  * チーム・組織ヘッダの人数表示（メンバー／サポーター）の試練（CMP-261004-1943）。

@@ -33,12 +33,30 @@ describe('欠席理由の選択肢', () => {
     expectBeReasons(select.props('options') as Array<{ value: string; label: unknown }>)
   })
 
+  it.each([
+    { from: 'ABSENT', to: 'ATTENDING', reason: undefined },
+    { from: 'PARTIAL', to: 'UNDECIDED', reason: undefined },
+    { from: 'ABSENT', to: 'PARTIAL', reason: 'SICK' },
+    { from: 'PARTIAL', to: 'ABSENT', reason: 'SICK' },
+  ] as const)('DailyRollCallSheet: $from から $to に変更すると理由は $reason になる', async ({ from, to, reason }) => {
+    const wrapper = await mountSuspended(DailyRollCallSheet, {
+      props: {
+        date: '2026-09-30',
+        entries: [{ studentUserId: 1, displayName: '1', status: from, absenceReason: 'SICK', comment: '備考' }],
+      },
+    })
+    await wrapper.get(`[data-testid="roll-call-row-1-${to.toLowerCase()}"]`).trigger('click')
+    expect(wrapper.emitted('change')).toEqual([[[{
+      studentUserId: 1, displayName: '1', status: to, absenceReason: reason, comment: '備考',
+    }]]])
+    expect(wrapper.emitted('touch')).toEqual([[1]])
+  })
+
   it('PeriodAttendanceSheet: 欠席理由の選択 UI が無い（時限点呼に absence_reason 列は無い）', async () => {
     const wrapper = await mountSuspended(PeriodAttendanceSheet, {
       props: {
         periodNumber: 1,
         date: '2026-09-30',
-        candidates: [],
         entries: [
           { studentUserId: 1, displayName: '1', status: 'ABSENT', dailyStatus: 'ATTENDING' },
           { studentUserId: 2, displayName: '2', status: 'PARTIAL', dailyStatus: 'ATTENDING' },
@@ -54,7 +72,6 @@ describe('欠席理由の選択肢', () => {
       props: {
         periodNumber: 1,
         date: '2026-09-30',
-        candidates: [],
         entries: [
           { studentUserId: 1, displayName: '1', status: 'UNDECIDED', dailyStatus: 'ATTENDING' },
         ],
@@ -66,6 +83,20 @@ describe('欠席理由の選択肢', () => {
     const entries = emitted![0]![0] as Array<Record<string, unknown>>
     expect(entries[0]!.status).toBe('ABSENT')
     expect('absenceReason' in entries[0]!).toBe(false)
+  })
+
+  it('DailyRollCallSheet: 未記録の候補だけに未記録ラベルを表示する', async () => {
+    const wrapper = await mountSuspended(DailyRollCallSheet, {
+      props: {
+        date: '2026-09-30',
+        entries: [
+          { studentUserId: 1, displayName: '未記録', status: 'UNDECIDED', unrecorded: true },
+          { studentUserId: 2, displayName: '保存済み', status: 'UNDECIDED', unrecorded: false },
+        ],
+      },
+    })
+    expect(wrapper.find('[data-testid="roll-call-row-1-unrecorded"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="roll-call-row-2-unrecorded"]').exists()).toBe(false)
   })
 
   it('FamilyAbsenceNoticeForm: 提出中は提出ボタンが disabled になる', async () => {

@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.entity;
 
 import com.mannschaft.app.payment.BillingInterval;
+import com.mannschaft.app.payment.MembershipSubscriptionCancelReason;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import org.junit.jupiter.api.DisplayName;
@@ -153,19 +154,88 @@ class MembershipSubscriptionEntityTest {
             MembershipSubscriptionEntity sub = newPending();
             sub.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
 
-            sub.scheduleCancelAtPeriodEnd();
+            sub.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.USER);
             assertThat(sub.getCancelAtPeriodEnd()).isTrue();
+            assertThat(sub.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
             assertThat(sub.getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
 
             sub.clearCancelAtPeriodEnd();
             assertThat(sub.getCancelAtPeriodEnd()).isFalse();
+            assertThat(sub.getCancelReason()).isNull();
+        }
+
+        @Test
+        @DisplayName("由来なし（null）の期末解約予約は不正な引数で例外")
+        void scheduleWithoutReasonThrows() {
+            MembershipSubscriptionEntity sub = newPending();
+            sub.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            assertThatThrownBy(() -> sub.scheduleCancelAtPeriodEnd(null))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        @DisplayName("AC6: 適格喪失の予約は PAST_DUE でも立ち、回収（markRecovered）後も予約と由来が残る")
+        void eligibilityLossSurvivesPastDueRecovery() {
+            MembershipSubscriptionEntity sub = newPending();
+            sub.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            sub.markPastDue();
+
+            assertThat(sub.applyEligibilityLoss()).isTrue();
+            assertThat(sub.getStatus()).isEqualTo(MembershipSubscriptionStatus.PAST_DUE);
+            assertThat(sub.getCancelAtPeriodEnd()).isTrue();
+
+            sub.markRecovered(LocalDate.now(), LocalDate.now().plusMonths(1));
+            assertThat(sub.getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
+            assertThat(sub.getCancelAtPeriodEnd()).isTrue();
+            assertThat(sub.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+        }
+
+        @Test
+        @DisplayName("AC6: スキップ中（skipUntil）でも適格喪失の期末解約は立ち、スキップは触らない")
+        void eligibilityLossDuringSkip() {
+            MembershipSubscriptionEntity sub = newPending();
+            sub.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            sub.applySkipUntil(LocalDate.now().plusMonths(2));
+
+            assertThat(sub.applyEligibilityLoss()).isTrue();
+            assertThat(sub.getCancelAtPeriodEnd()).isTrue();
+            assertThat(sub.getSkipUntil()).isEqualTo(LocalDate.now().plusMonths(2));
+        }
+
+        @Test
+        @DisplayName("適格喪失: 払い手退会由来の予約は由来だけ ELIGIBILITY_LOST へ上書きする")
+        void eligibilityLossOverridesPayerWithdrawal() {
+            MembershipSubscriptionEntity sub = newPending();
+            sub.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            sub.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.PAYER_WITHDRAWAL);
+
+            assertThat(sub.applyEligibilityLoss()).isTrue();
+            assertThat(sub.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
+            assertThat(sub.getCancelAtPeriodEnd()).isTrue();
+        }
+
+        @Test
+        @DisplayName("適格喪失: 本人の明示解約（USER）は上書きせず、既に ELIGIBILITY_LOST なら冪等に何もしない")
+        void eligibilityLossKeepsUserAndIsIdempotent() {
+            MembershipSubscriptionEntity user = newPending();
+            user.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            user.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.USER);
+            assertThat(user.applyEligibilityLoss()).isFalse();
+            assertThat(user.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.USER);
+
+            MembershipSubscriptionEntity lost = newPending();
+            lost.markActive(LocalDate.now(), LocalDate.now().plusMonths(1));
+            assertThat(lost.applyEligibilityLoss()).isTrue();
+            assertThat(lost.applyEligibilityLoss()).isFalse();
+            assertThat(lost.getCancelReason()).isEqualTo(MembershipSubscriptionCancelReason.ELIGIBILITY_LOST);
         }
 
         @Test
         @DisplayName("PENDING からの期末解約予約は不正遷移で例外")
         void scheduleFromPendingThrows() {
             MembershipSubscriptionEntity sub = newPending();
-            assertThatThrownBy(sub::scheduleCancelAtPeriodEnd).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> sub.scheduleCancelAtPeriodEnd(MembershipSubscriptionCancelReason.USER))
+                    .isInstanceOf(IllegalStateException.class);
         }
 
         @Test

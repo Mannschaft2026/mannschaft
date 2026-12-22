@@ -73,6 +73,7 @@
       "connecting": "Connecting…",
       "reconnecting": "Reconnecting…",
       "offline": "Offline",
+      "closed": "Not available",
       "denied": "No access",
       "unauthenticated": "Login required"
     },

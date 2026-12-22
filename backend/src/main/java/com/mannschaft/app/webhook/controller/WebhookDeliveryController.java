@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService.DeliveryLogResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import java.util.List;
  * Webhook配信ログ管理コントローラー。
  * Outgoing Webhook の配信ログ照会・リトライAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/webhooks")
 @RequiredArgsConstructor

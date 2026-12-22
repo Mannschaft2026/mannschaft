@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261116-1416",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "AC1 FEのcapture・quiet・コメント再送のpageUrlとerrorMessage連結前meta.apiUrlからquery全体・fragment・userinfoを除去。AC2 BEのFE取込は保存前に同じ安全性を保証。AC3 通常http(s)と単一slash相対path・既存hash集約を維持し、異常URLは固定安全pathへ倒す。AC4 capabilityリンク自体・history・HEALTH/BACKEND契約は不変。AC5 合成値の先行red→green・実MySQL再読込・匿名/認証受信・集約再発・CI・限定実機/独立探索を完了",
+      "tests": [
+        {
+          "name": "正常pathは反復適用しても変えない %s",
+          "evidence": "frontend/app/utils/diagnostic-url.spec.ts"
+        },
+        {
+          "name": "path内のencoded delimiterをquery/fragmentにdecodeしない",
+          "evidence": "frontend/app/utils/diagnostic-url.spec.ts"
+        },
+        {
+          "name": "IPv6とencodedDelimiterを保ちながらuserinfoとqueryfragmentを除去する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/DiagnosticUrlTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "AC1 FEのcapture・quiet・コメント再送のpageUrlとerrorMessage連結前meta.apiUrlからquery全体・fragment・userinfoを除去。AC2 BEのFE取込は保存前に同じ安全性を保証。AC3 通常http(s)と単一slash相対path・既存hash集約を維持し、異常URLは固定安全pathへ倒す。AC4 capabilityリンク自体・history・HEALTH/BACKEND契約は不変。AC5 合成値の先行red→green・実MySQL再読込・匿名/認証受信・集約再発・CI・限定実機/独立探索を完了",
+      "tests": [
+        {
+          "name": "null・空・制御文字・異常portに生値fallbackしない %j",
+          "evidence": "frontend/app/utils/diagnostic-url.spec.ts"
+        },
+        {
+          "name": "nullable入力と制御文字は有効な固定pathへ倒す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/DiagnosticUrlTest.java"
+        },
+        {
+          "name": "AC4_null空白は従来どおり400で保存しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "AC1 FEのcapture・quiet・コメント再送のpageUrlとerrorMessage連結前meta.apiUrlからquery全体・fragment・userinfoを除去。AC2 BEのFE取込は保存前に同じ安全性を保証。AC3 通常http(s)と単一slash相対path・既存hash集約を維持し、異常URLは固定安全pathへ倒す。AC4 capabilityリンク自体・history・HEALTH/BACKEND契約は不変。AC5 合成値の先行red→green・実MySQL再読込・匿名/認証受信・集約再発・CI・限定実機/独立探索を完了",
+      "tests": [
+        {
+          "name": "captureのstateとbodyで %s を安全化する",
+          "evidence": "frontend/app/composables/useErrorReport.diagnosticUrl.spec.ts"
+        },
+        {
+          "name": "quietのbodyで %s を安全化する",
+          "evidence": "frontend/app/composables/useErrorReport.diagnosticUrl.spec.ts"
+        },
+        {
+          "name": "古い共有stateのコメント再送も送信直前に除去し認証headerを維持する",
+          "evidence": "frontend/app/composables/useErrorReport.diagnosticUrl.spec.ts"
+        },
+        {
+          "name": "確定API URLの連結と通常・cooldownのconsole metadataを除去しcallerを変えない",
+          "evidence": "frontend/app/composables/useErrorReport.diagnosticUrl.spec.ts"
+        },
+        {
+          "name": "無指定・空metaのconsole引数を維持する %j",
+          "evidence": "frontend/app/composables/useErrorReport.diagnosticUrl.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "AC1 FEのcapture・quiet・コメント再送のpageUrlとerrorMessage連結前meta.apiUrlからquery全体・fragment・userinfoを除去。AC2 BEのFE取込は保存前に同じ安全性を保証。AC3 通常http(s)と単一slash相対path・既存hash集約を維持し、異常URLは固定安全pathへ倒す。AC4 capabilityリンク自体・history・HEALTH/BACKEND契約は不変。AC5 合成値の先行red→green・実MySQL再読込・匿名/認証受信・集約再発・CI・限定実機/独立探索を完了",
+      "tests": [
+        {
+          "name": "AC2_匿名公開POSTは保存前にURLを除去する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        },
+        {
+          "name": "AC2_認証受信でもクライアントのBACKEND偽装で防御を回避できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        },
+        {
+          "name": "AC4_HEALTHとBACKENDの内部path契約は保持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "AC1 FEのcapture・quiet・コメント再送のpageUrlとerrorMessage連結前meta.apiUrlからquery全体・fragment・userinfoを除去。AC2 BEのFE取込は保存前に同じ安全性を保証。AC3 通常http(s)と単一slash相対path・既存hash集約を維持し、異常URLは固定安全pathへ倒す。AC4 capabilityリンク自体・history・HEALTH/BACKEND契約は不変。AC5 合成値の先行red→green・実MySQL再読込・匿名/認証受信・集約再発・CI・限定実機/独立探索を完了",
+      "tests": [
+        {
+          "name": "AC3_通常browserと通常pathとencoded既存pathのhash入力を維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        },
+        {
+          "name": "AC3_通常URLとquery違いは同じhashへ集約し解決後は再発する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        },
+        {
+          "name": "AC4_legacy入力のpriority順序とFEcanonical入力を区別して保存する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        },
+        {
+          "name": "AC4_null空白は従来どおり400で保存しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/errorreport/service/ErrorReportDiagnosticUrlContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "診断入力に秘密付きURLを保持した旧検体",
+      "test": "正常pathは反復適用しても変えない %s",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

@@ -63,6 +63,7 @@ class FlywayEffortTeamSharesMigrationTest {
     }
 
     private List<String> checksumsBefore;
+    private ExistingUsersSnapshot usersBefore;
     private List<String> membershipsBefore;
 
     @BeforeAll
@@ -86,6 +87,7 @@ class FlywayEffortTeamSharesMigrationTest {
                     + "left_trigger, created_at, updated_at) "
                     + "SELECT u.id, 'TEAM', t.id, 'MEMBER', NOW(), NOW(), 'SELF', 'SELF', NOW(), NOW() FROM users u, teams t "
                     + "WHERE u.email = 'pr3a-left@example.com' AND t.slug = 'effort-pr3a-team'");
+            usersBefore = ExistingUsersSnapshot.capture(c);
         }
         checksumsBefore = checksums();
         membershipsBefore = membershipRows();
@@ -102,6 +104,9 @@ class FlywayEffortTeamSharesMigrationTest {
     void AC57_既存データ無傷と再実行() throws Exception {
         assertThat(checksums()).isEqualTo(checksumsBefore);
         assertThat(membershipRows()).isEqualTo(membershipsBefore);
+        try (Connection c = connection()) {
+            assertThat(usersBefore.readCurrentRows(c)).isNotEmpty().isEqualTo(usersBefore.rows());
+        }
         Flyway again = flyway().load();
         assertThat(again.migrate().migrationsExecuted).isZero();
         assertThat(Arrays.stream(again.info().pending())).isEmpty();
@@ -321,7 +326,7 @@ class FlywayEffortTeamSharesMigrationTest {
     private List<String> checksums() throws SQLException {
         List<String> result = new ArrayList<>();
         try (Connection c = connection(); Statement s = c.createStatement();
-             ResultSet rs = s.executeQuery("CHECKSUM TABLE users, teams, timeline_posts EXTENDED")) {
+             ResultSet rs = s.executeQuery("CHECKSUM TABLE teams, timeline_posts EXTENDED")) {
             while (rs.next()) {
                 result.add(rs.getString(1) + "=" + rs.getString(2));
             }

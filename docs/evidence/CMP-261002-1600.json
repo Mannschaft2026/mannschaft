@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-1600",
+  "scope": "app",
+  "implementation": {
+    "pr": 5517,
+    "sha": "d794f15a4ea1a77486be4c4db994f6c773be5828",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48221560269,
+        "baseEvidenceRunIds": [
+          48221646971,
+          48219093546
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。同時間帯に別ブランチの同ジョブも同じ3ステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "猶予開始からちょうど72時間の扱いが consume と isSendBlocked で一致する（どちらも許可）",
+      "tests": [
+        {
+          "name": "NotificationCreditServiceTest GracePeriodBoundaryTests.consume_exactly72Hours_allowed / isSendBlocked_exactly72Hours_false",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/NotificationCreditServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "72時間を1秒でも超えると両方ともブロック、1秒前は許可",
+      "tests": [
+        {
+          "name": "NotificationCreditServiceTest consume_72HoursPlus1Second_blocked / isSendBlocked_72HoursPlus1Second_true / consume_72HoursMinus1Second_allowed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/NotificationCreditServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "Clock 注入によりテストで固定できる（判定・猶予開始とも）。引数なし now の凍結台帳と一致する",
+      "tests": [
+        {
+          "name": "NotificationCreditServiceTest ConsumeTests.consume_gracePeriodStarted（開始時刻が固定 Clock の現在時刻と等しい）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/credit/NotificationCreditServiceTest.java"
+        },
+        {
+          "name": "DateTimeAndZoneGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/DateTimeAndZoneGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機: 猶予内（約71時間58分）は DM 送信（consume）・確認通知の受付（isSendBlocked）ともに許可、超過（約72時間2分）はともに 402。開始時刻が壁時計で記録され残高 API の終了時刻も正しい。権限なし・他テナントは 403",
+      "tests": [
+        {
+          "name": "実機確認 S1〜S6（2026-12-10）",
+          "evidence": "docs/evidence/cmp-261002-1600-real-20261210.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48221560257,
+      "note": "PR #5517: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 48221560244,
+      "note": "PR #5517: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 48221560114,
+      "note": "PR #5517: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5517"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/cmp-261002-1600-real-20261210.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/october-fixes-real-exploratory-20261209.md"
+    }
+  },
+  "regressions": []
+}

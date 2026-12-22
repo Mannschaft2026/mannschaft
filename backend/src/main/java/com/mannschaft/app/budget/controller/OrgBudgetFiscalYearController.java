@@ -7,6 +7,7 @@ import com.mannschaft.app.budget.service.BudgetFiscalYearService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,7 @@ import java.util.List;
  * 組織スコープの会計年度コントローラー。
  * 組織に紐づく会計年度の一覧取得・作成APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/budget/fiscal-years")
 @RequiredArgsConstructor

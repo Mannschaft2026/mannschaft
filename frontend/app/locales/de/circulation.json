@@ -16,7 +16,7 @@
       "title": "Umlauf-Details",
       "close": "Schließen",
       "cancel": "Abbrechen",
-      "forbidden": "Sie haben keine Berechtigung, diesen Umlauf anzusehen (Sie sind kein Empfänger).",
+      "not_found": "Dieser Umlauf wurde nicht gefunden oder kann nicht angezeigt werden (Entwürfe sind nur für den Autor und Administratoren sichtbar).",
       "load_failed": "Umlauf konnte nicht geladen werden",
       "unknown_user": "Unbekannter Benutzer",
       "created_by": "{name}",
@@ -35,12 +35,24 @@
         "comment_placeholder": "Stempelkommentar (optional)",
         "submit": "Abstempeln",
         "success": "Abgestempelt",
-        "failed": "Abstempeln fehlgeschlagen"
+        "failed": "Abstempeln fehlgeschlagen",
+        "seal_load_failed": "Ihre Siegel konnten nicht geladen werden. Sie können jetzt nicht stempeln, aber überspringen.",
+        "go_to_seal_settings": "Zu den Siegeleinstellungen",
+        "comment_failed": "Der Stempel wurde gesetzt, aber der Kommentar konnte nicht gespeichert werden."
       },
       "comment": {
         "placeholder": "Kommentar eingeben",
         "submit": "Kommentar posten",
         "failed": "Kommentar konnte nicht gepostet werden"
+      },
+      "skip": {
+        "button": "Überspringen",
+        "confirm_self": "Eigenen Umlauf überspringen?",
+        "confirm_admin": "Umlauf für {name} überspringen?",
+        "reason": "Grund (1–255 Zeichen)",
+        "confirm": "Überspringen bestätigen",
+        "success": "Übersprungen",
+        "failed": "Überspringen fehlgeschlagen"
       }
     },
     "create": {

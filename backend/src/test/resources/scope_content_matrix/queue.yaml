@@ -1,0 +1,104 @@
+# CMP-261124-0159 PR-W2（queue）。権限あり=既存の認可どおり。権限なし=部外者と同一応答（403 COMMON_002）。
+# 管理者限定の経路（全チケット一覧・QR コード一覧）の MEMBER は既存の追加認可どおり 403 のまま。
+package: queue
+routes:
+  - id: R-queue-1
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/categories/{categoryId}
+    params: { categoryId: "@category" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-2
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/categories
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-3
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/counters/{counterId}
+    params: { counterId: "@counter" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-4
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/counters?categoryId={categoryId}
+    params: { categoryId: "@category" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-5
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/qr-codes/token/{qrToken}
+    params: { qrToken: "@qrToken" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-6
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/qr-codes?categoryId={categoryId}
+    params: { categoryId: "@category" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-queue-7
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-8
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/status
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-9
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/tickets/{ticketId}
+    params: { ticketId: "@ticket" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-10
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets/all
+    params: { counterId: "@counter" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-queue-11
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/categories/{categoryId}/tickets
+    params: { categoryId: "@category" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-12
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/tickets/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-queue-13
+    method: GET
+    path: /api/v1/teams/{teamId}/queue/counters/{counterId}/tickets
+    params: { counterId: "@counter" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

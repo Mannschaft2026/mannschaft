@@ -20,16 +20,26 @@
       },
       "status": {
         "DRAFT": "Draft",
-        "ISSUED": "Issued"
+        "ISSUED": "Issued",
+        "VOIDED": "Voided"
       },
       "action": {
         "approve": "Approve",
         "void": "Void",
-        "reissue": "Reissue",
+        "reissue": "Preview Reissue",
         "pdf": "PDF",
         "sendEmail": "Send Email"
       },
       "dialog": {
+        "moreMembers": "Show more",
+        "noMembers": "No registered recipients",
+        "recipientSelect": "Registered recipient",
+        "externalRecipient": "External recipient (manual entry)",
+        "memberError": "Could not load members",
+        "defaultsError": "Could not load defaults",
+        "retry": "Retry",
+        "postalCode": "Postal code",
+        "address": "Address",
         "issueTitle": "Issue Receipt",
         "recipientName": "Addressee",
         "recipientNamePlaceholder": "e.g. Taro Yamada",
@@ -44,7 +54,22 @@
         "voidTitle": "Void Receipt",
         "voidReason": "Reason for Voiding",
         "voidReasonPlaceholder": "e.g. Incorrect amount",
-        "voidSubmit": "Void"
+        "voidSubmit": "Void",
+        "reissuePreviewTitle": "Reissue Preview",
+        "close": "Close"
+      },
+      "preview": {
+        "sourceReceiptNumber": "Original receipt number",
+        "receiptNumber": "Provisional receipt number",
+        "recipient": "Addressee",
+        "issuer": "Issuer",
+        "paymentDate": "Payment date",
+        "description": "Description",
+        "amount": "Amount (tax included)",
+        "taxRate": "Tax rate",
+        "taxAmount": "Tax amount",
+        "amountExclTax": "Amount before tax",
+        "notice": "This is a preview for confirmation before reissue. It does not issue, send, or assign a number."
       },
       "toast": {
         "loadFailed": "Failed to load receipts",
@@ -52,9 +77,10 @@
         "approveFailed": "Failed to approve",
         "voided": "Voided",
         "voidFailed": "Failed to void",
+        "voidTargetGone": "The receipt to void is no longer in the current list, so the dialog was closed. Please select it again from the list.",
         "reissued": "Reissued",
         "reissueFailed": "Failed to reissue",
-        "pdfDownloaded": "PDF downloaded",
+        "pdfDownloaded": "PDF saving has started",
         "pdfDownloadFailed": "Failed to download PDF",
         "emailSent": "Email sent",
         "emailSendFailed": "Failed to send email",
@@ -63,10 +89,30 @@
       },
       "notice": {
         "personalScopeUnsupported": "Receipt management is not available in the personal scope. Please switch to a team or organization scope.",
-        "scopeNotReady": "Select a scope to display the receipt list."
+        "scopeNotReady": "Select a scope to display the receipt list.",
+        "checkingPermission": "Checking your permissions…",
+        "permissionLoadFailed": "We could not check your permissions. Please try again later."
       },
       "validation": {
         "voidReasonRequired": "Please enter the reason for voiding"
+      },
+      "forbidden": {
+        "title": "You do not have permission"
+      },
+      "search": {
+        "recipient_name": "Recipient",
+        "issued_from": "Issued from",
+        "issued_to": "Issued to",
+        "amount_min": "Minimum amount",
+        "amount_max": "Maximum amount",
+        "is_voided": "Void status",
+        "all": "All",
+        "active": "Active",
+        "voided": "Voided",
+        "submit": "Search",
+        "clear": "Clear filters",
+        "empty": "No receipts match the filters.",
+        "limit": "Too many candidates. Narrow the date or amount and search again."
       }
     },
     "settings": {

@@ -30,13 +30,13 @@ object ShardBalanceGuard {
     fun predictedImbalanceRatio(
         executableTopLevelClasses: Set<String>,
         weights: Map<String, Double>,
-        shardTotal: Int
+        shardTotal: Int,
+        contextGroups: ShardAssignment.ContextGroups = ShardAssignment.ContextGroups.EMPTY
     ): Double {
         if (executableTopLevelClasses.isEmpty()) return 1.0
-        val fallback = ShardAssignment.defaultWeight(weights)
-        val assignment = ShardAssignment.assignShards(executableTopLevelClasses, weights, shardTotal)
-        val totals = DoubleArray(shardTotal)
-        assignment.forEach { (fqcn, idx) -> totals[idx] += weights[fqcn] ?: fallback }
+        val assignment = ShardAssignment.assignShards(executableTopLevelClasses, weights, shardTotal, contextGroups)
+        // 構成対応ありなら「正味＋構成ごとの読み込み 1 回」で評価する（CMP-261108-1103）。
+        val totals = ShardAssignment.predictedShardSeconds(assignment, weights, shardTotal, contextGroups)
         val avg = totals.sum() / shardTotal
         if (avg <= 0.0) return 1.0
         return totals.max() / avg
@@ -61,18 +61,19 @@ object ShardBalanceGuard {
     fun violations(
         executableTopLevelClasses: Set<String>,
         weights: Map<String, Double>,
-        shardTotal: Int
+        shardTotal: Int,
+        contextGroups: ShardAssignment.ContextGroups = ShardAssignment.ContextGroups.EMPTY
     ): List<String> {
         val result = mutableListOf<String>()
         unlistedViolation(unlistedCount(executableTopLevelClasses, weights))?.let { result += it }
         imbalanceViolation(
             PROFILE_FULL,
-            predictedImbalanceRatio(executableTopLevelClasses, weights, shardTotal)
+            predictedImbalanceRatio(executableTopLevelClasses, weights, shardTotal, contextGroups)
         )?.let { result += it }
         val excluded = executableTopLevelClasses.filterNot { ShardAssignment.isMigrationReplayClass(it) }.toSet()
         imbalanceViolation(
             PROFILE_MIGRATION_EXCLUDED,
-            predictedImbalanceRatio(excluded, weights, shardTotal)
+            predictedImbalanceRatio(excluded, weights, shardTotal, contextGroups)
         )?.let { result += it }
         return result
     }

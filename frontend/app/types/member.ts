@@ -8,7 +8,7 @@ export interface MemberResponse {
   joinedAt: string
   calendarColor?: string | null
   /** 割り当て済みの権限グループ。管理者（DEPUTY_ADMIN 以上）向けの一覧だけに含まれる。 */
-  permissionGroups?: { id: number, name: string }[]
+  permissionGroups?: { id: number, name: string }[] | null
 }
 
 export interface RoleChangeRequest {
@@ -64,6 +64,7 @@ export interface PermissionGroupResponse {
   targetRole: 'DEPUTY_ADMIN' | 'MEMBER'
   permissions: string[]
   createdAt: string
+  containsAdminOnlyPermission?: boolean
 }
 
 export interface CreatePermissionGroupRequest {

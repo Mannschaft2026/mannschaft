@@ -51,6 +51,14 @@ onMounted(() => load())
             >{{ $t(preferenceToI18nKey(s.preference)) }}</span
           >
         </div>
+        <p
+          v-if="s.inputSource === 'ADMIN'"
+          class="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+          :data-testid="`my-shift-admin-input-${s.id}`"
+        >
+          <i class="pi pi-user-edit text-xs" />
+          {{ $t('shift.myShifts.adminInput') }}
+        </p>
         <p v-if="s.note" class="mt-1 text-xs text-surface-400">{{ s.note }}</p>
         <p
           v-if="s.scheduleDeleted"

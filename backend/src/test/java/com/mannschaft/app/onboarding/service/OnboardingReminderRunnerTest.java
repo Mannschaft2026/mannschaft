@@ -150,6 +150,64 @@ class OnboardingReminderRunnerTest {
         verify(eventPublisher, never()).publishEvent(any(OnboardingReminderNotificationEvent.class));
     }
 
+    // ─── 陣 A2b（再開時の下限）AC6: 期限超過通知は鮮度7日以内・1回限り ─────────────
+
+    @Test
+    @DisplayName("AC6: 期限から8日経った超過には送らない（鮮度下限 7 日）")
+    void 期限超過通知_期限から8日経過_送らない() {
+        given(progressRepository.findById(PROGRESS_ID))
+                .willReturn(Optional.of(buildProgress(NOW.minusDays(8), null)));
+
+        boolean published = runner.remindOne(
+                PROGRESS_ID, OnboardingReminderNotificationEvent.Kind.OVERDUE, NOW);
+
+        assertThat(published).isFalse();
+        verify(progressRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(OnboardingReminderNotificationEvent.class));
+    }
+
+    @Test
+    @DisplayName("AC6: 期限から1日の超過には1回送り、last_reminded_at に判定基準時刻を記録する")
+    void 期限超過通知_期限から1日_1回送って基準時刻を記録する() {
+        OnboardingProgressEntity progress = buildProgress(NOW.minusDays(1), NOW.minusDays(3));
+        given(progressRepository.findById(PROGRESS_ID)).willReturn(Optional.of(progress));
+
+        boolean published = runner.remindOne(
+                PROGRESS_ID, OnboardingReminderNotificationEvent.Kind.OVERDUE, NOW);
+
+        assertThat(published).isTrue();
+        assertThat(progress.getLastRemindedAt()).isEqualTo(NOW);
+        verify(eventPublisher).publishEvent(any(OnboardingReminderNotificationEvent.class));
+    }
+
+    @Test
+    @DisplayName("AC6: 期限後に一度超過通知を送った進捗には、翌日以降は送らない（1回限り）")
+    void 期限超過通知_期限後に送信済み_翌日は送らない() {
+        // 期限 = 前日 08:00、前日 09:00 の実行で超過通知済み（last_reminded_at > deadline_at）。
+        given(progressRepository.findById(PROGRESS_ID))
+                .willReturn(Optional.of(buildProgress(NOW.minusDays(1).minusHours(1), NOW.minusDays(1))));
+
+        boolean published = runner.remindOne(
+                PROGRESS_ID, OnboardingReminderNotificationEvent.Kind.OVERDUE, NOW);
+
+        assertThat(published).isFalse();
+        verify(progressRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(OnboardingReminderNotificationEvent.class));
+    }
+
+    @Test
+    @DisplayName("AC6: 期限前リマインドは従来どおり（期限前の送信履歴があっても閾値内なら送る）")
+    void 期限前リマインド_従来どおり送る() {
+        given(progressRepository.findById(PROGRESS_ID))
+                .willReturn(Optional.of(buildProgress(NOW.plusDays(1), NOW.minusDays(1))));
+        given(templateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(buildTemplate((short) 3)));
+
+        boolean published = runner.remindOne(
+                PROGRESS_ID, OnboardingReminderNotificationEvent.Kind.DEADLINE_APPROACHING, NOW);
+
+        assertThat(published).isTrue();
+    }
+
     private OnboardingProgressEntity buildProgress(LocalDateTime deadlineAt, LocalDateTime lastRemindedAt) {
         OnboardingProgressEntity progress = OnboardingProgressEntity.builder()
                 .templateId(TEMPLATE_ID)

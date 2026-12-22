@@ -66,10 +66,10 @@ export interface MatchRequestResponse {
 
 export interface MatchProposalDateResponse {
   id: number
-  proposed_date: string
-  proposed_time_from: string | null
-  proposed_time_to: string | null
-  is_selected: boolean
+  proposedDate: string
+  proposedTimeFrom: string | null
+  proposedTimeTo: string | null
+  isSelected: boolean
 }
 
 export interface ProposalContentDto {

@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.dto.TimetableTermResponse;
 import com.mannschaft.app.timetable.dto.UpdateTermRequest;
 import com.mannschaft.app.timetable.service.TimetableTermService;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.mannschaft.app.common.SecurityUtils;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/timetable-terms/{termId}")
 @Tag(name = "時間割学期管理（共通）", description = "F03.9 学期の更新・削除")

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260916-1348",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5158,
+    "sha": "abe82c9f87880a63cbb8e789939a4775cb518746"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "既存の据え置き枝番を許容し、新しい重複と既存操作の枝番変更を検出する",
+      "tests": [
+        {
+          "name": "既存枝番・重複・同一操作の枝番追加と除去",
+          "evidence": "scripts/openapi-operation-id-check.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "旧ルートから同じ識別子を引き継ぐ場合を許容し、旧ルートが残る場合の重複は拒否する",
+      "tests": [
+        {
+          "name": "移設と重複の回帰試験",
+          "evidence": "scripts/openapi-operation-id-check.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "PRとマージキューで比較元のOpenAPIを照合し、取得不能の比較元は拒否する",
+      "tests": [
+        {
+          "name": "CIの実ステップを用いた合成Gitでの探索と再検証",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5158"
+        },
+        {
+          "name": "GitHub ActionsのOpenAPI生成と差分検査",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47025181994"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47025181994
+    },
+    {
+      "runId": 47025181990
+    },
+    {
+      "runId": 47025182138
+    },
+    {
+      "runId": 47025182019
+    },
+    {
+      "runId": 47025181971
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5158"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47025181994"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5158"
+    }
+  },
+  "regressions": [
+    {
+      "description": "同じHTTP操作に枝番を重ねて付与・除去すると識別子変更を見逃す",
+      "test": "既存IDをstemとする枝番追加・除去",
+      "redEvidence": "docs/evidence/CMP-260916-1348-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260916-1348-verification.md"
+    },
+    {
+      "description": "枝番付き識別子を保って旧ルートから新ルートへ移設した場合も衝突扱いになる",
+      "test": "旧ルート消失後の同一ID移動",
+      "redEvidence": "docs/evidence/CMP-260916-1348-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260916-1348-verification.md"
+    }
+  ]
+}

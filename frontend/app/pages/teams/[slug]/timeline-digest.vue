@@ -5,33 +5,56 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
+const { team, state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
+// ダイジェスト API は slug ではなく内部の数値 ID を要求する。ゲートが 200 を返したチーム詳細の numericId を使う。
+const numericScopeId = computed(() => {
+  const id = team.value?.numericId
+  return gateState.value === 'ok' && id != null && Number.isSafeInteger(id) && id > 0 ? id : null
+})
 const { listDigests, deleteDigest, publishDigest, regenerateDigest } = useTimelineDigestApi()
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 const { t } = useI18n()
 const { formatDate } = useDatetime()
 
 const digests = ref<DigestSummaryResponse[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
+let requestSeq = 0
 const showGenerateDialog = ref(false)
 const showConfigDialog = ref(false)
 
-const styleLabels = computed((): Record<string, string> => ({
-  SUMMARY: t('timeline_digest.style_summary'),
-  NARRATIVE: t('timeline_digest.style_narrative'),
-  HIGHLIGHTS: t('timeline_digest.style_highlights'),
-  TEMPLATE: t('timeline_digest.style_template'),
-}))
-
+const styleLabels = computed(
+  (): Record<string, string> => ({
+    SUMMARY: t('timeline_digest.style_summary'),
+    NARRATIVE: t('timeline_digest.style_narrative'),
+    HIGHLIGHTS: t('timeline_digest.style_highlights'),
+    TEMPLATE: t('timeline_digest.style_template'),
+  }),
+)
 
 async function loadDigests() {
+  const seq = ++requestSeq
+  const scopeId = numericScopeId.value
   loading.value = true
+  loadFailed.value = false
+  if (scopeId == null) {
+    loading.value = false
+    loadFailed.value = true
+    return
+  }
   try {
-    const res = await listDigests()
+    const res = await listDigests('TEAM', scopeId)
+    if (seq !== requestSeq || numericScopeId.value !== scopeId) return
     digests.value = res.data
-  } catch {
+  } catch (e) {
+    if (seq !== requestSeq || numericScopeId.value !== scopeId) return
+    // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
+    if (markIfDenied(e)) return
+    loadFailed.value = true
     notification.error(t('timeline_digest.error_load_list'))
   } finally {
-    loading.value = false
+    if (seq === requestSeq && numericScopeId.value === scopeId) loading.value = false
   }
 }
 
@@ -69,15 +92,34 @@ function onGenerated() {
   loadDigests()
 }
 
-onMounted(loadDigests)
+// slug が変わったら前スコープの一覧・ダイアログを捨てる（読み込みはゲートが ok に戻ったときに onOk で行う）。
+watch(teamSlug, () => {
+  digests.value = []
+  showGenerateDialog.value = false
+  showConfigDialog.value = false
+  requestSeq++
+})
+onGateOk(loadDigests)
+onBeforeUnmount(() => {
+  requestSeq++
+})
 </script>
 
 <template>
-  <div>
-    <div class="mb-6 flex items-center justify-between">
-      <h1 class="text-2xl font-bold">{{ $t('timeline_digest.title') }}</h1>
-      <div class="flex gap-2">
+  <ScopeNotFound v-if="gateState === 'notFound'" />
+  <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
+    <LoadingBounce />
+  </div>
+  <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+  <div v-else class="min-w-0">
+    <PageHeader
+      :title="$t('timeline_digest.title')"
+      :back="false"
+      class="mb-6 items-center [&_h1]:text-2xl"
+    >
+      <template #actions>
         <Button
+          class="shrink-0 whitespace-nowrap"
           :label="$t('timeline_digest.button_config')"
           icon="pi pi-cog"
           severity="secondary"
@@ -85,22 +127,29 @@ onMounted(loadDigests)
           @click="showConfigDialog = true"
         />
         <Button
+          class="shrink-0 whitespace-nowrap"
           :label="$t('timeline_digest.button_generate')"
           icon="pi pi-bolt"
           @click="showGenerateDialog = true"
         />
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
+    <DashboardErrorState
+      v-if="loadFailed"
+      @retry="numericScopeId ? loadDigests() : reloadGate()"
+    />
     <DataTable
+      v-else
       :value="digests"
       :loading="loading"
       data-key="id"
       striped-rows
       :rows="20"
+      table-style="min-width: 48rem"
     >
       <template #empty>
-        <div class="py-8 text-center text-surface-500">{{ $t('timeline_digest.empty') }}</div>
+        <div class="py-8 text-left text-surface-500">{{ $t('timeline_digest.empty') }}</div>
       </template>
 
       <Column :header="$t('timeline_digest.column_period')">
@@ -170,22 +219,22 @@ onMounted(loadDigests)
     </DataTable>
 
     <DigestGenerateDialog
+      v-if="numericScopeId"
+      :key="numericScopeId"
       v-model:visible="showGenerateDialog"
       scope-type="TEAM"
-      :scope-id="teamSlug"
+      :scope-id="numericScopeId"
       @generated="onGenerated"
     />
 
     <Dialog
+      v-if="numericScopeId"
       v-model:visible="showConfigDialog"
       modal
       :header="$t('timeline_digest.dialog_config_title')"
       :style="{ width: '480px' }"
     >
-      <DigestConfigForm
-        scope-type="TEAM"
-        :scope-id="teamSlug"
-      />
+      <DigestConfigForm :key="numericScopeId" scope-type="TEAM" :scope-id="numericScopeId" />
     </Dialog>
   </div>
 </template>

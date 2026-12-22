@@ -76,20 +76,19 @@ class ShiftBudgetRetryBatchJobTest {
     }
 
     @Test
-    @DisplayName("retry_count >= MAX_RETRY のレコードは execute せず EXHAUSTED 化")
+    @DisplayName("上限到達候補は再実行せず、最新行の排他取得を行う退避処理へ渡す")
     void run_上限到達は即EXHAUSTED化() {
         ShiftBudgetFailedEventEntity exhausted = entity(
                 ShiftBudgetRetryExecutor.MAX_RETRY, ShiftBudgetFailedEventStatus.PENDING);
         given(repository.findRetryablePending(any(), any(), any(Pageable.class)))
                 .willReturn(List.of(exhausted));
+        given(executor.retireBatchCandidate(exhausted)).willReturn(true);
 
         job.run();
 
-        // execute は呼ばれない
         verify(executor, never()).execute(any());
-        // markFailed (maxRetry=0) で EXHAUSTED に遷移して save
-        assertThat(exhausted.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.EXHAUSTED);
-        verify(repository).save(exhausted);
+        verify(executor).retireBatchCandidate(exhausted);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -136,21 +135,21 @@ class ShiftBudgetRetryBatchJobTest {
         given(repository.findRetryablePending(any(), any(), any(Pageable.class)))
                 .willReturn(unsupported, List.of(supported));
         // このUTは取得枠と2走行の呼出しを測る。executorの実永続化契約は実DB ITが担う。
-        given(executor.execute(any())).willAnswer(invocation -> {
+        given(executor.retireBatchCandidate(any())).willAnswer(invocation -> {
             ShiftBudgetFailedEventEntity event = invocation.getArgument(0);
-            if (event == supported) {
-                event.markRetrying();
-                event.markSucceeded();
-                return true;
-            }
             event.markExhausted();
-            return false;
+            return true;
+        });
+        given(executor.execute(supported)).willAnswer(invocation -> {
+            supported.markRetrying();
+            supported.markSucceeded();
+            return true;
         });
 
         job.run();
 
-        verify(executor, times(100)).execute(any());
-        verify(executor, never()).execute(supported);
+        verify(executor, times(100)).retireBatchCandidate(any());
+        verify(executor, never()).execute(any());
         assertThat(supported.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
         assertThat(supported.getRetryCount()).isZero();
         assertThat(supported.getLastRetriedAt()).isNull();
@@ -165,7 +164,7 @@ class ShiftBudgetRetryBatchJobTest {
 
         job.run();
 
-        verify(executor, times(101)).execute(any());
+        verify(executor, times(100)).retireBatchCandidate(any());
         verify(executor).execute(supported);
         assertThat(supported.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
         assertThat(supported.getRetryCount()).isEqualTo(1);

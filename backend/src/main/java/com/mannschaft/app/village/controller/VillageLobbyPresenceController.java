@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.LobbyPresenceResponse;
 import com.mannschaft.app.village.service.VillageLobbyPresenceService;
@@ -26,8 +27,13 @@ import java.util.UUID;
  * <p>REST（初回ページロード用 GET）と STOMP（join/heartbeat/leave）の両方を担当する。
  * REST は {@code @ResponseBody} で JSON を返し、
  * STOMP は {@code /topic/villages/{villageId}/lobby/presence} にブロードキャストする。</p>
+ *
+ * <p>先行リリースの範囲外機能（陣 A2）。クラス単位の {@code @RequireFeature} で REST・STOMP の両方を閉鎖キーで閉じる
+ * （REST は 403 {@code FEATURE_GATE_001}。STOMP の SEND は {@code ExtendedScopeStompClosureInterceptor} が
+ * 先に {@code FEATURE_DISABLED} で拒否し、本ゲートは多重防御）。</p>
  */
 @Controller
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @Tag(name = "村ロビー在席 (F17.1 Phase 2)", description = "井戸端会議の在席インジケーター")
 @RequiredArgsConstructor
 @Slf4j

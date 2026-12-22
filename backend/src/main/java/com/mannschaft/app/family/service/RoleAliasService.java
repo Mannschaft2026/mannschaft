@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.FamilyErrorCode;
@@ -27,10 +28,11 @@ public class RoleAliasService {
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private final TeamRoleAliasRepository teamRoleAliasRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public ApiResponse<List<RoleAliasResponse>> getAliases(Long teamId, Long actorUserId) {
         // 認可根治 Wave2-2C: 閲覧=checkMembership。非メンバーは403
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<TeamRoleAliasEntity> aliases = teamRoleAliasRepository.findByTeamId(teamId);
         return ApiResponse.of(aliases.stream().map(a -> new RoleAliasResponse(a.getRoleName(), a.getDisplayAlias())).toList());
     }

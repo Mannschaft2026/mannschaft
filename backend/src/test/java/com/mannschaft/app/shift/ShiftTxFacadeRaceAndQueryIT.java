@@ -2,6 +2,7 @@ package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.shift.entity.ShiftAssignmentRunEntity;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRunRepository;
 import org.awaitility.Awaitility;
@@ -24,6 +25,13 @@ import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.repository.ShiftSwapRequestRepository;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shift.dto.CreateChangeRequestRequest;
+import com.mannschaft.app.shift.service.ShiftAutoAssignFacade;
+import com.mannschaft.app.shift.service.ShiftChangeRequestFacade;
+import com.mannschaft.app.shift.service.ShiftManageAccessGate;
+import com.mannschaft.app.shift.service.ShiftRequestFacade;
+import com.mannschaft.app.shift.service.ShiftScheduleFacade;
 import com.mannschaft.app.shift.service.ShiftSwapFacade;
 import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -55,7 +63,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -65,10 +75,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -94,6 +106,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
+ *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
+ *       閲覧扱いの EP では秘匿で本数が増えない（canView を 2 回評価しない）こと。</li>
+ *   <li>AC-18c（CMP-260905-1630）: 変更依頼の取下げ（本人以外）は公開側で在籍を読み直さず、追加の認可読取は未公開経路だけ。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -125,10 +140,21 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private ShiftSwapFacade swapFacade;
     @Autowired
     private ShiftSwapService swapService;
+    @Autowired
+    private ShiftRequestFacade requestFacade;
+    @Autowired
+    private ShiftAutoAssignFacade autoAssignFacade;
+    @Autowired
+    private ShiftScheduleFacade scheduleFacade;
+    @Autowired
+    private ShiftChangeRequestFacade changeRequestFacade;
 
     /** 認可の「後」に割り込むための spy（実処理は呼んだ上で、直後にフックを走らせる）。 */
     @MockitoSpyBean
     private ScopeConcealingAccessGate gate;
+    /** シフト管理の判定（CMP-261125-2114）。管理操作・閲覧の認可の「後」に割り込むための spy。 */
+    @MockitoSpyBean
+    private ShiftManageAccessGate manageGate;
     /** Gate を通らない認可（詳細・目視確認・変更依頼の管理者詳細）の「後」に割り込むための spy。 */
     @MockitoSpyBean
     private AccessControlService accessControlService;
@@ -200,8 +226,9 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w2f-%-" + suffix + "@%")
-                    .executeUpdate();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId).filter(java.util.Objects::nonNull).toList();
+            if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                    .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }
@@ -256,13 +283,25 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                         ShiftErrorCode.SWAP_REQUEST_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/swap-requests/{id}", t.newSwap()))),
                 // --- change request ---
+                // CMP-260905-1630: setUp の fixture は DRAFT。DRAFT のままだと一般メンバーの作成は認可フック
+                // （requireMemberOrConceal）より前に秘匿ゲートが不在と同じ 404 SHIFT_001 で止めるため、フックが走らず
+                // 「認可の後・tx の前に親が消えた」競合を検証できない（フック実行の確認で失敗する）。
+                // また DRAFT は変更依頼の受付外（409）になった。競合の検証という本来の目的を保つため、作成を受け付ける
+                // COLLECTING へ上げてから叩く（秘匿そのものは ShiftUnpublishedReadConcealmentContractIT が固定する）。
                 new ParentDeletedCase("change 作成", Hook.GATE_MEMBER, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
-                        t -> new Req(t.memberId, t.postJson("/api/v1/shifts/change-requests",
-                                Map.of("scheduleId", t.scheduleId, "requestType", "INDIVIDUAL_SWAP",
-                                        "reason", "競合テスト")))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.memberId, t.postJson("/api/v1/shifts/change-requests",
+                                    Map.of("scheduleId", t.scheduleId, "requestType", "INDIVIDUAL_SWAP",
+                                            "reason", "競合テスト")));
+                        }),
+                // 一覧も同様。DRAFT のままだと秘匿ヘルパー内の 404 で「たまたま」通ってしまうので公開側で検証する。
                 new ParentDeletedCase("change 一覧", Hook.GATE_PERMITTED, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
-                        t -> new Req(t.memberId, get("/api/v1/shifts/change-requests")
-                                .param("scheduleId", String.valueOf(t.scheduleId)))),
+                        t -> {
+                            t.updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+                            return new Req(t.memberId, get("/api/v1/shifts/change-requests")
+                                    .param("scheduleId", String.valueOf(t.scheduleId)));
+                        }),
                 new ParentDeletedCase("change 審査", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, patch("/api/v1/shifts/change-requests/{id}/review", t.newChangeRequest())
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -275,14 +314,14 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 new ParentDeletedCase("auto-assign 実行", Hook.GATE_ADMIN, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND,
                         t -> new Req(t.adminId, t.postJson("/api/v1/shifts/schedules/" + t.scheduleId + "/auto-assign",
                                 Map.of("strategy", "GREEDY_V1")))),
-                new ParentDeletedCase("auto-assign 確定", Hook.GATE_ADMIN, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
+                new ParentDeletedCase("auto-assign 確定", Hook.ACL_ADMIN_CHECK, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
                         t -> {
                             Long runId = t.newRun(ShiftAssignmentRunStatus.CONFIRMED);
                             return new Req(t.adminId, t.postJson(
                                     "/api/v1/shifts/schedules/" + t.scheduleId + "/auto-assign/confirm",
                                     Map.of("runId", runId, "assignmentIds", List.of(1L), "scheduleVersion", 0)));
                         }),
-                new ParentDeletedCase("auto-assign 破棄", Hook.GATE_ADMIN, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
+                new ParentDeletedCase("auto-assign 破棄", Hook.ACL_ADMIN_CHECK, ShiftErrorCode.ASSIGNMENT_RUN_NOT_FOUND,
                         t -> new Req(t.adminId, delete("/api/v1/shifts/schedules/{id}/auto-assign", t.scheduleId)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(String.valueOf(t.newRun(ShiftAssignmentRunStatus.SUCCEEDED))))),
@@ -312,35 +351,93 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
         // フックが実際に走った（親が消えた）ことの確認。走っていなければ 404 の根拠が崩れるので先に見る。
         assertThat(scheduleIsSoftDeleted()).as("フックが走り親スケジュールが論理削除されていること").isTrue();
+        assertMutatedOnlyAfterDecision();
         assertNotFound(result, testCase.expected());
         assertThat(snapshot()).as("拒否後も swap / change / run / 割当 / 枠の行は version・更新時刻まで不変").isEqualTo(before);
     }
 
-    private void installHookAfterAuthorization(Hook hook) {
-        Answer<Object> afterReal = inv -> {
+    /**
+     * フックの記録（CMP-260905-1630）。認可の判定点が呼ばれた順に名前を積み、判定を終えて削除したときは直後に
+     * {@link #MUTATED} を積む。秘匿ゲートが判定せず素通りした（公開済みで UNCHECKED を返した）呼び出しは
+     * {@code 名前(未判定)} として積み、削除しない。
+     */
+    private final List<String> hookTrail = Collections.synchronizedList(new ArrayList<>());
+    private static final String MUTATED = "削除";
+    private static final String UNDECIDED = "(未判定)";
+
+    /**
+     * 認可の判定点の直後に削除するフック。{@code decided} が偽（判定していない）なら記録だけして削除しない。
+     */
+    private Answer<Object> afterDecision(String name, Predicate<Object> decided, Runnable mutate) {
+        return inv -> {
             Object result = inv.callRealMethod();
-            softDeleteSchedule();
+            if (decided.test(result)) {
+                hookTrail.add(name);
+                mutate.run();
+                hookTrail.add(MUTATED);
+            } else {
+                hookTrail.add(name + UNDECIDED);
+            }
             return result;
         };
+    }
+
+    /** 削除が「判定を終えた認可の直後」にだけ起きたこと（未判定の素通りの直後ではないこと）を確認する。 */
+    private void assertMutatedOnlyAfterDecision() {
+        List<String> trail = List.copyOf(hookTrail);
+        int first = trail.indexOf(MUTATED);
+        assertThat(first).as("認可の判定の直後に削除フックが走ったこと（記録 %s）", trail).isPositive();
+        for (int i = 0; i < trail.size(); i++) {
+            if (MUTATED.equals(trail.get(i))) {
+                assertThat(trail.get(i - 1)).as("削除の直前は判定を終えた認可であること（記録 %s）", trail)
+                        .doesNotEndWith(UNDECIDED).isNotEqualTo(MUTATED);
+            }
+        }
+    }
+
+    /** 秘匿ゲートは未公開のときだけ権限を判定する（公開済みは UNCHECKED を返して後段に任せる）。 */
+    private static boolean concealDecided(Object result) {
+        return result != ShiftManageAccessGate.ViewAccess.UNCHECKED;
+    }
+
+    private void installHookAfterAuthorization(Hook hook) {
+        Runnable mutate = this::softDeleteSchedule;
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireMemberOrConceal(any(), any(), any(), any(), anyBoolean());
-            case GATE_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireAdminOrConceal(any(), any(), any(), any());
-            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireOwnerOrAdminOrConceal(any(), any(), any(), any(), any());
-            case GATE_PERMITTED -> Mockito.doAnswer(afterReal).when(gate)
-                    .requireOrConceal(any(), any(), any(), any(), any(), any());
-            case ACL_ADMIN_CHECK -> Mockito.doAnswer(inv -> {
-                Object result = inv.callRealMethod();
-                // Facade 以外の呼び出し元（フィルタ・フラグ判定など）が先に呼んでも反応しないよう、
-                // Facade の直下で呼ばれたときだけ親を消す。
-                if (Arrays.stream(Thread.currentThread().getStackTrace())
-                        .anyMatch(e -> e.getClassName().endsWith("Facade"))) {
-                    softDeleteSchedule();
-                }
-                return result;
-            }).when(accessControlService).isAdminOrAbove(any(), any(), any());
+            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_ADMIN -> {
+            // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
+            // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
+            // 公開済みでは秘匿ゲートは判定せず UNCHECKED を返すので削除せず、実際の判定点の直後に削除する。
+                // 管理の判定点: 公開済みでは prior 付き版が 3 引数版へ委ねるので、3 引数版の直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConceal", r -> true, mutate))
+                        .when(manageGate).requireManageOrConceal(any(), any(), any());
+                Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
+                                ShiftTxFacadeRaceAndQueryIT::concealDecided, mutate))
+                        .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+            }
+            case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
+                    .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
+            case GATE_PERMITTED -> Mockito.doAnswer(afterDecision("requireMemberOrConceal", r -> true, mutate))
+                    .when(manageGate).requireMemberOrConceal(any(), any(), any());
+            case ACL_ADMIN_CHECK -> {
+                Answer<Object> afterRealInFacade = inv -> {
+                    Object result = inv.callRealMethod();
+                    // Facade 以外の呼び出し元（フィルタ・フラグ判定など）が先に呼んでも反応しないよう、
+                    // Facade の直下で呼ばれたときだけ親を消す。
+                    if (Arrays.stream(Thread.currentThread().getStackTrace())
+                            .anyMatch(e -> e.getClassName().endsWith("Facade"))) {
+                        hookTrail.add(inv.getMethod().getName());
+                        softDeleteSchedule();
+                        hookTrail.add(MUTATED);
+                    }
+                    return result;
+                };
+                // 閲覧判定（isAdminOrAbove）と管理判定（hasAdminOrPermissionInScope）のどちらを先に通る経路でも割り込む。
+                Mockito.doAnswer(afterRealInFacade).when(accessControlService).isAdminOrAbove(any(), any(), any());
+                Mockito.doAnswer(afterRealInFacade).when(accessControlService)
+                        .hasAdminOrPermissionInScope(any(), any(), any(), any());
+            }
         }
     }
 
@@ -466,10 +563,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        gate.requireMemberOrConceal(member2Id, teamId, "TEAM", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
 
         long gateQueries = countStatements(() ->
-                gate.requireMemberOrConceal(member2Id, teamId, "TEAM", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -484,6 +581,129 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         assertThat(bodyQueries).as("tx 本体のクエリ数").isEqualTo(scopeQueries + 1);
         // 合計 = scope 解決 + 認可 + tx 本体（Facade が余計なクエリを足していない）。
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // AC-18b（CMP-260905-1630）: 参照系の未公開秘匿のクエリ回数
+    // ═════════════════════════════════════════════════════════════════════
+
+    /** 秘匿を足した参照系 4 GET と変更依頼の一覧・作成。{@code run} は (操作者) → Facade 呼び出し。 */
+    private enum ConcealedRead {
+        REQUEST_LIST, REQUEST_SUMMARY, ASSIGNMENT_RUNS, STATUS_IMPACT, CHANGE_REQUEST_LIST, CHANGE_REQUEST_CREATE
+    }
+
+    private void callFacade(ConcealedRead ep, Long userId) {
+        switch (ep) {
+            case REQUEST_LIST -> requestFacade.listRequests(scheduleId, userId);
+            case REQUEST_SUMMARY -> requestFacade.getRequestSummary(scheduleId, userId);
+            case ASSIGNMENT_RUNS -> autoAssignFacade.getAssignmentRuns(scheduleId, userId);
+            // ARCHIVE は PUBLISHED にだけ許すので、DRAFT・COLLECTING とも認可の後は同じ 409（本体のクエリ無し）で揃う。
+            case STATUS_IMPACT -> scheduleFacade.getStatusImpact(scheduleId, "ARCHIVE", userId);
+            case CHANGE_REQUEST_LIST -> changeRequestFacade.list(scheduleId, userId);
+            case CHANGE_REQUEST_CREATE -> changeRequestFacade.create(new CreateChangeRequestRequest(
+                    scheduleId, null, ChangeRequestType.INDIVIDUAL_SWAP, "クエリ回数"), userId);
+        }
+    }
+
+    /** Facade 1 回分の SQL 本数。業務例外（403/404/409）で終わる経路も数える。 */
+    private long countFacadeStatements(ConcealedRead ep, Long userId) {
+        // 保存後の非同期通知など、別スレッドの SQL は Facade 自体の本数に含めない。
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            try {
+                callFacade(ep, userId);
+            } catch (BusinessException expected) {
+                // 拒否・状態不一致の経路も本数を固定する対象（例外の種類は他の IT が固定する）
+            }
+            return capture.totalCount();
+        }
+    }
+
+    /**
+     * 期待本数（Facade を呼び出すスレッドで発行する SQL 数）。[ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]。
+     *
+     * <ul>
+     *   <li>scope の解決は各 EP で 1 回（M2）。</li>
+     *   <li>閲覧扱いの EP（希望一覧・サマリー・変更依頼一覧）: 秘匿ゲートが評価した閲覧権限（{@code ViewAccess}）を
+     *       後段の {@code requireViewOrConceal} / {@code canView} へ渡すので canView を 2 回評価せず、ADMIN の本数は
+     *       未公開と公開で同じ（秘匿で 1 本も増えない）。</li>
+     *   <li>管理扱いの EP（自動割当履歴・影響件数）: 秘匿の基準は canManage ではなく canView（M3）なので、未公開では
+     *       canView 固有の「在籍する管理者以上か」（{@code isActiveAdminOrAbove}）の 5 本が足される。canManage は
+     *       秘匿ゲートの評価結果を後段の {@code requireManageOrConceal} へ渡して再評価しない。</li>
+     *   <li>変更依頼の作成: 未公開は秘匿ゲートの閲覧判定のあと本体が 409（INSERT しない）、公開は秘匿ゲートを通らず
+     *       INSERT するため本体の形が違う。</li>
+     * </ul>
+     */
+    private static final Map<ConcealedRead, long[]> EXPECTED_STATEMENTS = Map.of(
+            ConcealedRead.REQUEST_LIST, new long[]{13, 13, 6},
+            ConcealedRead.REQUEST_SUMMARY, new long[]{16, 16, 6},
+            ConcealedRead.ASSIGNMENT_RUNS, new long[]{13, 8, 6},
+            ConcealedRead.STATUS_IMPACT, new long[]{11, 6, 6},
+            ConcealedRead.CHANGE_REQUEST_LIST, new long[]{13, 13, 5},
+            ConcealedRead.CHANGE_REQUEST_CREATE, new long[]{15, 7, 6});
+
+    @ParameterizedTest(name = "AC-18b: {0}")
+    @EnumSource(ConcealedRead.class)
+    @DisplayName("AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系・変更依頼の SQL 本数を固定し、閲覧扱いの EP は秘匿で本数が増えない（canView を 2 回評価しない）")
+    void 参照系の未公開秘匿のクエリ回数(ConcealedRead ep) {
+        // JIT・キャッシュの初回コストを測定から外す（同じ呼び出しを 1 回流しておく）
+        countFacadeStatements(ep, adminId);
+        countFacadeStatements(ep, memberId);
+
+        long adminHidden = countFacadeStatements(ep, adminId);
+        long memberHidden = countFacadeStatements(ep, memberId);
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        countFacadeStatements(ep, adminId);
+        long adminVisible = countFacadeStatements(ep, adminId);
+
+        String breakdown = String.format("[AC-18b] %s adminHidden=%d adminVisible=%d memberHidden=%d",
+                ep, adminHidden, adminVisible, memberHidden);
+        long[] expected = EXPECTED_STATEMENTS.get(ep);
+        assertThat(new long[]{adminHidden, adminVisible, memberHidden})
+                .as("%s の SQL 本数 [ADMIN×未公開, ADMIN×公開, 一般メンバー×未公開]（実測 %s）", ep, breakdown)
+                .containsExactly(expected);
+        if (ep == ConcealedRead.REQUEST_LIST || ep == ConcealedRead.REQUEST_SUMMARY
+                || ep == ConcealedRead.CHANGE_REQUEST_LIST) {
+            assertThat(adminHidden).as("%s: 閲覧権限ありの経路は未公開の秘匿で SQL が増えない（実測 %s）", ep, breakdown)
+                    .isEqualTo(adminVisible);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-18c（CMP-260905-1630）: 変更依頼の取下げ（本人以外）は、公開側では在籍を読み直さず（追加の認可読取は未公開経路だけ）SHIFT_019、未公開では不在と同じ 404")
+    void 変更依頼の取下げ_本人以外_追加の認可読取は未公開経路だけ() {
+        Long visibleRequest = newChangeRequest();
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        // JIT・キャッシュの初回コストを測定から外す
+        withdrawExpecting(visibleRequest, ShiftErrorCode.ACCESS_DENIED);
+
+        Mockito.clearInvocations(manageGate);
+        long visibleQueries = countCurrentThreadSql(() -> withdrawExpecting(visibleRequest, ShiftErrorCode.ACCESS_DENIED));
+        Mockito.verify(manageGate, Mockito.never()).canAccessContent(any(), any());
+
+        updateScheduleStatus(ShiftScheduleStatus.DRAFT);
+        Mockito.clearInvocations(manageGate);
+        long hiddenQueries = countCurrentThreadSql(() ->
+                withdrawExpecting(visibleRequest, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND));
+        Mockito.verify(manageGate).canAccessContent(member2Id, teamId);
+        String breakdown = String.format("[AC-18c] visible=%d hidden=%d", visibleQueries, hiddenQueries);
+        // 公開側: 依頼の head・scope 解決・所属判定だけ（是正前は canAccessContent の在籍読み直しが足されていた）。
+        assertThat(visibleQueries).as("公開側の SQL 本数（実測 %s）", breakdown).isEqualTo(4L);
+        // 未公開: 上記＋在籍・閲覧権限の判定（秘匿ゲート）。
+        assertThat(hiddenQueries).as("未公開の SQL 本数（実測 %s）", breakdown).isEqualTo(11L);
+    }
+
+    /** 呼び出しスレッドで発行した SQL 数（AC-18b と同じ数え方。別スレッドの非同期処理は含めない）。 */
+    private long countCurrentThreadSql(Runnable action) {
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            action.run();
+            return capture.totalCount();
+        }
+    }
+
+    private void withdrawExpecting(Long changeRequestId, ShiftErrorCode expected) {
+        assertThatThrownBy(() -> changeRequestFacade.withdraw(changeRequestId, member2Id))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     private long countStatements(Runnable action) {
@@ -515,6 +735,13 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> em.createNativeQuery(
                         "UPDATE shift_schedules SET deleted_at = NOW() WHERE id = :id")
+                .setParameter("id", scheduleId).executeUpdate());
+    }
+
+    private void updateScheduleStatus(ShiftScheduleStatus status) {
+        tx.executeWithoutResult(s -> em.createNativeQuery(
+                        "UPDATE shift_schedules SET status = :status WHERE id = :id")
+                .setParameter("status", status.name())
                 .setParameter("id", scheduleId).executeUpdate());
     }
 
@@ -602,25 +829,25 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'W2FACADE', 'テスト', 'W2FACADE テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'W2FACADE', 'テスト', 'W2FACADE テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

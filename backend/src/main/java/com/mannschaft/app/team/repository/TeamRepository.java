@@ -1,5 +1,8 @@
 package com.mannschaft.app.team.repository;
 
+import com.mannschaft.app.common.ScopeClosureState;
+
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.visibility.TeamVisibilityProjection;
 import org.springframework.data.domain.Page;
@@ -22,6 +25,9 @@ import java.util.stream.Collectors;
  */
 public interface TeamRepository
         extends JpaRepository<TeamEntity, Long>, JpaSpecificationExecutor<TeamEntity> {
+
+    @Query(value = ScopeMemberCountSql.TEAM, nativeQuery = true)
+    List<Object[]> countLiveMembersByScopeIds(@Param("scopeIds") Collection<Long> scopeIds);
 
     /** フォロー先として公開できる概要を、閲覧者に依存せず一括取得する。 */
     @Query("""
@@ -258,13 +264,26 @@ public interface TeamRepository
     @Query(value = "SELECT * FROM teams WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<TeamEntity> findByIdIncludingDeletedForUpdate(@Param("id") Long id);
 
+    /** 募集から渡された候補IDのうち、論理削除済みのスコープの閉鎖世代を取得する。 */
+    @Query(value = """
+            SELECT id, closure_generation AS closureGeneration
+            FROM teams
+            WHERE id IN (:ids) AND deleted_at IS NOT NULL
+            """, nativeQuery = true)
+    List<ScopeClosureState.DeletedGenerationRow> findDeletedWaiverScopeGenerations(
+            @Param("ids") java.util.Collection<Long> ids);
+
     /**
-     * 論理削除済みチームを復元する。deleted_at を NULL に戻す。
-     * @return 更新件数（0 = 対象なし or 削除済みでない）
+     * 論理削除済みチームを、確認した閉鎖世代に限って復元する。
+     * @return 更新件数（0 = 対象なし・復元済み・閉鎖世代の変更）
      */
     @Modifying
-    @Query(value = "UPDATE teams SET deleted_at = NULL WHERE id = :id AND deleted_at IS NOT NULL", nativeQuery = true)
-    int restoreById(@Param("id") Long id);
+    @Query(value = """
+            UPDATE teams
+            SET deleted_at = NULL
+            WHERE id = :id AND deleted_at IS NOT NULL AND closure_generation = :generation
+            """, nativeQuery = true)
+    int restoreById(@Param("id") Long id, @Param("generation") long generation);
 
     /**
      * 論理削除済みを含めた存在確認（restore前の 404 判定用）。
@@ -363,6 +382,8 @@ public interface TeamRepository
                     SELECT ur.team_id AS team_id, ur.user_id AS user_id
                       FROM user_roles ur
                       WHERE ur.team_id IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM teams tv
+                                        WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
                     UNION
                     SELECT ms.scope_id AS team_id, ms.user_id AS user_id
                       FROM memberships ms
@@ -592,4 +613,60 @@ public interface TeamRepository
      */
     List<TeamEntity> findBySlugInAndDeletedAtIsNullAndLifecycleStatus(
             java.util.Collection<String> slugs, TeamEntity.LifecycleStatus lifecycleStatus);
+
+    /**
+     * 在籍数の再集計の直列化（CMP-261124-0159）: チーム行を {@code FOR UPDATE} で取る（1 本）。
+     * 再集計はこのロックの下で、ロック取得後の確定済みの状態から数える（在籍の増減とその反映の順序に依らず収束させる）。
+     *
+     * @return ロックした行数（0 = 存在しない）
+     */
+    @Query(value = "SELECT COUNT(*) FROM teams WHERE id = :teamId FOR UPDATE", nativeQuery = true)
+    long lockForMemberCount(@Param("teamId") Long teamId);
+
+    /**
+     * 1 チームの在籍実勢（{@link #recalculateMemberCounts} と同じ条件: user_roles ∪ 在籍中の memberships、
+     * 生存している ACTIVE な利用者）を数える（1 本。CMP-261124-0159）。
+     * 非公開チーム（{@code MEMBERS_AND_ABOVE}）では user_roles だけの人（在籍を失った元管理者・GUEST）を数えない
+     * （CMP-261124-0159 PR-ALIC-BE。{@code ScopeMemberCountSql} と同じ定義）。
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM (
+                SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND NOT EXISTS (SELECT 1 FROM teams tv
+                                  WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
+                UNION
+                SELECT ms.user_id AS user_id FROM memberships ms
+                  WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
+            ) cand
+            JOIN users u ON u.id = cand.user_id
+            WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+            """, nativeQuery = true)
+    long countLiveMembers(@Param("teamId") Long teamId);
+
+    /**
+     * {@link #countLiveMembers} と同じ定義で、公開範囲を引数で明示して数える（1 本。CMP-261124-0159 PR-ALIC-BE）。
+     *
+     * <p>非公開化（{@code TeamVisibilityTransitionFacade}）は、チーム行の公開範囲を書き換える前に在籍数を確定する。
+     * チーム行の公開範囲を見る {@link #countLiveMembers} ではまだ変更前の公開範囲で数え、在籍の無い元管理者を
+     * {@code member_count} に含めてしまうため、遷移先の公開範囲をここで渡す。</p>
+     *
+     * @param visibility 数えるときの公開範囲（{@code TeamEntity.Visibility#name()}）
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM (
+                SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND :visibility <> 'MEMBERS_AND_ABOVE'
+                UNION
+                SELECT ms.user_id AS user_id FROM memberships ms
+                  WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
+            ) cand
+            JOIN users u ON u.id = cand.user_id
+            WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+            """, nativeQuery = true)
+    long countLiveMembersAs(@Param("teamId") Long teamId, @Param("visibility") String visibility);
+
+    /** 在籍数を確定値で書き込む（{@link #lockForMemberCount} の下で {@link #countLiveMembers} の結果を入れる）。 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE teams SET member_count = :count WHERE id = :teamId AND deleted_at IS NULL", nativeQuery = true)
+    int setMemberCount(@Param("teamId") Long teamId, @Param("count") long count);
 }

@@ -37,6 +37,9 @@ class MembershipEventListenerTest {
     @Mock
     private MyScopeFolderService folderService;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private MembershipEventListener listener;
 
@@ -47,6 +50,18 @@ class MembershipEventListenerTest {
     // ============================================================
     // MembershipEndedEvent
     // ============================================================
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159: 退出の後に同じスコープへ再加入していれば、フォルダの項目を消さない")
+    void membershipEnded_再加入済みなら何もしない() {
+        org.mockito.BDDMockito.given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM"))
+                .willReturn(true);
+
+        listener.handleMembershipEnded(new com.mannschaft.app.membership.event.MembershipEndedEvent(
+                USER_ID, com.mannschaft.app.membership.domain.ScopeType.TEAM, TEAM_ID));
+
+        org.mockito.Mockito.verifyNoInteractions(folderService);
+    }
 
     @Nested
     @DisplayName("handleMembershipEnded")

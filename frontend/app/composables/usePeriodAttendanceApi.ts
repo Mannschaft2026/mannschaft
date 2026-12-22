@@ -6,6 +6,8 @@ import type {
   PeriodAttendanceUpdateRequest,
   PeriodCandidatesResponse,
   StudentTimelineResponse,
+  ChildSchoolAttendanceTimeline,
+  PeriodAttendanceStartCandidatesResponse,
 } from '~/types/school'
 
 interface ApiResponse<T> {
@@ -33,6 +35,19 @@ export function usePeriodAttendanceApi() {
   ): Promise<PeriodCandidatesResponse> {
     const res = await api<ApiResponse<PeriodCandidatesResponse>>(
       `/api/v1/teams/${teamId}/attendance/periods/${periodNumber}/candidates?date=${date}`,
+    )
+    return res.data
+  }
+
+  async function getStartCandidates(
+    teamId: string,
+    periodNumber: number,
+    date: string,
+    page: number,
+    size: number,
+  ): Promise<PeriodAttendanceStartCandidatesResponse> {
+    const res = await api<ApiResponse<PeriodAttendanceStartCandidatesResponse>>(
+      `/api/v1/teams/${teamId}/attendance/periods/${periodNumber}/start-candidates?date=${date}&page=${page}&size=${size}`,
     )
     return res.data
   }
@@ -68,11 +83,26 @@ export function usePeriodAttendanceApi() {
     return res.data
   }
 
+  /** 保護者本人として指定したケア対象の学校出欠を取得する。 */
+  async function getChildTimeline(
+    studentUserId: number,
+    date: string,
+    signal: AbortSignal,
+  ): Promise<ChildSchoolAttendanceTimeline> {
+    const res = await api<ApiResponse<ChildSchoolAttendanceTimeline>>(
+      `/api/v1/me/attendance/children/${studentUserId}/timeline`,
+      { query: { date }, signal },
+    )
+    return res.data
+  }
+
   return {
     getPeriodAttendance,
     getPeriodCandidates,
+    getStartCandidates,
     submitPeriodAttendance,
     updatePeriodRecord,
     getMyTimeline,
+    getChildTimeline,
   }
 }

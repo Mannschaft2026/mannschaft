@@ -122,7 +122,7 @@ class AdCampaignDeliveryDispatcherTest {
                 .willReturn(List.of(ann, email, push, banner));
         given(userRepository.findLocaleById(42L)).willReturn(Optional.of("ja"));
         given(emailChannelService.deliver(eq(campaign), eq(email), eq(42L))).willReturn(true);
-        given(pushChannelService.deliver(eq(campaign), eq(push), eq(42L))).willReturn(true);
+        given(pushChannelService.requestDelivery(eq(campaign.getId()), eq(push.getId()), eq(42L))).willReturn(true);
         given(bannerChannelService.deliver(eq(campaign), eq(banner), eq(42L))).willReturn(true);
 
         AdDeliveryOutcome result = dispatcher.deliverForUser(campaign, 42L);
@@ -130,7 +130,9 @@ class AdCampaignDeliveryDispatcherTest {
         assertThat(result).isEqualTo(AdDeliveryOutcome.DELIVERED);
         verify(announcementChannelService, times(1)).deliver(campaign, ann, 42L);
         verify(emailChannelService, times(1)).deliver(campaign, email, 42L);
-        verify(pushChannelService, times(1)).deliver(campaign, push, 42L);
+        // CMP-261002-1603: 配信TXの内側ではプッシュの配送要求を出すだけで、通知は作らない
+        verify(pushChannelService, times(1)).requestDelivery(campaign.getId(), push.getId(), 42L);
+        verify(pushChannelService, never()).deliver(any(), any(), any());
         verify(bannerChannelService, times(1)).deliver(campaign, banner, 42L);
     }
 

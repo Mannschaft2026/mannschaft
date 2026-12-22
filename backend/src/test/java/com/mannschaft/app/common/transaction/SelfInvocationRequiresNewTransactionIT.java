@@ -160,6 +160,16 @@ class SelfInvocationRequiresNewTransactionIT extends AbstractMySqlIntegrationTes
     @MockitoBean
     private R2StorageService r2StorageService;
 
+    // ── 閉鎖（陣 A2b-2）検証用。再マッチ Bean を有効にした本コンテキストを共用する（構成キーを増やさない） ──
+    @Autowired
+    private com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicyEvaluator closureEvaluator;
+
+    @Autowired
+    private org.springframework.test.web.servlet.MockMvc mockMvc;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     // ═══════════════════════════════════════════════════════════════
     // 検体 1: AdMessagingBillingBridge
     // ═══════════════════════════════════════════════════════════════
@@ -507,6 +517,70 @@ class SelfInvocationRequiresNewTransactionIT extends AbstractMySqlIntegrationTes
                 "SELECT consumed_budget_yen FROM ad_messaging_campaigns WHERE id = ?",
                 Long.class, bin(campaignId));
         return v == null ? 0L : v;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 閉鎖（陣 A2b-2）: PointCardRematchBatchService#execute
+    // ═══════════════════════════════════════════════════════════════
+
+    @Test
+    @com.mannschaft.app.support.test.ExtendedScopeClosed
+    @DisplayName("閉鎖OFF: 再マッチは本体を呼ばず SKIPPED が1行、手動実行は 409 FEATURE_DISABLED、ONに戻すと RESUMED")
+    void 閉鎖OFFで再マッチは止まりONで再開する() throws Exception {
+        final String closureKey = com.mannschaft.app.support.test.ExtendedScopeClosed.CLOSURE_KEY;
+        final String jobName = "pointcard-rematch";
+        final long adminId = 926_120_751L;
+        transactionTemplate.executeWithoutResult(tx -> {
+            com.mannschaft.app.support.test.MembershipTestHelper.insertActiveUser(em, adminId);
+            Number n = (Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                                    + "WHERE ur.user_id = :uid AND r.name = 'SYSTEM_ADMIN'")
+                    .setParameter("uid", adminId).getSingleResult();
+            if (n.longValue() == 0) {
+                com.mannschaft.app.support.test.MembershipTestHelper.insertUserRole(em, adminId, "SYSTEM_ADMIN", null, null);
+            }
+        });
+        java.lang.reflect.Method method = PointCardRematchBatchService.class.getDeclaredMethod("execute");
+        assertThat(closureEvaluator.manualExecutionRejection(method))
+                .hasValueSatisfying(r -> assertThat(r).contains(closureKey));
+        org.springframework.test.web.servlet.request.RequestPostProcessor admin =
+                org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                        .user(Long.toString(adminId)).roles("SYSTEM_ADMIN");
+
+        long before = maxBatchLogId();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/system-admin/batch/" + jobName + "/trigger").param("sync", "true").with(admin))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.data.status").value("FEATURE_DISABLED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.data.message").value(org.hamcrest.Matchers.containsString(closureKey)));
+        assertThat(batchLogStatusesSince(jobName, before)).as("拒否した手動実行は本体も記録も走らない").isEmpty();
+
+        rematchBatchService.execute();
+        assertThat(batchLogStatusesSince(jobName, before)).containsExactly("SKIPPED");
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/system-admin/feature-flags/" + closureKey).with(admin)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"isEnabled\":true}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        long beforeResume = maxBatchLogId();
+        rematchBatchService.execute();
+        List<String> statuses = batchLogStatusesSince(jobName, beforeResume);
+        assertThat(statuses).isNotEmpty().first().isEqualTo("RESUMED");
+        assertThat(statuses).doesNotContain("SKIPPED", "FAILED");
+    }
+
+    private long maxBatchLogId() {
+        Long max = jdbcTemplate.queryForObject("SELECT COALESCE(MAX(id), 0) FROM batch_job_logs", Long.class);
+        return max == null ? 0L : max;
+    }
+
+    private List<String> batchLogStatusesSince(String jobName, long afterId) {
+        return jdbcTemplate.queryForList(
+                "SELECT status FROM batch_job_logs WHERE job_name = ? AND id > ? ORDER BY id",
+                String.class, jobName, afterId);
     }
 
     private String providerIdOf(UUID cardId) {

@@ -11,17 +11,15 @@
  *     API 利用はログイン補助・前提データ作成（PUBLIC 組織の払い出し）・後始末に限る。
  *   - ロール横断の3視点（正 / 負＝権限なし / 他テナント＝非所属）を実ログインセッションで踏む。
  *   - 権限のない者が審査画面へ入ろうとする経路は、**SPA 内遷移（$router.push）と
- *     フルロードの URL 直打ち（page.goto）の両方**を踏む。両者は挙動が異なる（下記）。
+ *     フルロードの URL 直打ち（page.goto）の両方**を踏む（下記）。
  *
- * ⚠ 既知の欠陥（CMP-260910-1056・PR #3208 で別戦役として対応中）:
- *   `pages/organizations/[slug].vue` の管理ルート滞在防止 watch に `immediate: true` が無く、
- *   **初回描画では発火しない**。そのため:
- *     - SPA 内遷移（$router.push）→ watch が発火し `/organizations/{slug}` へ差し戻される
- *     - フルロードの直打ち（page.goto）→ **URL は join-requests のまま維持**され、
- *       組織ダッシュボードが描画される（＝滞在防止が効いていない）
- *   本 spec は直打ちケースについて **URL が差し戻されることを assert しない**。
- *   代わりに「**情報が漏れないこと**」（申請行0件・審査パネル非描画・一覧 API 未発火・
- *   BE 直叩き 403）だけを固定する。URL 挙動の是正は CMP-260910-1056 の対象。
+ * 管理ルート滞在防止（CMP-260910-1056 で是正済み）:
+ *   `pages/organizations/[slug].vue` の滞在防止は、かつて watch に immediate が無く初回描画で発火しなかった
+ *   （フルロードの直打ちでは URL が join-requests のまま残った）。現在は `useAdminSegmentGuard` が
+ *   シェルと権限の読み込み完了（ready）時点で一度判定するため、**SPA 内遷移・フルロードの直打ちの両方で
+ *   `/organizations/{slug}` へ差し戻される**。本 spec は両経路で URL の差し戻しと「情報が漏れないこと」
+ *   （申請行0件・審査パネル非描画・一覧 API 未発火・BE 直叩き 403）を固定する。
+ *   組織・チーム横断の直打ちシナリオは `cmp-260910-1056-admin-segment-fullload.real.spec.ts`。
  *
  * テストユーザー:
  *   審査者(ADMIN) : e2e-user@test.mannschaft.local   （検証用 PUBLIC 組織の作成者＝ADMIN）
@@ -194,7 +192,7 @@ async function loginAndNavigate(
 
 /**
  * SPA 内遷移（画面上の導線を一切使わず Nuxt ルーターへ直接 push する）。
- * フルロードの URL 直打ちとは別経路であり、両者は挙動が異なる（冒頭コメント参照）。
+ * フルロードの URL 直打ちとは別経路である（冒頭コメント参照）。
  *
  * **「遷移していないのに緑」を構造的に潰す**（Codex 検分 第2巡 P1 是正）。
  * 従来は次の2つの穴があり、push が一度も起きなくても後続の否定条件・最終 URL が
@@ -312,6 +310,18 @@ async function fullReloadGoto(page: Page, path: string, ready: ReadyKind): Promi
   await page.goto(path, { waitUntil: 'commit' })
   await waitForHydration(page)
   await waitUntilScopeLoaded(page, ready)
+}
+
+/**
+ * フルロードの直打ち後、組織ダッシュボードへ差し戻されたことを固定する（CMP-260910-1056）。
+ * 差し戻しは権限の読み込み完了後に起きるため、URL の変化を待ってから判定する。
+ */
+async function expectFullLoadBounced(page: Page): Promise<void> {
+  await page.waitForURL((url) => url.pathname === `/organizations/${orgSlug}`, { timeout: 20_000 })
+  expect(
+    new URL(page.url()).pathname,
+    'フルロードの直打ちも組織ダッシュボードへ差し戻される',
+  ).toBe(`/organizations/${orgSlug}`)
 }
 
 /**
@@ -518,12 +528,10 @@ test('JR-02: [applicant/権限なし] 管理タブが出ず、SPA 内遷移で�
     'SPA 内遷移は組織ダッシュボードへ差し戻される',
   ).toBe(`/organizations/${orgSlug}`)
 
-  // ③ フルロードの URL 直打ち → 情報が漏れないことのみ固定する。
-  //    URL が差し戻されないのは CMP-260910-1056（管理ルート滞在防止 watch に
-  //    immediate: true が無く初回描画で発火しない）の既知欠陥であり、
-  //    ここで URL を assert すると本 spec が別戦役の修正待ちで赤くなるため assert しない。
+  // ③ フルロードの URL 直打ち → 差し戻され、情報も漏れない（CMP-260910-1056）
   listCalls.length = 0
   await fullReloadGoto(page, `/organizations/${orgSlug}/join-requests`, 'pending')
+  await expectFullLoadBounced(page)
   await expectNoReviewerDataLeak(page, listCalls)
 
   // ④ BE 二重防衛: 申請者本人の一覧 API は 403
@@ -559,9 +567,10 @@ test('JR-03: [outsider/非所属] 管理タブが出ず、SPA 内遷移でもフ
   await expectNoReviewerDataLeak(page, listCalls)
   expect(new URL(page.url()).pathname).toBe(`/organizations/${orgSlug}`)
 
-  // ② フルロードの URL 直打ち → 情報非漏洩のみ固定（URL 挙動は CMP-260910-1056 の対象）
+  // ② フルロードの URL 直打ち → 差し戻され、情報も漏れない（CMP-260910-1056）
   listCalls.length = 0
   await fullReloadGoto(page, `/organizations/${orgSlug}/join-requests`, 'apply')
+  await expectFullLoadBounced(page)
   await expectNoReviewerDataLeak(page, listCalls)
 
   const { accessToken } = await apiLogin(sharedApi, OUTSIDER_EMAIL, OUTSIDER_PASSWORD)
@@ -731,9 +740,10 @@ test('JR-07: [member/権限なし] メンバー昇格後も管理タブが出ず
   await expectNoReviewerDataLeak(page, listCalls)
   expect(new URL(page.url()).pathname).toBe(`/organizations/${orgSlug}`)
 
-  // ② フルロードの URL 直打ち → 情報非漏洩のみ固定（URL 挙動は CMP-260910-1056 の対象）
+  // ② フルロードの URL 直打ち → 差し戻され、情報も漏れない（CMP-260910-1056）
   listCalls.length = 0
   await fullReloadGoto(page, `/organizations/${orgSlug}/join-requests`, 'member')
+  await expectFullLoadBounced(page)
   await expectNoReviewerDataLeak(page, listCalls)
 
   const { accessToken } = await apiLogin(sharedApi, APPLICANT_EMAIL, APPLICANT_PASSWORD)

@@ -1,0 +1,76 @@
+# CMP-261124-0159 PR-W10 social（お知らせ・告知テンプレート・フレンド）。権限あり=既存の認可どおり、権限なし=部外者と同一応答。
+# フレンド管理（MANAGE_FRIEND_TEAMS）は ADMIN の既定付与だけを用意する（副管理者・メンバーは既存どおり 403）。
+# お知らせ本文プレビューは実在するお知らせ（非公開チームの掲示板スレッドが元）で叩く。正式メンバー以上は読め、上限越えは不在 ID と同一の 404（IT の個別検査）。
+package: social
+routes:
+  - id: R-social-1
+    method: GET
+    path: /api/v1/teams/{teamId}/announcements
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-2
+    method: GET
+    path: /api/v1/teams/{teamId}/announcements/{feedId}/preview
+    params: { feedId: "@feed" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-3
+    method: GET
+    path: /api/v1/teams/{teamId}/announcement-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-4
+    method: GET
+    path: /api/v1/teams/{id}/friend-forward-exports
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-5
+    method: GET
+    path: /api/v1/teams/{teamId}/friend-feed
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-6
+    method: GET
+    path: /api/v1/teams/{id}/friend-folders
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-social-7
+    method: GET
+    path: /api/v1/teams/{id}/friend-notifications
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-8
+    method: GET
+    path: /api/v1/teams/{teamId}/friends/incoming
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-9
+    method: GET
+    path: /api/v1/teams/{teamId}/friends/pending
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-social-10
+    method: GET
+    path: /api/v1/teams/{id}/friends
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

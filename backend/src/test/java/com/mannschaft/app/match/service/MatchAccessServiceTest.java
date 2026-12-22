@@ -29,6 +29,15 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MatchAccessServiceTest {
 
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @org.junit.jupiter.api.BeforeEach
+    void delegateScopeContentAccessGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
+
     private static final long TEAM_HOME = 100L;
     private static final long TEAM_AWAY = 200L;
     private static final long CREATOR = 1L;

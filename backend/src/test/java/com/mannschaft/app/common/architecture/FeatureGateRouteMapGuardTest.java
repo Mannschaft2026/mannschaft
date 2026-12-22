@@ -79,6 +79,25 @@ class FeatureGateRouteMapGuardTest {
     private static final Path FEATURE_GATES_TS_RELATIVE =
             Paths.get("frontend", "app", "constants", "featureGates.ts");
 
+    /** 範囲外ルートの FE 定数（page_inventory.py が scope-out-routes.txt から生成。陣 A4-1）。 */
+    private static final Path EXTENDED_SCOPE_ROUTES_TS_RELATIVE =
+            Paths.get("frontend", "app", "constants", "extendedScopeRoutes.generated.ts");
+
+    /** 範囲外ルートの正本（閉鎖対象パターン。`#` 以降はコメント、`#?` 行は要判断で閉鎖対象外）。 */
+    private static final Path SCOPE_OUT_ROUTES_RELATIVE =
+            Paths.get("docs", "features", "early_release", "scope-out-routes.txt");
+
+    /**
+     * 閉鎖キー。ルート束縛は GATE_ROUTE_MAP ではなく生成 TS の閉鎖表（EXTENDED_SCOPE_CLOSED_ROUTES）が担う。
+     * BE の {@code ExtendedScopeGate.CLOSURE_KEY} と同一文字列。
+     */
+    private static final String CLOSURE_KEY = "FEATURE_EXTENDED_SCOPE_ENABLED";
+
+    /** 生成 TS の {@code EXTENDED_SCOPE_CLOSED_ROUTES = [ ... ] as const} の配列本体。 */
+    private static final Pattern CLOSED_ROUTES_BLOCK = Pattern.compile(
+            "export\\s+const\\s+EXTENDED_SCOPE_CLOSED_ROUTES\\s*=\\s*\\[(.*?)\\]\\s*as\\s+const",
+            Pattern.DOTALL);
+
     /** 隔離対象のβ区分（この区分の機能は route 層でも塞ぐ必要がある）。 */
     private static final Set<String> ISOLATED_BETA_VALUES = Set.of("β限定", "内部限定", "停止");
 
@@ -170,6 +189,14 @@ class FeatureGateRouteMapGuardTest {
                 .as("GATE_ROUTE_MAP から gate_key を1件も抽出できなかった（正規表現と書式の乖離を疑う）")
                 .isNotEmpty();
 
+        // 閉鎖キーの束縛は生成 TS の閉鎖表が担う。閉鎖表が空・正本と不一致・** 混入なら束縛と認めない（(ii) も赤になる）。
+        List<String> closedRouteViolations = detectClosedRouteViolations(
+                readClosedRoutesTs(resolveFromRepoRoot(EXTENDED_SCOPE_ROUTES_TS_RELATIVE)),
+                readScopeOutRoutes(resolveFromRepoRoot(SCOPE_OUT_ROUTES_RELATIVE)));
+        if (closedRouteViolations.isEmpty()) {
+            codeGateKeys.add(CLOSURE_KEY);
+        }
+
         Map<String, String> bindingExclusions = parseRouteBindingExclusions(root);
 
         // (vii) の照合元。抽出は FeatureGateAnnotationKeyGuardTest と同一手段を流用する（二重化しない）。
@@ -177,6 +204,7 @@ class FeatureGateRouteMapGuardTest {
 
         List<String> violations = detectViolations(
                 yamlGateKeys, isolatedGateKeys, codeGateKeys, bindingExclusions, beGatedKeys);
+        violations.addAll(closedRouteViolations);
 
         if (violations.isEmpty()) {
             return;
@@ -192,6 +220,74 @@ class FeatureGateRouteMapGuardTest {
         assertThat(violations).as(sb.toString()).isEmpty();
     }
 
+
+    /**
+     * 閉鎖表（生成 TS）の検査（純関数）。閉鎖キーを「束縛あり」と認める前提条件。
+     * 空、正本 scope-out-routes.txt との不一致（過不足・順序）、{@code **} の混入を違反として返す。
+     */
+    static List<String> detectClosedRouteViolations(List<String> tsRoutes, List<String> scopeOutRoutes) {
+        List<String> violations = new ArrayList<>();
+        if (tsRoutes.isEmpty()) {
+            violations.add("(viii) EXTENDED_SCOPE_CLOSED_ROUTES が空: 閉鎖キー " + CLOSURE_KEY
+                    + " の route 束縛が実質無い — page_inventory.py --write で再生成すること");
+        }
+        if (scopeOutRoutes.isEmpty()) {
+            violations.add("(viii) scope-out-routes.txt から閉鎖対象パターンを1件も読めなかった（正本の書式を疑う）");
+        }
+        for (String r : tsRoutes) {
+            if (r.contains("**")) {
+                violations.add("(viii) EXTENDED_SCOPE_CLOSED_ROUTES に ** が混入している: " + r
+                        + " — FE の prefixCovers は ** を解釈しない");
+            }
+        }
+        if (!tsRoutes.equals(scopeOutRoutes)) {
+            List<String> onlyTs = new ArrayList<>(tsRoutes);
+            onlyTs.removeAll(scopeOutRoutes);
+            List<String> onlyTxt = new ArrayList<>(scopeOutRoutes);
+            onlyTxt.removeAll(tsRoutes);
+            violations.add("(viii) EXTENDED_SCOPE_CLOSED_ROUTES が scope-out-routes.txt と一致しない"
+                    + "（TS のみ: " + onlyTs + " / 正本のみ: " + onlyTxt + "）"
+                    + " — 手書き禁止。python3 docs/features/early_release/scripts/page_inventory.py --write で再生成すること");
+        }
+        return violations;
+    }
+
+    /** 生成 TS の閉鎖表を読む（配列リテラルのシングルクォート文字列）。ファイルが無い・配列が切り出せないときは空。 */
+    static List<String> readClosedRoutesTs(Path tsPath) throws IOException {
+        if (!Files.isRegularFile(tsPath)) {
+            return List.of();
+        }
+        Matcher block = CLOSED_ROUTES_BLOCK.matcher(Files.readString(tsPath, StandardCharsets.UTF_8));
+        if (!block.find()) {
+            return List.of();
+        }
+        List<String> routes = new ArrayList<>();
+        Matcher item = Pattern.compile("'([^']*)'").matcher(block.group(1));
+        while (item.find()) {
+            routes.add(item.group(1));
+        }
+        return routes;
+    }
+
+    /** scope-out-routes.txt の閉鎖対象パターンを読む（`#` 以降はコメント、`#?` 行は要判断で除外）。 */
+    static List<String> readScopeOutRoutes(Path txtPath) throws IOException {
+        if (!Files.isRegularFile(txtPath)) {
+            return List.of();
+        }
+        List<String> routes = new ArrayList<>();
+        for (String raw : Files.readAllLines(txtPath, StandardCharsets.UTF_8)) {
+            String line = raw.strip();
+            if (line.startsWith("#?")) {
+                continue;
+            }
+            int hash = line.indexOf('#');
+            String pattern = (hash >= 0 ? line.substring(0, hash) : line).strip();
+            if (!pattern.isEmpty()) {
+                routes.add(pattern);
+            }
+        }
+        return routes;
+    }
 
     /**
      * 違反検出の中核（純関数）。合成入力で本番人自身の偽陰性を暴けるように切り出してある。
@@ -325,6 +421,55 @@ class FeatureGateRouteMapGuardTest {
     // 本番人自身の検出力の実証（AC-9）。合成入力で3ケースが必ず違反として挙がることを固定する。
     // これが無いと「検出器が何も検出できないまま緑」という偽陰性に気付けない。
     // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("自己検証(viii): 閉鎖表が正本と一致していれば違反なし（偽陽性が無い）")
+    void 閉鎖表が正本と一致すれば違反なし() {
+        assertThat(detectClosedRouteViolations(
+                List.of("/pricing", "/teams/*/shifts"), List.of("/pricing", "/teams/*/shifts"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("自己検証(viii): 閉鎖表が空なら検出すること")
+    void 検出ケース_viii_閉鎖表が空() {
+        List<String> violations = detectClosedRouteViolations(List.of(), List.of("/pricing"));
+        assertThat(violations).anyMatch(v -> v.startsWith("(viii)") && v.contains("空"));
+    }
+
+    @Test
+    @DisplayName("自己検証(viii): 閉鎖表が正本と不一致（過不足）なら検出すること")
+    void 検出ケース_viii_正本と不一致() {
+        List<String> violations = detectClosedRouteViolations(
+                List.of("/pricing", "/extra"), List.of("/pricing", "/teams/*/shifts"));
+        assertThat(violations).anyMatch(v -> v.startsWith("(viii)") && v.contains("/extra") && v.contains("/teams/*/shifts"));
+    }
+
+    @Test
+    @DisplayName("自己検証(viii): 閉鎖表に ** が混入していれば検出すること")
+    void 検出ケース_viii_二重星の混入() {
+        List<String> violations = detectClosedRouteViolations(
+                List.of("/villages/**"), List.of("/villages/**"));
+        assertThat(violations).anyMatch(v -> v.startsWith("(viii)") && v.contains("**"));
+    }
+
+    @Test
+    @DisplayName("自己検証: 閉鎖表が無効なら閉鎖キーは束縛なしとなり (ii) が赤になること（除外宣言なしの場合）")
+    void 閉鎖表が無効なら隔離キーの束縛漏れになる() {
+        List<String> violations = detectViolations(
+                Set.of(CLOSURE_KEY), Map.of(CLOSURE_KEY, "extended-scope"), List.of());
+        assertThat(violations).hasSize(1);
+        assertThat(violations.get(0)).startsWith("(ii)").contains(CLOSURE_KEY);
+    }
+
+    @Test
+    @DisplayName("自己検証: 閉鎖表が有効なのに除外宣言が残っていれば (v) が赤になること（除外行の消し忘れ）")
+    void 閉鎖キーの除外宣言が残れば陳腐化で赤() {
+        List<String> violations = detectViolations(
+                Set.of(CLOSURE_KEY), Map.of(CLOSURE_KEY, "extended-scope"), List.of(CLOSURE_KEY),
+                Map.of(CLOSURE_KEY, "A4 で束縛したら消す"));
+        assertThat(violations).hasSize(1);
+        assertThat(violations.get(0)).startsWith("(v)").contains(CLOSURE_KEY);
+    }
 
     @Test
     @DisplayName("自己検証: 整合した合成入力では違反が出ないこと（偽陽性が無い）")

@@ -1,6 +1,6 @@
 package com.mannschaft.app.proxyvote.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.proxyvote.DelegationStatus;
 import com.mannschaft.app.proxyvote.ProxyVoteErrorCode;
@@ -41,7 +41,8 @@ public class ProxyVoteCastService {
     private final ProxyVoteMotionRepository motionRepository;
     private final ProxyVoteRepository voteRepository;
     private final ProxyDelegationRepository delegationRepository;
-    private final AccessControlService accessControlService;
+    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 投票する。
@@ -50,7 +51,7 @@ public class ProxyVoteCastService {
     public CastVoteResponse castVote(Long sessionId, CastVoteRequest request, Long currentUserId) {
         ProxyVoteSessionEntity session = findSessionOrThrow(sessionId);
         // 認可: 議決権 = セッションスコープの会員であること（票の水増し防止・直接投票経路でも検証）
-        accessControlService.checkMembership(currentUserId, session.resolveScopeId(), session.scopeTypeName());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, session.resolveScopeId(), session.scopeTypeName());
         if (session.getStatus() != SessionStatus.OPEN) {
             throw new BusinessException(ProxyVoteErrorCode.STATUS_MUST_BE_OPEN);
         }
@@ -134,7 +135,7 @@ public class ProxyVoteCastService {
     public CastVoteResponse updateVote(Long sessionId, CastVoteRequest request, Long currentUserId) {
         ProxyVoteSessionEntity session = findSessionOrThrow(sessionId);
         // 認可: 議決権 = セッションスコープの会員であること（票の水増し防止・直接投票経路でも検証）
-        accessControlService.checkMembership(currentUserId, session.resolveScopeId(), session.scopeTypeName());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, session.resolveScopeId(), session.scopeTypeName());
         if (session.getStatus() != SessionStatus.OPEN) {
             throw new BusinessException(ProxyVoteErrorCode.STATUS_MUST_BE_OPEN);
         }

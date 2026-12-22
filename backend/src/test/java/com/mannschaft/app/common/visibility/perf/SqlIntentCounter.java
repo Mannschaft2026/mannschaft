@@ -4,6 +4,7 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -44,14 +45,18 @@ public class SqlIntentCounter implements StatementInspector {
      */
     @Override
     public String inspect(String sql) {
+        CurrentThreadCapture capture = CURRENT_THREAD_CAPTURE.get();
         synchronized (SqlIntentCounter.class) {
             CAPTURED_SQL.get().add(sql);
-            CurrentThreadCapture capture = CURRENT_THREAD_CAPTURE.get();
             if (capture != null) {
                 capture.sqls.add(sql);
             }
-            return sql;
         }
+        // 同期点が他workerを待てるよう、コールバックは共有monitorの外で実行する。
+        if (capture != null && capture.observer != null) {
+            capture.observer.accept(sql);
+        }
+        return sql;
     }
 
     private static final ThreadLocal<CurrentThreadCapture> CURRENT_THREAD_CAPTURE = new ThreadLocal<>();
@@ -61,10 +66,15 @@ public class SqlIntentCounter implements StatementInspector {
      * try-with-resources で閉じる。scope は別スレッドへ継承せず、入れ子は許可しない。
      */
     public static synchronized CurrentThreadCapture captureCurrentThread() {
+        return captureCurrentThread(null);
+    }
+
+    /** 現在スレッドのSQLを記録し、発行直前に観測する。 */
+    public static synchronized CurrentThreadCapture captureCurrentThread(Consumer<String> observer) {
         if (CURRENT_THREAD_CAPTURE.get() != null) {
             throw new IllegalStateException("SQL capture scope is already active");
         }
-        CurrentThreadCapture capture = new CurrentThreadCapture();
+        CurrentThreadCapture capture = new CurrentThreadCapture(observer);
         CURRENT_THREAD_CAPTURE.set(capture);
         return capture;
     }
@@ -74,7 +84,10 @@ public class SqlIntentCounter implements StatementInspector {
         private final Thread owner = Thread.currentThread();
         private final List<String> sqls = new ArrayList<>();
 
-        private CurrentThreadCapture() {
+        private final Consumer<String> observer;
+
+        private CurrentThreadCapture(Consumer<String> observer) {
+            this.observer = observer;
         }
 
         /** 共有spyへ別スレッドから到達した呼び出しは測定せず実処理だけを通す。 */

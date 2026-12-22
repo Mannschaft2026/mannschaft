@@ -8,9 +8,11 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +37,15 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuditLogQueryService {
+
+    /** カーソル参照の既定件数（controller の defaultValue と同じ）。 */
+    private static final int DEFAULT_LIMIT = 20;
+    /** 本人向けカーソル参照の上限。 */
+    private static final int MY_LOGS_MAX_LIMIT = 50;
+    /** チーム/組織 ADMIN 向けカーソル参照の上限。 */
+    private static final int SCOPE_LOGS_MAX_LIMIT = 100;
+    /** ソース別参照の上限。 */
+    private static final int SOURCE_LOGS_MAX_LIMIT = 50;
 
     private final AccessControlService accessControlService;
     private final JdbcTemplate jdbcTemplate;
@@ -72,8 +83,10 @@ public class AuditLogQueryService {
             throw new BusinessException(AuditLogErrorCode.INVALID_DATE_RANGE);
         }
 
-        int safeSize = Math.min(size, 100);
-        int offset = page * safeSize;
+        // 認可・日付範囲の検証の後にページング引数を検証する（page<0・size<1・桁あふれは 400、size は 100 へ丸め）。
+        PageRequest pageRequest = PageRequests.of(page, size);
+        int safeSize = pageRequest.getPageSize();
+        long offset = pageRequest.getOffset();
 
         // カテゴリから対応するイベント種別を解決して eventTypes にマージ
         List<String> mergedEventTypes = resolveEventTypes(eventTypes, eventCategories);
@@ -161,8 +174,9 @@ public class AuditLogQueryService {
             LocalDateTime from, LocalDateTime to,
             String cursor, int limit) {
 
-        int safeLimit = Math.min(limit, 50);
-        Long cursorId = (cursor != null && !cursor.isBlank()) ? Long.parseLong(cursor) : null;
+        // 本人スコープ（userId はログイン主体に固定）。limit<1・数値でないカーソルは 400。
+        int safeLimit = PageRequests.limit(limit, DEFAULT_LIMIT, MY_LOGS_MAX_LIMIT);
+        Long cursorId = PageRequests.cursorId(cursor);
         List<String> mergedEventTypes = resolveEventTypes(eventTypes, eventCategories);
 
         StringBuilder where = new StringBuilder(" WHERE user_id = ?");
@@ -250,8 +264,9 @@ public class AuditLogQueryService {
             throw new BusinessException(AuditLogErrorCode.INVALID_DATE_RANGE);
         }
 
-        int safeLimit = Math.min(limit, 100);
-        Long cursorId = (cursor != null && !cursor.isBlank()) ? Long.parseLong(cursor) : null;
+        // 認可（チーム ADMIN）の後に検証する。limit<1・数値でないカーソルは 400。
+        int safeLimit = PageRequests.limit(limit, DEFAULT_LIMIT, SCOPE_LOGS_MAX_LIMIT);
+        Long cursorId = PageRequests.cursorId(cursor);
         List<String> mergedEventTypes = resolveEventTypes(eventTypes, eventCategories);
 
         StringBuilder where = new StringBuilder(" WHERE team_id = ?");
@@ -343,8 +358,9 @@ public class AuditLogQueryService {
             throw new BusinessException(AuditLogErrorCode.INVALID_DATE_RANGE);
         }
 
-        int safeLimit = Math.min(limit, 100);
-        Long cursorId = (cursor != null && !cursor.isBlank()) ? Long.parseLong(cursor) : null;
+        // 認可（組織 ADMIN）の後に検証する。limit<1・数値でないカーソルは 400。
+        int safeLimit = PageRequests.limit(limit, DEFAULT_LIMIT, SCOPE_LOGS_MAX_LIMIT);
+        Long cursorId = PageRequests.cursorId(cursor);
         List<String> mergedEventTypes = resolveEventTypes(eventTypes, eventCategories);
 
         StringBuilder where = new StringBuilder(" WHERE organization_id = ?");
@@ -415,7 +431,7 @@ public class AuditLogQueryService {
      * @param limit    最大取得件数（最大 50）
      */
     public List<AuditLogResponse> findBySourceAndSourceId(String source, Long sourceId, int limit) {
-        int safeLimit = Math.min(limit, 50);
+        int safeLimit = PageRequests.limit(limit, SOURCE_LOGS_MAX_LIMIT, SOURCE_LOGS_MAX_LIMIT);
         String sql = "SELECT id, user_id, target_user_id, team_id, organization_id,"
                 + " event_type, ip_address, user_agent, session_hash, metadata, created_at"
                 + " FROM audit_logs"

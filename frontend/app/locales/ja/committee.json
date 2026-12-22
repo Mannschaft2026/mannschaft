@@ -26,7 +26,11 @@
       "visibility_to_org": "組織への公開設定",
       "start_date": "開始日",
       "end_date": "終了日",
-      "member_count": "メンバー数"
+      "member_count": "メンバー数",
+      "chair": "委員長",
+      "status": "状態",
+      "period": "活動期間",
+      "period_separator": "〜"
     },
     "visibility": {
       "HIDDEN": "非公開",
@@ -35,6 +39,7 @@
     },
     "detail": {
       "members": "メンバー",
+      "members_load_failed": "メンバー一覧を取得できませんでした。",
       "invite": "メンバーを招集する",
       "distributions": "伝達履歴",
       "activate": "活動を開始する",
@@ -42,7 +47,9 @@
       "archive": "アーカイブする",
       "leave": "委員会を離脱する",
       "remove_member": "メンバーを解任する",
-      "remove_member_confirm": "{name} を解任しますか？"
+      "remove_member_confirm": "{name} を解任しますか？",
+      "edit": "委員会の情報を編集する",
+      "edit_saved": "委員会の情報を更新しました"
     },
     "distributions": {
       "title": "伝達履歴",
@@ -96,7 +103,25 @@
       "invitee": "招集対象"
     },
     "create_dialog": {
-      "title": "委員会を設立する"
+      "title": "委員会を設立する",
+      "chair_placeholder": "委員長を選択",
+      "purpose_placeholder": "目的タグを選択"
+    },
+    "purpose_tag": {
+      "TOURNAMENT": "大会運営",
+      "GOVERNANCE": "ガバナンス",
+      "ELECTION": "選挙",
+      "PROJECT": "プロジェクト",
+      "OTHER": "その他"
+    },
+    "disclose": {
+      "title": "組織のメンバーに見せる項目",
+      "hint": "委員会名はいつも見えます。ほかの項目は、選んだものだけが委員でない組織メンバーに見えます。",
+      "status": "状態",
+      "period": "活動期間",
+      "purpose_tag": "目的タグ",
+      "description": "説明文",
+      "always_on": "この公開設定では、目的タグと説明文は常に見えます。"
     }
   }
 }

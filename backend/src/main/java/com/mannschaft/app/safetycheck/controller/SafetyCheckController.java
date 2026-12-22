@@ -10,6 +10,7 @@ import com.mannschaft.app.safetycheck.dto.SafetyCheckResultsResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyPresetResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyResponseResponse;
 import com.mannschaft.app.safetycheck.dto.UnrespondedUserResponse;
+import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import com.mannschaft.app.safetycheck.service.SafetyPresetService;
 import com.mannschaft.app.safetycheck.service.SafetyResponseService;
@@ -43,6 +44,8 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class SafetyCheckController {
 
     private final SafetyCheckService safetyCheckService;
+    /** 非公開チームの親チーム上限（Service の凍結済み署名を変えず、門の判定を Controller 層に置く）。 */
+    private final SafetyCheckReadGate readGate;
     private final SafetyResponseService responseService;
     private final SafetyPresetService presetService;
 
@@ -71,6 +74,7 @@ public class SafetyCheckController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        readGate.requireScopeReadable(SecurityUtils.getCurrentUserId(), scopeType, scopeId);
         Page<SafetyCheckResponse> result = safetyCheckService.listSafetyChecks(
                 scopeType, scopeId, status, page, size, SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
@@ -86,6 +90,7 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SafetyCheckResponse>> getSafetyCheck(
             @PathVariable Long safetyCheckId) {
+        readGate.requireCheckReadable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyCheckResponse response = safetyCheckService.getSafetyCheck(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -142,6 +147,7 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<SafetyCheckResultsResponse>> getResults(
             @PathVariable Long safetyCheckId) {
+        readGate.requireWithinContentCap(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyCheckResultsResponse response = safetyCheckService.getResults(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -155,6 +161,7 @@ public class SafetyCheckController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<UnrespondedUserResponse>>> getUnrespondedUsers(
             @PathVariable Long safetyCheckId) {
+        readGate.requireWithinContentCap(SecurityUtils.getCurrentUserId(), safetyCheckId);
         List<UnrespondedUserResponse> responses = safetyCheckService.getUnrespondedUsers(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(responses));
@@ -171,6 +178,7 @@ public class SafetyCheckController {
             @RequestParam Long scopeId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        readGate.requireScopeReadable(SecurityUtils.getCurrentUserId(), scopeType, scopeId);
         Page<SafetyCheckResponse> result = safetyCheckService.getHistory(
                 scopeType, scopeId, page, size, SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(

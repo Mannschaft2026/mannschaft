@@ -2,10 +2,12 @@ package com.mannschaft.app.school.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.school.dto.AttendanceHistoryItem;
 import com.mannschaft.app.school.dto.DailyAttendanceListResponse;
 import com.mannschaft.app.school.dto.DailyAttendanceResponse;
+import com.mannschaft.app.school.dto.DailyAttendanceStartCandidatesResponse;
 import com.mannschaft.app.school.dto.DailyAttendanceUpdateRequest;
 import com.mannschaft.app.school.dto.DailyRollCallRequest;
 import com.mannschaft.app.school.dto.DailyRollCallSummary;
@@ -14,6 +16,8 @@ import com.mannschaft.app.school.service.DailyAttendanceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -31,6 +35,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /** F03.13 学校出欠: 日次出欠エンドポイント。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "学校出欠管理")
@@ -54,6 +59,18 @@ public class DailyAttendanceController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         return ApiResponse.of(dailyAttendanceFacade.getDailyAttendance(teamId, date, currentUserId));
+    }
+
+    /** 記録がない日にも朝点呼を開始できる通常名簿の候補を取得する。 */
+    @GetMapping("/teams/{teamId}/attendance/daily/start-candidates")
+    @Operation(summary = "朝点呼開始候補取得", description = "記録権限を持つ利用者へ通常名簿と保存済み状態を返す。")
+    public ApiResponse<DailyAttendanceStartCandidatesResponse> getDailyStartCandidates(
+            @PathVariable Long teamId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "50") @Min(1) @Max(200) int size) {
+        Long currentUserId = SecurityUtils.getCurrentUserId();
+        return ApiResponse.of(dailyAttendanceFacade.getStartCandidates(teamId, date, page, size, currentUserId));
     }
 
     /**

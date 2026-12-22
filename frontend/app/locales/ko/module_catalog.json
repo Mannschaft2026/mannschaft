@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "QR 회원증",
+      "description": "QR 코드 회원증 발급"
+    },
+    "payment": {
+      "name": "결제",
+      "description": "온라인 결제 및 수금(영수증 발급 포함)"
+    },
+    "reservation": {
+      "name": "예약 관리",
+      "description": "시설 및 서비스 예약"
+    },
+    "service_record": {
+      "name": "서비스 기록",
+      "description": "시술 및 서비스 이력 관리"
+    },
+    "equipment": {
+      "name": "비품 관리",
+      "description": "비품 및 설비 관리"
+    },
+    "gallery": {
+      "name": "갤러리",
+      "description": "사진 및 동영상 갤러리"
+    },
+    "shift": {
+      "name": "시프트 관리",
+      "description": "시프트 작성 및 관리"
+    },
+    "voting": {
+      "name": "투표",
+      "description": "투표 및 설문 집계(대리 투표와 위임장 포함)"
+    },
+    "resident_register": {
+      "name": "주민 명부",
+      "description": "주민 및 회원 명부 관리"
+    },
+    "parking": {
+      "name": "주차장 관리",
+      "description": "주차 공간 배정 및 관리"
+    },
+    "medical_record": {
+      "name": "진료 기록 관리",
+      "description": "의료 및 시술 기록"
+    },
+    "gamification": {
+      "name": "게이미피케이션",
+      "description": "포인트·배지·순위 기능"
+    },
+    "knowledge_base": {
+      "name": "지식 베이스",
+      "description": "지식 베이스·위키 기능 및 FAQ"
+    },
+    "incident_management": {
+      "name": "사고·유지보수 관리",
+      "description": "사고 관리 및 유지보수 일정 기능"
+    },
+    "webhook_api": {
+      "name": "Webhook·외부 API 연동",
+      "description": "외부 서비스와의 Webhook 연동 및 API 키 관리 기능"
+    },
+    "digital_signage": {
+      "name": "디지털 사이니지",
+      "description": "디지털 사이니지 관리 기능"
+    },
+    "multilingual_content": {
+      "name": "다국어 콘텐츠",
+      "description": "다국어 콘텐츠 관리 및 번역 기능"
+    },
+    "property_history": {
+      "name": "건물 이력 대장",
+      "description": "아파트 및 시설의 개보수·수리·사고·점검 이력을 시간순으로 관리"
+    },
+    "real_estate_disclosure": {
+      "name": "중요사항 설명서 출력",
+      "description": "아파트 매매 시 중요사항 설명서를 PDF·Excel·Word로 출력"
+    },
+    "repair_longterm_plan": {
+      "name": "장기 수선 계획 대시보드",
+      "description": "아파트 장기 수선 계획, 적립금 시뮬레이션, 비교 견적 칸반, 인수인계 PDF를 통합 관리"
+    },
+    "village": {
+      "name": "마을",
+      "description": "조직과 팀의 경계를 넘어 교류하는 커뮤니티(F17.1)"
+    },
+    "tournament": {
+      "name": "대회·토너먼트",
+      "description": "대회 및 토너먼트 운영 관리"
+    },
+    "event": {
+      "name": "이벤트",
+      "description": "이벤트 기획·운영 및 참가 관리"
+    },
+    "budget": {
+      "name": "예산 관리",
+      "description": "예산 계획·집행·실적 관리"
+    },
+    "school_attendance": {
+      "name": "출결·학교 관리",
+      "description": "출결 및 학교생활 관리"
+    },
+    "timetable": {
+      "name": "시간표",
+      "description": "시간표 작성 및 관리"
+    },
+    "recruitment": {
+      "name": "모집·지원",
+      "description": "멤버 및 참가자 모집과 지원 관리"
+    },
+    "job_matching": {
+      "name": "구인·아르바이트 매칭",
+      "description": "구인 정보 게시 및 지원자 매칭"
+    },
+    "committee": {
+      "name": "위원회",
+      "description": "위원회 및 임원회 운영 관리"
+    },
+    "promotion": {
+      "name": "프로모션·쿠폰",
+      "description": "쿠폰 및 캠페인 배포 관리"
+    },
+    "point_card": {
+      "name": "포인트 카드",
+      "description": "포인트 카드 발급 및 포인트 적립 관리"
+    },
+    "blog_cms": {
+      "name": "블로그·CMS",
+      "description": "블로그 게시글 및 콘텐츠 작성·공개"
+    },
+    "memo": {
+      "name": "메모",
+      "description": "메모 및 퀵 노트 기록"
+    },
+    "contact": {
+      "name": "연락처·문의",
+      "description": "연락처 관리 및 문의 접수"
+    },
+    "social": {
+      "name": "소셜",
+      "description": "팔로우·타임라인 등의 소셜 기능"
+    },
+    "reflection": {
+      "name": "회고",
+      "description": "활동 회고 기록"
+    },
+    "family": {
+      "name": "가족·가구",
+      "description": "가족 및 가구 구성원 관리"
+    },
+    "succession": {
+      "name": "사업 승계",
+      "description": "사업 승계 계획 및 절차 관리"
+    },
+    "market": {
+      "name": "이치(시장)",
+      "description": "상품 등록 및 매매 관리"
+    },
+    "form": {
+      "name": "서식·신청 양식",
+      "description": "서식 및 신청 양식 작성·접수"
+    },
+    "workflow": {
+      "name": "신청·승인 워크플로",
+      "description": "범용 신청·승인 워크플로"
+    },
+    "ticket": {
+      "name": "횟수권·티켓 판매",
+      "description": "횟수권 및 티켓 판매·이용 관리"
+    }
+  }
+}

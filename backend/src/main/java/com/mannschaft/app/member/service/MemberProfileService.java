@@ -11,6 +11,7 @@ import com.mannschaft.app.member.dto.CreateMemberProfileRequest;
 import com.mannschaft.app.member.dto.MemberLookupResponse;
 import com.mannschaft.app.member.dto.MemberProfileResponse;
 import com.mannschaft.app.member.dto.ReorderRequest;
+import com.mannschaft.app.member.dto.SelfEditMemberProfileRequest;
 import com.mannschaft.app.member.dto.ReorderResponse;
 import com.mannschaft.app.member.dto.UpdateMemberProfileRequest;
 import com.mannschaft.app.member.entity.MemberProfileEntity;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * メンバープロフィールサービス。プロフィールのCRUD・一括登録・コピー・並び替え・検索を担当する。
@@ -44,6 +46,7 @@ public class MemberProfileService {
     private final MemberProfileRepository profileRepository;
     private final TeamPageService pageService;
     private final MemberMapper memberMapper;
+    private final MemberProfileSelfEditWriter selfEditWriter;
 
     private static final int BULK_LIMIT = 100;
     private static final int REORDER_LIMIT = 100;
@@ -138,6 +141,22 @@ public class MemberProfileService {
         return memberMapper.toMemberProfileResponse(saved);
     }
 
+    /** 本人の在籍・閲覧権限とページ設定を確認し、許可項目だけを部分更新する。 */
+    public MemberProfileResponse selfEditProfile(Long actorUserId, Long profileId, SelfEditMemberProfileRequest request) {
+        MemberProfileEntity entity = findProfileOrThrow(profileId);
+        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
+        if (page.getTeamId() == null || !actorUserId.equals(entity.getUserId())) {
+            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+        }
+        pageService.checkActiveTeamMemberOrNotFound(actorUserId, page);
+        pageService.checkPageMemberRoleOrNotFound(actorUserId, page);
+        pageService.checkPageViewableOrNotFound(actorUserId, page);
+        if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {
+            throw new BusinessException(MemberErrorCode.SELF_EDIT_NOT_ALLOWED);
+        }
+        return selfEditWriter.write(profileId, actorUserId, page.getId(), page.getTeamId(), request);
+    }
+
     /**
      * メンバープロフィールを削除する。
      */
@@ -145,7 +164,7 @@ public class MemberProfileService {
     public void deleteProfile(Long actorUserId, Long profileId) {
         MemberProfileEntity entity = findProfileOrThrow(profileId);
         TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        pageService.checkProfileDeleteOrNotFound(actorUserId, page);
         profileRepository.delete(entity);
         log.info("プロフィール削除: profileId={}", profileId);
     }
@@ -222,12 +241,21 @@ public class MemberProfileService {
         List<MemberProfileEntity> sourceMembers =
                 profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(request.getSourcePageId());
 
-        int copiedCount = 0;
+        // コピー先の登録済みユーザーを1回の問い合わせでまとめて取得する（件数ぶんの exists 発行を避ける）
+        List<Long> sourceUserIds = sourceMembers.stream()
+                .map(MemberProfileEntity::getUserId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Set<Long> existingUserIds = sourceUserIds.isEmpty()
+                ? Set.of()
+                : new java.util.HashSet<>(profileRepository.findUserIdsByTeamPageIdAndUserIdIn(targetPageId, sourceUserIds));
+
+        List<MemberProfileEntity> copies = new ArrayList<>();
         List<Long> skippedUserIds = new ArrayList<>();
 
         for (MemberProfileEntity source : sourceMembers) {
-            if (source.getUserId() != null &&
-                    profileRepository.existsByTeamPageIdAndUserId(targetPageId, source.getUserId())) {
+            if (source.getUserId() != null && existingUserIds.contains(source.getUserId())) {
                 skippedUserIds.add(source.getUserId());
                 continue;
             }
@@ -244,9 +272,10 @@ public class MemberProfileService {
                     .sortOrder(source.getSortOrder())
                     .build();
 
-            profileRepository.save(copy);
-            copiedCount++;
+            copies.add(copy);
         }
+        profileRepository.saveAll(copies);
+        int copiedCount = copies.size();
 
         log.info("メンバーコピー: sourcePageId={}, targetPageId={}, copied={}, skipped={}",
                 request.getSourcePageId(), targetPageId, copiedCount, skippedUserIds.size());
@@ -298,7 +327,9 @@ public class MemberProfileService {
         pageService.checkPageMemberRoleOrNotFound(actorUserId, page);
         String numberQuery = query + "%";
         String nameQuery = "%" + query + "%";
-        Pageable pageable = PageRequest.of(0, Math.min(limit, 20));
+        // limit が 0・負数のときは PageRequest が例外（500）になるため、リポジトリの前例
+        // （Math.max(1, Math.min(size, MAX))）に合わせて 1〜20 に丸める。
+        Pageable pageable = PageRequest.of(0, Math.max(1, Math.min(limit, 20)));
 
         List<MemberProfileEntity> entities = profileRepository.lookupMembers(
                 teamPageId, numberQuery, nameQuery, query, pageable);

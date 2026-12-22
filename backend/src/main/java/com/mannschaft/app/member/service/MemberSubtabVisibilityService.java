@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
@@ -66,6 +67,7 @@ public class MemberSubtabVisibilityService {
 
     private final MemberSubtabRoleVisibilityRepository repository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final NameResolverService nameResolverService;
     private final MemberSubtabVisibilityWriter writer;
 
@@ -119,7 +121,7 @@ public class MemberSubtabVisibilityService {
         // 所属チェックより前段で短絡させる。
         if (!accessControlService.isSystemAdmin(currentUserId)) {
             // 認可: スコープ所属＋更新権限（Service 層入口二重防御）
-            accessControlService.checkMembership(currentUserId, scopeId, scopeType.name());
+            scopeContentAccessGate.checkMembershipForWrite(currentUserId, scopeId, scopeType.name());
             checkUpdatePermission(currentUserId, scopeId, scopeType.name());
         }
 

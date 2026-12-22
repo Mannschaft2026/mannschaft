@@ -1,7 +1,7 @@
 package com.mannschaft.app.billing;
 
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -37,7 +37,6 @@ import java.util.UUID;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class StripeBillingPriceProvisionGateway implements BillingPriceProvisionGateway {
 
     private static final String METADATA_PRODUCT_KIND = "productKind";
@@ -45,6 +44,22 @@ public class StripeBillingPriceProvisionGateway implements BillingPriceProvision
     private static final String METADATA_ENVIRONMENT_ID = "environmentId";
 
     private final StripePaymentProvider stripePaymentProvider;
+    private final Runnable ownershipCheck;
+
+    @Autowired
+    public StripeBillingPriceProvisionGateway(StripePaymentProvider stripePaymentProvider) {
+        this(stripePaymentProvider, null);
+    }
+
+    private StripeBillingPriceProvisionGateway(StripePaymentProvider stripePaymentProvider, Runnable ownershipCheck) {
+        this.stripePaymentProvider = stripePaymentProvider;
+        this.ownershipCheck = ownershipCheck;
+    }
+
+    @Override
+    public BillingPriceProvisionGateway withOwnershipCheck(Runnable check) {
+        return new StripeBillingPriceProvisionGateway(stripePaymentProvider, check);
+    }
 
     /**
      * 決定9改訂・AC-74/75/83/84: 決定的 Product ID で Product を解決または新規作成する。
@@ -61,9 +76,12 @@ public class StripeBillingPriceProvisionGateway implements BillingPriceProvision
         metadata.put(METADATA_PRODUCT_KEY, command.productKey());
         String productName = command.productKind() + ":" + command.productKey();
 
-        StripePaymentProvider.ProductResolutionInfo resolved = stripePaymentProvider.resolveOrCreateProduct(
+        StripePaymentProvider.ProductResolutionInfo resolved = ownershipCheck == null
+                ? stripePaymentProvider.resolveOrCreateProduct(
                 command.deterministicProductId(), productName, metadata, command.stripeTaxCode(),
-                command.idempotencyKey());
+                command.idempotencyKey())
+                : stripePaymentProvider.resolveOrCreateProduct(command.deterministicProductId(), productName,
+                        metadata, command.stripeTaxCode(), command.idempotencyKey(), ownershipCheck);
 
         log.info("価格改定: Stripe Product 解決 productId={} newlyCreated={}",
                 resolved.stripeProductId(), resolved.newlyCreated());
@@ -78,10 +96,13 @@ public class StripeBillingPriceProvisionGateway implements BillingPriceProvision
      */
     @Override
     public PriceCreationResult createPrice(PriceCreationCommand command) {
-        String stripePriceId = stripePaymentProvider.createPriceForRevision(
+        String stripePriceId = ownershipCheck == null ? stripePaymentProvider.createPriceForRevision(
                 command.stripeProductId(), command.unitAmount(), command.currency(),
                 command.recurringInterval(), command.recurringIntervalCount(), command.taxBehavior(),
-                command.metadata(), command.idempotencyKey());
+                command.metadata(), command.idempotencyKey())
+                : stripePaymentProvider.createPriceForRevision(command.stripeProductId(), command.unitAmount(),
+                        command.currency(), command.recurringInterval(), command.recurringIntervalCount(),
+                        command.taxBehavior(), command.metadata(), command.idempotencyKey(), ownershipCheck);
 
         log.info("価格改定: Stripe Price 作成 priceId={} productId={} revisionId={} bandId={}",
                 stripePriceId, command.stripeProductId(), command.revisionId(), command.bandId());
@@ -100,8 +121,11 @@ public class StripeBillingPriceProvisionGateway implements BillingPriceProvision
      */
     @Override
     public Optional<PriceSnapshot> findPriceByMetadata(UUID revisionId, UUID bandId) {
-        return stripePaymentProvider.findPriceByRevisionAndBandMetadata(
-                        revisionId.toString(), bandId.toString())
+        Optional<StripePaymentProvider.PriceMetadataSnapshot> found = ownershipCheck == null
+                ? stripePaymentProvider.findPriceByRevisionAndBandMetadata(revisionId.toString(), bandId.toString())
+                : stripePaymentProvider.findPriceByRevisionAndBandMetadata(
+                        revisionId.toString(), bandId.toString(), ownershipCheck);
+        return found
                 .map(snapshot -> new PriceSnapshot(
                         snapshot.stripePriceId(),
                         snapshot.unitAmount(),

@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.submission;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.CreateFormSubmissionRequest;
 import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.tournament.submission.dto.CreateSubmissionRequirementRequest;
@@ -45,6 +46,7 @@ import java.util.UUID;
  *   <li>POST   /submission-requirements/{reqId}/teams/{teamId}/submit  自チーム分の提出（自チーム ADMIN/DEPUTY）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tournamentId}/submission-requirements")
 @Tag(name = "大会書類提出受付", description = "F08.7.1/06 大会ごとの書類提出受付（F05.6 workflow＋forms 再利用）")

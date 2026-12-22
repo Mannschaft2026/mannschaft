@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.entity.ContentPaymentGateEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
@@ -50,6 +51,8 @@ class PaymentGateServiceTest {
     @Mock private ContentPaymentGateRepository contentPaymentGateRepository;
     @Mock private MemberPaymentRepository memberPaymentRepository;
     @Mock private PaymentItemRepository paymentItemRepository;
+    /** 範囲外の閉鎖判定（陣 A3-2）。未スタブの isClosed() は false＝開いている（従来どおりの判定）を返す。 */
+    @Mock private ExtendedScopeGate extendedScopeGate;
 
     @InjectMocks
     private PaymentGateService service;

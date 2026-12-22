@@ -23,10 +23,12 @@ import com.mannschaft.app.circulation.repository.CirculationStampDelegationRepos
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
 import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
+import com.mannschaft.app.seal.spi.OwnedSeal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 押印サービス。回覧文書への押印・スキップ・拒否を担当する。
@@ -73,6 +77,8 @@ public class CirculationStampService {
      * 他団体の回覧受信者を強制スキップする操作を遮断する。</p>
      */
     private final AccessControlService accessControlService;
+    /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F05.2 Phase 11 第三陣 3-B: 押印訂正履歴。 */
     @Autowired(required = false)
@@ -89,14 +95,22 @@ public class CirculationStampService {
     /**
      * 押印する。
      *
+     * <p>先行リリース 陣 A4-5 T9（CMP-261201-2347）: 押印に使う印鑑は、押印される受信者行の所有者の有効な印鑑に限る。
+     * 照会は入口（{@link CirculationStampFacade}）が印鑑ドメインの SPI で書き込みトランザクションの外で行い、
+     * 本メソッドは既存の文書・受信者 ACL と状態・順序の検査を<b>すべて通した後に</b>照合する（照合の結果で
+     * 文書や受信者の存在が漏れないように）。他人の印鑑・存在しない ID・論理削除済みは区別せず
+     * {@link CirculationErrorCode#INVALID_SEAL}（400）。バリアントはクライアントの値を使わず印鑑の DB の値を残す。
+     * 代理確認でも照合の相手は受信者本人で、代理対象者の印鑑は受理しない。照合に失敗したら代理記録も作らない。</p>
+     *
      * @param documentId 文書ID
      * @param userId     ユーザーID
      * @param request    押印リクエスト
+     * @param ownedSeal  {@code request.sealId} を {@code userId} の印鑑として照会した結果（本人の有効な印鑑でなければ空）
      * @return 受信者レスポンス
      */
     @Transactional
-    public RecipientResponse stamp(Long documentId, Long userId, StampRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+    public RecipientResponse stamp(Long documentId, Long userId, StampRequest request, Optional<OwnedSeal> ownedSeal) {
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -111,7 +125,8 @@ public class CirculationStampService {
 
         validateSequentialOrder(document, recipient);
 
-        recipient.stamp(request.getSealId(), request.getSealVariant(),
+        OwnedSeal seal = requireRecipientOwnedSeal(request, recipient, ownedSeal);
+        recipient.stamp(seal.sealId(), seal.variant(),
                 request.getTiltAngle(), request.getIsFlipped());
         CirculationRecipientEntity savedRecipient = recipientRepository.save(recipient);
 
@@ -126,9 +141,7 @@ public class CirculationStampService {
         }
 
         document.incrementStampedCount();
-        if (document.isAllStamped()) {
-            document.complete();
-        }
+        completeIfNoPending(document, documentId);
         documentRepository.save(document);
 
         log.info("押印完了: documentId={}, userId={}", documentId, userId);
@@ -144,7 +157,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse skip(Long documentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -159,6 +172,9 @@ public class CirculationStampService {
 
         recipient.skip();
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
+        if (completeIfNoPending(document, documentId)) {
+            documentRepository.save(document);
+        }
 
         log.info("スキップ: documentId={}, userId={}", documentId, userId);
         return circulationMapper.toRecipientResponse(saved);
@@ -173,7 +189,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse reject(Long documentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -208,7 +224,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse correctStamp(Long documentId, Long userId, StampCorrectionRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         // 文書が ACTIVE / COMPLETED のいずれかでないと訂正できない
         if (!(document.isActive() || document.getStatus() == com.mannschaft.app.circulation.CirculationStatus.COMPLETED)) {
@@ -279,7 +295,7 @@ public class CirculationStampService {
     @Transactional
     public StampDelegationResponse delegateStamp(Long documentId, Long delegatorUserId,
                                                  StampDelegationRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, delegatorUserId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -356,7 +372,7 @@ public class CirculationStampService {
     @Transactional
     public RecipientResponse adminSkipRecipient(Long documentId, Long targetUserId,
                                                 Long adminUserId, AdminSkipRecipientRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId);
+        CirculationDocumentEntity document = findDocumentOrThrow(documentId, adminUserId);
 
         // per-scope 認可: 対象文書のスコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ許可。
         // scopeId は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -375,10 +391,7 @@ public class CirculationStampService {
         recipient.adminSkip(adminUserId, request.reason());
         CirculationRecipientEntity saved = recipientRepository.save(recipient);
 
-        // 文書の押印完了判定（スキップにより残全員確定の場合は COMPLETED）
-        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
-        if (pending == 0) {
-            document.complete();
+        if (completeIfNoPending(document, documentId)) {
             documentRepository.save(document);
         }
 
@@ -389,7 +402,33 @@ public class CirculationStampService {
         log.info("ADMIN 強制スキップ: documentId={}, targetUserId={}, adminUserId={}, reason={}",
                 documentId, targetUserId, adminUserId, request.reason());
 
-        return circulationMapper.toRecipientResponse(saved);
+        RecipientResponse response = circulationMapper.toRecipientResponse(saved);
+        response.setSkipReason(saved.getSkipReason());
+        response.setSkippedBy(saved.getSkippedBy());
+        return response;
+    }
+
+    /**
+     * 押印に使う印鑑が、押印される受信者行の所有者の有効な印鑑であることを確かめる（A4-5 T9）。
+     *
+     * <p>照会結果が空（他人・不在・論理削除済み）、照会結果の印鑑 ID が要求と違う、所有者が受信者行の所有者と違う、
+     * のいずれも同じ {@link CirculationErrorCode#INVALID_SEAL} で拒否する。</p>
+     */
+    private OwnedSeal requireRecipientOwnedSeal(StampRequest request, CirculationRecipientEntity recipient,
+                                                Optional<OwnedSeal> ownedSeal) {
+        return ownedSeal
+                .filter(seal -> Objects.equals(seal.sealId(), request.getSealId()))
+                .filter(seal -> Objects.equals(seal.ownerUserId(), recipient.getUserId()))
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.INVALID_SEAL));
+    }
+
+    private boolean completeIfNoPending(CirculationDocumentEntity document, Long documentId) {
+        long pending = recipientRepository.countByDocumentIdAndStatus(documentId, RecipientStatus.PENDING);
+        if (pending != 0) {
+            return false;
+        }
+        document.complete();
+        return true;
     }
 
     /**
@@ -456,9 +495,15 @@ public class CirculationStampService {
     /**
      * 文書を取得する。存在しない場合は例外をスローする。
      */
-    private CirculationDocumentEntity findDocumentOrThrow(Long documentId) {
-        return documentRepository.findById(documentId)
+    private CirculationDocumentEntity findDocumentOrThrow(Long documentId, Long actorUserId) {
+        CirculationDocumentEntity document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+        // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
+        // （管理操作は従来どおりこの後の checkAdminOrAbove 等で認可する）
+        if (CirculationDraftVisibility.isHidden(document, actorUserId, scopeContentAccessGate)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        return document;
     }
 
     /**

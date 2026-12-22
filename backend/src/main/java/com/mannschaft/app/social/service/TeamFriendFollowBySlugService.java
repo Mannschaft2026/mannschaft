@@ -8,6 +8,8 @@ import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
+
 /**
  * フォロー先を slug で指定するフォローの入口（CMP-261012-0315）。
  *
@@ -42,9 +44,16 @@ public class TeamFriendFollowBySlugService {
      *                           自己フォロー（400）・フォロー重複（409）
      */
     public FollowTeamResponse followBySlug(Long teamId, String targetTeamSlug, Long userId) {
+        return teamFriendsService.follow(teamId, resolveTarget(teamId, targetTeamSlug, userId), userId);
+    }
+
+    FollowTeamResponse followBySlug(Long teamId, String targetTeamSlug, Long userId, UUID operationId) {
+        return teamFriendsService.follow(teamId, resolveTarget(teamId, targetTeamSlug, userId), userId, operationId);
+    }
+
+    Long resolveTarget(Long teamId, String targetTeamSlug, Long userId) {
         accessControlService.checkPermission(userId, teamId, SCOPE_TEAM, PERM_MANAGE_FRIEND_TEAMS);
-        Long targetTeamId = teamService.resolveFollowableTeamId(targetTeamSlug)
+        return teamService.resolveFollowableTeamId(targetTeamSlug)
                 .orElseThrow(() -> new BusinessException(SocialErrorCode.FRIEND_TARGET_TEAM_NOT_FOUND));
-        return teamFriendsService.follow(teamId, targetTeamId, userId);
     }
 }

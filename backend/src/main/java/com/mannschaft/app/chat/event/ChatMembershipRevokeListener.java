@@ -39,6 +39,11 @@ public class ChatMembershipRevokeListener {
         if (event.changeType() != MembershipChangedEvent.ChangeType.REMOVED) {
             return;
         }
+        if (event.appliedInIssuingTransaction()) {
+            // 一括退出の再発行（CMP-261124-0159）: 終了した在籍に由来する参加行は退出と同じトランザクションで削除済み。
+            // 遅れて届いたこのイベントで消すと、退出後に再加入・再招待で付いた参加行まで消してしまう
+            return;
+        }
 
         if ("TEAM".equalsIgnoreCase(event.scopeType())) {
             int deleted = chatChannelMemberRepository.deleteByUserIdAndTeamScopeChannels(

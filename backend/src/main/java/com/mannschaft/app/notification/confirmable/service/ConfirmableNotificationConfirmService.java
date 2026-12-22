@@ -3,11 +3,13 @@ package com.mannschaft.app.notification.confirmable.service;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmedVia;
 import com.mannschaft.app.notification.confirmable.error.ConfirmableNotificationErrorCode;
+import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationClosedEvent;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableNotificationConfirmedEvent;
 import com.mannschaft.app.notification.confirmable.event.ConfirmableReminderResendEvent;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
@@ -42,6 +44,8 @@ public class ConfirmableNotificationConfirmService {
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    /** CMP-261124-0159: 非公開チームの確認通知は、宛先が MEMBER 未満ならトークンを無効扱いにする（F00 §20.5.3）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 認証済みユーザーがアプリ内から確認通知を確認する。
@@ -114,10 +118,21 @@ public class ConfirmableNotificationConfirmService {
     @Transactional
     public void confirmByToken(String confirmToken) {
         // 手順1: トークンから notification_id を引く（不変列のみ）。
-        ConfirmableNotificationRecipientEntity unlockedRecipient =
-                recipientRepository.findByConfirmToken(confirmToken)
+        // ロック前はスカラー投影だけを読み、親・受信者のエンティティは永続化コンテキストへ載せない
+        // （載せると findByIdForUpdate が古い状態を返し、古い未確認件数での減算や取消済みの確認を許す）。
+        ConfirmableNotificationRecipientRepository.ConfirmTokenGateView gate =
+                recipientRepository.findGateViewByConfirmToken(confirmToken)
                         .orElseThrow(() -> new BusinessException(ConfirmableNotificationErrorCode.INVALID_TOKEN));
-        Long notificationId = unlockedRecipient.getConfirmableNotification().getId();
+        Long notificationId = gate.getNotificationId();
+
+        // CMP-261124-0159: 送り元が非公開チームで、トークンの宛先がそのチームで MEMBER 未満（外されたサポーター等）なら
+        // 不在トークンと同一応答にする（MEMBER 以上の宛先は従来どおり。F00 §20.5.3）。ロック取得前に判定する。
+        if (gate.getScopeType() == com.mannschaft.app.membership.ScopeType.TEAM
+                && gate.getRecipientUserId() != null
+                && scopeContentAccessGate.isBeyondTeamContentCap(gate.getRecipientUserId(),
+                        gate.getScopeId(), gate.getScopeType().name())) {
+            throw new BusinessException(ConfirmableNotificationErrorCode.INVALID_TOKEN);
+        }
 
         // 手順2: 親の行を FOR UPDATE でロックする。
         ConfirmableNotificationEntity notification = notificationRepository.findByIdForUpdate(notificationId)
@@ -196,8 +211,11 @@ public class ConfirmableNotificationConfirmService {
         UserEntity cancelledBy = userRepository.findById(cancelledByUserId).orElse(null);
         notification.cancel(cancelledBy);
         notificationRepository.save(notification);
+        // CMP-261002-1602 マスター裁定: 全受信者のベルの通知の行を既読にする（同じ TX で同期に走るリスナー）。
+        eventPublisher.publishEvent(
+                new ConfirmableNotificationClosedEvent(notificationId, ConfirmableNotificationStatus.CANCELLED));
 
-        log.info("確認通知キャンセル: notificationId={}, cancelledByUserId={}",
+        log.info("確認通知キャンセル:notificationId={}, cancelledByUserId={}",
                 notificationId, cancelledByUserId);
     }
 

@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.RepresentativeGrantRequest;
 import com.mannschaft.app.village.dto.RepresentativeResponse;
@@ -44,6 +45,7 @@ import java.util.UUID;
  * に閉じる（@Transactional 含む）。本 Controller は SecurityUtils によるユーザーID取得と
  * DTO ↔ Service の橋渡しのみを担う。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/representatives")
 @Tag(name = "村代表委任 (F17.1 Phase 2)", description = "村代表権限の委任 CRUD")

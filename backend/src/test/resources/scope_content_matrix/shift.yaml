@@ -1,0 +1,30 @@
+# CMP-261124-0159 PR-W5 シフト勤務制約（F03.5 v2）。権限あり=既存の認可どおり。権限なし=部外者と同一応答。
+# 個別制約（R-shift-1）は本人か ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN だけ。対象は MEMBER 本人（ADMIN は管理者の形で 200、MEMBER は本人で 200、
+# MANAGE_SHIFTS を持たないフィクスチャの DEPUTY_ADMIN は他人の制約なので WORK_CONSTRAINT_FORBIDDEN の 403）。MEMBER は本人経路のため
+# 公開チームの SUPPORTER 回帰（他人の制約として 403）の対象にしない（STATUS:200 で ALLOW 扱いを避ける）。
+# チームデフォルト（R-shift-2）は在籍者全員が読める。一覧（R-shift-3）は ADMIN だけ 200（DEPUTY_ADMIN・MEMBER は WORK_CONSTRAINT_FORBIDDEN）。
+# 本人経路の上限（非公開チームで MEMBER 未満の本人）は ShiftW5ScopeContentCapTest が単体で固定する。
+package: shift
+routes:
+  - id: R-shift-1
+    method: GET
+    path: /api/v1/shifts/teams/{teamId}/work-constraints/members/{userId}
+    params: { userId: "@member" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:200
+  - id: R-shift-2
+    method: GET
+    path: /api/v1/shifts/teams/{teamId}/work-constraints/default
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-shift-3
+    method: GET
+    path: /api/v1/shifts/teams/{teamId}/work-constraints
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403

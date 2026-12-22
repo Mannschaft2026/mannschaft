@@ -624,6 +624,7 @@ public class ScheduleAttendanceService {
                     .distinct()
                     .toList();
         } else {
+            // CMP-261124-0159 PR-N（F00 §20.5.4・AC-0159-38）: 非公開チームの出欠依頼はサポーター・ゲストへ送らない
             memberUserIds = userRoleRepository.findUserIdsByScope(scopeType, scopeId).stream()
                     .distinct()
                     .toList();

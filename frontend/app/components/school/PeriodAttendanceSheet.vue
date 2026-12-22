@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import type { CandidateItem, PeriodAttendanceEntry } from '~/types/school'
+import type { AttendanceStatus, PeriodAttendanceEntry, PeriodAttendanceResponse } from '~/types/school'
 
 interface PeriodEntry extends PeriodAttendanceEntry {
   displayName: string
-  dailyStatus: CandidateItem['dailyStatus']
-  previousPeriodStatus?: CandidateItem['previousPeriodStatus']
+  dailyStatus: AttendanceStatus | null
+  previousPeriodStatus?: AttendanceStatus
+  latestRecord?: PeriodAttendanceResponse | null
+  unrecorded?: boolean
 }
 
 const props = defineProps<{
   entries: PeriodEntry[]
   periodNumber: number
   date: string
-  candidates: CandidateItem[]
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
   change: [entries: PeriodEntry[]]
+  touch: [studentUserId: number]
 }>()
 
 const { t } = useI18n()
@@ -28,11 +31,13 @@ const STATUS_OPTIONS = [
 ]
 
 function updateEntry(index: number, patch: Partial<PeriodEntry>): void {
+  if (props.readonly) return
   const updated = props.entries.map((e, i) => (i === index ? { ...e, ...patch } : e))
   emit('change', updated)
+  emit('touch', props.entries[index]!.studentUserId)
 }
 
-function statusLabel(status: string | undefined): string {
+function statusLabel(status: AttendanceStatus | null | undefined): string {
   if (!status) return '—'
   return t(`school.attendance.status.${status}`)
 }
@@ -57,6 +62,9 @@ function statusLabel(status: string | undefined): string {
             <span class="font-semibold text-surface-800 dark:text-surface-100">
               {{ entry.displayName }}
             </span>
+            <span v-if="entry.unrecorded" class="ml-2 rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300" :data-testid="'period-row-' + entry.studentUserId + '-unrecorded'">
+              {{ $t('school.attendance.startCandidates.unrecorded') }}
+            </span>
             <div class="flex gap-3 mt-1 text-xs text-surface-500">
               <span>{{ $t('school.attendance.label.dailyStatus') }}: {{ statusLabel(entry.dailyStatus) }}</span>
               <span v-if="entry.previousPeriodStatus">
@@ -69,6 +77,7 @@ function statusLabel(status: string | undefined): string {
               v-for="opt in STATUS_OPTIONS"
               :key="opt.value"
               type="button"
+              :disabled="readonly"
               :data-testid="'period-row-' + entry.studentUserId + '-' + opt.value.toLowerCase()"
               class="px-2 py-1 rounded text-xs font-medium transition-colors"
               :class="
@@ -85,11 +94,18 @@ function statusLabel(status: string | undefined): string {
 
         <div class="mt-2">
           <InputText
+            :disabled="readonly"
             :model-value="entry.comment ?? ''"
             :placeholder="$t('school.attendance.label.comment')"
             class="w-full text-sm"
             @update:model-value="(v) => updateEntry(index, { comment: v || undefined })"
           />
+        </div>
+        <div v-if="entry.latestRecord" class="mt-3 rounded bg-amber-50 p-2 text-xs text-amber-900" :data-testid="'period-row-' + entry.studentUserId + '-latest'">
+          {{ $t('school.attendance.startCandidates.latestRecord') }}:
+          {{ statusLabel(entry.latestRecord.status) }}
+          <template v-if="entry.latestRecord.lateMinutes != null"> / {{ $t('school.attendance.period.lateMinutes', { minutes: entry.latestRecord.lateMinutes }) }}</template>
+          <template v-if="entry.latestRecord.comment"> / {{ entry.latestRecord.comment }}</template>
         </div>
       </div>
     </div>

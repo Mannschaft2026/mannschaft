@@ -2,6 +2,7 @@ package com.mannschaft.app.shift;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import org.mockito.ArgumentCaptor;
 import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
 import com.mannschaft.app.shift.dto.ShiftScheduleResponse;
@@ -11,6 +12,8 @@ import com.mannschaft.app.shift.entity.ShiftPositionEntity;
 import com.mannschaft.app.shift.entity.ShiftRequestEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
+import com.mannschaft.app.shift.event.ShiftPublishedEvent;
+import com.mannschaft.app.shift.event.ShiftUnarchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftChangeRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftAssignmentRepository;
 import com.mannschaft.app.shift.repository.ShiftPositionRepository;
@@ -18,6 +21,8 @@ import com.mannschaft.app.shift.repository.ShiftRequestRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shift.service.ShiftAutoAssignService;
+import com.mannschaft.app.shift.service.ShiftPublicationBudgetContext;
+import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.DisplayName;
@@ -61,6 +66,9 @@ class ShiftScheduleServiceTest {
 
     @Mock
     private ShiftScheduleRepository scheduleRepository;
+
+    @Mock
+    private ShiftPublicationReservationService publicationReservations;
 
     /**
      * CMP-260909-1445 で {@code ShiftScheduleService} に追加された依存。
@@ -418,7 +426,7 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新タイトル", null, null, null, null, null, null);
+                    "更新タイトル", null, null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(any(ShiftScheduleEntity.class))).willReturn(entity);
@@ -437,7 +445,7 @@ class ShiftScheduleServiceTest {
         void スケジュール更新_存在しない_BusinessException() {
             // Given
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新タイトル", null, null, null, null, null, null);
+                    "更新タイトル", null, null, null, null, null);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
@@ -452,7 +460,7 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity entity = createScheduleEntity();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
                     null, null, LocalDate.of(2026, 3, 10), LocalDate.of(2026, 3, 1),
-                    null, null, null);
+                    null, null);
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
 
             // When & Then
@@ -490,7 +498,7 @@ class ShiftScheduleServiceTest {
             // Given: findById で取得した id 採番済みの managed entity
             ShiftScheduleEntity existing = existingScheduleWithId();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    "更新後タイトル", null, null, null, null, null, null);
+                    "更新後タイトル", null, null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
 
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(existing));
@@ -521,7 +529,7 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity existing = existingScheduleWithId();
             UpdateShiftScheduleRequest req = new UpdateShiftScheduleRequest(
-                    null, "MONTHLY", null, null, null, null, null);
+                    null, "MONTHLY", null, null, null, null);
             ShiftScheduleResponse response = createScheduleResponse();
 
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(existing));
@@ -554,7 +562,7 @@ class ShiftScheduleServiceTest {
         void スケジュール論理削除_正常_softDeleteが呼ばれる() {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.saveAndFlush(entity)).willReturn(entity);
 
             // When
@@ -563,7 +571,7 @@ class ShiftScheduleServiceTest {
             // Then
             org.mockito.InOrder deletionOrder = org.mockito.Mockito.inOrder(
                     assignmentRepository, requestRepository, slotRepository, scheduleRepository);
-            deletionOrder.verify(scheduleRepository).findByIdForUpdate(SCHEDULE_ID);
+            deletionOrder.verify(scheduleRepository).findByIdForUpdateNoWait(SCHEDULE_ID);
             deletionOrder.verify(scheduleRepository).saveAndFlush(entity);
             deletionOrder.verify(assignmentRepository).softDeleteByScheduleId(SCHEDULE_ID);
             deletionOrder.verify(requestRepository).softDeleteByScheduleId(SCHEDULE_ID);
@@ -574,7 +582,7 @@ class ShiftScheduleServiceTest {
         @DisplayName("子の更新失敗時は後続の削除と予算取消イベントを実行しない")
         void 子の更新失敗時は後続の削除と予算取消イベントを実行しない() {
             ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(assignmentRepository.softDeleteByScheduleId(SCHEDULE_ID))
                     .willThrow(new IllegalStateException("子の更新失敗"));
 
@@ -591,7 +599,7 @@ class ShiftScheduleServiceTest {
         @DisplayName("スケジュール論理削除_存在しない_BusinessException")
         void スケジュール論理削除_存在しない_BusinessException() {
             // Given
-            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.empty());
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> shiftScheduleService.deleteSchedule(SCHEDULE_ID, USER_ID))
@@ -614,7 +622,7 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
                     .status(ShiftScheduleStatus.DRAFT).publishedAt(null).publishedBy(null).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -633,7 +641,7 @@ class ShiftScheduleServiceTest {
             ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
                     .status(ShiftScheduleStatus.COLLECTING).publishedAt(null).publishedBy(null).build();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -642,6 +650,7 @@ class ShiftScheduleServiceTest {
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
+            verify(publicationReservations, never()).hasActiveReservation(SCHEDULE_ID);
         }
 
         @Test
@@ -650,11 +659,11 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
                     .status(ShiftScheduleStatus.ADJUSTING).publishedAt(null).publishedBy(null).build();
+            ReflectionTestUtils.setField(entity, "id", SCHEDULE_ID);
             ShiftScheduleResponse response = createScheduleResponse();
-            com.mannschaft.app.shift.service.ShiftPublicationBudgetContext context =
-                    com.mannschaft.app.shift.service.ShiftPublicationBudgetContext.noSlots();
+            ShiftPublicationBudgetContext context = ShiftPublicationBudgetContext.noSlots();
             // CMP-261115-1821: 公開は親を FOR UPDATE してから枠を現在読み取りで読み直す
-            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(slotRepository.findByScheduleIdForShare(SCHEDULE_ID)).willReturn(List.of());
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
@@ -667,6 +676,45 @@ class ShiftScheduleServiceTest {
             assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.PUBLISHED);
             assertThat(entity.getPublishedAt()).isNotNull();
             assertThat(entity.getPublishedBy()).isEqualTo(USER_ID);
+            assertThat(entity.getPublicationGeneration()).isEqualTo(1L);
+            var requested = ArgumentCaptor.forClass(ShiftBudgetPublicationRequestedEvent.class);
+            verify(eventPublisher).publish(any(ShiftPublishedEvent.class));
+            verify(eventPublisher).publish(requested.capture());
+            assertThat(requested.getValue().executionId().version()).isEqualTo(7);
+            assertThat(requested.getValue().scheduleId()).isEqualTo(SCHEDULE_ID);
+            assertThat(requested.getValue().teamId()).isEqualTo(TEAM_ID);
+            assertThat(requested.getValue().triggeredByUserId()).isEqualTo(USER_ID);
+            assertThat(requested.getValue().publicationGenerationId()).isEqualTo(1L);
+            assertThat(requested.getValue().occurredAtInstant()).isEqualTo(wallClock.instant());
+        }
+
+        @Test
+        @DisplayName("アーカイブ解除の新世代で確実配信を一度発行し、公開通知は発行しない")
+        void アーカイブ解除は新世代の予算依頼と既存の解除イベントを発行する() {
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .status(ShiftScheduleStatus.ARCHIVED).publicationGeneration(4L).build();
+            ReflectionTestUtils.setField(entity, "id", SCHEDULE_ID);
+            ShiftPublicationBudgetContext context = ShiftPublicationBudgetContext.noSlots();
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(slotRepository.findByScheduleIdForShare(SCHEDULE_ID)).willReturn(List.of());
+            given(scheduleRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
+
+            shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context);
+            assertThatThrownBy(() -> shiftScheduleService.unarchiveSchedule(SCHEDULE_ID, USER_ID, context))
+                    .isInstanceOfSatisfying(BusinessException.class, failure ->
+                            assertThat(failure.getErrorCode()).isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
+
+            var requested = ArgumentCaptor.forClass(ShiftBudgetPublicationRequestedEvent.class);
+            verify(eventPublisher).publish(any(ShiftUnarchivedEvent.class));
+            verify(eventPublisher, never()).publish(any(ShiftPublishedEvent.class));
+            verify(eventPublisher).publish(requested.capture());
+            assertThat(requested.getValue().executionId().version()).isEqualTo(7);
+            assertThat(requested.getValue().scheduleId()).isEqualTo(SCHEDULE_ID);
+            assertThat(requested.getValue().teamId()).isEqualTo(TEAM_ID);
+            assertThat(requested.getValue().triggeredByUserId()).isEqualTo(USER_ID);
+            assertThat(requested.getValue().publicationGenerationId()).isEqualTo(5L);
+            assertThat(requested.getValue().occurredAtInstant()).isEqualTo(wallClock.instant());
         }
 
         @Test
@@ -675,7 +723,7 @@ class ShiftScheduleServiceTest {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
             ShiftScheduleResponse response = createScheduleResponse();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
             given(scheduleRepository.save(entity)).willReturn(entity);
             given(shiftMapper.toScheduleResponse(entity)).willReturn(response);
 
@@ -691,7 +739,7 @@ class ShiftScheduleServiceTest {
         void ステータス遷移_DRAFT_BusinessException() {
             // Given
             ShiftScheduleEntity entity = createScheduleEntity();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, "DRAFT", USER_ID))
@@ -700,14 +748,50 @@ class ShiftScheduleServiceTest {
                             .isEqualTo(ShiftErrorCode.INVALID_SCHEDULE_STATUS));
         }
 
+        @Test
+        @DisplayName("公開取消_PUBLISHED→ADJUSTING_消化取消イベントを取り消した世代で出し公開日時は残す（CMP-260910-1812）")
+        void 公開取消は消化取消イベントを出し公開日時を残す() {
+            ShiftScheduleEntity entity = createScheduleEntity().toBuilder()
+                    .publishedBy(USER_ID).publicationGeneration(4L).build();
+            LocalDateTime publishedAt = entity.getPublishedAt();
+            given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(scheduleRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toScheduleResponse(entity)).willReturn(createScheduleResponse());
+
+            shiftScheduleService.transitionStatus(SCHEDULE_ID, "ADJUSTING", 99L);
+
+            assertThat(entity.getStatus()).isEqualTo(ShiftScheduleStatus.ADJUSTING);
+            assertThat(entity.getPublishedAt()).as("公開日時は残す").isEqualTo(publishedAt);
+            assertThat(entity.getPublishedBy()).as("公開者は残す").isEqualTo(USER_ID);
+            assertThat(entity.getPublicationGeneration()).as("世代は再公開で進める（取消では進めない）").isEqualTo(4L);
+            ArgumentCaptor<com.mannschaft.app.common.event.DomainEvent> captor =
+                    ArgumentCaptor.forClass(com.mannschaft.app.common.event.DomainEvent.class);
+            verify(eventPublisher).publish(captor.capture());
+            assertThat(captor.getAllValues()).singleElement()
+                    .isInstanceOfSatisfying(com.mannschaft.app.shift.event.ShiftScheduleClosedEvent.class, e -> {
+                        assertThat(e.getScheduleId()).isEqualTo(entity.getId());
+                        assertThat(e.getTeamId()).isEqualTo(TEAM_ID);
+                        assertThat(e.getActorUserId()).isEqualTo(99L);
+                        assertThat(e.getReason())
+                                .isEqualTo(com.mannschaft.app.shift.event.ShiftScheduleCloseReason.UNPUBLISHED);
+                        assertThat(e.getPublicationGeneration()).isEqualTo(4L);
+                    });
+            org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, hourlyRateVerifier);
+        }
+
         @ParameterizedTest(name = "{0} → {1}: 保存・公開確認・関連依頼・イベントを実行しない")
-        @CsvSource({"DRAFT,ARCHIVED", "PUBLISHED,ADJUSTING"})
+        @CsvSource({"DRAFT,ARCHIVED", "PUBLISHED,COLLECTING", "ARCHIVED,ADJUSTING"})
         void 不許可遷移は外部副作用を呼ばない(ShiftScheduleStatus from, ShiftScheduleStatus to) {
             ShiftScheduleEntity entity = createScheduleEntity().toBuilder().status(from).build();
             var publishedAt = entity.getPublishedAt();
             var publishedBy = entity.getPublishedBy();
             var version = entity.getVersion();
-            given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            if (to == ShiftScheduleStatus.ARCHIVED || to == ShiftScheduleStatus.ADJUSTING) {
+                given(scheduleRepository.findByIdForUpdateNoWait(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            } else {
+                given(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            }
+
             // REDでも保存戻り値null由来のNPEにせず、旧実装の不許可遷移成立を観測する。
             org.mockito.Mockito.lenient().when(scheduleRepository.save(entity)).thenReturn(entity);
 
@@ -721,6 +805,26 @@ class ShiftScheduleServiceTest {
             assertThat(entity.getPublishedBy()).isEqualTo(publishedBy);
             verify(scheduleRepository, never()).save(any());
             org.mockito.Mockito.verifyNoInteractions(autoAssignService, changeRequestRepository, eventPublisher, shiftMapper);
+        }
+
+        /**
+         * CMP-261004-1820: 未定義の status 文字列は 500 ではなく入力エラー（COMMON_001・field=status）にする。
+         * 変換は親ロック取得より前に行い、DB・イベント・公開確認へ一切触れない。
+         */
+        @ParameterizedTest(name = "status=\"{0}\" は COMMON_001 field=status")
+        @org.junit.jupiter.params.provider.NullSource
+        @org.junit.jupiter.params.provider.ValueSource(strings = {
+                "INVALID", "", " ", "published", "COLLECTING ", " COLLECTING", "1", "COLLECTING,ADJUSTING"})
+        void 未定義statusは入力エラーで副作用なし(String status) {
+            assertThatThrownBy(() -> shiftScheduleService.transitionStatus(SCHEDULE_ID, status, USER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class, ex -> {
+                        assertThat(ex.getErrorCode()).isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);
+                        assertThat(ex.getFieldErrors()).singleElement()
+                                .satisfies(fe -> assertThat(fe.getField()).isEqualTo("status"));
+                    });
+
+            org.mockito.Mockito.verifyNoInteractions(scheduleRepository, autoAssignService, changeRequestRepository,
+                    eventPublisher, shiftMapper, hourlyRateVerifier);
         }
     }
 

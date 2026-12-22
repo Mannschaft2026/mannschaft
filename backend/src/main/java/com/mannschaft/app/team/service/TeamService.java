@@ -10,7 +10,6 @@ import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.event.TeamArchivedEvent;
 import com.mannschaft.app.team.event.TeamCreatedEvent;
 import com.mannschaft.app.team.event.TeamDeletedEvent;
-import com.mannschaft.app.team.event.TeamRestoredEvent;
 import com.mannschaft.app.team.event.TeamMemberRemovedEvent;
 import com.mannschaft.app.team.event.TeamUnarchivedEvent;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -37,6 +36,7 @@ import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
+import com.mannschaft.app.membership.query.ScopeMemberCountSql;
 import com.mannschaft.app.membership.service.ScopeMemberCalendarSettingService;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
@@ -78,6 +78,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
  * チーム管理サービス。チームのCRUD・アーカイブ・メンバー一覧・SUPPORTER管理を提供する。
@@ -148,6 +149,9 @@ public class TeamService {
     // TODO: teamドメインがroleドメイン(RoleRepository/UserRoleRepository)・socialドメイン(TeamFriendRepository)・membershipドメイン(MembershipRepository/MembershipService)・shiftドメイン(TeamShiftSettingsService)をまたいでいる。将来はTeamCreatedEventで分離予定
     @CacheEvict(value = "team-search", allEntries = true)
     public ApiResponse<TeamResponse> createTeam(Long userId, CreateTeamRequest req) {
+        // 運営アカウント（SYSTEM_ADMIN）はチームを作って所属（ADMIN）できない（戦役 Z-A PR2）。
+        // 判定は TeamController が取引の外で済ませる（team の取引を role へ越境させない。D-3T）。
+        PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         // CMP-260901-1538 柱③-A: チーム名の重複も組織と同様、409（候補一覧＋fingerprint）で
         // 確認を求める二段方式とする（従来チーム側には重複チェック自体が存在しなかった）。
         // 検分 P1-2 是正: 「候補再計算 → 作成」の全体をアドバイザリロック保持中に実行する
@@ -187,10 +191,10 @@ public class TeamService {
                         // 並行作成で採番直後に同じ slug を取られた場合（事前確認とINSERTの間）。同一トランザクションは
                         // 破棄されるため同一 TX 内の再採番はできない（REQUIRES_NEW で team だけ別コミットすると、後続の
                         // 書込失敗で孤児チームが残り原子性が崩れる）。500 ではなく 409 で再試行を促す。
-                        // 指定 slug の衝突は TEAM_062、自動採番分の競合は TEAM_073。
+                        // 指定 slug の衝突は TEAM_062、自動採番分の競合は TEAM_075。
                         if (SlugAllocator.isUniqueViolation(e, "uq_teams_slug")) {
                             boolean userSpecified = SlugValidator.isProvided(req.getSlug());
-                            throw new BusinessException(userSpecified ? TeamErrorCode.TEAM_062 : TeamErrorCode.TEAM_073);
+                            throw new BusinessException(userSpecified ? TeamErrorCode.TEAM_062 : TeamErrorCode.TEAM_075);
                         }
                         throw e;
                     }
@@ -276,6 +280,23 @@ public class TeamService {
     }
 
     /**
+     * スラッグからチームの内部 ID を引く（論理削除済みは除く。ライフサイクル状態は問わない）。
+     *
+     * <p>他ドメイン（cms）が TeamRepository を直接注入せず、
+     * 本 Service 経由でスラッグを内部 ID へ解決するための窓口（番人 D-5・D-3）。
+     * 判定条件は {@code findBySlugAndDeletedAtIsNull} と同一。</p>
+     *
+     * @param slug チームのスラッグ
+     * @return チームの内部 ID。不在・論理削除済み・slug が null なら空
+     */
+    public Optional<Long> findIdBySlug(String slug) {
+        if (slug == null) {
+            return Optional.empty();
+        }
+        return teamRepository.findBySlugAndDeletedAtIsNull(slug).map(e -> e.getId());
+    }
+
+    /**
      * F06.4 公開活動記録: 他ドメインが「このチームは匿名公開してよいか」を判定するための横断 SPI。
      *
      * <p>公開コンテンツ（活動記録など）を匿名公開する経路は、コンテンツ自身が PUBLIC でも
@@ -345,6 +366,32 @@ public class TeamService {
         return teamRepository.findById(teamId)
                 .map(team -> new TeamSummary(
                         team.getName(), team.getArchivedAt() != null));
+    }
+
+    /**
+     * 論理削除済みを含めて、チーム名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
+     *
+     * <p>会費の通知（CMP-261203-1520）が、チーム削除をきっかけにした通知でも団体名を出すために使う
+     * （{@link #findTeamSummary(Long)} は {@code @SQLRestriction} で削除済みを返さない）。
+     * 通常の存在確認・認可には使わない。行が無ければ空。</p>
+     *
+     * @param teamId チーム ID
+     * @return 名前と終了状態。行が無ければ空
+     */
+    @Transactional(readOnly = true)
+    public java.util.Optional<TeamClosureSummary> findTeamClosureSummaryIncludingDeleted(Long teamId) {
+        return teamRepository.findByIdIncludingDeleted(teamId)
+                .map(team -> new TeamClosureSummary(
+                        team.getName(), team.getArchivedAt() != null || team.getDeletedAt() != null));
+    }
+
+    /**
+     * チームの名前と終了状態（他ドメイン公開用）。
+     *
+     * @param name   チーム表示名
+     * @param closed アーカイブ済みまたは論理削除済みか
+     */
+    public record TeamClosureSummary(String name, boolean closed) {
     }
 
     /**
@@ -420,11 +467,14 @@ public class TeamService {
      *
      * <p>Phase 4-E: Valkey にて 10 分キャッシュ。更新・削除時に自動無効化される。</p>
      */
-    @Cacheable(value = "team-detail", key = "#slug")
+    @Cacheable(value = "team-detail", keyGenerator = "detailCacheKeyGenerator")
     public ApiResponse<TeamResponse> getTeam(String slug) {
         TeamEntity team = findTeamBySlugOrThrow(slug);
         Long teamId = team.getId();
-        int memberCount = (int) userRoleRepository.countByTeamId(teamId);
+        List<Long> scopeIds = new ArrayList<>(1);
+        scopeIds.add(teamId);
+        int memberCount = ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(scopeIds))
+                .getOrDefault(teamId, 0L).intValue();
         long teamFriendCount = teamFriendRepository.countFriendsByTeamId(teamId);
         // F00.5 Phase 5: SUPPORTER カウントを memberships 経由に切替
         long supporterCount = membershipRepository.countActiveByScopeAndRoleKind(
@@ -467,14 +517,14 @@ public class TeamService {
      * <p>ベーススラッグが使用済み（現役・論理削除済み・履歴予約。論理削除済みは永久予約）の場合は
      * 数値サフィックス (-1, -2, ...)、それでも埋まっていればランダムサフィックスで一意化する。
      * 日本語名など固定の {@code "team"} に落ちる名称は同時作成の衝突を避けるためランダムサフィックスを先に使う。
-     * 採番を諦める場合は {@code TEAM_073}（409）で、500 にしない。</p>
+     * 採番を諦める場合は {@code TEAM_075}（409）で、500 にしない。</p>
      *
      * @param name チーム名
      * @return 一意なスラッグ
-     * @throws BusinessException 採番できなかった場合（TEAM_073）
+     * @throws BusinessException 採番できなかった場合（TEAM_075）
      */
     public String createUniqueSlug(String name) {
-        return SlugAllocator.allocate(SlugGenerator.generate(name), this::isSlugReserved, TeamErrorCode.TEAM_073);
+        return SlugAllocator.allocate(SlugGenerator.generate(name), this::isSlugReserved, TeamErrorCode.TEAM_075);
     }
 
     /**
@@ -533,7 +583,7 @@ public class TeamService {
                     } catch (DataIntegrityViolationException e) {
                         // 呼び出し元（ProvisioningService）が自動採番した slug の競合。再採番は呼び出し側の再試行に委ねる。
                         if (SlugAllocator.isUniqueViolation(e, "uq_teams_slug")) {
-                            throw new BusinessException(TeamErrorCode.TEAM_073);
+                            throw new BusinessException(TeamErrorCode.TEAM_075);
                         }
                         throw e;
                     }
@@ -855,6 +905,9 @@ public class TeamService {
         // 当該チームの PENDING（申請・招待の両方向）を同じトランザクションで削除し、相手側（組織 ADMIN）へ取消を予約する。
         // ACTIVE は残す（既存のアーカイブ規則どおり）
         teamOrgLifecycleCleanupService.cancelPendingOfArchivedTeam(team.getId(), team.getName());
+        // 会費契約の期末解約のきっかけ（CMP-261203-1520）。アーカイブ中のチームは会費の受益者適格を満たさない。
+        // 加盟の片付けは上で同期済みだが、TeamOrgLifecycleListener が同じ片付けを状態から冪等に呼び直すだけで害はない。
+        eventPublisher.publishEvent(new TeamArchivedEvent(teamId));
         log.info("チームアーカイブ完了: teamId={}", teamId);
     }
 
@@ -959,7 +1012,7 @@ public class TeamService {
         // ヒット数に依らず 3 本に抑える。結果に現れないチームは 0 件として扱う（是正前の COUNT と同じ）。
         List<Long> teamIds = page.getContent().stream().map(TeamEntity::getId).toList();
         Map<Long, Long> memberCounts = teamIds.isEmpty()
-                ? Map.of() : toCountMap(userRoleRepository.countGroupByTeamIdIn(teamIds));
+                ? Map.of() : ScopeMemberCountSql.toCountMap(teamRepository.countLiveMembersByScopeIds(teamIds));
         Map<Long, Long> friendCounts = teamIds.isEmpty()
                 ? Map.of() : toCountMap(teamFriendRepository.countFriendsGroupByTeamIdIn(teamIds));
         // F00.5 Phase 5: SUPPORTER カウントを memberships 経由に切替
@@ -1002,7 +1055,7 @@ public class TeamService {
      * <p>設計書: docs/features/F00.5_membership_basis.md §7 / §13.6.4</p>
      */
     public PagedResponse<MemberResponse> getMembers(Long teamId, Pageable pageable) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         // F00.5 Phase 3: MemberQueryDispatcher 経由で memberships 参照に完全切替
         //
@@ -1016,6 +1069,15 @@ public class TeamService {
         // ページ位置で切り出してから hydrate で表示名・アバターを 1 クエリで解決する。
         // 色解決もページ内のユーザーに限定する。API のレスポンス形状・並び順・総件数は不変。
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         long totalElements = identities.size();
         int page = pageable.isPaged() ? pageable.getPageNumber() : 0;
         int size = pageable.isPaged() ? pageable.getPageSize() : (int) totalElements;
@@ -1071,9 +1133,18 @@ public class TeamService {
      * @return チームの全メンバー（並び順は {@link #getMembers} と同一）
      */
     public List<MemberResponse> getAllMembers(Long teamId) {
-        findTeamOrThrow(teamId);
+        TeamEntity team = findTeamOrThrow(teamId);
 
         var identities = memberQueryDispatcher.queryMemberIdentities(teamId, ScopeType.TEAM, null);
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9・F01.2 02 メンバー数）: 一覧の母集団は user_roles ∪ memberships のため、
+        // 非公開チーム（MEMBERS_AND_ABOVE）では在籍を失ってロールだけが残った人（元管理者・GUEST）も載り、他人の名前・ロールを
+        // 見せていた。非公開チームでは在籍中の人（memberships の離脱していない行）だけに絞る（人数の数え方 ScopeMemberCountSql と同じ定義）。
+        // 在籍者は 1 回で引く（N+1 にしない）。公開側のチームは本戦役前と同一。
+        if (team.getVisibility() == TeamEntity.Visibility.MEMBERS_AND_ABOVE) {
+            java.util.Set<Long> enrolled = new java.util.HashSet<>(
+                    membershipService.getActiveMemberUserIds(ScopeType.TEAM, teamId));
+            identities = identities.stream().filter(identity -> enrolled.contains(identity.userId())).toList();
+        }
         var memberDtos = memberQueryDispatcher.hydrate(identities);
         var colorsByUserId = scopeMemberCalendarSettingService.resolveColors(
                 ScopeType.TEAM, teamId, memberDtos.stream().map(dto -> dto.userId()).toList());
@@ -1087,44 +1158,6 @@ public class TeamService {
                         dto.joinedAt(),
                         colorsByUserId.get(dto.userId())))
                 .toList();
-    }
-
-    /**
-     * SUPPORTERとしてチームをフォローする（自己登録）。
-     *
-     * <p>F00.5 Phase 5: memberships への書き込みに切替。MembershipService.join() 経由で
-     * 冪等性保証・イベント発火を一本化する。</p>
-     */
-    @Transactional
-    // TODO: teamドメインとmembershipドメイン(MembershipRepository/MembershipService)をまたいでいる。将来はTeamFollowRequestedEventで分離予定
-    @Caching(evict = {
-            @CacheEvict(value = "team-detail", allEntries = true),
-            @CacheEvict(value = "team-search", allEntries = true)
-    })
-    public void followTeam(Long userId, Long teamId) {
-        findTeamOrThrow(teamId);
-
-        // ブロックチェック
-        if (teamBlockRepository.existsByTeamIdAndUserId(teamId, userId)) {
-            throw new BusinessException(TeamErrorCode.TEAM_004);
-        }
-
-        // 重複チェック（memberships に既にアクティブな SUPPORTER がいる場合）
-        if (membershipRepository.existsActiveByUserAndScopeAndRoleKind(
-                userId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER)) {
-            throw new BusinessException(TeamErrorCode.TEAM_003);
-        }
-
-        // F00.5 Phase 5: memberships に SUPPORTER として入会
-        MembershipCreateRequest req = new MembershipCreateRequest();
-        req.setUserId(userId);
-        req.setScopeType(ScopeType.TEAM);
-        req.setScopeId(teamId);
-        req.setRoleKind(RoleKind.SUPPORTER);
-        req.setSource("SELF_FOLLOW");
-        membershipService.join(req);
-
-        log.info("チームフォロー完了: userId={}, teamId={}", userId, teamId);
     }
 
     /**
@@ -1173,10 +1206,8 @@ public class TeamService {
         List<Long> organizationIds = memberships.stream().map(TeamOrgMembershipEntity::getOrganizationId).toList();
         Map<Long, OrganizationEntity> organizations = new HashMap<>();
         organizationRepository.findAllById(organizationIds).forEach(o -> organizations.put(o.getId(), o));
-        Map<Long, Long> memberCounts = new HashMap<>();
-        for (Object[] row : userRoleRepository.countGroupByOrganizationIdIn(organizationIds)) {
-            memberCounts.put((Long) row[0], (Long) row[1]);
-        }
+        Map<Long, Long> memberCounts = ScopeMemberCountSql.toCountMap(
+                teamOrgMembershipRepository.countLiveOrganizationMembersByScopeIds(organizationIds));
 
         List<TeamOrgMembershipSummary> result = new ArrayList<>(memberships.size());
         for (TeamOrgMembershipEntity m : memberships) {
@@ -1194,40 +1225,6 @@ public class TeamService {
                     m.getGroupId()));
         }
         return result;
-    }
-
-    /**
-     * 論理削除済みチームを復元する（SYSTEM_ADMIN専用）。
-     */
-    @Transactional
-    @Caching(evict = {
-            @CacheEvict(value = "team-detail", allEntries = true),
-            @CacheEvict(value = "team-search", allEntries = true),
-            // issue #2496: 論理削除の復元は @SQLRestriction("deleted_at IS NULL") の効き方が反転するため、
-            // teamFriendList も失効させる必要がある。
-            // deleteTeam で全消し → TTL(30分) の間に誰かが一覧を引くと toView の .orElse(null) により
-            // friendTeamName = null がキャッシュされる → restoreTeam しても失効しなければ
-            // 復元後もフレンド名が空欄のまま最大 30 分表示され続ける。
-            @CacheEvict(value = "teamFriendList", allEntries = true)
-    })
-    public void restoreTeam(Long teamId, Long userId) {
-        TeamEntity team = teamRepository.findByIdIncludingDeletedForUpdate(teamId)
-                .orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_001));
-        // ロッキングリードで同時復元を直列化する。片付けは永続化コンテキストをクリアするため旧値を先に捕捉する。
-        java.time.LocalDateTime originallyDeletedAt = team.getDeletedAt();
-        if (originallyDeletedAt == null) {
-            throw new BusinessException(TeamErrorCode.TEAM_006);
-        }
-        // F01.2.1 §4.5: 論理削除の片付け（加盟の PENDING・ACTIVE と制限）がまだ済んでいなければ、復元の前に同じ tx で済ませる
-        // （チーム行のロックの下で状態を確かめる。復元で削除前の加盟を戻さない。済んでいれば何もしない）
-        teamOrgLifecycleCleanupService.cleanUpTeam(teamId);
-        int updated = teamRepository.restoreById(teamId);
-        if (updated == 0) {
-            throw new BusinessException(TeamErrorCode.TEAM_006);
-        }
-        eventPublisher.publishEvent(new TeamRestoredEvent(userId, teamId,
-                originallyDeletedAt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
-        log.info("チーム復元完了: teamId={}", teamId);
     }
 
     /** SYSTEM_ADMIN認可後の復元経路専用。通常のresolveTeamIdの生存・ACTIVE条件は変えない。 */

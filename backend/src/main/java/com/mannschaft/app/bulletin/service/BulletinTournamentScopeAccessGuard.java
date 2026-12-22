@@ -48,6 +48,8 @@ public class BulletinTournamentScopeAccessGuard {
     private final BulletinThreadRepository threadRepository;
     private final BulletinReplyRepository replyRepository;
     private final BulletinAttachmentRepository attachmentRepository;
+    /** 範囲外スコープ（村・大会）のスレッドを閉鎖中に塞ぐ（陣 A3-5）。閲覧判定の後に呼ぶ。 */
+    private final BulletinThreadScopeGate scopeGate;
 
     /**
      * 既読者一覧の参照水準。大会スコープのスレッドでのみ返す。
@@ -101,20 +103,24 @@ public class BulletinTournamentScopeAccessGuard {
     public void checkThreadView(Long threadId, Long userId) {
         BulletinThreadEntity thread = findThreadOrThrow(threadId, BulletinErrorCode.THREAD_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return;
         }
         contactSpaceAccessGate.requireView(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, BulletinErrorCode.THREAD_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId);
     }
 
     /** スレッドへの投稿・管理を要求する（priority・pin・lock・archive・返信投稿）。 */
     public void checkThreadPost(Long threadId, Long userId) {
         BulletinThreadEntity thread = findThreadOrThrow(threadId, BulletinErrorCode.THREAD_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return;
         }
         contactSpaceAccessGate.requirePost(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, BulletinErrorCode.THREAD_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId);
     }
 
     /**
@@ -124,11 +130,13 @@ public class BulletinTournamentScopeAccessGuard {
     public void checkThreadAuthorOrPost(Long threadId, Long userId) {
         BulletinThreadEntity thread = findThreadOrThrow(threadId, BulletinErrorCode.THREAD_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId, thread.getAuthorId());
             return;
         }
         contactSpaceAccessGate.requireAuthorOrPost(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, isSameUser(thread.getAuthorId(), userId),
                 BulletinErrorCode.THREAD_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId, thread.getAuthorId());
     }
 
     /**
@@ -139,11 +147,13 @@ public class BulletinTournamentScopeAccessGuard {
     public ReadersAccess checkThreadReaders(Long threadId, Long userId) {
         BulletinThreadEntity thread = findThreadOrThrow(threadId, BulletinErrorCode.THREAD_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return null;
         }
         ContactAccessLevel level = contactSpaceAccessGate.requireViewResolvingLevel(
                 toContactScope(thread.getScopeType()), thread.getScopeId(), ContactSpaceKind.BULLETIN, userId,
                 BulletinErrorCode.THREAD_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId);
         return new ReadersAccess(level == ContactAccessLevel.POST);
     }
 
@@ -156,10 +166,12 @@ public class BulletinTournamentScopeAccessGuard {
         BulletinReplyEntity reply = findReplyOrThrow(replyId);
         BulletinThreadEntity thread = findParentThreadOrThrow(reply);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return;
         }
         contactSpaceAccessGate.requirePost(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, BulletinErrorCode.REPLY_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId);
     }
 
     /**
@@ -172,12 +184,14 @@ public class BulletinTournamentScopeAccessGuard {
         BulletinReplyEntity reply = findReplyOrThrow(replyId);
         BulletinThreadEntity t = findParentThreadOrThrow(reply);
         if (!isTournamentScope(t.getScopeType())) {
+            scopeGate.requireOpenForViewer(t, userId, reply.getAuthorId());
             return;
         }
         boolean isAuthor = isSameUser(reply.getAuthorId(), userId);
         boolean lockedEdit = update && Boolean.TRUE.equals(t.getIsLocked());
         contactSpaceAccessGate.requireAuthorOrPost(toContactScope(t.getScopeType()), t.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, isAuthor && !lockedEdit, BulletinErrorCode.REPLY_NOT_FOUND);
+        scopeGate.requireOpenForViewer(t, userId, reply.getAuthorId());
     }
 
     // ========================================================================
@@ -207,10 +221,12 @@ public class BulletinTournamentScopeAccessGuard {
             thread = findParentThreadOrThrow(reply);
         }
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return;
         }
         contactSpaceAccessGate.requireView(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, notFound);
+        scopeGate.requireOpenForViewer(thread, userId);
     }
 
     // ========================================================================
@@ -228,10 +244,12 @@ public class BulletinTournamentScopeAccessGuard {
         BulletinThreadEntity thread = resolveAttachmentTarget(targetType, targetId,
                 BulletinErrorCode.ATTACHMENT_TARGET_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId);
             return;
         }
         contactSpaceAccessGate.requirePost(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, BulletinErrorCode.ATTACHMENT_TARGET_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId);
     }
 
     /**
@@ -245,11 +263,13 @@ public class BulletinTournamentScopeAccessGuard {
         BulletinThreadEntity thread = resolveAttachmentTarget(attachment.getTargetType(), attachment.getTargetId(),
                 BulletinErrorCode.ATTACHMENT_NOT_FOUND);
         if (!isTournamentScope(thread.getScopeType())) {
+            scopeGate.requireOpenForViewer(thread, userId, attachment.getCreatedBy());
             return;
         }
         contactSpaceAccessGate.requireAuthorOrPost(toContactScope(thread.getScopeType()), thread.getScopeId(),
                 ContactSpaceKind.BULLETIN, userId, isSameUser(attachment.getCreatedBy(), userId),
                 BulletinErrorCode.ATTACHMENT_NOT_FOUND);
+        scopeGate.requireOpenForViewer(thread, userId, attachment.getCreatedBy());
     }
 
     // ========================================================================

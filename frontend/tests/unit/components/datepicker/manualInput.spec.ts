@@ -35,13 +35,18 @@ async function typeInto(input: HTMLInputElement, text: string): Promise<void> {
   }
 }
 
-async function mountPicker(dateFormat = 'yy/mm/dd', selectionMode = 'single') {
+async function mountPicker(
+  dateFormat = 'yy/mm/dd',
+  selectionMode = 'single',
+  bounds: { minDate?: Date; maxDate?: Date } = {},
+) {
   const wrapper = mount(DatePicker, {
     attachTo: document.body,
     props: {
       modelValue: null,
       dateFormat,
       selectionMode,
+      ...bounds,
       'onUpdate:modelValue': (value: Date | null) => {
         void wrapper.setProps({ modelValue: value })
       },
@@ -153,6 +158,32 @@ describe('DatePicker 手入力 — 範囲選択・複数選択の区切りを潰
     expect(formattedList(wrapper.props('modelValue'))).toEqual(['2026/09/01', '2026/09/30'])
     wrapper.unmount()
   }, 30000)
+
+  it('multiple: 1日だけが選択範囲外の入力は既存の選択を変更しない', async () => {
+    const { wrapper, input } = await mountPicker('yy/mm/dd', 'multiple', {
+      minDate: new Date(2026, 8, 1),
+      maxDate: new Date(2026, 8, 30),
+    })
+    try {
+      await typeInto(input, '2026/09/01, 2026/09/30')
+      expect(formattedList(wrapper.props('modelValue'))).toEqual(['2026/09/01', '2026/09/30'])
+      await wrapper.get('input').setValue('2026/09/01, 2026/10/01')
+      expect(formattedList(wrapper.props('modelValue'))).toEqual(['2026/09/01', '2026/09/30'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('multiple: 後続の日付が無効なら先頭の日付だけを確定しない', async () => {
+    const { wrapper, input } = await mountPicker('yy/mm/dd', 'multiple')
+    try {
+      await typeInto(input, '2026/09/01, 2026/09/30')
+      await wrapper.get('input').setValue('2026/09/01, 2026/09/')
+      expect(formattedList(wrapper.props('modelValue'))).toEqual(['2026/09/01', '2026/09/30'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
 
   it('multiple: dateFormat が yy-mm-dd の欄にスラッシュ区切りで打っても受理する', async () => {
     const { wrapper, input } = await mountPicker('yy-mm-dd', 'multiple')

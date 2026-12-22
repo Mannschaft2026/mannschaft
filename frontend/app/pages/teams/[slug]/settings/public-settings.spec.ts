@@ -22,6 +22,14 @@ const state = vi.hoisted(() => ({
   handleApiError: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'private-scope' } }))
+// useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
+// happy-dom 環境は Nuxt アプリが無いので、useScopeNotFound が使う useState をキー単位の ref で代替する
+const nuxtStates = vi.hoisted(() => new Map<string, unknown>())
+mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
+  if (!nuxtStates.has(key)) nuxtStates.set(key, ref(init?.()))
+  return nuxtStates.get(key)
+})
 mockNuxtImport('usePublicApi', () => () => state)
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: ref(state.allowed),
@@ -58,6 +66,7 @@ async function mountPage(scope: 'team' | 'organization') {
         ],
         stubs: {
           SlugRenameField: true,
+          BackButton: true,
           PageLoading: true,
           Button: {
             props: ['label', 'type'],
@@ -115,6 +124,11 @@ for (const scope of ['team', 'organization'] as const) {
         (wrapper.get('[data-testid="toggle-timeline-posts-public"]').element as HTMLInputElement)
           .checked,
       ).toBe(true)
+    })
+    it('設定ハブへ戻る導線がある（ハブから入った画面を行き止まりにしない）', async () => {
+      const wrapper = await mountPage(scope)
+      const prefix = scope === 'team' ? '/teams' : '/organizations'
+      expect(wrapper.find('back-button-stub').attributes('to')).toBe(`${prefix}/private-scope/admin/settings`)
     })
     it('SYSTEM_ADMIN単独も既存isAdminOrDeputy許可で管理GETと設定フォームを利用できる', async () => {
       state.roleName = 'SYSTEM_ADMIN'

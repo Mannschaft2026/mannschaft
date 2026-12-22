@@ -21,9 +21,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,37 +55,54 @@ class StandingsQueryServiceTest {
      * フィルタが効いて不可視大会が除外される挙動は {@code StandingsQueryServiceVisibilityTest}（B-2b 番人）で担保する。
      */
     private void allowAllTournaments() {
-        when(contentVisibilityChecker.canView(eq(ReferenceType.TOURNAMENT), any(), any()))
-                .thenReturn(true);
+        when(contentVisibilityChecker.filterAccessible(eq(ReferenceType.TOURNAMENT), any(), any()))
+                .thenAnswer(inv -> new HashSet<>(inv.<Collection<Long>>getArgument(1)));
+    }
+
+    /** 一括取得系 Repository を固定する（division / tournament / standing）。 */
+    private void stubBulk(List<TournamentDivisionEntity> divisions,
+                          List<TournamentEntity> tournaments,
+                          List<TournamentStandingEntity> standings) {
+        when(divisionRepository.findAllById(any())).thenReturn(divisions);
+        if (tournaments != null) {
+            when(tournamentRepository.findAllById(any())).thenReturn(tournaments);
+        }
+        when(standingRepository.findByParticipantIdIn(any())).thenReturn(standings);
     }
 
     // ---- テスト用ヘルパー ----
 
     /** 参加エンティティをリフレクション経由で生成するヘルパー */
     private TournamentParticipantEntity buildParticipant(Long id, Long divisionId, Long teamId) {
-        return TournamentParticipantEntity.builder()
+        TournamentParticipantEntity p = TournamentParticipantEntity.builder()
                 .divisionId(divisionId)
                 .teamId(teamId)
                 .build();
+        ReflectionTestUtils.setField(p, "id", id);
+        return p;
     }
 
     /** ディビジョンエンティティをビルダーで生成するヘルパー */
-    private TournamentDivisionEntity buildDivision(Long tournamentId, String name) {
-        return TournamentDivisionEntity.builder()
+    private TournamentDivisionEntity buildDivision(Long id, Long tournamentId, String name) {
+        TournamentDivisionEntity d = TournamentDivisionEntity.builder()
                 .tournamentId(tournamentId)
                 .name(name)
                 .build();
+        ReflectionTestUtils.setField(d, "id", id);
+        return d;
     }
 
     /** 大会エンティティをビルダーで生成するヘルパー */
-    private TournamentEntity buildTournament(Long orgId, String name, String season) {
-        return TournamentEntity.builder()
+    private TournamentEntity buildTournament(Long id, Long orgId, String name, String season) {
+        TournamentEntity t = TournamentEntity.builder()
                 .organizationId(orgId)
                 .name(name)
                 .season(season)
                 .format(TournamentFormat.LEAGUE)
                 .createdBy(1L)
                 .build();
+        ReflectionTestUtils.setField(t, "id", id);
+        return t;
     }
 
     /** 順位エンティティをビルダーで生成するヘルパー */
@@ -120,22 +139,15 @@ class StandingsQueryServiceTest {
             TournamentParticipantEntity p2 = buildParticipant(2L, 2L, teamId);
             when(participantRepository.findAllByTeamId(teamId)).thenReturn(List.of(p1, p2));
 
-            TournamentDivisionEntity div1 = buildDivision(100L, "1部");
-            TournamentDivisionEntity div2 = buildDivision(200L, "A組");
-            when(divisionRepository.findById(1L)).thenReturn(Optional.of(div1));
-            when(divisionRepository.findById(2L)).thenReturn(Optional.of(div2));
+            TournamentDivisionEntity div1 = buildDivision(1L, 100L, "1部");
+            TournamentDivisionEntity div2 = buildDivision(2L, 200L, "A組");
 
-            TournamentEntity t1 = buildTournament(50L, "春季大会", "2025");
-            TournamentEntity t2 = buildTournament(50L, "秋季大会", "2024");
-            when(tournamentRepository.findById(100L)).thenReturn(Optional.of(t1));
-            when(tournamentRepository.findById(200L)).thenReturn(Optional.of(t2));
+            TournamentEntity t1 = buildTournament(100L, 50L, "春季大会", "2025");
+            TournamentEntity t2 = buildTournament(200L, 50L, "秋季大会", "2024");
 
             TournamentStandingEntity s1 = buildStanding(1L, p1.getId(), 1, 10, 7, 2, 1, 23, 18, 5);
             TournamentStandingEntity s2 = buildStanding(2L, p2.getId(), 3, 8, 5, 1, 2, 16, 14, 8);
-            when(standingRepository.findByDivisionIdAndParticipantId(1L, p1.getId()))
-                    .thenReturn(Optional.of(s1));
-            when(standingRepository.findByDivisionIdAndParticipantId(2L, p2.getId()))
-                    .thenReturn(Optional.of(s2));
+            stubBulk(List.of(div1, div2), List.of(t1, t2), List.of(s1, s2));
 
             TeamTournamentHistoryResponse result = service.getTeamHistory(teamId);
 
@@ -164,15 +176,11 @@ class StandingsQueryServiceTest {
             TournamentParticipantEntity p = buildParticipant(1L, 1L, teamId);
             when(participantRepository.findAllByTeamId(teamId)).thenReturn(List.of(p));
 
-            TournamentDivisionEntity div = buildDivision(100L, "B組");
-            when(divisionRepository.findById(1L)).thenReturn(Optional.of(div));
+            TournamentDivisionEntity div = buildDivision(1L, 100L, "B組");
+            TournamentEntity t = buildTournament(100L, 50L, "春季大会", "2025");
 
-            TournamentEntity t = buildTournament(50L, "春季大会", "2025");
-            when(tournamentRepository.findById(100L)).thenReturn(Optional.of(t));
-
-            // 順位表は空（p.getId() は null なので null を渡す）
-            when(standingRepository.findByDivisionIdAndParticipantId(1L, null))
-                    .thenReturn(Optional.empty());
+            // 順位表は空
+            stubBulk(List.of(div), List.of(t), List.of());
 
             TeamTournamentHistoryResponse result = service.getTeamHistory(teamId);
 
@@ -205,7 +213,7 @@ class StandingsQueryServiceTest {
 
             TournamentParticipantEntity p = buildParticipant(1L, 999L, teamId);
             when(participantRepository.findAllByTeamId(teamId)).thenReturn(List.of(p));
-            when(divisionRepository.findById(999L)).thenReturn(Optional.empty());
+            when(divisionRepository.findAllById(any())).thenReturn(List.of());
 
             TeamTournamentHistoryResponse result = service.getTeamHistory(teamId);
 
@@ -229,15 +237,11 @@ class StandingsQueryServiceTest {
 
             TournamentStandingEntity s1 = buildStanding(1L, p1.getId(), 1, 10, 7, 2, 1, 23, 18, 5);
             TournamentStandingEntity s2 = buildStanding(2L, p2.getId(), 3, 8, 5, 1, 2, 16, 14, 8);
-            when(standingRepository.findByDivisionIdAndParticipantId(1L, p1.getId()))
-                    .thenReturn(Optional.of(s1));
-            when(standingRepository.findByDivisionIdAndParticipantId(2L, p2.getId()))
-                    .thenReturn(Optional.of(s2));
-
-            TournamentDivisionEntity div1 = buildDivision(100L, "1部");
-            TournamentDivisionEntity div2 = buildDivision(200L, "A組");
-            when(divisionRepository.findById(1L)).thenReturn(Optional.of(div1));
-            when(divisionRepository.findById(2L)).thenReturn(Optional.of(div2));
+            TournamentDivisionEntity div1 = buildDivision(1L, 100L, "1部");
+            TournamentDivisionEntity div2 = buildDivision(2L, 200L, "A組");
+            TournamentEntity t1 = buildTournament(100L, 50L, "春季大会", "2025");
+            TournamentEntity t2 = buildTournament(200L, 50L, "秋季大会", "2024");
+            stubBulk(List.of(div1, div2), List.of(t1, t2), List.of(s1, s2));
 
             TeamTournamentStatsResponse result = service.getTeamStats(teamId);
 
@@ -279,16 +283,11 @@ class StandingsQueryServiceTest {
 
             TournamentStandingEntity s1 = buildStanding(1L, p1.getId(), 2, 5, 3, 1, 1, 10, 8, 4);
             TournamentStandingEntity s2 = buildStanding(2L, p2.getId(), 1, 4, 4, 0, 0, 12, 9, 2);
-            when(standingRepository.findByDivisionIdAndParticipantId(1L, p1.getId()))
-                    .thenReturn(Optional.of(s1));
-            when(standingRepository.findByDivisionIdAndParticipantId(2L, p2.getId()))
-                    .thenReturn(Optional.of(s2));
-
             // 両ディビジョンとも同一大会ID=100
-            TournamentDivisionEntity div1 = buildDivision(100L, "1部");
-            TournamentDivisionEntity div2 = buildDivision(100L, "2部");
-            when(divisionRepository.findById(1L)).thenReturn(Optional.of(div1));
-            when(divisionRepository.findById(2L)).thenReturn(Optional.of(div2));
+            TournamentDivisionEntity div1 = buildDivision(1L, 100L, "1部");
+            TournamentDivisionEntity div2 = buildDivision(2L, 100L, "2部");
+            TournamentEntity t = buildTournament(100L, 50L, "春季大会", "2025");
+            stubBulk(List.of(div1, div2), List.of(t), List.of(s1, s2));
 
             TeamTournamentStatsResponse result = service.getTeamStats(teamId);
 

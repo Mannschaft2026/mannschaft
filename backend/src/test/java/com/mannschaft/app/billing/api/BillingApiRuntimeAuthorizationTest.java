@@ -198,7 +198,7 @@ class BillingApiRuntimeAuthorizationTest {
     void summaryTeam_member_reaches_200() throws Exception {
         authenticate("100", "ROLE_ADMIN");
         given(accessGuard.isScopeMember(any(), eq(123L), eq("TEAM"))).willReturn(true);
-        given(entitlementQueryService.getSummary(EntitlementScopeKind.TEAM, 123L))
+        given(entitlementQueryService.getSummary(100L, EntitlementScopeKind.TEAM, 123L))
                 .willReturn(EntitlementSummaryResponse.builder()
                         .scopeKind("TEAM").scopeId(123L).activePlan(null)
                         .activeAddons(List.of()).entitledFeatures(List.of()).build());

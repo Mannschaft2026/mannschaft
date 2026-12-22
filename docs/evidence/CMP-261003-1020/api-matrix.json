@@ -1,0 +1,85 @@
+{
+ "note": "API 補助確認（BE 8081・PR head f580f7b953）。対象操作の正は UI（ui-e2e-result.json）。閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED=OFF のまま実施（代理ヘッダ経路は閉鎖キー対象外）",
+ "users": {
+  "adm": "org-a ADMIN（PROXY_INPUT_EXECUTE あり）",
+  "noperm": "org-a MEMBER（チームADMIN・組合実行権限なし）",
+  "admb": "org-b ADMIN（他テナント）",
+  "subj": "本人(991970)",
+  "subj2": "本人2(991971)",
+  "subjb": "org-b 本人(991975)",
+  "dep": "org-a DEPUTY_ADMIN",
+  "sup": "org-a SUPPORTER"
+ },
+ "consents": {
+  "6": "subj←adm SURVEY",
+  "7": "subj2←adm SCHEDULE_ATTENDANCE のみ",
+  "8": "subj←noperm SURVEY",
+  "9": "subjb←adm org-b SURVEY",
+  "10": "subj←dep SURVEY",
+  "11": "subj←sup SURVEY"
+ },
+ "surveys": {
+  "264": "org-a 公開",
+  "265": "org-a 他人(subj2)の下書き",
+  "266": "org-b 公開"
+ },
+ "matrix1": {
+  "A1_adm_GETme_proxy_subj_c6": {
+   "status": 200,
+   "body": "{\"data\":[]}"
+  },
+  "A2_adm_POST264_subj2_c7_outOfScope": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  },
+  "A3_adm_POST266_subjb_c9_otherTenantSurvey": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  },
+  "A4_adm_POST264_subjb_c9_consentOrgMismatch": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  },
+  "A5_adm_POST265_subj_c6_othersDraft": {
+   "status": 404,
+   "body": "{\"error\":{\"code\":\"SURVEY_001\",\"message\":\"アンケートが見つかりません\",\"fieldErrors\":[]}}"
+  },
+  "A5b_adm_GETme265_subj_c6_othersDraft": {
+   "status": 200,
+   "body": "{\"data\":[]}"
+  },
+  "A5c_adm_POST999999_nonexistent": {
+   "status": 404,
+   "body": "{\"error\":{\"code\":\"SURVEY_001\",\"message\":\"アンケートが見つかりません\",\"fieldErrors\":[]}}"
+  },
+  "A6_noperm_POST264_subj_c8_noExecutePerm": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  },
+  "A6b_noperm_GETme264_subj_c8": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  },
+  "A7_admb_POST264_subj_c6_otherProxysConsent": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"PROXY_INPUT_006\",\"message\":\"有効な代理入力の同意書が見つかりません。同意書が承認済みかつ有効期限内であることを確認してください。\",\"fieldErrors\":[]}}"
+  },
+  "A8_adm_POST264_subj_c999999": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"PROXY_INPUT_006\",\"message\":\"有効な代理入力の同意書が見つかりません。同意書が承認済みかつ有効期限内であることを確認してください。\",\"fieldErrors\":[]}}"
+  },
+  "A9_adm_POST264_subj2_c6_subjectMismatch": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"PROXY_INPUT_007\",\"message\":\"指定された代理対象ユーザーと同意書の内容が一致しません。\",\"fieldErrors\":[]}}"
+  },
+  "A10_mem_GETme264_noProxy": {
+   "status": 200,
+   "body": "{\"data\":[]}"
+  },
+  "A11_adm_POST266_noProxy_nonMember": {
+   "status": 403,
+   "body": "{\"error\":{\"code\":\"COMMON_002\",\"message\":\"この操作を行う権限がありません\",\"fieldErrors\":[]}}"
+  }
+ },
+ "reference": "a3/a4 は同ディレクトリの記述参照"
+}

@@ -20,16 +20,26 @@
       },
       "status": {
         "DRAFT": "Borrador",
-        "ISSUED": "Emitido"
+        "ISSUED": "Emitido",
+        "VOIDED": "Anulado"
       },
       "action": {
         "approve": "Aprobar",
         "void": "Anular",
-        "reissue": "Reemitir",
+        "reissue": "Vista previa de reemisión",
         "pdf": "PDF",
         "sendEmail": "Enviar correo electrónico"
       },
       "dialog": {
+        "moreMembers": "Mostrar más",
+        "noMembers": "No hay destinatarios registrados",
+        "recipientSelect": "Destinatario registrado",
+        "externalRecipient": "Destinatario externo (entrada manual)",
+        "memberError": "No se pudieron cargar los miembros",
+        "defaultsError": "No se pudieron cargar los valores",
+        "retry": "Reintentar",
+        "postalCode": "Código postal",
+        "address": "Dirección",
         "issueTitle": "Emitir recibo",
         "recipientName": "Nombre del destinatario",
         "recipientNamePlaceholder": "p. ej., Taro Yamada",
@@ -44,7 +54,22 @@
         "voidTitle": "Anular recibo",
         "voidReason": "Motivo de la anulación",
         "voidReasonPlaceholder": "p. ej., Importe incorrecto",
-        "voidSubmit": "Anular"
+        "voidSubmit": "Anular",
+        "reissuePreviewTitle": "Vista previa de reemisión",
+        "close": "Cerrar"
+      },
+      "preview": {
+        "sourceReceiptNumber": "Número de recibo original",
+        "receiptNumber": "Número de recibo provisional",
+        "recipient": "Destinatario",
+        "issuer": "Emisor",
+        "paymentDate": "Fecha de pago",
+        "description": "Concepto",
+        "amount": "Importe (impuestos incluidos)",
+        "taxRate": "Tipo impositivo",
+        "taxAmount": "Importe del impuesto",
+        "amountExclTax": "Importe antes de impuestos",
+        "notice": "Esta es una vista previa para confirmar antes de reemitir. No emite, envía ni asigna un número."
       },
       "toast": {
         "loadFailed": "No se pudieron obtener los recibos",
@@ -52,9 +77,10 @@
         "approveFailed": "No se pudo aprobar",
         "voided": "Anulado",
         "voidFailed": "No se pudo anular",
+        "voidTargetGone": "El recibo que iba a anular ya no está en la lista actual, por lo que se cerró el diálogo. Vuelva a seleccionarlo en la lista.",
         "reissued": "Reemitido",
         "reissueFailed": "No se pudo reemitir",
-        "pdfDownloaded": "PDF descargado",
+        "pdfDownloaded": "Se ha iniciado el guardado del PDF",
         "pdfDownloadFailed": "No se pudo descargar el PDF",
         "emailSent": "Correo electrónico enviado",
         "emailSendFailed": "No se pudo enviar el correo electrónico",
@@ -63,10 +89,30 @@
       },
       "notice": {
         "personalScopeUnsupported": "La gestión de recibos no está disponible en el ámbito personal. Cambie al ámbito de equipo u organización.",
-        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos."
+        "scopeNotReady": "Seleccione un ámbito para mostrar la lista de recibos.",
+        "checkingPermission": "Comprobando tus permisos…",
+        "permissionLoadFailed": "No se pudieron comprobar tus permisos. Inténtalo de nuevo más tarde."
       },
       "validation": {
         "voidReasonRequired": "Introduzca el motivo de la anulación"
+      },
+      "forbidden": {
+        "title": "No tienes permiso"
+      },
+      "search": {
+        "recipient_name": "Destinatario",
+        "issued_from": "Emitido desde",
+        "issued_to": "Emitido hasta",
+        "amount_min": "Importe mínimo",
+        "amount_max": "Importe máximo",
+        "is_voided": "Estado de anulación",
+        "all": "Todos",
+        "active": "Vigente",
+        "voided": "Anulado",
+        "submit": "Buscar",
+        "clear": "Borrar filtros",
+        "empty": "No hay recibos que coincidan con los filtros.",
+        "limit": "Hay demasiados candidatos. Acota la fecha o el importe y vuelve a buscar."
       }
     },
     "settings": {

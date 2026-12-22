@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261126-1558",
+  "scope": "app",
+  "implementation": {
+    "pr": 4934,
+    "sha": "8738ebd55959224c2470907f3fe00393d82fe8a6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "確認通知の下書きを DB に保存し、スコープ×作成者ごとに複数件、上限10件、楽観ロック、本文1万字の入力制限で作成・取得・更新・削除できる",
+      "tests": [
+        { "name": "ConfirmableNotificationDraftServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationDraftServiceTest.java" },
+        { "name": "ConfirmableNotificationDraftPersistenceIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationDraftPersistenceIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "送信に成功すると同じトランザクションで下書きが消え、失敗時は残る。他人や別スコープの下書きは残す",
+      "tests": [
+        { "name": "ConfirmableNotificationServiceTest$SendAsyncDeletesDraft", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationServiceTest.java" },
+        { "name": "ConfirmableNotificationDraftSendIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableNotificationDraftSendIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "下書きテーブルの DDL（UUIDv7 主キー、クロスドメイン FK なし）が Flyway で作成できる",
+      "tests": [
+        { "name": "ConfirmableNotificationDraftFlywayDdlTest", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/migration/ConfirmableNotificationDraftFlywayDdlTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "権限（SEND_NOTIFICATION）、他人・別スコープ・存在しない下書きは同じ 404、上限と競合は 409、入力超過は 400（チームと組織の両方）",
+      "tests": [
+        { "name": "ConfirmableNotificationDraftApiAuthzIT", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableNotificationDraftApiAuthzIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "更新から90日を超えた下書きを自動削除し、退会30日後の物理削除で本人の下書きも消える",
+      "tests": [
+        { "name": "ConfirmableNotificationDraftPersistenceIT（90日の境界）", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationDraftPersistenceIT.java" },
+        { "name": "ConfirmableNotificationDraftPurgeEventListenerTest", "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/event/ConfirmableNotificationDraftPurgeEventListenerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "FE: 下書き一覧（N/10）、3秒の自動保存、開く・削除・新しく書く、上限と競合の告知、未保存時の切り替え・離脱の確認、送信で下書きが消える（PR #5087）",
+      "tests": [
+        { "name": "useConfirmableDraft.spec.ts", "evidence": "frontend/tests/unit/composables/useConfirmableDraft.spec.ts" },
+        { "name": "ConfirmableNotificationSender.spec.ts", "evidence": "frontend/app/components/confirmable/ConfirmableNotificationSender.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "下書き画面の文言が6言語（ja/en/zh/ko/es/de）で揃っている",
+      "tests": [
+        { "name": "confirmable-draft-locale-parity.spec.ts", "evidence": "frontend/tests/unit/i18n/confirmable-draft-locale-parity.spec.ts" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 46638139106 }, { "runId": 46638139023 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4934" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261126-1558-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261126-1558-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "宛先付きの下書きを同じ内容で保存しても version が進み、2つのタブでの自動保存で不要な 409 が出た（検分で発見。PR #4934 本文に、再現テストを追加し修正前 red・修正後 green を確認したと記載）",
+      "test": "ConfirmableNotificationDraftPersistenceIT#ac3_宛先と期限を含む同じ内容の保存でもversionは進まない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4934",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4934"
+    }
+  ]
+}

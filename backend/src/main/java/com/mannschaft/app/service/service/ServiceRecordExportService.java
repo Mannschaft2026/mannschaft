@@ -1,6 +1,7 @@
 package com.mannschaft.app.service.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.service.dto.ExportResponse;
 import com.mannschaft.app.service.entity.ServiceRecordEntity;
 import com.mannschaft.app.service.entity.ServiceRecordFieldEntity;
@@ -38,6 +39,7 @@ public class ServiceRecordExportService {
     private final ServiceRecordFieldRepository fieldRepository;
     private final ServiceRecordValueRepository valueRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /** F00.5 メンバーシップ・ロール判定のスコープ種別（チーム）。 */
     private static final String SCOPE_TEAM = "TEAM";
@@ -53,7 +55,7 @@ public class ServiceRecordExportService {
     public ExportResponse exportOrNull(Long teamId, Long actorUserId, Long memberUserId,
                                         LocalDate serviceDateFrom, LocalDate serviceDateTo) {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<ServiceRecordEntity> records = recordRepository.findConfirmedByTeamId(teamId);
 
@@ -95,7 +97,7 @@ public class ServiceRecordExportService {
                           LocalDate serviceDateFrom, LocalDate serviceDateTo,
                           OutputStream outputStream) {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
         List<ServiceRecordEntity> records = recordRepository.findConfirmedByTeamId(teamId);
 

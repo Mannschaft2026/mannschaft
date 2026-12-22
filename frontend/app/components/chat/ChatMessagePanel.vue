@@ -53,9 +53,11 @@ const {
   wsConnectionFailed,
   wsUnauthenticated,
   isChannelDenied,
+  isChannelClosed,
 } = useChatApi()
 // 購読拒否（閲覧権限なし）と未認証（再ログインが必要）は別の状態として出し分ける。
 const channelDenied = computed(() => isChannelDenied(props.channel.id))
+const channelClosed = computed(() => isChannelClosed(props.channel.id))
 const { showSuccess, showError } = useNotification()
 const authStore = useAuthStore()
 const { markChannelRead } = useChatReadSync()
@@ -458,6 +460,9 @@ onUnmounted(() => {
     <!-- 接続失敗バナー -->
     <div v-if="wsUnauthenticated" class="reconnect-warning" role="status">
       <span>{{ $t('chat.connection.unauthenticated') }}</span>
+    </div>
+    <div v-else-if="channelClosed" class="reconnect-warning" role="status">
+      <span>{{ $t('chat.connection.closed') }}</span>
     </div>
     <div v-else-if="channelDenied" class="reconnect-warning" role="status">
       <span>{{ $t('chat.connection.denied') }}</span>

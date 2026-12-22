@@ -3,6 +3,7 @@ package com.mannschaft.app.jobmatching.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.jobmatching.controller.dto.CreateJobPostingRequest;
 import com.mannschaft.app.jobmatching.controller.dto.FeePreviewResponse;
@@ -46,6 +47,7 @@ import org.springframework.web.bind.annotation.RestController;
  * および手数料プレビュー API を提供する。認可は {@link com.mannschaft.app.jobmatching.policy.JobPolicy}、
  * 状態遷移は {@code JobPostingStateMachine} に委譲する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/jobs")
 @Tag(name = "求人投稿")
@@ -89,7 +91,8 @@ public class JobPostingController {
      * 求人詳細を取得する。
      *
      * <p>BOLA対策: id 直打ちで他チームの DRAFT/非公開求人が閲覧できないよう、
-     * 一覧（{@link #searchJobs}）と同じ F00 可視性基盤で viewer 視点の可視性を検証する。</p>
+     * 一覧（{@link #searchJobs}）と同じ F00 可視性基盤で viewer 視点の可視性を検証する。
+     * 見えない求人は不在 ID と同一の 404 {@code JOB_NOT_FOUND} で返し、実在を秘匿する（CMP-261127-1118）。</p>
      */
     @GetMapping("/{id}")
     @Operation(summary = "求人詳細取得")

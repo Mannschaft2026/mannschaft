@@ -10,6 +10,7 @@ import com.mannschaft.app.billing.api.dto.CreateBillingCustomerPortalSessionRequ
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -58,6 +59,7 @@ import java.util.UUID;
  * <p><b>fail-closed（AC-65）</b>: Portal configuration の起動時照合に失敗している間は
  * {@code ENTITLEMENT_037} により <b>503</b> を返す。アプリ全体は起動しており、他の課金機能は使える。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1")
 @Tag(name = "課金 - Customer Portal", description = "PR5 Stripe Customer Portal セッション発行")

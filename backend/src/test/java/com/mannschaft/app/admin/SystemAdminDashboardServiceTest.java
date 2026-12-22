@@ -52,12 +52,36 @@ class SystemAdminDashboardServiceTest {
     @Mock
     private AdminMaintenanceScheduleRepository maintenanceScheduleRepository;
 
+    /** 先行リリース 陣 A3-3: 範囲外（通報＝moderation）の開閉。既定は開（従来の振る舞い）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private SystemAdminDashboardService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void extendedScopeOpenByDefault() {
+        org.mockito.Mockito.lenient().when(extendedScopeGate.isOpen()).thenReturn(true);
+    }
 
     // ========================================
     // getDashboard
     // ========================================
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("陣 A3-3: 範囲外が閉じている間は通報件数を数えず、項目ごと応答（JSON）から外す")
+    void 閉鎖中は通報件数を外す() throws Exception {
+        given(extendedScopeGate.isOpen()).willReturn(false);
+        given(organizationRepository.count()).willReturn(10L);
+
+        SystemAdminDashboardResponse result = service.getDashboard();
+
+        assertThat(result.getPendingReports()).isNull();
+        assertThat(result.getTotalOrganizations()).isEqualTo(10L);
+        org.mockito.Mockito.verifyNoInteractions(contentReportRepository);
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result);
+        assertThat(json).doesNotContain("pendingReports").contains("\"totalOrganizations\":10");
+    }
 
     @Nested
     @DisplayName("getDashboard")

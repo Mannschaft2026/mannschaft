@@ -94,14 +94,14 @@ jobs:
             exit 0
           fi
           # 関連変更:
-          #   backend/src/main/resources/db/migration/**        スキーマそのもの
+          #   backend/src/main/resources/db/migration/**（と migration-baseline/**）  スキーマそのもの
           #   backend/src/main/java/**                          Entity（テーブル→ドメイン解決）
           #   backend/src/test/java/**/erdiagram/**             生成器・照合テスト
           #   backend/src/test/java/**/architecture/TableDomainResolver.java・DomainPackages.java
           #   backend/build-logic/** ・build.gradle.kts ・settings.gradle.kts ・gradle/**   タスク定義・依存
           #   docs/architecture/er/**                           コミット済み出力
           #   本ワークフロー・判定スクリプト .github/scripts/detect-changed-files.sh
-          PATTERN='^(backend/src/main/resources/db/migration/|backend/src/main/java/|backend/src/test/java/(.*/)?erdiagram/|backend/src/test/java/(.*/)?architecture/(TableDomainResolver|DomainPackages)\.java$|backend/build-logic/|backend/build\.gradle\.kts$|backend/settings\.gradle\.kts$|backend/gradle/|docs/architecture/er/|\.github/workflows/er-diagram-drift-check\.yml$|\.github/scripts/detect-changed-files\.sh$)'
+          PATTERN='^(backend/src/main/resources/db/migration(-baseline)?/|backend/src/main/java/|backend/src/test/java/(.*/)?erdiagram/|backend/src/test/java/(.*/)?architecture/(TableDomainResolver|DomainPackages)\.java$|backend/build-logic/|backend/build\.gradle\.kts$|backend/settings\.gradle\.kts$|backend/gradle/|docs/architecture/er/|\.github/workflows/er-diagram-drift-check\.yml$|\.github/scripts/detect-changed-files\.sh$)'
           if echo "${CHANGED}" | grep -E "${PATTERN}" > /dev/null; then
             echo "[INFO] ER 図に関連する変更を検出 → er_related=true"
             echo "er_related=true" >> "$GITHUB_OUTPUT"

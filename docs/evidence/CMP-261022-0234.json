@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261022-0234",
+  "scope": "app",
+  "implementation": {
+    "pr": 5148,
+    "sha": "ce154a8ac5d9888f9c7bdf4a1ec2ff4f73fd4534"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織 slug を数値 ID に解決し、登録済み組織の広告口座、概要とキャンペーン詳細を表示する。詳細から元の広告ダッシュボードへ復帰でき、未登録組織だけに登録案内を表示する。",
+      "tests": [
+        {
+          "name": "登録済み・未登録・同じ slug の解決を再利用するフロントエンド回帰試験",
+          "evidence": "frontend/tests/unit/pages/organizations/advertiser-dashboard-numeric-id.spec.ts"
+        },
+        {
+          "name": "組織の通常導線、詳細からの復帰と未登録口座の実機確認",
+          "evidence": "docs/evidence/CMP-261022-0234-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム側の既存経路、認可、関連翻訳を維持する。外部登録・課金・広告配信を伴わない。",
+      "tests": [
+        {
+          "name": "組織数値 ID の正常系と他テナントの拒否を実データベースで検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/operational/OrganizationAdvertiserQuerySlugCrossScopeIT.java"
+        },
+        {
+          "name": "チーム広告のスコープ契約試験",
+          "evidence": "backend/src/test/java/com/mannschaft/app/advertising/operational/TeamAdvertiserScopeContractIT.java"
+        },
+        {
+          "name": "チーム経路・3役の実機／独立探索と6言語の翻訳ソース照合",
+          "evidence": "docs/evidence/CMP-261022-0234-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47153863547,
+      "note": "実装 head の Backend CI"
+    },
+    {
+      "runId": 47153863467,
+      "note": "実装 head の Frontend CI"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5148"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261022-0234-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261022-0234-verification.md",
+      "note": "決めた実機試験とは別に3役で通常導線と認可を確認。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "詳細から広告ダッシュボードへ戻ると、登録済み組織でも口座照会に slug が送られて誤って登録案内が出る。",
+      "test": "advertiser-dashboard-numeric-id.spec.ts と専有環境での画面の戻り",
+      "redEvidence": "docs/evidence/CMP-261022-0234-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261022-0234-verification.md"
+    }
+  ]
+}

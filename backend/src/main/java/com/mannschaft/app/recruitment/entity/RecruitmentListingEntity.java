@@ -240,10 +240,7 @@ public class RecruitmentListingEntity extends BaseEntity {
         this.cityCode = cityCode;
     }
 
-    /**
-     * テンプレートIDを紐付ける。
-     * createFromTemplate() 時に、作成後にテンプレートIDを設定するために使用する。
-     */
+    /** テンプレートから起票した募集に、履歴として元テンプレートの ID を残す。 */
     public void assignTemplate(Long templateId) {
         this.templateId = templateId;
     }

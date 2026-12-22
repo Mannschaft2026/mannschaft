@@ -48,6 +48,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 組織備品コントローラー。組織スコープの備品CRUD・貸出・返却・消費・画像管理・QRコードAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/equipment")
 @Tag(name = "組織備品管理", description = "F07.3 組織備品CRUD・貸出・返却・消費・画像・QR")

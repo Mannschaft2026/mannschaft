@@ -64,7 +64,7 @@ public class RecruitmentReminderBatch {
      * 過去の募集へ「24時間後に開催」を一斉送信しない。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_RECRUITMENT_ENABLED",
+            gateKeys = {"FEATURE_RECRUITMENT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "止まるのは開始前リマインドの送信のみで DB の募集データは書き換えない。募集機能を閉じている間は通知を受け取る画面も閉じており、再開時に古い分を吐き出さないことはクエリ側（開始済みの募集を対象外にする下限）で保証している")
     @BatchEndpoint(name = "recruitment-reminder", description = "募集型予約の未送信リマインドを毎分処理する")
     @Scheduled(fixedDelay = 60_000)

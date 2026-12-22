@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261004-1826",
+  "scope": "app",
+  "implementation": {
+    "pr": 5802,
+    "sha": "3f2c9910af4eb6484480c3b9a639761fd09c45bc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "顧客別カルテ一覧の写真SELECTは、カルテ1件でも20件でも1回。空ページでは0回。",
+      "tests": [
+        {
+          "name": "ChartCustomerListN1IT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartCustomerListN1IT.java"
+        },
+        {
+          "name": "修正前後とmain反映後の実MySQL計測",
+          "evidence": "docs/evidence/CMP-261004-1826-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "管理者には全写真を数え、本人向けの一覧は共有済み写真だけを数える。写真なしは0枚。",
+      "tests": [
+        {
+          "name": "ChartCustomerListN1IT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartCustomerListN1IT.java"
+        },
+        {
+          "name": "ChartMyListN1IT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartMyListN1IT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "顧客別一覧のピン留め優先、日付降順、ページ総件数、対象チーム・顧客への限定を維持する。",
+      "tests": [
+        {
+          "name": "実HTTPと実MySQLでピン留め順、ページ境界、チーム・顧客の分離を確認",
+          "evidence": "docs/evidence/CMP-261004-1826-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "チームのカルテ管理権限で顧客別一覧の取得を制御する。",
+      "tests": [
+        {
+          "name": "ChartRoleMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRoleMatrixIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49453158720
+    },
+    {
+      "runId": 49453158690
+    },
+    {
+      "runId": 49453158703
+    },
+    {
+      "runId": 49453158615
+    },
+    {
+      "runId": 49453158610
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261004-1826-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261004-1826-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261004-1826-verification.md"
+    }
+  },
+  "regressions": []
+}

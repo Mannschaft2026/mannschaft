@@ -1,0 +1,297 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261114-0713",
+  "scope": "app",
+  "implementation": {
+    "pr": 4529,
+    "sha": "8693bb37a28d2a8fa5df8306e6e2ce427eae746a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC1_query内の端末tokenだけでは購読できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC1_SUBSCRIBEheaderへtokenを載せても資格を取得できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC1_CONNECTは1projectionで検証し空tokenはDBを引かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketAccessReaderTest.java"
+        },
+        {
+          "name": "AC1_CONNECTheaderは検証直後に除去し直接peerだけを資格へ束縛する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC1_DB例外の本文にrawtokenがあってもCONNECT拒否へ転載しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC1_管理RESTで発行した端末トークンで匿名接続して配送を受け取る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC2_他scopeJWTだけでは緊急本文を受信しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC2_tokenなしは匿名と同scope相当JWTと他scope相当JWTでも拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC2_端末token保有者はJWT所属に依存せず両endpointで更新も受信する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC2_TEAMtokenで別画面とORGANIZATION画面を購読できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC3_不在と空と失効と期限切れのtokenは拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC3_直接peerのIPを許可し偽装forwardedheaderを信用しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC3_無期限と期限前は許可し期限ちょうどと期限後は拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketAccessReaderTest.java"
+        },
+        {
+          "name": "AC3_同じ瞬間ならClockのゾーンが異なっても期限判定は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketAccessReaderTest.java"
+        },
+        {
+          "name": "AC3_直接peerのIPv4とIPv6とCIDRだけを照合する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketAccessReaderTest.java"
+        },
+        {
+          "name": "AC3_空リストと壊れたIP設定とhostnameはfailClosed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketAccessReaderTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC4_有効tokenでもprefix外wildcardから本文を受信しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC4_unsubscribe後に同じidをwildcardで再利用しても資格を引き継がない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC4_DB照合中の実peer切断後にCONNECT完成してもregistryを復活させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageSocketDatabaseIT.java"
+        },
+        {
+          "name": "AC4_publisherが資格属性を偽装しても未登録recipientとwildcardへ配送しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC4_unsubscribeと切断でbindingと資格を回収する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC4_認可完了前に切断eventを処理しても資格を復活させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC4_切断済みsessionへCONNECTを処理しても資格を再登録しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC4_通常CONNECT後のDISCONNECTと重複eventで資格とbindingを回収する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC5_clientSENDは匿名JWT有効device全てで偽装できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC5_正規管理RESTは画面ADMINだけが実配信できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC6_失効commit後は既存接続へ配送せず別tokenへ配送する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC6_接続後の期限到達と画面停止と削除は次配送と再接続を拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC6_publisherの旧RRsnapshotでも失効commit後の独立資格判定は拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageSocketDatabaseIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC7_不正宛先とoverflowとsuffixは購読拒否し他topicを維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC4_有効tokenでもprefix外wildcardから本文を受信しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC8_正常配送はsubscriptionごとに1projectionで制御と非Signageは0query",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageSocketDatabaseIT.java"
+        },
+        {
+          "name": "AC8_DB失敗は当該recipientだけ拒否し正常recipientへ継続する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        },
+        {
+          "name": "AC8_非Signageと制御frameはDB照合しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/websocket/SignageSocketGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "AC5_正規管理RESTは画面ADMINだけが実配信できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageWebSocketAuthorizationIT.java"
+        },
+        {
+          "name": "AC6_publisherの旧RRsnapshotでも失効commit後の独立資格判定は拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/signage/SignageSocketDatabaseIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "端末token・所属・管理権限による購読許可契約を別修復で確定し、採択した許可契約に従う配送/拒否（他scope・非所属・匿名を含む）とscope隔離・token失効後の既存接続/再接続の各境界を試験/実機で検証する",
+      "tests": [
+        {
+          "name": "発行クリックは選択した画面のIDと入力した端末名を送る",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "BEが返すnameをトークン行の表示名として表示する",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "画面一覧の取得成功0件では空表示と追加導線を表示する",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "画面一覧403は未登録と区別し、再試行で成功した一覧を表示する",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "%sの403は空表示と区別し、同じ取得を再試行できる",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "レイアウト%sで作成でき、未対応transitionを選べない",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "既存LANDSCAPE画面を編集してそのまま保存できる",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "正規slotType=%sを追加できる",
+          "evidence": "frontend/app/components/signage/SignageManager.spec.ts"
+        },
+        {
+          "name": "%sの詳細APIのnumericIdだけをManagerへ渡す",
+          "evidence": "frontend/app/components/signage/SignageScopePage.spec.ts"
+        },
+        {
+          "name": "不正numericId=%sではManagerを起動せず再試行できる",
+          "evidence": "frontend/app/components/signage/SignageScopePage.spec.ts"
+        },
+        {
+          "name": "取得失敗を表示し、同じ解決処理で再試行する",
+          "evidence": "frontend/app/components/signage/SignageScopePage.spec.ts"
+        },
+        {
+          "name": "slug切替後は旧IDを破棄し、遅れた応答を採用しない",
+          "evidence": "frontend/app/components/signage/SignageScopePage.spec.ts"
+        },
+        {
+          "name": "発行は必須の端末名を body で送る",
+          "evidence": "frontend/app/composables/useSignageApi.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46544404775
+    },
+    {
+      "runId": 46544404673
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  },
+  "regressions": [
+    {
+      "description": "誤ったスコープへのサイネージ配信を観測した旧検体",
+      "test": "AC1_query内の端末tokenだけでは購読できない",
+      "redEvidence": "docs/task-list/2026-11.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/4529"
+    }
+  ]
+}

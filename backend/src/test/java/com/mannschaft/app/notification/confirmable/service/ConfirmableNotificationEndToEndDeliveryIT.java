@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.service;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -10,6 +11,7 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.fanout.NotificationFanoutWorker;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.role.authorization.RolePriority;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
@@ -463,16 +465,18 @@ class ConfirmableNotificationEndToEndDeliveryIT extends AbstractMySqlIntegration
     private Long insertUser() {
         int n = SEQ.incrementAndGet();
         String email = "cne2e-" + n + "-" + System.nanoTime() + "@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, email);
         jdbc.update(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'E2E', ?, ?, 'ACTIVE', 1, 1, 1, "
+                        + "VALUES (?, ?, 'E2E', ?, ?, 'ACTIVE', 1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email, "利用者" + n, "E2E利用者" + n);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                emailColumns.ciphertext(), emailColumns.lookup(), "利用者" + n, "E2E利用者" + n);
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?",
+                Long.class, emailColumns.lookup());
     }
 
     /**
@@ -546,7 +550,7 @@ class ConfirmableNotificationEndToEndDeliveryIT extends AbstractMySqlIntegration
                 .orElseGet(() -> roleRepository.save(RoleEntity.builder()
                         .name("ADMIN")
                         .displayName("ADMIN")
-                        .priority(2)
+                        .priority(RolePriority.priority("ADMIN"))
                         .isSystem(Boolean.TRUE)
                         .build()));
         userRoleRepository.save(UserRoleEntity.builder()

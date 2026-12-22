@@ -122,7 +122,11 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
                 .periodType(ShiftPeriodType.WEEKLY)
                 .startDate(LocalDate.of(2026, 3, 1))
                 .endDate(LocalDate.of(2026, 3, 7))
-                .status(ShiftScheduleStatus.DRAFT)
+                // CMP-260905-1630: 変更依頼は公開前の COLLECTING・ADJUSTING だけが受付対象で、未公開（DRAFT）の
+                // シフト表は閲覧権限の無い一般メンバーに不在と同じ 404 で隠す。本 IT は越境・権限の契約を見るので、
+                // 一般メンバーにも見える COLLECTING を使う（是正前は DRAFT。未公開の契約は ListChangeRequests の
+                // 反転ケースと ShiftUnpublishedReadConcealmentContractIT が固定する）。
+                .status(ShiftScheduleStatus.COLLECTING)
                 .createdBy(adminTeamAId)
                 .build());
         scheduleAId = scheduleA.getId();
@@ -178,6 +182,29 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
                     .andExpect(jsonPath("$.data[0].id").value(myRequestId));
+        }
+
+        /**
+         * CMP-260905-1630 で 200（自分の依頼）から反転（意図した変更）。未公開（DRAFT）に戻ったシフト表は、
+         * 自分の依頼が残っていても閲覧権限の無い一般メンバーには不在と同じ 404 SHIFT_001 で隠す。
+         */
+        @Test
+        @DisplayName("一般メンバーは未公開（DRAFT）シフト表の一覧を不在scheduleIdと同じ404（CMP-260905-1630 で 200 から反転）")
+        void 一般メンバーは未公開シフト表の一覧が404() throws Exception {
+            em.createNativeQuery("UPDATE shift_schedules SET status = 'DRAFT' WHERE id = :id")
+                    .setParameter("id", scheduleAId).executeUpdate();
+            em.flush();
+            em.clear();
+            setAuth(memberTeamAId);
+            MvcResult hidden = mockMvc.perform(get("/api/v1/shifts/change-requests")
+                            .param("scheduleId", scheduleAId.toString()))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"))
+                    .andReturn();
+            MvcResult absent = mockMvc.perform(get("/api/v1/shifts/change-requests")
+                            .param("scheduleId", String.valueOf(Long.MAX_VALUE)))
+                    .andReturn();
+            assertSameError(hidden, absent);
         }
 
         @Test
@@ -397,12 +424,12 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMINも本人でなければ403（SHIFT_019）で、依頼の status・version は変わらない")
-        void SYSTEM_ADMINも本人でなければ403でDB不変() throws Exception {
+        @DisplayName("チームロールを持たない SYSTEM_ADMIN は部外者と同じ404（SHIFT_030。CMP-261125-2114）で、依頼の status・version は変わらない")
+        void SYSTEM_ADMINは部外者と同じ404でDB不変() throws Exception {
             setAuth(systemAdminId);
             mockMvc.perform(delete("/api/v1/shifts/change-requests/{id}", myRequestId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("SHIFT_019"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_030"));
             em.flush();
             em.clear();
             ShiftChangeRequestEntity after = changeRequestRepository.findById(myRequestId).orElseThrow();
@@ -540,18 +567,19 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-3: user_roles のみの ADMIN は一覧(全件)・審査が許可、取下げは本人以外なので SHIFT_019、作成は所属者として403（404に化けない）")
+        @DisplayName("AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・審査とも所属者として403（404に化けない）、取下げは本人以外なので SHIFT_019、作成も403")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
             mockMvc.perform(get("/api/v1/shifts/change-requests")
                             .param("scheduleId", scheduleAId.toString()))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(patch("/api/v1/shifts/change-requests/{id}/review", myRequestId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     Map.of("decision", "ACCEPTED", "reviewComment", "x", "version", 0))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(delete("/api/v1/shifts/change-requests/{id}", othersRequestId))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("SHIFT_019"));
@@ -560,29 +588,31 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-5: 非メンバーの SYSTEM_ADMIN は一覧・審査できる")
-        void AC5_systemAdminは通る() throws Exception {
+        @DisplayName("AC-5（CMP-261125-2114 で改訂）: チームロールを持たない SYSTEM_ADMIN は一覧も審査も部外者と同じ 404")
+        void AC5_systemAdminは短絡で通らない() throws Exception {
             setAuth(systemAdminId);
             mockMvc.perform(get("/api/v1/shifts/change-requests")
                             .param("scheduleId", scheduleAId.toString()))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_001"));
             mockMvc.perform(patch("/api/v1/shifts/change-requests/{id}/review", myRequestId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
                                     Map.of("decision", "ACCEPTED", "reviewComment", "x", "version", 0))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_030"));
         }
 
         @Test
-        @DisplayName("非メンバーの SYSTEM_ADMIN が変更依頼を作成すると 403 COMMON_002 で、件数が増えない")
-        void 非メンバーSYSTEM_ADMINの作成は403で件数不変() throws Exception {
+        @DisplayName("チームロールを持たない SYSTEM_ADMIN が変更依頼を作成すると部外者と同じ 404 SHIFT_001（CMP-261125-2114）で、件数が増えない")
+        void 非メンバーSYSTEM_ADMINの作成は404で件数不変() throws Exception {
             long before = changeRequestRepository.count();
             setAuth(systemAdminId);
             MvcResult res = call("create", scheduleAId);
-            org.assertj.core.api.Assertions.assertThat(res.getResponse().getStatus()).isEqualTo(403);
+            org.assertj.core.api.Assertions.assertThat(res.getResponse().getStatus()).isEqualTo(404);
             org.assertj.core.api.Assertions.assertThat(
                     (String) JsonPath.read(res.getResponse().getContentAsString(), "$.error.code"))
-                    .isEqualTo("COMMON_002");
+                    .isEqualTo("SHIFT_001");
             em.flush();
             em.clear();
             org.assertj.core.api.Assertions.assertThat(changeRequestRepository.count()).isEqualTo(before);
@@ -641,25 +671,25 @@ class ShiftChangeRequestScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'WAVE6', 'テスト', 'WAVE6 テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'WAVE6', 'テスト', 'WAVE6 テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

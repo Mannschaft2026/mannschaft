@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "二维码会员证",
+      "description": "签发二维码会员证"
+    },
+    "payment": {
+      "name": "支付",
+      "description": "在线支付与收款（含收据开具）"
+    },
+    "reservation": {
+      "name": "预订管理",
+      "description": "设施与服务预订"
+    },
+    "service_record": {
+      "name": "服务记录",
+      "description": "治疗及服务历史管理"
+    },
+    "equipment": {
+      "name": "物品管理",
+      "description": "物品与设备管理"
+    },
+    "gallery": {
+      "name": "相册",
+      "description": "照片与视频相册"
+    },
+    "shift": {
+      "name": "排班管理",
+      "description": "排班创建与管理"
+    },
+    "voting": {
+      "name": "投票",
+      "description": "投票与问卷统计（含代理投票和委托书）"
+    },
+    "resident_register": {
+      "name": "住户名册",
+      "description": "住户及会员名册管理"
+    },
+    "parking": {
+      "name": "停车场管理",
+      "description": "停车位分配与管理"
+    },
+    "medical_record": {
+      "name": "病历管理",
+      "description": "医疗与治疗病历"
+    },
+    "gamification": {
+      "name": "游戏化",
+      "description": "积分、徽章与排行榜功能"
+    },
+    "knowledge_base": {
+      "name": "知识库",
+      "description": "知识库、Wiki功能与常见问题"
+    },
+    "incident_management": {
+      "name": "事件与维护管理",
+      "description": "事件管理与维护日程功能"
+    },
+    "webhook_api": {
+      "name": "Webhook与外部API集成",
+      "description": "与外部服务的Webhook集成及API密钥管理"
+    },
+    "digital_signage": {
+      "name": "数字标牌",
+      "description": "数字标牌管理功能"
+    },
+    "multilingual_content": {
+      "name": "多语言内容",
+      "description": "多语言内容管理与翻译功能"
+    },
+    "property_history": {
+      "name": "物业历史台账",
+      "description": "按时间顺序管理公寓及设施的改造、维修、事故与检查记录"
+    },
+    "real_estate_disclosure": {
+      "name": "重要事项说明书导出",
+      "description": "将公寓买卖时的重要事项说明书导出为PDF、Excel或Word"
+    },
+    "repair_longterm_plan": {
+      "name": "长期修缮计划仪表板",
+      "description": "统一管理公寓长期修缮计划、储备金模拟、比价看板及交接PDF"
+    },
+    "village": {
+      "name": "村庄",
+      "description": "跨越组织与团队界限的交流社区（F17.1）"
+    },
+    "tournament": {
+      "name": "赛事与锦标赛",
+      "description": "赛事及锦标赛运营管理"
+    },
+    "event": {
+      "name": "活动",
+      "description": "活动策划、运营与参与管理"
+    },
+    "budget": {
+      "name": "预算管理",
+      "description": "预算规划、执行与实际情况管理"
+    },
+    "school_attendance": {
+      "name": "考勤与学校管理",
+      "description": "出勤及学校生活管理"
+    },
+    "timetable": {
+      "name": "课表",
+      "description": "课表创建与管理"
+    },
+    "recruitment": {
+      "name": "招募与申请",
+      "description": "成员及参与者招募与申请管理"
+    },
+    "job_matching": {
+      "name": "招聘与兼职匹配",
+      "description": "招聘信息发布及应聘者匹配"
+    },
+    "committee": {
+      "name": "委员会",
+      "description": "委员会及理事会运营管理"
+    },
+    "promotion": {
+      "name": "推广与优惠券",
+      "description": "优惠券与活动发放管理"
+    },
+    "point_card": {
+      "name": "积分卡",
+      "description": "积分卡发行与积分发放管理"
+    },
+    "blog_cms": {
+      "name": "博客与CMS",
+      "description": "博客文章及内容的创建与发布"
+    },
+    "memo": {
+      "name": "备忘录",
+      "description": "记录备忘与快捷笔记"
+    },
+    "contact": {
+      "name": "联系人与咨询",
+      "description": "联系人管理与咨询受理"
+    },
+    "social": {
+      "name": "社交",
+      "description": "关注、时间线等社交功能"
+    },
+    "reflection": {
+      "name": "回顾",
+      "description": "记录活动回顾"
+    },
+    "family": {
+      "name": "家庭与住户",
+      "description": "家庭及住户成员管理"
+    },
+    "succession": {
+      "name": "事业承继",
+      "description": "事业承继计划与手续管理"
+    },
+    "market": {
+      "name": "市（Ichi）集市",
+      "description": "商品刊登与买卖管理"
+    },
+    "form": {
+      "name": "表单与申请表",
+      "description": "表单及申请表的创建与受理"
+    },
+    "workflow": {
+      "name": "申请审批工作流",
+      "description": "通用申请与审批工作流"
+    },
+    "ticket": {
+      "name": "次卡与票券销售",
+      "description": "次卡及票券销售与使用管理"
+    }
+  }
+}

@@ -179,6 +179,10 @@
     "target_range_pick_group": "Select a group",
     "preview_loading": "Checking recipients…",
     "preview_failed": "Could not check the recipients",
-    "broadcast_done_title": "Announcement sent"
+    "broadcast_done_title": "Announcement sent",
+    "feed": {
+      "unavailable": "These announcements can't be displayed. They may not exist, or you may not have permission to view them.",
+      "load_failed": "Failed to load announcements"
+    }
   }
 }

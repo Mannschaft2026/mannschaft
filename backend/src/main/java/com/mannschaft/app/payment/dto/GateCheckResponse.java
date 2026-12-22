@@ -32,6 +32,11 @@ public class GateCheckResponse {
      * ペイウォール解錠に必要な支払い項目（購入導線用）。
      *
      * <p>{@code satisfied} は viewer 自身がこの項目を支払い済みかどうか。</p>
+     *
+     * <p>{@code payable} は viewer 本人が<b>受益者として</b>この項目を購入（加入）できるか
+     * （{@link com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate#isBeneficiaryEligible} と同判定。
+     * CMP-261203-1523）。true の項目にだけ FE は購入ボタンを出す。判定前・判定不能は false（fail-closed）で、
+     * 購入経路の認可（加入時の 404 PAYMENT_001）は従来どおり別に効く＝本フラグは導線の出し分けで、認可ではない。</p>
      */
     @Getter
     @RequiredArgsConstructor
@@ -40,5 +45,16 @@ public class GateCheckResponse {
         private final String name;
         private final BigDecimal faceAmount;
         private final boolean satisfied;
+        private final boolean payable;
+
+        /** {@code payable} を判定していない生成元（{@code PaymentGateService}）用。payable=false（fail-closed）。 */
+        public RequiredItem(Long paymentItemId, String name, BigDecimal faceAmount, boolean satisfied) {
+            this(paymentItemId, name, faceAmount, satisfied, false);
+        }
+
+        /** 同じ項目の {@code payable} だけを差し替えた複製を返す。 */
+        public RequiredItem withPayable(boolean newPayable) {
+            return new RequiredItem(paymentItemId, name, faceAmount, satisfied, newPayable);
+        }
     }
 }

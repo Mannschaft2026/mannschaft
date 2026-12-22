@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <b>呼び出し元まで沈黙させていた</b>問題の番人化（{@link NotificationTransactionBoundaryGuardTest} の拡張）。
  *
  * <h2>現状の死角（red の理由）</h2>
- * <p>{@code AUDITED_EXCEPTIONS} にクラス粒度で載っているため、{@code notificationFiringMethods} が
+ * <p>{@code AUDITED_EXCEPTIONS}（CMP-261002-1603 で廃止）にクラス粒度で載っていたため、{@code notificationFiringMethods} が
  * 空集合を返し、業務TX（{@code @Transactional}）から {@code confirmableNotificationService.send(...)} /
  * {@code sendFromSource(...)} を呼ぶあらゆる呼び出し元が {@code TX_NOTIFY_VIA_DELEGATE} から外れていた。
  * そのため {@code RecruitmentAutoCancelBatch#processSingleListing} と
@@ -206,9 +206,12 @@ class ConfirmableNotificationCallerBoundaryGuardTest {
         @Test
         @DisplayName("AC-10: ConfirmableNotificationService をクラス単位の監査済み例外に置かない（呼び出し元を沈黙させない）")
         void AC10_確認通知サービスのクラス単位免除を外す() {
-            assertThat(NotificationTransactionBoundaryGuardTest.AUDITED_EXCEPTIONS)
+            // CMP-261002-1603 でクラス単位免除のリスト自体を廃止した（再導入は
+            // NotificationTransactionBoundaryGuardTest#クラス単位の監査済み例外を持たない が検査する）。
+            // ここでは確認通知サービスが「自身のみ対象外」側に置かれていることを確かめる。
+            assertThat(NotificationTransactionBoundaryGuardTest.SELF_EXEMPT_NOTIFICATION_SERVICES)
                     .as("AC-10: クラス単位免除は委譲する全呼び出し元を TX_NOTIFY_VIA_DELEGATE から外す（原則5-1）")
-                    .doesNotContain(CONFIRMABLE_SERVICE_FQCN);
+                    .contains(CONFIRMABLE_SERVICE_FQCN);
         }
 
         @Test

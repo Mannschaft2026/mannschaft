@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2114",
+  "scope": "app",
+  "implementation": {
+    "pr": 4924,
+    "sha": "613e618da43b8070537a596f7d25d4c5ecdc06b3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト管理の全入口で、在籍中のチーム ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN は成功し、MANAGE_SHIFTS を持たない DEPUTY_ADMIN・MEMBER は 403（秘匿対象は 404）、他チームの ADMIN は越境 404、チームロールの無い SYSTEM_ADMIN は拒否になる。判定は ShiftManageAccessGate に集約し、旧判定の shift 配下への再流入は ArchUnit で禁止する",
+      "tests": [
+        {
+          "name": "ShiftManagePermissionMatrixContractIT（権限マトリクス）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "ShiftMembersOnlyTeamSupporterConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftMembersOnlyTeamSupporterConcealmentContractIT.java"
+        },
+        {
+          "name": "ShiftManageGateReplacementArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ShiftManageGateReplacementArchTest.java"
+        },
+        {
+          "name": "ShiftScheduleFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftScheduleFacadeTest.java"
+        },
+        {
+          "name": "MemberWorkConstraintFacadeTest（他チームのメンバーの勤務制約の欠陥の是正）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/MemberWorkConstraintFacadeTest.java"
+        },
+        {
+          "name": "ShiftChangeRequestReviewAndRequesterContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftChangeRequestReviewAndRequesterContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_SHIFTS を持たない副管理者の閲覧は、チームごとの切替 deputy_shift_view_enabled（既定 OFF）で許す。時給の閲覧は別の切替 deputy_hourly_rate_view_enabled で、この切替は ADMIN だけが変更できる。シフト設定の PATCH は全項目省略可で、保存後に有効なリマインドが無ければ 400",
+      "tests": [
+        {
+          "name": "ShiftManagePermissionMatrixContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        },
+        {
+          "name": "TeamShiftSettingsServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/service/TeamShiftSettingsServiceTest.java"
+        },
+        {
+          "name": "TeamShiftSettingsControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/controller/TeamShiftSettingsControllerTest.java"
+        },
+        {
+          "name": "ShiftHourlyRateScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        },
+        {
+          "name": "settings/shift.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/shift.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "FE は判定 composable useShiftPermission（canManageShift / canViewShift / canViewHourlyRate）で全画面とサイドバーの出し分けを揃え、管理者向けと権限のない副管理者向けの告知（ShiftManageNotice）を出す。ボード・変更依頼・時給設定・権限グループ付与ダイアログの導線と文言の不備（#5043・#5057 で是正）を単体テストで固定する",
+      "tests": [
+        {
+          "name": "useShiftPermission.spec.ts（真理値表）",
+          "evidence": "frontend/app/composables/useShiftPermission.spec.ts"
+        },
+        {
+          "name": "ShiftManageNotice.spec.ts",
+          "evidence": "frontend/app/components/shift/ShiftManageNotice.spec.ts"
+        },
+        {
+          "name": "board.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        },
+        {
+          "name": "BaseSidebar.spec.ts（時給設定の出し分け）",
+          "evidence": "frontend/app/components/BaseSidebar.spec.ts"
+        },
+        {
+          "name": "TeamMemberPermissionGroupsDialog.spec.ts",
+          "evidence": "frontend/tests/unit/components/team/TeamMemberPermissionGroupsDialog.spec.ts"
+        },
+        {
+          "name": "hourly-rate.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "shift-request.spec.ts",
+          "evidence": "frontend/app/pages/my/shift-request.spec.ts"
+        },
+        {
+          "name": "shiftTeamRole.spec.ts",
+          "evidence": "frontend/app/utils/shiftTeamRole.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実BE・実FE・実Chromium、モックなし）で、ADMIN・MANAGE_SHIFTS 付き副管理者・権限なし副管理者（切替 OFF／ON）・MEMBER・他チーム ADMIN・チームロール無しの SYSTEM_ADMIN の各ロールで、画面操作と URL 直打ちと API 直叩きの結果が仕様どおりになり、権限グループの付与・剥奪が即時に反映され、390px で崩れない",
+      "tests": [
+        {
+          "name": "cmp-261125-2114-shift-manage-permission.real.spec.ts（実機 8件）",
+          "evidence": "frontend/tests/e2e/real/cmp-261125-2114-shift-manage-permission.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45987074483
+    },
+    {
+      "runId": 45987074621
+    },
+    {
+      "runId": 45987074497
+    },
+    {
+      "runId": 45987074426
+    },
+    {
+      "runId": 45987074499
+    },
+    {
+      "runId": 45987074418
+    },
+    {
+      "runId": 45987074620
+    },
+    {
+      "runId": 45987074356
+    },
+    {
+      "runId": 45987074480
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4924"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2114-exploratory.md"
+    }
+  },
+  "regressions": []
+}

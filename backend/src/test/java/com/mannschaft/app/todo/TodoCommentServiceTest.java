@@ -54,6 +54,8 @@ class TodoCommentServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @Mock
     private NameResolverService nameResolverService;
 
@@ -162,7 +164,7 @@ class TodoCommentServiceTest {
             TodoEntity todo = createTodo();
             given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkMembership(USER_ID, SCOPE_ID, "TEAM");
+                    .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
 
             // When / Then
             assertThatThrownBy(() -> todoCommentService.listComments(

@@ -42,7 +42,8 @@ public class BillingAccessGuard {
     }
 
     /**
-     * 操作者が当該 scope の「内側」に居るか（USER は本人、TEAM/ORG は何らかのロールを持つ構成員）。
+     * 操作者が当該 scope の「内側」に居るか（USER は本人、TEAM/ORG は memberships の在籍者又は
+     * user_roles の ADMIN・DEPUTY_ADMIN。CMP-260919-1504）。
      *
      * <p>権限の有無ではなく<b>存在を明かしてよい相手か</b>を判定する。PR6a の解約／撤回は、
      * scope の外からの要求を 404 で畳み（存在オラクルを残さない・AC-51）、scope の内側で
@@ -61,7 +62,7 @@ public class BillingAccessGuard {
         if (scopeKind == EntitlementScopeKind.USER) {
             return scopeId.equals(actorId);
         }
-        return billingAccessRepository.existsScopeRole(actorId, scopeKind, scopeId);
+        return billingAccessRepository.existsScopeMember(actorId, scopeKind, scopeId);
     }
 
     private boolean evaluate(Long userId, EntitlementScopeKind scopeKind, Long scopeId) {

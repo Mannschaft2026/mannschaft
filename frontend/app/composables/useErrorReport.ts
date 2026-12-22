@@ -1,4 +1,4 @@
-import { safeLoyaltyReportUrl } from '~/utils/loyaltyReceptionToken'
+import { safeDiagnosticUrl } from '~/utils/diagnostic-url'
 
 export interface ErrorReportState {
   visible: boolean
@@ -21,6 +21,16 @@ export interface ErrorReportState {
 const ERROR_REPORT_COOLDOWN_MS = 60_000
 let _lastReportShownAt = 0
 
+/**
+ * 保護者同意待ちか。本人復元前（ppc=true のトークンだけがある）も含める。
+ * 同意待ちでは BE の同意ゲートが /api/v1/error-reports を 403 AUTH_070 で塞ぐため、
+ * 送信しても届かないのに「送信済み」と表示してしまう。報告の自動送信・追加コメント・静かな送信をすべて止める。
+ */
+function isErrorReportBlockedByParentalConsent(): boolean {
+  const authStore = useAuthStore()
+  return authStore.isPendingParentalConsent === true || isParentalConsentPendingToken(authStore.accessToken)
+}
+
 export const useErrorReport = () => {
   const state = useState<ErrorReportState>('errorReport', () => ({
     visible: false,
@@ -42,18 +52,24 @@ export const useErrorReport = () => {
     error: unknown,
     meta?: { context?: string; apiUrl?: string; statusCode?: number; requestId?: string },
   ): void => {
+    // 同意待ちは送信できないため、ダイアログも自動送信も出さない（コンソールにだけ残す）
+    if (isErrorReportBlockedByParentalConsent()) {
+      console.error('[ErrorReport] (skipped: parental consent pending)', error, meta)
+      return
+    }
     // 既に表示中、またはクールダウン中は無視
     if (state.value.visible) return
+    const safeMeta = meta?.apiUrl ? { ...meta, apiUrl: safeDiagnosticUrl(meta.apiUrl) } : meta
     if (Date.now() - _lastReportShownAt < ERROR_REPORT_COOLDOWN_MS) {
-      console.error('[ErrorReport] (suppressed by cooldown)', error, meta)
+      console.error('[ErrorReport] (suppressed by cooldown)', error, safeMeta)
       return
     }
 
     const err = error instanceof Error ? error : new Error(String(error))
 
     let errorMessage = err.message.slice(0, 1000)
-    if (meta?.statusCode && meta?.apiUrl) {
-      errorMessage = `[${meta.statusCode}] ${meta.apiUrl}: ${errorMessage}`.slice(0, 1000)
+    if (safeMeta?.statusCode && safeMeta?.apiUrl) {
+      errorMessage = `[${safeMeta.statusCode}] ${safeMeta.apiUrl}: ${errorMessage}`.slice(0, 1000)
     }
 
     _lastReportShownAt = Date.now()
@@ -66,13 +82,13 @@ export const useErrorReport = () => {
       commentSent: false,
       errorMessage,
       stackTrace: (err.stack ?? '').slice(0, 2000),
-      pageUrl: typeof window !== 'undefined' ? safeLoyaltyReportUrl(window.location.href) : '',
+      pageUrl: safeDiagnosticUrl(typeof window !== 'undefined' ? window.location.href : undefined),
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
       requestId: meta?.requestId ?? '',
       context: meta?.context ?? '',
     }
 
-    console.error('[ErrorReport]', err, meta)
+    console.error('[ErrorReport]', err, safeMeta)
 
     // Auto-submit immediately (fire & forget)
     _sendReport()
@@ -80,7 +96,10 @@ export const useErrorReport = () => {
 
   const _sendReport = async (userComment?: string): Promise<void> => {
     if (state.value.submitting) return
+    // 追加コメント送信も同様（送信済み表示にしない）
+    if (isErrorReportBlockedByParentalConsent()) return
 
+    state.value.pageUrl = safeDiagnosticUrl(state.value.pageUrl)
     state.value.submitting = true
 
     try {
@@ -124,6 +143,7 @@ export const useErrorReport = () => {
    */
   const captureQuiet = (error: unknown, meta?: { context?: string; requestId?: string }): void => {
     if (import.meta.server) return
+    if (isErrorReportBlockedByParentalConsent()) return
     const err = error instanceof Error ? error : new Error(String(error))
 
     // ネットワーク障害はサーバーも落ちているため送信不要
@@ -146,7 +166,9 @@ export const useErrorReport = () => {
       body: {
         errorMessage: err.message.slice(0, 1000),
         stackTrace: err.stack?.slice(0, 2000) || undefined,
-        pageUrl: typeof window !== 'undefined' ? safeLoyaltyReportUrl(window.location.href) : '',
+        pageUrl: safeDiagnosticUrl(
+          typeof window !== 'undefined' ? window.location.href : undefined,
+        ),
         userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
         userId: authStore.currentUser?.id ?? undefined,
         occurredAt: new Date().toISOString(),

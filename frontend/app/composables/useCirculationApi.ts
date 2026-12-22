@@ -174,6 +174,10 @@ export function useCirculationApi() {
     return api(`/api/v1/circulations/${documentId}/stamp/skip`, { method: 'POST' })
   }
 
+  async function adminSkipRecipient(documentId: number, userId: number, reason: string) {
+    return api(`/api/v1/circulations/${documentId}/recipients/${userId}/skip`, { method: 'POST', body: { reason } })
+  }
+
   return {
     listScopedCirculations,
     createScopedCirculation,
@@ -195,5 +199,6 @@ export function useCirculationApi() {
     stampDocument,
     rejectStamp,
     skipStamp,
+    adminSkipRecipient,
   }
 }

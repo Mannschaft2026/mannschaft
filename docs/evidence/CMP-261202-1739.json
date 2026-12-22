@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261202-1739",
+  "scope": "app",
+  "implementation": {
+    "pr": 5242,
+    "sha": "11c9129c3c6b44a868167d10d27970589a688aa6",
+    "note": "sha は実装 PR #5242 の head（完了証拠ゲートは PR head SHA と照合する）。main 上の squash commit は 8d728facf76b3e4c972c327575dde4d9d6c245af"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "PUT（チーム・組織・個人の全経路）に現在値より古い version を送ると 409 CMS_009 で、記事は変わらない",
+      "tests": [
+        {
+          "name": "AC-1/AC-11: 現在値 -1 の version の PUT は 409 CMS_009 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "version が一致する PUT は 200 で、応答の audit.version が +1 され、本文が更新される",
+      "tests": [
+        {
+          "name": "AC-2/AC-11: version 一致の PUT は 200、audit.version は +1、本文も更新される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "現在値より新しい（+1）version の PUT も 409 で、記事は変わらない",
+      "tests": [
+        {
+          "name": "AC-3: 現在値 +1 の version の PUT は 409 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "version が null または欠落した PUT は 400 で、記事は変わらない",
+      "tests": [
+        {
+          "name": "AC-4: version が null の PUT は 400 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-4: version キーが欠落した PUT は 400 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "0 以下の version は 400 ではなく一致しない値として 409 CMS_009 で、記事は変わらない",
+      "tests": [
+        {
+          "name": "AC-5: version が 0 以下なら 409 CMS_009（400 にはしない）で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "PUBLISHED 記事に古い version で PUT してもリビジョンは増えない（一致する version ではリビジョンが1件増える）",
+      "tests": [
+        {
+          "name": "AC-6: PUBLISHED 記事に古い version で PUT してもリビジョンは増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-6（回帰）: PUBLISHED 記事に一致する version で PUT するとリビジョンが1件増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "タグ変更を伴う古い version の PUT ではタグの紐付けが変わらない（一致する version では付け替わる）",
+      "tests": [
+        {
+          "name": "AC-7: タグ変更を伴う古い version の PUT でも blog_post_tags は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-7（回帰）: 一致する version のタグ変更 PUT はタグを付け替える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "同じ version の並行 PUT・並行自動保存・タグだけの並行 PUT は 200 と 409 が1件ずつで、DB は 200 側の内容になる",
+      "tests": [
+        {
+          "name": "AC-8: 同じ version の並行 PUT は 200 と 409 が1件ずつで、DB は 200 側の内容になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockConcurrencyIT.java"
+        },
+        {
+          "name": "検分6: 同じ version の並行自動保存は 200 と 409 が1件ずつで、DB は 200 側の内容になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockConcurrencyIT.java"
+        },
+        {
+          "name": "検分4/6: タグだけを変える同じ version の並行 PUT は 200 と 409 が1件ずつで、タグは 200 側だけになる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "自動保存も version を照合する（古い・新しい version は 409 CMS_009、null・欠落は 400、一致すれば 200 で audit.version が +1）",
+      "tests": [
+        {
+          "name": "AC-9: 古い version の自動保存は 409 CMS_009 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-9: version が null または欠落した自動保存は 400 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-9: version 一致の自動保存は 200 で、本文が更新され audit.version が +1 になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "照合は認可の後に行う。閲覧できない者は不一致 version でも不存在と同一の 404 CMS_001、閲覧できるが書けない者は 403 で、409 によって記事の存在や version を漏らさない",
+      "tests": [
+        {
+          "name": "AC-10: 閲覧不可の他人が不一致 version で PUT しても、不存在 ID と同一の 404 CMS_001",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-10: 閲覧不可の他人の自動保存も、不一致 version で不存在 ID と同一の 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-10: 閲覧可・書込不可の者が不一致 version で PUT しても 403 COMMON_002（409 にしない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "照合はチーム記事・組織記事・個人記事の PUT（/blog/posts/{id} と /users/me/blog/posts/{id}）のすべてで効く",
+      "tests": [
+        {
+          "name": "AC-1/AC-11: 現在値 -1 の version の PUT は 409 CMS_009 で DB 不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "AC-2/AC-11: version 一致の PUT は 200、audit.version は +1、本文も更新される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "編集画面は読込・保存・自動保存の応答の version を保持し、PUT と自動保存の両方に送る（null を送らない）",
+      "tests": [
+        {
+          "name": "AC-12: 読込で取り込んだ version を PUT に送り、成功した応答の audit.version に更新する",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "AC-12: 自動保存も version を送り（null を送らない）、成功した応答の audit.version に更新する",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "AC-12: 読込で得た version を PUT に送り、成功した応答の version を次の PUT に使う",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "編集画面は 409 を競合として通知し、自動保存を止める。入力中の内容は消さず、読み込み直せば保存を再開できる",
+      "tests": [
+        {
+          "name": "AC-13: PUT が 409 なら競合を1回通知し、version は変えない",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "AC-13: 自動保存が 409 なら競合を通知し、以降の自動保存は送らない",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        },
+        {
+          "name": "AC-13: PUT が 409 なら競合の通知を出し、自動保存を止める",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "検分1",
+      "description": "changeStatus・selfReview・public-visible は加算後の version を応答で返す（public-visible は 204 から 200＋{publicVisible, version}）。編集画面は応答の version が保持値 +1 のときだけ採用し、それ以外は競合として通知して自動保存と公開を止める",
+      "tests": [
+        {
+          "name": "検分1: 公開ステータス変更（changeStatus）の応答の audit.version は加算後（元の値 +1）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "検分1: セルフレビュー（selfReview）の応答の audit.version は加算後（元の値 +1）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "検分1: public-visible の応答は 200 で、加算後の version を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "検分1: 間に他者の更新が入っていたら（応答の version が保持値 + 2）競合として扱い、通知して自動保存を止める",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "検分1: 競合中は公開を止め、公開の PATCH を送らない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "検分2",
+      "description": "編集画面の PUT・自動保存・PATCH は直列に送り、自分の操作どうしで偽の 409 にならない",
+      "tests": [
+        {
+          "name": "検分2: Ctrl+S の連打で PUT は1本ずつ直列に送られ、偽の 409 にならない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "検分2: 通信中に自動保存のタイマーが発火しても、自動保存は送らない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "PATCH の通信中に始めた保存は、PATCH が終わって version を取り込んだ後に送る",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "検分4",
+      "description": "PUT はタグだけの変更や同じ内容の更新でも version を必ず +1 する（1回の PUT で +1 のみ）",
+      "tests": [
+        {
+          "name": "検分4: タグだけを変える PUT でも version は +1 される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "検分4: 内容が同じ PUT でも version は +1 される（1回の PUT で +1 のみ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "検分5",
+      "description": "「最新の内容を読み込み直す」の前に確認を出し、取り消せば読み込まず、了承すれば読み込み直して競合を解く",
+      "tests": [
+        {
+          "name": "検分5: 「最新の内容を読み込み直す」は、確認で取り消せば読み込まず、了承すれば読み込み直して競合を解く",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47246217174,
+      "note": "実装PR head 11c9129 に対する Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47246217209,
+      "note": "Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 47246217190,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 47246217173,
+      "note": "OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47246217409,
+      "note": "型定義自動生成チェック success"
+    },
+    {
+      "runId": 47246217205,
+      "note": "API Drift — Check (PR) success"
+    },
+    {
+      "runId": 47246217199,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5242"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1739-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261202-1739-real.md"
+    }
+  },
+  "regressions": []
+}

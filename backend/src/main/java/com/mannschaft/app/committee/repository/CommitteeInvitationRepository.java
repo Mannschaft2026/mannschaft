@@ -1,5 +1,6 @@
 package com.mannschaft.app.committee.repository;
 
+import com.mannschaft.app.committee.dto.CommitteeInvitationRef;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,9 +18,21 @@ import java.util.Optional;
 public interface CommitteeInvitationRepository extends JpaRepository<CommitteeInvitationEntity, Long> {
 
     /**
-     * トークンで招集状を検索する。
+     * トークンのハッシュ（{@code SecretTokenVault#hash}）で招集状を検索する。平文では検索しない。
      */
-    Optional<CommitteeInvitationEntity> findByInviteToken(String inviteToken);
+    Optional<CommitteeInvitationEntity> findByInviteTokenHash(String inviteTokenHash);
+
+    /**
+     * トークンのハッシュで招集状の最小参照（id・委員会・宛先）だけを読む。Entity を永続化コンテキストへ載せない。
+     * ロック前の宛先判定用で、ロック後は {@link #findByIdForUpdate} で最新行を読み直す。
+     */
+    @Query("""
+            SELECT new com.mannschaft.app.committee.dto.CommitteeInvitationRef(
+                i.id, i.committeeId, i.inviteeUserId)
+              FROM CommitteeInvitationEntity i
+             WHERE i.inviteTokenHash = :inviteTokenHash
+            """)
+    Optional<CommitteeInvitationRef> findRefByInviteTokenHash(@Param("inviteTokenHash") String inviteTokenHash);
 
     /** 親委員会・現役メンバーをロックした後に招集状の最新状態を取得する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

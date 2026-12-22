@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261108-1103",
+  "scope": "app",
+  "implementation": {
+    "pr": 5587,
+    "sha": "572bca0ae4c63e34aefbb01acbf9a085eaa0e4b8",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48216526940,
+        "baseEvidenceRunIds": [
+          48219093546,
+          48221560269
+        ],
+        "fixPr": 5565,
+        "reason": "main の先行リリース棚卸し（画面→API 正本 TSV の再生成漏れ）と完了証拠テストの日本語パス誤判定に巻き込まれた（失敗ステップ: [Harness] harness と guard coverage の試験 / [Harness] 先行リリースのページ棚卸しの整合 / [Harness] 先行リリースの範囲内画面→API 正本の整合）。PR #5587 はビルドロジックと CI スクリプトだけを変え、これらの検査対象に触れない。同時間帯に別ブランチの同ジョブも同じステップで落ち、#5565 で main が直った"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "対応表が空なら従来のクラス単位 LPT と同じ割り当てになる（後方互換）",
+      "tests": [{ "name": "ShardContextGroupsTest AC-1", "evidence": "backend/build-logic/src/test/kotlin/ShardContextGroupsTest.kt" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ Spring コンテキスト構成の小さなグループは 1 shard にまとまり、大きな構成は複数 shard に分けて配る",
+      "tests": [{ "name": "ShardContextGroupsTest AC-2・AC-3", "evidence": "backend/build-logic/src/test/kotlin/ShardContextGroupsTest.kt" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "全クラスがちょうど 1 shard に入り、列挙順に依存しない。予測秒は正味時間と構成ごとの読み込み 1 回で数える",
+      "tests": [{ "name": "ShardContextGroupsTest AC-4・AC-5、verifyShardCoverage", "evidence": "backend/build-logic/src/test/kotlin/ShardContextGroupsTest.kt" }]
+    },
+    {
+      "id": "AC-4",
+      "description": "対応表の不正値を拒否し、実データで (shard, 構成) の組が減って偏りが上限内に収まる",
+      "tests": [{ "name": "ShardContextGroupsTest AC-6・AC-7", "evidence": "backend/build-logic/src/test/kotlin/ShardContextGroupsTest.kt" }]
+    },
+    {
+      "id": "AC-5",
+      "description": "対応表は CI ログの [ci-ctx] 行から再生成でき、重み表と同じ run から作られていることを番人が検査する",
+      "tests": [{ "name": "test_regen_shard_context_groups（ParseAndBuildTest・WeightsAndGroupsSameRunTest）", "evidence": "backend/scripts/test_regen_shard_context_groups.py" }]
+    },
+    {
+      "id": "AC-6",
+      "description": "実 CI でコンテキスト読み込みと shard 所要時間が減る（nightly 4 回・merge queue 68 run の実測）",
+      "tests": [{ "name": "実測記録 2026-12-15", "evidence": "docs/evidence/CMP-261108-1103-shard-context-groups-measurement-20261215.md" }]
+    }
+  ],
+  "ci": [
+    { "runId": 48216526942, "note": "PR #5587: Backend — CI (PR Check) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5587" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261108-1103-shard-context-groups-measurement-20261215.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261108-1103-shard-context-groups-measurement-20261215.md" }
+  },
+  "regressions": []
+}

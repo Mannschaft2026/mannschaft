@@ -213,6 +213,37 @@ class BillingCustomerLinkConcurrencyIT extends AbstractBillingCancelResumeApiIT 
                 contractId, BillingOperationStatus.CREATED)).as("operation").hasSize(1);
     }
 
+    @Test
+    @DisplayName("CMP-260917-2350: 未紐付け契約の初回予約もプール残1本で成立する")
+    void firstReservationWithUnlinkedCustomerNeedsOnlyOneConnection() throws Exception {
+        UUID contractId = insertContract(userId, ContractStatus.ACTIVE, PRICE_JPY,
+                "sub_first_pool_" + userId, periodEnd, null);
+        assertThat(reloadContract(contractId).getBillingCustomerId()).isNull();
+        com.zaxxer.hikari.HikariDataSource hikari = dataSource.unwrap(com.zaxxer.hikari.HikariDataSource.class);
+        int max = hikari.getMaximumPoolSize();
+        assertThat(max).isGreaterThanOrEqualTo(2);
+        List<Connection> held = new ArrayList<>();
+        Outcome outcome;
+        try {
+            for (int i = 0; i < max - 1; i++) {
+                held.add(dataSource.getConnection());
+            }
+            outcome = reserve(contractId);
+        } finally {
+            for (Connection connection : held) {
+                try { connection.close(); } catch (Exception ignored) { }
+            }
+        }
+        assertThat(outcome.reserved()).as("初回予約: %s", outcome.failure()).isTrue();
+        UUID customerId = reloadContract(contractId).getBillingCustomerId();
+        assertThat(customerId).isNotNull();
+        assertThat(billingCustomerJpaRepository.findByScopeKindAndScopeId(EntitlementScopeKind.USER, userId))
+                .get().extracting(BillingCustomerEntity::getId).isEqualTo(customerId);
+        assertThat(pointerRepository.findById(contractId)).isPresent();
+        assertThat(operationRepository.findByContractIdAndStatusAndDeletedAtIsNull(
+                contractId, BillingOperationStatus.CREATED)).hasSize(1);
+    }
+
     // ============================================================
     // ヘルパ
     // ============================================================

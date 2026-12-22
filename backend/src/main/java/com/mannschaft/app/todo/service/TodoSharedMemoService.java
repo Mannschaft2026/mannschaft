@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -16,7 +17,6 @@ import com.mannschaft.app.todo.security.TodoAccessGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -64,7 +64,7 @@ public class TodoSharedMemoService {
         // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
         Page<TodoSharedMemoEntryEntity> pageResult = sharedMemoRepository
-                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequest.of(page, perPage));
+                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequests.of(page, perPage));
 
         // 全投稿者IDを一括収集して名前解決（N+1防止）
         Set<Long> userIds = pageResult.getContent().stream()

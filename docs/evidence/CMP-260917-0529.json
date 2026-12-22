@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-0529",
+  "scope": "app",
+  "implementation": { "pr": 3322, "sha": "abb948b950a6c6e4927978af07396c112ec2d310" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームと組織で、個別有効化行を持たない有効な DEFAULT モジュールをサイドバーの取得応答に含める。",
+      "tests": [
+        { "name": "ModuleServiceTest の組織・チームモジュール試練", "evidence": "backend/src/test/java/com/mannschaft/app/template/ModuleServiceTest.java" },
+        { "name": "専用MySQLの個別有効化行とブラウザ応答の照合", "evidence": "docs/evidence/CMP-260917-0529-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "通常の管理者と一般メンバーが、チームと組織のサイドバーから掲示板、チャット、スケジュール、TODO、アンケート、ファイル共有へ移動できる。",
+      "tests": [{ "name": "両スコープ・通常2ロールのモバイルDrawer受入", "evidence": "docs/evidence/CMP-260917-0529-verification.md" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "サイドバーの管理導線は通常のスコープ内の役割に従う。",
+      "tests": [{ "name": "管理導線のロール別確認と独立探索", "evidence": "docs/evidence/CMP-260917-0529-verification.md" }]
+    }
+  ],
+  "ci": [{ "runId": 35196530029 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3322" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260917-0529-verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260917-0529-verification.md" }
+  },
+  "regressions": [
+    {
+      "description": "個別有効化行の一覧だけを返し、既定モジュールが通常ロールのサイドバーから消えていた。",
+      "test": "ModuleServiceTest GetOrganizationModules / GetTeamModules",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/3322",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/35196530029"
+    }
+  ]
+}

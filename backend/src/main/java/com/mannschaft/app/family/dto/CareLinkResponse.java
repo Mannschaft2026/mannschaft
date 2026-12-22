@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
  * ケアリンクレスポンスDTO。F03.12。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class CareLinkResponse {
     private Long id;
     private Long careRecipientUserId;

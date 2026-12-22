@@ -1,6 +1,7 @@
 package com.mannschaft.app.school.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.dto.DisclosedEvaluationResponse;
@@ -55,6 +56,17 @@ class DisclosureServiceTest {
     @InjectMocks
     private DisclosureService service;
 
+    /** 門の管理者専用の読み取りは、従来の checkAdminOrAbove と同一の拒否を返す（親チーム上限の判定は門の単体テストと Matrix IT で確かめる）。 */
+    @org.junit.jupiter.api.BeforeEach
+    void gateDelegatesAdminCheck() {
+        org.mockito.Mockito.lenient().doAnswer(inv -> {
+            accessControlService.checkAdminOrAbove(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2));
+            return null;
+        }).when(scopeContentAccessGate).checkScopeAdminOrAboveContentAccess(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any());
+    }
+
     @Mock
     private AttendanceDisclosureRecordRepository disclosureRepository;
 
@@ -66,6 +78,8 @@ class DisclosureServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     /** 操作者のユーザー ID（教員相当 ADMIN を想定）。 */
     private static final Long OPERATOR_ID = 200L;

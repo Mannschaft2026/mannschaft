@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261001-0836",
+  "scope": "app",
+  "implementation": {
+    "pr": 5210,
+    "sha": "482ab35c7d33a4d4b0fd33893aa2d333c22982d5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織の管理者と副管理者が画面からプロフィールの表示と非表示を切り替えられ、設定が再訪後も保持される。",
+      "tests": [
+        {
+          "name": "プロフィール表示切替の実機試験と独立探索",
+          "evidence": "docs/evidence/CMP-261001-0836-validation.md"
+        },
+        {
+          "name": "member-profiles 二階層実機検証",
+          "evidence": "frontend/tests/e2e/real/cmp260918-4-member-profiles-two-tier.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存プロフィールの保存データを引き継ぎ、一般メンバーと非所属に管理操作を公開しない。",
+      "tests": [
+        {
+          "name": "対象プロフィールの状態と編集権限",
+          "evidence": "frontend/tests/unit/pages/organizations/member-profiles.spec.ts"
+        },
+        {
+          "name": "ロール別実機確認",
+          "evidence": "docs/evidence/CMP-261001-0836-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47268953448 },
+    { "runId": 47268953437 },
+    { "runId": 47268953428 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5210" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0836-validation.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261001-0836-validation.md" }
+  },
+  "regressions": []
+}

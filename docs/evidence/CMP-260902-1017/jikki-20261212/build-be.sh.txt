@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+export PATH=$HOME/.nvm/versions/node/v24.16.0/bin:$PATH
+cd /home/kenta/mannschaft
+git fetch origin refs/heads/feature/cmp-260902-1017-receipt-void-admin-only
+git worktree add --detach /home/kenta/src-3605-1212 0a6a8fdae2fa6c6b7893f5ce18f165676559be9d
+cd /home/kenta/src-3605-1212
+echo "SRC_HEAD=$(git rev-parse HEAD)"
+mkdir -p /home/kenta/verify-3605-1212
+node scripts/verification-run.mjs --source /home/kenta/src-3605-1212 --evidence-dir /home/kenta/ev-3605-1212 -- bash -c "cd backend && bash ./gradlew bootJar -x test --no-daemon && cp build/libs/app-0.0.1-SNAPSHOT.jar /home/kenta/verify-3605-1212/app.jar && echo BUILD_DONE"
+echo ALL_DONE

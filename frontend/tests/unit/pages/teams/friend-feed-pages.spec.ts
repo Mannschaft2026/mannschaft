@@ -16,19 +16,24 @@ import FriendFeedPostList from '~/components/friends/FriendFeedPostList.vue'
 import FriendFeedPostCard from '~/components/friends/FriendFeedPostCard.vue'
 import FriendForwardModal from '~/components/friends/FriendForwardModal.vue'
 import FriendForwardExportList from '~/components/friends/FriendForwardExportList.vue'
+import type { FriendFeedPost, FriendFeedResponse } from '~/types/friendFeed'
+
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 
 const apiMock = vi.fn()
 const handleApiError = vi.fn()
+const confirmAction = vi.fn<(options: { onAccept: () => void | Promise<void> }) => void>()
 
 mockNuxtImport('useApi', () => () => apiMock)
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError }))
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: ref(true),
   can: () => true,
   loadPermissions: async () => {},
 }))
 
-const feedPost = {
+const feedPost: FriendFeedPost = {
   postId: 1,
   sourceTeam: { id: 9, name: 'Friend FC' },
   content: 'フレンドからのお知らせ本文',
@@ -39,6 +44,7 @@ const feedPost = {
 beforeEach(() => {
   apiMock.mockReset()
   handleApiError.mockReset()
+  confirmAction.mockReset()
 })
 
 describe('friend-feed ページ', () => {
@@ -82,6 +88,208 @@ describe('friend-feed ページ', () => {
     expect(apiMock).toHaveBeenCalledTimes(2)
     expect(list.find('[data-testid="friend-feed-error"]').exists()).toBe(false)
     expect(list.findComponent(FriendFeedPostCard).exists()).toBe(true)
+  })
+})
+
+describe('CMP-261021-1329 管理者フィードの続き読み込み・転送取消', () => {
+  const nextPost = { ...feedPost, postId: 2, content: '次ページの投稿' }
+  const forwardedPost = {
+    ...feedPost,
+    forwardStatus: { isForwarded: true, forwardId: 7, forwardedAt: '2026-10-01T01:00:00Z' },
+  }
+
+  function page(data: FriendFeedPost[], nextCursor: number | null = null): FriendFeedResponse {
+    return { data, meta: { nextCursor, limit: 20, hasNext: nextCursor !== null } }
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const response = new Promise<T>(done => { resolve = done })
+    return { response, resolve }
+  }
+
+  async function mountFeed() {
+    const wrapper = await mountSuspended(FriendFeedPage, { route: '/teams/t1/friend-feed' })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('続きの取得を一度だけ行い、重複を除いた順番で追記して最終ページで入口を消す', async () => {
+    const pending = deferred<FriendFeedResponse>()
+    apiMock.mockResolvedValueOnce(page([feedPost], 10)).mockReturnValueOnce(pending.response)
+    const wrapper = await mountFeed()
+    const more = wrapper.get('[data-testid="friend-feed-load-more"]')
+
+    const clicks = [more.trigger('click'), more.trigger('click')]
+    await Promise.all(clicks)
+    expect(apiMock).toHaveBeenCalledTimes(2)
+    expect(apiMock.mock.calls[1]?.[0]).toMatch(/friend-feed\?cursor=10(?:&limit=20)?$/)
+    pending.resolve(page([feedPost, nextPost]))
+    await flushPromises()
+
+    const cards = wrapper.findAllComponents(FriendFeedPostCard)
+    expect(cards.map(card => card.props('post').id)).toEqual([1, 2])
+    expect(wrapper.find('[data-testid="friend-feed-load-more"]').exists()).toBe(false)
+  })
+
+  it('続きの取得失敗で投稿を保持し、同じカーソルで再試行できる', async () => {
+    apiMock
+      .mockResolvedValueOnce(page([feedPost], 10))
+      .mockRejectedValueOnce({ statusCode: 503 })
+      .mockResolvedValueOnce(page([nextPost]))
+    const wrapper = await mountFeed()
+
+    await wrapper.get('[data-testid="friend-feed-load-more"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAllComponents(FriendFeedPostCard)).toHaveLength(1)
+    await wrapper.get('[data-testid="friend-feed-load-more-error-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(apiMock.mock.calls[2]).toEqual(apiMock.mock.calls[1])
+    expect(wrapper.findAllComponents(FriendFeedPostCard)).toHaveLength(2)
+  })
+
+  it.each([403, 404])('続きの取得が %i で拒否されたら投稿と続きの操作を隠す', async (statusCode) => {
+    apiMock.mockResolvedValueOnce(page([feedPost], 10)).mockRejectedValueOnce({ statusCode })
+    const wrapper = await mountFeed()
+
+    await wrapper.get('[data-testid="friend-feed-load-more"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(FriendFeedPostCard)).toHaveLength(0)
+    expect(wrapper.find('[data-testid="friend-feed-load-more"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it('空または同じカーソルを返す続きのページから、同じ取得を繰り返さない', async () => {
+    apiMock.mockResolvedValueOnce(page([feedPost], 10)).mockResolvedValueOnce(page([], 10))
+    const wrapper = await mountFeed()
+
+    await wrapper.get('[data-testid="friend-feed-load-more"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(FriendFeedPostCard)).toHaveLength(1)
+    expect(wrapper.find('[data-testid="friend-feed-load-more"]').exists()).toBe(false)
+  })
+
+  it('確認前は取消を送らず、確定を連続で実行しても対象の転送だけを一度取り消す', async () => {
+    const pending = deferred<undefined>()
+    const other = {
+      ...nextPost,
+      forwardStatus: { ...forwardedPost.forwardStatus, forwardId: 9 },
+    }
+    apiMock.mockResolvedValueOnce(page([forwardedPost, other])).mockReturnValueOnce(pending.response)
+    const wrapper = await mountFeed()
+    const cancel = wrapper.findAll('[data-testid="friend-feed-revoke"]')[0]!
+
+    await cancel.trigger('click')
+    expect(apiMock).toHaveBeenCalledTimes(1)
+    const accept = confirmAction.mock.lastCall![0].onAccept
+    const attempts = [accept(), accept()]
+    expect(apiMock).toHaveBeenCalledTimes(2)
+    expect(apiMock.mock.calls[1]?.[0]).toMatch(/friend-feed\/forwards\/7$/)
+    expect(apiMock.mock.calls[1]?.[1]).toEqual({ method: 'DELETE' })
+    pending.resolve(undefined)
+    await Promise.all(attempts)
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(FriendFeedPostCard).map(card => card.props('post').isForwarded))
+      .toEqual([false, true])
+  })
+
+  it('有効な転送IDがない投稿に取消を表示しない', async () => {
+    const missingId = { ...feedPost, forwardStatus: { ...forwardedPost.forwardStatus, forwardId: null } }
+    apiMock.mockResolvedValueOnce(page([missingId]))
+    const wrapper = await mountFeed()
+
+    expect(wrapper.find('[data-testid="friend-feed-revoke"]').exists()).toBe(false)
+    expect(wrapper.getComponent(FriendFeedPostCard).props('post').isForwarded).toBe(true)
+  })
+
+  it('取消失敗を通知し、転送済みを維持して再試行できる', async () => {
+    const failure = { statusCode: 503 }
+    apiMock.mockResolvedValueOnce(page([forwardedPost])).mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined)
+    const wrapper = await mountFeed()
+
+    await wrapper.get('[data-testid="friend-feed-revoke"]').trigger('click')
+    await confirmAction.mock.lastCall![0].onAccept()
+    await flushPromises()
+    expect(handleApiError).toHaveBeenCalledWith(failure, 'friend-forward')
+    expect(wrapper.getComponent(FriendFeedPostCard).props('post').isForwarded).toBe(true)
+    await wrapper.get('[data-testid="friend-feed-revoke"]').trigger('click')
+    await confirmAction.mock.lastCall![0].onAccept()
+
+    expect(wrapper.getComponent(FriendFeedPostCard).props('post').isForwarded).toBe(false)
+  })
+
+  it('一覧を再取得した後、古い確認の確定では転送取消を送らない', async () => {
+    const replacement = {
+      ...forwardedPost,
+      forwardStatus: { ...forwardedPost.forwardStatus, forwardId: 8 },
+    }
+    apiMock.mockResolvedValueOnce(page([forwardedPost])).mockResolvedValueOnce(page([replacement]))
+    const wrapper = await mountFeed()
+    await wrapper.get('[data-testid="friend-feed-revoke"]').trigger('click')
+    const accept = confirmAction.mock.lastCall![0].onAccept
+
+    wrapper.getComponent(FriendForwardModal).vm.$emit('alreadyForwarded')
+    await flushPromises()
+    await accept()
+
+    expect(apiMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.getComponent(FriendFeedPostCard).props('post').isForwarded).toBe(true)
+  })
+
+  it('チーム画面を離れた後、古い確認の確定では転送取消を送らない', async () => {
+    apiMock.mockResolvedValueOnce(page([forwardedPost]))
+    const wrapper = await mountFeed()
+    await wrapper.get('[data-testid="friend-feed-revoke"]').trigger('click')
+    const accept = confirmAction.mock.lastCall![0].onAccept
+
+    wrapper.unmount()
+    await accept()
+
+    expect(apiMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('再取得が完了した後、旧い続き取得の応答で新しい一覧とカーソルを上書きしない', async () => {
+    const previous = deferred<FriendFeedResponse>()
+    const replacement = { ...feedPost, postId: 5, content: '再取得後の投稿' }
+    apiMock.mockResolvedValueOnce(page([feedPost], 10))
+      .mockReturnValueOnce(previous.response)
+      .mockResolvedValueOnce(page([replacement], 5))
+      .mockResolvedValueOnce(page([nextPost]))
+    const wrapper = await mountFeed()
+    await wrapper.get('[data-testid="friend-feed-load-more"]').trigger('click')
+
+    wrapper.getComponent(FriendForwardModal).vm.$emit('alreadyForwarded')
+    await flushPromises()
+    previous.resolve(page([nextPost]))
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(FriendFeedPostCard).map(card => card.props('post').id)).toEqual([5])
+    await wrapper.get('[data-testid="friend-feed-load-more"]').trigger('click')
+    expect(apiMock.mock.calls[3]?.[0]).toMatch(/friend-feed\?cursor=5(?:&limit=20)?$/)
+  })
+
+  it('取消中の再取得が旧転送を返しても、取消結果で対象カードを未転送にする', async () => {
+    const cancellation = deferred<undefined>()
+    const refresh = deferred<FriendFeedResponse>()
+    apiMock.mockResolvedValueOnce(page([forwardedPost]))
+      .mockReturnValueOnce(cancellation.response)
+      .mockReturnValueOnce(refresh.response)
+    const wrapper = await mountFeed()
+    await wrapper.get('[data-testid="friend-feed-revoke"]').trigger('click')
+
+    const accepted = confirmAction.mock.lastCall![0].onAccept()
+    wrapper.getComponent(FriendForwardModal).vm.$emit('alreadyForwarded')
+    cancellation.resolve(undefined)
+    await accepted
+    refresh.resolve(page([forwardedPost]))
+    await flushPromises()
+
+    expect(wrapper.getComponent(FriendFeedPostCard).props('post').isForwarded).toBe(false)
   })
 })
 

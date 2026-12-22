@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-0832",
+  "scope": "app",
+  "implementation": {
+    "pr": 5499,
+    "sha": "a029446a1e66d8c01b1b83eed30e6b49448990e2",
+    "note": "sha は実装 PR #5499 の head。main 上の squash commit は e183a18e3cd60d311d6b66d3d8d3b209bd4f4ffc",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48308650558,
+        "baseEvidenceRunIds": [
+          48308665439,
+          48309388068
+        ],
+        "fixPr": 5598,
+        "reason": "Frontend — CI (PR Check) の Install ジョブの「Unit test (vitest)」ステップが、main 由来の vitest 赤（TeamPageHeader.archive・WidgetRanch・settings/index・system-admin/ranch・my/ranch・system-admin/teams/deleted の 12 件。いずれも PR の変更と無関係）で落ちた。npm audit は成功（high 0）。同じ時間帯の別ブランチ feature/cmp-260919-1140-members-unified（run 48308665439、同じ 12 件）と feature/CMP-261207-0833-blog-scope-settings（run 48309388068）も同じステップで失敗。#5598（main のフロントエンド vitest 赤の一掃、2026-12-10T05:19:15Z マージ）で修正"
+      },
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48308650519,
+        "baseEvidenceRunIds": [
+          48308665414,
+          48309387742
+        ],
+        "fixPr": 5565,
+        "reason": "PR 軽量検査の「[Harness] 先行リリースのページ棚卸しの整合」「[Harness] 先行リリースの範囲内画面→API 正本の整合」が、main の範囲内画面→API 一覧（scope-in-screen-apis.tsv）の不整合で落ちた（PR の変更と無関係）。同じ時間帯の別ブランチ feature/cmp-260919-1140-members-unified（run 48308665414）と feature/CMP-261207-0833-blog-scope-settings（run 48309387742）も同じステップで失敗。#5565（CMP-261208-1139、2026-12-09T18:05:05Z マージ）で修正"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織の記事の作成は、スコープの ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ。MEMBER・MANAGE_CONTENT の無い DEPUTY・SUPPORTER・SYSTEM_ADMIN 単独・他テナント ADMIN は 403 で行を作らない（個人経路で teamId を指定しても同じ）。個人記事は従来どおり誰でも作れる",
+      "tests": [
+        { "name": "チーム記事を作れるのは ADMIN と MANAGE_CONTENT の DEPUTY だけ。MEMBER・MANAGE_CONTENT の無い DEPUTY・SUPPORTER・SYSTEM_ADMIN 単独・他テナント ADMIN は 403 で行を作らない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "組織記事を作れるのは組織 ADMIN と MANAGE_CONTENT の組織 DEPUTY だけ。組織 MEMBER は 403", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "個人記事は従来どおり誰でも自分のブログに作れる（MEMBER も 201）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "実機（API）A1: 作成 5 役 × 2 経路（部長・副部長（MANAGE_CONTENT あり）201、副部長（なし）・山田さん・部外者 403、行を作らない）", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "書込の門 canWrite（PUT・auto-save・publish・restore・duplicate・preview-token・bulk・public-visible・edit-source）はスコープ管理者だけ。MEMBER は作者本人でも、閲覧できれば 403 COMMON_002（public-visible は PUBLIC_011）、閲覧できなければ 404。DB は変えない",
+      "tests": [
+        { "name": "MEMBER は自分が作者のチーム・組織の記事でも書けない（閲覧できるので 403 COMMON_002）・DB 不変", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "閲覧できる公開記事に MANAGE_CONTENT の無い DEPUTY・SYSTEM_ADMIN 単独は 403、閲覧できない SUPPORTER・他テナント ADMIN は同一 404・DB 不変", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "スコープ ADMIN と MANAGE_CONTENT の DEPUTY は他人（旧 MEMBER）の下書きも書ける", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "一括操作: MEMBER は自分のチーム記事でも 403 で全体中断、MANAGE_CONTENT の DEPUTY は処理できる", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "判定は ADMIN または MANAGE_CONTENT を持つ DEPUTY_ADMIN（hasAdminOrPermissionInScope）で、isAdminOrAbove は使わない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteAccessGateTest.java" },
+        { "name": "作者本人でも MEMBER はチーム・組織の記事を複製できない（閲覧できるので 403 COMMON_002）。複製は作られない（CMP-261207-0832）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java" },
+        { "name": "AC-14（CMP-261207-0832 で改訂）: public-visible もチーム・組織の記事は書込の門と同じ（スコープ ADMIN は他人の下書き・公開記事とも 200）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java" },
+        { "name": "CMP-261207-0832: 作者本人でも MEMBER はチーム・組織の記事を取得できない（自分の下書きは閲覧できるので 403 COMMON_002）。本文は返さない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostEditSourceIT.java" },
+        { "name": "実機（API）A2: 5 役 × 操作（編集 2 経路・自動保存・複製・公開表示・プレビュー・状態変更 2 経路・削除・一括）× 記事。216/216", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "直接記事（チーム・組織）の状態遷移は表（SCOPE_POST_TRANSITIONS）で全体を検証し、表に無い遷移は 409 CMS_008 で記事を変えない。役割の判定が先（役割が足りなければ 403・閲覧不可は 404）。旧ワークフローの残り（PENDING_REVIEW・REJECTED・PENDING_SELF_REVIEW）は DRAFT へだけ戻せ、戻すと published_at を必ず NULL にする",
+      "tests": [
+        { "name": "表にある遷移は通り、表に無い遷移は 409 CMS_008 で記事を変えない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "旧ワークフローの残りを DRAFT へ戻すと published_at は過去・未来とも必ず NULL（旧申請の予約で承認を迂回させない）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "ADMIN でも表に無い遷移（ARCHIVED→DRAFT・DRAFT→ARCHIVED・→PENDING_REVIEW・→REJECTED・PENDING_REVIEW→PUBLISHED）は 409 CMS_008 で記事を変えない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "表にある遷移でも役割が足りなければ 403（作者の MEMBER の PUBLISHED→ARCHIVED・PENDING_REVIEW→DRAFT）。閲覧できない記事なら 404", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "旧ワークフローの残り（PENDING_REVIEW・REJECTED・PENDING_SELF_REVIEW）を DRAFT へ戻すと、未来の published_at も必ず消す（旧申請の予約で承認を迂回させない）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "個人ブログは従来どおり（ARCHIVED → DRAFT・DRAFT → ARCHIVED も通る。UNPUBLISHED の規則だけを検証）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "実機（API）A3: 部長で 7×7 の全遷移、副部長（MANAGE_CONTENT あり）の代表遷移、副部長（なし）は 409 より先に 403、旧状態 → DRAFT で未来の published_at が消える", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "publishedAt の指定は DRAFT からだけ（予約）。DRAFT 以外から PUBLISHED へ publishedAt を付けると 400 COMMON_001 で記事を変えない。チーム・組織の記事のセルフレビューは 409 CMS_008（個人は従来どおり）",
+      "tests": [
+        { "name": "DRAFT 以外から PUBLISHED へ publishedAt を指定すると 400 COMMON_001（予約は DRAFT からだけ）。記事は変えない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "予約公開（DRAFT → PUBLISHED で未来の publishedAt）は表の DRAFT → PUBLISHED として通り、DRAFT のまま予約される", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "チーム・組織の記事のセルフレビューは操作に関わらず 409 CMS_008（旧データは publish の DRAFT 戻しで救済）。記事は変えない", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "個人ブログのセルフレビューは従来どおり（PUBLISH で公開できる）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java" },
+        { "name": "実機（API）A4: ARCHIVED・UNPUBLISHED から publishedAt 付き公開 400・不変、チームの PENDING_SELF_REVIEW のセルフレビューは管理者 409・他は 404、個人は 200", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "画像アップロードの保存スコープ・お知らせの BLOG_POST チャネル・まとめのブログ書き出しも同じ判定（スコープ管理者だけ）",
+      "tests": [
+        { "name": "チームのスコープへのアップロードはスコープ管理者だけ。MEMBER・MANAGE_CONTENT の無い DEPUTY は 403。記事指定なら作者の MEMBER も 403", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "MEMBER の BLOG_POST チャネルは 403 で記事もお知らせも作らない。ADMIN は 201", "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java" },
+        { "name": "CMP-261207-0832: ブログへの書き出し（公開）は MANAGE_CONTENT の無い DEPUTY_ADMIN では 403、持つ DEPUTY_ADMIN は 200", "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java" },
+        { "name": "実機（API）A5: 画像 upload-url・まとめの書き出し・お知らせ BLOG_POST を 5 役で（管理者だけ通り、他は 403 で行を作らない）", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "画面: チーム・組織の一覧の作成・編集・複製・公開切替・削除、編集画面の公開表示切替・セルフレビュー欄、お知らせのブログチャネル、作成ダイアログのスコープ選択肢を、スコープ管理者にだけ出す",
+      "tests": [
+        { "name": "スコープの ADMIN には canManage（直接書込）を渡す", "evidence": "frontend/tests/unit/pages/teamOrgBlog.can-manage.spec.ts" },
+        { "name": "MANAGE_CONTENT を持たない DEPUTY_ADMIN には canManage を渡さない（タグ管理 canManageTags は渡す）", "evidence": "frontend/tests/unit/pages/teamOrgBlog.can-manage.spec.ts" },
+        { "name": "canManage=false なら記事の公開切替・削除は投稿者本人の記事にも他人の記事にも出ない（CMP-261207-0832）", "evidence": "frontend/app/components/blog/BlogPostList.spec.ts" },
+        { "name": "チーム記事のセルフレビュー欄は作者本人にも出さない（BE は 409 CMS_008）", "evidence": "frontend/tests/unit/pages/blogEdit.edit-source.spec.ts" },
+        { "name": "チーム記事を開いたスコープ管理者（作者でない）には、公開表示の切替を出す", "evidence": "frontend/tests/unit/pages/blogEdit.edit-source.spec.ts" },
+        { "name": "スコープ管理者でなければブログ記事チャネルを出さない（他のチャネルは出す）", "evidence": "frontend/app/components/announcement/BroadcastStep2Channel.spec.ts" },
+        { "name": "ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN のスコープだけを並べる（MEMBER・SUPPORTER・権限の無い DEPUTY は出さない）", "evidence": "frontend/app/components/blog/BlogCreateDialog.spec.ts" },
+        { "name": "実機（画面）U1〜U5: 一覧のボタン 5 役、作成・公開切替・複製・削除・編集・直 URL、公開表示切替、作成ダイアログ・お知らせウィザード（副部長（MANAGE_CONTENT あり）のダイアログは CMP-261210-2021 で NG）", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48308650363, "note": "実装PR head a029446 に対する Backend — CI (PR Check) が success" },
+    { "runId": 48308650469, "note": "Frontend — E2E success" },
+    { "runId": 48308650287, "note": "OpenAPI Drift success" },
+    { "runId": 48308650433, "note": "ER Diagram Drift success" },
+    { "runId": 48308650509, "note": "API Drift success" },
+    { "runId": 48308650447, "note": "型定義自動生成チェック success" },
+    { "runId": 48308654728, "note": "Lighthouse CI success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5499" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0832-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0832-real.md" }
+  },
+  "regressions": []
+}

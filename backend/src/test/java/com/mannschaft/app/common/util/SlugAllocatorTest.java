@@ -16,15 +16,15 @@ class SlugAllocatorTest {
 
     @Test
     void 候補が全て使用中なら指定した専用エラーコードの業務例外_すでに使われています_ではない() {
-        Throwable thrown = catchThrowable(() -> SlugAllocator.allocate("my-club", s -> true, TeamErrorCode.TEAM_073));
+        Throwable thrown = catchThrowable(() -> SlugAllocator.allocate("my-club", s -> true, TeamErrorCode.TEAM_075));
 
         assertThat(thrown).isInstanceOf(BusinessException.class);
-        assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
+        assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(TeamErrorCode.TEAM_075);
     }
 
     @Test
     void 基底が使用中なら連番で採番される() {
-        String slug = SlugAllocator.allocate("my-club", s -> s.equals("my-club"), TeamErrorCode.TEAM_073);
+        String slug = SlugAllocator.allocate("my-club", s -> s.equals("my-club"), TeamErrorCode.TEAM_075);
 
         assertThat(slug).isEqualTo("my-club-1");
     }

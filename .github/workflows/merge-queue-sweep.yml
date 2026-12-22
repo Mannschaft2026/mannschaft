@@ -1,0 +1,78 @@
+# merge queue の無駄な run を止める（CMP-261126-1645 (1)）。本体は .github/scripts/merge-queue-sweep.sh。
+#
+# 背景（2026-12-08 実測）: 台帳の重複 ID で「Task-List PR Gate (merge queue)」は 1〜2 分で赤になったのに、
+# 同じ merge group の「Backend — CI (PR Check)」（8 shard・1 件 75〜140 分）は最後まで走り続けた。
+# merge queue はエントリを外したりグループを組み直したりしても走行中の run を止めないため、外れたグループ
+# 7 件分の shard がランナーを約 2 時間占有し、後続エントリの shard がランナー待ちで最大 50 分始まらなかった
+# （2026-11-26 にも孤児 run 7 本が実行枠を占有。CMP-261126-1645）。
+#
+# 行うこと:
+#   1. 孤児 run の掃除: 一時ブランチ gh-readonly-queue/... が消えた（もう queue に無い）グループの run を cancel。
+#   2. 早期打ち切り: 数分で終わる必須チェックが merge group で赤になったら、同じ head_sha の他の run を cancel。
+# 起動: 監視対象 workflow の run の開始・完了ごと（グループの組み直しは新しい run の開始として現れる）と、10 分ごとの定期実行。
+#
+# 安全性:
+#   - 触るのは event=merge_group の run だけ。PR 側の run には触れない。
+#   - 早期打ち切りの合図にするのは必須チェックのうち数分で終わるものだけ。必須でない「PR 軽量検査」の赤では止めない
+#     （必須でないチェックの赤で止めると、マージできたはずのエントリの検証まで止めてしまう）。
+#   - コードは信頼できる既定ブランチのものだけを使う（workflow_run / schedule は main 上の本ファイルとスクリプトで動く）。
+#     merge group の内容は checkout しない。
+# 注意: workflow_run と schedule は main 上の本ファイルを使うため、main にマージされるまでは動かない。
+
+name: Merge Queue — Sweep
+
+on:
+  workflow_run:
+    workflows:
+      - "Backend — CI (PR Check)"
+      - "Task-List PR Gate (merge queue)"
+      - "OpenAPI Drift Check"
+      - "ER Diagram Drift Check"
+    types: [requested, completed]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: cancel せず判定だけ出す
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+  contents: read
+
+# 掃除は冪等なので重ねて走らせる必要はない。走行中の掃除は止めず、次の 1 回だけ待たせる。
+concurrency:
+  group: merge-queue-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: merge queue の孤児 run・赤のグループの run を止める
+    # PR 側の run の開始・完了では起動しない（merge_group の run のときだけ）。
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout sweep script from main
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts/merge-queue-sweep.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Sweep
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          # 早期打ち切りの合図: 監視対象のうち数分で終わる必須チェック（Backend — CI 以外）が merge group で failure になったとき。
+          FAILED_HEAD_SHA: >-
+            ${{ github.event_name == 'workflow_run'
+                && github.event.action == 'completed'
+                && github.event.workflow_run.conclusion == 'failure'
+                && github.event.workflow_run.name != 'Backend — CI (PR Check)'
+                && github.event.workflow_run.head_sha || '' }}
+        run: bash .github/scripts/merge-queue-sweep.sh

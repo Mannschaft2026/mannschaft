@@ -15,6 +15,8 @@ public record FixtureRosterResponse(
         Long teamId,
         LocalDateTime rosterDeadline,
         boolean locked,
+        /** テンプレ適用で割当不可・相手チーム提出済みのためスキップした選手数（適用以外は 0） */
+        int skippedPlayerCount,
         List<RosterPlayerResponse> players,
         List<RosterStaffResponse> staff
 ) {

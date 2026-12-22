@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1329",
+  "scope": "app",
+  "implementation": {
+    "pr": 5783,
+    "sha": "9dbca01175cd5ca8c58560e8c91c75ca840289d2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理者フィードで次ページを一度だけ取得し、重複なく追記する。空状態や最終ページでは続きの操作を表示しない。",
+      "tests": [
+        {
+          "name": "順序・重複・カーソル・最終ページと空状態の回帰試験",
+          "evidence": "frontend/tests/unit/pages/teams/friend-feed-pages.spec.ts"
+        },
+        {
+          "name": "個別セッションで管理者の通常導線を開き20件から23件まで取得する実機試験",
+          "evidence": "docs/evidence/CMP-261021-1329-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "追加取得に失敗したときは表示済み投稿とカーソルを保持して再試行できる。権限不足や対象なしの応答では投稿と続きの操作を取り除く。",
+      "tests": [
+        {
+          "name": "追加取得失敗・同じカーソルでの再試行、403と404の表示回帰試験",
+          "evidence": "frontend/tests/unit/pages/teams/friend-feed-pages.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "転送を確認付きで取り消し、二重送信や古い確認を防ぐ。失敗時は再試行でき、取消後も元投稿を維持する。",
+      "tests": [
+        {
+          "name": "取消の確認・拒否・二重操作・再試行と遅延再取得の回帰試験",
+          "evidence": "frontend/tests/unit/pages/teams/friend-feed-pages.spec.ts"
+        },
+        {
+          "name": "実UIの取消204、受信側通常詳細の200から404への遷移と元投稿の存続",
+          "evidence": "docs/evidence/CMP-261021-1329-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "通常のチーム移動や再取得後に古い読取りや転送IDを反映しない。",
+      "tests": [
+        {
+          "name": "古い確認と遅延応答の画面回帰試験",
+          "evidence": "frontend/tests/unit/pages/teams/friend-feed-pages.spec.ts"
+        },
+        {
+          "name": "再取得と転送状態が競合したときのID契約試験",
+          "evidence": "frontend/app/composables/friendFeedForwardContract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "権限を持つ管理者だけが管理者フィードを操作し、一般会員・別所属には対象データを表示しない。",
+      "tests": [
+        {
+          "name": "管理者・一般会員・別所属を独立したセッションで実機確認と探索",
+          "evidence": "docs/evidence/CMP-261021-1329-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49183622944,
+      "note": "実装 head の Frontend CI"
+    },
+    {
+      "runId": 49183622894,
+      "note": "実装 head の Smoke E2E"
+    },
+    {
+      "runId": 49183622909,
+      "note": "実装 head の Backend CI"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5783"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1329-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1329-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "管理者フィードで初回分より後の投稿を取得できず、転送済みカードを画面から取り消せない。",
+      "test": "friend-feed-pages.spec.ts の続き取得・転送取消",
+      "redEvidence": "docs/evidence/CMP-261021-1329-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261021-1329-verification.md"
+    },
+    {
+      "description": "転送の成功と一覧取得が競合すると、新しい転送IDが旧IDに置き換わる。",
+      "test": "friendFeedForwardContract.spec.ts の転送状態の再取得との競合",
+      "redEvidence": "docs/evidence/CMP-261021-1329-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261021-1329-verification.md"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TimelinePostResponse, TimelineMutedType } from '~/types/timeline'
 import { CONTENT_TRUNCATE_LENGTH } from '~/types/timeline'
+import { isEffortTimelinePost } from '~/utils/effortShare'
 
 const props = withDefaults(defineProps<{
   post: TimelinePostResponse
@@ -43,6 +44,8 @@ const { relativeTime } = useRelativeTime()
 const { addReaction, removeReaction, getReplies, createReply } = useTimelineApi()
 const { showError } = useNotification()
 
+const { isRouteAvailable } = useRouteAvailability()
+
 /**
  * 投稿元バッジ。個人集約タイムライン（所属 team/org 横断）で BE が scope.name を enrich したときのみ表示する。
  * 単一スコープの TL では scope.name が付与されないため出ない（非劣化）。
@@ -52,14 +55,19 @@ const sourceBadge = computed(() => {
   const scope = props.post.scope
   if (!scope?.name) return null
   let to: string | null = null
+  // 村（先行リリースの範囲外）へのリンクは、閉鎖中・閉鎖状態が未取得のときは出さず名前だけを表示する（A4-2）
   if (scope.scopeType === 'VILLAGE' && scope.scopeVillageId) {
-    to = `/villages/${scope.scopeVillageId}`
+    if (isRouteAvailable(`/villages/${scope.scopeVillageId}`)) {
+      to = `/villages/${scope.scopeVillageId}`
+    }
   } else if (scope.slug) {
     if (scope.scopeType === 'TEAM') to = `/teams/${scope.slug}`
     else if (scope.scopeType === 'ORGANIZATION') to = `/organizations/${scope.slug}`
   }
   return { name: scope.name, to }
 })
+/** 努力由来の投稿は専用カードで描画し、通常の操作（反応・返信・ブックマーク・ピン・削除・編集）を出さない。 */
+const isEffortPost = computed(() => isEffortTimelinePost(props.post))
 const menu = ref()
 const expanded = ref(false)
 const mitayoLoading = ref(false)
@@ -312,7 +320,9 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
 </script>
 
 <template>
+  <TimelineEffortCard v-if="isEffortPost" :post="post" />
   <div
+    v-else
     class="cursor-pointer rounded-xl border-2 border-surface-400 bg-surface-0 p-4 transition-shadow hover:shadow-sm dark:bg-surface-800"
     data-testid="team-timeline-post"
     @click="onCardClick"

@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.entry;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.config.OrgScopeId;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.tournament.entry.dto.ApplyTemplateRequest;
@@ -35,6 +36,7 @@ import java.util.UUID;
  *
  * <p>設計書: docs/features/F08.7_tournament_league.md §Phase9-B</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Tag(name = "エントリーテンプレート", description = "F08.7 Phase 9-B エントリーテンプレート管理")
 @RequiredArgsConstructor

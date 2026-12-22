@@ -2,6 +2,7 @@ package com.mannschaft.app.receipt.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.receipt.ReceiptQueueStatus;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.dto.ApproveQueueRequest;
@@ -37,6 +38,7 @@ import com.mannschaft.app.common.SecurityUtils;
  *   <li>PATCH /api/v1/admin/receipt-queue/{id}/skip      — キューアイテムスキップ</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/admin/receipt-queue")
 @Tag(name = "領収書キュー", description = "F08.4 領収書発行待ちキュー管理")

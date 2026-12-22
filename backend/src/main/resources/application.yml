@@ -5,6 +5,7 @@ spring:
       - org.springframework.modulith.events.config.EventPublicationAutoConfiguration
       - org.springframework.modulith.events.jpa.JpaEventPublicationAutoConfiguration
   modulith:
+    detection-strategy: com.mannschaft.app.config.PublicEndpointMarkerDetectionStrategy
     # 時間イベントは未使用。自動バッチの起動は既存 SchedulingConfig のプロファイルに従う。
     moments:
       enabled: false
@@ -109,7 +110,12 @@ spring:
   # Flyway
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # db/migration-baseline の B ファイル（baseline migration）は、空 DB のとき旧 V（B の版以下）を飛ばして
+    # スキーマ＋seed を一括で作る。履歴のある DB では無視される（backend/.claudecode.md §18 / CMP-261201-2347）。
+    # B を db/migration と別ディレクトリにしている理由: Flyway 11.7.2 は空 DB で .target(旧版) を指定しても
+    # B を適用してしまう（実測）ため、旧版スキーマを target で作る既存テスト（locations=classpath:db/migration）を
+    # 巻き込まない。あわせて V ファイルを走査する番人テストの対象にも入らない。
+    locations: classpath:db/migration,classpath:db/migration-baseline
     out-of-order: true
 
   # spring-cloud-aws（F09.6 Phase 8a: SES 通知 SQS リスナー）
@@ -138,6 +144,7 @@ spring:
       timeout: ${SPRING_DATA_REDIS_TIMEOUT:2s}
     web:
       pageable:
+        # 正本は CommonConstants.MAX_PAGE_SIZE（PageRequests の上限）。一致を PageRequestsTest が検査する
         max-page-size: 100
         default-page-size: 20
 
@@ -243,11 +250,21 @@ mannschaft:
   encryption:
     key: ${MANNSCHAFT_ENCRYPTION_KEY:}
     hmac-key: ${MANNSCHAFT_HMAC_KEY:}
+  user-email:
+    lookup-key-id: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY_ID:}
+    lookup-key: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY:}
+    lookup-next-key-id: ${MANNSCHAFT_USER_EMAIL_LOOKUP_NEXT_KEY_ID:}
+    lookup-next-key: ${MANNSCHAFT_USER_EMAIL_LOOKUP_NEXT_KEY:}
   # F12.1 §5.14 / F09.15 §9.4 — 内部 PDF 署名トークン用秘密鍵（v1 簡易方式 HMAC-SHA256）
   # 本番は MANNSCHAFT_INTERNAL_SIGNING_KEY を必ず設定（256bit 以上推奨）。
   # 未設定でも起動自体は成功するが、誓約 PDF 生成 / 検証時に PDF_007 例外で fail-fast する。
   security:
     internal-signing-key: ${MANNSCHAFT_INTERNAL_SIGNING_KEY:}
+  # CMP-261127-1814: 許否の判定（サイネージ allowed_ips 等）に使う送信元 IP の信頼プロキシ（カンマ区切りの IP / CIDR）。
+  # 接続元がここに含まれるときだけ X-Forwarded-For を右端から辿る。既定は空＝常に接続元（remoteAddr）を使う。
+  # 本番は LB のサブネットと Cloudflare の公開 IP 範囲を設定する（docs/security/06_business_logic_and_abuse_prevention.md §4.4.1）。
+  client-ip:
+    trusted-proxies: ${MANNSCHAFT_TRUSTED_PROXIES:}
   storage:
     bucket: ${MANNSCHAFT_R2_BUCKET:mannschaft-storage}
     endpoint: ${MANNSCHAFT_R2_ENDPOINT:}        # https://{accountId}.r2.cloudflarestorage.com
@@ -344,12 +361,20 @@ mannschaft:
     connect:
       return-url: ${MANNSCHAFT_STRIPE_CONNECT_RETURN_URL:https://app.mannschaft.com/settings/stripe/return}
       refresh-url: ${MANNSCHAFT_STRIPE_CONNECT_REFRESH_URL:https://app.mannschaft.com/settings/stripe/refresh}
+  notification-credit:
+    # 保存カードが表示されない新しい Stripe 決済へ、全台を先に切り替える。
+    payment-element-enabled: ${MANNSCHAFT_NOTIFICATION_CREDIT_PAYMENT_ELEMENT_ENABLED:false}
+    saved-card-registration-enabled: ${MANNSCHAFT_NOTIFICATION_CREDIT_SAVED_CARD_REGISTRATION_ENABLED:false}
   # PR4 Billing Center: Stripe からの復帰 state（HMAC 署名）の鍵。
   # 本番は MANNSCHAFT_BILLING_RETURN_SIGNING_SECRET を必ず設定（UTF-8 で 32 bytes 以上）。
   # 未設定なら起動時 ERROR ログを出し、復帰 URL 発行は fail-closed で拒否される
   # （鍵が無いまま署名してしまうことは無い）。鍵ローテーション時は新鍵を末尾に足し、
   # 旧鍵は active: false のまま残して検証だけ継続させる。
   billing:
+    # Enable only after all price writers and readers have been upgraded.
+    multiple-future-reservations-enabled: false
+    # 旧 worker を排出し全 worker が heartbeat 対応後にのみ有効化する。
+    price-revision-heartbeat-enabled: ${MANNSCHAFT_BILLING_PRICE_REVISION_HEARTBEAT_ENABLED:false}
     return-state:
       signing-keys:
         - kid: ${MANNSCHAFT_BILLING_RETURN_SIGNING_KID:v1}

@@ -44,10 +44,13 @@ function canSubmit(req: SubmissionRequirementResponse): boolean {
 
 // ===== データ取得 =====
 
+// 提出枠一覧のクエリ teamId は数値 ID のみ受ける（slug は 400。CMP-261126-1100）
+const { resolveTeamNumericId } = useScopeNumericId()
+
 async function loadRequirements() {
   loadingReqs.value = true
   try {
-    const res = await listRequirementsForTeam(teamSlug)
+    const res = await listRequirementsForTeam(await resolveTeamNumericId(teamSlug))
     requirements.value = res.data
   } catch {
     notification.error(t('tournament.submission.error_load'))

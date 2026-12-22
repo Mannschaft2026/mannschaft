@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261005-2104",
+  "scope": "app",
+  "implementation": {
+    "pr": 5262,
+    "sha": "2ef8dac0cbf0cc775bf8904903c4b9c2e1821c87"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受信者一覧のアバターURLはMediaUrlResolverで解決し、実ブラウザで画像を表示できる。",
+      "tests": [
+        {
+          "name": "確認通知受信者一覧の変換と画像なし・退会者の扱い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationQueryServiceTest.java"
+        },
+        {
+          "name": "署名画像の実HTTP 200とブラウザデコード、役割別の確認",
+          "evidence": "docs/evidence/CMP-261005-2104-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47269682018 },
+    { "runId": 47269682081 },
+    { "runId": 47269682009 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5262" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261005-2104-validation.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261005-2104-validation.md" }
+  },
+  "regressions": []
+}

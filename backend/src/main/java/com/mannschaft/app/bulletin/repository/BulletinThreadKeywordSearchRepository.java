@@ -43,9 +43,14 @@ public class BulletinThreadKeywordSearchRepository {
      * @param authorId     投稿者（null なら絞らない）
      * @param from         期間開始（null なら絞らない）
      * @param toExclusive  期間終了の翌日開始（null なら絞らない）
+     * @param viewerId     閲覧者（未認証は {@code BulletinSurveyDraftGate#viewerParam} の値）。親アンケートが
+     *                     この閲覧者から隠れる下書きのスレッドを除くために使う（CMP-261126-2258）
+     * @param manageTeamIds 閲覧者が管理権限を持つチーム ID（空なら番兵。管理権限者には他人の下書きのスレッドも見せる）
+     * @param manageOrgIds  閲覧者が管理権限を持つ組織 ID（空なら番兵）
      */
     public record Condition(String booleanQuery, List<Long> teamIds, List<Long> orgIds, Long authorId,
-                            DateBound from, DateBound toExclusive) {
+                            DateBound from, DateBound toExclusive, Long viewerId,
+                            List<Long> manageTeamIds, List<Long> manageOrgIds) {
     }
 
     /**
@@ -127,6 +132,11 @@ public class BulletinThreadKeywordSearchRepository {
                 // 種別と ID は必ずペアで照合する（TOURNAMENT 等の scope_id が他種別の ID と衝突しても拾わない）
                 .append(" AND ((t.scope_type = 'TEAM' AND t.scope_id IN (:teamIds))")
                 .append(" OR (t.scope_type = 'ORGANIZATION' AND t.scope_id IN (:orgIds)))");
+        // CMP-261126-2258: 親アンケートが下書きの間は非著者の検索結果から専用スレッドを除く
+        sb.append(BulletinThreadRepository.NOT_HIDDEN_SURVEY_DRAFT_MULTI_SCOPE_SQL);
+        params.put("viewerId", c.viewerId());
+        params.put("manageTeamIds", c.manageTeamIds());
+        params.put("manageOrgIds", c.manageOrgIds());
         params.put("keyword", c.booleanQuery());
         params.put("teamIds", c.teamIds());
         params.put("orgIds", c.orgIds());

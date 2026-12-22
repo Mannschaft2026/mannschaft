@@ -1,5 +1,7 @@
 package com.mannschaft.app.organization;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -121,7 +123,7 @@ class OrganizationSlugCollisionServiceTest {
             CreateOrganizationRequest req = new CreateOrganizationRequest(
                     "Tokyo League", "SCHOOL", null, null, null, null, null);
 
-            var result = organizationService.createOrganization(USER_ID, req);
+            var result = judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req));
 
             assertFree(result.getData().getSlug());
         }
@@ -137,7 +139,7 @@ class OrganizationSlugCollisionServiceTest {
             CreateOrganizationRequest req = new CreateOrganizationRequest(
                     "新組織", "SCHOOL", null, null, null, null, "gone-org");
 
-            assertThatThrownBy(() -> organizationService.createOrganization(USER_ID, req))
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> organizationService.createOrganization(USER_ID, req)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ORG_062"));

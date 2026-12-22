@@ -3,6 +3,7 @@ package com.mannschaft.app.returnstayplan.controller;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.returnstayplan.dto.OwnPlan;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.validation.annotation.Validated;
 
 /** F02.11 HTTP 契約の最小骨格。認証・エラー変換は出陣で実装する。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @Validated
 @RequestMapping("/api/v1/me/return-stay-plans")

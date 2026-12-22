@@ -95,6 +95,8 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long foreignTemplate;
     private Long member;
     private Long outsider;
+    /** 所属の無い SYSTEM_ADMIN（運営アカウント）。docs/security/03 §3.6 により部外者と同じ扱い。 */
+    private Long system;
 
     @BeforeEach
     void 実在する私有チームと認証主体を独立TXで確定する() {
@@ -120,9 +122,10 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
                     writers.add(actor);
                 }
             }
-            Long system = user();
+            // 運営アカウントはテナントに所属できず、所属の無い SYSTEM_ADMIN はテナントの EP で部外者と同じ応答になる
+            // （docs/security/03 §3.6・戦役 Z-A PR3）。そのため書込主体（writers）には含めない。
+            system = user();
             userRole(system, "SYSTEM_ADMIN", null);
-            writers.add(system);
             member = user();
             membership(member);
             outsider = user();
@@ -160,7 +163,7 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "DELETE"})
-    void 管理者代理所属有無とSYSTEMで他チーム子と不在の全エラーが一致しDB不変(String method) throws Exception {
+    void 管理者代理所属有無で他チーム子と不在の全エラーが一致しDB不変(String method) throws Exception {
         for (Long actor : writers) {
             Map<String, String> before = snapshot();
             try {
@@ -188,10 +191,11 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "DELETE"})
-    void MEMBERと無所属は子の実在にかかわらず経路権限403でDB不変(String method) throws Exception {
+    @DisplayName("MEMBER・無所属・所属の無いSYSTEM_ADMIN（§3.6 で部外者と同じ）は子の実在にかかわらず経路権限403でDB不変")
+    void MEMBERと無所属と所属の無いSYSTEMは子の実在にかかわらず経路権限403でDB不変(String method) throws Exception {
         Map<String, String> before = snapshot();
         try {
-            for (Long actor : List.of(member, outsider)) {
+            for (Long actor : List.of(member, outsider, system)) {
                 JsonNode expected = null;
                 for (long id : List.of(ownTemplate, foreignTemplate, MISSING)) {
                     MvcResult result = http(actor, method, id, body(method));
@@ -204,6 +208,24 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
                     }
                     expected = error;
                 }
+            }
+        } finally {
+            assertThat(snapshot()).isEqualTo(before);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "DELETE"})
+    @DisplayName("§3.6: 所属の無いSYSTEM_ADMINの応答は、同じ要求の部外者（無所属）の応答とステータス・本文とも完全一致しDB不変")
+    void 所属の無いSYSTEM_ADMINの応答は部外者と完全一致しDB不変(String method) throws Exception {
+        Map<String, String> before = snapshot();
+        try {
+            for (long id : List.of(ownTemplate, foreignTemplate, MISSING)) {
+                MvcResult asOutsider = http(outsider, method, id, body(method));
+                MvcResult asSystem = http(system, method, id, body(method));
+                assertThat(asSystem.getResponse().getStatus()).isEqualTo(asOutsider.getResponse().getStatus());
+                assertThat(mapper.readTree(asSystem.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)))
+                        .isEqualTo(mapper.readTree(asOutsider.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)));
             }
         } finally {
             assertThat(snapshot()).isEqualTo(before);
@@ -242,7 +264,7 @@ class MatchTemplateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "DELETE"})
-    void 正当な子操作は管理者代理所属有無とSYSTEMで成功し対象子だけが変わる(String method) throws Exception {
+    void 正当な子操作は管理者代理所属有無で成功し対象子だけが変わる(String method) throws Exception {
         for (Long actor : writers) {
             Long target = tx(() -> template(ownTeam));
             Map<String, String> before = snapshot();

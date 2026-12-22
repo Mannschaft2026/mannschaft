@@ -39,6 +39,13 @@ import java.util.Set;
  *                                <strong>同じ 1 クエリの結果</strong>からロール名を取り出して保持する。
  *                                同一根に複数の所属経路がある場合は最も強いロールを採る。
  *                                ロール名が解決できない所属は本マップに現れない（所属集合には残る）。
+ * @param membersOnlyTeamIds      判定対象コンテンツの所属チーム（direct の TEAM スコープ）のうち、
+ *                                非公開チーム（{@code teams.visibility = MEMBERS_AND_ABOVE}）の ID 集合
+ *                                （閲覧者のロールが既に MEMBER 以上のチームは上限が発動し得ないため問い合わせず、含まれないことがある）
+ *                                （CMP-261124-0159・F00 §20.2 規則 4/5）。{@link #isBeyondMembersOnlyTeamCap} が
+ *                                親チーム上限の判定に使う。SystemAdmin にも特権は無いため、他の利用者と同じく判定材料を持つ（戦役 Z-A PR4）。
+ * @param roleOnlyTeamIds         direct の TEAM のうち、{@code user_roles} の権限ロールはあるが在籍（memberships）が無いチームの ID
+ *                                （CMP-261124-0159 PR-SA。非公開チームでは上限の内側に数えない）
  */
 public record UserScopeRoleSnapshot(
         boolean systemAdmin,
@@ -48,13 +55,17 @@ public record UserScopeRoleSnapshot(
         Set<Long> suspendedOrgIds,
         Set<Long> descendantMemberOfOrgIds,
         Map<ScopeKey, String> orgRoleByScope,
-        Map<Long, String> descendantRoleByOrgId) {
+        Map<Long, String> descendantRoleByOrgId,
+        Set<Long> membersOnlyTeamIds,
+        Set<Long> roleOnlyTeamIds) {
 
     /**
      * 防御的コピーは行わない（呼び出し元が不変 Map/Set を渡す前提）。
      * null は空コレクションへ正規化する。
      */
     public UserScopeRoleSnapshot {
+        membersOnlyTeamIds = membersOnlyTeamIds != null ? membersOnlyTeamIds : Set.of();
+        roleOnlyTeamIds = roleOnlyTeamIds != null ? roleOnlyTeamIds : Set.of();
         roleByScope = roleByScope != null ? roleByScope : Map.of();
         parentOrgByScope = parentOrgByScope != null ? parentOrgByScope : Map.of();
         orgMemberOf = orgMemberOf != null ? orgMemberOf : Set.of();
@@ -62,6 +73,41 @@ public record UserScopeRoleSnapshot(
         descendantMemberOfOrgIds = descendantMemberOfOrgIds != null ? descendantMemberOfOrgIds : Set.of();
         orgRoleByScope = orgRoleByScope != null ? orgRoleByScope : Map.of();
         descendantRoleByOrgId = descendantRoleByOrgId != null ? descendantRoleByOrgId : Map.of();
+    }
+
+    /**
+     * CMP-261124-0159 PR-SA 以前の 9 引数呼び出しとの後方互換コンストラクタ。
+     * {@code roleOnlyTeamIds} を空集合（在籍の無いロールなし）で補完してカノニカルコンストラクタへ委譲する。
+     */
+    public UserScopeRoleSnapshot(
+            boolean systemAdmin,
+            Map<ScopeKey, String> roleByScope,
+            Map<ScopeKey, Set<Long>> parentOrgByScope,
+            Set<ScopeKey> orgMemberOf,
+            Set<Long> suspendedOrgIds,
+            Set<Long> descendantMemberOfOrgIds,
+            Map<ScopeKey, String> orgRoleByScope,
+            Map<Long, String> descendantRoleByOrgId,
+            Set<Long> membersOnlyTeamIds) {
+        this(systemAdmin, roleByScope, parentOrgByScope, orgMemberOf, suspendedOrgIds,
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, membersOnlyTeamIds, Set.of());
+    }
+
+    /**
+     * CMP-261124-0159 以前の 8 引数呼び出しとの後方互換コンストラクタ。
+     * {@code membersOnlyTeamIds} を空集合（親チーム上限なし）で補完してカノニカルコンストラクタへ委譲する。
+     */
+    public UserScopeRoleSnapshot(
+            boolean systemAdmin,
+            Map<ScopeKey, String> roleByScope,
+            Map<ScopeKey, Set<Long>> parentOrgByScope,
+            Set<ScopeKey> orgMemberOf,
+            Set<Long> suspendedOrgIds,
+            Set<Long> descendantMemberOfOrgIds,
+            Map<ScopeKey, String> orgRoleByScope,
+            Map<Long, String> descendantRoleByOrgId) {
+        this(systemAdmin, roleByScope, parentOrgByScope, orgMemberOf, suspendedOrgIds,
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId, Set.of());
     }
 
     /**
@@ -120,25 +166,45 @@ public record UserScopeRoleSnapshot(
                 false, Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of(), Map.of());
     }
 
-    /**
-     * SystemAdmin ユーザー用の高速パススナップショット。
-     * 後続のメンバーシップ確認 SQL を発行せずに済むため、
-     * {@link MembershipBatchQueryService} は SysAdmin 判定後即座に本値を返す。
-     *
-     * <p>record コンポーネント accessor と衝突するため、static factory は
-     * {@code forSystemAdmin} という名称を採用している。</p>
-     */
-    public static UserScopeRoleSnapshot forSystemAdmin() {
-        return new UserScopeRoleSnapshot(
-                true, Map.of(), Map.of(), Set.of(), Set.of(), Set.of(), Map.of(), Map.of());
-    }
-
     public boolean isSystemAdmin() {
         return systemAdmin;
     }
 
     /**
-     * スコープへの直接メンバーシップ（または SystemAdmin）を持つかを返す。
+     * 非公開チームの集合を差し替えた複製を返す（{@link MembershipBatchQueryService} が組み立てに使う）。
+     */
+    public UserScopeRoleSnapshot withMembersOnlyTeamIds(Set<Long> teamIds) {
+        return new UserScopeRoleSnapshot(systemAdmin, roleByScope, parentOrgByScope, orgMemberOf, suspendedOrgIds,
+                descendantMemberOfOrgIds, orgRoleByScope, descendantRoleByOrgId,
+                teamIds != null ? Set.copyOf(teamIds) : Set.of(), roleOnlyTeamIds);
+    }
+
+    /**
+     * 親チーム上限（CMP-261124-0159・F00 §20.2）を越えるかを返す。
+     *
+     * <p>コンテンツの所属スコープが非公開チーム（{@link #membersOnlyTeamIds} に含まれる TEAM）で、
+     * 閲覧者のそのチームでのロールが MEMBER 未満（SUPPORTER・GUEST・非所属・未ログイン）なら true。
+     * 判定はチーム詳細の正準判定（{@code TeamVisibilityMapper} の {@code MEMBERS_AND_ABOVE} を
+     * {@link #hasRoleOrAbove(ScopeKey, String)} で評価する）と同じ規則で、二つ目の判定器を作らない（規則 2）。
+     * 公開側のチーム・TEAM 以外のスコープでは常に false（規則 3）。SystemAdmin にも特権は無く、所属・ロールの実態だけで判定する（戦役 Z-A PR4）。
+     * 親組織の ADMIN であっても、そのチームでのロールが無ければ true（規則 7）。</p>
+     *
+     * <p>在籍（memberships）を伴わない権限ロール（{@link #roleOnlyTeamIds}。在籍を失って {@code user_roles} の
+     * ADMIN / DEPUTY_ADMIN だけが残った元管理者）は、非公開チームでは上限の内側に数えない（true）。共通の門の
+     * {@code isRegularMemberOrAbove}（在籍したうえでの ADMIN / DEPUTY_ADMIN）と同じ規則（CMP-261124-0159 PR-SA）。</p>
+     */
+    public boolean isBeyondMembersOnlyTeamCap(ScopeKey scope) {
+        if (scope == null || scope.scopeId() == null) {
+            return false;
+        }
+        if (!"TEAM".equals(scope.scopeType()) || !membersOnlyTeamIds.contains(scope.scopeId())) {
+            return false;
+        }
+        return !hasRoleOrAbove(scope, "MEMBER") || roleOnlyTeamIds.contains(scope.scopeId());
+    }
+
+    /**
+     * スコープへの直接メンバーシップを持つかを返す。
      *
      * <p>JOBBER 等の並行ロール（{@link RolePriority} マップ未登録）は、
      * {@code user_roles} 行が存在しても通常のメンバーとは区別する。
@@ -148,9 +214,6 @@ public record UserScopeRoleSnapshot(
         if (scope == null) {
             return false;
         }
-        if (systemAdmin) {
-            return true;
-        }
         String role = roleByScope.get(scope);
         // JOBBER 等の並行ロール（RolePriority マップ未登録）は不可視
         return role != null && RolePriority.isRegistered(role);
@@ -158,12 +221,9 @@ public record UserScopeRoleSnapshot(
 
     /**
      * スコープにおいて要求ロール以上の権限を持つかを返す。
-     * SystemAdmin は常に true。
+     * SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      */
     public boolean hasRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -173,12 +233,9 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該スコープの「親 ORG」へのメンバーシップを持つかを返す。
-     * ORGANIZATION_WIDE 公開判定の中核ロジック。SystemAdmin は常に true。
+     * ORGANIZATION_WIDE 公開判定の中核ロジック。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      */
     public boolean isMemberOfParentOrg(ScopeKey scope) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -193,7 +250,7 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該スコープの「親 ORG」において、要求ロール以上の<strong>直接所属ロール</strong>を
-     * 持つかを返す（CMP-017b）。SystemAdmin は常に true。
+     * 持つかを返す（CMP-017b）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      *
      * <p>{@link #isMemberOfParentOrg(ScopeKey)} が「親 ORG に所属しているか」しか答えられないのに対し、
      * 本メソッドは親 ORG での役職の高さを閾値で評価する。設計書
@@ -210,9 +267,6 @@ public record UserScopeRoleSnapshot(
      * @return 親 ORG で {@code required} 以上のロールを持つなら {@code true}
      */
     public boolean hasParentOrgRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null) {
             return false;
         }
@@ -233,7 +287,7 @@ public record UserScopeRoleSnapshot(
      * {@link #isMemberOfParentOrg} / {@link #hasParentOrgRoleOrAbove} 側で数えない）。
      * 親 ORG が判定不能（マッピング無し）の場合は false。
      * 設計書 §11.6 連鎖ルール: 非アクティブ親 ORG 配下の TEAM コンテンツは
-     * SystemAdmin 以外不可視（fail-closed）。
+     * 誰も不可視（fail-closed）。
      */
     public boolean isParentOrgInactive(ScopeKey scope) {
         if (scope == null) {
@@ -262,14 +316,11 @@ public record UserScopeRoleSnapshot(
      * scope が ORGANIZATION スコープであり、かつ viewer がその ORG を根とした再帰的配下ツリー
      * （全子孫組織の直属 ∪ それら組織の ACTIVE 参加チームメンバー）に属するなら true。</p>
      *
-     * <p><strong>所属軸であり SUPPORTER を含む</strong>（G7）。SystemAdmin は常に true。
+     * <p><strong>所属軸であり SUPPORTER を含む</strong>（G7）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      * 直接所属（{@link #orgMemberOf}）とは別フィールド {@link #descendantMemberOfOrgIds} を参照するため、
      * {@link #isMemberOf(ScopeKey)} / {@link #isMemberOfParentOrg(ScopeKey)} の挙動には影響しない。</p>
      */
     public boolean isDescendantMemberOf(ScopeKey scope) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null || !"ORGANIZATION".equals(scope.scopeType())) {
             return false;
         }
@@ -278,7 +329,7 @@ public record UserScopeRoleSnapshot(
 
     /**
      * 当該 ORG スコープの「再帰的配下ツリーにおける実効ロール」が要求ロール以上かを返す
-     * （CMP-017b 三b）。SystemAdmin は常に true。
+     * （CMP-017b 三b）。SystemAdmin に特権は無い（所属・ロールの実態だけで判定する）。
      *
      * <p>{@link #isDescendantMemberOf(ScopeKey)} が「配下に属するか（真偽）」しか答えられないため、
      * {@link StandardVisibility#ORGANIZATION_AND_DESCENDANTS} 段では閲覧閾値
@@ -297,9 +348,6 @@ public record UserScopeRoleSnapshot(
      * @return 当該 ORG の配下ツリーで {@code required} 以上のロールを持つなら {@code true}
      */
     public boolean hasDescendantRoleOrAbove(ScopeKey scope, String required) {
-        if (systemAdmin) {
-            return true;
-        }
         if (scope == null || !"ORGANIZATION".equals(scope.scopeType())) {
             return false;
         }

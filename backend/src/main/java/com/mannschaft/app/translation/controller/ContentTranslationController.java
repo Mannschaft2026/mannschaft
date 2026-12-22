@@ -1,7 +1,10 @@
 package com.mannschaft.app.translation.controller;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.translation.service.ContentTranslationService;
@@ -39,6 +42,8 @@ public class ContentTranslationController {
 
     private final ContentTranslationService contentTranslationService;
     private final AccessControlService accessControlService;
+    /** CMP-261124-0159: 中身（翻訳本文・一覧・設定）を返す経路の在籍確認は共通の門（非公開チームは正式メンバー以上）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ========================================
     // チームスコープ
@@ -54,7 +59,7 @@ public class ContentTranslationController {
             @Valid @RequestBody CreateTranslationRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         req.setScopeType("TEAM");
         req.setScopeId(teamId);
@@ -74,7 +79,7 @@ public class ContentTranslationController {
             @PathVariable Long id) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.getTranslation("TEAM", teamId, id);
     }
@@ -91,7 +96,7 @@ public class ContentTranslationController {
             @RequestParam String language) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.getTranslationForContent("TEAM", teamId, contentType, contentId, language);
     }
@@ -107,7 +112,7 @@ public class ContentTranslationController {
             @RequestParam Long contentId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.listTranslationsForContent("TEAM", teamId, contentType, contentId);
     }
@@ -126,7 +131,7 @@ public class ContentTranslationController {
             @RequestParam(defaultValue = "20") int size) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.listTranslations(
                 "TEAM", teamId, status, language, sourceType, page, Math.min(size, 100));
@@ -143,7 +148,7 @@ public class ContentTranslationController {
             @Valid @RequestBody UpdateTranslationRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.updateTranslation(id, "TEAM", teamId, userId, req);
     }
@@ -159,7 +164,7 @@ public class ContentTranslationController {
             @Valid @RequestBody ChangeStatusRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
 
         return contentTranslationService.changeStatus(id, "TEAM", teamId, req);
     }
@@ -174,7 +179,10 @@ public class ContentTranslationController {
             @PathVariable Long id) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // CMP-261124-0159: 応答に翻訳本文を含む書き込み。ADMIN / DEPUTY の判定に親チーム上限を AND する
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return contentTranslationService.publishTranslation(id, "TEAM", teamId);
     }
@@ -206,7 +214,10 @@ public class ContentTranslationController {
             @PathVariable Long teamId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // CMP-261124-0159: 管理者向けの統計（中身）。ADMIN / DEPUTY の判定に親チーム上限を AND する
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, "TEAM")) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return contentTranslationService.getDashboard("TEAM", teamId);
     }
@@ -237,7 +248,7 @@ public class ContentTranslationController {
             @Valid @RequestBody CreateTranslationRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         req.setScopeType("ORGANIZATION");
         req.setScopeId(orgId);
@@ -253,7 +264,7 @@ public class ContentTranslationController {
             @PathVariable Long id) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.getTranslation("ORGANIZATION", orgId, id);
     }
@@ -266,7 +277,7 @@ public class ContentTranslationController {
             @RequestParam String language) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.getTranslationForContent(
                 "ORGANIZATION", orgId, contentType, contentId, language);
@@ -279,7 +290,7 @@ public class ContentTranslationController {
             @RequestParam Long contentId) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.listTranslationsForContent("ORGANIZATION", orgId, contentType, contentId);
     }
@@ -294,7 +305,7 @@ public class ContentTranslationController {
             @RequestParam(defaultValue = "20") int size) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.listTranslations(
                 "ORGANIZATION", orgId, status, language, sourceType, page, Math.min(size, 100));
@@ -307,7 +318,7 @@ public class ContentTranslationController {
             @Valid @RequestBody UpdateTranslationRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.updateTranslation(id, "ORGANIZATION", orgId, userId, req);
     }
@@ -319,7 +330,7 @@ public class ContentTranslationController {
             @Valid @RequestBody ChangeStatusRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeContentAccess(userId, orgId, "ORGANIZATION");
 
         return contentTranslationService.changeStatus(id, "ORGANIZATION", orgId, req);
     }

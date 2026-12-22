@@ -27,12 +27,16 @@ public class TimelineBookmarkService {
 
     private final TimelineBookmarkRepository bookmarkRepository;
     private final TimelineMapper timelineMapper;
+    /** 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）の投稿へのブックマークを一覧から外す。 */
+    private final com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard extendedScopeTypeGuard;
     /**
      * 認可根治 Wave7: 対象投稿が呼び出し元から可視であることを検証する（投稿本体と同一の正準判定）。
      * ブックマーク自体は呼び出し元本人のデータのみを操作する自己スコープ操作だが、
      * 対象投稿が呼び出し元から可視な scope に属することを確認してから登録する。
      */
     private final TimelinePostVisibilityAccessGuard postVisibilityGuard;
+    /** F06.4.1: 努力由来の投稿のブックマークは 403 EFFORT_003（可視性の判定の後に呼ぶ）。 */
+    private final TimelineEffortOperationGuard effortOperationGuard;
 
     /**
      * 投稿をブックマークする。
@@ -47,6 +51,7 @@ public class TimelineBookmarkService {
     @Transactional
     public BookmarkResponse addBookmark(Long postId, Long userId) {
         postVisibilityGuard.requireVisiblePost(postId, userId);
+        effortOperationGuard.rejectIfEffortSource(postId);
 
         if (bookmarkRepository.existsByUserIdAndTimelinePostId(userId, postId)) {
             throw new BusinessException(TimelineErrorCode.BOOKMARK_ALREADY_EXISTS);
@@ -87,7 +92,10 @@ public class TimelineBookmarkService {
      */
     public List<BookmarkResponse> getBookmarks(Long userId, int size) {
         int bookmarkSize = size > 0 ? size : DEFAULT_BOOKMARK_SIZE;
-        return timelineMapper.toBookmarkResponseList(
-                bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, bookmarkSize)));
+        // 先行リリース（A3-5）: 閉鎖中は範囲外スコープ（村）の投稿へのブックマークを一覧から外す
+        PageRequest page = PageRequest.of(0, bookmarkSize);
+        return timelineMapper.toBookmarkResponseList(extendedScopeTypeGuard.shouldExcludeOutOfScope()
+                ? bookmarkRepository.findByUserIdExcludingVillagePosts(userId, page)
+                : bookmarkRepository.findByUserIdOrderByCreatedAtDesc(userId, page));
     }
 }

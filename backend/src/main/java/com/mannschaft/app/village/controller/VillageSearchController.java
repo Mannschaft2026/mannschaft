@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.VillageInternalSearchResponse;
 import com.mannschaft.app.village.service.VillageSearchService;
@@ -36,6 +37,7 @@ import java.util.UUID;
  *   <li>{@code size} デフォルト 20、上限 50</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/search")
 @Tag(name = "村内検索 (F17.1)", description = "Phase 1: 投稿・メッセージ・メンバー横断検索")

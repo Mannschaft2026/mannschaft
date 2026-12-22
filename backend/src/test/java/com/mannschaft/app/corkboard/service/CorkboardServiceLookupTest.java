@@ -67,7 +67,8 @@ class CorkboardServiceLookupTest {
     @BeforeEach
     void setUp() {
         service = new CorkboardService(corkboardRepository, cardRepository, groupRepository,
-                corkboardMapper, eventPublisher, accessControlService, corkboardPermissionService,
+                corkboardMapper, eventPublisher, accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
+                corkboardPermissionService,
                 new CorkboardAccessGuard(corkboardRepository));
         stubDetail = CorkboardDetailResponse.builder()
                 .id(BOARD_ID)

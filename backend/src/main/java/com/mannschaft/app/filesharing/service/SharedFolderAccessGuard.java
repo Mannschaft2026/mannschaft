@@ -3,6 +3,7 @@ package com.mannschaft.app.filesharing.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
 import com.mannschaft.app.filesharing.FileVisibilityRole;
@@ -36,6 +37,7 @@ import java.util.Set;
 public class SharedFolderAccessGuard {
 
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final FolderScopeAccessGuard folderScopeAccessGuard;
 
     /**
@@ -78,11 +80,21 @@ public class SharedFolderAccessGuard {
      * DL 禁止なら DL 不可」という AND 評価を保証する。</p>
      */
     public void requireDownloadEnabled(SharedFolderEntity folder, SharedFileEntity file) {
-        boolean effectiveDisabled = Boolean.TRUE.equals(folder.getDownloadDisabled())
-                || Boolean.TRUE.equals(file.getDownloadDisabled());
-        if (effectiveDisabled) {
+        if (isDownloadDisabled(folder, file)) {
             throw new BusinessException(FileSharingErrorCode.DOWNLOAD_DISABLED);
         }
+    }
+
+    /**
+     * C: 実効ダウンロード禁止（フォルダ OR ファイル。禁止は単調・ファイルで解除不可）を判定する。
+     *
+     * <p>{@link #requireDownloadEnabled} の判定本体。公開リンクの access 応答で「ダウンロード不可」を
+     * 先に知らせるため、例外を投げない形でも使う（判定を一か所に保ち、表示と実判定をずらさない）。
+     * Entity を引数に取るため同一パッケージ内（{@link SharedFolderQueryService}）からのみ使う（D-1 API 境界）。</p>
+     */
+    boolean isDownloadDisabled(SharedFolderEntity folder, SharedFileEntity file) {
+        return Boolean.TRUE.equals(folder.getDownloadDisabled())
+                || Boolean.TRUE.equals(file.getDownloadDisabled());
     }
 
     /**
@@ -119,7 +131,22 @@ public class SharedFolderAccessGuard {
         switch (folder.getScopeType()) {
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFileId(file.getId(), userId);
-            default -> authorizeBaseView(folder, userId);
+            // 越境（所属なし）・親チーム上限を越える在籍者は、ファイル不在と完全同一の FILE_SHARING_002（404）にする
+            // （403 COMMON_002 や FOLDER_NOT_FOUND を返すとファイル ID の存在オラクルになる。認可基盤規約 §3.3.2）。
+            // 所属はあるが最低可視ロールが足りない場合は後段の applyMinVisibleRole が従来どおり 403 を返す。
+            case PERSONAL -> {
+                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
+                    throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
+                }
+            }
+            case TEAM -> concealUnlessScopeContentAccess(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> concealUnlessScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+        }
+    }
+
+    private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
+            throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
         }
     }
 
@@ -147,9 +174,10 @@ public class SharedFolderAccessGuard {
                     throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
                 }
             }
-            case TEAM -> accessControlService.checkMembership(userId, folder.getTeamId(), "TEAM");
+            // 親チーム上限（CMP-261124-0159）: 非公開チームの中身は正式メンバー以上だけ。拒否は従来の非所属拒否と同一（403 COMMON_002）。
+            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
             case ORGANIZATION ->
-                    accessControlService.checkMembership(userId, folder.getOrganizationId(), "ORGANIZATION");
+                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
@@ -162,21 +190,42 @@ public class SharedFolderAccessGuard {
      * TEAM / ORGANIZATION は当該スコープ、大会系は主催組織の ORGANIZATION ロールで判定する。</p>
      */
     public void applyMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
+        if (!satisfiesMinVisibleRole(folder, role, userId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * {@link #applyMinVisibleRole} の真偽版（判定を一か所に保つ）。Entity を引数に取るため同一パッケージ内
+     * （{@link SharedFileScopedAccess}）からのみ使う（D-1 API 境界）。
+     */
+    boolean satisfiesMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
         if (role == null) {
-            return;
+            return true;
         }
         if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
+            return true;
         }
         RoleScope scope = resolveRoleScope(folder);
         if (scope == null) {
-            return;
+            return true;
         }
-        boolean ok = accessControlService.hasRoleOrAbove(
+        return accessControlService.hasRoleOrAbove(
                 userId, scope.scopeId(), scope.scopeType(), role.toRequiredRoleName());
-        if (!ok) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
+    }
+
+    /**
+     * TEAM / ORGANIZATION フォルダの<b>基本認可</b>の真偽版（{@link #authorizeBaseView} の TEAM・ORGANIZATION 分岐と同一判定:
+     * 親チーム上限つきのスコープ在籍）。それ以外のスコープ種別は呼び出し側の誤りとして例外にする。
+     * Entity を引数に取るため同一パッケージ内（{@link SharedFileScopedAccess}）からのみ使う（D-1 API 境界）。
+     */
+    boolean canViewTeamOrOrganizationBase(SharedFolderEntity folder, Long userId) {
+        return switch (folder.getScopeType()) {
+            case TEAM -> scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION ->
+                    scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
+            default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のフォルダ: " + folder.getScopeType());
+        };
     }
 
     /**

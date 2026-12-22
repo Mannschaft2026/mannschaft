@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.reservation.dto.WaitlistCountResponse;
 import com.mannschaft.app.reservation.dto.WaitlistEntryResponse;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 登録・取消は会員/公開の view ゲート（Service 層 {@code ReservationViewAccessGuard}）で認可し、
  * 件数は ADMIN self-gate（{@code isScopeAdmin}）で認可する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-slots/{slotId}/waitlist")
 @Tag(name = "予約管理", description = "F03.4.5 キャンセル待ち")

@@ -9,7 +9,6 @@ SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.auth.repository.UserRepository
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.common.duplicatename.DuplicateNameLockEntity|1
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.membership.repository.MemberCardRepository|1
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.notification.fanout.NotificationFanoutJobRepository|1
-SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.notification.repository.NotificationRepository|1
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.proxy.repository.ProxyInputConsentRepository|2
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.recruitment.repository.RecruitmentListingRepository|1
 SQL_LOCAL_TIME_FUNCTION_IN_SQL|com.mannschaft.app.returnstayplan.repository.ReturnStayPlanOwnerLockRepository|2

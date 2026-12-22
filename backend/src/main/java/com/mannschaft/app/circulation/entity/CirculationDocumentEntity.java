@@ -294,6 +294,21 @@ public class CirculationDocumentEntity extends BaseEntity {
     }
 
     /**
+     * 作成者本人以外から見た下書きか（CMP-261126-2258 / MC-261201-1917）。
+     *
+     * <p>下書き（DRAFT）かつ、閲覧者が作成者本人でない場合に true。閲覧者不明（{@code null}）は
+     * fail-closed で true。<b>管理権限者に見せるかどうかはここでは判定しない</b>
+     * （権限判定は {@code CirculationDraftVisibility}。管理権限者は他人の下書きも見られる）。</p>
+     *
+     * @param viewerUserId 閲覧者ユーザー ID（{@code null} 可）
+     * @return 他人の下書きなら true
+     */
+    public boolean isDraftOfOthers(Long viewerUserId) {
+        return this.status == CirculationStatus.DRAFT
+                && (viewerUserId == null || !viewerUserId.equals(this.createdBy));
+    }
+
+    /**
      * 編集可能かどうかを判定する（DRAFT のみ）。
      *
      * @return DRAFT ステータスの場合 true

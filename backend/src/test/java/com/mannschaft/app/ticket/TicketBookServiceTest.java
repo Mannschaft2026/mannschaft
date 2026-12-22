@@ -311,6 +311,73 @@ class TicketBookServiceTest {
         }
     }
 
+    // ─── 陣 A2b（再開時の下限）AC10: 期限後の消費を業務例外で拒否する ─────────────
+
+    @Nested
+    @DisplayName("期限切れ ACTIVE の消費拒否（AC10）")
+    class ExpiredActiveConsumption {
+
+        /** 判定基準の壁時計（業務ローカル時刻）。 */
+        private final LocalDateTime now = LocalDateTime.of(2026, 4, 1, 0, 10);
+
+        @org.junit.jupiter.api.BeforeEach
+        void fixClock() {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "wallClock",
+                    java.time.Clock.fixed(now.atZone(java.time.ZoneOffset.ofHours(9)).toInstant(),
+                            java.time.ZoneOffset.ofHours(9)));
+        }
+
+        private TicketBookEntity expiredButActiveBook(Long bookId) {
+            TicketBookEntity book = TicketBookEntity.builder()
+                    .teamId(TEAM_ID).totalTickets(10).expiresAt(now.minusHours(1)).build();
+            setStatus(book, TicketBookStatus.ACTIVE);
+            given(bookRepository.findByIdAndTeamIdForUpdate(bookId, TEAM_ID)).willReturn(Optional.of(book));
+            return book;
+        }
+
+        @Test
+        @DisplayName("consumeTicket: ACTIVE でも expiresAt < now なら TICKET_EXPIRED で拒否し、消費しない")
+        void 手動消化_期限切れACTIVE_拒否() {
+            TicketBookEntity book = expiredButActiveBook(BOOK_ID);
+
+            assertThatThrownBy(() -> service.consumeTicket(TEAM_ID, BOOK_ID, STAFF_ID,
+                    new ConsumeTicketRequest(null, null, null, null)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(TicketErrorCode.TICKET_EXPIRED);
+            assertThat(book.getUsedTickets()).isZero();
+            org.mockito.Mockito.verify(consumptionRepository, org.mockito.Mockito.never()).save(any());
+        }
+
+        @Test
+        @DisplayName("consumeByQr: ACTIVE でも expiresAt < now なら TICKET_EXPIRED で拒否する")
+        void QR消化_期限切れACTIVE_拒否() {
+            expiredButActiveBook(BOOK_ID);
+            given(ticketQrService.validateAndConsumeToken("tkt_10_otp")).willReturn(BOOK_ID);
+
+            assertThatThrownBy(() -> service.consumeByQr(TEAM_ID, STAFF_ID, "tkt_10_otp", null))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(TicketErrorCode.TICKET_EXPIRED);
+        }
+
+        @Test
+        @DisplayName("bulkConsume: 対象に ACTIVE かつ expiresAt < now が含まれれば TICKET_EXPIRED で拒否する")
+        void 一括消化_期限切れACTIVE_拒否() {
+            expiredButActiveBook(BOOK_ID);
+            com.mannschaft.app.ticket.dto.BulkConsumeRequest request =
+                    new com.mannschaft.app.ticket.dto.BulkConsumeRequest(
+                            List.of(new com.mannschaft.app.ticket.dto.BulkConsumeRequest.BulkConsumeItem(
+                                    BOOK_ID, null)),
+                            null, null, null);
+
+            assertThatThrownBy(() -> service.bulkConsume(TEAM_ID, STAFF_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(TicketErrorCode.TICKET_EXPIRED);
+        }
+    }
+
     private void setStatus(TicketBookEntity book, TicketBookStatus status) {
         try {
             Field field = TicketBookEntity.class.getDeclaredField("status");

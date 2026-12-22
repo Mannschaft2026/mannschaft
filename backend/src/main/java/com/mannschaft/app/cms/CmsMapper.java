@@ -30,6 +30,8 @@ public interface CmsMapper {
     @Mapping(target = "tags", expression = "java(java.util.Collections.emptyList())")
     // accessState は可視性・課金の合成後に各サービスが設定するため、通常マッピングでは設定しない。
     @Mapping(target = "accessState", ignore = true)
+    // identity は作者向けのマイ記事取得（BlogPostService#getMyPostById）だけが設定する。公開応答には出さない。
+    @Mapping(target = "identity", ignore = true)
     BlogPostResponse toBlogPostResponse(BlogPostEntity entity);
 
     List<BlogPostResponse> toBlogPostResponseList(List<BlogPostEntity> entities);

@@ -33,12 +33,21 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -77,6 +86,7 @@ public class AuthService {
     private final NewDeviceDetectionService newDeviceDetectionService;
     private final RoleClaimResolver roleClaimResolver;
     private final StatusClaimResolver statusClaimResolver;
+    private final PlatformTransactionManager transactionManager;
     private final MfaSessionService mfaSessionService;
 
     // サブサービス（委譲先）
@@ -88,6 +98,7 @@ public class AuthService {
     // ログインに使うレートリミット設定
     private static final int LOGIN_MAX_ATTEMPTS = 10;
     private static final Duration LOGIN_WINDOW = Duration.ofMinutes(1);
+    private static final int LOGIN_TRANSACTION_ATTEMPTS = 3;
 
     // アカウントロック設定
     private static final int ACCOUNT_LOCK_THRESHOLD = 5;
@@ -143,109 +154,182 @@ public class AuthService {
      * @param userAgent User-Agent
      * @return ログイン成功レスポンス（LoginResponse）または 2FA要求レスポンス（MfaRequiredResponse）
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ApiResponse<?> login(LoginRequest req, String ipAddress, String userAgent) {
         // 1. レートリミットチェック
         String rateLimitKey = "mannschaft:auth:login_attempt:" + req.getEmail() + ":" + ipAddress;
         authTokenService.checkRateLimit(rateLimitKey, LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW);
 
-        // 2. ユーザー検索（不在でもダミーbcrypt検証 → タイミング攻撃対策）
-        Optional<UserEntity> userOpt = userRepository.findByEmail(req.getEmail());
-        boolean reactivated = false;
-        if (userOpt.isEmpty()) {
-            // 退会処理中アカウントの確認（@SQLRestriction バイパス）
-            Optional<UserEntity> pendingDeletionOpt = userRepository.findByEmailIncludingDeleted(req.getEmail());
-            if (pendingDeletionOpt.isPresent() && pendingDeletionOpt.get().getDeletedAt() != null) {
-                UserEntity pendingUser = pendingDeletionOpt.get();
-                if (passwordEncoder.matches(req.getPassword(), pendingUser.getPasswordHash())) {
-                    // 正しいパスワード → 退会取り消しして通常ログインへ
-                    // 旧アルゴリズム（BCrypt）なら Argon2id へ透過的に再ハッシュ（段階移行）
-                    upgradePasswordHashIfNeeded(pendingUser, req.getPassword());
-                    pendingUser.cancelDeletion();
-                    userRepository.save(pendingUser);
-                    authTokenService.clearUserInvalidationTimestamp(pendingUser.getId());
-                    log.info("ユーザー[{}]が退会処理中にログインしたため退会を自動取り消しました", pendingUser.getId());
-                    userOpt = Optional.of(pendingUser);
-                    reactivated = true;
-                } else {
-                    eventPublisher.publish(new LoginFailedEvent(
-                            req.getEmail(), ipAddress, userAgent, "PENDING_DELETION_WRONG_PW"));
-                    throw new BusinessException(AuthErrorCode.AUTH_001);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        transaction.setReadOnly(false);
+        LoginRequestEffects effects = new LoginRequestEffects();
+        for (int attempt = 1; ; attempt++) {
+            try {
+                // executeの戻りまで囲み、flushだけでなくcommit時のdeadlockもfresh TXでやり直す。
+                return transaction.execute(status -> {
+                    // 2. ユーザー検索（不在でもダミーbcrypt検証 → タイミング攻撃対策）
+                    Optional<UserEntity> userOpt = userRepository.findByEmail(req.getEmail());
+                    boolean reactivated = false;
+                    if (userOpt.isEmpty()) {
+                        // 退会処理中アカウントの確認（@SQLRestriction バイパス）
+                        Optional<UserEntity> pendingDeletionOpt = userRepository.findByEmailIncludingDeleted(req.getEmail());
+                        if (pendingDeletionOpt.isPresent() && pendingDeletionOpt.get().getDeletedAt() != null) {
+                            UserEntity pendingUser = pendingDeletionOpt.get();
+                            if (passwordEncoder.matches(req.getPassword(), pendingUser.getPasswordHash())) {
+                                effects.bindUser(pendingUser.getId());
+                                // 正しいパスワード → 退会取り消しして通常ログインへ
+                                // 旧アルゴリズム（BCrypt）なら Argon2id へ透過的に再ハッシュ（段階移行）
+                                upgradePasswordHashIfNeeded(pendingUser, req.getPassword());
+                                pendingUser.cancelDeletion();
+                                userRepository.save(pendingUser);
+                                if (!effects.invalidationCleared) {
+                                    effects.invalidationCleared = true;
+                                    authTokenService.clearUserInvalidationTimestamp(pendingUser.getId());
+                                }
+                                log.info("ユーザー[{}]が退会処理中にログインしたため退会を自動取り消しました", pendingUser.getId());
+                                userOpt = Optional.of(pendingUser);
+                                reactivated = true;
+                            } else {
+                                eventPublisher.publish(new LoginFailedEvent(
+                                        req.getEmail(), ipAddress, userAgent, "PENDING_DELETION_WRONG_PW"));
+                                throw new BusinessException(AuthErrorCode.AUTH_001);
+                            }
+                        } else {
+                            // タイミング攻撃対策: ダミーのbcrypt検証を実行して処理時間を合わせる
+                            passwordEncoder.matches(req.getPassword(), "$2a$12$000000000000000000000uGHJKLMNOPQRSTUVWXYZ012345678901");
+                            eventPublisher.publish(new LoginFailedEvent(
+                                    req.getEmail(), ipAddress, userAgent, "USER_NOT_FOUND"));
+                            throw new BusinessException(AuthErrorCode.AUTH_001);
+                        }
+                    }
+
+                    UserEntity user = userOpt.get();
+                    effects.bindUser(user.getId());
+
+                    // 3. ステータス確認
+                    if (user.getStatus() == UserEntity.UserStatus.PENDING_VERIFICATION) {
+                        eventPublisher.publish(new LoginFailedEvent(
+                                req.getEmail(), ipAddress, userAgent, "PENDING_VERIFICATION"));
+                        throw new BusinessException(AuthErrorCode.AUTH_002);
+                    }
+                    if (user.getStatus() == UserEntity.UserStatus.FROZEN) {
+                        eventPublisher.publish(new LoginFailedEvent(
+                                req.getEmail(), ipAddress, userAgent, "FROZEN"));
+                        throw new BusinessException(AuthErrorCode.AUTH_003);
+                    }
+
+                    // 4. アカウントロックチェック（Valkey障害時はfail-openでスキップ）
+                    String lockKey = ACCOUNT_LOCK_KEY_PREFIX + user.getId();
+                    try {
+                        if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+                            eventPublisher.publish(new LoginFailedEvent(
+                                    req.getEmail(), ipAddress, userAgent, "ACCOUNT_LOCKED"));
+                            throw new BusinessException(AuthErrorCode.AUTH_003);
+                        }
+                    } catch (BusinessException e) {
+                        throw e;
+                    } catch (DataAccessException e) {
+                        log.warn("アカウントロックチェックをスキップ（Valkey接続失敗）: {}", e.getMessage());
+                    }
+
+                    // 5. パスワード検証
+                    if (!passwordEncoder.matches(req.getPassword(), user.getPasswordHash())) {
+                        // ログイン失敗回数をインクリメント
+                        handleLoginFailure(user.getId(), req.getEmail(), ipAddress, userAgent);
+                        throw new BusinessException(AuthErrorCode.AUTH_001);
+                    }
+
+                    // パスワード検証成功 → 失敗カウンタをリセット（Valkey障害時はサイレント）
+                    if (!effects.failureCounterReset) {
+                        effects.failureCounterReset = true;
+                        String failCountKey = LOGIN_FAIL_COUNT_KEY_PREFIX + user.getId();
+                        try {
+                            redisTemplate.delete(failCountKey);
+                        } catch (DataAccessException e) {
+                            log.warn("ログイン失敗カウンタリセットをスキップ（Valkey接続失敗）: {}", e.getMessage());
+                        }
+                    }
+
+                    // パスワードハッシュの段階移行: 旧アルゴリズム（BCrypt）なら Argon2id へ透過的に再ハッシュ。
+                    // 既存ユーザーはログインのたびに自動で Argon2id へ移行する（強制リセット不要・ユーザー影響なし）。
+                    upgradePasswordHashIfNeeded(user, req.getPassword());
+
+                    // 6. ARCHIVED状態 → 自動復帰
+                    if (user.getStatus() == UserEntity.UserStatus.ARCHIVED) {
+                        user.unarchive();
+                        log.info("ユーザー[{}]をアーカイブ状態から自動復帰しました", user.getId());
+                    }
+
+                    // 7. 二要素認証チェック
+                    Optional<TwoFactorAuthEntity> mfaOpt = twoFactorAuthRepository.findByUserId(user.getId());
+                    if (mfaOpt.isPresent() && Boolean.TRUE.equals(mfaOpt.get().getIsEnabled())) {
+                        // 2FA有効: MFAセッションの発行は OAuth 経路と共通の MfaSessionService に集約（CMP-261012-0911）。
+                        // deadlock再試行で別トークンを乱発しないよう、発行済みチャレンジはリクエスト内で再利用する。
+                        if (effects.mfaChallenge == null) {
+                            TwoFactorMethod primaryMethod = mfaOpt.get().getMethod() != null
+                                    ? mfaOpt.get().getMethod() : TwoFactorMethod.TOTP;
+                            effects.mfaChallenge = mfaSessionService.issueChallenge(user.getId(), user.getEmail(),
+                                    primaryMethod, MfaSessionService.LOGIN_METHOD_PASSWORD);
+                        }
+                        return ApiResponse.of(effects.mfaChallenge);
+                    }
+
+                    // 8. トークン発行（2FA無効の場合）
+                    return ApiResponse.of(issueLoginTokens(user, req, ipAddress, userAgent, reactivated));
+                });
+            } catch (RuntimeException error) {
+                if (attempt >= LOGIN_TRANSACTION_ATTEMPTS || !isLoginDeadlock(error)) {
+                    throw error;
                 }
-            } else {
-                // タイミング攻撃対策: ダミーのbcrypt検証を実行して処理時間を合わせる
-                passwordEncoder.matches(req.getPassword(), "$2a$12$000000000000000000000uGHJKLMNOPQRSTUVWXYZ012345678901");
-                eventPublisher.publish(new LoginFailedEvent(
-                        req.getEmail(), ipAddress, userAgent, "USER_NOT_FOUND"));
+            }
+        }
+    }
+
+    /** MySQL deadlockの同一SQL例外に1213と40001が揃う場合だけを対象にする。 */
+    private static boolean isLoginDeadlock(Throwable error) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        ArrayDeque<Throwable> pending = new ArrayDeque<>();
+        pending.add(error);
+        boolean deadlock = false;
+        while (!pending.isEmpty()) {
+            Throwable current = pending.removeFirst();
+            if (!visited.add(current)) {
+                continue;
+            }
+            if (current instanceof BusinessException) {
+                return false;
+            }
+            if (current.getCause() != null) {
+                pending.add(current.getCause());
+            }
+            if (current instanceof SQLException sql) {
+                deadlock |= sql.getErrorCode() == 1213 && "40001".equals(sql.getSQLState());
+                if (sql.getNextException() != null) {
+                    pending.add(sql.getNextException());
+                }
+            }
+        }
+        return deadlock;
+    }
+
+    /** リクエスト中のValkey副作用だけを記録する。EntityやTXを持ち回らない。 */
+    private static final class LoginRequestEffects {
+        private Long userId;
+        private boolean userBound;
+        private boolean failureCounterReset;
+        private boolean invalidationCleared;
+        private MfaRequiredResponse mfaChallenge;
+
+        private void bindUser(Long candidateId) {
+            if (userBound && !java.util.Objects.equals(userId, candidateId)) {
+                // 同じメールが別userへ切り替わっても、既存MFA tokenを再束縛しない。
                 throw new BusinessException(AuthErrorCode.AUTH_001);
             }
+            userId = candidateId;
+            userBound = true;
         }
-
-        UserEntity user = userOpt.get();
-
-        // 3. ステータス確認
-        if (user.getStatus() == UserEntity.UserStatus.PENDING_VERIFICATION) {
-            eventPublisher.publish(new LoginFailedEvent(
-                    req.getEmail(), ipAddress, userAgent, "PENDING_VERIFICATION"));
-            throw new BusinessException(AuthErrorCode.AUTH_002);
-        }
-        if (user.getStatus() == UserEntity.UserStatus.FROZEN) {
-            eventPublisher.publish(new LoginFailedEvent(
-                    req.getEmail(), ipAddress, userAgent, "FROZEN"));
-            throw new BusinessException(AuthErrorCode.AUTH_003);
-        }
-
-        // 4. アカウントロックチェック（Valkey障害時はfail-openでスキップ）
-        String lockKey = ACCOUNT_LOCK_KEY_PREFIX + user.getId();
-        try {
-            if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
-                eventPublisher.publish(new LoginFailedEvent(
-                        req.getEmail(), ipAddress, userAgent, "ACCOUNT_LOCKED"));
-                throw new BusinessException(AuthErrorCode.AUTH_003);
-            }
-        } catch (BusinessException e) {
-            throw e;
-        } catch (DataAccessException e) {
-            log.warn("アカウントロックチェックをスキップ（Valkey接続失敗）: {}", e.getMessage());
-        }
-
-        // 5. パスワード検証
-        if (!passwordEncoder.matches(req.getPassword(), user.getPasswordHash())) {
-            // ログイン失敗回数をインクリメント
-            handleLoginFailure(user.getId(), req.getEmail(), ipAddress, userAgent);
-            throw new BusinessException(AuthErrorCode.AUTH_001);
-        }
-
-        // パスワード検証成功 → 失敗カウンタをリセット（Valkey障害時はサイレント）
-        String failCountKey = LOGIN_FAIL_COUNT_KEY_PREFIX + user.getId();
-        try {
-            redisTemplate.delete(failCountKey);
-        } catch (DataAccessException e) {
-            log.warn("ログイン失敗カウンタリセットをスキップ（Valkey接続失敗）: {}", e.getMessage());
-        }
-
-        // パスワードハッシュの段階移行: 旧アルゴリズム（BCrypt）なら Argon2id へ透過的に再ハッシュ。
-        // 既存ユーザーはログインのたびに自動で Argon2id へ移行する（強制リセット不要・ユーザー影響なし）。
-        upgradePasswordHashIfNeeded(user, req.getPassword());
-
-        // 6. ARCHIVED状態 → 自動復帰
-        if (user.getStatus() == UserEntity.UserStatus.ARCHIVED) {
-            user.unarchive();
-            log.info("ユーザー[{}]をアーカイブ状態から自動復帰しました", user.getId());
-        }
-
-        // 7. 二要素認証チェック
-        Optional<TwoFactorAuthEntity> mfaOpt = twoFactorAuthRepository.findByUserId(user.getId());
-        if (mfaOpt.isPresent() && Boolean.TRUE.equals(mfaOpt.get().getIsEnabled())) {
-            // 2FA有効: MFAセッションの発行は OAuth 経路と共通の MfaSessionService に集約（CMP-261012-0911）
-            TwoFactorMethod primaryMethod = mfaOpt.get().getMethod() != null
-                    ? mfaOpt.get().getMethod() : TwoFactorMethod.TOTP;
-            return ApiResponse.of(mfaSessionService.issueChallenge(user.getId(), user.getEmail(), primaryMethod,
-                    MfaSessionService.LOGIN_METHOD_PASSWORD));
-        }
-
-        // 8. トークン発行（2FA無効の場合）
-        return ApiResponse.of(issueLoginTokens(user, req, ipAddress, userAgent, reactivated));
     }
 
     /**
@@ -283,6 +367,33 @@ public class AuthService {
         return issueLoginSession(user, null, false, ipAddress, userAgent, loginMethod,
                 resolvedRoles, factor.name());
     }
+
+    /**
+     * 2FA 回復確認（メールのリンク）でログインを完了させる（CMP-261021-1345）。
+     *
+     * <p>回復確認は 2FA を外したうえでログインを完了させる入口であり、発行はパスワード直経路・2FA ログインと同じ
+     * 共通発行器に揃える。以前は {@code Auth2faService} が ip/UA・端末指紋を持たない Refresh Token を自前で保存して
+     * いたため、そのセッションがセッション一覧で「不明なデバイス」と表示され、新端末検知・セッション上限・
+     * 同一端末の再試行救済からも漏れていた。</p>
+     *
+     * <p>2FA を通過したログインではないため LOGIN_SUCCESS の {@code mfa_factor} は載せない（{@code mfa=false}）。
+     * 入口方式は {@value #LOGIN_METHOD_MFA_RECOVERY}。</p>
+     *
+     * @param user          回復トークンの所有者
+     * @param ipAddress     回復確認要求の IP
+     * @param userAgent     回復確認要求の User-Agent
+     * @param resolvedRoles 呼び出し元がサーバ側で解決した roles（HTTP 入力は禁止）
+     * @return トークン
+     */
+    @Transactional
+    TokenResponse completeMfaRecoveryLogin(UserEntity user, String ipAddress, String userAgent,
+                                           List<String> resolvedRoles) {
+        return issueLoginSession(user, null, false, ipAddress, userAgent, LOGIN_METHOD_MFA_RECOVERY,
+                resolvedRoles, null);
+    }
+
+    /** 2FA 回復確認によるログインの入口方式（LOGIN_SUCCESS の metadata.method）。 */
+    static final String LOGIN_METHOD_MFA_RECOVERY = "MFA_RECOVERY";
 
     // ========================================
     // ログアウト / セッション（AuthSessionService へ委譲）
@@ -423,7 +534,7 @@ public class AuthService {
      * すでに {@code passwordEncoder.matches} で照合済みのものを渡すこと。これにより
      * 既存ユーザーはログインのたびに透過的に Argon2id へ移行し、強制リセットは不要。</p>
      *
-     * <p>{@link #login} は {@code @Transactional} 境界内であり、ここでの save は
+     * <p>{@link #login} の試行ごとのfresh TX境界内であり、ここでの save は
      * 既存のアカウントロック / レートリミット / イベント発行ロジックに影響しない。</p>
      *
      * 設計書: docs/security/02_cookie_and_session.md §5 / docs/features/F01.1_auth.md
@@ -504,7 +615,7 @@ public class AuthService {
         String sessionHash = SessionHashUtil.hash(refreshTokenJti);
 
         // セッション上限チェック（F12.4 §5.7）
-        authSessionService.enforceMaxActiveSessions(user.getId());
+        authSessionService.enforceMaxActiveSessions(user.getId(), savedToken.getId());
 
         // 最終ログイン日時更新
         user.updateLastLoginAt();

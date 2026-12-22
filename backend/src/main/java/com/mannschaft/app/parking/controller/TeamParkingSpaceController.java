@@ -2,6 +2,7 @@ package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
 import com.mannschaft.app.parking.dto.AcceptApplicationsRequest;
 import com.mannschaft.app.parking.dto.AssignRequest;
@@ -21,6 +22,7 @@ import com.mannschaft.app.parking.dto.UpdateSettingsRequest;
 import com.mannschaft.app.parking.dto.UpdateSpaceRequest;
 import com.mannschaft.app.parking.service.ParkingAssignmentService;
 import com.mannschaft.app.parking.service.ParkingSettingsService;
+import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,6 +50,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム駐車区画コントローラー。区画管理+設定+統計（17 EP）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/parking")
 @Tag(name = "チーム駐車区画管理", description = "F09.3 チーム駐車区画CRUD・割り当て・設定・統計")
@@ -55,6 +58,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class TeamParkingSpaceController {
 
     private final ParkingSpaceService spaceService;
+    private final ParkingApplicationAccessPolicy accessPolicy;
     private final ParkingAssignmentService assignmentService;
     private final ParkingSettingsService settingsService;
 
@@ -208,7 +212,10 @@ public class TeamParkingSpaceController {
     @GetMapping("/stats")
     @Operation(summary = "チーム駐車場統計")
     public ResponseEntity<ApiResponse<ParkingStatsResponse>> getStats(@PathVariable Long teamId) {
-        ParkingStatsResponse result = spaceService.getStats(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 統計は他人の申請件数を含むため ADMIN / MANAGE_PARKING 保有者のみ（F09.3）。判定は入口で行う（D-3T）
+        accessPolicy.requireManage(SCOPE_TYPE, teamId, userId);
+        ParkingStatsResponse result = spaceService.getStats(SCOPE_TYPE, teamId, userId);
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 
@@ -224,7 +231,9 @@ public class TeamParkingSpaceController {
     public ResponseEntity<ApiResponse<ParkingSettingsResponse>> updateSettings(
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateSettingsRequest request) {
-        ParkingSettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, teamId, request, SecurityUtils.getCurrentUserId());
+        // 更新は ADMIN / MANAGE_PARKING 保有者のみ（F09.3。CMP-261209-0503。判定は D-3T 回避のため入口）
+        ParkingSettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, teamId, request,
+                accessPolicy.canManage(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(result));
     }
 }

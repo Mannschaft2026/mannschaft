@@ -1,6 +1,6 @@
 package com.mannschaft.app.repairplan.controller;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -34,12 +34,12 @@ import static org.mockito.Mockito.*;
  *
  * <p>Mockito によるユニットテスト。AOP（{@code @RequireRepairPlanModule}）は
  * {@link MockitoExtension} では動作しないため、認可ロジック
- * （{@link AccessControlService#checkMembership}）のみを直接検証する。</p>
+ * （{@link ScopeContentAccessGate#checkScopeContentAccess}）のみを直接検証する。</p>
  *
  * <p>検証観点:</p>
  * <ul>
  *   <li>GET /teams/{teamId}/repair-plan/timeline → 200 + 正常レスポンス</li>
- *   <li>未所属ユーザー → AccessControlService が BusinessException を投げる</li>
+ *   <li>未所属ユーザー → 共通の門が BusinessException を投げる</li>
  *   <li>不正な scope（例: "persons"）→ normalizeScopePathSegment が BusinessException を投げる</li>
  *   <li>yearFrom / yearTo クエリパラメータが Service に正しく渡る</li>
  * </ul>
@@ -52,7 +52,7 @@ class RepairPlanTimelineControllerTest {
     private RepairPlanTimelineService timelineService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private RepairPlanTimelineController controller;
@@ -97,7 +97,7 @@ class RepairPlanTimelineControllerTest {
             RepairPlanTimelineResponse mockResponse = emptyResponse("TEAM", TEAM_ID);
             given(timelineService.getTimeline("TEAM", TEAM_ID, null, null))
                     .willReturn(mockResponse);
-            doNothing().when(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
             ResponseEntity<ApiResponse<RepairPlanTimelineResponse>> result =
                     controller.getTimeline("teams", TEAM_ID, null, null);
@@ -115,7 +115,7 @@ class RepairPlanTimelineControllerTest {
             RepairPlanTimelineResponse mockResponse = emptyResponse("ORGANIZATION", orgId);
             given(timelineService.getTimeline("ORGANIZATION", orgId, null, null))
                     .willReturn(mockResponse);
-            doNothing().when(accessControlService).checkMembership(USER_ID, orgId, "ORGANIZATION");
+            doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, orgId, "ORGANIZATION");
 
             ResponseEntity<ApiResponse<RepairPlanTimelineResponse>> result =
                     controller.getTimeline("organizations", orgId, null, null);
@@ -130,7 +130,7 @@ class RepairPlanTimelineControllerTest {
             RepairPlanTimelineResponse mockResponse = emptyResponse("TEAM", TEAM_ID);
             given(timelineService.getTimeline("TEAM", TEAM_ID, 2010, 2040))
                     .willReturn(mockResponse);
-            doNothing().when(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+            doNothing().when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
             ResponseEntity<ApiResponse<RepairPlanTimelineResponse>> result =
                     controller.getTimeline("teams", TEAM_ID, 2010, 2040);
@@ -152,7 +152,7 @@ class RepairPlanTimelineControllerTest {
         @DisplayName("未所属ユーザー → AccessControlService が BusinessException を投げる → 403 相当")
         void 未所属ユーザーは403相当() {
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessControlService).checkMembership(USER_ID, TEAM_ID, "TEAM");
+                    .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
 
             assertThatThrownBy(() -> controller.getTimeline("teams", TEAM_ID, null, null))
                     .isInstanceOf(BusinessException.class)
@@ -181,7 +181,7 @@ class RepairPlanTimelineControllerTest {
                     .isEqualTo(CommonErrorCode.COMMON_001);
 
             verifyNoInteractions(timelineService);
-            verifyNoInteractions(accessControlService);
+            verifyNoInteractions(scopeContentAccessGate);
         }
     }
 }

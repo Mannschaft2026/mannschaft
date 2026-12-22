@@ -49,6 +49,9 @@ class BulletinReplyServiceTest {
     private BulletinThreadRepository threadRepository;
 
     @Mock
+    private com.mannschaft.app.bulletin.service.BulletinSurveyDraftGate surveyDraftGate;
+
+    @Mock
     private BulletinThreadService threadService;
 
     @Mock

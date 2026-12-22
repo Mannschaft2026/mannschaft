@@ -1,0 +1,111 @@
+### register cmp1855-en-1797320844@example.com locale=en
+REQUEST: POST /api/v1/auth/register  Accept-Language: en  Cookie: none
+RESPONSE: HTTP 201
+RESPONSE-HEADER: Content-Type: application/json
+{"data":{"message":"確認メールを送信しました"}}
+
+### register cmp1855-ja-1797320844@example.com locale=ja
+REQUEST: POST /api/v1/auth/register  Accept-Language: ja  Cookie: none
+RESPONSE: HTTP 201
+RESPONSE-HEADER: Content-Type: application/json
+{"data":{"message":"確認メールを送信しました"}}
+
+### login cmp1855-en-1797320844@example.com
+REQUEST: POST /api/v1/auth/login (body: email, password=<MASKED>)
+RESPONSE: HTTP 200
+{"data":{"accessToken":"<MASKED>","refreshToken":"<MASKED>","expiresIn":900,"us
+
+### login cmp1855-ja-1797320844@example.com
+REQUEST: POST /api/v1/auth/login (body: email, password=<MASKED>)
+RESPONSE: HTTP 200
+{"data":{"accessToken":"<MASKED>","refreshToken":"<MASKED>","expiresIn":900,"us
+
+### en利用者 GDPR_003
+REQUEST: GET /api/v1/account/data-export/status  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"GDPR_003","message":"Export data not found","fieldErrors":[]}}
+
+### en利用者 非管理者の変身ヘッダ 403
+REQUEST: GET /api/v1/users/me  Accept-Language: ja  Cookie: access_token=<MASKED>
+REQUEST-HEADER: X-Admin-Impersonate-User-Id: 1
+RESPONSE: HTTP 403
+RESPONSE-HEADER: Content-Type: application/json;charset=UTF-8
+{"error":{"code":"ADMIN_007","message":"Only system administrators can use the impersonation feature","fieldErrors":[]}}
+
+### en利用者 未マップパス
+REQUEST: GET /api/v1/cmp1855-no-such-endpoint  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"COMMON_005","message":"The resource was not found","fieldErrors":[]}}
+
+### en利用者 本文上限超過
+REQUEST: POST /api/v1/loyalty/cmp1855  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 400
+RESPONSE-HEADER: Content-Type: application/json;charset=UTF-8
+{"error":{"code":"COMMON_001","message":"Please check your input","fieldErrors":[]}}
+
+### ja利用者 GDPR_003
+REQUEST: GET /api/v1/account/data-export/status  Accept-Language: en  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"GDPR_003","message":"エクスポートデータが見つかりません","fieldErrors":[]}}
+
+### ja利用者 非管理者の変身ヘッダ 403
+REQUEST: GET /api/v1/users/me  Accept-Language: en  Cookie: access_token=<MASKED>
+REQUEST-HEADER: X-Admin-Impersonate-User-Id: 1
+RESPONSE: HTTP 403
+RESPONSE-HEADER: Content-Type: application/json;charset=UTF-8
+{"error":{"code":"ADMIN_007","message":"変身機能はシステム管理者のみ使用できます","fieldErrors":[]}}
+
+### ja利用者 未マップパス
+REQUEST: GET /api/v1/cmp1855-no-such-endpoint  Accept-Language: en  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"COMMON_005","message":"リソースが見つかりません","fieldErrors":[]}}
+
+### ja利用者 本文上限超過
+REQUEST: POST /api/v1/loyalty/cmp1855  Accept-Language: en  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 400
+RESPONSE-HEADER: Content-Type: application/json;charset=UTF-8
+{"error":{"code":"COMMON_001","message":"入力内容に不備があります","fieldErrors":[]}}
+
+### register cmp1855-tmp-1797320844@example.com locale=ja
+REQUEST: POST /api/v1/auth/register  Accept-Language: ja  Cookie: none
+RESPONSE: HTTP 201
+RESPONSE-HEADER: Content-Type: application/json
+{"data":{"message":"確認メールを送信しました"}}
+
+### login cmp1855-tmp-1797320844@example.com
+REQUEST: POST /api/v1/auth/login (body: email, password=<MASKED>)
+RESPONSE: HTTP 200
+{"data":{"accessToken":"<MASKED>","refreshToken":"<MASKED>","expiresIn":900,"us
+
+### 削除済み id=5 の token で未マップパス（既定 ja を引く）
+REQUEST: GET /api/v1/cmp1855-no-such-endpoint  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"COMMON_005","message":"リソースが見つかりません","fieldErrors":[]}}
+
+### register cmp1855-reuse-1797320844@example.com locale=en
+REQUEST: POST /api/v1/auth/register  Accept-Language: en  Cookie: none
+RESPONSE: HTTP 201
+RESPONSE-HEADER: Content-Type: application/json
+{"data":{"message":"確認メールを送信しました"}}
+
+### login cmp1855-reuse-1797320844@example.com
+REQUEST: POST /api/v1/auth/login (body: email, password=<MASKED>)
+RESPONSE: HTTP 200
+{"data":{"accessToken":"<MASKED>","refreshToken":"<MASKED>","expiresIn":900,"us
+
+### id 再利用後の en 利用者 未マップパス
+REQUEST: GET /api/v1/cmp1855-no-such-endpoint  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"COMMON_005","message":"The resource was not found","fieldErrors":[]}}
+
+### id 再利用後の en 利用者 GDPR_003
+REQUEST: GET /api/v1/account/data-export/status  Accept-Language: ja  Cookie: access_token=<MASKED>
+RESPONSE: HTTP 404
+RESPONSE-HEADER: Content-Type: application/json
+{"error":{"code":"GDPR_003","message":"Export data not found","fieldErrors":[]}}

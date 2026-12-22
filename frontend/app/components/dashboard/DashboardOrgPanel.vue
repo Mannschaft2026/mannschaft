@@ -196,9 +196,10 @@ watch(() => auth.user?.id, () => {
         @unavailable="hiddenAnnouncementIds.add($event)"
       />
       <DashboardAdminWidgetGrid
-        v-if="hasResolvedSlug && selectedOrgId && store.isAdminLensOn('ORGANIZATION', selectedOrgId)"
+        v-if="hasResolvedSlug && selectedOrgId && announcementScopeId && store.isAdminLensOn('ORGANIZATION', selectedOrgId)"
         scope-type="ORGANIZATION"
         :slug="selectedOrgId"
+        :scope-id="Number(announcementScopeId)"
       />
       <DashboardErrorState v-else-if="featureVisibility.error.value" :error="featureVisibility.error.value" @retry="featureVisibility.refresh(true)" />
       <PageLoading v-else-if="!featureVisibility.ready.value" />

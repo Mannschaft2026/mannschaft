@@ -1,0 +1,191 @@
+<script setup lang="ts">
+import type { AllocationResponse, ConsumptionSummaryResponse, UserConsumption } from '~/types/shiftBudget'
+import { formatNumericLocalDate } from '~/utils/localDate'
+
+/** 選択した割当だけを取得し、人別・勤務日別の消化内訳を表示する。 */
+const props = defineProps<{
+  organizationId: number
+  allocation: AllocationResponse | null
+  showRecordedRates: boolean
+}>()
+const emit = defineEmits<{ close: [] }>()
+const { t, locale } = useI18n()
+const api = useShiftBudgetApi()
+const summary = ref<ConsumptionSummaryResponse | null>(null)
+const loading = ref(false)
+const failed = ref(false)
+const loadError = shallowRef<unknown>()
+const activeTab = ref('person')
+let generation = 0
+
+const dailyRows = computed(() => (summary.value?.by_user ?? [])
+  .flatMap(user => (user.work_date_breakdown ?? []).map(row => ({ ...row, userId: user.user_id })))
+  .sort((a, b) => a.work_date.localeCompare(b.work_date) || a.userId - b.userId || a.currency.localeCompare(b.currency)))
+
+function userTotal(user: UserConsumption): string {
+  const hours = user.hours.toLocaleString(locale.value)
+  if (user.currency) {
+    return t('shiftBudget.consumption.total', { amount: `${user.amount.toLocaleString(locale.value)} ${user.currency}`, hours })
+  }
+
+  // 異なる通貨の消化額は合算せず、通貨ごとに表示する。
+  const rates = props.showRecordedRates ? user.rate_breakdown : undefined
+  const rows = rates?.length ? rates : user.work_date_breakdown ?? []
+  const amounts = new Map<string, number>()
+  for (const { currency, amount } of rows) {
+    amounts.set(currency, (amounts.get(currency) ?? 0) + amount)
+  }
+  const totals = Array.from(amounts, ([currency, amount]) => `${amount.toLocaleString(locale.value)} ${currency}`)
+  return totals.length
+    ? t('shiftBudget.consumption.total', { amount: totals.join(' / '), hours })
+    : t('shiftBudget.consumption.totalHours', { hours })
+}
+
+async function load(): Promise<void> {
+  const currentGeneration = ++generation
+  const allocation = props.allocation
+  const organizationId = props.organizationId
+  summary.value = null
+  loadError.value = undefined
+  failed.value = false
+  loading.value = false
+  if (!allocation) return
+
+  loading.value = true
+  try {
+    const result = await api.getConsumptionSummary(organizationId, allocation.id)
+    if (currentGeneration === generation) summary.value = result
+  }
+  catch (error) {
+    if (currentGeneration === generation) {
+      loadError.value = error
+      failed.value = true
+    }
+  }
+  finally {
+    if (currentGeneration === generation) loading.value = false
+  }
+}
+
+// 組織・選択の変更と権限喪失によるunmountで、未完了の旧応答を破棄する。
+watch([() => props.organizationId, () => props.allocation], () => {
+  activeTab.value = 'person'
+  void load()
+}, { immediate: true })
+onBeforeUnmount(() => { generation++ })
+</script>
+
+<template>
+  <Dialog
+    :visible="allocation !== null"
+    :header="t('shiftBudget.consumption.openSummary')"
+    class="w-[min(48rem,calc(100vw-2rem))]"
+    modal
+    @update:visible="value => { if (!value) emit('close') }"
+  >
+    <PageLoading v-if="loading" />
+    <DashboardErrorState
+      v-else-if="failed"
+      :error="loadError"
+      :message="t('shiftBudget.dashboard.summaryError')"
+      testid="consumption-summary-error"
+      @retry="load"
+    />
+    <template v-else-if="summary">
+      <Message v-if="!summary.by_user || summary.flags.includes('BY_USER_HIDDEN')" severity="warn" :closable="false">
+        {{ t('shiftBudget.consumption.byUserHidden') }}
+      </Message>
+      <DashboardEmptyState
+        v-else-if="summary.by_user.length === 0"
+        :message="t('shiftBudget.consumption.empty')"
+      />
+      <Tabs v-else v-model:value="activeTab" lazy>
+        <TabList>
+          <Tab value="person" class="min-h-11">{{ t('shiftBudget.consumption.byUser') }}</Tab>
+          <Tab value="work-date" data-testid="consumption-summary-work-date-tab" class="min-h-11">
+            {{ t('shiftBudget.consumption.byWorkDate') }}
+          </Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel value="person">
+            <div class="space-y-6">
+              <section
+                v-for="user in summary.by_user"
+                :key="user.user_id"
+                :data-testid="`consumption-summary-user-${user.user_id}`"
+                class="min-w-0"
+              >
+                <h3 class="font-semibold">{{ t('shiftBudget.consumption.user', { id: user.user_id }) }}</h3>
+                <p :data-testid="`consumption-summary-total-${user.user_id}`" class="mb-2 text-sm">
+                  {{ userTotal(user) }}
+                </p>
+                <div
+                  v-if="showRecordedRates && user.rate_breakdown?.length"
+                  :data-testid="`consumption-summary-rates-${user.user_id}`"
+                  class="overflow-x-auto"
+                >
+                  <table class="w-full text-left text-sm">
+                    <thead>
+                      <tr>
+                        <th class="p-2">{{ t('shiftBudget.consumption.recordedRate') }}</th>
+                        <th class="p-2">{{ t('shiftBudget.consumption.hours') }}</th>
+                        <th class="p-2">{{ t('shiftBudget.consumption.consumed') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="rate in user.rate_breakdown" :key="`${rate.currency}-${rate.hourly_rate_snapshot}`">
+                        <td class="p-2">
+                          <span v-if="rate.hourly_rate_snapshot === 0" data-testid="consumption-summary-zero-history">
+                            {{ t('shiftBudget.consumption.zeroHistory') }}
+                          </span>
+                          <span v-else>{{ rate.hourly_rate_snapshot.toLocaleString() }} {{ rate.currency }}</span>
+                        </td>
+                        <td class="p-2">{{ rate.hours.toLocaleString() }}</td>
+                        <td class="p-2">{{ rate.amount.toLocaleString() }} {{ rate.currency }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </TabPanel>
+          <TabPanel value="work-date">
+            <DashboardEmptyState
+              v-if="dailyRows.length === 0"
+              :message="t('shiftBudget.consumption.workDateEmpty')"
+            />
+            <div v-else class="overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead>
+                  <tr>
+                    <th scope="col" class="p-2">{{ t('shiftBudget.consumption.workDate') }}</th>
+                    <th scope="col" class="p-2">{{ t('shiftBudget.confirmedConsumption.user') }}</th>
+                    <th scope="col" class="p-2">{{ t('shiftBudget.consumption.hours') }}</th>
+                    <th scope="col" class="p-2">{{ t('shiftBudget.consumption.consumed') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="row in dailyRows"
+                    :key="`${row.work_date}-${row.userId}-${row.currency}`"
+                    data-testid="consumption-summary-work-date-row"
+                  >
+                    <th scope="row" class="whitespace-nowrap p-2 font-normal">
+                      <time :datetime="row.work_date">{{ formatNumericLocalDate(row.work_date, locale) }}</time>
+                    </th>
+                    <td class="p-2">{{ row.userId }}</td>
+                    <td class="p-2">{{ row.hours.toLocaleString(locale) }}</td>
+                    <td class="whitespace-nowrap p-2">{{ row.amount.toLocaleString(locale) }} {{ row.currency }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </TabPanel>
+        </TabPanels>
+      </Tabs>
+    </template>
+    <template #footer>
+      <Button :label="t('shiftBudget.consumption.close')" severity="secondary" class="min-h-11 min-w-11" @click="emit('close')" />
+    </template>
+  </Dialog>
+</template>

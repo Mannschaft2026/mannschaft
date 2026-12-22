@@ -8,15 +8,22 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import SettingsIndexPage from './index.vue'
 import SettingsRanchSection from '~/components/settings/SettingsRanchSection.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+import type { ClosureState } from '~/constants/featureGates'
 
 const external = vi.hoisted(() => ({ api: vi.fn() }))
 mockNuxtImport('useApi', () => () => external.api)
+// 公開フラグはアプリ全体の plugins/feature-flags.client.ts がログイン成立のたびに読み込む（CMP-261014-1425）。
+// この画面の外部HTTP境界とは別系統なので、フラグ読取APIだけを差し替えて画面のHTTP計数に混ぜない。
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getPublicFlags: async () => [] }))
 
 let originalLocale: string
 beforeEach(async () => {
   const nuxt = useNuxtApp()
   setActivePinia(nuxt.$pinia)
   originalLocale = nuxt.$i18n.locale.value
+  // 先行リリース A4-2: 既存の各ケースは範囲外が開いた状態で検証する（閉鎖中は専用の describe）
+  useFeatureFlagStore().$patch({ closureState: 'open', flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
   const auth = useAuthStore()
   auth.$reset()
   auth.$patch({ user: {
@@ -87,5 +94,53 @@ describe('設定ハブの常時表示する本人牧場入口', () => {
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe(target), { timeout: 1000 })
     expect(external.api).not.toHaveBeenCalled()
+  })
+})
+
+describe('設定ハブの範囲外項目（先行リリース A4-2・AC-1/2/4）', () => {
+  const closedLinks = ['/my/ranch', '/my/ranch/results']
+  const closedHubItems = ['/settings/billing', '/settings/ad-preferences']
+
+  async function mountWith(closure: ClosureState) {
+    useFeatureFlagStore().$patch({ closureState: closure, flags: { FEATURE_BILLING_PAYMENT_ENABLED: true, FEATURE_PROMOTION_ENABLED: true } })
+    const wrapper = await mountSuspended(SettingsIndexPage)
+    // 個別設定の一覧は折りたたみなので、検索で全項目を並べて確かめる
+    await wrapper.get('input').setValue('a')
+    return wrapper
+  }
+
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では牧場入口と billing・広告の項目を出さない', async closure => {
+    const wrapper = await mountWith(closure)
+    for (const href of [...closedLinks, ...closedHubItems]) {
+      expect(wrapper.find(`a[href="${href}"]`).exists(), href).toBe(false)
+    }
+    // 範囲内の項目は残る（全部消える退化を殺す対）
+    expect(wrapper.find('a[href="/settings/account"]').exists()).toBe(true)
+  })
+
+  // 先行リリース A4-5 T4（AC-2e）: 連携ページの説明に LINE を出すのは範囲外が開いているときだけ
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では連携の説明に LINE を出さない', async closure => {
+    const wrapper = await mountWith(closure)
+    const text = wrapper.get('a[href="/settings/linked-accounts"]').text()
+    expect(text).not.toContain('LINE')
+    expect(text).toContain('OAuth')
+  })
+
+  it('閉鎖が開なら連携の説明に LINE を出す', async () => {
+    const wrapper = await mountWith('open')
+    expect(wrapper.get('a[href="/settings/linked-accounts"]').text()).toContain('LINE')
+  })
+
+  // 先行リリース A4-5 T9（AC-3l）: 印鑑の一覧・再生成は範囲内へ編入した（マスター裁可 2026-12-17 Q1）ので、閉鎖中も出す
+  it.each<ClosureState>(['closed', 'unknown', 'open'])('閉鎖状態 %s でも印鑑の項目（/settings/seals）を出す', async closure => {
+    const wrapper = await mountWith(closure)
+    expect(wrapper.find('a[href="/settings/seals"]').exists()).toBe(true)
+  })
+
+  it('閉鎖が開なら従来どおり出す', async () => {
+    const wrapper = await mountWith('open')
+    for (const href of [...closedLinks, ...closedHubItems]) {
+      expect(wrapper.find(`a[href="${href}"]`).exists(), href).toBe(true)
+    }
   })
 })

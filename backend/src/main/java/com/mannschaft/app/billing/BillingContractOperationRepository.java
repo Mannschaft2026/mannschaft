@@ -23,6 +23,12 @@ import java.util.UUID;
 public interface BillingContractOperationRepository
         extends AbstractTenantAwareRepository<BillingContractOperationEntity, UUID> {
 
+    /** pointerの取得と解放が観測中に完結した場合も、別operationの結果では解除しない。 */
+    Optional<BillingContractOperationEntity> findFirstByContractIdOrderByIdDesc(UUID contractId);
+
+    /** 論理削除を含むappend-only履歴件数。同msのUUID順序に依存せず新しい操作を検出する。 */
+    long countByContractId(UUID contractId);
+
     /** 契約×冪等キーで取得する（{@code uk_bco_idempotency}・冪等リトライの既存行解決に使用）。 */
     Optional<BillingContractOperationEntity> findByContractIdAndIdempotencyKeyAndDeletedAtIsNull(
             UUID contractId, String idempotencyKey);
@@ -33,6 +39,39 @@ public interface BillingContractOperationRepository
 
     /** 主キーで取得する（deleted_at 除外）。 */
     Optional<BillingContractOperationEntity> findByIdAndDeletedAtIsNull(UUID id);
+
+    /** 全表示契約の取消履歴を一括取得する。契約ごとの先頭が直近の取消。 */
+    @Query("SELECT o FROM BillingContractOperationEntity o WHERE o.contractId IN :contractIds "
+            + "AND o.kind = :kind AND o.deletedAt IS NULL AND NOT EXISTS "
+            + "(SELECT newer.id FROM BillingContractOperationEntity newer WHERE newer.contractId = o.contractId "
+            + "AND newer.kind = o.kind AND newer.deletedAt IS NULL AND "
+            + "(newer.createdAt > o.createdAt OR (newer.createdAt = o.createdAt AND newer.id > o.id))) "
+            + "ORDER BY o.createdAt DESC")
+    List<BillingContractOperationEntity> findByContractIdInAndKindAndDeletedAtIsNullOrderByCreatedAtDesc(
+            @Param("contractIds") List<UUID> contractIds, @Param("kind") BillingOperationKind kind);
+
+    /** 最新のプラン変更に対応する取消だけを契約一覧へ投影する。 */
+    @Query("""
+            SELECT o FROM BillingContractOperationEntity o, BillingContractChangeEntity target
+            WHERE o.contractId IN :contractIds AND o.kind = :kind AND o.deletedAt IS NULL
+                AND target.id = o.targetChangeId AND target.contractId = o.contractId AND target.deletedAt IS NULL
+                AND NOT EXISTS (
+                    SELECT newer.id FROM BillingContractChangeEntity newer
+                    WHERE newer.contractId = target.contractId AND newer.deletedAt IS NULL
+                        AND (newer.createdAt > target.createdAt
+                            OR (newer.createdAt = target.createdAt AND newer.id > target.id))
+                )
+            """)
+    List<BillingContractOperationEntity> findCancellationsForLatestChanges(
+            @Param("contractIds") List<UUID> contractIds, @Param("kind") BillingOperationKind kind);
+
+    /** 対象変更の取消は一度だけ作成する（DB の一意制約も併用）。 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<BillingContractOperationEntity> findByTargetChangeIdAndKindAndDeletedAtIsNull(
+            UUID changeId, BillingOperationKind kind);
+
+    /** ロックを取る前の回収走査用。決着時は元 operation をロックして再確認する。 */
+    boolean existsByTargetChangeIdAndKindAndDeletedAtIsNull(UUID changeId, BillingOperationKind kind);
 
     /** 複数の主キーで<b>1本のクエリ</b>として取得する（PR6a AC-72b の一括終端化）。 */
     List<BillingContractOperationEntity> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
@@ -82,6 +121,16 @@ public interface BillingContractOperationRepository
                             @Param("step") BillingOperationStep step,
                             @Param("errorCode") String errorCode,
                             @Param("updatedAt") Instant updatedAt);
+
+    /** PLAN_CHANGE の古いStripe観測は、取消予約により更新された世代へ反映させない。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE BillingContractOperationEntity o SET o.status = :to, o.step = :step, "
+            + "o.errorCode = COALESCE(:errorCode, o.errorCode), o.version = o.version + 1, o.updatedAt = :updatedAt "
+            + "WHERE o.id = :operationId AND o.status = :from AND o.version = :version AND o.deletedAt IS NULL")
+    int compareAndSetStatusAndVersion(@Param("operationId") UUID operationId,
+                                     @Param("from") BillingOperationStatus from, @Param("version") long version,
+                                     @Param("to") BillingOperationStatus to, @Param("step") BillingOperationStep step,
+                                     @Param("errorCode") String errorCode, @Param("updatedAt") Instant updatedAt);
 
     /**
      * 同じ {@code from → to} の遷移を<b>1本の一括 UPDATE で</b>進める（PR6a AC-72b）。

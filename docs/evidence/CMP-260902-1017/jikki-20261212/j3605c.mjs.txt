@@ -1,0 +1,264 @@
+
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs'
+const req=createRequire('file:///C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/frontend/package.json')
+const { chromium } = req('@playwright/test')
+const API='http://localhost:8081', FE='http://localhost:3001', PW='TestPass2026!'
+const SCR='C:/Users/kenta/AppData/Local/Temp/claude/s/541930002440/scratchpad', EVID='C:/Claude/mannschaft/.claude/worktrees/agent-ab8a2ae5175d7f535/docs/evidence/CMP-260902-1017/jikki-20261212'
+mkdirSync(EVID,{recursive:true})
+const emails={owner:'e2e-dummy-1@test.mannschaft.local',deputy:'e2e-dummy-2@test.mannschaft.local',member:'e2e-dummy-3@test.mannschaft.local',foreign:'e2e-dummy-4@test.mannschaft.local',deputy2:'e2e-dummy-5@test.mannschaft.local'}
+const MANF=SCR+'/manifest-3605-1212.json'
+const man=existsSync(MANF)?JSON.parse(readFileSync(MANF,'utf8')):{scopes:[],receipts:[],groups:[],users:{}}
+const saveMan=()=>writeFileSync(MANF,JSON.stringify(man,null,1))
+const mode=process.argv[2], TYPES=(process.argv[3]||'teams,organizations').split(',')
+const OBS=EVID+'/'+mode+'-observations.txt'
+const log=(...a)=>{ const l=a.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' '); console.log(l); appendFileSync(OBS,l+'\n') }
+const typeName=s=>s.type==='teams'?'TEAM':'ORGANIZATION'
+const q=s=>'scopeType='+typeName(s)+'&scopeId='+s.id
+async function db(){ const r=createRequire('file:///C:/Claude/mannschaft/backend/scripts/package.json'); const mysql=r('mysql2/promise')
+  const yml=readFileSync('C:/Claude/mannschaft/backend/src/main/resources/application-local.yml','utf8'); const pw=/username: mannschaft\s*\n\s*password:\s*(\S+)/.exec(yml)[1]
+  return mysql.createConnection({host:'127.0.0.1',port:3306,database:'mannschaft',user:'mannschaft',password:pw}) }
+const http=[]
+async function login(browser,key,opts={}){
+  const context=await browser.newContext({baseURL:FE,locale:'ja-JP',viewport:opts.viewport||{width:1280,height:900},isMobile:!!opts.mobile,hasTouch:!!opts.mobile,timezoneId:'Asia/Tokyo'})
+  context.setDefaultNavigationTimeout(180000); context.setDefaultTimeout(30000)
+  const page=await context.newPage()
+  page.on('request',r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/v1/admin/receipts')) http.push({who:key,method:r.method(),path:u.pathname,t:Date.now()}) })
+  page.on('response',r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/v1/admin/receipts')) http.push({who:key,status:r.status(),method:r.request().method(),path:u.pathname,t:Date.now()}) })
+  const r=await page.request.post(API+'/api/v1/auth/login',{data:{email:emails[key],password:PW}})
+  if(!r.ok()) throw new Error('login '+key+' '+r.status()+' '+(await r.text()).slice(0,200))
+  const me=(await (await page.request.get(API+'/api/v1/users/me')).json()).data
+  await page.goto('/robots.txt',{waitUntil:'domcontentloaded'})
+  await page.evaluate(m=>localStorage.setItem('currentUser',JSON.stringify(m)),me)
+  return {context,page,me}
+}
+async function ok(res,exp,msg){ if(res.status()!==exp) throw new Error(msg+' '+res.status()+' '+(await res.text()).slice(0,300)); const tx=await res.text(); return tx?JSON.parse(tx).data:null }
+const br=await chromium.launch()
+const A={}; for(const k of Object.keys(emails)) A[k]=await login(br,k); for(const k in A) man.users[k]=A[k].me.id; saveMan()
+const settle=async(p,ms=6000)=>{ await p.waitForLoadState('domcontentloaded'); await p.waitForTimeout(1500); await p.waitForFunction(()=>document.body && !/^\s*l\s*o\s*a\s*d\s*i\s*n\s*g/.test(document.body.innerText),null,{timeout:120000}).catch(()=>{}); await p.waitForTimeout(ms) }
+const rowLoc=(p,name)=>p.getByRole('row').filter({has:p.getByRole('cell',{name,exact:true})}).filter({visible:true})
+const shot=async(p,n,full=true)=>{ await p.screenshot({path:EVID+'/'+n+'.png',fullPage:full}) }
+const body=async(p,n=300)=>(await p.locator('body').innerText()).replace(/\s+/g,' ').slice(0,n)
+async function rowInfo(p,name){ const row=rowLoc(p,name); const n=await row.count(); if(!n) return {found:false}
+  const cells=(await row.first().locator('td').allInnerTexts()).map(c=>c.replace(/\s+/g,' ').trim())
+  const buttons=(await row.first().getByRole('button').allInnerTexts()).map(b=>b.trim()).filter(Boolean)
+  return {found:true,receiptNumber:cells[1],status:cells[4],buttons} }
+async function openList(p,s){ await p.goto('/'+s.type+'/'+s.slug+'/admin'); await settle(p,8000); await p.goto('/admin/receipts'); await settle(p,9000); return p.url() }
+const R=(s,l)=>man.receipts.find(r=>r.scopeId===s.id&&r.scopeType===typeName(s)&&r.label===l)
+const own=t=>man.scopes.find(x=>x.type===t&&x.owner==='owner'), fgn=t=>man.scopes.find(x=>x.type===t&&x.owner==='foreign')
+async function seq(conn,s){ const [x]=await conn.execute('SELECT period_key,next_number FROM receipt_number_sequences WHERE scope_type=? AND scope_id=?',[typeName(s),s.id]); return x }
+async function dbReceipt(conn,id){ const [x]=await conn.execute('SELECT id,status,receipt_number,voided_at,voided_by FROM receipts WHERE id=?',[id]); return x[0] }
+
+if(mode==='setup'){
+  const conn=await db(); const [roles]=await conn.execute("SELECT id,name FROM roles WHERE name IN ('MEMBER','DEPUTY_ADMIN')"); await conn.end()
+  const MEM=roles.find(r=>r.name==='MEMBER').id, DEP=roles.find(r=>r.name==='DEPUTY_ADMIN').id
+  async function createScope(owner,type){
+    const slug='j3605c-'+owner[0]+'-'+type[0]+'-'+Date.now().toString(36), name='JIKKI3605-'+slug, p=A[owner].page
+    const d=await ok(await p.request.post(API+'/api/v1/'+type,{data:type==='teams'?{name,slug,template:'OTHER',visibility:'MEMBERS_AND_ABOVE'}:{name,slug,orgType:'OTHER',visibility:'PRIVATE'}}),201,'create '+type)
+    const s={type,id:d.numericId,slug,name,owner}; man.scopes.push(s); saveMan()
+    const cat=await ok(await p.request.get(API+'/api/v1/'+type+'/'+slug+'/modules/catalog'),200,'catalog')
+    const pay=cat.modules.find(m=>m.slug==='payment'); if(!pay.isEnabled) await ok(await p.request.patch(API+'/api/v1/'+type+'/'+slug+'/modules/'+pay.moduleId+'/toggle',{data:{moduleId:pay.moduleId,enabled:true}}),200,'toggle')
+    await ok(await p.request.patch(API+'/api/v1/admin/receipt-settings?'+q(s),{data:{issuerName:name,isQualifiedInvoicer:false,receiptNumberPrefix:'J3605C-'}}),200,'settings')
+    return s }
+  async function join(s,key,toDeputy){ const o=A[s.owner].page
+    const inv=await ok(await o.request.post(API+'/api/v1/'+s.type+'/'+s.slug+'/invite-tokens',{data:{roleId:MEM,expiresIn:'1d',maxUses:1}}),201,'invite')
+    await ok(await A[key].page.request.post(API+'/api/v1/invite/'+encodeURIComponent(inv.token)+'/join',{data:{}}),200,'join')
+    await o.request.delete(API+'/api/v1/'+s.type+'/'+s.slug+'/invite-tokens/'+inv.id)
+    if(toDeputy) await ok(await o.request.patch(API+'/api/v1/'+s.type+'/'+s.slug+'/members/'+A[key].me.id+'/role',{data:{roleId:DEP}}),200,'promote') }
+  async function delegate(s){ const o=A[s.owner].page
+    const cat=await ok(await o.request.get(API+'/api/v1/permissions?'+q(s)),200,'perm catalog'); const pid=cat.find(x=>x.name==='RECEIPT_MANAGE').id
+    const g=await ok(await o.request.post(API+'/api/v1/'+s.type+'/'+s.slug+'/permission-groups',{data:{name:'J3605C 領収書委譲 '+s.slug,targetRole:'DEPUTY_ADMIN',permissionIds:[pid]}}),201,'group')
+    man.groups.push({scopeType:s.type,slug:s.slug,id:g.id}); saveMan()
+    await ok(await o.request.put(API+'/api/v1/'+s.type+'/'+s.slug+'/members/'+A.deputy.me.id+'/permission-groups',{data:{groupIds:[g.id]}}),200,'assign') }
+  async function rc(s,label,status){ const name=s.name+'-'+label
+    const d=await ok(await A[s.owner].page.request.post(API+'/api/v1/admin/receipts?'+q(s),{data:{status,recipientName:name,description:'JIKKI3605C',amount:1100,taxRate:10,sealStamp:false}}),201,'receipt')
+    man.receipts.push({scopeId:s.id,scopeType:typeName(s),scopeSlug:s.slug,id:d.id,label,recipientName:name}); saveMan(); return d }
+  for(const type of TYPES){
+    const s=await createScope('owner',type); await join(s,'deputy',true); await delegate(s); await join(s,'deputy2',true); await join(s,'member',false)
+    for(const k of ['owner','deputy','deputy2','member']){ const perm=await ok(await A[k].page.request.get(API+'/api/v1/'+type+'/'+s.slug+'/me/permissions'),200,'perm'); log('perm',type,k,{roleName:perm.roleName,scopeAdmin:perm.scopeAdmin,hasRM:(perm.permissions||[]).includes('RECEIPT_MANAGE')}) }
+    const f=await createScope('foreign',type)
+    for(const l of ['DRAFT_A','DRAFT_D','DRAFT_CLICK','DRAFT_API','DRAFT_ALIC']) await rc(s,l,'DRAFT')
+    for(const l of ['ISSUED_A','ISSUED_D','ISSUED_ALIC']) await rc(s,l,'ISSUED')
+    const v=await rc(s,'VOIDED','ISSUED')
+    await ok(await A.owner.page.request.post(API+'/api/v1/admin/receipts/'+v.id+'/void?'+q(s),{data:{reason:'実機前提データ'}}),200,'void-pre')
+    await rc(f,'FOREIGN','ISSUED')
+  }
+  log(JSON.stringify(man,null,1))
+}
+else if(mode==='run'){
+  const conn=await db(); const res={views:[],actions:[]}
+  for(const type of TYPES){
+    const s=own(type), f=fgn(type)
+    // 表示可否（全ロール）。API 呼び出しも記録
+    for(const who of ['owner','deputy','deputy2','member','foreign']){
+      const p=A[who].page; const h0=http.length
+      await p.goto('/'+s.type+'/'+s.slug+'/admin'); await settle(p,8000); const scopeUrl=p.url(); const scopeBody=await body(p,160)
+      await p.goto('/admin/receipts'); await settle(p,9000)
+      let spoof=null
+      if(who==='foreign'){
+        await p.evaluate(([t,id,slug,name])=>localStorage.setItem('currentScope',JSON.stringify({type:t,id,slug,name})),[type==='teams'?'team':'organization',String(s.id),s.slug,s.name])
+        await p.goto('/admin/receipts'); await settle(p,9000); spoof={url:p.url()} }
+      const rows={}; for(const l of ['DRAFT_A','ISSUED_A','VOIDED']) rows[l]=await rowInfo(p,R(s,l).recipientName)
+      const foreignRow= who==='foreign' ? await rowInfo(p,R(f,'FOREIGN').recipientName) : undefined
+      const v={type,who,scopeUrl,scopeBody,finalUrl:p.url(),spoof,heading:await p.getByRole('heading',{name:'領収書管理'}).count(),
+        forbidden:await p.getByTestId('receipt-forbidden').count(), issueButton:await p.getByTestId('receipt-issue-button').count(),
+        receiptApiCalls:http.slice(h0).filter(x=>!x.status).map(x=>x.method+' '+x.path), receiptApiResp:http.slice(h0).filter(x=>x.status).map(x=>x.status+' '+x.method+' '+x.path),
+        rows,foreignRow,bodyHead:await body(p,220)}
+      res.views.push(v); log('VIEW',v); await shot(p,type+'-'+who+'-list')
+    }
+    // ADMIN: 承認
+    { const p=A.owner.page; await openList(p,s); const r=R(s,'DRAFT_A'); const seq0=await seq(conn,s)
+      const before=await rowInfo(p,r.recipientName)
+      const resp=p.waitForResponse(x=>x.request().method()==='PATCH'&&/\/approve/.test(x.url()))
+      await rowLoc(p,r.recipientName).getByRole('button',{name:'承認',exact:true}).click()
+      const st=(await resp).status(); await p.waitForTimeout(3000)
+      const after=await rowInfo(p,r.recipientName); await shot(p,type+'-owner-after-approve')
+      const a={type,who:'owner',action:'approve DRAFT_A',before,patchStatus:st,after,db:await dbReceipt(conn,r.id),seqBefore:seq0,seqAfter:await seq(conn,s)}; res.actions.push(a); log('ACTION',a) }
+    // ADMIN: 無効化
+    { const p=A.owner.page; const r=R(s,'ISSUED_A'); const before=await rowInfo(p,r.recipientName)
+      const row=rowLoc(p,r.recipientName)
+      await row.getByRole('button',{name:'無効化',exact:true}).click()
+      const dlg=p.getByRole('dialog'); await dlg.waitFor(); const disabledEmpty=await dlg.getByRole('button',{name:'無効化する',exact:true}).isDisabled()
+      await dlg.locator('textarea').fill('実機E2E 再確認 金額誤記'); await shot(p,type+'-owner-void-dialog')
+      const resp=p.waitForResponse(x=>x.request().method()==='POST'&&/\/void/.test(x.url()))
+      await dlg.getByRole('button',{name:'無効化する',exact:true}).click(); const st=(await resp).status(); await p.waitForTimeout(1500)
+      const after=await rowInfo(p,r.recipientName); const dialogOpen=await p.getByRole('dialog').count(); await shot(p,type+'-owner-after-void')
+      await p.reload(); await settle(p,9000); const afterReload=await rowInfo(p,r.recipientName); await shot(p,type+'-owner-after-void-reload')
+      const voidedRow=await rowInfo(p,R(s,'VOIDED').recipientName)
+      const a={type,who:'owner',action:'void ISSUED_A',before,submitDisabledWhenEmpty:disabledEmpty,postStatus:st,after,dialogOpenAfter:dialogOpen,afterReload,preVoidedRow:voidedRow,db:await dbReceipt(conn,r.id)}; res.actions.push(a); log('ACTION',a) }
+    // 委譲 DEPUTY: 承認・無効化ボタン無し・無効化 API 403
+    { const p=A.deputy.page; await openList(p,s); const r=R(s,'DRAFT_D'); const before=await rowInfo(p,r.recipientName); const issuedRow=await rowInfo(p,R(s,'ISSUED_D').recipientName)
+      const voidButtons=await p.getByRole('button',{name:'無効化',exact:true}).count()
+      const resp=p.waitForResponse(x=>x.request().method()==='PATCH'&&/\/approve/.test(x.url()))
+      await rowLoc(p,r.recipientName).getByRole('button',{name:'承認',exact:true}).click()
+      const st=(await resp).status(); await p.waitForTimeout(3000); const after=await rowInfo(p,r.recipientName); await shot(p,type+'-deputy-after-approve')
+      const v1=await p.request.post(API+'/api/v1/admin/receipts/'+R(s,'ISSUED_D').id+'/void?'+q(s),{data:{reason:'副管理者の直叩き'}})
+      const v2=await p.request.post(API+'/api/v1/admin/receipts/bulk-void?'+q(s),{data:{receiptIds:[R(s,'ISSUED_D').id],reason:'副管理者の直叩き'}})
+      const a={type,who:'deputy',action:'approve DRAFT_D / void API',before,issuedRow,voidButtonsOnPage:voidButtons,patchStatus:st,after,db:await dbReceipt(conn,r.id),
+        voidApi:v1.status()+' '+(await v1.text()).slice(0,160),bulkVoidApi:v2.status()+' '+(await v2.text()).slice(0,160),issuedDAfter:await dbReceipt(conn,R(s,'ISSUED_D').id)}; res.actions.push(a); log('ACTION',a) }
+    // 委譲なし DEPUTY・MEMBER・他テナント: API 直叩き
+    for(const who of ['deputy2','member','foreign']){ const p=A[who].page
+      const g=await p.request.get(API+'/api/v1/admin/receipts?'+q(s)); const v=await p.request.post(API+'/api/v1/admin/receipts/'+R(s,'ISSUED_D').id+'/void?'+q(s),{data:{reason:'直叩き'}})
+      const ap=await p.request.patch(API+'/api/v1/admin/receipts/'+R(s,'DRAFT_API').id+'/approve?'+q(s))
+      const a={type,who,action:'direct API',list:g.status(),void:v.status(),approve:ap.status()}; res.actions.push(a); log('ACTION',a) }
+    // 承認ボタンの連打（UI）
+    { const p=A.owner.page; await openList(p,s); const r=R(s,'DRAFT_CLICK'); const seq0=await seq(conn,s); const h0=http.length
+      const btn=rowLoc(p,r.recipientName).getByRole('button',{name:'承認',exact:true})
+      const box=await btn.boundingBox(); for(let i=0;i<6;i++){ await p.mouse.click(box.x+box.width/2,box.y+box.height/2,{delay:0}) }
+      await p.waitForTimeout(4000)
+      const calls=http.slice(h0).filter(x=>!x.status&&x.method==='PATCH'&&/approve/.test(x.path)).length
+      const resps=http.slice(h0).filter(x=>x.status&&x.method==='PATCH').map(x=>x.status)
+      const after=await rowInfo(p,r.recipientName); await shot(p,type+'-owner-approve-rapid')
+      const a={type,action:'UI rapid click x6 approve DRAFT_CLICK',patchRequests:calls,patchStatuses:resps,after,db:await dbReceipt(conn,r.id),seqBefore:seq0,seqAfter:await seq(conn,s)}; res.actions.push(a); log('ACTION',a) }
+    // 承認 API の並行送信（BE の行ロック）
+    { const p=A.owner.page; const r=R(s,'DRAFT_API'); const seq0=await seq(conn,s)
+      const rs=await Promise.all(Array.from({length:5},()=>p.request.patch(API+'/api/v1/admin/receipts/'+r.id+'/approve?'+q(s))))
+      const st=[]; for(const x of rs) st.push(x.status()+' '+(x.ok()?'':(await x.text()).slice(0,100)))
+      const a={type,action:'API parallel x5 approve DRAFT_API',statuses:st,db:await dbReceipt(conn,r.id),seqBefore:seq0,seqAfter:await seq(conn,s)}; res.actions.push(a); log('ACTION',a) }
+    // 新規発行ダイアログ（受領者選択）
+    { const p=A.owner.page; await openList(p,s); await p.getByTestId('receipt-issue-button').click(); await p.getByRole('dialog').waitFor(); await p.waitForTimeout(4000)
+      const opts=await p.getByTestId('recipient-select').locator('option').allInnerTexts()
+      const target=opts[1]||null
+      let selected=null
+      const m=opts.length>1?1:-1
+      if(m>0){ await p.getByTestId('recipient-select').selectOption({index:m}); await p.waitForTimeout(3000); selected={name:await p.getByTestId('recipient-name').inputValue(),postal:await p.getByTestId('recipient-postal-code').count()} }
+      await shot(p,type+'-owner-issue-dialog',false)
+      const submitDisabled=await p.getByTestId('issue-submit').isDisabled()
+      await p.getByRole('dialog').getByRole('button',{name:'キャンセル'}).click()
+      const a={type,action:'issue dialog recipient select',options:opts,targetDisplayName:target,selected,submitDisabledBeforeAmount:submitDisabled}; res.actions.push(a); log('ACTION',a) }
+  }
+  await conn.end(); writeFileSync(EVID+'/jikki-results-'+TYPES.join('_')+'.json',JSON.stringify({...res,http},null,1))
+}
+else if(mode==='dialog'){ const res={actions:[]}
+ for(const type of TYPES){ const s=own(type)
+  // 新規発行ダイアログ（受領者選択）
+  { const p=A.owner.page; await openList(p,s); await p.getByTestId('receipt-issue-button').click(); await p.getByRole('dialog').waitFor(); await p.waitForTimeout(4000)
+    const opts=await p.getByTestId('recipient-select').locator('option').allInnerTexts()
+    const target=opts[1]||null
+    let selected=null
+    const m=opts.length>1?1:-1
+    if(m>0){ await p.getByTestId('recipient-select').selectOption({index:m}); await p.waitForTimeout(3000); selected={name:await p.getByTestId('recipient-name').inputValue(),postal:await p.getByTestId('recipient-postal-code').count()} }
+    await shot(p,type+'-owner-issue-dialog',false)
+    const submitDisabled=await p.getByTestId('issue-submit').isDisabled()
+    await p.getByRole('dialog').getByRole('button',{name:'キャンセル'}).click()
+    const a={type,action:'issue dialog recipient select',options:opts,targetDisplayName:target,selected,submitDisabledBeforeAmount:submitDisabled}; res.actions.push(a); log('ACTION',a) }
+}
+
+ writeFileSync(EVID+'/dialog-results.json',JSON.stringify(res,null,1)) }
+else if(mode==='alic'){
+  const obs=[]; const L=(who,m)=>{ log('['+who+'] '+m) }
+  const geom=async(p,who,tag)=>{ const g=await p.evaluate(()=>{ const vw=document.documentElement.clientWidth; const out=[],small=[]
+      for(const e of document.querySelectorAll('button,a[href],input,textarea,select,[role=button]')){ const r=e.getBoundingClientRect(); const cs=getComputedStyle(e); if(!r.width||!r.height||cs.visibility==='hidden') continue
+        const t=(e.innerText||e.getAttribute('aria-label')||e.tagName).trim().slice(0,20); if(r.right>vw+1||r.left<-1) out.push(t+' '+Math.round(r.left)+'..'+Math.round(r.right)); if(r.height<32) small.push(t+' '+Math.round(r.width)+'x'+Math.round(r.height)) }
+      return {pageHPan:document.documentElement.scrollWidth>vw,sw:document.documentElement.scrollWidth,vw,outOfView:out.slice(0,10),smallTargets:small.slice(0,10)} }); L(who,'geom['+tag+'] '+JSON.stringify(g)); return g }
+  const watch=(p,who)=>{ p.on('console',m=>{ if(m.type()==='error') L(who,'console.error '+m.text().slice(0,160)) }); p.on('response',r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/')&&r.status()>=400) L(who,'HTTP '+r.status()+' '+r.request().method()+' '+u.pathname) }) }
+  const receiptLinks=async(p)=>p.evaluate(()=>[...document.querySelectorAll('a[href]')].filter(a=>/receipt/.test(a.getAttribute('href'))||/領収書/.test(a.innerText)).filter(a=>a.getBoundingClientRect().width>0).map(a=>({t:a.innerText.trim().replace(/\s+/g,' ').slice(0,30),h:a.getAttribute('href')})))
+  async function journey(who,key,type,opts={}){ const ctx=opts.mobile?await login(br,key,{viewport:{width:390,height:844},mobile:true}):A[key]; const p=ctx.page; watch(p,who); const s=own(type); const tag=who.replace(/[()×\s]/g,'_')
+    await p.goto('/dashboard'); await settle(p,9000); await shot(p,tag+'-01-dashboard',false); L(who,'dashboard url='+p.url()+' 領収書リンク='+JSON.stringify(await receiptLinks(p)))
+    await p.goto('/'+type+'/'+s.slug); await settle(p,9000); await shot(p,tag+'-02-scope-top',false); L(who,'scope top 領収書リンク='+JSON.stringify(await receiptLinks(p)))
+    if(opts.mobile){ const menu=p.getByRole('button',{name:/メニュー|menu/i}).first(); L(who,'menu button count='+await p.getByRole('button',{name:/メニュー|menu/i}).count()); if(await menu.count()){ await menu.click().catch(e=>L(who,'menu click fail '+e)); await p.waitForTimeout(1500); await shot(p,tag+'-02b-menu',false); L(who,'menu 内 領収書リンク='+JSON.stringify(await receiptLinks(p))) } }
+    let links=await receiptLinks(p)
+    if(!links.length){ await p.goto('/'+type+'/'+s.slug+'/admin'); await settle(p,8000); links=await receiptLinks(p); await shot(p,tag+'-03-scope-admin',false); L(who,'scope admin 領収書リンク='+JSON.stringify(links)) }
+    const lk=p.locator('a[href*="receipts"]').filter({visible:true}).first()
+    if(await lk.count()){ await lk.click(); await settle(p,9000); L(who,'リンクで到達 url='+p.url()) } else { L(who,'【導線】可視の領収書リンクなし→URL直打ち'); await p.goto('/admin/receipts'); await settle(p,9000) }
+    await shot(p,tag+'-04-receipts'); L(who,'receipts body='+await body(p,260)); await geom(p,who,'receipts')
+    return {p,ctx,s} }
+  for(const type of TYPES){
+    // 住民1 ADMIN
+    { const who='住民1(ADMIN×素直)-'+type; const {p,s}=await journey(who,'owner',type)
+      const r=R(s,'ISSUED_ALIC'); const row=rowLoc(p,r.recipientName)
+      L(who,'ISSUED_ALIC行='+JSON.stringify(await rowInfo(p,r.recipientName)))
+      if(await row.count()){ await row.getByRole('button',{name:'無効化',exact:true}).click(); const d=p.getByRole('dialog'); await d.waitFor(); await shot(p,who.replace(/[()×\s]/g,'_')+'-05-void-dialog',false); await d.getByRole('button',{name:'キャンセル'}).click(); await p.waitForTimeout(800); L(who,'キャンセル後 dialog='+await p.getByRole('dialog').count()+' 行='+JSON.stringify(await rowInfo(p,r.recipientName))) }
+      await p.getByRole('button',{name:'発行者設定'}).first().click().catch(()=>{}); await settle(p,6000); L(who,'発行者設定ボタン後 url='+p.url()+' body='+await body(p,160)) }
+    // 住民2 委譲 DEPUTY
+    { const who='住民2(委譲DEPUTY×素直)-'+type; const {p,s}=await journey(who,'deputy',type)
+      L(who,'無効化ボタン数='+await p.getByRole('button',{name:'無効化',exact:true}).count()+' 承認ボタン数='+await p.getByRole('button',{name:'承認',exact:true}).count()+' 新規発行='+await p.getByTestId('receipt-issue-button').count())
+      const set=p.getByRole('button',{name:'発行者設定'}).first(); if(await set.count()){ await set.click(); await settle(p,7000); await shot(p,who.replace(/[()×\s]/g,'_')+'-05-settings',false); L(who,'発行者設定 url='+p.url()+' body='+await body(p,200)) } }
+  }
+  // 住民3 スマホ 390 ADMIN（チーム）
+  { const who='住民3(ADMIN×スマホ390)-teams'; const {p,s,ctx}=await journey(who,'owner','teams',{mobile:true})
+    const r=R(s,'ISSUED_ALIC'); const row=rowLoc(p,r.recipientName); L(who,'行='+JSON.stringify(await rowInfo(p,r.recipientName)))
+    if(await row.count()){ const b=row.getByRole('button',{name:'無効化',exact:true}); await b.scrollIntoViewIfNeeded(); await shot(p,'住民3-06-row-scrolled',false); await b.click(); const d=p.getByRole('dialog'); await d.waitFor(); await geom(p,who,'void-dialog'); await shot(p,'住民3-07-void-dialog',false); await d.getByRole('button',{name:'キャンセル'}).click() }
+    await p.getByTestId('receipt-issue-button').click(); await p.getByRole('dialog').waitFor(); await p.waitForTimeout(3000); await geom(p,who,'issue-dialog'); await shot(p,'住民3-08-issue-dialog',false); await p.getByRole('dialog').getByRole('button',{name:'キャンセル'}).click()
+    await ctx.context.close() }
+}
+else if(mode==='alic2'){
+  const L=(who,m)=>log('['+who+'] '+m)
+  for(const [key,type,mobile] of [['owner','teams',false],['deputy','teams',false],['owner','organizations',false],['deputy','organizations',false],['owner','teams',true]]){
+    const who=key+'-'+type+(mobile?'-390':''); const ctx=mobile?await login(br,key,{viewport:{width:390,height:844},mobile:true}):A[key]; const p=ctx.page; const s=own(type)
+    const counts={}; const onReq=r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/')){ const k=r.method()+' '+u.pathname; counts[k]=(counts[k]||0)+1 } }; p.on('request',onReq)
+    await p.goto('/dashboard'); await settle(p,15000)
+    const top=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8); L(who,'dashboard 15秒間の API 要求上位='+JSON.stringify(top)); for(const k in counts) delete counts[k]
+    await p.goto('/'+type+'/'+s.slug); await settle(p,8000)
+    const later=p.getByRole('button',{name:'あとで決める'}); if(await later.count()){ L(who,'初期設定モーダルあり→あとで決める'); await later.click(); await p.waitForTimeout(1500) }
+    if(mobile){ await p.getByRole('button',{name:'メニューを開く'}).first().click(); await p.waitForTimeout(2000) }
+    else { const tg=p.locator('header button').first(); }
+    let link=p.getByRole('link',{name:/^領収書$|領収書管理|領収書一覧/}).filter({visible:true})
+    L(who,'scope top 可視の領収書リンク数='+await link.count())
+    if(!(await link.count())){
+      // サイドバーのカテゴリ（運営・予算）を開く
+      const cats=await p.locator('aside button, nav button').filter({visible:true}).evaluateAll(es=>es.map(e=>(e.getAttribute('aria-label')||e.getAttribute('title')||e.innerText||'').trim().slice(0,20)))
+      L(who,'サイドバーのボタン='+JSON.stringify(cats.slice(0,40)))
+      const cat=p.locator('aside button, nav button').filter({visible:true}).filter({hasText:/運営|予算|お金/}).first()
+      const catByLabel=p.locator('aside [aria-label*="運営"], aside [title*="運営"], nav [aria-label*="運営"], nav [title*="運営"]').filter({visible:true}).first()
+      const c=(await cat.count())?cat:catByLabel
+      if(await c.count()){ await c.click(); await p.waitForTimeout(1500); link=p.getByRole('link',{name:/領収書/}).filter({visible:true}); L(who,'カテゴリ展開後 領収書リンク='+JSON.stringify(await link.evaluateAll(es=>es.map(e=>e.innerText.trim()+' '+e.getAttribute('href'))))) }
+    }
+    await shot(p,'alic2-'+who+'-sidebar',false)
+    const target=p.getByRole('link',{name:/領収書/}).filter({visible:true}).filter({hasNotText:/設定/}).first()
+    if(await target.count()){ await target.click(); await settle(p,8000); L(who,'サイドバー経由で到達 url='+p.url()+' heading='+await p.getByRole('heading',{name:'領収書管理'}).count()+' 表='+await p.getByRole('row').count()); await shot(p,'alic2-'+who+'-reached',false) }
+    else L(who,'【導線】サイドバーから領収書へのリンクを見つけられず')
+    p.off('request',onReq); if(mobile) await ctx.context.close()
+  }
+}
+else if(mode==='cleanup'){
+  const conn=await db(); const out=[]
+  for(const r of man.receipts){ const [x]=await conn.execute('DELETE FROM receipts WHERE id=? AND scope_id=? AND scope_type=?',[r.id,r.scopeId,r.scopeType]); out.push('receipt '+r.id+' '+r.label+' deleted='+x.affectedRows) }
+  for(const s of man.scopes){ for(const t of ['receipt_issuer_settings','receipt_number_sequences']){ const [x]=await conn.execute('DELETE FROM '+t+' WHERE scope_type=? AND scope_id=?',[typeName(s),s.id]); out.push(t+' '+typeName(s)+' '+s.id+' deleted='+x.affectedRows) } }
+  for(const g of man.groups){ const res=await A.owner.page.request.delete(API+'/api/v1/'+g.scopeType+'/'+g.slug+'/permission-groups/'+g.id); out.push('permission-group '+g.id+' -> '+res.status()) }
+  for(const s of man.scopes){ const res=await A[s.owner].page.request.delete(API+'/api/v1/'+s.type+'/'+s.slug); out.push('scope '+s.type+'/'+s.slug+' id='+s.id+' -> '+res.status()) }
+  for(const s of man.scopes){ const [x]=await conn.execute('SELECT id,deleted_at FROM '+s.type+' WHERE id=?',[s.id]); out.push('check '+s.type+' '+s.id+' deleted_at='+(x[0]&&x[0].deleted_at)) }
+  const ids=man.receipts.map(r=>r.id); if(ids.length){ const [x]=await conn.execute('SELECT COUNT(*) c FROM receipts WHERE id IN ('+ids.map(()=>'?').join(',')+')',ids); out.push('remaining receipts='+x[0].c) }
+  await conn.end(); log(out.join('\n'))
+}
+for(const k in A) await A[k].context.close(); await br.close()

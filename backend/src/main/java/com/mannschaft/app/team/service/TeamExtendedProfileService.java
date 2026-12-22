@@ -2,6 +2,7 @@ package com.mannschaft.app.team.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PlainTextValidator;
@@ -51,6 +52,7 @@ public class TeamExtendedProfileService {
     private final AccessControlService accessControlService;
     private final AuditLogService auditLogService;
     private final ContentVisibilityChecker contentVisibilityChecker;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // 文字数上限
     private static final int MAX_PHILOSOPHY_LENGTH = 2000;
@@ -169,7 +171,8 @@ public class TeamExtendedProfileService {
             Long userId, Long teamId, boolean visibilityPreview) {
 
         TeamEntity team = findTeamOrThrow(teamId);
-        boolean isMember = accessControlService.isMember(userId, teamId, "TEAM");
+        // CMP-261124-0159: 非公開項目を見せる「メンバー」の判定は共通の門（非公開チームは正式メンバー以上。公開側は従来の在籍と同一）
+        boolean isMember = scopeContentAccessGate.canAccessScopeContent(userId, teamId, "TEAM");
         boolean isAdminOrAbove = accessControlService.isAdminOrAbove(userId, teamId, "TEAM");
 
         // PRIVATE チームかつ非メンバー → 403（ContentVisibilityChecker 経由）
@@ -387,7 +390,8 @@ public class TeamExtendedProfileService {
             Long userId, Long teamId, boolean visibilityPreview) {
 
         TeamEntity team = findTeamOrThrow(teamId);
-        boolean isMember = accessControlService.isMember(userId, teamId, "TEAM");
+        // CMP-261124-0159: 非公開項目を見せる「メンバー」の判定は共通の門（非公開チームは正式メンバー以上。公開側は従来の在籍と同一）
+        boolean isMember = scopeContentAccessGate.canAccessScopeContent(userId, teamId, "TEAM");
         boolean isAdminOrAbove = accessControlService.isAdminOrAbove(userId, teamId, "TEAM");
 
         // PRIVATE チームかつ非メンバー → 403（ContentVisibilityChecker 経由）

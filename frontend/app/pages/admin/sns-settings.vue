@@ -1,5 +1,8 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const scopeStore = useScopeStore()
 const scopeType = computed(() => scopeStore.current.type as 'team' | 'organization')
@@ -118,7 +121,7 @@ onMounted(() => { if (scopeId.value) load() })
 
 <template>
   <div class="mx-auto max-w-4xl">
-    <PageHeader class="md:-mt-1.5" title="SNS設定" subtitle="Instagram・X のフィード連携を管理します">
+    <PageHeader class="md:-mt-1.5" :title="$t('orgSidebar.snsSettings')" :subtitle="$t('integrationSettings.snsSubtitle')">
       <template #actions>
         <Button v-if="!isPersonalScope" label="アカウントを追加" icon="pi pi-plus" @click="openCreate" />
       </template>

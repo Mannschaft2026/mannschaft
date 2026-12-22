@@ -71,8 +71,10 @@ public interface RecruitmentMapper {
     List<RecruitmentParticipantResponse> toParticipantResponseList(List<RecruitmentParticipantEntity> entities);
 
     @Mapping(target = "scopeType", expression = "java(entity.getScopeType().name())")
-    @Mapping(target = "tiers", ignore = true)
-    CancellationPolicyResponse toCancellationPolicyResponse(RecruitmentCancellationPolicyEntity entity);
+    @Mapping(target = "tiers", source = "tiers")
+    @Mapping(target = "isInUse", source = "isInUse")
+    CancellationPolicyResponse toCancellationPolicyResponse(
+            RecruitmentCancellationPolicyEntity entity, List<CancellationPolicyTierResponse> tiers, boolean isInUse);
 
     @Mapping(target = "feeType", expression = "java(entity.getFeeType().name())")
     CancellationPolicyTierResponse toCancellationPolicyTierResponse(RecruitmentCancellationPolicyTierEntity entity);

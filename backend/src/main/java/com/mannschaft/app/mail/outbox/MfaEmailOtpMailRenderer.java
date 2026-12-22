@@ -28,7 +28,7 @@ final class MfaEmailOtpMailRenderer {
     /**
      * 件名・本文を描画する。
      *
-     * @param vars payload（{@code code} 必須・6 桁。{@code purpose} は LOGIN / SETUP / REAUTH。{@code expiresInMinutes}）
+     * @param vars payload（{@code code} 必須・6 桁、{@code purpose} は用途名、{@code expiresInMinutes} は有効期限）
      * @return 件名と HTML 本文
      * @throws EmailOutboxValidationException コードが 6 桁でない（payload の破損）
      */
@@ -71,6 +71,8 @@ final class MfaEmailOtpMailRenderer {
         LOGIN("【Mannschaft】ログインの確認コード", "ログイン"),
         SETUP("【Mannschaft】2段階認証の設定の確認コード", "メールによる2段階認証の設定"),
         REAUTH("【Mannschaft】本人確認の確認コード", "2段階認証の設定変更に伴う本人確認"),
+        PASSKEY_REGISTER("【Mannschaft】パスキー追加の確認コード", "パスキー追加に伴う本人確認"),
+        PAYMENT_APPROVAL("【Mannschaft】支払い承認の確認コード", "支払い承認に伴う本人確認"),
         /** 用途が読めない payload（旧形式等）。用途を偽らない汎用文面にする。 */
         UNKNOWN("【Mannschaft】確認コード", "ご本人確認");
 

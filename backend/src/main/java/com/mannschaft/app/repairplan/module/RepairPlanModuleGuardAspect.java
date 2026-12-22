@@ -58,7 +58,10 @@ public class RepairPlanModuleGuardAspect {
         String[] paramNames = signature.getParameterNames();
         Object[] args = pjp.getArgs();
 
-        String scopeType = (String) findArg(paramNames, args, scopeTypeParam);
+        String fixedScopeType = (annotation != null) ? annotation.fixedScopeType() : "";
+        String scopeType = !fixedScopeType.isEmpty()
+                ? fixedScopeType
+                : (String) findArg(paramNames, args, scopeTypeParam);
         Long scopeId = toLong(findArg(paramNames, args, scopeIdParam));
 
         if (log.isDebugEnabled()) {

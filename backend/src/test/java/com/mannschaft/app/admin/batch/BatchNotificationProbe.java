@@ -50,6 +50,12 @@ class BatchNotificationProbe {
         return 3;
     }
 
+    @BatchEndpoint(name = "g7b-it-zero")
+    public int zero() {
+        BODY_CALLS.incrementAndGet();
+        return 0;
+    }
+
     @BatchEndpoint(name = "g7b-it-tx-throws")
     @Transactional
     public int txThrows() {
@@ -81,6 +87,12 @@ class BatchNotificationProbe {
     public int perAdmin() {
         BODY_CALLS.incrementAndGet();
         return 1;
+    }
+
+    @BatchEndpoint(name = "g7b-it-per-admin-fails")
+    public int perAdminFails() {
+        BODY_CALLS.incrementAndGet();
+        throw new IllegalStateException("本体の失敗・配送分離（検証用）");
     }
 
     /** 未シードのゲートキーは isEnabled=false（フェイルクローズ）なので常に停止側になる。 */

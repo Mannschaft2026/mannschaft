@@ -65,6 +65,18 @@
 
 ### 6.2 主要 DTO
 
+#### `GET /api/v1/jobs/{id}`
+
+**権限**: F00 可視性基盤（`ContentVisibilityChecker`。求人一覧と同じ判定）で閲覧できる者。`TEAM_MEMBERS` は当該チームのメンバー、`TEAM_MEMBERS_SUPPORTERS` はメンバーとサポーター、`JOBBER_PUBLIC_BOARD` は認証済みの全員、`DRAFT` の求人は作成者本人と SYSTEM_ADMIN のみ。
+
+**エラー**（存在秘匿。CMP-261127-1118、`docs/security/01_authorization_baseline.md` §3.3.2）
+| ステータス | コード | 条件 |
+|-----------|-------|------|
+| 401 | — | 未認証（実在・不在を問わず同一応答） |
+| 404 | `JOB_NOT_FOUND`（「求人が見つかりません」） | 求人が存在しない、または閲覧できない（他チームの ADMIN・一般、非所属、可視範囲外の同チームメンバー等）。両者は status・`error.code`・`error.message` まで完全一致し、実在を判別できない |
+
+> 以前は閲覧できない実在求人に 403 `VISIBILITY_001` を返しており、不在 ID の 404 との差から連番の求人 ID の実在を判別できた。契約は `JobDetailExistenceOracleParityContractIT` が固定する。画面側（`pages/jobs/[id]`・`pages/teams/[slug]/jobs/[jobId]`）は 403/404 を「見つかりません」表示に寄せ、トーストを出さない。
+
 #### `POST /api/v1/jobs/fee-preview`
 
 **リクエスト**
@@ -103,16 +115,20 @@
 - `job_postings.status = 'OPEN'`
 - 定員未充足
 
-**トランザクション**
-1. `SELECT ... FOR UPDATE` で `job_postings` 行ロック
-2. `MySQL GET_LOCK("job_posting_<id>", 10)` でさらに排他
-3. `job_applications.status = 'ACCEPTED'` に更新
-4. `job_contracts` 新規作成（料金スナップショット）
-5. Stripe PaymentIntent 作成（`capture_method=manual`、`application_fee_amount`、`transfer_data.destination`）
-6. `job_payments` レコード作成（`status=REQUIRES_PAYMENT_METHOD`）
-7. チャットルーム自動作成（F04.2）
-8. 通知送信（`JOB_MATCHED`、強制配信）
-9. 定員充足なら `job_postings.status = 'CLOSED'`
+**トランザクション**（排他は InnoDB の行ロック。ロック順は求人行 → 応募行で、不採用も同じ順。CMP-261021-0355）
+1. `MySQL GET_LOCK("job_posting_<id>", 10)` で受諾どうしの入口を絞る（GET_LOCK を 10 秒で取れなければ 409 `JOB_INVALID_STATE_TRANSITION`。コミット前に解放するため排他の保証にはならない流量制御）。10 秒で打ち切られるのは GET_LOCK の待ちだけで、受諾どうしの待ちは概ね 10 秒で 409 になるが、ほかの操作（不採用・取り下げ・応募）との待ちは行ロック待ちのタイムアウト（`innodb_lock_wait_timeout`）に従い、そのタイムアウトやデッドロックは既定の handler で 500 になる
+2. `SELECT ... FOR UPDATE` で `job_postings` 行ロック（同一求人の受諾・不採用を直列化。コミットまで保持）
+3. `job_applications` の対象行を `SELECT ... FOR UPDATE` で読み直し、最新の状態で `APPLIED` であることを確認（違えば 409 `JOB_APPLICATION_NOT_PENDING`）。求人が `OPEN` でなければ 409 `JOB_NOT_OPEN`
+4. 採用済み件数を `SELECT COUNT(*) ... WHERE status = 'ACCEPTED' FOR SHARE`（locking read）で数え、定員以上なら 409 `JOB_CAPACITY_FULL`。REPEATABLE READ のスナップショットではなく最新のコミット済み行を数えるため、並行受諾を数え漏らさない
+5. `job_applications.status = 'ACCEPTED'` に更新
+6. `job_contracts` 新規作成（料金スナップショット）
+7. Stripe PaymentIntent 作成（`capture_method=manual`、`application_fee_amount`、`transfer_data.destination`）
+8. `job_payments` レコード作成（`status=REQUIRES_PAYMENT_METHOD`）
+9. チャットルーム自動作成（F04.2）
+10. 通知送信（`JOB_MATCHED`、強制配信）
+11. 定員充足なら `job_postings.status = 'CLOSED'`
+
+並行受諾の敗者は、先行受諾が定員を満たして求人を `CLOSED` にした場合は `JOB_NOT_OPEN`、同一応募が先に受諾された場合は `JOB_APPLICATION_NOT_PENDING` を受ける（いずれも 409）。受諾済みの応募への取り下げ・不採用は、応募行のロック後に読み直した `ACCEPTED` で判定され 409 `JOB_INVALID_STATE_TRANSITION` になる（受諾を上書きしない）。取り下げは応募行だけを、不採用は求人行 → 応募行の順でロックする。
 
 **レスポンス（201 Created）**
 ```json

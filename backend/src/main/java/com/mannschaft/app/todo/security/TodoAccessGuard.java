@@ -1,6 +1,7 @@
 package com.mannschaft.app.todo.security;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
@@ -38,6 +39,7 @@ public class TodoAccessGuard {
     private final TodoRepository todoRepository;
     private final TodoAssigneeRepository assigneeRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 個人TODO EP の担当者本人認可（認可根治戦役 Wave6）。
@@ -80,7 +82,7 @@ public class TodoAccessGuard {
      * @param userId    操作ユーザー ID
      */
     public void requireScopeMember(TodoScopeType scopeType, Long scopeId, Long userId) {
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
     }
 
     /**
@@ -118,7 +120,7 @@ public class TodoAccessGuard {
             }
             return;
         }
-        accessControlService.checkMembership(userId, scopeId, scopeType.name());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
     }
 
     /**

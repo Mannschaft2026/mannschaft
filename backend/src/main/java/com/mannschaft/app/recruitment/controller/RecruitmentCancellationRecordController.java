@@ -2,6 +2,7 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.recruitment.CancellationPaymentStatus;
 import com.mannschaft.app.recruitment.dto.RecruitmentCancellationRecordSlice;
 import com.mannschaft.app.recruitment.dto.RecruitmentCancellationRecordSummaryResponse;
@@ -30,6 +31,7 @@ import java.util.List;
  *
  * <p>受取先側の管理者も呼ぶため {@code /system-admin/} 配下には置かない（R-5 御裁可）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/recruitment-cancellation-records")
 @Tag(name = "F03.11.1 募集キャンセル料", description = "募集キャンセル料の免除")

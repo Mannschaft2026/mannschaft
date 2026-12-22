@@ -12,8 +12,10 @@ import com.mannschaft.app.school.dto.PeriodCandidatesResponse;
 import com.mannschaft.app.school.dto.StudentTimelineResponse;
 import com.mannschaft.app.school.entity.AttendanceTransitionAlertEntity;
 import com.mannschaft.app.school.entity.PeriodAttendanceRecordEntity;
+import com.mannschaft.app.school.entity.DailyAttendanceRecordEntity;
 import com.mannschaft.app.school.error.SchoolErrorCode;
 import com.mannschaft.app.school.repository.PeriodAttendanceRecordRepository;
+import com.mannschaft.app.school.repository.DailyAttendanceRecordRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,8 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -53,6 +56,7 @@ public class PeriodAttendanceService {
             AttendanceStatus.ATTENDING, AttendanceStatus.PARTIAL);
 
     private final PeriodAttendanceRecordRepository periodAttendanceRecordRepository;
+    private final DailyAttendanceRecordRepository dailyAttendanceRecordRepository;
     private final AttendanceTransitionDetectionService attendanceTransitionDetectionService;
 
     /**
@@ -178,27 +182,14 @@ public class PeriodAttendanceService {
                 .map(PeriodAttendanceRecordEntity::getStudentUserId)
                 .collect(Collectors.toSet());
 
-        // 直前時限（periodNumber - 1）の出欠を確認
-        Integer previousPeriodNumber = periodNumber > 1 ? periodNumber - 1 : null;
-
-        List<PeriodCandidatesResponse.CandidateItem> candidates = new ArrayList<>();
-
-        for (Long studentUserId : registeredStudentIds) {
-            AttendanceStatus previousStatus = null;
-
-            if (previousPeriodNumber != null) {
-                Optional<PeriodAttendanceRecordEntity> previousRecord =
-                        periodAttendanceRecordRepository
-                                .findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber(
-                                        teamId, studentUserId, date, previousPeriodNumber);
-                previousStatus = previousRecord.map(PeriodAttendanceRecordEntity::getStatus).orElse(null);
-            }
-
-            candidates.add(PeriodCandidatesResponse.CandidateItem.builder()
-                    .studentUserId(studentUserId)
-                    .previousPeriodStatus(previousStatus)
-                    .build());
-        }
+        Map<Long, AttendanceStatus> previousStatuses = previousPeriodStatuses(
+                teamId, date, periodNumber, registeredStudentIds);
+        List<PeriodCandidatesResponse.CandidateItem> candidates = registeredStudentIds.stream()
+                .map(studentId -> PeriodCandidatesResponse.CandidateItem.builder()
+                        .studentUserId(studentId)
+                        .previousPeriodStatus(previousStatuses.get(studentId))
+                        .build())
+                .toList();
 
         return PeriodCandidatesResponse.builder()
                 .attendanceDate(date)
@@ -206,6 +197,47 @@ public class PeriodAttendanceService {
                 .periodNumber(periodNumber)
                 .candidates(candidates)
                 .build();
+    }
+
+    /** 開始候補ページに含まれる生徒の当該日次・当該時限・直前時限の状態を一括で返す。 */
+    public StartCandidateRecords getStartCandidateRecords(
+            Long teamId, LocalDate date, Integer periodNumber, List<Long> studentUserIds) {
+        if (studentUserIds.isEmpty()) {
+            return new StartCandidateRecords(Map.of(), Map.of(), Map.of());
+        }
+        Map<Long, AttendanceStatus> dailyStatuses = dailyAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndStudentUserIdIn(teamId, date, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(DailyAttendanceRecordEntity::getStudentUserId,
+                        DailyAttendanceRecordEntity::getStatus));
+        Map<Long, PeriodAttendanceResponse> records = periodAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+                        teamId, date, periodNumber, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(PeriodAttendanceRecordEntity::getStudentUserId,
+                        PeriodAttendanceResponse::from));
+        return new StartCandidateRecords(records, dailyStatuses,
+                previousPeriodStatuses(teamId, date, periodNumber, studentUserIds));
+    }
+
+    private Map<Long, AttendanceStatus> previousPeriodStatuses(
+            Long teamId, LocalDate date, int periodNumber, Collection<Long> studentUserIds) {
+        if (periodNumber <= 1 || studentUserIds.isEmpty()) {
+            return Map.of();
+        }
+        return periodAttendanceRecordRepository
+                .findByTeamIdAndAttendanceDateAndPeriodNumberAndStudentUserIdIn(
+                        teamId, date, periodNumber - 1, studentUserIds)
+                .stream()
+                .collect(Collectors.toMap(PeriodAttendanceRecordEntity::getStudentUserId,
+                        PeriodAttendanceRecordEntity::getStatus));
+    }
+
+    /** 当該候補ページで解決済みの状態。 */
+    public record StartCandidateRecords(
+            Map<Long, PeriodAttendanceResponse> records,
+            Map<Long, AttendanceStatus> dailyStatuses,
+            Map<Long, AttendanceStatus> previousStatuses) {
     }
 
     /**

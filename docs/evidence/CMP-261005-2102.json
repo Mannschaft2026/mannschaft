@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261005-2102",
+  "scope": "app",
+  "implementation": {
+    "pr": 5250,
+    "sha": "8772e5c2abed08551d1b27d16cff5e02e385bd83"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "対象の管理者と副管理者がチームの募集テンプレート・キャンセルポリシーと、組織の募集テンプレートを管理できる。",
+      "tests": [
+        {
+          "name": "チーム・組織の実機と3役独立探索",
+          "evidence": "docs/evidence/CMP-261005-2102-validation.md"
+        },
+        {
+          "name": "組織・チーム別のテンプレート契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentListingTemplateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "参照中のキャンセル条件を保護し、テンプレートから作成した既存募集の料金を元のポリシー変更から保護する。",
+      "tests": [
+        {
+          "name": "参照ポリシーとスナップショットの契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentPolicyReferenceContractIT.java"
+        },
+        {
+          "name": "チームの保護・管理権限の実機",
+          "evidence": "frontend/tests/e2e/real/cmp-261005-2102-recruitment-management.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47716623512
+    },
+    {
+      "runId": 47716623594
+    },
+    {
+      "runId": 47716623706
+    },
+    {
+      "runId": 47716623648
+    },
+    {
+      "runId": 47716623578
+    },
+    {
+      "runId": 47716623650
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5250"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261005-2102-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261005-2102-validation.md"
+    }
+  },
+  "regressions": []
+}

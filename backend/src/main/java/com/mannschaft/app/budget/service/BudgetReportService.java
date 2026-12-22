@@ -1,6 +1,7 @@
 package com.mannschaft.app.budget.service;
 
 import com.mannschaft.app.budget.BudgetErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.budget.BudgetMapper;
 import com.mannschaft.app.budget.BudgetReportStatus;
 import com.mannschaft.app.budget.BudgetReportType;
@@ -45,6 +46,8 @@ public class BudgetReportService {
     private final BudgetSummaryService summaryService;
     private final BudgetMapper budgetMapper;
     private final AccessControlService accessControlService;
+    /** 在籍確認は親チーム上限（非公開チームの中身は ADMIN/DEPUTY_ADMIN/MEMBER だけ。F00 §20）を含む共通の門を通す。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final StorageService storageService;
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
@@ -129,7 +132,7 @@ public class BudgetReportService {
     public List<ReportResponse> listByFiscalYear(Long fiscalYearId) {
         BudgetFiscalYearEntity fy = fiscalYearService.findById(fiscalYearId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(currentUserId, fy.getScopeId(), fy.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(currentUserId, fy.getScopeId(), fy.getScopeType());
 
         return reportRepository.findByFiscalYearId(fiscalYearId)
                 .stream()
@@ -150,7 +153,7 @@ public class BudgetReportService {
         BudgetReportEntity report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new BusinessException(BudgetErrorCode.BUDGET_010));
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        if (!accessControlService.isMember(currentUserId, report.getScopeId(), report.getScopeType())) {
+        if (!scopeContentAccessGate.canAccessScopeContent(currentUserId, report.getScopeId(), report.getScopeType())) {
             throw new BusinessException(BudgetErrorCode.BUDGET_010);
         }
 

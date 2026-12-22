@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260905-1631",
+  "scope": "app",
+  "implementation": {
+    "pr": 5275,
+    "sha": "c96e30031a6d0f5766ea5c009a9e3b44b18a1c84"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト希望提出の各ステップが履歴に積まれ、離脱・復帰しても入力が保持され、中断が画面から分かること（#5319 で送信中と利用者切替の競合を防止）",
+      "tests": [
+        {
+          "name": "shift-request.spec.ts",
+          "evidence": "frontend/app/pages/my/shift-request.spec.ts"
+        },
+        {
+          "name": "shiftRequestWizard.spec.ts",
+          "evidence": "frontend/app/utils/shiftRequestWizard.spec.ts"
+        },
+        {
+          "name": "cmp-260905-1631-shift-request-history-draft.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-1631-shift-request-history-draft.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "【実機E2E・アリシゼーション】実機（実BE・実FE・実ブラウザ、モックなし）で権限あり・権限なし・他テナントを確認し、該当機能が期待どおり動くこと。",
+      "tests": [
+        {
+          "name": "実機E2E・アリシゼーション報告",
+          "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47283164783
+    },
+    {
+      "runId": 47283164684
+    },
+    {
+      "runId": 47283164903
+    },
+    {
+      "runId": 47283164767
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5275"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/ledger-sep-completion-real-exploratory-20261206.md"
+    }
+  },
+  "regressions": []
+}

@@ -1,12 +1,13 @@
 package com.mannschaft.app.shift;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -217,16 +218,18 @@ class ShiftRequestSlotUniquenessConcurrencyIT extends AbstractMySqlIntegrationTe
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbcTemplate, email);
         jdbcTemplate.update(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'A3', 'テスト', 'A3 テスト', 'ACTIVE', 1, 1, 1, "
+                        + "VALUES (?, ?, 'A3', 'テスト', 'A3 テスト', 'ACTIVE', 1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email);
-        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                emailColumns.ciphertext(), emailColumns.lookup());
+        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email_lookup = ?",
+                Long.class, emailColumns.lookup());
     }
 
     private void insertMembership(Long user, Long team) {
@@ -234,14 +237,7 @@ class ShiftRequestSlotUniquenessConcurrencyIT extends AbstractMySqlIntegrationTe
         // flyway.enabled=false のため V2.014 の seed が入らず、priority 解決に失敗して
         // memberships のみのメンバーが権限判定で落ちる）。priority は正準表から採る。
         // 本 IT は非トランザクションのため EntityManager ではなく JdbcTemplate で行う。
-        Integer roleRows = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM roles WHERE name = 'MEMBER'", Integer.class);
-        if (roleRows == null || roleRows == 0) {
-            jdbcTemplate.update(
-                    "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                            + "VALUES ('MEMBER', 'MEMBER', ?, 0, NOW(), NOW())",
-                    RolePriority.priority("MEMBER"));
-        }
+        RoleSeedSupport.ensureCanonical(jdbcTemplate, "MEMBER");
         jdbcTemplate.update(
                 "INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, "
                         + "created_at, updated_at) VALUES (?, 'TEAM', ?, 'MEMBER', NOW(), NOW(), NOW())",

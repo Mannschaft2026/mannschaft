@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-0026",
+  "scope": "test-only",
+  "implementation": {"pr": 5334, "sha": "eac4dabdfbf35dcf1b3933f20ced66bb19aa103e"},
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "Checkout 完了イベントと夜次照合を実際に重ね、再送で余分な予約を発行しないことを確認する",
+      "tests": [{"name": "checkoutCompletionAndNightlyReconcileOverlap", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPayerHandoverStateMachineIT.java"}]
+    },
+    {
+      "id": "AC-2",
+      "description": "実 MySQL の Repository から、照合途中と期末切替後の引継・契約・pointer の整合性を確認する",
+      "tests": [
+        {"name": "checkoutCompletionAndNightlyReconcileOverlap", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPayerHandoverStateMachineIT.java"},
+        {"name": "executeSwitch_pointerMovesToNewContractAtomically", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPayerHandoverStateMachineIT.java"}
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チームと組織の RESUME で権限不足は 403、スコープ越境は 404、対象管理者は再開できることを確認する",
+      "tests": [
+        {"name": "team", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPayerHandoverResumeAuthzIT.java"},
+        {"name": "organization", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPayerHandoverResumeAuthzIT.java"}
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "毎時切替と夜次照合の Scheduled と ShedLock の宣言を確認する",
+      "tests": [
+        {"name": "switchBatch_scheduleAndLockContract", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPayerHandoverBatchServiceTest.java"},
+        {"name": "nightlyReconcile_scheduleAndLockContract", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPayerHandoverBatchServiceTest.java"}
+      ]
+    }
+  ],
+  "ci": [
+    {"runId": 47590678797},
+    {"runId": 47590678812},
+    {"runId": 47590678829},
+    {"runId": 47590678858},
+    {"runId": 47590678816}
+  ],
+  "stages": {
+    "review": {"status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5334"},
+    "real": {"status": "passed", "evidence": "docs/evidence/CMP-260910-0026-verification.md"},
+    "exploratory": {"status": "not-applicable", "scope": "test-only", "reason": "試験のみの追加で本番コード・利用者向け動作に差分がなく、受け入れ条件は実 MySQL と実 HTTP 認可経路で検証する。"}
+  },
+  "regressions": []
+}

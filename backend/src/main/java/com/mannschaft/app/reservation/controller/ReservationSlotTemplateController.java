@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CreateSlotTemplateRequest;
 import com.mannschaft.app.reservation.dto.DeleteSlotTemplateResponse;
 import com.mannschaft.app.reservation.dto.GenerateSingleDayRequest;
@@ -40,6 +41,7 @@ import java.util.UUID;
  * （{@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")}・親 §6 方針）。</p>
  */
 @Slf4j
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-slot-templates")
 @Tag(name = "予約枠週間テンプレート", description = "F03.4.2 週間テンプレートCRUD＋一括生成")

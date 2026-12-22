@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-0439",
+  "scope": "app",
+  "implementation": {
+    "pr": 5576,
+    "sha": "5b6857b28656365867850bfc304e8716ce149b6b",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48148950056,
+        "baseEvidenceRunIds": [48150982716, 48155001053, 48158697857],
+        "fixPr": 5565,
+        "reason": "main 側の PR 軽量検査の赤（完了証拠テストの日本語パス問題に続く scope-in-screen-apis.tsv の再生成漏れ）に巻き込まれた。失敗ステップは「harness と guard coverage の試験」「先行リリースのページ棚卸しの整合」「先行リリースの範囲内画面→API 正本の整合」の 3 つで、同じ時間帯の merge_group と別ブランチの run でも同じ 3 ステップが落ちている。#5576 の変更とは無関係で、#5565 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "来客予約の承認・却下・check-in・完了（PATCH .../parking/visitor-reservations/{id}/approve・reject・check-in・complete）は、ADMIN と MANAGE_PARKING を保有する DEPUTY_ADMIN だけが 200 で実行でき、予約の状態が進む（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "ParkingVisitorReservationOperationContractIT（TEAM。ADMIN・権限あり DEPUTY は 4 操作とも 200 で状態が進む。DB でも確認。32 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingVisitorReservationOperationContractIT.java" },
+        { "name": "ParkingOrgVisitorReservationOperationContractIT（ORGANIZATION。同上。32 件 green）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgVisitorReservationOperationContractIT.java" },
+        { "name": "AbstractParkingVisitorReservationOperationContractIT（両スコープ共通の契約。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationOperationContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "MANAGE_PARKING を持たない DEPUTY_ADMIN・MEMBER・SUPPORTER は 4 操作とも 403 COMMON_002 で拒否され、予約の状態は変わらない。権限のない DEPUTY_ADMIN には、存在しない予約 ID でも存在する ID と同じ 403 を返し、存在オラクルにならない",
+      "tests": [
+        { "name": "AbstractParkingVisitorReservationOperationContractIT（MANAGE_PARKING なしの DEPUTY_ADMIN は 403 で状態不変・MEMBER／SUPPORTER は 403・権限なし DEPUTY は存在しない ID でも同じ 403。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationOperationContractIT.java" },
+        { "name": "ParkingVisitorReservationServiceTest（canManage=false なら予約を取得する前に COMMON_002 を返す）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingVisitorReservationServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他テナントの ADMIN は 403 COMMON_002 で状態不変。自スコープ URL に他スコープの予約 ID を指定した場合は 404 PARKING_006 で状態不変（チーム・組織の両スコープ）",
+      "tests": [
+        { "name": "AbstractParkingVisitorReservationOperationContractIT（他テナントの ADMIN は 403・自スコープ URL × 他スコープの予約は 404 PARKING_006。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationOperationContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "権限判定は Controller 入口の ParkingApplicationAccessPolicy#canManage（ADMIN または MANAGE_PARKING 保有 DEPUTY_ADMIN）で行い、結果の boolean を Service へ渡す。Service は予約を取得する前に権限を確かめる。D-3T 凍結ストアから不要になった 8 行を削除した。既存の閲覧範囲の契約 IT は green のまま",
+      "tests": [
+        { "name": "ParkingVisitorReservationVisibilityContractIT・ParkingOrgVisitorReservationVisibilityContractIT（閲覧範囲。各 12 件 green。fixture 基盤の切り出し後も本体は不変）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationVisibilityContractIT.java" },
+        { "name": "AbstractParkingVisitorReservationContractFixtureIT（閲覧範囲 IT と操作 IT の共通 fixture）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationContractFixtureIT.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機（実 BE・実 DB・モックなし。チーム・組織の両スコープ、ロール横断）130 項目 PASS。ADMIN・権限あり DEPUTY は 4 操作とも 200、権限なし DEPUTY・MEMBER・他テナントは 403 COMMON_002 で状態不変、不在 ID は ADMIN・権限あり DEPUTY に 404 PARKING_006（権限なし・MEMBER・他テナントには 403 で存在を漏らさない）、未認証は 401。ブラウザ cookie の fetch でも同じ。FE に来客予約の画面は無く（承認系ボタン無し）、URL 直打ちは「このページは見つかりませんでした」。完了条件のうち、自己承認の扱いは CMP-261209-0947、予約者本人の check-in・complete は CMP-261209-0440（PR #5618）へ移した",
+      "tests": [
+        { "name": "実機E2E（API 権限マトリクス 130 項目・画面導線と URL 直打ちの確認）", "evidence": "docs/evidence/CMP-261209-0439-real.md" },
+        { "name": "アリシゼーション（一般 × 素直・スマホ片手 × 素直・一般 × 隙間狙いの住民 3 体。導線の欠落を確定し台帳へ起票中）", "evidence": "docs/evidence/CMP-261209-0439-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48148950119, "note": "実装 PR #5576 head 5b6857b に対する Backend — CI (PR Check) が success" },
+    { "runId": 48148950308, "note": "PR #5576: OpenAPI Drift Check success" },
+    { "runId": 48148950051, "note": "PR #5576: ER Diagram Drift Check success" },
+    { "runId": 48148950408, "note": "PR #5576: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5576" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0439-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0439-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、approve・reject・checkIn・complete が checkAdminOrAbove で判定され、MANAGE_PARKING を持たない DEPUTY_ADMIN も他人の来客予約を承認・却下・check-in・完了でき、自分の予約を自己承認もできた",
+      "test": "ParkingVisitorReservationOperationContractIT・ParkingOrgVisitorReservationOperationContractIT（実装前は 64 件中 16 件が失敗: 権限なし DEPUTY と存在オラクルの 2 テスト × 4 操作 × 2 スコープ。expected: 403 but was: 200／404）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5576",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationOperationContractIT.java"
+    }
+  ]
+}

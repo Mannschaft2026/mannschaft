@@ -247,7 +247,7 @@ class BillingOperationStateMachineTest {
     class StepColumn {
 
         @Test
-        @DisplayName("AC-11: step の値集合は12値で固定され、全ての値が VARCHAR(32) に収まる")
+        @DisplayName("AC-11: step の値集合は13値で固定され、全ての値が VARCHAR(32) に収まる")
         void stepValueSetIsFixedAndFitsColumn() {
             assertThat(BillingOperationStep.values()).extracting(Enum::name)
                     .containsExactlyInAnyOrder(
@@ -256,6 +256,7 @@ class BillingOperationStateMachineTest {
                             "STRIPE_RESUME_SUBSCRIPTION",
                             "STRIPE_SCHEDULE_DOWNGRADE",
                             "STRIPE_APPLY_PLAN_CHANGE",
+                            "STRIPE_VOID_PLAN_CHANGE",
                             "STRIPE_MIGRATION_SETUP",
                             "STRIPE_MIGRATION_CUTOVER",
                             "STRIPE_REPRICE_SCHEDULE",
@@ -301,6 +302,14 @@ class BillingOperationStateMachineTest {
             assertThat(BillingOperationTransitions.stepFor(
                     BillingOperationKind.DOWNGRADE_TO_CANCEL, BillingOperationStatus.CALLING_STRIPE))
                     .isEqualTo(BillingOperationStep.STRIPE_SCHEDULE_DOWNGRADE);
+        }
+
+        @Test
+        @DisplayName("AC-11: PLAN_CHANGE_VOID の CALLING_STRIPE は STRIPE_VOID_PLAN_CHANGE")
+        void planChangeVoidCallingStripeStep() {
+            assertThat(BillingOperationTransitions.stepFor(
+                    BillingOperationKind.PLAN_CHANGE_VOID, BillingOperationStatus.CALLING_STRIPE))
+                    .isEqualTo(BillingOperationStep.STRIPE_VOID_PLAN_CHANGE);
         }
 
         @Test
@@ -363,12 +372,19 @@ class BillingOperationStateMachineTest {
     class DdlAlignment {
 
         @Test
-        @DisplayName("AC-12: kind の Java 列挙は V196 の chk_bco_kind と完全一致し、ちょうど7値である")
+        @DisplayName("AC-12: kind の Java 列挙は V294 の後続 chk_bco_kind と完全一致する")
         void kindMatchesCheckConstraint() {
-            Set<String> ddl = extractCheckValues(readV196(), "chk_bco_kind");
+            String sql;
+            try {
+                sql = Files.readString(Paths.get("src/main/resources/db/migration/"
+                        + "V294.20261212034852__add_plan_change_void_operation.sql"), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            Set<String> ddl = extractCheckValues(sql, "chk_bco_kind");
             Set<String> java = Arrays.stream(BillingOperationKind.values())
                     .map(Enum::name).collect(Collectors.toCollection(LinkedHashSet::new));
-            assertThat(ddl).hasSize(7);
+            assertThat(ddl).hasSize(8);
             assertThat(java).isEqualTo(ddl);
         }
 

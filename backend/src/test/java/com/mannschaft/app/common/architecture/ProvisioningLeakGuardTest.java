@@ -74,10 +74,12 @@ class ProvisioningLeakGuardTest {
             ),
             "OrganizationRepository", Set.of(
                     "existsBySlugAndDeletedAtIsNull",
+                    "findBySlugAndDeletedAtIsNull",
                     // CMP-261021-0838: 論理削除済み・PROVISIONED を含む slug 使用有無（永久予約判定）。件数・真偽値のみ。
                     "countBySlugIncludingDeleted",
                     "existsBySlugIncludingDeleted",
-                    "findBySlugAndDeletedAtIsNull"
+                    // SYSTEM_ADMIN認可後の復元専用。論理削除済みのACTIVE組織を検索する。
+                    "findActiveIdBySlugIncludingDeleted"
             )
     );
 

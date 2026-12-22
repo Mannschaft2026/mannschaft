@@ -3,6 +3,13 @@ import type { ScheduleEventFormState } from './types'
 
 const form = defineModel<ScheduleEventFormState>('form', { required: true })
 const { t } = useI18n()
+const endDateValidation = useDatePickerManualValidation('yy/mm/dd')
+
+watch(form, endDateValidation.reset)
+defineExpose({
+  hasInvalidDateInput: () =>
+    form.value.recurrence && form.value.recurrenceEndType === 'DATE' && endDateValidation.invalid.value,
+})
 
 // 繰り返し間隔の手入力を 1〜99 にクランプする。
 // native の number input は min/max を入力時に強制しない（フォーム送信時に検証されるのみ）ため、
@@ -103,13 +110,19 @@ const countOptions = computed(() =>
           <label class="flex items-center gap-2 text-sm cursor-pointer">
             <RadioButton v-model="form.recurrenceEndType" value="DATE" />
             <span class="shrink-0">{{ t('schedule.recurrence.end_date') }}</span>
-            <DatePicker
-              v-if="form.recurrenceEndType === 'DATE'"
-              v-model="form.recurrenceEndDate"
-              date-format="yy/mm/dd"
-              class="flex-1"
-              show-icon
-            />
+            <span v-if="form.recurrenceEndType === 'DATE'" class="flex-1">
+              <DatePicker
+                v-model="form.recurrenceEndDate"
+                date-format="yy/mm/dd"
+                class="w-full"
+                show-icon
+                :invalid="endDateValidation.invalid.value"
+                v-on="endDateValidation.listeners"
+              />
+              <small v-if="endDateValidation.invalid.value" class="mt-1 block text-sm text-red-600" role="alert">
+                {{ t('common.dateInputInvalid') }}
+              </small>
+            </span>
           </label>
           <label class="flex items-center gap-2 text-sm cursor-pointer">
             <RadioButton v-model="form.recurrenceEndType" value="COUNT" />

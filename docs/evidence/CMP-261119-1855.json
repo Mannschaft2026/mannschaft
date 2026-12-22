@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261119-1855",
+  "scope": "app",
+  "implementation": {
+    "pr": 4654,
+    "sha": "f1effc11fc8e8427f8dcff171fe6937c2eb88c76"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "テスト共有コンテキストで users の id が再利用されても、前テストの UserLocaleCache の locale を新しい利用者へ返さない（id 再利用の決定的 red→green）",
+      "tests": [
+        {
+          "name": "UserLocaleCacheIdReuseIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/UserLocaleCacheIdReuseIT.java"
+        },
+        {
+          "name": "UserLocaleCacheTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/UserLocaleCacheTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "users.locale=en の利用者への早期拒否 403・本文上限超過・未マップパスのエラー文言が shard 構成によらず英語になる",
+      "tests": [
+        {
+          "name": "ErrorMessageLocaleHttpIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/ErrorMessageLocaleHttpIT.java"
+        },
+        {
+          "name": "実機 HTTP 確認（en・ja 双方向の 403/404/400 の文言と id 再利用）",
+          "evidence": "docs/evidence/CMP-261119-1855/summary.txt"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実在しないユーザーの既定 locale をキャッシュしない（id 再利用後の en 利用者が英語の応答を得る）",
+      "tests": [
+        {
+          "name": "実機 HTTP 確認（削除済み id の後に同じ id の en 利用者を作成）",
+          "evidence": "docs/evidence/CMP-261119-1855/http-log.txt"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44619466634
+    },
+    {
+      "runId": 44619466426
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4654"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261119-1855/summary.txt"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261119-1855/alicization.md"
+    }
+  },
+  "regressions": []
+}

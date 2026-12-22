@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Paketverwaltung",
+      "notice": "Der Paketverkauf ist derzeit ausgesetzt.",
+      "billingLink": "Tarife und Funktionen verwalten",
+      "priceRevisionsLink": "Preisänderungen verwalten"
+    },
     "plans": {
       "title": "Preise und Tarife",
       "subtitle": "Wählen Sie nur die Funktionen, die Sie brauchen. Während der Beta-Phase können Sie alles kostenlos testen.",
@@ -113,6 +119,7 @@
       "activeContract": "Aktiver Tarif",
       "addons": "Add-ons",
       "entitledFeatures": "Verfügbare Funktionen",
+      "noEntitledFeatures": "Es sind keine verfügbaren Funktionen anzuzeigen.",
       "noContract": "Kein aktiver Tarif (Free)",
       "noAddons": "Keine aktiven Add-ons",
       "contractedAt": "Vertragsabschluss: {date}",
@@ -126,6 +133,7 @@
       "cancelSuccessFree": "Gekündigt. Die betroffenen Funktionen stehen sofort nicht mehr zur Verfügung",
       "cancelSuccessPaid": "Die Kündigung ist abgeschlossen. Sie können den Tarif noch bis {date} nutzen",
       "cancelError": "Kündigung fehlgeschlagen",
+      "cancelReservedTitle": "Kündigung vorgemerkt",
       "cancelReservationTitle": "Kündigung vormerken?",
       "cancelReservationBody": "Sie können den Tarif bis {endDate} nutzen. Ab {nextBillingDate} wird nichts mehr berechnet.",
       "resumeCancelCta": "Vorgemerkte Kündigung zurücknehmen",
@@ -182,6 +190,18 @@
         "betaGrant": {
           "title": "Unterschied zu Beta-Vorteilen",
           "body": "Funktionen mit dem Badge „Beta-Vorteil“ wurden vom Betreiber gewährt. Unabhängig von Tarifen und Add-ons, die Sie selbst abgeschlossen haben, kann dafür ein eigenes Ablaufdatum gelten."
+        }
+      },
+      "pendingCancellation": {
+        "target": "Wechsel zu: {plan}",
+        "action": "Diesen Planwechsel abbrechen",
+        "confirm": "Den Wechsel zu {plan} abbrechen? Dein aktueller Plan und deine Leistungen bleiben bestehen.",
+        "status": {
+          "PROCESSING": "Der Abbruch wird bearbeitet. Lade die Seite neu, falls sich der Status nicht ändert.",
+          "CANCELLED": "Der Planwechsel wurde abgebrochen.",
+          "PAID": "Die Zahlung war erfolgreich. Prüfe den aktuellen Vertragsstatus.",
+          "EXPIRED": "Der Planwechsel ist abgelaufen.",
+          "RETRY_REQUIRED": "Bitte versuche den Abbruch erneut."
         }
       }
     },
@@ -323,6 +343,30 @@
         "load": "Beta-Vorteilsinformationen konnten nicht geladen werden"
       }
     },
+    "scopePriceReconcile": {
+      "title": "Vertragspreis prüfen",
+      "loading": "Wird geladen…",
+      "loadError": "Preisprüfung konnte nicht geladen werden.",
+      "retry": "Erneut laden",
+      "notice": "Die Vertragspreisinformationen müssen geprüft werden.",
+      "details": "Prüfen",
+      "notFound": "Vertrag nicht gefunden. Die Prüfung ist möglicherweise bereits abgeschlossen.",
+      "detailError": "Preisinformationen konnten nicht geprüft werden. Bitte erneut versuchen.",
+      "appAmount": "Im Vertrag der App hinterlegter Einzelpreis",
+      "stripeAmount": "Geprüfter Einzelpreis in Stripe",
+      "observedAt": "Zeitpunkt der Stripe-Prüfung",
+      "checkedAt": "Letzter Abgleich",
+      "unverified": "Nicht geprüft",
+      "stopped": "Neue Verträge für diesen Artikel und Tarifwechsel für diesen Vertrag sind vorübergehend ausgesetzt.",
+      "step1": "Prüfen Sie die Vertragsangaben und den in der App hinterlegten Einzelpreis.",
+      "step2": "Prüfen Sie den Stripe-Vertragspreis und bitten Sie eine zur Nutzung von Stripe berechtigte Person um nötige Korrekturen.",
+      "step3": "Wählen Sie nach den Korrekturen „Erneut abgleichen“. Bei übereinstimmenden Vertragspreisinformationen wird die Aussetzung aufgehoben.",
+      "step4": "Prüfen und übernehmen Sie einen neuen Preis bei Bedarf nach der Freigabe über den normalen Tarifwechsel.",
+      "reconcile": "Erneut abgleichen",
+      "resultHELD": "Die Vertragspreisinformationen stimmen nicht überein; die Aussetzung bleibt bestehen.",
+      "resultRECOVERED": "Die Vertragspreisinformationen stimmen überein; die Bearbeitung wurde automatisch wieder aufgenommen.",
+      "resultUNVERIFIED": "Die Vertragspreisinformationen konnten nicht geprüft werden; die Aussetzung bleibt bestehen."
+    },
     "admin": {
       "title": "Abrechnungs-Stammdaten verwalten",
       "tabs": {
@@ -331,6 +375,35 @@
         "priceBands": "Mitgliederstaffeln",
         "grants": "Manuelle Gewährung",
         "contracts": "Vertragssuche"
+      },
+      "priceReconcile": {
+        "title": "Preisprüfung ausstehend",
+        "loadError": "Liste konnte nicht geladen werden.",
+        "retry": "Erneut laden",
+        "empty": "Keine Verträge warten auf Preisprüfung.",
+        "contractId": "Vertrags-ID",
+        "product": "Produkt",
+        "checkedAt": "Geprüft am",
+        "details": "Details",
+        "loading": "Wird geladen…",
+        "notFound": "Vertrag nicht gefunden. Er wurde möglicherweise bereits wiederhergestellt.",
+        "detailError": "Vorgang fehlgeschlagen. Bitte erneut versuchen.",
+        "explanation": "Der in der App gespeicherte Betrag stimmt nicht mit Stripe überein oder konnte nicht geprüft werden.",
+        "scope": "Bereich",
+        "expected": "In der App gespeicherter Betrag",
+        "observed": "Bei Stripe registrierter Betrag",
+        "unverified": "Nicht geprüft",
+        "stopped": "Neue Verträge für diesen Artikel und Tarifwechsel für diesen Vertrag sind vorübergehend ausgesetzt.",
+        "instructions": "Vergleichen Sie die Vertragsangaben aus der Anmeldung mit dem Vertragspreis in Stripe. Nehmen Sie erforderliche Korrekturen vor und wählen Sie „Erneut abgleichen“. Stimmen beide Vertragsinformationen überein, wird die Bearbeitung wieder aufgenommen.",
+        "reconcile": "Erneut abgleichen",
+        "resultRECOVERED": "Die Vertragspreisinformationen stimmen überein; die Bearbeitung wurde automatisch wieder aufgenommen.",
+        "resultHELD": "Die Vertragspreisinformationen stimmen nicht überein; die Aussetzung bleibt bestehen.",
+        "resultUNVERIFIED": "Die Vertragspreisinformationen konnten nicht geprüft werden; die Aussetzung bleibt bestehen.",
+        "reason": "Grund",
+        "reasonItemNotFound": "Preiseintrag nicht gefunden",
+        "reasonItemAmbiguous": "Mehrere Preiseinträge gefunden",
+        "reasonItemMismatch": "Preisinformationen stimmen nicht überein",
+        "reasonUnknown": "Bitte prüfen Sie den Grund"
       },
       "priceWarning": "Wenn Sie einen Preis festlegen, ist für alle neuen Verträge künftig eine Zahlung erforderlich",
       "plansTab": {
@@ -428,6 +501,8 @@
       "generic": "Die Verarbeitung ist fehlgeschlagen. Bitte versuchen Sie es später erneut"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "Kein passender Stripe-Preis gefunden. Prüfen Sie Produkt und Preis und starten Sie die Vorbereitung hier erneut.",
+      "todoAttributeMismatch": "Die Stripe-Preisangaben stimmen nicht überein. Prüfen Sie Betrag, Währung, Steuer und Abrechnungsintervall, stellen Sie den richtigen Preis bereit und versuchen Sie es erneut.",
       "createTitle": "Preisanpassung erstellen",
       "listTitle": "Preisanpassungen",
       "detailTitle": "Details der Preisanpassung",
@@ -462,7 +537,8 @@
       "cancelSuccess": "Die Preisrevision wurde storniert",
       "taxPreviewTitle": "Steuervorschau (Prüfung vor Bestätigung)",
       "errorOverlap": "Der Gültigkeitszeitraum überschneidet sich mit einer bestehenden Preisanpassung",
-      "errorFutureExists": "Es existiert bereits eine zukünftige Preisanpassung (nur eine gleichzeitig zulässig)",
+      "errorFutureExists": "Für diesen Zeitpunkt kann keine Preisanpassung hinzugefügt werden. Prüfen Sie die vorhandenen Reservierungen.",
+      "errorReservationOrder": "Bestätigen oder stornieren Sie zuerst die frühere Preisanpassung. Vor einer bestätigten Reservierung kann keine Preisanpassung eingefügt werden.",
       "errorLockVersionConflict": "Wurde durch einen anderen Vorgang aktualisiert. Bitte laden Sie die Seite neu",
       "errorStateConflict": "Dieser Vorgang ist im aktuellen Zustand nicht möglich",
       "errorInvalidTaxCode": "Der angegebene Steuercode ist nicht verfügbar",
@@ -503,6 +579,25 @@
       "loadOptionsFailed": "Die Auswahl für Produktschlüssel und Steuercode konnte nicht geladen werden",
       "errorInvalidTaxRate": "Geben Sie einen Steuersatz zwischen 0 und 100 Prozent mit höchstens 2 Nachkommastellen ein",
       "taxCodeEnabled": "Aktiv"
+    },
+    "pricing": {
+      "title": "Preise",
+      "description": "Die Preise von Mannschaft. Monatspreise werden inklusive Steuern angezeigt und sind jederzeit kündbar.",
+      "heading": "Preise",
+      "scopeLabel": "Gilt für",
+      "scopeUser": "Einzelperson",
+      "scopeTeam": "Team",
+      "scopeOrg": "Organisation",
+      "quoteRequired": "Nach dem Login sehen Sie ein verbindliches Angebot für Ihr Team bzw. Ihre Organisation",
+      "comingSoon": "In Vorbereitung",
+      "free": "Kostenlos",
+      "taxIncluded": "Inkl. Steuern",
+      "taxBreakdown": "(netto {excl} + {taxName} {tax}, Satz {rate}%)",
+      "loadError": "Preise konnten nicht geladen werden",
+      "retry": "Erneut versuchen",
+      "addonsHeading": "Einzeln zubuchbare Funktionen (Add-ons)",
+      "register": "Kostenlos starten",
+      "login": "Anmelden"
     }
   }
 }

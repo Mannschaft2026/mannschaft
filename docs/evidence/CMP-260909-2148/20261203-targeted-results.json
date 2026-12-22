@@ -1,0 +1,62 @@
+{
+  "sourceHead": "7d6f90fdefd0591f1cc1b020fbd909cf1497bb7b",
+  "javaVersion": "21.0.13.1",
+  "testcontainersMysql": "mysql:8.0 (Testcontainers 1.21.4)",
+  "gradleTaskSummary": {
+    "archUnitTest": {
+      "tests": 38,
+      "passed": 38,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "archUnitFreezeStoreIntegrityTest": {
+      "tests": 2,
+      "passed": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "test": {
+      "tests": 42,
+      "passed": 42,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "suites": [
+    {
+      "class": "com.mannschaft.app.shift.ShiftAutoAssignCurrentSourceContractIT",
+      "tests": 8,
+      "passed": 8,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.mannschaft.app.shift.ShiftManualAssignmentSourceContractIT",
+      "tests": 12,
+      "passed": 12,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.mannschaft.app.shift.ShiftAutoAssignOverlapContractIT",
+      "tests": 7,
+      "passed": 7,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "class": "com.mannschaft.app.shiftbudget.listener.ShiftBudgetPublishedEventListenerTest",
+      "tests": 15,
+      "passed": 15,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-0105",
+  "scope": "app",
+  "implementation": {
+    "pr": 5872,
+    "sha": "5fa609d3aac5845d9218b86735ff6dc72d0c84e1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "役割×在籍状態×経路のマトリクス IT で、担当者になれない人（MEMBER・他テナント・存在しない ID・組織だけの人など）は作成・更新・コピーのどの経路でも 422 CHART_022 になり、行が増えない・変わらない。担当者を変えない更新でも不適格な担当者が残る場合は 422（行・version は不変）。担当を外す（null）のは常に可",
+      "tests": [
+        { "name": "ChartStaffMatrixIT（チーム 2・組織 1・他テナント。77 件）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMatrixIT.java" },
+        { "name": "ChartStaffMembershipIT（AC7 改訂 1 件を含む既存 IT）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMembershipIT.java" },
+        { "name": "ChartRecordServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartRecordServiceTest.java" },
+        { "name": "ChartAccessAuthorizerTest", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartAccessAuthorizerTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "担当者の候補一覧 API を新設し、isActiveTeamStaff の判定と一致させる。ADMIN・DEPUTY+MANAGE_CHARTS は 200 で一覧はなれる人と一致、権限なし DEPUTY・MEMBER・他テナント・組織だけの人は 403 COMMON_002、未ログインは 401。降格した人は一覧から消える。候補一覧は N+1 にならない（Codex 指摘の是正。SQL は修正前 16 本対 157 本で red、修正後は同数で green）",
+      "tests": [
+        { "name": "ChartStaffCandidateN1IT（SQL 本数の固定）", "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartStaffCandidateN1IT.java" },
+        { "name": "ScopeContentAccessGateActiveTeamStaffTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateActiveTeamStaffTest.java" },
+        { "name": "ScopeContentAccessGateTeamStaffListTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateTeamStaffListTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "FE の担当者の選択肢に不適格者が出ない。担当者になれない人が担当のままのカルテを開くと警告が出て保存ボタンが disabled になり、クリアで外せば保存できる。フォームを開き直したときの競合（Codex 指摘）を直し、回帰テストを置く（修正前 red、修正後 green。FE は 9 件が red から green）",
+      "tests": [
+        { "name": "ChartForm.spec.ts", "evidence": "frontend/tests/unit/components/chart/ChartForm.spec.ts" },
+        { "name": "useChartApi.spec.ts", "evidence": "frontend/tests/unit/composables/useChartApi.spec.ts" },
+        { "name": "charts-detail-edit.spec.ts", "evidence": "frontend/tests/unit/pages/teams/charts-detail-edit.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "設計書 F07.4 と F00 を実装と一致させた。実機（実 BE・実 FE・実 DB・モックなし）38 ケース全 PASS、アリシゼーション（住民 3 体）で 0105 の範囲の不具合は 0 件。範囲外で確定した欠陥は台帳へ起票した",
+      "tests": [
+        { "name": "設計書 F07.4", "evidence": "docs/features/F07.4_chart.md" },
+        { "name": "実機E2E（候補 API の立場別・作成/更新/コピーの 422・他チーム・画面・連打・後始末）", "evidence": "docs/evidence/CMP-261207-0105-real.md" },
+        { "name": "アリシゼーション（店長・副店長・他店店長。確定した範囲外の欠陥を台帳へ起票）", "evidence": "docs/evidence/CMP-261207-0105-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49729171008, "note": "実装 PR #5872 head 5fa609d3a に対する Backend — CI (PR Check) success" },
+    { "runId": 49729171007, "note": "PR #5872: Frontend — CI (PR Check) success" },
+    { "runId": 49729171107, "note": "PR #5872: PR 軽量検査 success" },
+    { "runId": 49729170991, "note": "PR #5872: OpenAPI Drift Check success" },
+    { "runId": 49729170983, "note": "PR #5872: ER Diagram Drift Check success" },
+    { "runId": 49729171013, "note": "PR #5872: 型定義自動生成チェック success" },
+    { "runId": 49729171068, "note": "PR #5872: Frontend — E2E (PR Check) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5872" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0105-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0105-exploratory.md" }
+  },
+  "regressions": []
+}

@@ -179,6 +179,10 @@
     "target_range_pick_group": "选择分组",
     "preview_loading": "正在确认收件人…",
     "preview_failed": "无法确认收件人",
-    "broadcast_done_title": "公告已发送"
+    "broadcast_done_title": "公告已发送",
+    "feed": {
+      "unavailable": "无法显示此公告列表。它可能不存在，或您没有查看权限。",
+      "load_failed": "加载公告失败"
+    }
   }
 }

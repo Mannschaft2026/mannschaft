@@ -1,0 +1,5 @@
+# 閉鎖中の範囲内 API 巡回 IT（ExtendedScopeInScopePatrolIT、戦役 CMP-261201-2347 陣 A3-0）の観測不能リスト。
+# 入力 scope-in-screen-apis.tsv の scope=out の GET は、既知の失敗台帳 scope_in_patrol_known_failures.tsv の FEATURE_GATE_001 行か、
+# このリストのどちらかに必ず載る（黙って合格にしない）。必須クエリ・パス変数をダミー値で埋めても閉鎖判定（FeatureGateAspect）
+# まで届かない GET だけを、理由つきで載せる。閉鎖の 403 を観測できるようになった行は赤になるので台帳へ移す。
+# 列: method / path / camp（入力 TSV の陣と一致させる） / reason

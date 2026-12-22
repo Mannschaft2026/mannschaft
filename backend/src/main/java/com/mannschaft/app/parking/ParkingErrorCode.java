@@ -114,7 +114,19 @@ public enum ParkingErrorCode implements ErrorCode {
     INVALID_TIME_SLOT("PARKING_034", "時刻は30分単位で指定してください", Severity.WARN),
 
     /** Stripe Connect セットアップ失敗 */
-    STRIPE_CONNECT_SETUP_FAILED("PARKING_035", "Stripe Connectのセットアップに失敗しました", Severity.ERROR);
+    STRIPE_CONNECT_SETUP_FAILED("PARKING_035", "Stripe Connectのセットアップに失敗しました", Severity.ERROR),
+
+    /**
+     * 承認権限者が自分の来場者予約を承認しようとしたが、同じスコープに本人以外の承認権限者がいる
+     * （自己承認の制限。2026-12-09 マスター裁定・CMP-261209-0947）
+     */
+    VISITOR_SELF_APPROVAL_FORBIDDEN("PARKING_036", "ほかに承認できる管理者がいるため、自分の来場者予約は自分で承認できません", Severity.WARN),
+
+    /** 来場者予約のチェックイン・完了が受付・管理者に限定されている（CMP-261209-0440） */
+    VISITOR_SELF_CHECK_IN_DISABLED("PARKING_037", "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます", Severity.WARN),
+
+    /** 予約開始の24時間以内・チェックイン済みの来場者予約は予約者本人では取り消せない（キャンセルポリシー。CMP-261209-0503） */
+    VISITOR_CANCEL_MANAGER_ONLY("PARKING_038", "予約開始の24時間以内またはチェックイン済みの来場者予約は管理者のみが取り消せます", Severity.WARN);
 
     private final String code;
     private final String message;

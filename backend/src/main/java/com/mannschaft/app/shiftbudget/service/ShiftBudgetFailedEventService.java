@@ -1,9 +1,11 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
@@ -13,6 +15,8 @@ import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.dto.FailedEventResponse;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetFailedEventEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetFailedEventRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationOperationJournal.ExecutionKey;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetReservedPublicationRecord.RateProblem;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
@@ -24,8 +28,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import static java.util.Map.entry;
 
 /**
  * F08.7 Phase 10-β: 通知失敗 / hook 失敗イベントの記録 + リトライ + 管理 API サービス。
@@ -50,10 +60,12 @@ public class ShiftBudgetFailedEventService {
 
     /** 一覧の最大ページサイズ。 */
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int PUBLICATION_RATE_FAILURE_SCHEMA = 2;
 
     private final ShiftBudgetFailedEventRepository repository;
     private final ShiftBudgetFeatureService featureService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final ShiftBudgetRetryExecutor retryExecutor;
     private final ObjectMapper objectMapper;
@@ -68,6 +80,7 @@ public class ShiftBudgetFailedEventService {
             ShiftBudgetFailedEventRepository repository,
             ShiftBudgetFeatureService featureService,
             AccessControlService accessControlService,
+            ScopeContentAccessGate scopeContentAccessGate,
             AuditLogService auditLogService,
             @Lazy ShiftBudgetRetryExecutor retryExecutor,
             ObjectMapper objectMapper,
@@ -75,6 +88,7 @@ public class ShiftBudgetFailedEventService {
         this.repository = repository;
         this.featureService = featureService;
         this.accessControlService = accessControlService;
+        this.scopeContentAccessGate = scopeContentAccessGate;
         this.auditLogService = auditLogService;
         this.retryExecutor = retryExecutor;
         this.objectMapper = objectMapper;
@@ -102,6 +116,90 @@ public class ShiftBudgetFailedEventService {
                                                      Long sourceId,
                                                      Map<String, Object> payload,
                                                      String errorMessage) {
+        return save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    /**
+     * 失敗イベントを呼び出し側の業務 TX の中で記録する（{@link Propagation#MANDATORY}。TX が無ければ例外）。
+     *
+     * <p>業務の変更（例: 締めの Prepare での勤務枠移動による取消）と同時に確定させたい記録に使う。業務 TX がロールバックすれば
+     * 記録も残らない（実際には起きていない変更を通知しない。CMP-260909-2152 r16 P3-4）。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordFailureInCurrentTransaction(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                                  Map<String, Object> payload, String errorMessage) {
+        save(organizationId, eventType, sourceId, payload, errorMessage);
+    }
+
+    /** 勤務枠の台帳確定と同時に相関情報を保存する。相関を保存できない場合は確定を戻す。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPublicationRateFailureInCurrentTransaction(
+            ExecutionKey execution, long teamId, long slotId, long userId, LocalDate slotDate,
+            long allocationId, long organizationId, RateProblem reason) {
+        Objects.requireNonNull(execution);
+        Objects.requireNonNull(slotDate);
+        Objects.requireNonNull(reason);
+        if (teamId <= 0 || slotId <= 0 || userId <= 0 || allocationId <= 0 || organizationId <= 0) {
+            throw new IllegalArgumentException("公開勤務枠の時給不備の識別子が不正です");
+        }
+        var payload = Map.ofEntries(
+                entry("schema_version", PUBLICATION_RATE_FAILURE_SCHEMA),
+                entry("execution_id", execution.executionId().toString()),
+                entry("shift_schedule_id", execution.scheduleId()), entry("publication_generation", execution.generation()),
+                entry("team_id", teamId), entry("slot_id", slotId), entry("user_id", userId),
+                entry("slot_date", slotDate.toString()), entry("reason", reason.name()),
+                entry("allocation_id", allocationId), entry("organization_id", organizationId));
+        try {
+            saveSerialized(organizationId, ShiftBudgetFailedEventType.CONSUMPTION_RECORD, execution.scheduleId(),
+                    objectMapper.writeValueAsString(payload),
+                    "hourly rate " + reason + ": slot=" + slotId + ", user=" + userId);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("公開勤務枠の時給不備を保存できません", e);
+        }
+    }
+
+    public record PublicationRateFailure(long organizationId, long slotId, long userId, RateProblem reason) {}
+
+    /** 直前にコミットした時給不備を所有側のプライマリで読む。補正済み行も照合対象に含める。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public List<PublicationRateFailure> readPublicationRateFailures(
+            UUID executionId, long scheduleId, long generation, Set<Long> organizationIds) {
+        var execution = new ExecutionKey(executionId, scheduleId, generation);
+        Set<Long> organizations = Set.copyOf(organizationIds);
+        if (organizations.stream().anyMatch(id -> id <= 0)) {
+            throw new IllegalArgumentException("公開勤務枠の時給不備の組織IDが不正です");
+        }
+        if (organizations.isEmpty()) {
+            return List.of();
+        }
+        return repository.findPublicationRateFailures(execution.executionId().toString(), execution.scheduleId(),
+                        execution.generation(), PUBLICATION_RATE_FAILURE_SCHEMA, organizations).stream()
+                .map(this::readPublicationRateFailure).toList();
+    }
+
+    private PublicationRateFailure readPublicationRateFailure(ShiftBudgetFailedEventEntity saved) {
+        try {
+            JsonNode payload = objectMapper.readTree(saved.getPayload());
+            long organizationId = readPositiveId(payload.path("organization_id"));
+            if (organizationId != saved.getOrganizationId()) {
+                throw new IllegalArgumentException("時給不備の組織が一致しません");
+            }
+            return new PublicationRateFailure(organizationId, readPositiveId(payload.path("slot_id")),
+                    readPositiveId(payload.path("user_id")), RateProblem.valueOf(payload.path("reason").asText()));
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            throw new IllegalStateException("公開勤務枠の時給不備を照合できません: eventId=" + saved.getId(), e);
+        }
+    }
+
+    private static long readPositiveId(JsonNode value) {
+        if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() <= 0) {
+            throw new IllegalArgumentException("時給不備の識別子が不正です");
+        }
+        return value.longValue();
+    }
+
+    private ShiftBudgetFailedEventEntity save(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                              Map<String, Object> payload, String errorMessage) {
         String payloadJson;
         try {
             payloadJson = objectMapper.writeValueAsString(payload != null ? payload : Map.of());
@@ -111,6 +209,11 @@ public class ShiftBudgetFailedEventService {
             payloadJson = "{}";
         }
 
+        return saveSerialized(organizationId, eventType, sourceId, payloadJson, errorMessage);
+    }
+
+    private ShiftBudgetFailedEventEntity saveSerialized(Long organizationId, ShiftBudgetFailedEventType eventType,
+                                                        Long sourceId, String payloadJson, String errorMessage) {
         ShiftBudgetFailedEventEntity entity = ShiftBudgetFailedEventEntity.builder()
                 .organizationId(organizationId)
                 .eventType(eventType)
@@ -142,9 +245,7 @@ public class ShiftBudgetFailedEventService {
                 .filter(e -> e.getOrganizationId().equals(organizationId))
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
-        if (entity.getEventType() == null || !entity.getEventType().supportsRetry()
-                || entity.getStatus() == ShiftBudgetFailedEventStatus.SUCCEEDED
-                || entity.getStatus() == ShiftBudgetFailedEventStatus.MANUAL_RESOLVED) {
+        if (!ShiftBudgetRetryExecutor.canRetryManually(entity)) {
             throw new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_RETRIABLE);
         }
 
@@ -183,8 +284,7 @@ public class ShiftBudgetFailedEventService {
         featureService.requireEnabled(organizationId);
         requireBudgetAdmin(organizationId);
 
-        ShiftBudgetFailedEventEntity entity = repository.findById(failedEventId)
-                .filter(e -> e.getOrganizationId().equals(organizationId))
+        ShiftBudgetFailedEventEntity entity = repository.findForUpdate(failedEventId, organizationId)
                 .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.FAILED_EVENT_NOT_FOUND));
 
         Long currentUserId = SecurityUtils.getCurrentUserId();
@@ -238,15 +338,10 @@ public class ShiftBudgetFailedEventService {
     }
 
     private boolean hasOrgPermission(Long userId, Long organizationId, String permissionName) {
-        if (!accessControlService.isMember(userId, organizationId, "ORGANIZATION")) {
+        if (!scopeContentAccessGate.canAccessScopeContent(userId, organizationId, "ORGANIZATION")) {
             return false;
         }
-        try {
-            accessControlService.checkPermission(userId, organizationId, "ORGANIZATION", permissionName);
-            return true;
-        } catch (BusinessException e) {
-            return false;
-        }
+        return accessControlService.hasPermission(userId, organizationId, "ORGANIZATION", permissionName);
     }
 
     /** error_message TEXT カラム保護のため最大 4000 文字でカット。 */

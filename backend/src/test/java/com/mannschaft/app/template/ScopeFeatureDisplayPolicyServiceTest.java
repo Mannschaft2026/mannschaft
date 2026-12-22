@@ -26,6 +26,7 @@ class ScopeFeatureDisplayPolicyServiceTest {
     @Mock private AccessControlService access;
     @Mock private ScopeFeatureDisplayPolicyRepository repository;
     @Mock private ScopeFeatureDisplayPolicyWriter writer;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private ScopeFeatureDisplayPolicyService service;
 
     @ParameterizedTest
@@ -65,6 +66,20 @@ class ScopeFeatureDisplayPolicyServiceTest {
             assertThat(row.supporterVisible()).isTrue();
         });
         verify(repository).findByScopeTypeAndScopeId(FeatureDisplayScope.ORGANIZATION, 2L);
+        verifyNoMoreInteractions(repository, writer);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("CMP-261124-0159: 所属ロールがあっても非公開チームの親チーム上限を越える者は部外者と同一の 403 COMMON_002 で設定を読まない")
+    void 上限越えは部外者と同一の403() {
+        when(access.isSystemAdmin(1L)).thenReturn(false);
+        when(access.hasRoleOrAbove(1L, 2L, "TEAM", "SUPPORTER")).thenReturn(true);
+        when(scopeContentAccessGate.isBeyondTeamContentCap(1L, 2L, "TEAM")).thenReturn(true);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.getSettings(1L, FeatureDisplayScope.TEAM, 2L))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
+                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         verifyNoMoreInteractions(repository, writer);
     }
 }

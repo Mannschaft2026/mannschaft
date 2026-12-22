@@ -42,6 +42,9 @@ class TeamFeeStatementControllerTest {
     @Mock
     private PdfGeneratorService pdfGeneratorService;
 
+    @Mock
+    private com.mannschaft.app.common.TeamContentCapGuard teamContentCapGuard;
+
     private TeamFeeStatementController controller;
     private MockedStatic<SecurityUtils> securityUtilsMock;
 
@@ -50,7 +53,8 @@ class TeamFeeStatementControllerTest {
         controller = new TeamFeeStatementController(
                 feeStatementService,
                 accessControlService,
-                pdfGeneratorService);
+                pdfGeneratorService,
+                teamContentCapGuard);
         securityUtilsMock = Mockito.mockStatic(SecurityUtils.class);
         securityUtilsMock.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
     }

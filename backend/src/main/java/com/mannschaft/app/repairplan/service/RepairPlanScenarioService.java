@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
@@ -84,6 +85,8 @@ public class RepairPlanScenarioService {
     private final RepairSimulationScenarioRepository scenarioRepository;
     private final RepairSimulationScenarioVersionRepository versionRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+
     private final AuditLogService auditLogService;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
@@ -110,7 +113,7 @@ public class RepairPlanScenarioService {
                                                 Long organizationId,
                                                 SimulateRepairPlanRequest request) {
         validateScopeType(scopeType);
-        accessControlService.checkMembership(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
 
         SimulationParams params = buildParams(scopeType, scopeId, request);
         int baselineYear = request.baselineAt().getYear();
@@ -240,7 +243,7 @@ public class RepairPlanScenarioService {
     public List<ScenarioDto> listScenarios(String scopeType, Long scopeId, Long organizationId) {
         validateScopeType(scopeType);
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkMembership(userId, scopeId, scopeType);
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
 
         List<RepairSimulationScenario> scenarios =
                 scenarioRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
@@ -260,7 +263,7 @@ public class RepairPlanScenarioService {
      */
     public ScenarioDto getScenario(UUID scenarioId, Long organizationId, Long userId) {
         RepairSimulationScenario scenario = findScenarioOrThrow(scenarioId, organizationId);
-        accessControlService.checkMembership(userId, scenario.getScopeId(), scenario.getScopeType());
+        scopeContentAccessGate.checkScopeContentAccess(userId, scenario.getScopeId(), scenario.getScopeType());
         return toDtoFromJson(scenario);
     }
 

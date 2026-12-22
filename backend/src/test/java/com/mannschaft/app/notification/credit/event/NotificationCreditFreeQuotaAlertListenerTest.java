@@ -54,7 +54,8 @@ class NotificationCreditFreeQuotaAlertListenerTest {
         messageSource.setBasename("messages");
         messageSource.setDefaultEncoding("UTF-8");
         return new NotificationCreditFreeQuotaAlertListener(
-                notificationDeliveryRunner, roleService, userLocaleCache, messageSource);
+                notificationDeliveryRunner, roleService, userLocaleCache, messageSource,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class));
     }
 
     @Test

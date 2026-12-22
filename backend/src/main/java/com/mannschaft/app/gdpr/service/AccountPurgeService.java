@@ -241,7 +241,20 @@ public class AccountPurgeService {
                 // CMP-260822-1243 第2陣: 個人に属する残表（村 pin/nickname を含む）の強消去
                 "shift", "parking", "advertising", "property", "village",
                 // F06.4.1 個人の頑張り記録（私的メモを含む原本・冪等 receipt の強消去）
-                "effortrecord");
+                "effortrecord",
+                // F06.4 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。CMP-261124-0159）
+                "activity",
+                // CMP-261126-1558: 確認通知の下書き（本人の作成フォーム保存）の強消去
+                "confirmabledraft", "member",
+                // CMP-261115-1834: 再開監査の匿名化が未完了なら管理画面から再試行できるようにする。
+                "moduleevent",
+                // CMP-261217-1530: 退会30日後の本名スナップショット匿名化（投稿・コメント・名義切替ログ）。
+                // cms/timeline は既存キー、publicview（コメント・名義切替ログ）と event（イベント主催者）は新設。
+                "publicview", "event",
+                // CMP-261008-1704 高1: 物理削除された利用者が絡む USER のフォロー行を両方向とも削除する。
+                "social",
+                // CMP-261203-1416: 旧公開予算操作台帳の退会者IDを安全条件が揃ってから消去。
+                "shiftbudget");
         LocalDateTime purgeAttemptedAt = LocalDateTime.now();
         purgeTargetDomains.forEach(domain -> {
             AccountPurgeCompletionStatusEntity pending = new AccountPurgeCompletionStatusEntity();

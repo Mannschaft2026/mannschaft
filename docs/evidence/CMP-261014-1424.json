@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1424",
+  "scope": "app",
+  "implementation": {
+    "pr": 5563,
+    "sha": "97d157aaccde3104090ba520ada74af9efa88bbb",
+    "note": "通常キューで2026-12-10 00:42 JSTにmain採用。merge SHA 5b3a23ed9465ef9b220e74ca18b35256fef29eb7。",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48074476665,
+        "baseEvidenceRunIds": [
+          48072930549,
+          48072861923
+        ],
+        "fixPr": 5565,
+        "reason": "日本語証拠パスの引用化と先行リリース画面API一覧の不一致でmainの検査が失敗した。別PRの同時期の同一workflowで失敗ステップ3件が完全一致。日本語パスは#5531、画面API一覧は#5565で修復。"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受付の明示分数をコミット後の通知本体に維持し、実ワーカーが再読込して受信者へ保存する。",
+      "tests": [
+        {
+          "name": "ConfirmableNotificationDraftSendITの実MySQL（明示240/60）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableNotificationDraftSendIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "回ごとに省略・NULLならスコープ設定、次いでシステム既定を使用し、他方の明示分数を失わない。",
+      "tests": [
+        {
+          "name": "ConfirmableNotificationDraftSendIT の片側NULLと片側省略",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/controller/ConfirmableNotificationDraftSendIT.java"
+        },
+        {
+          "name": "ConfirmableNotificationServiceTestの組み合わせ単体試験",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableNotificationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "既存の組織の発信履歴・本人の受信箱・宛先外での非表示を維持する。",
+      "tests": [
+        {
+          "name": "実環境Chromiumの3役",
+          "evidence": "docs/evidence/CMP-261014-1424-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48074476750
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5563",
+      "note": "既存の非同期受付トランザクションの本体分数に限定し、公開API、同期送信は変更していない。"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1424-validation.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1424-validation.md",
+      "note": "自動試験とは別に、3担当が独立した合成ログインとブラウザーで確認。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "非同期受付で明示した個別分数が通知本体で欠落する。",
+      "test": "ConfirmableNotificationServiceTest",
+      "redEvidence": "docs/evidence/CMP-261014-1424-validation.md",
+      "greenEvidence": "docs/evidence/CMP-261014-1424-validation.md"
+    }
+  ]
+}

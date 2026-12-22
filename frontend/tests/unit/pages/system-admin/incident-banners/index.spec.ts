@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import Button from 'primevue/button'
+import DatePicker from 'primevue/datepicker'
+import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import IncidentBannersPage from '~/pages/system-admin/incident-banners/index.vue'
 
 /**
@@ -18,12 +21,13 @@ import IncidentBannersPage from '~/pages/system-admin/incident-banners/index.vue
 
 const fetchList = vi.fn()
 const fetchSuggestions = vi.fn()
+const createBanner = vi.fn()
 
 vi.mock('~/composables/useIncidentBannerAdmin', () => ({
   useIncidentBannerAdmin: () => ({
     fetchList,
     fetchSuggestions,
-    createBanner: vi.fn(),
+    createBanner,
     updateBanner: vi.fn(),
     publishBanner: vi.fn(),
     unpublishBanner: vi.fn(),
@@ -34,7 +38,7 @@ vi.mock('~/composables/useIncidentBannerAdmin', () => ({
 const notificationMock = { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => notificationMock }))
 
-mockNuxtImport('useAuthStore', () => () => ({ isSystemAdmin: true }))
+mockNuxtImport('useAuthStore', () => () => ({ isSystemAdmin: true, loadFromStorage: () => {} }))
 
 beforeAll(async () => {
   fetchList.mockResolvedValue({ data: [], meta: { total: 0 } })
@@ -84,3 +88,45 @@ async function flushMicrotasks() {
     await Promise.resolve()
   }
 }
+
+describe('CMP-260910-1557 インシデント掲示期間', () => {
+  it('いずれかの日時が無効な間は掲示を登録せず、訂正後に1件だけ登録する', async () => {
+    applyDatePickerManualInputFix(DatePicker)
+    fetchList.mockResolvedValue({ data: [], meta: { total: 0 } })
+    fetchSuggestions.mockResolvedValue({ data: [] })
+    createBanner.mockResolvedValue({ data: { id: '1' } })
+    const wrapper = await mountSuspended(IncidentBannersPage)
+    try {
+      const add = wrapper.findAllComponents(Button).find(button => button.props('icon') === 'pi pi-plus')
+      expect(add).toBeDefined()
+      await add!.trigger('click')
+      const [start, end] = wrapper.findAllComponents(DatePicker)
+      const input = end!.get('input')
+      await start!.get('input').setValue('12/30/2030 11:00')
+      await input.setValue('12/31/2030 11:00')
+      await input.setValue('12/31/2030 11:')
+      await input.trigger('blur')
+      const message = input.element.closest('[role="dialog"]')?.querySelector('textarea')
+      expect(message).not.toBeNull()
+      message!.value = '合成掲示'
+      message!.dispatchEvent(new Event('input', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+      const dialog = input.element.closest('[role="dialog"]')!
+      const save = [...dialog.querySelectorAll('button')].find(button => /^(保存|Save)$/.test(button.textContent?.trim() ?? ''))
+      expect(dialog.querySelector('#incident-banner-end-error')?.getAttribute('role')).toBe('alert')
+      expect(save).toBeDefined()
+      expect(save!.disabled).toBe(true)
+      expect(createBanner).not.toHaveBeenCalled()
+
+      await input.setValue('12/31/2030 11:30')
+      expect(save!.disabled).toBe(false)
+      save!.click()
+      await flushMicrotasks()
+      expect(createBanner).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        endsAt: new Date(2030, 11, 31, 11, 30).toISOString(),
+      }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})

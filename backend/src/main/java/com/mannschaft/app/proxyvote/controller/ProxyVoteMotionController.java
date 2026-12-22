@@ -10,6 +10,7 @@ import com.mannschaft.app.proxyvote.dto.MotionRequest;
 import com.mannschaft.app.proxyvote.dto.MotionResponse;
 import com.mannschaft.app.proxyvote.dto.SessionResponse;
 import com.mannschaft.app.proxyvote.dto.StartVoteRequest;
+import com.mannschaft.app.proxyvote.service.ProxyVoteAccessGuard;
 import com.mannschaft.app.proxyvote.service.ProxyVoteAttachmentService;
 import com.mannschaft.app.proxyvote.service.ProxyVoteCommentService;
 import com.mannschaft.app.proxyvote.service.ProxyVoteMotionService;
@@ -50,6 +51,7 @@ public class ProxyVoteMotionController {
     private final ProxyVoteMotionService motionService;
     private final ProxyVoteCommentService commentService;
     private final ProxyVoteAttachmentService attachmentService;
+    private final ProxyVoteAccessGuard accessGuard;
 
 
     /**
@@ -92,6 +94,7 @@ public class ProxyVoteMotionController {
             @PathVariable Long motionId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        accessGuard.requireMotionContentAccess(motionId, SecurityUtils.getCurrentUserId());
         Page<CommentResponse> result = commentService.listComments(
                 motionId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size));
         return ResponseEntity.ok(PagedResponse.of(result.getContent(),
@@ -105,6 +108,7 @@ public class ProxyVoteMotionController {
     @Operation(summary = "コメント投稿")
     public ResponseEntity<ApiResponse<CommentResponse>> createComment(
             @PathVariable Long motionId, @Valid @RequestBody CreateCommentRequest request) {
+        accessGuard.requireMotionContentAccess(motionId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(commentService.createComment(motionId, request, SecurityUtils.getCurrentUserId())));
     }

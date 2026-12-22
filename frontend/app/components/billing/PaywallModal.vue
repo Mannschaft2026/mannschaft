@@ -25,6 +25,7 @@ const store = usePaywallStore()
 const { t } = useI18n()
 const billingApi = useBillingApi()
 const notification = useNotification()
+const { isRouteAvailable } = useRouteAvailability()
 
 /** 二重押下防止（AC-15）。 */
 const submitting = ref(false)
@@ -67,7 +68,11 @@ function close() {
   store.close()
 }
 
+/** プラン一覧への導線を出してよいか。閉鎖中（範囲外）はプラン CTA を出さない（A4-2）。 */
+const canGoToPlans = computed(() => isRouteAvailable('/billing/plans'))
+
 function goToPlans() {
+  if (!isRouteAvailable('/billing/plans')) return
   store.close()
   navigateTo('/billing/plans')
 }
@@ -150,6 +155,7 @@ function onPrimaryClick() {
         @click="close"
       />
       <Button
+        v-if="canAddon || canGoToPlans"
         :label="primaryLabel"
         :icon="canAddon ? undefined : 'pi pi-arrow-right'"
         :loading="submitting"

@@ -1,0 +1,70 @@
+# CMP-261124-0159 PR-W6 サービス履歴（F07.1）。権限あり=既存の認可どおり、権限なし=部外者と同一応答（403 COMMON_002）。
+# 詳細系（{id} は本ハーネスがチーム ID へ置換するため、そのチームに存在しない ID）は、門を通った 3 区分が既存どおり 404
+# （認可を存在確認より先に行うので、権限なしの区分は 404 でなく部外者と同一の 403）。機能設定は IT が行を用意する。
+package: service
+routes:
+  - id: R-service-1
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records/export
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-2
+    method: GET
+    path: /api/v1/teams/{teamId}/members/{userId}/service-history
+    params: { userId: "1" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-3
+    method: GET
+    path: /api/v1/teams/{teamId}/members/{userId}/service-history/summary
+    params: { userId: "1" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-4
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records/{id}
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404
+  - id: R-service-5
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-6
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records/settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-7
+    method: GET
+    path: /api/v1/teams/{teamId}/service-record-fields
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-service-8
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records/templates/{id}
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404
+  - id: R-service-9
+    method: GET
+    path: /api/v1/teams/{teamId}/service-records/templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW

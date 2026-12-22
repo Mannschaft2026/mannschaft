@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261203-1520",
+  "scope": "app",
+  "implementation": {
+    "pr": 5226,
+    "sha": "de795a622fcbff74c17c01305b732bb54ba726ee"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1520-BE",
+      "description": "受益者の適格喪失で会費契約を期末解約し、スキップからの再開は受益者スコープ適格を確認して非適格を拒否する。通知の遷移先・文言も固定",
+      "tests": [
+        {
+          "name": "MembershipEligibilityLossIT（実DB）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/MembershipEligibilityLossIT.java"
+        },
+        {
+          "name": "MembershipSubscriptionEndingGateContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/MembershipSubscriptionEndingGateContractIT.java"
+        },
+        {
+          "name": "MembershipNotificationLinksTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/MembershipNotificationLinksTest.java"
+        },
+        {
+          "name": "MembershipEligibilityLossMessagesTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/MembershipEligibilityLossMessagesTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1520-FE",
+      "description": "FE: 契約一覧・加入画面が期末終了・再加入の事前案内を表示し、文言が6言語で揃う",
+      "tests": [
+        {
+          "name": "subscriptions.spec.ts",
+          "evidence": "frontend/tests/unit/pages/me/payments/subscriptions.spec.ts"
+        },
+        {
+          "name": "subscribe.spec.ts",
+          "evidence": "frontend/tests/unit/pages/payments/subscribe.spec.ts"
+        },
+        {
+          "name": "eligibility-loss-locale-parity.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/eligibility-loss-locale-parity.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47146214582 },
+    { "runId": 47146214532 },
+    { "runId": 47146214748 },
+    { "runId": 47146214797 },
+    { "runId": 47146214513 },
+    { "runId": 47146214703 },
+    { "runId": 47146214572 },
+    { "runId": 47146214528 },
+    { "runId": 47146214776 },
+    { "runId": 47146214592 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5226"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1520-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261203-1520-exploratory.md"
+    }
+  },
+  "regressions": []
+}

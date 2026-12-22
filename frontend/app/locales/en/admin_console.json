@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "Access denied",
-      "accessDeniedBody": "Administrator privileges are required"
+      "accessDeniedBody": "Administrator privileges are required",
+      "scopeSwitchFailedTitle": "Could not switch the scope",
+      "scopeSwitchFailedBody": "Your membership information could not be loaded, so the page and any unsaved input were kept as they are. Please wait a moment and try again"
     },
     "error": {
       "fetchFailedTitle": "Failed to load permissions",
@@ -63,6 +65,7 @@
       "admin": "Admin",
       "backToMember": "Back to member view",
       "openConsole": "Open admin console",
+      "widgetListFetchFailed": "Could not load the admin widget list. Some cards cannot be shown.",
       "widgets": {
         "approvals": "Approvals",
         "console": "Admin console",
@@ -127,7 +130,83 @@
       }
     },
     "settingsHub": {
-      "readOnly": "View only. Only an administrator can edit these labels."
+      "readOnly": "View only. Only an administrator can edit these labels.",
+      "empty": "There are no admin menu items available to you.",
+      "groups": {
+        "operations": "Operations",
+        "communication": "Communication & public",
+        "members": "Members",
+        "money": "Payments",
+        "facility": "Facilities"
+      },
+      "scopeIdUnresolved": {
+        "title": "Some admin menu items could not be shown",
+        "message": "We could not confirm the ID of this team or organization from your memberships, so links to admin pages are hidden. Please try again later."
+      },
+      "modulesLoadError": {
+        "title": "Some admin menu items cannot be shown",
+        "message": "We could not load which features are enabled, so links to feature-dependent settings are hidden. Please try again."
+      }
+    },
+    "personReports": {
+    "destination": "Destination",
+    "platform": "Platform",
+    "loading": "Loading",
+    "retry": "Retry",
+    "rateLimited": "Report limit reached. Please try again later.",
+    "rateLimitedSeconds": "Report limit reached. Try again in about {seconds} seconds.",
+    "conflict": "Another administrator updated this report. Reload and try again.",
+    "contentTab": "Content reports",
+    "personTab": "Person reports",
+
+      "title": "Person reports",
+      "description": "Review and handle reports",
+      "report": "Report person",
+      "privacy": "Do not include identifying information in the details.",
+      "emptyScopes": "No shared scopes are available.",
+      "scope": "Recipient",
+      "reason": "Reason",
+      "details": "Details",
+      "submit": "Submit",
+      "sent": "Report submitted.",
+      "duplicate": "An open report already exists.",
+      "unavailable": "The target or membership is no longer available.",
+      "error": "The action failed. Please try again.",
+      "empty": "No reports.",
+      "block": "Block",
+      "blocked": "Already blocked",
+      "blockFailed": "Block failed. The report outcome was not updated.",
+      "blockWarning": "Blocking removes this person from this scope.",
+      "resolve": "Resolve",
+      "dismiss": "Dismiss",
+      "reasons": {
+        "SPAM": "Spam",
+        "HARASSMENT": "Harassment",
+        "INAPPROPRIATE": "Inappropriate",
+        "VIOLENCE": "Violence",
+        "MISINFORMATION": "Misinformation",
+        "COPYRIGHT": "Copyright",
+        "OTHER": "Other"
+      },
+      "recordFailedAfterBlock": "The person is blocked, but the report outcome was not saved. Retry only the outcome.",
+      "previous": "Previous page",
+      "next": "Next page",
+      "scopeTypes": {
+        "TEAM": "Team",
+        "ORGANIZATION": "Organization"
+      },
+      "statuses": {
+        "OPEN": "Open",
+        "RESOLVED": "Resolved",
+        "DISMISSED": "Dismissed",
+        "WITHDRAWN": "Closed after withdrawal"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "Some admin menu items cannot be shown",
+        "message": "We could not load your memberships, so links to admin pages are hidden. Please try again."
+      }
     }
   },
   "deletedTeams": {

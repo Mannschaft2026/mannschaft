@@ -21,6 +21,8 @@ interface CalendarEntryRaw {
     // 同上の「どの優先順位で決まったか」（§4.3.2 の共通4値）。
     // LAYER_AUTO のときだけ color がそのスコープの自動色（§3.3）そのものである。
     colorSource?: string | null
+    // 最終表示色と独立した、BE 解決済みのスコープ自動色（§3.3/§5.2.1）。
+    scopeAutoColor?: string | null
   }
   time: { startAt: string; endAt: string; allDay: boolean }
   scope: { scopeType: string; scopeId: string; scopeName: string | null; scopeIconUrl: string | null; scopeSlug?: string | null }
@@ -57,6 +59,8 @@ export interface CalEvent extends CalendarEventItem {
    * そのスコープの自動色（§3.3）そのものであり、フォールバックチップの色として使える。
    */
   colorSource?: string
+  /** フォールバックチップ用の、BE 解決済みスコープ自動色。 */
+  scopeAutoColor?: string | null
 }
 
 export interface ScopeOption {
@@ -321,6 +325,7 @@ export function resolveCalendarScopeRouteId(scope: CalendarEntryRaw['scope']): s
 
 export function useMyCalendarData() {
   const scheduleApi = useScheduleApi()
+  const extendedScopeOpen = useExtendedScopeOpen()
   const ganttApi = useTodoGantt()
   const { buildDayStartStr, buildDayEndStr } = useDatetime()
   const errorHandler = useErrorHandler()
@@ -444,6 +449,7 @@ export function useMyCalendarData() {
         // 未デプロイ環境等で content.color が来ない場合のみ null へフォールバックする（明示的な劣化）。
         color: e.content?.color ?? null,
         colorSource: e.content?.colorSource ?? undefined,
+        scopeAutoColor: e.content?.scopeAutoColor ?? null,
         isPersonal: false,
         scopeType: e.scope?.scopeType ?? '',
         // P1修繕: scopeId は必ずレイヤー API と同じ「数値ID文字列」にする（フィルタ照合用）。
@@ -479,6 +485,7 @@ export function useMyCalendarData() {
         color: t.priority === 'HIGH' ? '#f97316'
           : t.priority === 'LOW' ? '#22c55e'
           : '#3b82f6',
+        scopeAutoColor: t.scopeAutoColor ?? null,
         isPersonal: t.scopeType === 'PERSONAL',
         scopeType: t.scopeType,
         // TODO は元々レイヤー API と同じ数値IDを持つ（MyCalendarTodo.scopeId: number）。
@@ -556,8 +563,11 @@ export function useMyCalendarData() {
         // P2修繕: 障害から回復した。劣化モード（フィルタなしの全件表示）を解除し、
         // 通常の初期選択（hidden=false 全選択）へ復帰する。
         layersDegraded.value = false
-        selectedScopes.value = layers.value.filter((l) => !l.hidden).map((l) => layerKey(l.scopeType, l.scopeId))
+        selectedScopes.value = []
       }
+      // CMP-260901-1247: レイヤーの表示/非表示はサーバーの hidden が正本（§6.4）。
+      // 取得のたびにサーバー値で選択を上書きする（localStorage のキャッシュより常にサーバーが勝つ）。
+      applyServerHiddenToSelection()
       return true
     }
     catch (e) {
@@ -639,53 +649,35 @@ export function useMyCalendarData() {
     return layerKey(ext.scopeType ?? '', ext.scopeId ?? '')
   }
 
-  /**
-   * フォールバックチップの色を決める（§5.2.1 は「§3.3 の自動色」を要求する）。
-   *
-   * **FE で自動色を算出してはならない**（§3.3「FE 側にハッシュ実装を持たない」）。
-   * そこで、そのスコープの予定のうち **`colorSource === 'LAYER_AUTO'`** のもの、すなわち
-   * BE が自動色そのものを載せて返した予定の色を採る。これは BE 由来の自動色であり、
-   * §5.2.1 の要求と §3.3 の禁止を同時に満たす唯一の経路である。
-   *
-   * **限界（設計書の要求を完全には満たせない）**: そのスコープの予定が全て予定自身の色
-   * （`SCHEDULE`）やカテゴリ色（`CATEGORY`）で塗られている場合、応答のどこにも
-   * そのスコープの自動色は載っていない（`/my/calendar` は解決済み色と由来しか返さず、
-   * 自動色を別フィールドで返さない。`/me/calendar-layers` は所属スコープしか返さず、
-   * フォールバックは定義上そこに現れない）。その場合は**予定の色を借りず中立色を使う** —
-   * 予定色やカテゴリ色をチップ色に流用すると「チップの色＝そのレイヤーの色」という
-   * 読みが崩れ、レイヤー色と食い違う嘘になるためである。
-   * 恒久解は BE 応答に自動色（またはフォールバックスコープを含むレイヤー行）を載せること
-   * であり、別工程・別 PR の範囲。
-   */
-  function fallbackChipColor(key: string): string {
-    for (const e of extendedEvents.value) {
-      if (eventLayerKey(e) !== key) continue
-      if (e.colorSource === 'LAYER_AUTO' && e.color) return e.color
-    }
-    return FALLBACK_CHIP_COLOR
-  }
-
+  /** BE の独立自動色を一巡で集約する。旧応答のみ LAYER_AUTO 色、中立色の順に劣化させる。 */
   const fallbackScopeOptions = computed<ScopeOption[]>(() => {
     if (!layersLoaded.value) return []
-    const seen = new Set<string>()
-    const result: ScopeOption[] = []
+    const scopes = new Map<string, { option: ScopeOption; autoColor?: string; legacyColor?: string }>()
     for (const e of extendedEvents.value) {
       const key = eventLayerKey(e)
-      if (key === PERSONAL_KEY || layerKeySet.value.has(key) || seen.has(key)) continue
-      seen.add(key)
-      result.push({
-        label: e.scopeName ?? t('schedule.calendar.layer.unknown'),
-        value: key,
-        scopeType: e.scopeType ?? '',
-        scopeId: e.scopeId ?? '',
-        // §6.4: フォールバックチップも通常チップと同じ見た目（色ドット＋名前）で並べる。
-        // 色は BE 由来の自動色のみを採用する（上記 fallbackChipColor の限界コメント参照）。
-        // 色変更は開かない（isFallback）。
-        color: fallbackChipColor(key),
-        isFallback: true,
-      })
+      if (key === PERSONAL_KEY || layerKeySet.value.has(key)) continue
+      let scope = scopes.get(key)
+      if (!scope) {
+        scope = {
+          option: {
+            label: e.scopeName ?? t('schedule.calendar.layer.unknown'),
+            value: key,
+            scopeType: e.scopeType ?? '',
+            scopeId: e.scopeId ?? '',
+            // §6.4: フォールバックは表示／非表示のみで、色変更を開かない。
+            isFallback: true,
+          },
+        }
+        scopes.set(key, scope)
+      }
+      // 後続イベントの明示自動色も拾い、旧 LAYER_AUTO 色より優先する。
+      if (e.scopeAutoColor && !scope.autoColor) scope.autoColor = e.scopeAutoColor
+      if (e.colorSource === 'LAYER_AUTO' && e.color && !scope.legacyColor) scope.legacyColor = e.color
     }
-    return result
+    return Array.from(scopes.values(), ({ option, autoColor, legacyColor }) => ({
+      ...option,
+      color: autoColor ?? legacyColor ?? FALLBACK_CHIP_COLOR,
+    }))
   })
 
   /** レイヤー一覧（BE 由来・予定の有無に依存しない）＋フォールバックチップ（§5.1/§5.2.1）。 */
@@ -722,6 +714,8 @@ export function useMyCalendarData() {
       // §6.2/AC-21: id は reflection 行で衝突する（id=null/-1）ため uniqueKey でルックアップする。
       const ext = eventsByUniqueKey.value.get(e.uniqueKey)
       if (!ext) return false
+      // 振り返り（reflection）は範囲外の機能の印。閉鎖中・閉鎖状態が未取得の間は出さない（押しても遷移先が無い死に導線になるため。A4-2）
+      if (ext.isReflection && !extendedScopeOpen.value) return false
       // P2修繕: レイヤー取得が初回から失敗し選択肢を組み立てられない間は、フィルタを掛けず
       // 全件表示に劣化させる。「レイヤーが読めない＝予定も一切見えない」を再発させないため。
       if (layersDegraded.value) return true
@@ -729,15 +723,111 @@ export function useMyCalendarData() {
     }) : [],
   )
 
+  /**
+   * CMP-260901-1247: レイヤーごとの hidden 保存の進行状態（§6.4）。
+   * - `confirmed`: サーバーが最後に確認した hidden（PATCH 応答・送信前のレイヤー一覧の値）
+   * - `desired`: 利用者の最後の操作が求める hidden
+   * - `inFlight`: このレイヤーの PATCH を送信中か
+   *
+   * 同じレイヤーへの PATCH は**同時に1本しか送らない**。送信中に操作が重なったら `desired`
+   * だけを更新し、応答を受けてから最新の `desired` を送り直す。これにより、連打しても
+   * 要求がサーバーへ届く順序が入れ替わらず、**最後の操作が必ずサーバーに残る**。
+   * 保存が終わった（confirmed === desired になった）レイヤーはここから消す。
+   */
+  const hiddenSync = new Map<string, { confirmed: boolean, desired: boolean, inFlight: boolean }>()
+
+  /** 選択配列の中で1キーだけ表示／非表示を変える（他のキーと並び順は保つ）。 */
+  function setKeySelected(key: string, visible: boolean): void {
+    const has = selectedScopes.value.includes(key)
+    if (visible && !has) selectedScopes.value = [...selectedScopes.value, key]
+    else if (!visible && has) selectedScopes.value = selectedScopes.value.filter((v) => v !== key)
+  }
+
+  /**
+   * サーバーの hidden（正本）を表示選択へ反映する（§6.4・CMP-260901-1247）。
+   * レイヤー一覧にあるキーは `hidden=false` なら表示・`true` なら非表示にする。
+   * ただし保存中（hiddenSync にある）レイヤーは、利用者の最後の操作（desired）を優先する
+   * — 送信中の値を古い一覧で巻き戻さないため。レイヤー一覧に無いキー（フォールバックチップ・
+   * §5.2.1）はサーバーに保存先が無いので、端末内の選択をそのまま残す。
+   */
+  function applyServerHiddenToSelection(): void {
+    const keys = new Set(layers.value.map((l) => layerKey(l.scopeType, l.scopeId)))
+    const visibleLayerKeys = layers.value
+      .filter((l) => {
+        const pending = hiddenSync.get(layerKey(l.scopeType, l.scopeId))
+        return pending ? !pending.desired : !l.hidden
+      })
+      .map((l) => layerKey(l.scopeType, l.scopeId))
+    const others = selectedScopes.value.filter((v) => !keys.has(v))
+    selectedScopes.value = [...visibleLayerKeys, ...others]
+  }
+
+  /** 送信中でなければ、このレイヤーの hidden を最新の desired までサーバーへ送る。 */
+  async function flushLayerHidden(layer: CalendarLayerView): Promise<void> {
+    const key = layerKey(layer.scopeType, layer.scopeId)
+    const state = hiddenSync.get(key)
+    if (!state || state.inFlight) return
+    state.inFlight = true
+    try {
+      while (state.desired !== state.confirmed) {
+        const sending = state.desired
+        try {
+          const res = await scheduleApi.updateMyCalendarLayer(
+            layer.scopeType as CalendarLayerScopeType, layer.scopeId, { hidden: sending },
+          )
+          const updated = normalizeLayer(res.data as unknown as CalendarLayerRaw)
+          state.confirmed = updated.hidden
+          replaceLayer(updated)
+        }
+        catch (e) {
+          // 見た目だけ切り替わったままにしない: サーバーが最後に確認した値へ戻し、エラーを表示する。
+          // 送信待ちの後続操作も破棄する（失敗した操作の上に積んだ操作を黙って送らない）。
+          state.desired = state.confirmed
+          setKeySelected(key, !state.confirmed)
+          reportLayerError(e, 'useMyCalendarData.setLayerHidden')
+          return
+        }
+      }
+    }
+    finally {
+      state.inFlight = false
+      if (state.desired === state.confirmed) hiddenSync.delete(key)
+    }
+  }
+
+  /**
+   * 表示選択を置き換える（チップのクリック・MultiSelect・「表示する」ボタンの共通入口）。
+   *
+   * CMP-260901-1247: レイヤー一覧にあるレイヤーの表示が変わったら、その場で `hidden` を
+   * PATCH で保存する（§4.4。`hidden` だけを送るので色設定は保たれる）。画面は即座に切り替え、
+   * 保存に失敗したらそのレイヤーだけ元に戻してエラーを表示する。
+   * フォールバックチップ（レイヤー一覧に無いキー）はサーバーに保存先が無いため端末内だけで切り替える。
+   * 劣化モード中は選択肢自体が無いので保存しない。
+   */
+  function setSelectedScopes(vals: string[]): void {
+    const before = new Set(selectedScopes.value)
+    const after = new Set(vals)
+    selectedScopes.value = [...vals]
+    if (layersDegraded.value || !layersLoaded.value) return
+    for (const l of layers.value) {
+      const key = layerKey(l.scopeType, l.scopeId)
+      if (before.has(key) === after.has(key)) continue
+      const hidden = !after.has(key)
+      const state = hiddenSync.get(key)
+      if (state) state.desired = hidden
+      else hiddenSync.set(key, { confirmed: l.hidden, desired: hidden, inFlight: false })
+      void flushLayerHidden(l)
+    }
+  }
+
   function toggleScope(value: string) {
-    const idx = selectedScopes.value.indexOf(value)
-    if (idx >= 0) selectedScopes.value = selectedScopes.value.filter((_, i) => i !== idx)
-    else selectedScopes.value = [...selectedScopes.value, value]
+    if (selectedScopes.value.includes(value)) setSelectedScopes(selectedScopes.value.filter((v) => v !== value))
+    else setSelectedScopes([...selectedScopes.value, value])
   }
 
   const multiSelectScopes = computed({
     get: () => [...selectedScopes.value],
-    set: (vals: string[]) => { selectedScopes.value = vals },
+    set: (vals: string[]) => { setSelectedScopes(vals) },
   })
 
   /**
@@ -816,6 +906,11 @@ export function useMyCalendarData() {
             // P2修繕: 復元前にfallbackを自動選択すると、明示的に外したキーまで復活する。
             const parsedKnown = Array.isArray(parsed) ? undefined : parsed.knownFallbackKeys
             knownFallbackKeys.value = new Set(Array.isArray(parsedKnown) ? parsedKnown.filter((v): v is string => typeof v === 'string') : [])
+            // CMP-260901-1247: localStorage の selected は表示を速めるためのキャッシュに留める。
+            // レイヤー一覧が取れていれば、レイヤーの表示/非表示はサーバーの hidden で上書きする
+            // （キャッシュとサーバーが食い違ったらサーバーが勝つ。他端末での変更はここで反映される）。
+            // 旧データ（localStorage にだけ残る非表示）はサーバーへ移行しない — 理由は §6.4。
+            if (layersLoaded.value) applyServerHiddenToSelection()
             return
           }
         }
@@ -989,7 +1084,7 @@ export function useMyCalendarData() {
     setLayerColor, resetLayerColor,
     currentYear, currentMonth, events, loading, calendarLoading, loadError, loadEvents, refresh, onPrevMonth, onNextMonth, goToToday, navigateTo,
     extendedEvents, todosFailed, availableScopes, allScopeOptions, selectedScopes, filteredEvents,
-    toggleScope, multiSelectScopes, initStorage, initialize,
+    toggleScope, multiSelectScopes, setSelectedScopes, initStorage, initialize,
     layers, layersLoaded, layersFailed, layersDegraded, loadLayers, view,
   }
 }

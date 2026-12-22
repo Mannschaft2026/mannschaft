@@ -1,10 +1,16 @@
 package com.mannschaft.app.common.migration;
 
+import com.mannschaft.app.cms.migration.FlywayBlogPostSharesDropMigrationTest;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.EncryptionServiceHolder;
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.recruitment.RecruitmentNoShowWaiverFlywayAssertions;
 import com.mannschaft.app.common.entity.UuidV7Entity;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
 import com.mannschaft.app.circulation.RecipientStatus;
 import com.mannschaft.app.circulation.entity.CirculationRecipientEntity;
+import com.mannschaft.app.school.entity.FamilyAttendanceNoticeEntity;
+import com.mannschaft.app.school.entity.FamilyNoticeType;
 import com.mannschaft.app.committee.entity.CommitteeDistributionLogEntity;
 import com.mannschaft.app.committee.entity.ConfirmationMode;
 import com.mannschaft.app.committee.entity.DistributionScope;
@@ -18,6 +24,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.hibernate.Session;
 import org.hibernate.SessionFactory;
+import org.hibernate.Transaction;
 import org.hibernate.boot.Metadata;
 import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
@@ -56,9 +63,11 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -71,6 +80,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -133,6 +144,10 @@ class FlywayFromScratchMigrationTest {
 
     /** Entity 走査の起点パッケージ。 */
     private static final String ENTITY_BASE_PACKAGE = "com.mannschaft.app";
+    private static final Pattern MYSQL_VARCHAR_COLUMN_TYPE =
+            Pattern.compile("^varchar\\s*\\(\\s*(\\d+)\\s*\\)$");
+    private static final Pattern MAPPED_VARCHAR_SQL_TYPE =
+            Pattern.compile("^varchar\\s*\\(\\s*(\\d+)\\s*\\)", Pattern.CASE_INSENSITIVE);
 
     /**
      * <b>既知の未返済ドリフト台帳 — 空であること（2026-09-29 全額返済・CMP-260924-0010）</b>
@@ -223,8 +238,23 @@ class FlywayFromScratchMigrationTest {
         }
     }
 
+    /**
+     * CMP-261008-1407: シフト4表の version を INT UNSIGNED → BIGINT へ移す migration の前後を検証する Callback。
+     * 初回 migrate（fresh DB）の証拠だけを持つ。コンテナ起動ごとに証拠を捨てる。
+     */
+    private static final ShiftVersionBigintMigrationFixture SHIFT_VERSION_FIXTURE = new ShiftVersionBigintMigrationFixture();
+
+    /**
+     * CMP-261216-1649 AC-60b・60c: 共有の表の DROP の直前と直後で発火する Callback。直前に共有の行を入れ、直後に表・制約・索引が
+     * 消えて親の記事が変わらないことを確かめる。初回 migrate（fresh DB）の証拠だけを持つ。コンテナ起動ごとに証拠を捨てる。
+     */
+    private static final FlywayBlogPostSharesDropMigrationTest.Fixture SHARE_TABLE_DROP_FIXTURE =
+            new FlywayBlogPostSharesDropMigrationTest.Fixture();
+
     @BeforeAll
     void startContainer() {
+        SHIFT_VERSION_FIXTURE.resetForContainer();
+        SHARE_TABLE_DROP_FIXTURE.resetForContainer();
         MYSQL.start();
     }
 
@@ -274,9 +304,13 @@ class FlywayFromScratchMigrationTest {
      * <p>本テストはそこで、Hibernate 自身が構築した {@link Metadata}
      * （＝ Spring Boot と同じ {@link CamelCaseToUnderscoresNamingStrategy} /
      * {@link SpringImplicitNamingStrategy} を適用した、権威ある物理名）を使い、
-     * <b>テーブル・列の「存在」だけ</b>を全件突き合わせる。
-     * これは本番を壊す事故（{@code Unknown column}）を過不足なく捕らえつつ、
-     * 型ノイズを持ち込まず、違反を一度に全件列挙できる。</p>
+     * <b>テーブル・列の存在と、実スキーマで VARCHAR と判明した列の長さ</b>を全件突き合わせる。
+     * VARCHAR 長は Entity の {@link Column#getLength()} が実 VARCHAR 長を超える場合だけ違反とする。
+     * CHAR / TEXT / ENUM 等は長さ比較の対象外だが、型が未取得・解釈不能な場合は診断する。</p>
+     *
+     * <p>CMP-260930-2313 の長さ照合は、既存の {@code Namespace → Table → Column} 物理表巡回が持つ
+     * effective metadata の範囲に限る。将来の複数宣言の最大長保証や別の Value walker は行わない。
+     * 同一物理列の宣言集約等、現在の巡回で表現できない範囲はこの番人の保証外である。</p>
      *
      * <h2>Spring コンテキストは起動しない</h2>
      * <p>{@code MetadataSources} を直接組み立てるため {@code @SpringBootTest} は不要。
@@ -286,11 +320,94 @@ class FlywayFromScratchMigrationTest {
      */
     @Test
     @Order(2)
-    @DisplayName("全Entityのマッピング列がFlyway実スキーマに存在する（Unknown column 事故の番人）")
+    @DisplayName("返金 enum の読取先行表は Flyway 適用後に空で読める")
+    void refundApprovalReadFirstTablesStartEmpty() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+             Statement statement = connection.createStatement()) {
+            try (var rows = statement.executeQuery("SELECT status FROM member_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+            try (var rows = statement.executeQuery("SELECT status, fee_bearer FROM escrow_refund_attempts")) {
+                assertThat(rows.next()).isFalse();
+            }
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("C09 AC-16: Flywayスキーマで免除の制約と読み取り範囲を限定する実行計画を確認する")
+    void validatesRecruitmentWaiverSchemaAndPlans() throws SQLException {
+        migrateFromScratch();
+        try (Connection connection = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            RecruitmentNoShowWaiverFlywayAssertions.verify(connection);
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("CMP-261021-1328: フレンドのペア一意制約と操作の所有・期限条件")
+    void friendFollowOperationSchemaPreservesPairAndOperationConstraints() throws SQLException {
+        migrateFromScratch();
+        try (Connection conn = connect();
+             var pair = conn.prepareStatement("""
+                     INSERT INTO team_friend_pair_states
+                          (id, team_a_id, team_b_id, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """);
+             var invalidOperation = conn.prepareStatement("""
+                     INSERT INTO team_friend_follow_operations
+                          (id, pair_state_id, actor_user_id, a_to_b, cancel_generation, created_follow,
+                           expires_at, created_at, updated_at)
+                     VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 1, TRUE, 0, TRUE,
+                             UTC_TIMESTAMP(6) + INTERVAL 15 MINUTE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                     """)) {
+            conn.setAutoCommit(false);
+            try {
+                String pairId = UUID.randomUUID().toString();
+                pair.setString(1, pairId);
+                pair.setLong(2, 902801);
+                pair.setLong(3, 902802);
+                assertThat(pair.executeUpdate()).isEqualTo(1);
+                pair.setString(1, UUID.randomUUID().toString());
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("uk_team_friend_pair_state");
+                pair.setLong(2, 902803);
+                assertThatThrownBy(pair::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_pair_state_order");
+                invalidOperation.setString(1, UUID.randomUUID().toString());
+                invalidOperation.setString(2, pairId);
+                assertThatThrownBy(invalidOperation::executeUpdate).isInstanceOf(SQLException.class)
+                        .hasMessageContaining("chk_team_friend_follow_operation_created");
+
+                try (var st = conn.createStatement();
+                     var indexes = st.executeQuery("""
+                             SELECT COLUMN_NAME FROM information_schema.STATISTICS
+                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'team_friend_follow_operations'
+                                AND INDEX_NAME = 'idx_team_friend_follow_operation_expiry'
+                              ORDER BY SEQ_IN_INDEX
+                             """)) {
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("expires_at");
+                    assertThat(indexes.next()).isTrue();
+                    assertThat(indexes.getString("Column_name")).isEqualTo("id");
+                    assertThat(indexes.next()).isFalse();
+                }
+            } finally {
+                conn.rollback();
+            }
+        }
+    }
+
+    @Test
+    @Order(2)
+    @DisplayName("全Entityのマッピング列の存在とVARCHAR長がFlyway実スキーマと一致する")
     void 全Entityのマッピング列がFlywayスキーマに存在する() throws Exception {
         // given: Flyway 実スキーマ（単独実行にも耐えるよう冪等に再適用。適用済みなら no-op）
         migrateFromScratch();
         Map<String, Set<String>> actualSchema = readActualSchema();
+        Map<String, Map<String, String>> actualTypes = readActualColumnTypes();
 
         StandardServiceRegistry registry = buildServiceRegistry();
         try {
@@ -298,35 +415,61 @@ class FlywayFromScratchMigrationTest {
 
             // when: Entity 由来の物理テーブル / 列を実スキーマと突き合わせる
             List<String> violations = new ArrayList<>();
+            int entityCount = metadata.getEntityBindings().size();
+            int physicalTableCount = 0;
+            int mappedColumnCount = 0;
+            int actualVarcharColumnCount = 0;
             for (Namespace namespace : metadata.getDatabase().getNamespaces()) {
                 for (org.hibernate.mapping.Table table : namespace.getTables()) {
                     // @Subselect / ビューマッピング（例: RepairFundBalanceView）は実テーブルではない
                     if (!table.isPhysicalTable()) {
                         continue;
                     }
+                    physicalTableCount++;
                     String tableName = table.getName().toLowerCase(Locale.ROOT);
                     Set<String> actualColumns = actualSchema.get(tableName);
                     if (actualColumns == null) {
                         violations.add(tableName + " … テーブルが Flyway スキーマに存在しない");
-                        continue;
                     }
                     for (Column column : table.getColumns()) {
+                        mappedColumnCount++;
                         String key = tableName + "." + column.getName().toLowerCase(Locale.ROOT);
-                        if (!actualColumns.contains(column.getName().toLowerCase(Locale.ROOT))
+                        if (actualColumns != null
+                                && !actualColumns.contains(column.getName().toLowerCase(Locale.ROOT))
                                 && !KNOWN_UNPAID_DRIFT.contains(key)) {
                             violations.add(key);
+                        }
+                        String actualType = actualTypes.getOrDefault(tableName, Map.of()).get(
+                                column.getName().toLowerCase(Locale.ROOT));
+                        if (actualType != null && actualType.trim().toLowerCase(Locale.ROOT).startsWith("varchar")) {
+                            actualVarcharColumnCount++;
+                        }
+                        String varcharViolation = varcharLengthViolation(key, column, actualType, metadata);
+                        if (varcharViolation != null) {
+                            violations.add(varcharViolation);
                         }
                     }
                 }
             }
 
+            System.out.println("[CMP2313] effective metadata inventory: entities=" + entityCount
+                    + ", physicalTables=" + physicalTableCount
+                    + ", mappedColumns=" + mappedColumnCount
+                    + ", actualVarcharColumns=" + actualVarcharColumnCount);
+
             // then: 凍結済みの既知ドリフト以外は 1 件も存在しない
             if (!violations.isEmpty()) {
                 violations.sort(String::compareTo);
                 StringBuilder sb = new StringBuilder();
-                sb.append("Entity がマップしている列 / テーブルが Flyway スキーマに存在しません。\n")
+                sb.append("Entity metadata と Flyway 実スキーマの存在 / VARCHAR 長が一致しません。\n")
                   .append("Flyway で構築した環境（本番・staging・新規開発環境）では Hibernate が\n")
-                  .append("存在しない列を含む SQL を発行し、Unknown column で当該ドメインの API が全滅します。\n")
+                  .append("存在しない列による Unknown column や VARCHAR 長不足による Data too long で\n")
+                  .append("当該ドメインの API が失敗します。\n")
+                  .append("VARCHAR 長違反は Entity 宣言長が実 DB 長を超えた列、または長さを解釈できない列です。\n")
+                  .append("CMP-260930-2313 effective metadata 棚卸し: entities=").append(entityCount)
+                  .append(", physicalTables=").append(physicalTableCount)
+                  .append(", mappedColumns=").append(mappedColumnCount)
+                  .append(", actualVarcharColumns=").append(actualVarcharColumnCount).append("\n")
                   .append("対処は次のいずれか（ドメインの設計判断）:\n")
                   .append("  (a) Flyway に ALTER TABLE ... ADD COLUMN の migration を追加する\n")
                   .append("      （採番規約は CLAUDE.md / backend/.claudecode.md §18）\n")
@@ -338,6 +481,10 @@ class FlywayFromScratchMigrationTest {
                 }
                 fail(sb.toString());
             }
+            assertThat(entityCount).as("CMP-260930-2313: Entity metadata を走査している").isPositive();
+            assertThat(physicalTableCount).as("CMP-260930-2313: 物理 Table metadata を走査している").isPositive();
+            assertThat(mappedColumnCount).as("CMP-260930-2313: Column metadata を走査している").isPositive();
+            assertThat(actualVarcharColumnCount).as("CMP-260930-2313: 実VARCHAR列を比較している").isPositive();
         } finally {
             StandardServiceRegistryBuilder.destroy(registry);
         }
@@ -822,6 +969,283 @@ class FlywayFromScratchMigrationTest {
     }
 
     // ==================================================================
+    // CMP-260930-2313: VARCHAR 長 guard の比較単位テスト
+    // ==================================================================
+    @Test
+    @DisplayName("CMP-260930-2313: 宣言長より短い実VARCHARを検出する")
+    void varcharLengthGuardは宣言長より短い実DB長を違反にする() {
+        Column column = new Column("fixture_column");
+        column.setLength(10L);
+
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "varchar(9)"))
+                .as("Entity宣言長10より短い実VARCHAR長9は違反")
+                .isEqualTo("fixture_table.fixture_column … Entity effective VARCHAR length 10 / DB VARCHAR length 9");
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "varchar(10)"))
+                .as("同じ長さは違反でない")
+                .isNull();
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "varchar(11)"))
+                .as("DB側が長い場合は違反でない")
+                .isNull();
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "char(10)"))
+                .as("実DBがVARCHARでない列は対象外")
+                .isNull();
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "text"))
+                .as("TEXT列は対象外")
+                .isNull();
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "enum('a','b')"))
+                .as("ENUM列は対象外")
+                .isNull();
+        Column unknownLength = new Column("fixture_column");
+        unknownLength.setLength((Long) null);
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", unknownLength, "varchar(10)"))
+                .as("VARCHAR列のEntity length nullはkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … Entity effective VARCHAR length が未解決 (null)");
+        Column nonPositiveLength = new Column("fixture_column");
+        nonPositiveLength.setLength(0L);
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", nonPositiveLength, "varchar(10)"))
+                .as("VARCHAR列のEntity長0はkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … Entity effective VARCHAR length が未解決 (0)");
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "varchar(?)"))
+                .as("不正なVARCHAR表記はkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … DB COLUMN_TYPE を解釈できない (varchar(?))");
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "varchar(0)"))
+                .as("0長のVARCHARはkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … DB VARCHAR 長が不正 (0)");
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, null))
+                .as("型未取得はkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … DB COLUMN_TYPE が未取得");
+        assertThat(varcharLengthViolation("fixture_table.fixture_column", column, "  "))
+                .as("空の型はkey付き診断")
+                .isEqualTo("fixture_table.fixture_column … DB COLUMN_TYPE が未取得");
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2313: 実bootの暗黙String長はMySQL実効255で比較する")
+    void varcharLengthGuardは実bootの暗黙Stringを実効長で比較する() {
+        StandardServiceRegistry registry = varcharLengthFixtureRegistry();
+        try {
+            Metadata metadata = varcharLengthFixtureMetadata(registry);
+            Column column = varcharLengthFixtureColumn(metadata, "implicit_value");
+            assertThat(column.getLength()).as("暗黙Stringのraw lengthは未設定").isNull();
+            assertThat(column.getColumnSize(new MySQLDialect(), metadata).getLength())
+                    .as("Hibernateの型とMySQL方言が解決する暗黙長").isEqualTo(255L);
+            org.assertj.core.api.SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.implicit_value", column, "varchar(255)", metadata))
+                        .as("実効長と同じDB255は正常").isNull();
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.implicit_value", column, "varchar(254)", metadata))
+                        .as("実効長より1短いDB254はkey付き違反")
+                        .isEqualTo("varchar_length_fixture.implicit_value … Entity effective VARCHAR length 255 / DB VARCHAR length 254");
+            });
+        } finally {
+            StandardServiceRegistryBuilder.destroy(registry);
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2313: 実bootの明示VARCHAR宣言幅をraw既定長より優先する")
+    void varcharLengthGuardは実bootの明示VARCHAR宣言幅を比較する() {
+        StandardServiceRegistry registry = varcharLengthFixtureRegistry();
+        try {
+            Metadata metadata = varcharLengthFixtureMetadata(registry);
+            Column column = varcharLengthFixtureColumn(metadata, "explicit_value");
+            assertThat(column.getLength()).as("明示DDLでもraw lengthはJPA既定値").isEqualTo(255L);
+            assertThat(column.getSqlType()).as("実bootが保持した明示DDL").isEqualTo("VARCHAR(10)");
+            org.assertj.core.api.SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.explicit_value", column, "varchar(10)", metadata))
+                        .as("宣言したDB10は正常").isNull();
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.explicit_value", column, "varchar(9)", metadata))
+                        .as("宣言幅より1短いDB9はkey付き違反")
+                        .isEqualTo("varchar_length_fixture.explicit_value … Entity effective VARCHAR length 10 / DB VARCHAR length 9");
+            });
+        } finally {
+            StandardServiceRegistryBuilder.destroy(registry);
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2313: 実bootのreadonly生成列も明示VARCHAR幅で比較する")
+    void varcharLengthGuardは実bootのreadonly生成列を明示幅で比較する() {
+        StandardServiceRegistry registry = varcharLengthFixtureRegistry();
+        try {
+            Metadata metadata = varcharLengthFixtureMetadata(registry);
+            Column column = varcharLengthFixtureColumn(metadata, "generated_value");
+            Property property = metadata.getEntityBinding(VarcharLengthFixture.class.getName())
+                    .getProperty("generatedValue");
+            assertThat(property.isInsertable()).isFalse();
+            assertThat(property.isUpdateable()).isFalse();
+            assertThat(column.getLength()).as("readonly生成列もraw lengthはJPA既定値").isEqualTo(255L);
+            assertThat(column.getSqlType()).as("生成式を含む実bootの明示DDL")
+                    .isEqualTo("VARCHAR(100) GENERATED ALWAYS AS (trim(explicit_value)) STORED");
+            org.assertj.core.api.SoftAssertions.assertSoftly(softly -> {
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.generated_value", column, "varchar(100)", metadata))
+                        .as("readonlyでも宣言したDB100は正常").isNull();
+                softly.assertThat(varcharLengthViolation("varchar_length_fixture.generated_value", column, "varchar(99)", metadata))
+                        .as("readonlyを一律skipせずDB99の不足を検出する")
+                        .isEqualTo("varchar_length_fixture.generated_value … Entity effective VARCHAR length 100 / DB VARCHAR length 99");
+            });
+        } finally {
+            StandardServiceRegistryBuilder.destroy(registry);
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2313: family attendanceのreason_detailは最大1000文字を暗号化保存して復号できる")
+    void familyAttendanceReasonDetailは最大1000文字を暗号化保存して復号できる() throws Exception {
+        migrateFromScratch();
+
+        EncryptionService previousHolderValue = EncryptionServiceHolder.peek();
+        EncryptionServiceHolder.set(new EncryptionService(
+                "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8),
+                "fedcba9876543210fedcba9876543210".getBytes(StandardCharsets.UTF_8)));
+        try {
+            try (SessionFactory sf = sessionFactory(FamilyAttendanceNoticeEntity.class)) {
+                String shortValue = "欠席連絡";
+                Long shortId = persistFamilyAttendanceNotice(sf, shortValue);
+                String shortCiphertext = readFamilyAttendanceReasonCiphertext(shortId);
+                assertThat(shortCiphertext)
+                        .as("短いreason_detailも暗号文で保存される")
+                        .isNotNull()
+                        .isNotEqualTo(shortValue);
+                assertThat(shortCiphertext.length())
+                        .as("短い値は暗号形式の長さで保存される")
+                        .isEqualTo(encryptedBase64Length(shortValue));
+                assertThat(loadFamilyAttendanceReasonDetail(sf, shortId)).isEqualTo(shortValue);
+
+                String maximumValue = "あ".repeat(1000);
+                assertThat(maximumValue.length()).as("BMP文字数は1000").isEqualTo(1000);
+                int maximumUtf8Bytes = maximumValue.getBytes(StandardCharsets.UTF_8).length;
+                assertThat(maximumUtf8Bytes).as("UTF-8では3000 bytes").isEqualTo(3000);
+
+                Long maximumId = persistFamilyAttendanceNotice(sf, maximumValue);
+                String maximumCiphertext = readFamilyAttendanceReasonCiphertext(maximumId);
+                assertThat(maximumCiphertext)
+                        .as("保存値は暗号文であり平文ではない")
+                        .isNotNull()
+                        .isNotEqualTo(maximumValue);
+                assertThat(maximumCiphertext.length())
+                        .as("IV 12 bytes + GCM tag 16 bytes + UTF-8 3000 bytesをBase64化した4040文字")
+                        .isEqualTo(4040);
+                assertThat(maximumCiphertext.length()).isEqualTo(encryptedBase64Length(maximumValue));
+                assertThat(loadFamilyAttendanceReasonDetail(sf, maximumId)).isEqualTo(maximumValue);
+            }
+        } finally {
+            EncryptionServiceHolder.set(previousHolderValue);
+        }
+    }
+
+    private static Long persistFamilyAttendanceNotice(SessionFactory sf, String reasonDetail) {
+        try (Session session = sf.openSession()) {
+            Transaction transaction = session.beginTransaction();
+            FamilyAttendanceNoticeEntity notice = FamilyAttendanceNoticeEntity.builder()
+                    .teamId(1L)
+                    .studentUserId(1L)
+                    .submitterUserId(1L)
+                    .attendanceDate(java.time.LocalDate.of(2026, 11, 10))
+                    .noticeType(FamilyNoticeType.ABSENCE)
+                    .reasonDetail(reasonDetail)
+                    .build();
+            try {
+                session.persist(notice);
+                transaction.commit();
+                return notice.getId();
+            } catch (RuntimeException failure) {
+                if (transaction.isActive()) {
+                    try {
+                        transaction.rollback();
+                    } catch (RuntimeException rollbackFailure) {
+                        failure.addSuppressed(rollbackFailure);
+                    }
+                }
+                throw failure;
+            }
+        }
+    }
+
+    private static String readFamilyAttendanceReasonCiphertext(Long id) throws SQLException {
+        try (Connection connection = connect();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT reason_detail FROM family_attendance_notices WHERE id = ?")) {
+            statement.setLong(1, id);
+            try (ResultSet result = statement.executeQuery()) {
+                assertThat(result.next()).as("保存済みfamily noticeが1件").isTrue();
+                String ciphertext = result.getString(1);
+                assertThat(result.next()).as("同じIDの行は1件").isFalse();
+                return ciphertext;
+            }
+        }
+    }
+
+    private static String loadFamilyAttendanceReasonDetail(SessionFactory sf, Long id) {
+        try (Session session = sf.openSession()) {
+            FamilyAttendanceNoticeEntity notice = session.find(FamilyAttendanceNoticeEntity.class, id);
+            assertThat(notice).as("別Sessionからfamily noticeを読み出せる").isNotNull();
+            return notice.getReasonDetail();
+        }
+    }
+
+    private static int encryptedBase64Length(String plainText) {
+        int plainTextBytes = plainText.getBytes(StandardCharsets.UTF_8).length;
+        return 4 * ((plainTextBytes + 12 + 16 + 2) / 3);
+    }
+
+    /** 接続先を設定せず、JDBC metadata取得も無効にしてMySQL方言だけを明示する。 */
+    private static StandardServiceRegistry varcharLengthFixtureRegistry() {
+        return new StandardServiceRegistryBuilder()
+                .applySetting(AvailableSettings.DIALECT, MySQLDialect.class.getName())
+                .applySetting(AvailableSettings.ALLOW_METADATA_ON_BOOT, false)
+                .build();
+    }
+
+    /** 手製Columnではなく、検体だけを明示登録した実Hibernate bootのmetadataを用いる。 */
+    private static Metadata varcharLengthFixtureMetadata(StandardServiceRegistry registry) {
+        assertThat(isFromTestSourceSet(VarcharLengthFixture.class))
+                .as("検体は本番全Entity走査から除外されるテストソースセットに置く").isTrue();
+        return new MetadataSources(registry)
+                .addAnnotatedClass(VarcharLengthFixture.class)
+                .getMetadataBuilder()
+                .applyPhysicalNamingStrategy(new CamelCaseToUnderscoresNamingStrategy())
+                .applyImplicitNamingStrategy(new SpringImplicitNamingStrategy())
+                .build();
+    }
+
+    /** 本番番人と同じNamespace→Table→Columnから検体列を取得する（別Value walkerは作らない）。 */
+    private static Column varcharLengthFixtureColumn(Metadata metadata, String columnName) {
+        List<Column> matches = new ArrayList<>();
+        for (Namespace namespace : metadata.getDatabase().getNamespaces()) {
+            for (org.hibernate.mapping.Table table : namespace.getTables()) {
+                if (!table.isPhysicalTable() || !"varchar_length_fixture".equals(table.getName())) {
+                    continue;
+                }
+                for (Column column : table.getColumns()) {
+                    if (columnName.equals(column.getName())) {
+                        matches.add(column);
+                    }
+                }
+            }
+        }
+        assertThat(matches).as("実bootの検体列 %s が一意に存在する", columnName).hasSize(1);
+        return matches.getFirst();
+    }
+
+    /** 本番scanには登録せず、上のmetadata構築だけに明示登録する検体。DDL実行や永続化はしない。 */
+    @Entity
+    @jakarta.persistence.Table(name = "varchar_length_fixture")
+    private static class VarcharLengthFixture {
+        @jakarta.persistence.Id
+        Long id;
+
+        String implicitValue;
+
+        @jakarta.persistence.Column(columnDefinition = "VARCHAR(10)")
+        String explicitValue;
+
+        @jakarta.persistence.Column(
+                columnDefinition = "VARCHAR(100) GENERATED ALWAYS AS (trim(explicit_value)) STORED",
+                insertable = false, updatable = false)
+        String generatedValue;
+    }
+
+    // ==================================================================
     // AC-7（CMP-260929-0654）: Entity の UUID 列の型と Flyway 実スキーマの列型の一致
     // ==================================================================
 
@@ -940,6 +1364,66 @@ class FlywayFromScratchMigrationTest {
                     assertThat(row.getString("COLLATION_NAME")).as("%s.%s 照合順序", table, column).isEqualTo("utf8mb4_0900_ai_ci");
                 }
                 assertThat(row.next()).isFalse();
+            }
+        }
+    }
+
+    /**
+     * CMP-261208-0559: ブログ本文の入力上限（50000 字）を和文（3 バイト/字）でも保存できるよう、本文2列が MEDIUMTEXT である。
+     * TEXT（65535 バイト）のままだと 21846 字を超える和文の作成・PUT・自動保存・リビジョン保存が 500 になる。
+     * NOT NULL・文字セット・照合順序と、本文を含む FULLTEXT 索引は変えない。
+     */
+    @Test
+    @Order(20)
+    @DisplayName("CMP-261208-0559: blog_posts.body / blog_post_revisions.body が MEDIUMTEXT で和文 50000 字を保存できる")
+    void ブログ本文2列はMEDIUMTEXTで和文50000字を保存できる() throws SQLException {
+        migrateFromScratch();
+        try (Connection conn = connect()) {
+            for (String table : List.of("blog_posts", "blog_post_revisions")) {
+                try (var statement = conn.prepareStatement("SELECT DATA_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, "
+                        + "COLLATION_NAME FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'body'")) {
+                    statement.setString(1, table);
+                    try (ResultSet row = statement.executeQuery()) {
+                        assertThat(row.next()).as("%s.body が実在する", table).isTrue();
+                        assertThat(row.getString("DATA_TYPE")).as("%s.body DATA_TYPE", table).isEqualTo("mediumtext");
+                        assertThat(row.getString("IS_NULLABLE")).as("%s.body NULL可否", table).isEqualTo("NO");
+                        assertThat(row.getString("CHARACTER_SET_NAME")).as("%s.body 文字セット", table)
+                                .isEqualTo("utf8mb4");
+                        assertThat(row.getString("COLLATION_NAME")).as("%s.body 照合順序", table)
+                                .isEqualTo("utf8mb4_0900_ai_ci");
+                    }
+                }
+            }
+            List<String> fulltextColumns = new ArrayList<>();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT COLUMN_NAME, INDEX_TYPE FROM information_schema.STATISTICS "
+                         + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'blog_posts' "
+                         + "AND INDEX_NAME = 'ft_bp_title_body' ORDER BY SEQ_IN_INDEX")) {
+                while (rs.next()) {
+                    assertThat(rs.getString("INDEX_TYPE")).isEqualTo("FULLTEXT");
+                    fulltextColumns.add(rs.getString("COLUMN_NAME"));
+                }
+            }
+            assertThat(fulltextColumns).as("本文を含む FULLTEXT 索引は残る").containsExactly("title", "body");
+
+            String body = "あ".repeat(50_000);
+            try (Statement st = conn.createStatement()) {
+                st.execute("SET FOREIGN_KEY_CHECKS = 0");
+                st.executeUpdate("INSERT INTO blog_posts (id, user_id, title, slug, body, status, allow_comments, pinned, "
+                        + "cross_post_to_timeline, created_at, updated_at) VALUES (9905590, 1, 't', 'cmp-0559', '"
+                        + body + "', 'DRAFT', 0, 0, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+                st.executeUpdate("INSERT INTO blog_post_revisions (blog_post_id, revision_number, title, body) "
+                        + "VALUES (9905590, 1, 't', '" + body + "')");
+                try (ResultSet rs = st.executeQuery("SELECT CHAR_LENGTH(p.body), CHAR_LENGTH(r.body) FROM blog_posts p "
+                        + "JOIN blog_post_revisions r ON r.blog_post_id = p.id WHERE p.id = 9905590")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getInt(1)).as("blog_posts.body の字数").isEqualTo(50_000);
+                    assertThat(rs.getInt(2)).as("blog_post_revisions.body の字数").isEqualTo(50_000);
+                }
+                st.executeUpdate("DELETE FROM blog_post_revisions WHERE blog_post_id = 9905590");
+                st.executeUpdate("DELETE FROM blog_posts WHERE id = 9905590");
+                st.execute("SET FOREIGN_KEY_CHECKS = 1");
             }
         }
     }
@@ -1169,6 +1653,71 @@ class FlywayFromScratchMigrationTest {
         return copy;
     }
 
+    private static String varcharLengthViolation(String key, Column column, String actualColumnType) {
+        return varcharLengthViolation(key, column, actualColumnType, null);
+    }
+
+    private static String varcharLengthViolation(String key, Column column, String actualColumnType,
+                                                 Metadata metadata) {
+        if (actualColumnType == null || actualColumnType.isBlank()) {
+            return key + " … DB COLUMN_TYPE が未取得";
+        }
+        String normalizedType = actualColumnType.trim().toLowerCase(Locale.ROOT);
+        if (!normalizedType.startsWith("varchar")) {
+            return null;
+        }
+
+        Matcher matcher = MYSQL_VARCHAR_COLUMN_TYPE.matcher(normalizedType);
+        if (!matcher.matches()) {
+            return key + " … DB COLUMN_TYPE を解釈できない (" + normalizedType + ")";
+        }
+        long actualLength;
+        try {
+            actualLength = Long.parseLong(matcher.group(1));
+        } catch (NumberFormatException e) {
+            return key + " … DB COLUMN_TYPE を解釈できない (" + normalizedType + ")";
+        }
+        if (actualLength <= 0) {
+            return key + " … DB VARCHAR 長が不正 (" + actualLength + ")";
+        }
+        if (column == null) {
+            return key + " … Entity column が未取得";
+        }
+        Long entityLength = effectiveVarcharLength(column, metadata);
+        if (entityLength == null || entityLength <= 0) {
+            return key + " … Entity effective VARCHAR length が未解決 (" + entityLength + ")";
+        }
+        if (entityLength > actualLength) {
+            return key + " … Entity effective VARCHAR length " + entityLength
+                    + " / DB VARCHAR length " + actualLength;
+        }
+        return null;
+    }
+
+    /** 明示SQL型を優先し、その他はHibernate 6.6のDialect-aware Size解決値を使う。 */
+    private static Long effectiveVarcharLength(Column column, Metadata metadata) {
+        String sqlType = column.getSqlType();
+        if (sqlType != null && !sqlType.isBlank()
+                && sqlType.trim().toLowerCase(Locale.ROOT).startsWith("varchar")) {
+            Matcher matcher = MAPPED_VARCHAR_SQL_TYPE.matcher(sqlType.trim());
+            if (!matcher.find()) {
+                return null;
+            }
+            try {
+                return Long.parseLong(matcher.group(1));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (metadata != null) {
+            try {
+                return column.getColumnSize(metadata.getDatabase().getDialect(), metadata).getLength();
+            } catch (RuntimeException e) {
+                return null;
+            }
+        }
+        return column.getLength();
+    }
     /** テーブル名（小文字）→ 列名（小文字）→ COLUMN_TYPE（小文字。例: binary(16) / char(36)）。 */
     private static Map<String, Map<String, String>> readActualColumnTypes() throws SQLException {
         Map<String, Map<String, String>> types = new HashMap<>();
@@ -1185,6 +1734,59 @@ class FlywayFromScratchMigrationTest {
 
     private static Connection connect() throws SQLException {
         return DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionの旧UINT32既存行を全列保全してBIGINTへ移行する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect()) {
+            SHIFT_VERSION_FIXTURE.assertUpgradeVerified(connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionはBIGINT非負NOTNULLかつ省略時0である() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertDefinitionsAndConstraints(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフト4Entityは実Flywayスキーマの型validateと旧UINT32を越える更新に成功する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertHibernateUpdates(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionのLong上限更新失敗は全業務列をロールバックする() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertOverflowRollsBack(factory, connection);
+        }
+    }
+
+    @Test
+    @Order(3)
+    void シフトversionを旧UINT32上限から増分後に古いwriterの更新を拒否する() throws Exception {
+        migrateFromScratch();
+        try (Connection connection = connect();
+             SessionFactory factory = ShiftVersionBigintMigrationFixture.sessionFactory(
+                     MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            ShiftVersionBigintMigrationFixture.assertStaleWriterRejected(factory, connection);
+        }
     }
 
     @Test
@@ -1596,7 +2198,7 @@ class FlywayFromScratchMigrationTest {
                 .dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .locations("classpath:db/migration")
                 .outOfOrder(false)
-                .callbacks(new UnpaidDriftRepaymentFixture())
+                .callbacks(new UnpaidDriftRepaymentFixture(), SHIFT_VERSION_FIXTURE, SHARE_TABLE_DROP_FIXTURE)
                 .load();
         return flyway.migrate();
     }
@@ -1783,6 +2385,73 @@ class FlywayFromScratchMigrationTest {
         // 同所有Testcontainersの専用接続だけでclone schemaを作り、共有DBやglobalGRANTへ触れない。
         try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword())) {
             LoyaltyLegacyMigrationFixture.verify(connection);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261216-1649: 共有の表の DROP（手順は FlywayBlogPostSharesDropMigrationTest が持つ）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @Order(92)
+    @DisplayName("CMP-261216-1649 AC-60b: 全 migration の後、共有の表も fk_bps_post・uq_bps_post_team・uq_bps_post_org・idx_bps_team・"
+            + "idx_bps_org・idx_bps_shared_by・chk_blog_share_scope も無い。DROP の migration はちょうど 1 本で適用済み、"
+            + "版は \\d+\\.\\d{14}、再 migrate は 0 件")
+    void cmp1649_共有の表のDROP後に表も制約も索引も残らない() throws Exception {
+        migrateFromScratch();
+        SHARE_TABLE_DROP_FIXTURE.assertDroppedAfterFullMigration(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+    }
+
+    @Test
+    @Order(93)
+    @DisplayName("CMP-261216-1649 AC-60c: DROP の直前に山田さんの個人記事 2 件と、それをサッカー部・協会へ共有した 3 行があっても "
+            + "migrate は成功して共有の表が無くなり、blog_posts の行数と status・updated_at・deleted_at・version は変わらない")
+    void cmp1649_共有の行があってもDROPが通り親の記事を巻き込まない() throws Exception {
+        migrateFromScratch();
+        SHARE_TABLE_DROP_FIXTURE.assertDroppedWithRows(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+    }
+
+    @Test
+    @Order(94)
+    @DisplayName("CMP-261216-1649 AC-60c: 別 schema に B 経由で DROP の直前まで流し、共有が 0 行のまま残りを流しても成功して表が無くなる")
+    void cmp1649_共有が0行でもDROPが通る() throws Exception {
+        migrateFromScratch();
+        withEmptySchema("cmp1649_share_drop_zero_rows", url ->
+                FlywayBlogPostSharesDropMigrationTest.verifyZeroRowsInFreshSchema(url, "root", MYSQL.getPassword()));
+    }
+
+    @Test
+    @Order(95)
+    @DisplayName("CMP-261216-1649 AC-60c-2: 別 schema に B 経由で DROP の直前まで流し、共有の表だけを手で DROP してから流すと、"
+            + "migrate は失敗し、DROP の migration は成功扱いにならず、blog_posts は変わらない（IF EXISTS を付けた実装はここで落ちる）")
+    void cmp1649_共有の表が欠けているとDROPのmigrateが失敗する() throws Exception {
+        migrateFromScratch();
+        withEmptySchema("cmp1649_share_drop_missing", url ->
+                FlywayBlogPostSharesDropMigrationTest.verifyMissingTableFailsInFreshSchema(url, "root", MYSQL.getPassword()));
+    }
+
+    @FunctionalInterface
+    private interface SchemaCheck {
+        void run(String schemaUrl) throws Exception;
+    }
+
+    /**
+     * 共有の検査用 DB を汚さないよう、同じコンテナに空の schema を作って検査し、終わったら消す（コンテナは増やさない）。
+     */
+    private static void withEmptySchema(String schema, SchemaCheck check) throws Exception {
+        String schemaUrl = MYSQL.getJdbcUrl().replaceFirst("/" + MYSQL.getDatabaseName() + "(?=$|\\?)", "/" + schema);
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             Statement statement = root.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + schema);
+            statement.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
+        try {
+            check.run(schemaUrl);
+        } finally {
+            try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS " + schema);
+            }
         }
     }
 
@@ -2055,6 +2724,101 @@ class FlywayFromScratchMigrationTest {
         }
     }
 
+    /** W2 filesharing の移行直前の版（origin/main の最大版）。shared_file_links.token が平文のまま残っている。 */
+    private static final String SHARED_FILE_LINKS_PRE_HASH_TARGET = "267.20261124005850";
+
+    @Test
+    @Order(29)
+    @DisplayName("CMP-260826-1457 W2 filesharing: shared_file_links の token はハッシュ化され、移行前のリンクは行を残したまま全失効する（AC-x1・AC-A）")
+    void shared_file_linksのtokenはハッシュ化され全失効する() throws Exception {
+        String schema = "cmp1457_shared_file_links";
+        String schemaUrl = MYSQL.getJdbcUrl().replaceFirst("/" + MYSQL.getDatabaseName() + "(?=$|\\?)", "/" + schema);
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             Statement statement = root.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + schema);
+            statement.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
+        try {
+            Flyway.configure().dataSource(schemaUrl, "root", MYSQL.getPassword()).locations("classpath:db/migration")
+                    .outOfOrder(false).target(SHARED_FILE_LINKS_PRE_HASH_TARGET).load().migrate();
+
+            String activePlaintext = java.util.UUID.randomUUID().toString();
+            String inactivePlaintext = java.util.UUID.randomUUID().toString();
+            long activeId;
+            long inactiveId;
+            try (Connection conn = DriverManager.getConnection(schemaUrl, "root", MYSQL.getPassword())) {
+                try (Statement fk = conn.createStatement()) {
+                    // 本試験の対象は token 列の移行。前提の shared_files / users 行は置かない
+                    fk.execute("SET FOREIGN_KEY_CHECKS = 0");
+                }
+                activeId = insertPlaintextFileLink(conn, activePlaintext, true);
+                inactiveId = insertPlaintextFileLink(conn, inactivePlaintext, false);
+            }
+
+            Flyway.configure().dataSource(schemaUrl, "root", MYSQL.getPassword()).locations("classpath:db/migration")
+                    .outOfOrder(false).load().migrate();
+
+            try (Connection conn = DriverManager.getConnection(schemaUrl, "root", MYSQL.getPassword())) {
+                assertTokenHashMigrated(conn, new TokenHashMigrationExpectation("shared_file_links", "token", "token_hash", false));
+
+                // AC-A: 行・ID・参照元(file_id)・利用回数・DL可否・発行者は残り、全件が失効している
+                try (var select = conn.prepareStatement("SELECT id, file_id, access_count, download_allowed, created_by, "
+                        + "is_active, token_hash FROM shared_file_links WHERE id IN (?, ?) ORDER BY id")) {
+                    select.setLong(1, activeId);
+                    select.setLong(2, inactiveId);
+                    List<String> hashes = new ArrayList<>();
+                    int rows = 0;
+                    try (ResultSet rs = select.executeQuery()) {
+                        while (rs.next()) {
+                            rows++;
+                            assertThat(rs.getLong("file_id")).isEqualTo(910001L);
+                            assertThat(rs.getInt("access_count")).isEqualTo(4);
+                            assertThat(rs.getBoolean("download_allowed")).isTrue();
+                            assertThat(rs.getLong("created_by")).isEqualTo(77L);
+                            assertThat(rs.getBoolean("is_active")).as("移行前に有効だったリンクも失効する").isFalse();
+                            assertThat(rs.getString("token_hash")).matches("^[0-9a-f]{64}$");
+                            hashes.add(rs.getString("token_hash"));
+                        }
+                    }
+                    assertThat(rows).as("移行で行が消えていない").isEqualTo(2);
+                    assertThat(hashes.stream().distinct().count()).as("乱数で埋めたハッシュは行ごとに異なる").isEqualTo(2L);
+                }
+
+                // AC-A: 移行前の平文はどれも照合（hash(平文) の等値検索）に当たらない
+                try (var lookup = conn.prepareStatement("SELECT COUNT(*) FROM shared_file_links "
+                        + "WHERE token_hash IN (SHA2(?, 256), SHA2(?, 256))")) {
+                    lookup.setString(1, activePlaintext);
+                    lookup.setString(2, inactivePlaintext);
+                    try (ResultSet rs = lookup.executeQuery()) {
+                        assertThat(rs.next()).isTrue();
+                        assertThat(rs.getLong(1)).as("移行前の平文で照合に当たる行がある").isZero();
+                    }
+                }
+            }
+        } finally {
+            try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS " + schema);
+            }
+        }
+    }
+
+    /** 移行直前の版の shared_file_links へ平文行を JDBC で置く（旧 schema には新 Entity を永続化できないため）。 */
+    private static long insertPlaintextFileLink(Connection conn, String plaintext, boolean active) throws SQLException {
+        try (var insert = conn.prepareStatement("INSERT INTO shared_file_links (file_id, token, expires_at, access_count, "
+                + "created_by, created_at, is_active, download_allowed) VALUES (910001, ?, ?, 4, 77, UTC_TIMESTAMP(), ?, TRUE)",
+                Statement.RETURN_GENERATED_KEYS)) {
+            insert.setString(1, plaintext);
+            insert.setObject(2, LocalDateTime.of(2099, 1, 2, 3, 4, 5));
+            insert.setBoolean(3, active);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+            try (ResultSet keys = insert.getGeneratedKeys()) {
+                assertThat(keys.next()).isTrue();
+                return keys.getLong(1);
+            }
+        }
+    }
+
     @Test
     @Order(26)
     @DisplayName("CMP-260826-1457 W0: 全失効の検査ヘルパが、既にハッシュ保存の村招待表で成立する（枠の健全性）")
@@ -2090,6 +2854,150 @@ class FlywayFromScratchMigrationTest {
         migrateFromScratch();
         try (Connection conn = connect()) {
             assertCascade(conn, "refresh_tokens", "user_id", "users");
+        }
+    }
+
+    /** W2 committee の移行直前の版（origin/main の最大版）。committee_invitations.invite_token が平文のまま残っている。 */
+    private static final String COMMITTEE_INVITATIONS_PRE_HASH_TARGET = "267.20261124005850";
+
+    @Test
+    @Order(31)
+    @DisplayName("CMP-260826-1457 W2 committee: committee_invitations の invite_token はハッシュ化され、移行前の未解決招集は行を残したまま全失効する（AC-x1・AC-A）")
+    void committee_invitationsのtokenはハッシュ化され全失効する() throws Exception {
+        String schema = "cmp1457_committee_invitations";
+        String schemaUrl = MYSQL.getJdbcUrl().replaceFirst("/" + MYSQL.getDatabaseName() + "(?=$|\\?)", "/" + schema);
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             Statement statement = root.createStatement()) {
+            statement.execute("DROP DATABASE IF EXISTS " + schema);
+            statement.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        }
+        try {
+            Flyway.configure().dataSource(schemaUrl, "root", MYSQL.getPassword()).locations("classpath:db/migration")
+                    .outOfOrder(false).target(COMMITTEE_INVITATIONS_PRE_HASH_TARGET).load().migrate();
+
+            String pendingPlaintext = java.util.UUID.randomUUID().toString();
+            String expiredPlaintext = java.util.UUID.randomUUID().toString();
+            String acceptedPlaintext = java.util.UUID.randomUUID().toString();
+            long pendingId;
+            long expiredId;
+            long acceptedId;
+            List<Long> committeeIds;
+            try (Connection conn = DriverManager.getConnection(schemaUrl, "root", MYSQL.getPassword())) {
+                // 親の委員会行を置く（committee_invitations.committee_id の FK は同ドメイン CASCADE で残っている）。
+                // organization_id / invitee_user_id / invited_by の FK はクロスドメインのため V62 で撤去済み
+                long committee1 = insertCommitteeRow(conn, 1);
+                long committee2 = insertCommitteeRow(conn, 2);
+                long committee3 = insertCommitteeRow(conn, 3);
+                pendingId = insertPlaintextCommitteeInvitation(conn, committee1, pendingPlaintext, null, null);
+                expiredId = insertPlaintextCommitteeInvitation(conn, committee2, expiredPlaintext,
+                        LocalDateTime.of(2026, 1, 2, 3, 4, 5), "EXPIRED");
+                acceptedId = insertPlaintextCommitteeInvitation(conn, committee3, acceptedPlaintext,
+                        LocalDateTime.of(2026, 2, 3, 4, 5, 6), "ACCEPTED");
+                committeeIds = List.of(committee1, committee2, committee3);
+            }
+
+            Flyway.configure().dataSource(schemaUrl, "root", MYSQL.getPassword()).locations("classpath:db/migration")
+                    .outOfOrder(false).load().migrate();
+
+            try (Connection conn = DriverManager.getConnection(schemaUrl, "root", MYSQL.getPassword())) {
+                assertTokenHashMigrated(conn,
+                        new TokenHashMigrationExpectation("committee_invitations", "invite_token", "invite_token_hash", false));
+
+                // AC-A: 行・ID・委員会・宛先・提案ロール・招集者は残る
+                try (var select = conn.prepareStatement("SELECT id, committee_id, invitee_user_id, proposed_role, invited_by, "
+                        + "resolved_at, resolution, invite_token_hash FROM committee_invitations "
+                        + "WHERE id IN (?, ?, ?) ORDER BY id")) {
+                    select.setLong(1, pendingId);
+                    select.setLong(2, expiredId);
+                    select.setLong(3, acceptedId);
+                    Map<Long, Map<String, Object>> rows = new HashMap<>();
+                    try (ResultSet rs = select.executeQuery()) {
+                        while (rs.next()) {
+                            Map<String, Object> row = new HashMap<>();
+                            row.put("committee_id", rs.getLong("committee_id"));
+                            row.put("invitee_user_id", rs.getLong("invitee_user_id"));
+                            row.put("proposed_role", rs.getString("proposed_role"));
+                            row.put("invited_by", rs.getLong("invited_by"));
+                            row.put("resolved_at", rs.getObject("resolved_at", LocalDateTime.class));
+                            row.put("resolution", rs.getString("resolution"));
+                            row.put("invite_token_hash", rs.getString("invite_token_hash"));
+                            rows.put(rs.getLong("id"), row);
+                        }
+                    }
+                    assertThat(rows).as("移行で招集の行が消えていない").containsOnlyKeys(pendingId, expiredId, acceptedId);
+                    assertThat(rows.get(pendingId).get("committee_id")).isEqualTo(committeeIds.get(0));
+                    assertThat(rows.get(pendingId).get("invitee_user_id")).isEqualTo(77L);
+                    assertThat(rows.get(pendingId).get("proposed_role")).isEqualTo("CHAIR");
+                    assertThat(rows.get(pendingId).get("invited_by")).isEqualTo(88L);
+
+                    // 移行前に未解決（有効）だった招集は失効する。再招集を止めない（未解決の存在検査に当たらない）
+                    assertThat(rows.get(pendingId).get("resolved_at")).as("未解決だった招集は失効して解決済みになる").isNotNull();
+                    assertThat(rows.get(pendingId).get("resolution")).isEqualTo("EXPIRED");
+                    // すでに解決済みの招集は解決日時・結果を変えない
+                    assertThat(rows.get(expiredId).get("resolved_at")).isEqualTo(LocalDateTime.of(2026, 1, 2, 3, 4, 5));
+                    assertThat(rows.get(expiredId).get("resolution")).isEqualTo("EXPIRED");
+                    assertThat(rows.get(acceptedId).get("resolved_at")).isEqualTo(LocalDateTime.of(2026, 2, 3, 4, 5, 6));
+                    assertThat(rows.get(acceptedId).get("resolution")).isEqualTo("ACCEPTED");
+
+                    List<Object> hashes = rows.values().stream().map(r -> r.get("invite_token_hash")).toList();
+                    assertThat(hashes).allSatisfy(h -> assertThat((String) h).matches("^[0-9a-f]{64}$"));
+                    assertThat(hashes.stream().distinct().count()).as("乱数で埋めたハッシュは行ごとに異なる").isEqualTo(3L);
+                }
+                try (var unresolved = conn.createStatement();
+                     ResultSet rs = unresolved.executeQuery("SELECT COUNT(*) FROM committee_invitations WHERE resolved_at IS NULL")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getLong(1)).as("移行後に未解決の招集が残っていない").isZero();
+                }
+
+                // AC-A: 移行前の平文はどれも照合（hash(平文) の等値検索）に当たらない
+                try (var lookup = conn.prepareStatement("SELECT COUNT(*) FROM committee_invitations "
+                        + "WHERE invite_token_hash IN (SHA2(?, 256), SHA2(?, 256), SHA2(?, 256))")) {
+                    lookup.setString(1, pendingPlaintext);
+                    lookup.setString(2, expiredPlaintext);
+                    lookup.setString(3, acceptedPlaintext);
+                    try (ResultSet rs = lookup.executeQuery()) {
+                        assertThat(rs.next()).isTrue();
+                        assertThat(rs.getLong(1)).as("移行前の平文で照合に当たる行がある").isZero();
+                    }
+                }
+            }
+        } finally {
+            try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP DATABASE IF EXISTS " + schema);
+            }
+        }
+    }
+
+    /** 移行直前の版の committees へ親行を JDBC で置く。 */
+    private static long insertCommitteeRow(Connection conn, int seq) throws SQLException {
+        try (var insert = conn.prepareStatement("INSERT INTO committees (organization_id, name, status) "
+                + "VALUES (910001, ?, 'ACTIVE')", Statement.RETURN_GENERATED_KEYS)) {
+            insert.setString(1, "cmp1457-committee-" + seq);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+            try (ResultSet keys = insert.getGeneratedKeys()) {
+                assertThat(keys.next()).isTrue();
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    /** 移行直前の版の committee_invitations へ平文行を JDBC で置く（旧 schema には新 Entity を永続化できないため）。 */
+    private static long insertPlaintextCommitteeInvitation(Connection conn, long committeeId, String plaintext,
+                                                           LocalDateTime resolvedAt, String resolution) throws SQLException {
+        try (var insert = conn.prepareStatement("INSERT INTO committee_invitations (committee_id, invitee_user_id, "
+                + "proposed_role, invite_token, invited_by, expires_at, resolved_at, resolution) "
+                + "VALUES (?, 77, 'CHAIR', ?, 88, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+            insert.setLong(1, committeeId);
+            insert.setString(2, plaintext);
+            insert.setObject(3, LocalDateTime.of(2099, 1, 2, 3, 4, 5));
+            insert.setObject(4, resolvedAt);
+            insert.setString(5, resolution);
+            assertThat(insert.executeUpdate()).isEqualTo(1);
+            try (ResultSet keys = insert.getGeneratedKeys()) {
+                assertThat(keys.next()).isTrue();
+                return keys.getLong(1);
+            }
         }
     }
 }

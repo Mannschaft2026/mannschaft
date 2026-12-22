@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261124-1222",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5003,
+    "sha": "6afa4d8b29cf9343f44c4290ba365db19eb65924"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "申告0件で readLedger・Java・Python・render・構造検査の出力が従来と一致する（既存試験全緑）",
+      "tests": [
+        {
+          "name": "task-list-ledger.test.mjs",
+          "evidence": "scripts/task-list-ledger.test.mjs"
+        },
+        {
+          "name": "TaskListCmpIdDuplicateGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TaskListCmpIdDuplicateGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "add は ID の月ファイル末尾、update は置換。Node/Java/Python が共有 fixture で同一結果",
+      "tests": [
+        {
+          "name": "task-list-ledger-changes.test.mjs",
+          "evidence": "scripts/task-list-ledger-changes.test.mjs"
+        },
+        {
+          "name": "task-list-ledger-consumers.test.mjs",
+          "evidence": "scripts/task-list-ledger-consumers.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同 base 2件=fork、base 不一致=孤児、既存 ID への add=重複 をファイル名付きで赤にする",
+      "tests": [
+        {
+          "name": "task-list-ledger-changes.test.mjs",
+          "evidence": "scripts/task-list-ledger-changes.test.mjs"
+        },
+        {
+          "name": "task-list-structure-check.test.mjs",
+          "evidence": "scripts/task-list-structure-check.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "A→B→C の base 連鎖はファイル名時刻を逆にしても同じ実効台帳になる",
+      "tests": [
+        {
+          "name": "task-list-ledger-changes.test.mjs",
+          "evidence": "scripts/task-list-ledger-changes.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "畳み込み前後で実効台帳が一致し、queue 中に別申告がマージされても両方緑（AC-5a〜c 含む）",
+      "tests": [
+        {
+          "name": "task-list-fold.test.mjs",
+          "evidence": "scripts/task-list-fold.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "等式による改ざん防止（月別の直接編集・申告の改変/削除・不正な畳み込みは赤、bot の正しい畳み込みは緑。PR 側・merge_group 側、AC-6a/b 含む）",
+      "tests": [
+        {
+          "name": "task-list-pr-gate.test.mjs",
+          "evidence": "scripts/task-list-pr-gate.test.mjs"
+        },
+        {
+          "name": "task-list-structure-check.test.mjs",
+          "evidence": "scripts/task-list-structure-check.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "古い枝の PR の base 不一致申告は PR ゲートの仮想マージで赤になる",
+      "tests": [
+        {
+          "name": "task-list-pr-gate.test.mjs",
+          "evidence": "scripts/task-list-pr-gate.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "申告だけで実装中になった CMP でもコード PR の登録規則が通る",
+      "tests": [
+        {
+          "name": "task-list-pr-gate.test.mjs",
+          "evidence": "scripts/task-list-pr-gate.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "完了 update 申告は証拠 JSON 無しで赤・有りで緑。畳み込み PR では証拠選定0件",
+      "tests": [
+        {
+          "name": "completion-evidence-ledger.test.mjs",
+          "evidence": "scripts/completion-evidence-ledger.test.mjs"
+        },
+        {
+          "name": "task-list-pr-gate.test.mjs",
+          "evidence": "scripts/task-list-pr-gate.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "rerun で最新 PR 本文を使い、head ずれは判定しない",
+      "tests": [
+        {
+          "name": "task-list-pr-gate-workflow.test.mjs",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "自動修復は push 後の head 反映待ちで再試行し、第三の commit のみ head-moved とする",
+      "tests": [
+        {
+          "name": "task-list-conflict-autofix.test.mjs",
+          "evidence": "scripts/task-list-conflict-autofix.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "旧手順 PR は planChangePort で申告に変換し、変換不能（三者相違等）はコメントのみで push しない（AC-12a〜c）",
+      "tests": [
+        {
+          "name": "task-list-conflict-autofix.test.mjs",
+          "evidence": "scripts/task-list-conflict-autofix.test.mjs"
+        },
+        {
+          "name": "task-list-procedure-docs.test.mjs",
+          "evidence": "scripts/task-list-procedure-docs.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "①",
+      "description": ".gitattributes の docs/task-list.md merge=union による手元 merge の末尾衝突の自動解消（後に月別ファイル化・申告方式で根治し union は撤去）",
+      "tests": [
+        {
+          "name": "task-list-conflict-autofix.test.mjs",
+          "evidence": "scripts/task-list-conflict-autofix.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "②",
+      "description": "台帳だけで衝突した PR を人手なしで queue に戻す自動修復 Action",
+      "tests": [
+        {
+          "name": "task-list-conflict-autofix.test.mjs",
+          "evidence": "scripts/task-list-conflict-autofix.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "③",
+      "description": "台帳を月別ファイル化し、番人・ゲート・完了証拠・棚卸しが両配置で全緑。行が ID の月のファイルにあることを番人が検査する",
+      "tests": [
+        {
+          "name": "task-list-ledger.test.mjs",
+          "evidence": "scripts/task-list-ledger.test.mjs"
+        },
+        {
+          "name": "TaskListCmpIdDuplicateGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TaskListCmpIdDuplicateGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46647944925
+    },
+    {
+      "runId": 46647944667
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5003"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "UI を持たない開発ツール（台帳の申告・畳み込み・自動修復）のため、画面の実機E2Eは実施していない（対象外）。代わりの検証として、Codex 検分と施行後の実運用の観測を docs/evidence/CMP-261124-1222-real.md に記録した"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "UI を持たない開発ツールのため、ペルソナ探索（アリシゼーション）は実施していない（対象外・導線が存在しない）。代わりの検証として、Codex の敵対的検分と施行後の運用観測を docs/evidence/CMP-261124-1222-exploratory.md に記録した"
+    }
+  },
+  "regressions": []
+}

@@ -198,7 +198,22 @@
         "register_confirm": "注册",
         "register_cancel": "取消",
         "register_success": "通行密钥注册成功",
-        "register_error": "通行密钥注册失败"
+        "register_error": "通行密钥注册失败",
+        "register_interrupted": "通行密钥注册已中断。请再次点击“注册”以继续。",
+        "reauth": {
+          "title": "身份验证",
+          "description": "注册或删除通行密钥之前，需要先验证您的身份。",
+          "password_label": "当前密码",
+          "otp_label": "验证码（6位）",
+          "submit": "验证",
+          "failed": "验证失败，请检查输入内容。",
+          "expired": "身份验证已过期，请重新验证。",
+          "passkey_failed": "无法通过通行密钥验证身份。",
+          "uv_unavailable": "此设备无法通过生物识别或屏幕锁验证身份，因此无法注册或删除通行密钥。",
+          "retry_button": "重新验证身份",
+          "leftover_passkey": "已留在验证器上的通行密钥，可在设备的设置中删除。"
+        },
+        "register_unsupported": "此浏览器不支持通行密钥"
       },
       "session": {
         "device_label": "{os} 上的 {browser}",
@@ -247,6 +262,8 @@
           "saved_check": "我已将备用码保存在安全的地方"
         },
         "reauth": {
+          "show_password": "显示密码",
+          "hide_password": "隐藏密码",
           "disable_title": "停用双重认证",
           "regenerate_title": "重新生成备用码",
           "disable_description": "为确认您的身份，请填写以下全部信息。",
@@ -298,6 +315,8 @@
       "line_linked_at": "关联日期: {date}",
       "line_unlink_button": "解除 LINE 连接",
       "line_not_linked": "未关联 LINE 账户",
+      "line_loading": "正在加载LINE连接状态",
+      "line_load_failed": "无法获取LINE连接状态",
       "line_link_instruction": "请通过 LINE 应用进行关联",
       "toast": {
         "load_error": "获取关联信息失败",
@@ -305,6 +324,7 @@
         "unlink_error": "解除连接失败",
         "line_unlink_success": "已解除 LINE 连接",
         "line_unlink_error": "解除 LINE 连接失败",
+        "line_load_error": "无法获取LINE连接状态",
         "link_success": "已与 {provider} 关联",
         "link_error": "获取关联 URL 失败",
         "already_linked": "此账户已与 {provider} 关联",
@@ -409,7 +429,9 @@
         "regenerate_success": "印章已重新生成",
         "regenerate_error": "重新生成失败（每小时最多3次）",
         "save_defaults_success": "默认设置已保存",
-        "save_defaults_error": "保存设置失败"
+        "save_defaults_error": "保存设置失败",
+        "load_error": "获取印章信息失败。",
+        "load_defaults_error": "获取默认设置失败。"
       },
       "scope_defaults": {
         "section_title": "按范围设置的默认印章",
@@ -565,7 +587,8 @@
         "description": "登录和身份验证历史记录"
       },
       "linkedAccounts": {
-        "description": "管理OAuth和LINE连接"
+        "description": "管理OAuth和LINE连接",
+        "descriptionOauthOnly": "管理OAuth连接"
       },
       "appearance": {
         "description": "主题、背景色、显示设置"

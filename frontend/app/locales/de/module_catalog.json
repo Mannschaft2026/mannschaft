@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "QR-Mitgliedsausweis",
+      "description": "QR-Code-Mitgliedsausweise ausstellen"
+    },
+    "payment": {
+      "name": "Zahlungen",
+      "description": "Onlinezahlungen und Zahlungseinzug einschließlich Quittungsausstellung"
+    },
+    "reservation": {
+      "name": "Reservierungen",
+      "description": "Einrichtungen und Dienstleistungen buchen"
+    },
+    "service_record": {
+      "name": "Servicehistorie",
+      "description": "Behandlungs- und Serviceverläufe verwalten"
+    },
+    "equipment": {
+      "name": "Inventarverwaltung",
+      "description": "Inventar und Ausstattung verwalten"
+    },
+    "gallery": {
+      "name": "Galerie",
+      "description": "Fotos und Videos in einer Galerie verwalten"
+    },
+    "shift": {
+      "name": "Schichtplanung",
+      "description": "Schichten erstellen und verwalten"
+    },
+    "voting": {
+      "name": "Abstimmungen",
+      "description": "Abstimmungen und Umfragen auswerten, auch mit Stimmabgabe per Vertretung und Vollmacht"
+    },
+    "resident_register": {
+      "name": "Bewohnerverzeichnis",
+      "description": "Bewohner- und Mitgliederdaten verwalten"
+    },
+    "parking": {
+      "name": "Stellplatzverwaltung",
+      "description": "Parkplätze zuweisen und verwalten"
+    },
+    "medical_record": {
+      "name": "Patientenakten",
+      "description": "Medizinische und therapeutische Behandlungsakten verwalten"
+    },
+    "gamification": {
+      "name": "Gamification",
+      "description": "Punkte, Abzeichen und Ranglisten anbieten"
+    },
+    "knowledge_base": {
+      "name": "Wissensdatenbank",
+      "description": "Wissensdatenbank, Wiki und FAQ verwalten"
+    },
+    "incident_management": {
+      "name": "Störungs- und Wartungsmanagement",
+      "description": "Vorfälle und Wartungspläne verwalten"
+    },
+    "webhook_api": {
+      "name": "Webhooks und externe APIs",
+      "description": "Externe Dienste per Webhook anbinden und API-Schlüssel verwalten"
+    },
+    "digital_signage": {
+      "name": "Digitale Beschilderung",
+      "description": "Digitale Anzeigetafeln verwalten"
+    },
+    "multilingual_content": {
+      "name": "Mehrsprachige Inhalte",
+      "description": "Mehrsprachige Inhalte und Übersetzungen verwalten"
+    },
+    "property_history": {
+      "name": "Immobilienhistorie",
+      "description": "Sanierungen, Reparaturen, Vorfälle und Inspektionen von Wohnanlagen und Einrichtungen chronologisch dokumentieren"
+    },
+    "real_estate_disclosure": {
+      "name": "Immobilieninformationen für den Verkauf",
+      "description": "Wichtige Informationen beim Verkauf von Eigentumswohnungen als PDF, Excel oder Word ausgeben"
+    },
+    "repair_longterm_plan": {
+      "name": "Langfristige Instandhaltungsplanung",
+      "description": "Ein Dashboard für langfristige Instandhaltungspläne, Rücklagensimulationen, ein Kanban-Board zum Angebotsvergleich und Übergabe-PDFs"
+    },
+    "village": {
+      "name": "Dorf",
+      "description": "Eine Community für den Austausch zwischen Organisationen und Teams"
+    },
+    "tournament": {
+      "name": "Turniere",
+      "description": "Turniere und Wettbewerbe organisieren"
+    },
+    "event": {
+      "name": "Veranstaltungen",
+      "description": "Veranstaltungen planen, organisieren und Teilnahmen verwalten"
+    },
+    "budget": {
+      "name": "Budgetverwaltung",
+      "description": "Budgets planen, ausführen und Ergebnisse verwalten"
+    },
+    "school_attendance": {
+      "name": "Schulalltag und Anwesenheit",
+      "description": "Anwesenheit und schulischen Alltag verwalten"
+    },
+    "timetable": {
+      "name": "Stundenplan",
+      "description": "Stundenpläne erstellen und verwalten"
+    },
+    "recruitment": {
+      "name": "Ausschreibungen und Bewerbungen",
+      "description": "Mitglieder und Teilnehmende suchen und Bewerbungen verwalten"
+    },
+    "job_matching": {
+      "name": "Stellen- und Nebenjobvermittlung",
+      "description": "Stellenangebote veröffentlichen und Bewerbende vermitteln"
+    },
+    "committee": {
+      "name": "Ausschüsse und Vorstand",
+      "description": "Ausschüsse und Vorstandsgremien organisieren und verwalten"
+    },
+    "promotion": {
+      "name": "Aktionen und Gutscheine",
+      "description": "Gutscheine und Kampagnen verwalten und verbreiten"
+    },
+    "point_card": {
+      "name": "Punktekarten",
+      "description": "Punktekarten ausgeben und Punkte gutschreiben"
+    },
+    "blog_cms": {
+      "name": "Blog und CMS",
+      "description": "Blogbeiträge und Inhalte erstellen und veröffentlichen"
+    },
+    "memo": {
+      "name": "Notizen",
+      "description": "Notizen und Kurznachrichten festhalten"
+    },
+    "contact": {
+      "name": "Kontakte und Anfragen",
+      "description": "Kontakte verwalten und Anfragen entgegennehmen"
+    },
+    "social": {
+      "name": "Community-Funktionen",
+      "description": "Funktionen wie Folgen und Zeitleisten nutzen"
+    },
+    "reflection": {
+      "name": "Aktivitätsreflexion",
+      "description": "Aktivitäten reflektieren und dokumentieren"
+    },
+    "family": {
+      "name": "Familien und Haushalte",
+      "description": "Familien und Haushaltsmitglieder verwalten"
+    },
+    "succession": {
+      "name": "Unternehmensnachfolge",
+      "description": "Die Unternehmensnachfolge planen und verwalten"
+    },
+    "market": {
+      "name": "Marktplatz",
+      "description": "Produkte zum Verkauf anbieten und Verkäufe verwalten"
+    },
+    "form": {
+      "name": "Formulare und Anträge",
+      "description": "Formulare und Anträge erstellen und entgegennehmen"
+    },
+    "workflow": {
+      "name": "Antrags- und Genehmigungsworkflow",
+      "description": "Allgemeine Antrags- und Genehmigungsabläufe verwalten"
+    },
+    "ticket": {
+      "name": "Mehrfachkarten und Tickets",
+      "description": "Mehrfachkarten und Tickets verkaufen und deren Nutzung verwalten"
+    }
+  }
+}

@@ -28,7 +28,9 @@ import org.junit.jupiter.api.Test;
  * <p>付随通知は業務TX内では<b>イベント発行だけ</b>を行う。実通知は<b>明示的な {@code AFTER_COMMIT}
  * 境界の後</b>、または<b>項目TX完了を待つ非トランザクションのバッチオーケストレータ</b>からのみ実行する。
  * {@code @Async} / {@code REQUIRES_NEW} / {@code NOT_SUPPORTED} 単独は {@code AFTER_COMMIT} の
- * 代用とみなさない。通知自体が業務目的の経路は「監査済み例外」として {@link #AUDITED_EXCEPTIONS} に明示する。
+ * 代用とみなさない。通知自体が業務目的の経路は「監査済み例外」として<b>メソッド粒度</b>で明示する
+ * （{@link #AUDITED_EXCEPTION_METHODS} / {@link #AUDITED_ROLLBACK_COUPLED_CALLERS}）。
+ * クラス単位の免除は持たない（CMP-261002-1603 で最後の3クラスを外した）。
  *
  * <h2>なぜ「TXでないこと」ではなく「許可された入口であること」を判定するのか</h2>
  * <p>静的解析で「実行時にTXが開いていないこと」は証明できない（呼び出し元の伝播、interface 経由、
@@ -189,36 +191,47 @@ class NotificationTransactionBoundaryGuardTest {
             "com.mannschaft.app.notification.service.NotificationDispatchService",
             "com.mannschaft.app.schedule.service.ScheduleCommentNotificationRunner");
 
-    /**
-     * 監査済み例外 — 通知自体が業務目的である経路（CMP-056 で対象外と裁可されたクラス）。
+    /*
+     * クラス単位の監査済み例外（旧 AUDITED_EXCEPTIONS）は CMP-261002-1603 で廃止した。
      *
-     * <p>これらは「業務処理に<b>付随</b>する通知」ではなく、通知の作成・確定こそがユースケースの本体である。
-     * 業務TXと通知を同時にロールバックさせることが正しい振る舞いなので、契約の適用対象から外す。
-     * <b>本番人はこれらを違反として挙げてはならない。</b>
-     *
-     * <p><b>注意（CMP-260930-1932）</b>: ここに載せたクラスは自身の走査だけでなく
-     * {@link #notificationFiringMethods} も空になり、<b>そのクラスへ委譲する全呼び出し元</b>が
-     * {@code TX_NOTIFY_VIA_DELEGATE} から外れる（原則5-1 が禁じるクラス単位免除の副作用）。
-     * {@code ConfirmableNotificationService} はこの副作用で自動キャンセル・最終認証の業務TX内同期送信を
-     * 沈黙させていたため、{@link #SELF_EXEMPT_NOTIFICATION_SERVICES}（自身だけ対象外・呼び出し元は判定する）
-     * へ移した。残りのクラスも同じ副作用を持つ（移行は別台帳で扱う）。
+     * かつては FriendNotificationService / AdPushChannelService / CareEventNotificationService を
+     * 「通知自体が業務目的」としてクラスごと契約の外に置いていたが、クラス単位の免除は
+     * notificationFiringMethods まで空にし、そのクラスへ委譲する全呼び出し元を TX_NOTIFY_VIA_DELEGATE から
+     * 外す副作用を持っていた（原則5-1「免除はクラス単位にしてはならない」）。実際に、免除を外すと
+     * バッチTXの内側から同期送信していた CareAbsentAlertBatchService#processNoContactCheck / #processAbsentAlertCheck と、
+     * 配信TXの内側で通知を作っていた AdCampaignDeliveryDispatcher#deliverChannel が挙がった（どちらも是正済み）。
+     *   - FriendNotificationService: 業務TXでは publish だけ → AFTER_COMMIT の FriendNotificationSendListener →
+     *     NotificationDeliveryRunner#sendOne の正規形へ改め、免除そのものを無くした。
+     *   - AdPushChannelService / CareEventNotificationService: SELF_EXEMPT_NOTIFICATION_SERVICES（自身のみ対象外・
+     *     呼び出し元は判定する）へ移した。理由は SELF_EXEMPT_NOTIFICATION_SERVICES の Javadoc を参照。
+     * 再びクラス単位の免除を置かないことは {@link #クラス単位の監査済み例外を持たない()} が検査する。
      */
-    static final Set<String> AUDITED_EXCEPTIONS = Set.of(
-            "com.mannschaft.app.social.service.FriendNotificationService",
-            "com.mannschaft.app.advertising.campaign.service.AdPushChannelService",
-            "com.mannschaft.app.family.service.CareEventNotificationService");
 
     /**
      * CMP-260930-1932: 自身の本体だけを契約の対象外にする通知サービス（<b>呼び出し元は沈黙させない</b>）。
      *
-     * <p>{@link #AUDITED_EXCEPTIONS} と同じく「通知の作成・確定こそが本体」のクラスなので、そのクラス自身の
+     * <p>「通知の作成・確定こそが本体」のクラスなので、そのクラス自身の
      * メソッド（業務TX内で配送層を呼ぶ形）は挙げない。一方で {@link #notificationFiringMethods} は通常どおり
      * 計算するため、業務TX（{@code @Transactional}）から同期 {@code send} / {@code sendFromSource} を呼ぶ
      * 呼び出し元は {@code TX_NOTIFY_VIA_DELEGATE} として挙がる。呼び出し元を許すのは、
      * 業務TXと原子的に巻き戻るのが正しいと監査した {@link #AUDITED_ROLLBACK_COUPLED_CALLERS} だけである。</p>
      */
     static final Set<String> SELF_EXEMPT_NOTIFICATION_SERVICES = Set.of(
-            "com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationService");
+            "com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationService",
+            // CMP-261002-1603: 旧クラス単位免除から移した（呼び出し元は沈黙させない）。
+            // 本体は「通知行と、それを送ったという自ドメインの記録（ad_push_deliveries）を1トランザクションで
+            // 原子的に作る」こと自体であり、記録だけ残ると届いていない広告が配信済みになり、通知だけ残ると
+            // 履歴の無い配信になる。記録は通知IDを保持するため通知作成の後でしか書けず、
+            // NotificationDeliveryRunner（通知ドメインの独立TX）へ寄せると2つのTXに割れて原子性を失う。
+            // 呼び出しは AFTER_COMMIT の AdPushDeliveryListener からのみ（配信TXの内側は requestDelivery で publish だけ）。
+            "com.mannschaft.app.advertising.campaign.service.AdPushChannelService",
+            // CMP-261002-1603: 旧クラス単位免除から移した（呼び出し元は沈黙させない）。
+            // 本体は「見守り者への通知と冪等ログ（event_care_notification_logs。通知IDを保持）を
+            // 1トランザクションで原子的に作る」こと自体であり、ログが欠けると不在アラートバッチが3分ごとに再送し、
+            // ログだけ残ると届いていない通知が送信済みになる。呼び出しは AFTER_COMMIT の
+            // EventCareNotificationTriggerListener / EventDismissalNotificationListener からのみ
+            // （不在アラートバッチは EventCareNotificationTriggerEvent を publish するだけ）。
+            "com.mannschaft.app.family.service.CareEventNotificationService");
 
     /**
      * CMP-260930-1932: 業務TXの内側から確認通知を同期送信してよいと監査した呼び出し元
@@ -251,8 +264,8 @@ class NotificationTransactionBoundaryGuardTest {
     /**
      * 監査済み例外（<b>メソッド粒度</b>）— {@code <完全修飾クラス名>#<メソッド名>}。
      *
-     * <h2>{@link #AUDITED_EXCEPTIONS}（クラス粒度）と基準が違う</h2>
-     * <p>クラス粒度の 4 クラスは「業務TXと通知を<b>同時にロールバックさせることが正しい</b>」経路である。
+     * <h2>{@link #AUDITED_ROLLBACK_COUPLED_CALLERS} と基準が違う</h2>
+     * <p>{@code AUDITED_ROLLBACK_COUPLED_CALLERS} は「業務TXと通知を<b>同時にロールバックさせることが正しい</b>」経路である。
      * こちらは逆で、<b>業務TXと通知を意図的に切り離す</b>経路を指す。共通するのは
      * 「通知の作成・確定こそがユースケースの本体であり、業務コミットを待つ対象が存在しない」ことだけである。
      * 基準が違うので同じリストに混ぜない。</p>
@@ -486,8 +499,7 @@ class NotificationTransactionBoundaryGuardTest {
     static ScanResult scanSourceDetailed(String fqcn, String rawSource) {
         List<Violation> violations = new ArrayList<>();
         List<String> ambiguities = new ArrayList<>();
-        if (DELIVERY_INFRASTRUCTURE.contains(fqcn) || AUDITED_EXCEPTIONS.contains(fqcn)
-                || SELF_EXEMPT_NOTIFICATION_SERVICES.contains(fqcn)) {
+        if (DELIVERY_INFRASTRUCTURE.contains(fqcn) || SELF_EXEMPT_NOTIFICATION_SERVICES.contains(fqcn)) {
             return new ScanResult(violations, ambiguities);
         }
         String src = JavaSourceScanningUtils.maskCommentsAndLiterals(rawSource);
@@ -497,7 +509,7 @@ class NotificationTransactionBoundaryGuardTest {
         boolean classFiresNotification = methods.stream()
                 .anyMatch(m -> firesNotification(m.body()));
         Set<String> auditedMethods = auditedExceptionMethodNames(fqcn);
-        Set<String> delegatedFromAllowedEntry = delegationClosure(methods, auditedMethods);
+        Set<String> delegatedFromAllowedEntry = delegationClosure(methods, auditedMethods, src);
         Set<String> inheritedTxContext = transactionalClosure(methods, classAnnotations);
         Set<String> templateNames = transactionTemplateNames(src);
         java.util.Map<String, Set<String>> declaredTypes = declaredTypes(src);
@@ -509,7 +521,7 @@ class NotificationTransactionBoundaryGuardTest {
         for (MethodBlock m : methods) {
             String ann = m.annotations();
             // メソッド粒度の監査済み例外は許可入口と同じ扱いにする（クラス全体は免除しない）。
-            boolean allowedEntry = isAllowedEntryPoint(ann) || auditedMethods.contains(m.name());
+            boolean allowedEntry = isAllowedEntryPoint(ann, src) || auditedMethods.contains(m.name());
             // 許可された入口から同一クラス内の無修飾呼び出しで到達する private ヘルパは、
             // 入口と同じ境界の内側にあるとみなす（金型 EventAdvanceNoticeNotificationListener が
             // AFTER_COMMIT リスナー → private sendOne(request) → runner.sendOne という形を取る）。
@@ -700,8 +712,14 @@ class NotificationTransactionBoundaryGuardTest {
      * @return 境界の内側にあるメソッド名
      */
     static Set<String> delegationClosure(List<MethodBlock> methods, Set<String> extraSeedNames) {
+        return delegationClosure(methods, extraSeedNames, null);
+    }
+
+    private static Set<String> delegationClosure(List<MethodBlock> methods, Set<String> extraSeedNames,
+                                                  String source) {
         Set<String> reached = sameClassClosure(methods, methods.stream()
-                .filter(m -> isAllowedEntryPoint(m.annotations()) || extraSeedNames.contains(m.name()))
+                .filter(m -> (source == null ? isAllowedEntryPoint(m.annotations())
+                        : isAllowedEntryPoint(m.annotations(), source)) || extraSeedNames.contains(m.name()))
                 .collect(Collectors.toList()));
         // オーバーロード畳み込みの縮小（Issue #3039）:
         // 自分自身に @Transactional を宣言しているメソッドは「業務TXの入口」であって
@@ -711,7 +729,8 @@ class NotificationTransactionBoundaryGuardTest {
         // 引数リストまでは字句から解決できないが、「自分で TX を開いている」という宣言だけで
         // 両者を分離できる。正規形の private ヘルパは @Transactional を持たないので巻き込まない。
         methods.stream()
-                .filter(m -> hasTransactional(m.annotations()) && !isAllowedEntryPoint(m.annotations()))
+                .filter(m -> hasTransactional(m.annotations()) && !(source == null
+                        ? isAllowedEntryPoint(m.annotations()) : isAllowedEntryPoint(m.annotations(), source)))
                 .map(MethodBlock::name)
                 .forEach(reached::remove);
         return reached;
@@ -817,6 +836,25 @@ class NotificationTransactionBoundaryGuardTest {
             return true; // 既定 = AFTER_COMMIT
         }
         return AFTER_COMMIT_PHASE.matcher(annotations).find();
+    }
+
+    /**
+     * {@link com.mannschaft.app.common.event.ModuleEventListener} は AFTER_COMMIT を合成する正規入口。
+     * 単純名は単一型 import で本物へ解決できる場合だけ許可する。package 同名・wildcard import は
+     * この字句走査では証明できないため、許可側へ倒さない。
+     */
+    static boolean isAllowedEntryPoint(String annotations, String source) {
+        // 明示の TransactionalEventListener は phase を上書きする意思表示である。併記された
+        // ModuleEventListener のメタ注釈へ後から倒すと BEFORE_COMMIT まで許可してしまう。
+        if (TRANSACTIONAL_EVENT_LISTENER.matcher(annotations).find()) {
+            return isAllowedEntryPoint(annotations);
+        }
+        if (annotations.matches("(?s).*@com\\.mannschaft\\.app\\.common\\.event\\.ModuleEventListener\\b.*")) {
+            return true;
+        }
+        return annotations.matches("(?s).*@ModuleEventListener\\b.*")
+                && "com.mannschaft.app.common.event.ModuleEventListener".equals(
+                        singleTypeImports(source).get("ModuleEventListener"));
     }
 
     /** 素の {@code @EventListener}（{@code @TransactionalEventListener} ではない）か。 */
@@ -1413,16 +1451,12 @@ class NotificationTransactionBoundaryGuardTest {
      * <b>1ホップ＋委譲先クラス内の閉包</b>までで打ち切る。2ホップ以上は型解決の精度が落ち、
      * 偽陽性が積み上がるため塞がない（＝ここは依然として下限である）。
      *
-     * <p>{@link #AUDITED_EXCEPTIONS}（通知自体が業務目的）へ委譲する形は契約の対象外なので空を返す。
      * {@link #AUDITED_EXCEPTION_METHODS} はメソッド粒度なので、当該 1 メソッドだけを集合から外す。
      * {@link #DELIVERY_INFRASTRUCTURE} は<b>対象に含める</b>——業務TXから配送層を直接叩くことこそが
      * 本契約の禁じている形だからである。
      */
     static Set<String> notificationFiringMethods(TypeRef ref) {
         return FIRING_METHODS_CACHE.computeIfAbsent(ref.fqcn() + "|" + ref.simpleName(), key -> {
-            if (AUDITED_EXCEPTIONS.contains(ref.fqcn())) {
-                return Set.of();
-            }
             String block = typeBlock(
                     JavaSourceScanningUtils.maskCommentsAndLiterals(read(ref.file())), ref.simpleName());
             if (block == null) {
@@ -2163,15 +2197,40 @@ class NotificationTransactionBoundaryGuardTest {
     }
 
     @Test
-    @DisplayName("監査済み例外クラス・自身のみ対象外の通知サービスを違反として挙げない")
+    @DisplayName("自身のみ対象外の通知サービスを違反として挙げない")
     void 監査済み例外を違反として挙げない() {
         List<Violation> found = mainScan().violations();
         Set<String> owners = found.stream().map(Violation::ownerFqcn)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         assertThat(owners)
-                .as("監査済み例外（通知自体が業務目的）は契約の対象外であり、番人が挙げてはならない")
-                .doesNotContainAnyElementsOf(AUDITED_EXCEPTIONS)
+                .as("自身のみ対象外の通知サービス（通知自体が業務目的）の本体は、番人が挙げてはならない")
                 .doesNotContainAnyElementsOf(SELF_EXEMPT_NOTIFICATION_SERVICES);
+    }
+
+    @Test
+    @DisplayName("CMP-261002-1603: クラス単位の監査済み例外（呼び出し元まで沈黙させる免除）を持たない")
+    void クラス単位の監査済み例外を持たない() {
+        // クラス単位の免除は notificationFiringMethods まで空にし、委譲する全呼び出し元を沈黙させる。
+        // 自身の本体だけを外したい通知サービスは SELF_EXEMPT_NOTIFICATION_SERVICES（呼び出し元は判定する）へ置くこと。
+        List<String> classWideExemptions = java.util.Arrays.stream(
+                        NotificationTransactionBoundaryGuardTest.class.getDeclaredFields())
+                .map(java.lang.reflect.Field::getName)
+                .filter(name -> name.equals("AUDITED_EXCEPTIONS"))
+                .toList();
+        assertThat(classWideExemptions)
+                .as("原則5-1: 免除はクラス単位にしてはならない（CMP-261002-1603 で廃止したリストを復活させない）")
+                .isEmpty();
+        // 自身のみ対象外のサービスは、委譲先としての発火点が見えている（＝呼び出し元が判定される）こと。
+        for (String fqcn : SELF_EXEMPT_NOTIFICATION_SERVICES) {
+            String simple = fqcn.substring(fqcn.lastIndexOf('.') + 1);
+            List<TypeRef> refs = typeIndex().getOrDefault(simple, List.of()).stream()
+                    .filter(r -> r.fqcn().equals(fqcn))
+                    .toList();
+            assertThat(refs).as("%s が索引に無い（改名でドリフトした）", fqcn).isNotEmpty();
+            assertThat(notificationFiringMethods(refs.get(0)))
+                    .as("%s の発火点が空だと、業務TXから呼ぶ呼び出し元が TX_NOTIFY_VIA_DELEGATE から外れる", fqcn)
+                    .isNotEmpty();
+        }
     }
 
     @Test

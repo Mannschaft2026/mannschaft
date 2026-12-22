@@ -2,6 +2,7 @@ package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CreateNotificationRecipientRequest;
 import com.mannschaft.app.reservation.dto.NotificationRecipientListResponse;
 import com.mannschaft.app.reservation.dto.NotificationRecipientResponse;
@@ -31,6 +32,7 @@ import java.util.UUID;
  * <p>チーム単位の予約通知メール宛先の CRUD を提供する。全操作は管理者・副管理者限定
  * （{@code @PreAuthorize} の self-gate。設計 §2/§6・#2099 のマージ順に依存しない）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-notification-recipients")
 @Tag(name = "予約通知メール宛先", description = "F03.4 機能D 予約通知メール宛先（フリーミアム件数ゲート）")

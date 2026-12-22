@@ -146,7 +146,7 @@ class ShiftRequestServiceTest {
         return new ShiftRequestResponse(
                 REQUEST_ID, SCHEDULE_ID, USER_ID, null,
                 LocalDate.of(2026, 3, 2), "PREFERRED", "希望します",
-                CURRENT_TIME, false);
+                CURRENT_TIME, "SELF", null, null, false);
     }
 
     private void callOnCreate(ShiftRequestEntity entity) {

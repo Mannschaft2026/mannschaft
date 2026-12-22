@@ -1,0 +1,9 @@
+-- CMP-261125-2115 V277.20261202030245 ロールバック手順（手動実行用、Flyway 自動実行されない）
+-- 配置場所: db/rollback/ 配下は Flyway スキャン対象外であり、手動コピー＆実行のテンプレートとして使用する。
+--
+-- ⚠ 表を落とす前に、外した割当を戻すかどうかを判断すること。戻すときは、表を落とす前に復元のバッチ
+--   （shift-overlap-assignment-restore-once。「いまの JSON に無ければ足す」だけで、重なるなら足さない）を実行する。
+--   表を落とすと復元の手がかりが失われる。手順: docs/operations/shift_overlap_assignment_purge.md
+--
+-- DROP TABLE shift_overlap_assignment_purges;
+-- DELETE FROM flyway_schema_history WHERE version = '277.20261202030245';

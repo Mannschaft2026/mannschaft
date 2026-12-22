@@ -90,6 +90,23 @@ PII（個人識別情報）の消去は **GDPR Art.17 の 30 日タイムリミ�
 public void createSchedule(...) { ... }
 ```
 
+**越境読み取り専用の認可境界（CMP-261124-0159 PR-D0）**: 推移的な番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は `@Transactional` 入口から呼び出しを辿り、common の中継も通り抜けて他ドメインの Repository への到達を検出する。ただし、裁定済みの読み取り専用ポート 3 件（完全修飾名で列挙する）だけは、ドメインの外の情報を Service 経由で問い合わせる読み取り専用の認可ポートとして扱い、そこで展開を止める（ポートの先の Repository の読み取りは、書き込みの整合性を他ドメインへ広げないという本原則の趣旨に反しない）。
+
+| 境界（完全修飾名） | 裁定 | 内容 |
+|---|---|---|
+| `com.mannschaft.app.common.ScopeContentAccessGate` | CMP-261124-0159 PR-D0（殿の裁定） | F00 §20.3 の共通の門。role / membership を読む |
+| `com.mannschaft.app.common.featuregate.ExtendedScopeGate` | CMP-261201-2347 陣 A3 | 範囲外機能の閉鎖判定。admin の機能フラグを読む |
+| `com.mannschaft.app.common.visibility.FollowBatchService` | CMP-261008-1704（マスター御裁可（最終）1、2026-12-18） | FOLLOWERS_ONLY の読取判定の SPI（IF）。唯一の実装 `com.mannschaft.app.social.visibility.FollowReadabilityQueryImpl` が social / user / auth を各ドメインの readOnly な公開 Service・Repository 経由で読む。実装に `@Transactional` は付けない |
+
+境界はこの表のほかへ広げない（ワイルドカード・パッケージ単位の指定はしない）。前提条件として、各ポートが `@Transactional` を readOnly でしか持たず、Repository の書き込み系メソッドへ推移的に到達せず、悲観ロックを使わず、推移先のメソッド・所属クラスにも readOnly でない `@Transactional` が無いことを `ScopeContentAccessGateReadOnlyArchTest` が強制する。IF のポートは取込集合から唯一の具象実装を解決して検査し、実装が 0 件・2 件以上なら赤にする。門へ移行した PR で D-3T の凍結行が消えるのは返済ではなく境界の定義による付け替えである（[`archunit_freeze_history.md`](archunit_freeze_history.md)）。
+
+**越境トランザクションの監査済み例外（D-3T の `AUDITED_CROSS_DOMAIN_TRANSACTIONS`）**: 設計書が 1 トランザクションに閉じることを定めた越境だけを、入口メソッドと到達してよい Repository の組で列挙する（入口全体の免除ではない）。CMP-261008-1704 では次の 2 件を加えた（Codex 検分で規則上可と判定、マスター御裁可）。
+
+- `FollowService#follow`（→ `auth.repository.UserRepository`・`user.repository.UserBlockRepository`）: フォローは両端の users 行を auth の公開 Service `UserRowLockService#lockAll` で ID 昇順にロックし、ロックの下で user の公開 Service `UserBlockQueryService` でブロックの有無を読んでから、自ドメインの follows にだけ書く。
+- `UserBlockService#block`（→ `auth.repository.UserRepository`・`social.repository.FollowRepository`）: ブロックは同じ users 行のロックの下でブロック行を作り、同じ取引で social の公開 Service `FollowService#removeUserFollowsBetween` で両方向の USER→USER フォローを消す。
+
+原子性が要る理由: F04.1・F04.4 の不変条件「ブロック関係とフォロー関係は併存しない」をコミットの時点で成立させるため。ブロックとフォローの削除を別取引に分けると、途中失敗でブロックだけが残ってフォローと併存する（FOLLOWERS_ONLY の記事が読める）か、フォローだけが消える。フォロー側も users 行のロックの下でブロックを確かめないと、並行するブロックの直後にフォローが作られて併存する。退会申請・取消・即時匿名化も同じ users 行のロックを取るため、すべての操作が同じ順序で直列化される。
+
 ### 6. 新規テーブルの主キーは UuidV7Entity を継承する（2026-05-11〜）
 **新規に作成するテーブルの Entity** は `UuidV7Entity` を継承し、主キーを UUIDv7 にすること。既存テーブルの BIGINT ID は原則として変更しない。変更する場合は、公開APIと参照先を同一リリースで一括移行し、既存行を保全する実DB migrationテストを必須とする。CMP-008 では `csp_reports` と `schedule_media_uploads` にこの条件を適用した。
 

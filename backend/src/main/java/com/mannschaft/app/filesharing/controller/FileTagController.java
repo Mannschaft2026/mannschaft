@@ -1,6 +1,7 @@
 package com.mannschaft.app.filesharing.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateTagRequest;
 import com.mannschaft.app.filesharing.dto.TagResponse;
 import com.mannschaft.app.filesharing.service.SharedFileTagService;
@@ -24,6 +25,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * ファイルタグコントローラー。ファイルに対するタグ管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/files/{fileId}/tags")
 @Tag(name = "ファイル共有 - タグ", description = "F05.5 ファイルタグ管理")

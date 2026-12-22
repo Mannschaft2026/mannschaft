@@ -7,6 +7,7 @@ import com.mannschaft.app.tournament.dto.TeamTournamentStatsResponse;
 import com.mannschaft.app.tournament.service.RankingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsCalculationService;
 import com.mannschaft.app.tournament.service.StandingsQueryService;
+import com.mannschaft.app.tournament.service.TeamTournamentHistoryFacade;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +60,12 @@ class StandingsControllerTeamSlugContractTest {
     private ContentVisibilityChecker contentVisibilityChecker;
     @Mock
     private TeamService teamService;
+    @Mock
+    private TeamTournamentHistoryFacade teamTournamentHistoryFacade;
+
+    /** 親チーム上限の共通の門（CMP-261124-0159 PR-W9）。canAccessScopeContent・isBeyondTeamContentCap・isSystemAdmin の既定は false。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private StandingsController controller;
@@ -91,11 +98,12 @@ class StandingsControllerTeamSlugContractTest {
     @DisplayName("GET tournament-history は slug を解決して 200 を返す")
     void teamHistory_slug_resolved_200() throws Exception {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(RESOLVED_TEAM_ID);
-        given(standingsQueryService.getTeamHistory(RESOLVED_TEAM_ID))
-                .willReturn(TeamTournamentHistoryResponse.builder()
-                        .teamId(RESOLVED_TEAM_ID)
-                        .history(List.of())
-                        .build());
+        TeamTournamentHistoryResponse history = TeamTournamentHistoryResponse.builder()
+                .teamId(RESOLVED_TEAM_ID)
+                .history(List.of())
+                .build();
+        given(standingsQueryService.getTeamHistory(RESOLVED_TEAM_ID)).willReturn(history);
+        given(teamTournamentHistoryFacade.attachOrganizationSlugs(history)).willReturn(history);
 
         mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-history"))
                 .andExpect(status().isOk());
@@ -118,5 +126,32 @@ class StandingsControllerTeamSlugContractTest {
         org.assertj.core.api.Assertions.assertThat(body).isNotNull();
         org.assertj.core.api.Assertions.assertThat(body.getData().getTeamId())
                 .isEqualTo(RESOLVED_TEAM_ID);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-W9: 非公開チーム（親チーム上限越え）の閲覧者には、大会履歴・通算成績を返さず 403 COMMON_002（サービスへ進まない）")
+    void teamStatsAndHistory_beyondCap_forbidden() throws Exception {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(RESOLVED_TEAM_ID);
+        given(scopeContentAccessGate.isSystemAdmin(null)).willReturn(false);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(null, RESOLVED_TEAM_ID, "TEAM")).willReturn(true);
+
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-stats")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/teams/" + TEAM_SLUG + "/tournament-history")).andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(standingsQueryService);
+    }
+
+    @Test
+    @DisplayName("CMP-261124-0159 PR-W9: SYSTEM_ADMIN は従来どおり上限を引かずに通る（結果を変えない）")
+    void teamStats_systemAdmin_unchanged() {
+        given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(RESOLVED_TEAM_ID);
+        given(scopeContentAccessGate.isSystemAdmin(null)).willReturn(true);
+        given(standingsQueryService.getTeamStats(RESOLVED_TEAM_ID))
+                .willReturn(new TeamTournamentStatsResponse(RESOLVED_TEAM_ID, 0, 0, 0, 0, 0, 0, 0, null));
+
+        org.assertj.core.api.Assertions.assertThat(controller.getTeamStats(TEAM_SLUG).getBody()).isNotNull();
+        verify(scopeContentAccessGate, org.mockito.Mockito.never())
+                .isBeyondTeamContentCap(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
     }
 }

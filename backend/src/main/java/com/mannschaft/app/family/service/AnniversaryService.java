@@ -1,6 +1,6 @@
 package com.mannschaft.app.family.service;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.family.FamilyErrorCode;
@@ -30,11 +30,11 @@ public class AnniversaryService {
     private static final String SCOPE_TYPE_TEAM = "TEAM";
 
     private final TeamAnniversaryRepository teamAnniversaryRepository;
-    private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     public ApiResponse<List<AnniversaryResponse>> getAnniversaries(Long teamId, Long actorUserId) {
         // 認可根治 Wave2-2C: 記念日はチーム内共有データ。非メンバーの閲覧を 403 で拒否する
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         List<TeamAnniversaryEntity> anniversaries = teamAnniversaryRepository
                 .findByTeamIdAndDeletedAtIsNullOrderByDateAsc(teamId);
         return ApiResponse.of(anniversaries.stream().map(this::toResponse).toList());
@@ -43,7 +43,7 @@ public class AnniversaryService {
     @Transactional
     public ApiResponse<AnniversaryResponse> createAnniversary(Long teamId, Long userId, AnniversaryRequest request) {
         // 認可根治 Wave2-2C: 家族ユーティリティのため作成は全メンバー可（既存仕様）。非メンバーは 403
-        accessControlService.checkMembership(userId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, SCOPE_TYPE_TEAM);
         long count = teamAnniversaryRepository.countByTeamIdAndDeletedAtIsNull(teamId);
         if (count >= MAX_ANNIVERSARIES_PER_TEAM) {
             throw new BusinessException(FamilyErrorCode.FAMILY_019);
@@ -60,7 +60,7 @@ public class AnniversaryService {
     public ApiResponse<AnniversaryResponse> updateAnniversary(Long teamId, Long id, Long actorUserId,
                                                               AnniversaryRequest request) {
         TeamAnniversaryEntity entity = findInTeamOrThrow(teamId, id);
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
         entity.update(request.getName(), request.getDate(),
                 request.getRepeatAnnually() != null ? request.getRepeatAnnually() : entity.getRepeatAnnually(),
                 request.getNotifyDaysBefore() != null ? request.getNotifyDaysBefore() : entity.getNotifyDaysBefore());
@@ -70,12 +70,12 @@ public class AnniversaryService {
     @Transactional
     public void deleteAnniversary(Long teamId, Long id, Long actorUserId) {
         TeamAnniversaryEntity entity = findInTeamOrThrow(teamId, id);
-        accessControlService.checkMembership(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkMembershipForWrite(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
         entity.softDelete();
     }
 
     public ApiResponse<List<AnniversaryResponse>> getUpcoming(Long teamId, Long actorUserId) {
-        accessControlService.checkMembership(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
         LocalDate today = LocalDate.now();
         LocalDate to = today.plusDays(UPCOMING_DAYS);
         List<TeamAnniversaryEntity> upcoming = teamAnniversaryRepository.findUpcoming(teamId, today, to);

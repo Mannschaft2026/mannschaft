@@ -54,6 +54,8 @@ val modulithVerificationReport = tasks.register<JavaExec>("modulithVerificationR
     dependsOn("testClasses")
 }
 tasks.named("archTest") {
+    // 認可の入口の番人 G2・G3（AuthzEntryGuardScanning）の走査範囲の正本。変更したら前回結果を再利用しない。
+    inputs.file(rootProject.layout.projectDirectory.file("../docs/features/early_release/scope-in.txt"))
     finalizedBy(modulithVerificationReport)
 }
 
@@ -129,6 +131,13 @@ tasks.register<JavaExec>("importPostalCodes") {
         "-XX:HeapDumpPath=logs/heap-dump.hprof"
     )
     dependsOn("compileJava")
+}
+
+tasks.register<JavaExec>("rotateUserEmailLookup") {
+    group = "application"
+    description = "専用管理接続でメール照合鍵の保守操作を一つ実行する"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.mannschaft.app.auth.service.UserEmailRotationCli")
 }
 
 // =============================================================================

@@ -71,10 +71,13 @@ export function usePaymentRequestApi() {
 
   async function listOrganizationPaymentRequests(
     orgId: string | number,
-    params?: { status?: PaymentRequestStatus; page?: number; size?: number },
+    params?: { status?: PaymentRequestStatus | PaymentRequestStatus[]; page?: number; size?: number },
   ) {
     const query = new URLSearchParams()
-    if (params?.status) query.set('status', params.status)
+    const statuses = params?.status == null
+      ? []
+      : Array.isArray(params.status) ? params.status : [params.status]
+    for (const status of statuses) query.append('status', status)
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<PaymentRequestPageResponse>(`/api/v1/organizations/${orgId}/payment-requests?${query}`)

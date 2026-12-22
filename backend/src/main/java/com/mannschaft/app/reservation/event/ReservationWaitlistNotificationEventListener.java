@@ -8,6 +8,7 @@ import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationDeliveryRequest;
 import com.mannschaft.app.notification.service.NotificationDeliveryResult;
 import com.mannschaft.app.notification.service.NotificationDeliveryRunner;
+import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.reservation.service.ReservationWaitlistNotifyRunner;
 import com.mannschaft.app.reservation.service.ReservationWaitlistNotifyRunner.Target;
 import com.mannschaft.app.reservation.service.ReservationWaitlistNotifyRunner.Targets;
@@ -22,6 +23,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
@@ -75,6 +77,8 @@ public class ReservationWaitlistNotificationEventListener {
     private final Clock clock;
     /** 遷移先 URL の slug 解決用（Repository は直接使わず Service 経由）。 */
     private final TeamService teamService;
+    /** 枠開始の判定に使うチーム TZ の解決用（TX の外で解決して Runner へ渡す）。 */
+    private final TeamTimezoneResolver timezoneResolver;
 
     /**
      * 枠の空き復帰イベントを受信し、当該枠の WAITING 登録者へ一斉通知する。
@@ -94,7 +98,9 @@ public class ReservationWaitlistNotificationEventListener {
         LocalDateTime claimedAt = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
         LocalDateTime suppressBefore = ReservationWaitlistNotifyRunner.suppressBefore(claimedAt);
         try {
-            found = notifyRunner.findTargets(event.getSlotId(), suppressBefore);
+            // チーム TZ の解決（team ドメインの Repository を引く）は TX の外で行い、findTargets へ値で渡す。
+            ZoneId zone = timezoneResolver.resolveZone(event.getTeamId());
+            found = notifyRunner.findTargets(event.getSlotId(), zone, suppressBefore);
         } catch (Exception e) {
             // AFTER_COMMIT の副作用失敗。確定 TX は既にコミット済みのため波及させず、正直に記録する。
             log.error("キャンセル待ち空き通知の対象取得に失敗しました: teamId={}, slotId={}",

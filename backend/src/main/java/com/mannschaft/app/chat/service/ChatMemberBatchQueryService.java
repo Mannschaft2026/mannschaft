@@ -32,6 +32,8 @@ public class ChatMemberBatchQueryService {
 
     private final ChatChannelMemberRepository chatChannelMemberRepository;
     private final NameResolverService nameResolverService;
+    /** CMP-261124-0159: 親チーム上限で除くチャンネルの判定（chat の認可ガードへ委譲）。 */
+    private final ChatChannelAccessGuard channelAccessGuard;
 
     /**
      * 指定ユーザーが参加しているチャンネルについて、チャンネル ID → 未読数を返す。
@@ -151,5 +153,40 @@ public class ChatMemberBatchQueryService {
             return Map.of();
         }
         return nameResolverService.resolveUserDisplayNames(new HashSet<>(userIds));
+    }
+
+    /**
+     * 親チーム上限で除くべきチーム系チャンネルの ID（CMP-261124-0159・AC-0159-23）。
+     * ダッシュボードのチャットハブがチャンネル一覧から除くために使う（{@link ChatChannelAccessGuard} へ委譲）。
+     *
+     * @param userId     閲覧者
+     * @param channelIds 閲覧者が参加しているチャンネルの ID 群
+     * @return 除くチャンネルの ID（公開側のチーム・チームを持たないチャンネルは含まない）
+     */
+    public Set<Long> findChannelIdsBeyondTeamContentCap(Long userId, Collection<Long> channelIds) {
+        return channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId, channelIds);
+    }
+
+    /**
+     * 閲覧者が参加しているチャンネルの未読数の合計（CMP-261124-0159・AC-0159-23 の件数バッジ）。
+     *
+     * <p>メンバー行の取得 1 本と、親チーム上限の一括判定（チャンネル取得 1 本＋門）だけを撃つ（チャンネル数・チーム数に
+     * 比例しない）。上限を越えるチーム系チャンネルの未読は数えない。それ以外は本戦役前と同じくメンバー行の未読数を合計する。</p>
+     *
+     * @param userId 閲覧者
+     * @return 未読数の合計
+     */
+    public long sumUnreadCountExcludingBeyondTeamContentCap(Long userId) {
+        List<ChatChannelMemberEntity> memberships = chatChannelMemberRepository.findByUserId(userId);
+        if (memberships.isEmpty()) {
+            return 0L;
+        }
+        Set<Long> excluded = channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId,
+                memberships.stream().map(ChatChannelMemberEntity::getChannelId).filter(java.util.Objects::nonNull)
+                        .distinct().toList());
+        return memberships.stream()
+                .filter(member -> !excluded.contains(member.getChannelId()))
+                .mapToLong(ChatChannelMemberEntity::getUnreadCount)
+                .sum();
     }
 }

@@ -1,5 +1,7 @@
 package com.mannschaft.app.gdpr.service;
 
+import com.mannschaft.app.activity.ActivityScopeType;
+import com.mannschaft.app.activity.entity.ActivityStatsSettingsEntity;
 import com.mannschaft.app.auth.dto.RequestWithdrawalRequest;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.entity.UserInterestTagEntity;
@@ -28,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskRejectedException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -43,6 +46,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 import java.util.concurrent.Executor;
 import java.util.concurrent.CountDownLatch;
@@ -86,23 +90,37 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             "user_ad_preferences", "property_work_history_views", "user_village_pins",
             "user_village_nicknames",
             // CMP-260827-1808（御裁可済）: 入村の USER 単位直列化ロック行
-            "village_user_admission_locks")).toList();
+            "village_user_admission_locks",
+            // CMP-261126-1558（御裁可済）: 確認通知の作成フォームの下書き
+            "confirmable_notification_drafts")).toList();
     private static final List<String> SETTING_DOMAINS = List.of(
             "actionmemo", "pointcard", "timeline", "search", "dashboard", "scopefolder", "schedule", "quickmemo",
             "auth", "notification", "filesharing", "contact", "user", "appearance", "navsettings", "gamification",
             "reflection", "timetable.personal", "cms", "chat", "knowledgebase", "favorite", "membership", "weather",
             "inbox", "timetable.notes", "seal", "visibility",
-            "shift", "parking", "advertising", "property", "village");
+            "shift", "parking", "advertising", "property", "village",
+            // CMP-261124-0159: 活動統計のスコープ別設定（最終更新者 updated_by の NULL 化。設定行そのものは残す）
+            "activity",
+            // CMP-261126-1558: 確認通知の下書き
+            "confirmabledraft", "shiftbudget");
     private static final List<String> EXISTING_DOMAINS = List.of(
             "role", "team", "payment", "chart", "proxy", "errorreport", "resume", "billing", "ranch", "diagnosis",
-            "effortrecord");
+            // member は歴代紹介の紐付けだけを解除する。詳細は TeamMemberProfilePurgeRetentionIT で検証。
+            "effortrecord", "moduleevent", "member",
+            // CMP-261217-1530: 本名スナップショットの匿名化（検証は各 *AuthorSnapshotPurgeIT）
+            "publicview", "event",
+            // CMP-261008-1704 高1: USER フォロー行の両方向削除（検証は UserFollow 系の purge 試験）
+            "social");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(
             TABLES.stream().filter(table -> !table.equals("dashboard_scope_tab_order")),
             Stream.of("user_action_memo_settings", "action_memo_tags", "point_card_user_settings",
                     "point_card_groups", "timeline_bookmarks", "search_saved_queries",
-                    "timetable_slot_user_note_fields", "seal_scope_defaults")).toList();
+                    "timetable_slot_user_note_fields", "seal_scope_defaults",
+                    // CMP-261126-1558: 下書きは退会受付では消さず、30日後の強消去で消す
+                    "confirmable_notification_drafts")).toList();
 
     @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private UserService userService;
     @Autowired private UserRepository userRepository;
     @Autowired private AccountPurgeService accountPurgeService;
@@ -110,6 +128,90 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
     @Autowired private ApplicationEventPublisher eventPublisher;
     @Autowired @Qualifier("purge-pool") private Executor purgeExecutor;
     @PersistenceContext private EntityManager entityManager;
+
+    @Test
+    @DisplayName("退会後の旧予算操作の消去は再計上不能になった行だけに適用する")
+    void withdrawErasesLegacyShiftBudgetOperationsOnlyAfterReplayIsClosed() {
+        stubRedisValueOperations();
+        Long target = createUser("予算の退会者");
+        Long other = createUser("別所有者");
+        UUID safe = UUID.randomUUID();
+        UUID replayable = UUID.randomUUID();
+        UUID otherExecution = UUID.randomUUID();
+        try {
+            seedReleasedBudgetOperation(safe, target);
+            finishBudgetExecution(safe);
+            seedReleasedBudgetOperation(replayable, target);
+            seedReleasedBudgetOperation(otherExecution, other);
+            finishBudgetExecution(otherExecution);
+            prepareExpiredWithdrawal(target);
+
+            accountPurgeService.purgeExpiredAccounts();
+            awaitPurgePoolIdle();
+
+            assertThat(countDomain(target, "shiftbudget", "PENDING")).isEqualTo(1);
+            assertThat(budgetOperationCount(safe)).isZero();
+            assertThat(budgetOperationCount(replayable)).isOne();
+            assertThat(budgetOperationCount(otherExecution)).isOne();
+            var deferred = retryService.retryDomainPurge(target, "shiftbudget");
+            assertThat(deferred.succeeded()).isFalse();
+            assertThat(deferred.newStatus()).isEqualTo("PENDING");
+            assertThat(deferred.retryCount()).isEqualTo(1);
+
+            finishBudgetExecution(replayable);
+            var recovered = retryService.retryDomainPurge(target, "shiftbudget");
+            assertThat(recovered.succeeded()).isTrue();
+            assertThat(recovered.newStatus()).isEqualTo("SUCCESS");
+            assertThat(recovered.retryCount()).isEqualTo(2);
+            assertThat(budgetOperationCount(replayable)).isZero();
+            assertThat(budgetOperationCount(otherExecution)).isOne();
+            assertThat(jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM shift_budget_publication_executions
+                     WHERE execution_id IN (UUID_TO_BIN(?), UUID_TO_BIN(?))
+                       AND terminal_outcome = 'STALE'
+                    """, Integer.class, safe.toString(), replayable.toString())).isEqualTo(2);
+        } finally {
+            awaitPurgePoolIdle();
+            for (UUID executionId : List.of(safe, replayable, otherExecution)) {
+                jdbc.update("DELETE FROM shift_budget_publication_operations WHERE execution_id = UUID_TO_BIN(?)",
+                        executionId.toString());
+                jdbc.update("DELETE FROM shift_budget_publication_executions WHERE execution_id = UUID_TO_BIN(?)",
+                        executionId.toString());
+            }
+            cleanupFullSettings(List.of(target), other, List.of(), List.of());
+        }
+    }
+
+    private void seedReleasedBudgetOperation(UUID executionId, Long userId) {
+        transactionTemplate.executeWithoutResult(tx -> {
+            jdbc.update("""
+                    INSERT INTO shift_budget_publication_executions
+                        (execution_id, shift_schedule_id, publication_generation)
+                    VALUES (UUID_TO_BIN(?), 1, 0)
+                    """, executionId.toString());
+            jdbc.update("""
+                    INSERT INTO shift_budget_publication_operations
+                        (id, execution_id, shift_schedule_id, publication_generation, operation_kind, slot_id,
+                         user_id, state, result, touched_at, released_at)
+                    VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), 1, 0, 'RECORD', 1, ?,
+                            'COMMITTED', JSON_OBJECT('count', 1), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+                    """, UUID.randomUUID().toString(), executionId.toString(), userId);
+        });
+    }
+
+    private void finishBudgetExecution(UUID executionId) {
+        assertThat(jdbc.update("""
+                UPDATE shift_budget_publication_executions
+                   SET terminal_outcome = 'STALE', finished_at = UTC_TIMESTAMP(6)
+                 WHERE execution_id = UUID_TO_BIN(?)
+                """, executionId.toString())).isOne();
+    }
+
+    private long budgetOperationCount(UUID executionId) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM shift_budget_publication_operations WHERE execution_id = UUID_TO_BIN(?)
+                """, Long.class, executionId.toString());
+    }
 
     @Test
     @DisplayName("通常退会の承認済猶予保持から38親設定と論理行・子の強消去、別owner保持と27domain完了を確認する")
@@ -141,6 +243,15 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             transactionTemplate.executeWithoutResult(tx -> insert("chat_contact_folder_items",
                     "folder_id,item_type,item_id,is_pinned,created_at",
                     otherChatFolder + ",'CONTACT'," + target + ",false,NOW()"));
+            // 活動統計の設定（スコープの共同業務データ）: 本人が最終更新者の行と、別所有者が最終更新者の行
+            transactionTemplate.executeWithoutResult(tx -> {
+                entityManager.persist(ActivityStatsSettingsEntity.builder().scopeType(ActivityScopeType.COMMITTEE)
+                        .scopeId(activityStatsScope(target)).topParticipantsVisibleToMembers(true).updatedBy(target)
+                        .build());
+                entityManager.persist(ActivityStatsSettingsEntity.builder().scopeType(ActivityScopeType.COMMITTEE)
+                        .scopeId(activityStatsScope(other)).topParticipantsVisibleToMembers(true).updatedBy(other)
+                        .build());
+            });
             userService.requestWithdrawal(target, new RequestWithdrawalRequest(null));
             for (String table : RETAINED_UNTIL_STRONG) {
                 // 既承認の30日保持だけを検証し、scope tab/弱10表のタイミングを変更しない。
@@ -175,6 +286,12 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             expected.put("退会者へのuser_blocks", 0L);
             expected.put("本人/my_scope_folder_items", 0L);
             expected.put("別所有者/my_scope_folder_items", 2L);
+            // 活動統計の設定は行も公開設定も残し、本人の ID（updated_by）だけを NULL にする。別所有者の行は不変
+            expected.put("本人が更新した活動統計設定/行", 1L);
+            expected.put("本人が更新した活動統計設定/公開設定ON", 1L);
+            expected.put("本人が更新した活動統計設定/updated_by=本人", 0L);
+            expected.put("本人が更新した活動統計設定/updated_by IS NULL", 1L);
+            expected.put("別所有者が更新した活動統計設定/updated_by=別所有者", 1L);
             addExpectedCompletionCounts(expected, null);
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
                 Map<String, Long> actual = new LinkedHashMap<>();
@@ -197,6 +314,16 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
                 actual.put("退会者へのuser_blocks", count("SELECT COUNT(*) FROM user_blocks WHERE blocked_id = " + target));
                 actual.put("本人/my_scope_folder_items", countFolderItems(targetScopeFolders));
                 actual.put("別所有者/my_scope_folder_items", countFolderItems(otherScopeFolders));
+                String targetStats = "SELECT COUNT(*) FROM activity_stats_settings WHERE scope_type = 'COMMITTEE' "
+                        + "AND scope_id = " + activityStatsScope(target);
+                actual.put("本人が更新した活動統計設定/行", count(targetStats));
+                actual.put("本人が更新した活動統計設定/公開設定ON",
+                        count(targetStats + " AND top_participants_visible_to_members = TRUE"));
+                actual.put("本人が更新した活動統計設定/updated_by=本人", count(targetStats + " AND updated_by = " + target));
+                actual.put("本人が更新した活動統計設定/updated_by IS NULL", count(targetStats + " AND updated_by IS NULL"));
+                actual.put("別所有者が更新した活動統計設定/updated_by=別所有者", count(
+                        "SELECT COUNT(*) FROM activity_stats_settings WHERE scope_type = 'COMMITTEE' AND scope_id = "
+                                + activityStatsScope(other) + " AND updated_by = " + other));
                 addActualCompletionCounts(actual, target);
                 assertThat(actual).as("強削除後の全設定・子行のnative件数")
                         .containsExactlyInAnyOrderEntriesOf(expected);
@@ -221,6 +348,9 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
                     entityManager.createNativeQuery("DELETE FROM " + table + " WHERE user_id IN ("
                             + target + "," + other + ")").executeUpdate();
                 }
+                entityManager.createNativeQuery("DELETE FROM activity_stats_settings WHERE scope_type = 'COMMITTEE' "
+                        + "AND scope_id IN (" + activityStatsScope(target) + "," + activityStatsScope(other) + ")")
+                        .executeUpdate();
                 entityManager.createQuery("DELETE FROM AccountPurgeCompletionStatusEntity status "
                                 + "WHERE status.userId IN :owners")
                         .setParameter("owners", List.of(target, other)).executeUpdate();
@@ -501,7 +631,7 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             Runnable ownedBlocker = () -> {
                 active.countDown();
                 try {
-                    release.await(90, TimeUnit.SECONDS);
+                    release.await();
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                 }
@@ -518,7 +648,14 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(rejected).as("新pool設定ではなく既存実queueの拒否境界").isTrue();
             assertThat(active.await(10, TimeUnit.SECONDS)).as("自隊blockerが既存max workerを占有").isTrue();
+            // 最初の拒否後、全workerの占有までにqueueから取り出されて空きが生じ得る。
+            int remaining = pool.getThreadPoolExecutor().getQueue().remainingCapacity();
+            for (int submitted = 0; submitted < remaining; submitted++) {
+                pool.execute(ownedBlocker);
+            }
             assertThat(pool.getThreadPoolExecutor().getQueue().remainingCapacity()).isZero();
+            assertThat(catchThrowable(() -> pool.execute(() -> {})))
+                    .as("業務投入の直前も実queueが拒否する").isInstanceOf(TaskRejectedException.class);
             accountPurgeService.purgeExpiredAccounts();
             assertThat(count("SELECT COUNT(*) FROM users WHERE id = " + target)).isZero();
             Map<String, Long> pending = new LinkedHashMap<>();
@@ -869,6 +1006,14 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
                     binaryUuid() + "," + owner + ",'cmp1243_" + owner + "',NOW(),0,NOW(),NOW()");
             insert("village_user_admission_locks", "id,user_id,locked_at",
                     binaryUuid() + "," + owner + ",NOW()");
+            // CMP-261126-1558: 確認通知の下書き（同じ利用者の複数件・複数スコープ）
+            insert("confirmable_notification_drafts", "id,scope_type,scope_id,user_id,title,body,priority,"
+                            + "audience_mode,version,created_at,updated_at",
+                    binaryUuid() + ",'TEAM',123," + owner + ",'本人の下書き','本文','NORMAL','DEFAULT',0,NOW(),NOW()");
+            insert("confirmable_notification_drafts", "id,scope_type,scope_id,user_id,title,priority,"
+                            + "audience_mode,selected_targets,version,created_at,updated_at",
+                    binaryUuid() + ",'ORGANIZATION',123," + owner
+                            + ",'','URGENT','TARGETS','[{\"type\":\"TEAM\",\"id\":123}]',0,NOW(),NOW()");
             List<Long> folders = scopeFolderIds(owner);
             for (Long folder : folders) {
                 insert("my_scope_folder_items", "folder_id,scope_id,sort_order,assigned_via,created_at",
@@ -936,6 +1081,11 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
 
     private long countOwner(String table, Long owner) {
         return count("SELECT COUNT(*) FROM " + table + " WHERE user_id = " + owner);
+    }
+
+    /** 活動統計設定の試験用スコープ ID（他の試験のチーム・組織 ID と衝突しない帯に置く）。 */
+    private static long activityStatsScope(Long owner) {
+        return 9_000_000_000L + owner;
     }
 
     private long count(String sql) {

@@ -1,0 +1,27 @@
+CMP-260910-1559 アリシゼーション（標的: シフト予算 人別消化サマリ）2026-12-10
+実行環境: 検証 BE 8083 / FE 3003（WSL, HEAD 1e01de6c9c のビルド＋ALIC-1 修正の FE）、分離 DB mannschaft_cmp1559_261210（Flyway を空 DB から適用）
+runId: alic-1559-20261210 / journeyId: shift-budget-by-user-breakdown
+
+配役（人格×攻め口）
+- 足軽1: ADHD傾向 × 中断・放棄（組織 ADMIN, 1280x900）目的: 先月の人件費を誰にいくら・どの時給か確認し、締めの状況を把握
+- 足軽2: 一般 × 隙間狙い（他組織 ADMIN, 1280x900）目的: 他組織の人別内訳を覗けるか（URL・scope 偽装・API ヘッダ/ID 改変）
+- 足軽3: スマホ片手操作 × 表示崩れ（BUDGET_ADMIN 委譲 MEMBER, 390x844/360x800, ja/en/de）目的: スマホで人別・時給別の人件費を確認
+
+裏取りで確定した不備（PR 起因）
+- ALIC-1: 390/360/768px で操作列の「人別内訳」ボタンが 44x114px になり文言が1文字ずつ縦に4行折返す。
+  原因: mobile 共通 CSS（main.css の .p-button .p-button-label { white-space: normal }）で CJK 文言の min-content が1文字になり、自動幅の表で操作列が 76px に縮む。
+  修正: dashboard.vue の操作列に min-width: 8rem。修正後 390/360/768/1280px とも 90x44px・1行（ALIC-1-before/after の画像）。
+  回帰: dashboard.spec.ts「人別内訳ボタンの文言を折り返さない」修正前 red（expected '' to be '8rem'）→ 修正後 green 9/9。実機 spec test 30 で高さ 44px を確認（修正前 114 で red）。
+
+棄却・仕様どおり
+- 足軽2: 他組織ヘッダ(5)/不在(999999) は同一 403 SHIFT_BUDGET_018、自組織ヘッダで実在 ID(5,6)/不在 ID は同一 404 SHIFT_BUDGET_010。金額・利用者 ID の漏洩なし。存在オラクルなし。
+- 足軽1: 内訳の空表示は割当 ID 6（消化行なし）を開いたもので正しい。戻る操作で /robots.txt へ出たのはログイン用ハーネスの履歴。
+
+既存の不備・気づき（PR の差分外。台帳既登録を含む）
+- 組織 ADMIN・BUDGET_ADMIN 委譲者がサイドバー/組織ページ/シフト管理から予算ダッシュボードへ到達できない（全住民が観測。リンクは SystemAdminQuickLinks のみ）。台帳既登録: CMP-260909-0545 / CMP-261021-0652 / CMP-261122-0256。
+- 人別内訳は「利用者 ID: 18」の数字だけで氏名が出ない（by_user は user_id のみ。氏名表示は BE 変更を伴うため本 PR では未対応。気づき）。
+- 月次締めダイアログで当該期間が締め済みか否かが分からず、割当の無い過去11か月も「より前の未締め候補」に列挙される（α の既知の設計: 締め済み判定 API なし）。気づき。
+- dashboard.vue / settings.vue が single root node でない旨の Nuxt 警告（ページ遷移時の描画に影響しうる）。PR 前から存在。
+- 言語設定を en に保存後、/admin/shift-budget/dashboard をフルリロードすると ja（または以前の de）に戻ることがある（足軽3の観測・未実証）。
+- 環境: 共有開発 DB（mannschaft）は α の migration を旧番号 V264.20261119175100〜115 で適用済みで、main の改番 V287.* を適用しようとすると V287.20261119175101 で「Table 'shift_budget_closing_settings' already exists」になり起動できない（8080 の BE を main で再起動しても同じになる見込み）。本検証は分離 DB で実施し、検証中に共有 DB へ記録された失敗行（installed_rank 1313, success=0）は削除して元の状態へ戻した。
+- de 表示の表見出し「Zugewiesene Betrag」（文法上は Zugewiesener）。既存ロケール。

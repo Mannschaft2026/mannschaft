@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261127-2228",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5037,
+    "sha": "bcce975dd832467ea0aa9a61a0802747404a0dc6"
+  },
+  "scopeReason": "実装PR #5037 の変更は ActionMemoWeeklySummaryRegenerateIT.java の1ファイル（backend/src/test 配下）だけで、製品UI/API/認可/schema/利用者データは不変。",
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ロック待ちの検出を performance_schema.data_lock_waits だけで行い、CI 負荷でも断続失敗しない（待ち時間の延長・リトライによる握りつぶしをしない）。",
+      "tests": [
+        {
+          "name": "ActionMemoWeeklySummaryRegenerateIT#regenerateForAll_同時実行でも失敗しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/actionmemo/service/ActionMemoWeeklySummaryRegenerateIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "根治後に CI の当該 shard が連続5回緑（実測は merge_group 12回連続成功、PR CI を含め #5037 以降のロック待ち検出失敗は0件）。",
+      "tests": [
+        {
+          "name": "Backend CI merge_group 12回連続の ci-class-end result=SUCCESS",
+          "evidence": "docs/evidence/CMP-261127-2228-validation.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 46586950670 },
+    { "runId": 46586950638 },
+    { "runId": 46586950666 },
+    { "runId": 46586950792 },
+    { "runId": 46586950602 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5037"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードだけの変更で画面・APIの挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードだけの変更で導線を変えない"
+    }
+  },
+  "regressions": []
+}

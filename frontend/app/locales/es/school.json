@@ -9,6 +9,21 @@
         "title": "No se pudieron comprobar los permisos",
         "message": "Como no se pudieron verificar los permisos, se han desactivado las operaciones y la carga de listas. Compruebe la conexión e inténtelo de nuevo."
       },
+      "startCandidates": {
+        "loadErrorTitle": "No se pudo cargar la lista",
+        "loadErrorMessage": "Compruebe la conexión e inténtelo de nuevo.",
+        "conflict": "Otro usuario registró la asistencia primero. Se muestran los registros más recientes; revíselos y vuelva a enviar.",
+        "latestRecord": "Último registro guardado",
+        "unrecorded": "Sin registrar",
+        "previousPage": "Página anterior",
+        "nextPage": "Página siguiente",
+        "page": "Página {page}"
+      },
+      "navigation": {
+        "title": "Asistencia escolar",
+        "dailyRollCall": "Iniciar lista matutina",
+        "periodAttendance": "Iniciar asistencia por período"
+      },
       "status": {
         "ATTENDING": "Presente",
         "PARTIAL": "Parcial",
@@ -26,6 +41,7 @@
         "OTHER": "Otro"
       },
       "dailyRollCall": {
+        "loadError": "No se pudieron cargar los registros de asistencia",
         "title": "Pase de lista matutino",
         "date": "Fecha",
         "submit": "Enviar lista",
@@ -34,12 +50,15 @@
         "arrivalTime": "Hora de llegada",
         "leaveTime": "Hora de salida",
         "loading": "Cargando...",
-        "noStudents": "No se encontraron estudiantes"
+        "noStudents": "No se encontraron estudiantes",
+        "unknownStudent": "Estudiante desconocido",
+        "unknownStudentWithId": "Estudiante desconocido #{id}"
       },
       "period": {
         "title": "Asistencia por período",
         "periodNumber": "Período {n}",
         "selectPeriod": "Seleccionar período",
+        "lateMinutes": "{minutes} minutos de retraso",
         "submit": "Registrar asistencia",
         "submitSuccess": "Asistencia por período registrada",
         "previousStatus": "Período anterior",
@@ -93,6 +112,7 @@
       "attendanceDate": "Fecha objetivo",
       "expectedArrivalTime": "Hora de llegada prevista",
       "expectedLeaveTime": "Hora de salida prevista",
+      "lateReasonLabel": "Motivo del retraso",
       "reasonDetail": "Detalles (opcional)",
       "unacknowledged": "{count} sin confirmar",
       "noNotices": "No hay avisos",
@@ -132,7 +152,15 @@
       "earlyLeaveCount": "Salidas anticipadas",
       "subjectBreakdown": "Desglose por materia",
       "exportCsv": "Exportar CSV",
+      "exportError": "No se pudo descargar el archivo CSV. Inténtalo de nuevo.",
       "noData": "Sin datos disponibles"
+    },
+    "guardianAttendance": {
+      "title": "Asistencia escolar de tus hijos",
+      "cardDescription": "Consulta la asistencia por hora de clase y notifica una ausencia o un retraso",
+      "writeNotice": "Notificar ausencia o retraso",
+      "selectClass": "Selecciona la clase a la que deseas avisar",
+      "noClasses": "No hay clases en las que esté inscrito el menor a las que puedas avisar."
     },
     "timeline": {
       "title": "Línea de tiempo de asistencia diaria",

@@ -1,0 +1,24 @@
+# CMP-261124-0159 PR-W3（メンバー情報: memberinfo）。管理者専用の回答状況（R-memberinfo-3）は MEMBER が既存の追加認可どおり 403。
+package: memberinfo
+routes:
+  - id: R-memberinfo-1
+    method: GET
+    path: /api/v1/teams/{teamId}/member-info/fields
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-memberinfo-2
+    method: GET
+    path: /api/v1/teams/{teamId}/member-info/responses/me
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-memberinfo-3
+    method: GET
+    path: /api/v1/teams/{teamId}/member-info/responses/status
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

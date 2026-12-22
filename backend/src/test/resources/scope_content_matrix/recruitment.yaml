@@ -1,0 +1,78 @@
+# CMP-261124-0159 PR-W9（AC-0159-25）募集。権限あり=既存の認可どおり。権限なし=部外者と同一応答。
+# 欠席記録・ペナルティ設定・ペナルティ一覧・キャンセルポリシーは管理者（ADMIN / DEPUTY_ADMIN）専用で、MEMBER は既存の追加認可どおり 403 のまま。
+# 欠席免除の対象一覧は ADMIN か MANAGE_RECRUITMENT_PENALTIES 保有の DEPUTY_ADMIN のみ（権限なしの DEPUTY_ADMIN は 403）。
+# 免除候補・監査詳細は対象の記録（アンカー・操作 ID）が無い状態で、認可を通った側は不在の 404、上限で拒否される側は 403 / 同一応答になる。
+package: recruitment
+routes:
+  - id: R-recruitment-1
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/no-shows
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-recruitment-2
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/penalty-settings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-recruitment-3
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/penalties
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-recruitment-4
+    method: GET
+    path: /api/v1/teams/{teamId}/recruitment-templates
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-recruitment-5
+    method: GET
+    path: /api/v1/teams/{teamId}/cancellation-policies
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-recruitment-6
+    method: GET
+    path: /api/v1/teams/{teamId}/recruitment-listings
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-recruitment-7
+    method: GET
+    path: /api/v1/teams/{teamId}/recruitment-subcategories
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-recruitment-8
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/no-show-waiver-anchors
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-recruitment-9
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/no-shows/{anchorRecordId}/waivers/candidates
+    params: { anchorRecordId: "987654321" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-recruitment-10
+    method: GET
+    path: /api/v1/scopes/TEAM/{teamId}/audit-logs/recruitment-waivers/{operationId}
+    params: { operationId: "00000000-0000-4000-8000-000000000001" }
+    expect:
+      ADMIN: STATUS:404
+      DEPUTY_ADMIN: STATUS:404
+      MEMBER: STATUS:404

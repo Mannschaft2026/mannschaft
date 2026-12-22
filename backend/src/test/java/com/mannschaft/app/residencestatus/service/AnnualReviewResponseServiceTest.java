@@ -1,6 +1,7 @@
 package com.mannschaft.app.residencestatus.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.residencestatus.ResidenceStatusErrorCode;
 import com.mannschaft.app.residencestatus.dto.AnnualReviewResponseDto;
@@ -51,6 +52,9 @@ class AnnualReviewResponseServiceTest {
     private AnnualReviewResponseRepository responseRepo;
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private ResidentRegistryService residentRegistryService;
 

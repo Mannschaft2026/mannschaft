@@ -1,5 +1,10 @@
 package com.mannschaft.app.role.service;
 
+import com.mannschaft.app.membership.domain.LeaveReason;
+import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.membership.service.MembershipService;
+import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
@@ -43,6 +48,9 @@ public class BlockService {
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final AccessControlService accessControlService;
+    private final MembershipService membershipService;
+    private final UserRowLockService userRowLockService;
+    private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
 
     /**
      * ユーザーをブロックする。上位ロールのユーザーはブロック不可。ブロック時は自動除名。
@@ -50,6 +58,10 @@ public class BlockService {
     @Transactional
     public ApiResponse<BlockResponse> blockUser(Long scopeId, String scopeType,
                                                  BlockRequest req, Long blockedBy) {
+        userRowLockService.lockAll(blockedBy, req.getUserId());
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockAndCheckMembersOnly(scopeId);
+        }
         // 束1 権限昇格根治: 当該スコープの ADMIN/DEPUTY_ADMIN のみブロックできる。
         accessControlService.checkAdminOrAbove(blockedBy, scopeId, scopeType);
 
@@ -79,7 +91,10 @@ public class BlockService {
                     req.getReason(), block.getCreatedAt());
         }
 
-        // 自動除名（UserRoleを削除）
+        // 在籍の終了時に最後の管理者保護を評価できるよう、ロール削除より先に行う。
+        membershipService.leaveByUserAndScope(req.getUserId(),
+                "TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION,
+                scopeId, LeaveReason.REMOVED, blockedBy);
         findUserRole(req.getUserId(), scopeId, scopeType)
                 .ifPresent(userRoleRepository::delete);
 

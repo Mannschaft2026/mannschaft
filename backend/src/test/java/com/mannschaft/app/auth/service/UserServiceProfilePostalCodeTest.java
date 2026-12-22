@@ -8,12 +8,13 @@ import com.mannschaft.app.auth.repository.OAuthAccountRepository;
 import com.mannschaft.app.auth.repository.TwoFactorAuthRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.repository.WebAuthnCredentialRepository;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -48,7 +49,7 @@ class UserServiceProfilePostalCodeTest {
     @Mock
     private OAuthAccountRepository oauthAccountRepository;
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private AccessControlService accessControlService;
     @Mock
     private MediaUrlResolver mediaUrlResolver;
     // Issue #2487: プロフィール更新で timezone / locale が変わったときのキャッシュ即時無効化
@@ -63,9 +64,10 @@ class UserServiceProfilePostalCodeTest {
     @InjectMocks
     private UserService userService;
 
-    @Test
-    @DisplayName("getUserProfile は UserEntity の復号済み郵便番号を postalCode として返す")
-    void getUserProfile_returnsPostalCode() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("getUserProfile は郵便番号とアクセス制御の判定に従うシステムロールを返す")
+    void getUserProfile_returnsPostalCodeAndSystemRole(boolean systemAdmin) {
         Long userId = 100L;
         UserEntity user = org.mockito.Mockito.mock(UserEntity.class);
         given(user.getId()).willReturn(userId);
@@ -76,12 +78,13 @@ class UserServiceProfilePostalCodeTest {
         given(twoFactorAuthRepository.findByUserId(userId)).willReturn(Optional.empty());
         given(webauthnCredentialRepository.findByUserId(userId)).willReturn(Collections.emptyList());
         given(oauthAccountRepository.findByUserId(userId)).willReturn(Collections.emptyList());
-        given(userRoleRepository.isSystemAdmin(userId)).willReturn(0L);
+        given(accessControlService.isSystemAdmin(userId)).willReturn(systemAdmin);
 
         ApiResponse<UserProfileResponse> result = userService.getUserProfile(userId);
 
         assertThat(result.getData().getPostalCode()).isEqualTo("150-0001");
         // 既存の phoneNumber と並んで返ることを併せて担保（対称性）
         assertThat(result.getData().getPhoneNumber()).isEqualTo("090-1234-5678");
+        assertThat(result.getData().getSystemRole()).isEqualTo(systemAdmin ? "SYSTEM_ADMIN" : null);
     }
 }

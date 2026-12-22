@@ -30,7 +30,7 @@ class DashboardActivityErrorLocaleTest {
         messages.addMessage("error.schedule.feed.001", Locale.ENGLISH, "The cursor is invalid");
         DashboardController controller = new DashboardController(
                 null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null);
         ReflectionTestUtils.setField(controller, "messageSource", messages);
         return MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messages))

@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.CreateRepairPlanItemRequest;
 import com.mannschaft.app.repairplan.dto.RepairPlanItemDto;
@@ -51,6 +52,7 @@ import java.util.UUID;
  * サーバ側の {@code version} と異なる場合は 409 を返す。</p>
  */
 @RequireRepairPlanModule
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/repair-plan/items")
 @Tag(name = "修繕計画項目", description = "F08.8 Phase 1 案5 — 修繕計画項目リスト CRUD")

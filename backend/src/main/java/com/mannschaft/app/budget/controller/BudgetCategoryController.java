@@ -6,6 +6,7 @@ import com.mannschaft.app.budget.dto.CreateCategoryRequest;
 import com.mannschaft.app.budget.dto.UpdateCategoryRequest;
 import com.mannschaft.app.budget.service.BudgetCategoryService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -26,6 +27,7 @@ import java.util.List;
  * 予算カテゴリコントローラー。
  * カテゴリの一覧取得・作成・更新・削除・前年度コピーAPIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/budget")
 @RequiredArgsConstructor

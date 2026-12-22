@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.reservation.dto.CloseSlotRequest;
 import com.mannschaft.app.reservation.dto.CreateSlotRequest;
 import com.mannschaft.app.reservation.dto.ReservationGridResponse;
@@ -35,6 +36,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * チーム予約スロットコントローラー。予約時間枠のCRUD・状態管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/reservation-slots")
 @Tag(name = "予約スロット管理", description = "F03.4 チーム予約スロットCRUD")

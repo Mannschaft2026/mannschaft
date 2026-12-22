@@ -202,7 +202,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
             allocationId = allocation.getId();
 
             ShiftBudgetConsumptionEntity consumption = consumptionRepository.save(
-                    ShiftBudgetConsumptionEntity.builder()
+                    ShiftBudgetConsumptionEntity.builder().workDate(java.time.LocalDate.of(2026, 6, 15))
                             .allocationId(allocationId)
                             .shiftId(scheduleId)
                             .slotId(slotId)
@@ -367,12 +367,32 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-13 公開済みからの巻戻しは409で拒否されPLANNED消化・Todo・依頼を変えない")
-    void 公開取消は拒否され予算と関連データを変えない() {
+    @DisplayName("AC-13 公開取消（PUBLISHED→ADJUSTING）のコミット後、PLANNED 消化が CANCELLED になり公開日時は残る（CMP-260910-1812）")
+    void 公開取消で消化が取り消される() {
+        var before = scheduleSnapshot();
+
+        transition("ADJUSTING");
+
+        awaitConsumptionStatus("CANCELLED");
+        assertThat(consumedAmount())
+                .as("公開取消で消化を残すと allocation が SHIFT_BUDGET_012 で削除不能になる")
+                .isEqualByComparingTo(BigDecimal.ZERO);
+        var after = scheduleSnapshot();
+        assertThat(after.get("status")).isEqualTo("ADJUSTING");
+        assertThat(after.get("published_at")).as("公開日時は残す").isEqualTo(before.get("published_at"));
+        assertThat(after.get("published_by")).as("公開者は残す").isEqualTo(before.get("published_by"));
+        await().during(Duration.ofSeconds(2)).atMost(8, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(todoStatus()).as("公開取消は Todo を取り消さない（アーカイブではない）").isEqualTo("OPEN");
+            assertThat(changeRequestStatus()).as("公開取消は変更依頼を取り下げない").isEqualTo("OPEN");
+        });
+    }
+
+    @Test
+    @DisplayName("AC-13b 公開済みから希望収集中への2段の後戻りは409で拒否されPLANNED消化・Todo・依頼を変えない（CMP-260910-1812）")
+    void 二段の後戻りは拒否され予算と関連データを変えない() {
         var before = scheduleSnapshot();
         var requestBefore = changeRequestSnapshot();
-        // #3219 は無ガードの旧実装を補償したもの。F03.5の許可遷移としては扱わない。
-        assertThatThrownBy(() -> transition("ADJUSTING"))
+        assertThatThrownBy(() -> transition("COLLECTING"))
                 .isInstanceOfSatisfying(BusinessException.class, ex ->
                         assertThat(ex.getErrorCode().getCode()).isEqualTo("SHIFT_012"));
         assertThat(scheduleSnapshot()).isEqualTo(before);
@@ -586,25 +606,25 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     }
 
     private Long insertUser(String email) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CMP1445', 'テスト', 'CMP1445 管理者', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CMP1445', 'テスト', 'CMP1445 管理者', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", columns.ciphertext())
+                .setParameter("emailLookup", columns.lookup())
                 .executeUpdate();
         em.flush();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

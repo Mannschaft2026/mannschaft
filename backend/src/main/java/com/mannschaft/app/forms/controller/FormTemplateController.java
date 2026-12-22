@@ -2,6 +2,7 @@ package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.CreateFormTemplateRequest;
 import com.mannschaft.app.forms.dto.FormTemplateResponse;
 import com.mannschaft.app.forms.dto.UpdateFormTemplateRequest;
@@ -28,6 +29,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * フォームテンプレートコントローラー。テンプレートのCRUD・ステータス遷移APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/{scopeType}/{scopeId}/form-templates")
 @Tag(name = "フォームテンプレート", description = "F05.7 書類テンプレート・フォームビルダー")

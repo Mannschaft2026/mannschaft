@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 認可根治戦役 Wave3-B7: cms（ブログ）ドメインの書込CRUD・リビジョン(BOLA)・共有(BOLA)・
+ * 認可根治戦役 Wave3-B7: cms（ブログ）ドメインの書込CRUD・リビジョン(BOLA)・
  * プレビュートークンの API 契約テスト（試練）。
  *
  * <p>正本: 依頼文（Wave3-B7 cms節）・{@code AccessControlService}
@@ -47,19 +47,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       updatePost/deletePost/changeStatus/autoSave/bulkAction/duplicatePost/selfReview</li>
  *   <li>{@code BlogPostRevisionService}: listRevisions（読取＝assertCanView相当）・
  *       restoreRevision（書込認可＋revisionId∈postId のBOLA是正）</li>
- *   <li>{@code BlogPostShareService}: sharePost/revokeShare（revokeShareは既存BOLA是正済み・書込認可を新設）・
- *       issuePreviewToken/revokePreviewToken</li>
+ *   <li>{@code BlogPostShareService}: issuePreviewToken/revokePreviewToken
+ *       （旧共有の 2 経路と、その入れ子は CMP-261216-1649 で撤去）</li>
  * </ul>
  *
- * <p>金型: {@code GalleryScopeContractIT}（entity 由来 scope で認可判定・ID-only エンドポイントは
- * 越境を 403 に畳み込む。cms は投稿者本人 or スコープADMINという「所有者 or 管理者」二択のため、
- * property/workflow 系の「親子束縛不一致→404」パターンは restoreRevision/revokeShare の
- * BOLA是正にのみ適用する）。</p>
+ * <p>金型: {@code GalleryScopeContractIT}（entity 由来 scope で認可判定）。cms は投稿者本人 or スコープADMINという
+ * 「所有者 or 管理者」二択。CMP-261125-2033 で書込系にも存在オラクル対策を広げ、書込できない者のうち
+ * <b>記事を閲覧できる者は 403（COMMON_002）</b>、<b>閲覧できない者（他人の下書き・公開範囲外・他テナント）は
+ * 不存在と同一の 404（CMS_001）</b>とした。そのため本クラスの拒否系は「下書き→404」と「公開済み→403」の
+ * 2本に分けて固定する（網羅は {@code BlogPostWriteOracleIT}）。「親子束縛不一致→404」パターンは
+ * restoreRevision の BOLA是正にのみ適用する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("cms ドメイン 書込CRUD/リビジョン/共有/プレビュートークン API 契約テスト（認可根治 Wave3-B7）")
+@DisplayName("cms ドメイン 書込CRUD/リビジョン/プレビュートークン API 契約テスト（認可根治 Wave3-B7）")
 class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
@@ -113,29 +115,44 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class UpdatePost {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの更新は403(COMMON_002)")
-        void 非所有者かつ非ADMINの更新は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINが閲覧できない下書きを更新すると不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書き更新は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
 
             setAuthentication(memberAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り", postId))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINが閲覧できる公開済み記事を更新すると403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済み更新は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
+
+            setAuthentication(memberAId);
+            mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(updatePostBody("乗っ取り", postId))))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
-        @DisplayName("他チームADMINの更新は403(entity由来scopeで認可判定)")
-        void 他チームADMINの更新は403() throws Exception {
+        @DisplayName("他チームADMINはメンバー限定記事を閲覧できないため更新は不存在と同一の404(entity由来scopeで認可判定)")
+        void 他チームADMINの更新は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
 
             setAuthentication(adminBId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("越境更新"))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                            .content(objectMapper.writeValueAsString(updatePostBody("越境更新", postId))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
 
         @Test
@@ -146,7 +163,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("改題済"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("改題済", postId))))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.content.title").value("改題済"));
         }
@@ -157,7 +174,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             mockMvc.perform(put("/api/v1/blog/posts/{id}", 999_999_999L)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updatePostBody("改題"))))
+                            .content(objectMapper.writeValueAsString(updatePostBody("改題", 999_999_999L))))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
@@ -172,9 +189,21 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class DeletePost {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの削除は403")
-        void 非所有者かつ非ADMINの削除は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINの下書き削除は不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書き削除は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
+
+            setAuthentication(memberAId);
+            mockMvc.perform(delete("/api/v1/blog/posts/{id}", postId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINの公開済み記事削除は403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済み削除は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
 
             setAuthentication(memberAId);
             mockMvc.perform(delete("/api/v1/blog/posts/{id}", postId))
@@ -198,14 +227,28 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class ChangeStatus {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINのステータス変更は403")
-        void 非所有者かつ非ADMINのステータス変更は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINの下書きステータス変更は不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書きステータス変更は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
 
             setAuthentication(memberAId);
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/publish", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(statusBody("PUBLISHED"))))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINの公開済み記事ステータス変更は403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済みステータス変更は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
+
+            setAuthentication(memberAId);
+            mockMvc.perform(patch("/api/v1/blog/posts/{id}/publish", postId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(statusBody("ARCHIVED"))))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
@@ -228,13 +271,31 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class AutoSave {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの自動保存は403")
-        void 非所有者かつ非ADMINの自動保存は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINの下書き自動保存は不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書き自動保存は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
 
             setAuthentication(memberAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("body", "乗っ取り本文");
+            body.put("version", versionOf(postId));
+            mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINの公開済み記事自動保存は403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済み自動保存は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
+
+            setAuthentication(memberAId);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("body", "乗っ取り本文");
+            body.put("version", versionOf(postId));
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -250,6 +311,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuthentication(adminAId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("body", "自動保存本文");
+            body.put("version", versionOf(postId));
             mockMvc.perform(patch("/api/v1/blog/posts/{id}/auto-save", postId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
@@ -266,9 +328,27 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class BulkAction {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの一括操作は403(fail-closedで全体中断)")
+        @DisplayName("非所有者かつ非ADMINが閲覧できない下書きは不存在IDと同じくskipped(200・存在オラクル対策)")
+        void 非所有者かつ非ADMINの下書き一括操作はskip() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+
+            setAuthentication(memberAId);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("ids", List.of(postId));
+            body.put("action", "DELETE");
+            mockMvc.perform(patch("/api/v1/blog/posts/bulk")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.processedCount").value(0))
+                    .andExpect(jsonPath("$.data.skippedIds[0]").value(postId));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINが閲覧できる公開済み記事の一括操作は403(fail-closedで全体中断)")
         void 非所有者かつ非ADMINの一括操作は403() throws Exception {
             Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
 
             setAuthentication(memberAId);
             Map<String, Object> body = new LinkedHashMap<>();
@@ -303,9 +383,21 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class DuplicatePost {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの複製は403")
-        void 非所有者かつ非ADMINの複製は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINの下書き複製は不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書き複製は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
+
+            setAuthentication(memberAId);
+            mockMvc.perform(post("/api/v1/blog/posts/{id}/duplicate", postId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINの公開済み記事複製は403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済み複製は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
 
             setAuthentication(memberAId);
             mockMvc.perform(post("/api/v1/blog/posts/{id}/duplicate", postId))
@@ -333,8 +425,8 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class ListRevisions {
 
         @Test
-        @DisplayName("非メンバーの一覧取得は403(assertCanView相当)")
-        void 非メンバーの一覧取得は403() throws Exception {
+        @DisplayName("非メンバーの一覧取得は不存在と同一の404 CMS_001(assertCanView相当・存在オラクル対策)")
+        void 非メンバーの一覧取得は404() throws Exception {
             // DRAFT記事は作成者(adminA)以外は閲覧不可（F00 status ガード）のため、
             // ここでは PUBLISHED にして「非メンバーは MEMBERS_ONLY で弾かれる」ことを検証する。
             Long postId = createTeamPostAsAdminA();
@@ -342,7 +434,8 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/blog/posts/{id}/revisions", postId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
 
         @Test
@@ -362,7 +455,7 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class RestoreRevision {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの復元は403")
+        @DisplayName("非所有者かつ非ADMINが閲覧できる公開済み記事の復元は403(COMMON_002)")
         void 非所有者かつ非ADMINの復元は403() throws Exception {
             Long postId = createTeamPostAsAdminA();
             Long revisionId = publishUpdateAndGetLatestRevisionId(postId);
@@ -400,86 +493,6 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 個人ブログ共有(sharePost/revokeShare) — PersonalBlogController経由
-    // ═════════════════════════════════════════════════════════════════════
-
-    @Nested
-    @DisplayName("個人記事共有(sharePost)")
-    class SharePost {
-
-        @Test
-        @DisplayName("非所有者の共有は403(COMMON_002・IDOR対策)")
-        void 非所有者の共有は403() throws Exception {
-            Long postId = createPersonalPostAs(personalOwnerId);
-
-            setAuthentication(personalOtherId);
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("teamId", teamAId);
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", postId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(body)))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-        }
-
-        @Test
-        @DisplayName("正当所有者の共有は201")
-        void 正当所有者の共有は201() throws Exception {
-            Long postId = createPersonalPostAs(personalOwnerId);
-
-            setAuthentication(personalOwnerId);
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("teamId", teamAId);
-            mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", postId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(body)))
-                    .andExpect(status().isCreated());
-        }
-    }
-
-    @Nested
-    @DisplayName("個人記事共有取消(revokeShare)")
-    class RevokeShare {
-
-        @Test
-        @DisplayName("他postの共有IDを指定した取消は404(CMS_019・BOLA存在秘匿)")
-        void 他postの共有IDを指定した取消は404() throws Exception {
-            Long postAId = createPersonalPostAs(personalOwnerId);
-            Long postBId = createPersonalPostAs(personalOwnerId);
-            Long shareOfPostA = shareAsOwnerAndGetShareId(postAId, personalOwnerId);
-
-            setAuthentication(personalOwnerId);
-            // postBId の所有者(personalOwner)が、postAId 配下のshareIdを指定して取消しようとする越境アクセス
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}", postBId, shareOfPostA))
-                    .andExpect(status().isNotFound())
-                    .andExpect(jsonPath("$.error.code").value("CMS_019"));
-        }
-
-        @Test
-        @DisplayName("非所有者の取消は403")
-        void 非所有者の取消は403() throws Exception {
-            Long postId = createPersonalPostAs(personalOwnerId);
-            Long shareId = shareAsOwnerAndGetShareId(postId, personalOwnerId);
-
-            setAuthentication(personalOtherId);
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}", postId, shareId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-        }
-
-        @Test
-        @DisplayName("正当所有者の取消は204")
-        void 正当所有者の取消は204() throws Exception {
-            Long postId = createPersonalPostAs(personalOwnerId);
-            Long shareId = shareAsOwnerAndGetShareId(postId, personalOwnerId);
-
-            setAuthentication(personalOwnerId);
-            mockMvc.perform(delete("/api/v1/users/me/blog/posts/{id}/shares/{shareId}", postId, shareId))
-                    .andExpect(status().isNoContent());
-        }
-    }
-
-    // ═════════════════════════════════════════════════════════════════════
     // プレビュートークン発行(issuePreviewToken)・無効化(revokePreviewToken)
     // ═════════════════════════════════════════════════════════════════════
 
@@ -488,25 +501,40 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class PreviewToken {
 
         @Test
-        @DisplayName("非所有者かつ非ADMINの発行は403")
-        void 非所有者かつ非ADMINの発行は403() throws Exception {
+        @DisplayName("非所有者かつ非ADMINの下書きへの発行は不存在と同一の404(CMS_001)")
+        void 非所有者かつ非ADMINの下書き発行は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
+
+            setAuthentication(memberAId);
+            mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", postId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者かつ非ADMINの公開済み記事への発行・無効化は403(COMMON_002)")
+        void 非所有者かつ非ADMINの公開済み発行は403() throws Exception {
+            Long postId = createTeamPostAsAdminA();
+            publishAsAdminA(postId);
 
             setAuthentication(memberAId);
             mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", postId))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            mockMvc.perform(delete("/api/v1/blog/posts/{id}/preview-token", postId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
-        @DisplayName("他チームADMINの発行は403")
-        void 他チームADMINの発行は403() throws Exception {
+        @DisplayName("他チームADMINの下書きへの発行は不存在と同一の404(CMS_001)")
+        void 他チームADMINの発行は404() throws Exception {
             Long postId = createTeamPostAsAdminA();
 
             setAuthentication(adminBId);
             mockMvc.perform(post("/api/v1/blog/posts/{id}/preview-token", postId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
 
         @Test
@@ -539,10 +567,25 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class SelfReview {
 
         @Test
-        @DisplayName("非所有者のセルフレビューは403")
-        void 非所有者のセルフレビューは403() throws Exception {
+        @DisplayName("非所有者による他人のセルフレビュー待ち記事のセルフレビューは不存在と同一の404(CMS_001)")
+        void 非所有者のセルフレビューは404() throws Exception {
             Long postId = createPersonalPostAs(personalOwnerId);
             markPendingSelfReview(postId);
+
+            setAuthentication(personalOtherId);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("action", "PUBLISH");
+            mockMvc.perform(patch("/api/v1/users/me/blog/posts/{id}/self-review", postId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
+        }
+
+        @Test
+        @DisplayName("非所有者による閲覧できる公開記事のセルフレビューは403(COMMON_002)")
+        void 非所有者の公開記事セルフレビューは403() throws Exception {
+            Long postId = createPublicPublishedPersonalPostAs(personalOwnerId);
 
             setAuthentication(personalOtherId);
             Map<String, Object> body = new LinkedHashMap<>();
@@ -620,13 +663,14 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     class Reactions {
 
         @Test
-        @DisplayName("非メンバーはDRAFT記事にリアクション不可(assertCanViewで拒否)")
+        @DisplayName("非メンバーはDRAFT記事にリアクション不可(assertCanViewで拒否・不存在と同一の404 CMS_001)")
         void 非メンバーはDRAFT記事にリアクション不可() throws Exception {
             Long postId = createTeamPostAsAdminA();
 
             setAuthentication(outsiderId);
             mockMvc.perform(post("/api/v1/blog/posts/{postId}/reactions", postId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("CMS_001"));
         }
 
         @Test
@@ -726,6 +770,26 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
         return objectMapper.readTree(resp).path("data").path("id").asLong();
     }
 
+    /** 指定ユーザーの認証コンテキストで個人ブログの PUBLIC 記事を作成して PUBLISHED にし、そのIDを返す。 */
+    private Long createPublicPublishedPersonalPostAs(Long userId) throws Exception {
+        setAuthentication(userId);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("title", "個人公開記事 " + System.nanoTime());
+        body.put("body", "個人公開記事本文");
+        body.put("visibility", "PUBLIC");
+        String resp = mockMvc.perform(post("/api/v1/users/me/blog/posts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Long postId = objectMapper.readTree(resp).path("data").path("id").asLong();
+        mockMvc.perform(patch("/api/v1/users/me/blog/posts/{id}/publish", postId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(statusBody("PUBLISHED"))))
+                .andExpect(status().isOk());
+        return postId;
+    }
+
     /** adminA の認証コンテキストで postId を PUBLISHED にする（DRAFT は作成者以外閲覧不可のため）。 */
     private void publishAsAdminA(Long postId) throws Exception {
         setAuthentication(adminAId);
@@ -748,25 +812,12 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(put("/api/v1/blog/posts/{id}", postId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updatePostBody("リビジョン生成用更新"))))
+                        .content(objectMapper.writeValueAsString(updatePostBody("リビジョン生成用更新", postId))))
                 .andExpect(status().isOk());
         return ((Number) em.createNativeQuery(
                         "SELECT id FROM blog_post_revisions WHERE blog_post_id = :postId ORDER BY id DESC LIMIT 1")
                 .setParameter("postId", postId)
                 .getSingleResult()).longValue();
-    }
-
-    /** ownerUserId の認証コンテキストで postId をチームAに共有し、shareId を返す。 */
-    private Long shareAsOwnerAndGetShareId(Long postId, Long ownerUserId) throws Exception {
-        setAuthentication(ownerUserId);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("teamId", teamAId);
-        String resp = mockMvc.perform(post("/api/v1/users/me/blog/posts/{id}/share", postId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(body)))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        return objectMapper.readTree(resp).path("data").path("shareId").asLong();
     }
 
     /** postId のステータスを PENDING_SELF_REVIEW に直接更新する（セルフレビュー遷移は別バッチ担当のためテストで直接補完）。 */
@@ -786,11 +837,20 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
         return body;
     }
 
-    private Map<String, Object> updatePostBody(String title) {
+    private Map<String, Object> updatePostBody(String title, Long postId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("title", title);
         body.put("body", "更新本文");
+        body.put("version", versionOf(postId));
         return body;
+    }
+
+    /** 保存済みの version（楽観ロック。PUT・自動保存の必須項目）。記事が無ければ 1。 */
+    private int versionOf(Long postId) {
+        em.flush();
+        List<?> rows = em.createNativeQuery("SELECT version FROM blog_posts WHERE id = :id")
+                .setParameter("id", postId).getResultList();
+        return rows.isEmpty() ? 1 : ((Number) rows.get(0)).intValue();
     }
 
     private Map<String, Object> statusBody(String status) {
@@ -817,25 +877,25 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CMS契約', 'テスト', 'CMS契約テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CMS契約', 'テスト', 'CMS契約テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

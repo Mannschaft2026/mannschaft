@@ -42,6 +42,10 @@ JST (`Asia/Tokyo`) の `[月初00:00, 翌月初00:00)` を課金期間とし、D
 
 Checkout 作成時は `session.metadata` **と** `subscription_data.metadata` の両方に `billingContractId`、`scopeKind`、`scopeId`、`billingCustomerId` を書く。これにより `invoice.paid` が `checkout.session.completed` より先に到着しても subscription metadata から scope-owned contract を解決できる。metadata 値は UUID/enum/int64 のみで PII を入れない。
 
+チームの課金・プラン管理は、所属メンバーがチームダッシュボードから開ける。非所属者と権限のない利用者には既存の「見つかりません」を表示し、取得失敗をフリー契約として扱わない。利用可能な機能が空でも、契約中のプランの表示とは区別する。変更の取消結果は対象契約の最新変更に限って表示する。
+
+上位変更の差額請求では、Stripe が日割りと明示した旧プラン控除を負額の明細として保存する。請求書全体の金額検証と、他の請求に対する負額明細の拒否は継続する。
+
 quote は10分だけ有効な確定前見積りで、Checkout Sessionとは別物である。Session の `expiresAt=min(now+23h59m,nextMonthStart-60秒)` とし、Stripe server/API遅延の60秒安全marginを確保する。残り期間が30分+60秒未満なら作成せず `ENTITLEMENT_022`(409) と `availableAt`（翌月1日00:00 JST）、`reason=MONTH_BOUNDARY` を返す。Checkout直前に価格版・人数・税・period・日割り基準日を再計算し、quote保存値と差異があればquoteを消費せず `ENTITLEMENT_023`(409, reason=QUOTE_STALE)で新quoteを要求する。UI は「月初に最新金額を再見積りしてください」と表示する。
 
 競合は contract version と idempotency により直列化する。upgrade `PENDING_PAYMENT` 中は解約/downgrade/別 change を409、解約予約中は撤回まで change を409、downgrade予約中の解約は schedule を取消してから解約予約を作る。subscription/customer を Update API で付替えない。
@@ -81,6 +85,8 @@ PAST_DUE --invoice.paid--> ACTIVE
 
 Webhook controller 契約は厳格に分ける。署名不正は400、billing所有と確定したイベントの一時DB/Stripe失敗は必ず `StripeWebhookRetryableException` に包んで5xx（Stripe再送対象）、所有外だけが既存F08.9へ**event idを消費せず**fallthroughし、最終的に200にする。invoiceのsubscription ref逆引きmiss時はStripe Subscriptionを取得し、subscription metadata のcontractId/scope/customerIdをDBのscope-owned Customerと厳密照合してからrefをbindしbilling処理する。照合不能なものだけmembershipへfallthroughする。実 `StripeWebhookController` の署名fixtureで400/5xx/fallthrough200とevent id未消費を契約テストする。
 
+`customer.subscription.updated` の所有判定（CMP-261203-2043 で追記）: billing（`psp_subscription_ref`）が所有すれば従来どおり billing の停止窓の回収の入口（AC-83）。billing が所有しない updated は、F08.9 会費契約が `stripe_subscription_id` で所有する場合に限り会費側が処理する（期末解約予約の Stripe/DB のずれの収束・警報。F08.9 [02 §4.2](../F08.9_membership_billing_paywall/02_api_design.md)）。どちらも所有しなければ従来どおり `RECEIVED` のまま保留し（AC-83/AC-87 の保留の扱いは不変）、会費側は受信記録を作らない。
+
 返金・credit note・disputeはinvoice lifecycleと混ぜない。`billing_invoices`はStripe invoiceのOPEN/PAID/VOID等の集約投影だけを単調更新し、`billing_invoice_adjustments`は`REFUND`/`CREDIT_NOTE`/`DISPUTE`をPSP object ref UNIQUEの不変複数行として保存する。`refund.*`/`charge.refunded`はownershipをinvoice/customer/contract/Stripe objectで二重照合し、同一objectの重複・順不同は無副作用、FAILED→SUCCEEDEDだけを許す。二重請求を検知した返金は専用`billing_contract_operations(kind=REFUND)`を作り、Stripe返金の結果をadjustmentへ投影する。部分返金の複数回、credit note、dispute OPEN→WON/LOST/CLOSED、Stripe/DB失敗と再送をAC化し、DTOは`adjustments:[{kind,amount,status,effectiveAt,reason?}]`をinvoice detailへ追加する。
 
 ## 5. 完全 DDL と Flyway
@@ -103,7 +109,7 @@ CREATE TABLE billing_price_versions (
  -- catalog revision only: Money/tax/Stripe Price are stored exclusively in billing_price_band_versions
  id BINARY(16) NOT NULL COMMENT 'UUIDv7', product_kind VARCHAR(8) NOT NULL, product_key VARCHAR(64) NOT NULL, scope_kind VARCHAR(8) NOT NULL,
  organization_id BIGINT UNSIGNED NULL, catalog_revision VARCHAR(64) NOT NULL COMMENT '不変の運用識別子', revision_no BIGINT UNSIGNED NOT NULL COMMENT 'product/scopeごとの不変連番', status VARCHAR(24) NOT NULL DEFAULT 'DRAFT', provision_attempts INT UNSIGNED NOT NULL DEFAULT 0, last_provision_error_code VARCHAR(64) NULL,
- effective_from DATETIME(6) NOT NULL,
+ effective_from DATETIME(6) NOT NULL, provision_heartbeat_at DATETIME(6) NULL,
  effective_until DATETIME(6) NULL, lock_version BIGINT NOT NULL DEFAULT 0 COMMENT '可変操作CAS専用', created_by BIGINT UNSIGNED NULL, creation_source VARCHAR(24) NOT NULL, created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), deleted_at DATETIME(6) NULL,
  PRIMARY KEY(id), UNIQUE KEY uk_bpv_identity(id,product_kind,product_key,scope_kind), UNIQUE KEY uk_bpv_revision_no(product_kind,product_key,scope_kind,revision_no), UNIQUE KEY uk_bpv_catalog_revision(product_kind,product_key,scope_kind,catalog_revision), KEY idx_bpv_catalog(product_kind,product_key,scope_kind,effective_from,effective_until), KEY idx_bpv_org(organization_id),
  CONSTRAINT chk_bpv_kind CHECK(product_kind IN ('PLAN','ADDON')), CONSTRAINT chk_bpv_scope CHECK(scope_kind IN ('USER','TEAM','ORG')),
@@ -338,6 +344,10 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **E6' `pending_if_incomplete` の意味論を一点に集約**: Stripe の `pending_if_incomplete` は、**支払いが即座に成功すれば upgrade をそのまま即時適用し、`pending_update` が返るのは支払いが失敗（3DS 要求含む）した場合だけ**である。同期的に成功した場合と 3DS で `requires_action` になった場合のどちらでも `invoice.paid` イベントは必ず後続で飛ぶため、**upgrade の権利発行（APPLIED 確定）を判定する唯一の確定点を `invoice.paid` 一点に一本化する**。同期成功時に別経路で先行 APPLIED 化する分岐は設けない。
 
+差額請求の `invoice.payment_failed` を受けた場合は、契約と照合した Stripe の最新 Invoice・Subscription・PaymentIntent を参照する。追加認証が必要なら変更を `REQUIRES_ACTION` にし、保留更新中なら既存の操作ポインタを維持する。支払済みなら確定イベントに処理を委ね、照合不能なら再送を要求する。
+
+追加認証待ちへの更新は、DB 上の状態が `PENDING_PAYMENT` の場合だけ行う。取消確定後に追加認証イベントが届いても取消済みの状態が続き、次の契約操作を受け付けられる。
+
 **E8 upgrade 請求と契約本体の状態遷移を混ぜない**: upgrade の差額請求 invoice の成否を契約本体（`billing_contracts`）の状態遷移に流用しない。`billing_contract_changes` の `payment_failed`（`pending_update` 消滅）で契約を `PAST_DUE` にしてはならず（`PAST_DUE` は renewal invoice 専用の遷移である。§4）、`billing_contract_changes` の `paid` で契約の `current_period_end`/`valid_until` を延長してもならない（期間延長は renewal invoice の役目であり、upgrade invoice は差額請求に閉じる）。
 
 **E9' `APPLIED` を確定できるのは webhook だけ**: upgrade `PLAN_CHANGE` change の `APPLIED` 確定は、`invoice.paid`（及びそれを再確認する `customer.subscription.pending_update_applied`）webhook のハンドラだけが行う。回収 worker、同期 API レスポンスパス、他の operation（cancel/resume/migration 等）のハンドラは `APPLIED` へ CAS してはならない。
@@ -355,6 +365,44 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 価格backfillは **Expand→Provision→Contract** の三段階である。Flywayは外部Stripe APIを呼ばず、金額を持たないDRAFT catalog revisionと、Stripe refなしのDRAFT bandを作るだけにする。冪等service jobは**bandごと**にStripe Priceを作成/metadata照合してREADYまで昇格するだけであり、SCHEDULED/ACTIVEへの遷移は全band READYを確認したactivate APIだけが行う。既存subscription itemのPriceはreconcileして一致しない契約を販売/変更停止にする。placeholder Priceは作らない。
 
 Checkout、SetupIntent、off-session subscription updateは専用 `payment_method_configuration` を参照し、card/Linkだけを有効にする。payment method typeを個別APIで直指定しない。同configurationが利用不能なStripe APIではcard/Linkへ同値fallbackし、既存保存PMが別typeの場合のSetupIntent/Checkout/更新失敗をE2Eする。
+
+### 5.3 開発・検証用の PLAN 仮価格帯 seed（本番には流さない）
+
+**背景**: §5.2 E10' のとおり変更先候補（`changeablePlanKeys`）は現行 revision の `billing_price_band_versions` から BE が確定する。ところが Flyway の migration は PLAN の価格帯を1行も入れない（価格は運営者が価格改定 API で登録し、Stripe Price を Provision してから ACTIVE にする正規経路しか無い）。そのため開発・検証用の DB では契約の `price_band_version_id` が NULL のまま、フォールバック先の現行 band も無く、**プラン変更 UI に変更先が1つも出なかった**。
+
+**seed の中身**: `backend/scripts/seed/dev-plan-price-bands.sql`。BASIC/FULL × USER/TEAM/ORG の6組に、`catalog_revision = 'DEV-SEED-TENTATIVE'`（`revision_no = 1`・`creation_source = 'SYSTEM_BACKFILL'`・`effective_from = 2025-01-01`）の ACTIVE revision と、その配下の ACTIVE band 計18本を入れる。
+
+| scope | 人数帯 | BASIC（税込・円/月・仮） | FULL（税込・円/月・仮） |
+|---|---|---|---|
+| USER | 1〜 | 500 | 2,000 |
+| TEAM | 0〜20 / 21〜50 / 51〜100 / 101〜 | 1,000 / 2,000 / 4,000 / 8,000 | 3,000 / 6,000 / 12,000 / 24,000 |
+| ORG | 0〜20 / 21〜50 / 51〜100 / 101〜 | 2,000 / 4,000 / 8,000 / 16,000 | 6,000 / 12,000 / 24,000 / 48,000 |
+
+- **金額はすべて仮置き**。同じ scope・人数帯で常に BASIC < FULL とし、BASIC 契約から FULL への上位変更が候補に出るようにしただけで、価格政策としての意味は無い。**本番の価格は本番構築（台帳 CMP-260826-2129）の際に、価格改定 API（`/api/v1/system-admin/billing/price-revisions`）で登録して決める。**
+- 人数帯は `plan_price_bands` と同じ区切り。ただし TEAM/ORG の band 1 だけ下限を 0 にした（memberships を持たない開発用のチーム・組織でも人数 0 で帯が引けるように）。
+- 税は既存の税マスタ `JP_STANDARD_10` から snapshot を作り、税込入力（INCLUSIVE）で `BillingTaxDerivationService` と同じ式（税抜 = floor(税込 × 10000 / (10000 + 税率bp))）で税抜・税額を出す。
+- **`stripe_price_ref` は架空の `price_devseed_tentative_<plan>_<scope>_<band>`**。ACTIVE の band は CHECK（`chk_bpbv_active`）で Stripe Price ref が必須なので置いているだけで、Stripe 上に対応する Price は無い。したがってこの seed で確認できるのは「**変更先が画面に出る**」ところまでで、見積り・確定（Stripe を呼ぶ）を通す happy path には、Stripe テストモードの Price を価格改定 API で別途 Provision する必要がある。
+- べき等: revision は「同じ PLAN × product_key × scope_kind の revision が1件も無い」ときだけ入れる（運営者が既に価格改定で revision を作っている環境では何もしない）。band は固定 ID で重複を防ぐ。`INSERT IGNORE` は CHECK 違反まで警告に化けるので使わない。
+
+**投入方法**: `cd backend/scripts && node seed-e2e-data.js`（E2E・開発用 seed の一部として自動で流れる。DB の指定は `E2E_DB_*` 環境変数）。SQL 単体で流す場合は `mysql ... < backend/scripts/seed/dev-plan-price-bands.sql`。
+
+**本番に混入しない根拠**: (1) SQL は `backend/scripts/seed/` にあり、Flyway の locations（`classpath:db/migration`・`classpath:db/migration-baseline`）にも `src/main/resources` にも無い。(2) 本番イメージ（`backend/Dockerfile` は `src/` だけを COPY、`Dockerfile.deploy` は jar だけを COPY）に `scripts/` は入らない。(3) 番人 `DevPlanPriceBandSeedPlacementGuardTest` が、seed の置き場・Flyway locations が `classpath:db/` に限られること・migration/baseline に仮価格の目印（`DEV-SEED-TENTATIVE`・`price_devseed_tentative_`）が無いことを CI で固定する。
+
+**固定するテスト**: `DevPlanPriceBandSeedIT`（seed 適用前は BASIC 契約の `changeablePlanKeys` が空、適用後は USER/TEAM/ORG とも `["FULL"]`。全人数帯で band が解決でき BASIC < FULL。再実行で増えない。既存 revision がある組には入れない）、`DevPlanPriceBandSeedFlywayIT`（Flyway 適用済みスキーマへ CHECK・FK・税マスタごと通ること）。
+
+### 5.3 未確定アップグレードの取消（CMP-260916-0336）
+
+`POST /api/v1/me/billing/contracts/{contractId}/changes/{changeId}/cancel` は `Idempotency-Key` と本文 `{version}` を必須とする。現在の契約管理者は、変更開始者と異なっていても `PENDING_PAYMENT` / `REQUIRES_ACTION` の UPGRADE を取り消せる。他スコープは404、同一スコープの管理権限不足は403。保存済みの冪等応答を返す前にも現行の権限を確認し、予約トランザクションではユーザー行を先にロックして権限解除と直列化する。既存3DS再開の開始者限定は維持する。
+
+取消は `billing_contract_operations.kind=PLAN_CHANGE_VOID`、`target_change_id`、`cancellation_status` に永続化する。対象変更につき取消行は一つだけとし、元の `PLAN_CHANGE` operation の契約ポインタを決着まで維持する。READ COMMITTED の予約・決着ではユーザー（予約時のみ）→元operation→契約→対象changeの順でロックし、契約・対象change・元operation・pointerの結線と契約versionを照合する。`target_change_id` は既存change→operation参照との循環FKや削除順序の追加を避けた論理参照であり、この同一契約の照合と一意制約で担保する。取消予約で元operationのversionも進め、旧recoveryはStripe照会前に保存した不変のversion/statusと、ロック後の世代およびversion CASを照合する。
+
+Stripeの照合・書き込みはDBロックの外で行う。保存済みinvoice/subscription/customerがStripe実物と一致し、対象が最新の `open` な `subscription_update` invoiceでSubscriptionにpending updateがある場合だけ、その請求書を `billing-operation-{取消operationId}` でvoidする。参照なし・不一致・状態不明・外部応答喪失では元pointerと旧権利を保持する。支払済みはvoidせず、409（既存 `ENTITLEMENT_021`）を返し、元の支払確定Webhookを待つ。
+
+成功応答は202で `{changeId, operationId, status}` を返す。`status` は `PROCESSING` / `CANCELLED` / `PAID` / `EXPIRED` / `RETRY_REQUIRED`。summaryの `pendingChangeCancellation` にも直近の取消を残し、再読込後の決着を表示する。取消APIの同一キー再送は保存済みHTTP応答を返すため、最新状態はsummaryを再取得する。
+
+取消受付（`BILLING_PLAN_CHANGE_CANCEL_REQUESTED`）と決着（`BILLING_PLAN_CHANGE_CANCEL_SETTLED`）を分け、変更開始者と取消担当者を記録する。同期void応答が確認できた場合、または保存済み対象invoiceの `invoice.voided` の `request.idempotency_key` が取消operationのキーと一致した場合だけ `USER_PLAN_CHANGE_VOID` / `CANCELLED` にする。明示の `request:null` または別リクエストによるvoidは `PROVIDER_INVOICE_VOIDED` / `EXPIRED` とし、request欄欠落など帰属不明なら再照合待ちにする。取消中の `pending_update_expired` / `invoice.payment_failed` だけでは帰属を確定しない。別invoiceのpaid/voidedは取消対象を変更しない。支払成立は `PLAN_CHANGE_PAYMENT_WON` / `PAID` とし、権利切替は既存の `invoice.paid` と保存済み変更先の照合による確定に委ねる。
+
+回収処理または `invoice.payment_failed` の処理で Stripe の現在状態を取得し、対象の差額請求が `uncollectible`、保留中の変更がなく、PaymentIntent が未作成・取消済み・支払方法待ちのいずれかと照合できた場合は `PROVIDER_INVOICE_UNCOLLECTIBLE` / `EXPIRED` とする。旧プランと旧権限を維持して操作ポインタを解放する。
 
 ## 6. legacy Customer 移行 Saga
 
@@ -446,7 +494,7 @@ Stripe invoice/line を正本として金額を取得し、`subtotal - discount 
 | BC-15 | Webhook controller IT: 署名不正400、billing所有のretryable例外5xx、所有外はevent id未消費でF08.9 fallthrough/200。subscription ref missはmetadata厳密照合後にのみbind |
 | BC-16 | return E2E: Checkout stateはSession expiry+15分（発行から最大24時間）、Portal stateはissuedAt+30分を別々に検証する。未認証callbackはnonce未消費でlogin、再認証後callback自身がHMAC/purpose/expiry→actor/Guard→CASの順で一回消費し303 clean reloadする。Stripe/issuer top-level GETのOrigin/Referer無しも正規許可し、不正は安全なUSER hubへ。Portal設定ID不一致はfail-closed、PortalでPLAN/ADDON変更/解約/停止不可 |
 | BC-17 | legacy E2E: active migrationのexact contract+subscriptionだけlegacy invoiceを許容。旧sub終了後の新支払失敗はNEW_PAYMENT_PAST_DUE、旧cancel/権利を復元せずretry/incidentのみ。legacy exact旧subscriptionの一確認cancel、cancel後migration不可、進行migration競合/補償を観測 |
-| BC-18 | price revision/Provision IT: SYSTEM_ADMINが不変catalogRevision/revisionNoとlockVersionを持つDRAFT revision+bandsを作成し、範囲/有効期間overlapを拒否する。Provisionの正常、Stripe失敗、部分成功、retry、同時activate CAS、全band READY後だけfuture BをSCHEDULED、開始時に現行AをRETIRED/BをACTIVE、次future Cも予約できることを観測する。公開pricing/quote共用now selectorがdue SCHEDULED BとAをrow lockして冪等lazy-promote→再読込し、同時二重promoteでも一回だけA→RETIRED/B→ACTIVEとなること、23:55→00:00とscheduler遅延、A invoiceがB開始後に先着する順不同でも保存FK/Stripe ref/snapshotでRETIRED Aを受理することを観測する。既存契約は次周期だけ新bandを選ぶ。FlywayがStripe APIを呼ばず、既存subscription itemのreconcile不一致は販売停止。**【価格改定戦役（price-revisions）第6版・注記】** 上記「次future Cも予約できる」（＝同一 `(productKind, productKey, scopeKind)` に futureを複数同時に予約できること）は、**本戦役では実装しない**。理由: 検分5巡目でB・Cが同時にfutureとして併存する状態を前提とする重大欠陥が2件（①Bを未昇格のままRETIREDにすると価格が0件になる瞬間が生じる、②CをB開始前に予約するとBが永久にSCHEDULEDで残る）指摘され、futureを「同時に1本まで」に制限することでこの併存自体を構造的に無くし根治した。代償として、この行が元々求めていた「次future Cも予約できる」（＝A→B→Cの多重予約）は満たさない。本戦役では同一`(productKind, productKey, scopeKind)`の future（DRAFT/PROVISIONING/PROVISION_FAILED/READY/SCHEDULEDのいずれか。PROVISIONING・PROVISION_FAILEDはDRAFT→READYの途中状態として含める＝2026-09-24御裁可）。修復できない PROVISION_FAILED で枠が永久に塞がらないよう、DRAFT/READY/PROVISION_FAILED は `POST /price-revisions/{id}/cancel` で `CANCELLED`（future 枠を占有しない状態）へ取り消せる（2026-09-24御裁可）は常に高々1本であり、既存futureがある間の2本目のcreateは`effectiveFrom`の値に関わらず409になる。複数future予約（A→B→C）は**後続の戦役で扱う**。詳細は `.claude/campaigns/price-rev-plan-v3.md`（第6版）を参照 |
+| BC-18 | 価格改定の IT・実機。SYSTEM_ADMIN が不変の catalogRevision / revisionNo と lockVersion を持つ DRAFT と band を作成する。範囲・明示期間の重複と同一開始日時を拒否する。Provision の成功・失敗・部分成功・retry を版別に確認し、全 band READY の B と C を同一商品・スコープで開始日時順に確定する。先行未確定や順序違反では409となり、CAS競合や個別取消が他の予約に影響しない。半開区間で A→B→C と切り替わり、空白期間では販売不可となる。複数の開始時刻を過ぎた後の初回読み取り、23:55→00:00、同時読み取りと繰り返しで、公開価格と見積もりは該当時刻の版だけを選び、期限切れの予約は履歴化される。遅着したAの請求は保存済みFK・Stripe Price参照・価格と税の snapshot で受理し、既存契約は次周期の価格確定でだけ新しい版を選ぶ。Flyway は Stripe API を呼ばない。既存 subscription item の照合不一致時は販売を停止し、旧版との混在中は複数予約を解禁しない。 |
 | BC-19 | operation race・結合: cancel/resume/DOWNGRADE_TO_CANCELのpointer/CAS、期末ちょうど、schedule cancel後sub cancel失敗のRECONCILIATION_REQUIRED quarantine（pointer保持・全mutation409）とreconcileのAPPLIED/FAILED/CANCELLED確定/解放、UI pending/error/refetchを観測 |
 | BC-20 | OpenAPI/UX E2E: Contract oneOf/discriminator生成型compile、IDOR 404/unauthorized scope403、専用ConflictDetails、canonical slug matrix、public pricing SSR/hydration/SEO、axe+keyboard ja/en/長文locale |
 | BC-21 | 権限昇格負E2E: DEPUTYによるbilling permission group作成/更新/削除/自己割当/他scope recipientは403。ADMINだけが同scope DEPUTYへ割当でき、監査を残す |
@@ -458,6 +506,8 @@ Stripe invoice/line を正本として金額を取得し、`subtotal - discount 
 | BC-27 | legacy route E2E: 実在する旧POST/PUT/DELETE me/team/org contractsで無償ADDONのみ継続、旧有償POSTは409 `ENTITLEMENT_026` FLOW_REQUIRED、旧PUTは409 `ENTITLEMENT_017`、旧有償DELETEは新cancel Sagaへ同一lease/idempotencyで委譲、委譲不能410、旧/new同時・全scope/IDORを観測 |
 | BC-28 | callback/3DS E2E: CHECKOUT_SUCCESS/CANCEL/PORTAL/PAYMENT_ACTION_RETURNの各purpose、3DS→login→GET payment-actionのHttpOnly `Set-Cookie`だけで発行されたcookieのserver-side consume→HMAC/purpose/expiry→actor/Guard→CAS一回消費→clean URL、Origin/Referer無しtop-level GET、body/URL/JS非公開・再利用/期限切れを観測 |
 | BC-29 | contract mutex/refund E2E: MEMBER_REPRICE/change/cancel/migrationのrow lock/lease競合、downgrade人数band合成、cancel/migration defer、adjustmentId順不同補償、複数部分refund/credit note/dispute勝敗/失敗再送とinvoice aggregate分離を観測 |
+
+BC-18 の複数先行予約の受け入れ条件は CMP-260930-2356 の裁可仕様。旧戦役は同時に1本だけという制限でリリース範囲を区切った。Bを未適用のまま履歴化すると有効価格がなくなることと、Cを先に予約するとBが `SCHEDULED` に残ることが、複数予約を延期した理由だった。順次適用と停止後の初回読み取りは、この二つの再発を検証する。
 
 CIはfake Stripe gateway+署名fixtureで全role/scope/PLAN/ADDON/legacy seedを実行する。FK cleanupの詳細順は05 §7.1（上記唯一の正本）を参照し、ここで別順を定義しない。実StripeはCIへ混ぜず、手動/stagingの隔離 `billing-stripe` projectだけでtest key、`stripe listen`、Test Clock、run-id metadata、advance→webhook drain→reconcile→Stripe cleanupをserial実行する。
 

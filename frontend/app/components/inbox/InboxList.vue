@@ -15,6 +15,7 @@
  * - Phase 2: ラベル絞り込み、bulk 選択モード、ラベル管理
  */
 import type { InboxLabel, InboxPriority, InboxSourceType, InboxStateFilter, SuggestedLabel } from '~/types/inbox'
+import { shouldShowGroupBadge } from '~/utils/inboxGroup'
 import {
   priorityI18nKey,
   prioritySeverity,
@@ -571,7 +572,7 @@ const snoozePresets: SnoozePresetDef[] = [
                 <p v-else class="line-clamp-1 text-sm font-medium">{{ item.title }}</p>
                 <!-- Phase 3: グループ件数バッジ（groupCount > 1 のとき表示） -->
                 <span
-                  v-if="(item.groupCount ?? 1) > 1"
+                  v-if="shouldShowGroupBadge(item)"
                   class="inline-flex shrink-0 items-center rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6rem] font-medium text-primary"
                   :title="t('inbox.group.badgeTitle', { n: item.groupCount })"
                   :data-testid="`inbox-group-badge-${item.id}`"

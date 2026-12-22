@@ -72,4 +72,24 @@ public interface InviteTokenRepository extends JpaRepository<InviteTokenEntity, 
      */
     List<InviteTokenEntity> findByTargetUserIdAndOrganizationIdAndRevokedAtIsNull(
             Long targetUserId, Long organizationId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの未失効の SUPPORTER 招待トークン数（COUNT 1 本。MEMBER ロールのトークンは数えない）。
+     */
+    @Query(value = "SELECT COUNT(*) FROM invite_tokens t "
+            + "WHERE t.team_id = :teamId AND t.revoked_at IS NULL "
+            + "AND t.role_id IN (SELECT r.id FROM roles r WHERE r.name = 'SUPPORTER')", nativeQuery = true)
+    long countUnrevokedSupporterTokensByTeam(@Param("teamId") Long teamId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: チームの未失効の SUPPORTER 招待トークンを一括で失効させる（UPDATE 1 本）。
+     * MEMBER ロールのトークンは触らない。未失効だけを条件に持つため、再実行しても追加の変更は起きない（冪等）。
+     *
+     * @return 失効させたトークンの件数
+     */
+    @Modifying
+    @Query(value = "UPDATE invite_tokens SET revoked_at = UTC_TIMESTAMP() "
+            + "WHERE team_id = :teamId AND revoked_at IS NULL "
+            + "AND role_id IN (SELECT r.id FROM roles r WHERE r.name = 'SUPPORTER')", nativeQuery = true)
+    int revokeUnrevokedSupporterTokensByTeam(@Param("teamId") Long teamId);
 }

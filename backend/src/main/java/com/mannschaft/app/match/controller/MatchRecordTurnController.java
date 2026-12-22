@@ -2,6 +2,7 @@ package com.mannschaft.app.match.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.match.dto.MatchBoardCreateRequest;
 import com.mannschaft.app.match.dto.MatchResponse;
 import com.mannschaft.app.match.dto.MatchTurnResultRequest;
@@ -45,6 +46,7 @@ import java.util.UUID;
  *
  * <p>設計: docs/features/F08.10_match_record_analytics/sports/05_shogi.md §4 / §8.1 / 01 §B.6 / 03 §C.2a / §C.4</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("matchRecordTurnController")
 @RequestMapping("/api/v1/organizations/{orgId}/matches/{matchId}")
 @Tag(name = "試合ターン制記録", description = "F08.10 ターン制（将棋/囲碁）対局結果・団体戦ボード")

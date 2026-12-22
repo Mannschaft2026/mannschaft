@@ -66,6 +66,7 @@ class FlywayEffortRecordsTablesMigrationTest {
     }
 
     private List<String> checksumsBefore;
+    private ExistingUsersSnapshot usersBefore;
 
     @BeforeAll
     void 直前版まで適用して既存データを入れてから全量適用する() throws Exception {
@@ -83,6 +84,7 @@ class FlywayEffortRecordsTablesMigrationTest {
             s.executeUpdate("INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, created_at, updated_at) "
                     + "SELECT u.id, 'TEAM', t.id, 'MEMBER', NOW(), NOW(), NOW() FROM users u, teams t "
                     + "WHERE u.email = 'effort-migration@example.com' AND t.slug = 'effort-migration-team'");
+            usersBefore = ExistingUsersSnapshot.capture(c);
         }
         checksumsBefore = checksums();
         flyway().load().migrate();
@@ -97,6 +99,9 @@ class FlywayEffortRecordsTablesMigrationTest {
     @DisplayName("AC-57: 既存データは無傷で、再実行しても保留 migration が無い")
     void AC57_既存データ無傷と再実行() throws Exception {
         assertThat(checksums()).isEqualTo(checksumsBefore);
+        try (Connection c = connection()) {
+            assertThat(usersBefore.readCurrentRows(c)).isNotEmpty().isEqualTo(usersBefore.rows());
+        }
         Flyway again = flyway().load();
         assertThat(again.migrate().migrationsExecuted).isZero();
         assertThat(Arrays.stream(again.info().pending())).isEmpty();
@@ -309,7 +314,7 @@ class FlywayEffortRecordsTablesMigrationTest {
     private List<String> checksums() throws SQLException {
         List<String> result = new ArrayList<>();
         try (Connection c = connection(); Statement s = c.createStatement();
-             ResultSet rs = s.executeQuery("CHECKSUM TABLE users, teams, memberships, activity_templates EXTENDED")) {
+             ResultSet rs = s.executeQuery("CHECKSUM TABLE teams, memberships, activity_templates EXTENDED")) {
             while (rs.next()) {
                 result.add(rs.getString(1) + "=" + rs.getString(2));
             }

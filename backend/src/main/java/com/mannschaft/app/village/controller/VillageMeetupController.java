@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.village.dto.MeetupAttendanceResponse;
 import com.mannschaft.app.village.dto.MeetupAttendanceUpsertRequest;
@@ -68,6 +69,7 @@ import java.util.UUID;
  * 他ヘルパーと同じ現役性検査を追加して根治した（update/cancel/confirm/candidate-dates 系）。
  * 出欠・コメント・宿題系（F17.2 Wave1）は別ロットの担当のため本注釈の対象外。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/meetups")
 @Tag(name = "寄合 (F17.1 Phase 3-β)",

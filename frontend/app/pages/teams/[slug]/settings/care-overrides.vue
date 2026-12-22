@@ -7,6 +7,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
+const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const careLinkApi = useCareLinkApi()
 const overrideApi = useTeamCareOverrideApi()
@@ -152,120 +153,129 @@ function getLinkLabel(link: CareLinkResponse): string {
   return `${link.watcherDisplayName} → ${link.careRecipientDisplayName}`
 }
 
-onMounted(() => loadData())
+onGateOk(() => loadData())
 </script>
 
 <template>
-  <div class="container mx-auto max-w-3xl p-4">
-    <PageHeader :title="$t('care.page.teamOverride')" class="mb-4" />
-
-    <p class="mb-6 text-sm text-surface-500">
-      {{ $t('care.label.overrideNote') }}
-    </p>
-
-    <div v-if="loading" class="flex justify-center p-8">
+  <div>
+    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
+    <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
+    <template v-else>
+      <div class="container mx-auto max-w-3xl p-4">
+        <PageHeader :title="$t('care.page.teamOverride')" class="mb-4" />
 
-    <div
-      v-else-if="activeLinks.length === 0"
-      class="rounded border border-dashed p-8 text-center text-surface-400"
-    >
-      {{ $t('care.label.noWatchers') }}
-    </div>
+        <p class="mb-6 text-sm text-surface-500">
+          {{ $t('care.label.overrideNote') }}
+        </p>
 
-    <div v-else class="flex flex-col gap-4">
-      <div
-        v-for="link in activeLinks"
-        :key="link.id"
-        class="rounded-lg border border-surface-200 p-5 dark:border-surface-700"
-      >
-        <!-- リンク情報ヘッダー -->
-        <div class="mb-4 flex items-center justify-between">
-          <div>
-            <div class="font-semibold">{{ getLinkLabel(link) }}</div>
-            <div class="text-sm text-surface-500">
-              {{ $t(`care.category.${link.careCategory}`) }}
-              · {{ $t(`care.relationship.${link.relationship}`) }}
+        <div v-if="loading" class="flex justify-center p-8">
+          <LoadingBounce />
+        </div>
+
+        <div
+          v-else-if="activeLinks.length === 0"
+          class="rounded border border-dashed p-8 text-center text-surface-400"
+        >
+          {{ $t('care.label.noWatchers') }}
+        </div>
+
+        <div v-else class="flex flex-col gap-4">
+          <div
+            v-for="link in activeLinks"
+            :key="link.id"
+            class="rounded-lg border border-surface-200 p-5 dark:border-surface-700"
+          >
+            <!-- リンク情報ヘッダー -->
+            <div class="mb-4 flex items-center justify-between">
+              <div>
+                <div class="font-semibold">{{ getLinkLabel(link) }}</div>
+                <div class="text-sm text-surface-500">
+                  {{ $t(`care.category.${link.careCategory}`) }}
+                  · {{ $t(`care.relationship.${link.relationship}`) }}
+                </div>
+              </div>
+              <Tag
+                v-if="overrideMap.get(link.id)"
+                :value="$t('care.label.disabled')"
+                severity="warn"
+                rounded
+              />
+            </div>
+
+            <!-- 通知設定トグル群 -->
+            <div class="mb-4 flex flex-col gap-3">
+              <div class="flex items-center justify-between">
+                <label class="text-sm">{{ $t('care.label.notifyOnRsvp') }}</label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).notifyOnRsvp"
+                  @update:model-value="(v) => updateFormField(link.id, 'notifyOnRsvp', v)"
+                />
+              </div>
+              <div class="flex items-center justify-between">
+                <label class="text-sm">{{ $t('care.label.notifyOnCheckin') }}</label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).notifyOnCheckin"
+                  @update:model-value="(v) => updateFormField(link.id, 'notifyOnCheckin', v)"
+                />
+              </div>
+              <div class="flex items-center justify-between">
+                <label class="text-sm">{{ $t('care.label.notifyOnCheckout') }}</label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).notifyOnCheckout"
+                  @update:model-value="(v) => updateFormField(link.id, 'notifyOnCheckout', v)"
+                />
+              </div>
+              <div class="flex items-center justify-between">
+                <label class="text-sm">{{ $t('care.label.notifyOnAbsentAlert') }}</label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).notifyOnAbsentAlert"
+                  @update:model-value="(v) => updateFormField(link.id, 'notifyOnAbsentAlert', v)"
+                />
+              </div>
+              <div class="flex items-center justify-between">
+                <label class="text-sm">{{ $t('care.label.notifyOnDismissal') }}</label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).notifyOnDismissal"
+                  @update:model-value="(v) => updateFormField(link.id, 'notifyOnDismissal', v)"
+                />
+              </div>
+              <div class="flex items-center justify-between border-t border-surface-200 pt-2 dark:border-surface-700">
+                <label class="text-sm font-medium text-orange-600 dark:text-orange-400">
+                  {{ $t('care.label.disabled') }}
+                </label>
+                <ToggleSwitch
+                  :model-value="getForm(link.id).disabled"
+                  @update:model-value="(v) => updateFormField(link.id, 'disabled', v)"
+                />
+              </div>
+            </div>
+
+            <!-- アクションボタン -->
+            <div class="flex gap-2">
+              <Button
+                :label="$t('care.button.saveOverride')"
+                icon="pi pi-save"
+                size="small"
+                :loading="savingMap.get(link.id) ?? false"
+                @click="saveOverride(link.id)"
+              />
+              <Button
+                v-if="overrideMap.get(link.id)"
+                :label="$t('care.button.deleteOverride')"
+                icon="pi pi-trash"
+                size="small"
+                severity="danger"
+                outlined
+                :loading="deletingMap.get(link.id) ?? false"
+                @click="deleteOverride(link.id)"
+              />
             </div>
           </div>
-          <Tag
-            v-if="overrideMap.get(link.id)"
-            :value="$t('care.label.disabled')"
-            severity="warn"
-            rounded
-          />
-        </div>
-
-        <!-- 通知設定トグル群 -->
-        <div class="mb-4 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <label class="text-sm">{{ $t('care.label.notifyOnRsvp') }}</label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).notifyOnRsvp"
-              @update:model-value="(v) => updateFormField(link.id, 'notifyOnRsvp', v)"
-            />
-          </div>
-          <div class="flex items-center justify-between">
-            <label class="text-sm">{{ $t('care.label.notifyOnCheckin') }}</label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).notifyOnCheckin"
-              @update:model-value="(v) => updateFormField(link.id, 'notifyOnCheckin', v)"
-            />
-          </div>
-          <div class="flex items-center justify-between">
-            <label class="text-sm">{{ $t('care.label.notifyOnCheckout') }}</label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).notifyOnCheckout"
-              @update:model-value="(v) => updateFormField(link.id, 'notifyOnCheckout', v)"
-            />
-          </div>
-          <div class="flex items-center justify-between">
-            <label class="text-sm">{{ $t('care.label.notifyOnAbsentAlert') }}</label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).notifyOnAbsentAlert"
-              @update:model-value="(v) => updateFormField(link.id, 'notifyOnAbsentAlert', v)"
-            />
-          </div>
-          <div class="flex items-center justify-between">
-            <label class="text-sm">{{ $t('care.label.notifyOnDismissal') }}</label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).notifyOnDismissal"
-              @update:model-value="(v) => updateFormField(link.id, 'notifyOnDismissal', v)"
-            />
-          </div>
-          <div class="flex items-center justify-between border-t border-surface-200 pt-2 dark:border-surface-700">
-            <label class="text-sm font-medium text-orange-600 dark:text-orange-400">
-              {{ $t('care.label.disabled') }}
-            </label>
-            <ToggleSwitch
-              :model-value="getForm(link.id).disabled"
-              @update:model-value="(v) => updateFormField(link.id, 'disabled', v)"
-            />
-          </div>
-        </div>
-
-        <!-- アクションボタン -->
-        <div class="flex gap-2">
-          <Button
-            :label="$t('care.button.saveOverride')"
-            icon="pi pi-save"
-            size="small"
-            :loading="savingMap.get(link.id) ?? false"
-            @click="saveOverride(link.id)"
-          />
-          <Button
-            v-if="overrideMap.get(link.id)"
-            :label="$t('care.button.deleteOverride')"
-            icon="pi pi-trash"
-            size="small"
-            severity="danger"
-            outlined
-            :loading="deletingMap.get(link.id) ?? false"
-            @click="deleteOverride(link.id)"
-          />
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>

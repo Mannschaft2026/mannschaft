@@ -131,6 +131,27 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
                                               @Param("userId") Long userId);
 
     /**
+     * 複数大会について、{@link #countActiveMemberOfAnyParticipantTeam} と同一条件（参加チーム REGISTERED/ACTIVE、
+     * TEAM スコープの未脱退メンバーシップ、ロールでは絞らない＝SUPPORTER も該当）を満たす大会 ID を 1 クエリで返す。
+     * F00 Resolver の一括判定（filterAccessible）で大会数比例の SQL を避けるための集合版。
+     *
+     * @param tournamentIds 判定対象の大会 ID 集合（空は呼び出し側で除外すること）
+     * @param userId        閲覧者 user_id
+     * @return 該当する大会 ID（重複なし）。ネイティブ SQL のため BIGINT 系の戻り型は JDBC 依存（Long/BigInteger）で、
+     *         呼び出し側で {@link Number#longValue()} へ正規化すること（List&lt;Long&gt; 直受けは ClassCastException/不一致の恐れ）
+     */
+    @Query(value = "SELECT DISTINCT d.tournament_id FROM tournament_participants p " +
+            "JOIN tournament_divisions d ON p.division_id = d.id " +
+            "JOIN memberships m ON m.scope_type = 'TEAM' AND m.scope_id = p.team_id " +
+            "WHERE d.tournament_id IN (:tournamentIds) " +
+            "  AND p.status IN ('REGISTERED', 'ACTIVE') " +
+            "  AND m.user_id = :userId AND m.left_at IS NULL",
+            nativeQuery = true)
+    List<Number> findTournamentIdsWithActiveMemberOfAnyParticipantTeam(
+            @Param("tournamentIds") Collection<Long> tournamentIds,
+            @Param("userId") Long userId);
+
+    /**
      * @deprecated existsActiveMemberOfAnyParticipantTeam は MySQL 8 の nativeQuery で boolean 変換時に
      *             ClassCastException が発生する。{@link #countActiveMemberOfAnyParticipantTeam} を使うこと。
      */
@@ -226,10 +247,12 @@ public interface TournamentParticipantRepository extends JpaRepository<Tournamen
      * 条件は {@code countActiveMemberOf*} と同一（ロールでは絞らない）。0 行なら呼び出し側が 404 TOUR_029。
      * boolean を native で返すと ClassCastException になるため行の射影で返す。</p>
      */
-    @Query(value = "SELECT d.id AS divisionId, d.name AS divisionName, t.name AS tournamentName " +
+    @Query(value = "SELECT d.id AS divisionId, d.name AS divisionName, t.name AS tournamentName, " +
+            "       tm.visibility AS teamVisibility " +
             "FROM tournament_participants p " +
             "JOIN tournament_divisions d ON p.division_id = d.id " +
             "JOIN tournaments t ON t.id = d.tournament_id " +
+            "JOIN teams tm ON tm.id = p.team_id " +
             "JOIN memberships m ON m.scope_type = 'TEAM' AND m.scope_id = p.team_id " +
             "WHERE p.team_id = :teamId " +
             "  AND d.tournament_id = :tournamentId " +

@@ -24,9 +24,10 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -91,9 +92,10 @@ class StandingsQueryServiceVisibilityTest {
         return t;
     }
 
-    private TournamentStandingEntity standing() {
+    private TournamentStandingEntity standing(Long pid) {
         TournamentStandingEntity s = mock(TournamentStandingEntity.class);
         lenient().when(s.getRank()).thenReturn(1);
+        lenient().when(s.getParticipantId()).thenReturn(pid);
         lenient().when(s.getPlayed()).thenReturn(10);
         lenient().when(s.getWins()).thenReturn(6);
         lenient().when(s.getDraws()).thenReturn(2);
@@ -113,27 +115,18 @@ class StandingsQueryServiceVisibilityTest {
         TournamentDivisionEntity dHidden = division(DIV_HIDDEN, T_HIDDEN);
         TournamentEntity tVisible = tournament(T_VISIBLE);
         TournamentEntity tHidden = tournament(T_HIDDEN);
-        TournamentStandingEntity sVisible = standing();
-        TournamentStandingEntity sHidden = standing();
+        TournamentStandingEntity sVisible = standing(PART_VISIBLE);
+        TournamentStandingEntity sHidden = standing(PART_HIDDEN);
 
         when(participantRepository.findAllByTeamId(TEAM_ID)).thenReturn(List.of(pVisible, pHidden));
 
-        lenient().when(divisionRepository.findById(DIV_VISIBLE)).thenReturn(Optional.of(dVisible));
-        lenient().when(divisionRepository.findById(DIV_HIDDEN)).thenReturn(Optional.of(dHidden));
+        when(divisionRepository.findAllById(any())).thenReturn(List.of(dVisible, dHidden));
+        when(tournamentRepository.findAllById(any())).thenReturn(List.of(tVisible, tHidden));
+        when(standingRepository.findByParticipantIdIn(any())).thenReturn(List.of(sVisible, sHidden));
 
-        lenient().when(tournamentRepository.findById(T_VISIBLE)).thenReturn(Optional.of(tVisible));
-        lenient().when(tournamentRepository.findById(T_HIDDEN)).thenReturn(Optional.of(tHidden));
-
-        lenient().when(standingRepository.findByDivisionIdAndParticipantId(DIV_VISIBLE, PART_VISIBLE))
-                .thenReturn(Optional.of(sVisible));
-        lenient().when(standingRepository.findByDivisionIdAndParticipantId(DIV_HIDDEN, PART_HIDDEN))
-                .thenReturn(Optional.of(sHidden));
-
-        // T_VISIBLE は閲覧可、T_HIDDEN は不可視
-        when(contentVisibilityChecker.canView(eq(ReferenceType.TOURNAMENT), eq(T_VISIBLE), eq(VIEWER)))
-                .thenReturn(true);
-        when(contentVisibilityChecker.canView(eq(ReferenceType.TOURNAMENT), eq(T_HIDDEN), eq(VIEWER)))
-                .thenReturn(false);
+        // T_VISIBLE は閲覧可、T_HIDDEN は不可視（一括判定）
+        when(contentVisibilityChecker.filterAccessible(eq(ReferenceType.TOURNAMENT), any(), eq(VIEWER)))
+                .thenReturn(Set.of(T_VISIBLE));
     }
 
     @Test

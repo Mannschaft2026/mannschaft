@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261028-1554",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5079,
+    "sha": "3ffa6fc60e017908a9493e2d1e526d73c1f9ce05"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "D-1",
+      "description": "正常な8シャードの公開診断を照合し、集約ゲートが成功する",
+      "tests": [
+        {
+          "name": "test_accepts_all_eight_fresh_and_explicit_inherited_artifacts",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "実ActionsのPR側公開診断ゲート",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46774214111/job/143137939603"
+        },
+        {
+          "name": "実Actionsのマージキュー側公開診断ゲート",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/46786766635/job/143178783643"
+        }
+      ]
+    },
+    {
+      "id": "D-2",
+      "description": "全件・1件欠損、空ZIP、空の必須ファイルを拒否する",
+      "tests": [
+        {
+          "name": "test_rejects_no_inventory_or_one_selected_artifact_missing",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_rejects_no_zip_empty_zip_truncated_zip_and_wrong_zip",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_rejects_missing_or_empty_required_files",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        }
+      ]
+    },
+    {
+      "id": "D-3",
+      "description": "診断の部分欠損・不正形式・破損を拒否し、任意の診断を許容する",
+      "tests": [
+        {
+          "name": "test_rejects_invalid_result_shape_duplicate_key_and_exit_fields",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_rejects_inner_crc_different_even_when_outer_digest_matches",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_requires_archunit_report_only_when_explicit_producer_contract_requires_it",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        }
+      ]
+    },
+    {
+      "id": "D-4",
+      "description": "アップロード・テスト・API・取得の異常を集約ゲートの失敗にする",
+      "tests": [
+        {
+          "name": "test_never_falls_back_when_current_upload_failed",
+          "evidence": "backend/scripts/test_collect_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_missing_step_receipt_and_invalid_download_fail_closed",
+          "evidence": "backend/scripts/test_check_published_ci_diagnostics.py"
+        },
+        {
+          "name": "既存の集約ゲートの結果判定および接続の検分",
+          "evidence": "docs/evidence/CMP-261028-1554-ci-published-diagnostics-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "D-5",
+      "description": "run・head・試行・ジョブ・シャードを照合し、再試行の正当な継承を確認する",
+      "tests": [
+        {
+          "name": "test_rejects_cross_repo_run_head_expiry_size_digest_and_attempt_name",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_rejects_missing_duplicate_or_out_of_range_current_jobs",
+          "evidence": "backend/scripts/test_collect_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_retry_binds_projected_job_to_the_original_publisher",
+          "evidence": "backend/scripts/test_collect_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_retry_fails_if_the_receipts_do_not_agree",
+          "evidence": "backend/scripts/test_collect_published_ci_diagnostics.py"
+        }
+      ]
+    },
+    {
+      "id": "D-6",
+      "description": "8シャード、docs-onlyの成功経路と正当なキャッシュを維持する",
+      "tests": [
+        {
+          "name": "test_accepts_cache_modes_and_optional_archunit_inventory",
+          "evidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_cmp_261028_1554_gate_requires_trusted_published_diagnostics",
+          "evidence": "backend/scripts/test_regen_shard_weights.py"
+        },
+        {
+          "name": "変更範囲およびdocs-onlyの成功経路の検分",
+          "evidence": "docs/evidence/CMP-261028-1554-ci-published-diagnostics-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "D-7",
+      "description": "対象を限定し、制限時間内で安全なログだけを残す",
+      "tests": [
+        {
+          "name": "test_fresh_fetches_exactly_eight_step_logs_and_selected_archives",
+          "evidence": "backend/scripts/test_check_published_ci_diagnostics.py"
+        },
+        {
+          "name": "test_deadline_is_shared_across_calls_and_storage",
+          "evidence": "backend/scripts/test_published_ci_diagnostics_transport.py"
+        },
+        {
+          "name": "test_errors_omit_body_signed_url_and_token",
+          "evidence": "backend/scripts/test_published_ci_diagnostics_transport.py"
+        },
+        {
+          "name": "test_accepts_stateless_installation_tokens_without_reformatting",
+          "evidence": "backend/scripts/test_published_ci_diagnostics_transport.py"
+        },
+        {
+          "name": "test_cli_logs_safe_identity_only_for_scoped_step_failure",
+          "evidence": "backend/scripts/test_check_published_ci_diagnostics.py"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 46774214111
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261028-1554-ci-published-diagnostics-verification.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "Backend CIの公開診断を扱う変更で、製品のUI・API・データに変更なし。GitHub Actions実行はD-1に記録。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "製品の利用導線に変更なし。境界条件と異常系はD-2〜D-7に記録。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "シャードのジョブ結果がすべて成功の場合に、公開診断がない状態でも集約を通過できた",
+      "test": "履歴上の集約Bashと公開診断欠損の回帰試験",
+      "redEvidence": "docs/evidence/CMP-261028-1554-ci-published-diagnostics-verification.md",
+      "greenEvidence": "backend/scripts/test_verify_published_ci_diagnostics.py"
+    }
+  ]
+}

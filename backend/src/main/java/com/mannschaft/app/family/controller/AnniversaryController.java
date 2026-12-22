@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.AnniversaryRequest;
 import com.mannschaft.app.family.dto.AnniversaryResponse;
 import com.mannschaft.app.family.service.AnniversaryService;
@@ -25,6 +26,7 @@ import com.mannschaft.app.common.SecurityUtils;
 /**
  * 記念日リマインダーコントローラー。記念日管理APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/anniversaries")
 @Tag(name = "記念日リマインダー", description = "F01.4 記念日リマインダー")

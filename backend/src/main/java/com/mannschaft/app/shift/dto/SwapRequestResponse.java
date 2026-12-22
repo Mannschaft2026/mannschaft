@@ -4,19 +4,27 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 /**
  * シフト交代リクエストレスポンスDTO。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class SwapRequestResponse {
 
     private final Long id;
     private final Long slotId;
     private final Long requesterId;
     private final Long accepterId;
+    private final String requesterName;
+    private final String accepterName;
+    private final LocalDate slotDate;
+    private final LocalTime startTime;
+    private final LocalTime endTime;
+    private final Boolean endsNextDay;
     private final String status;
     private final String reason;
     private final String adminNote;

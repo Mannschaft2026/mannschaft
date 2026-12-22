@@ -5,7 +5,9 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.visibility.BlogPostVisibilityProjection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,11 +21,84 @@ import java.util.Optional;
  */
 public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> {
 
-    /** Entity初回loadの時点でcurrent native公開行をロックする。 */
+    /**
+     * Entity初回loadの時点で行を排他ロック（SELECT ... FOR UPDATE）する。
+     * current native 公開行のロックと、PUT・リビジョン復元の同一記事の直列化（リビジョン採番の衝突防止。
+     * CMP-261205-0530）に使う。ロック付きの読み取りは待機後に最新のコミット済み行を読むため、
+     * 呼び出し側の version 照合で並行更新の敗者を確実に検出できる。
+     */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.id=:id")
     Optional<BlogPostEntity> findForPublicationUpdate(@Param("id") Long id);
 
+    /**
+     * 掲載元の個人記事の、掲載先チームにある生存中の写しを行ロック付きで取る（CMP-261207-0834。再申請の承認・即掲載）。
+     * 一意キー {@code uq_bp_source_team_active} により高々 1 行。掲載元の記事行をロックした後に呼ぶ。
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.sourcePostId = :sourcePostId AND bp.teamId = :teamId")
+    Optional<BlogPostEntity> findLiveTeamCopyForUpdate(@Param("sourcePostId") Long sourcePostId,
+                                                       @Param("teamId") Long teamId);
+
+    /** {@link #findLiveTeamCopyForUpdate} の組織版（一意キー {@code uq_bp_source_org_active}）。 */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT bp FROM BlogPostEntity bp WHERE bp.sourcePostId = :sourcePostId "
+            + "AND bp.organizationId = :organizationId")
+    Optional<BlogPostEntity> findLiveOrganizationCopyForUpdate(@Param("sourcePostId") Long sourcePostId,
+                                                               @Param("organizationId") Long organizationId);
+
+    /**
+     * 掲載元の記事行を行ロックする（CMP-261207-0834。連動の取り下げの最初に取る。ロック順「掲載元 → 申請 → 写し」）。
+     * 論理削除の直後の行も対象にするため、{@code @SQLRestriction} の掛からない native で引く。
+     *
+     * @param ids 掲載元の記事 ID
+     * @return ロックできた記事 ID
+     */
+    @Query(value = "SELECT id FROM blog_posts WHERE id IN (:ids) ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Long> lockPostIds(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 利用者の生存中の個人記事（チーム・組織の記事でも写しでもない）の ID（CMP-261207-0834。退会申請の連動）。
+     * ロックは取らない（呼び出し側が {@link #lockPostIds} で主キーごとにロックする。作者の索引を範囲でロックすると、
+     * 並行の承認が写しの行を足すときの隙間ロックとぶつかってデッドロックになりうるため）。
+     *
+     * @param userId 作者
+     * @return 個人記事の ID
+     */
+    @Query("SELECT bp.id FROM BlogPostEntity bp WHERE bp.userId = :userId AND bp.teamId IS NULL "
+            + "AND bp.organizationId IS NULL AND bp.sourcePostId IS NULL")
+    List<Long> findPersonalPostIdsOfUser(@Param("userId") Long userId);
+
+    /**
+     * 掲載元の記事の生存中の写しの ID を行ロック付きで取る（CMP-261207-0834。連動の取り下げ。件数に比例しない 1 本）。
+     * ロック付きの読み取りにするのは、掲載元のロックを待つ間に並行の承認・即掲載がコミットした写しも確実に拾うため
+     * （REPEATABLE READ の通常の読み取りは取引の開始時点の写ししか見せない。AC-87）。
+     *
+     * @param sourcePostIds 掲載元の記事 ID
+     * @return 写しの記事 ID と、写しが指す申請 ID（BINARY(16)）の組
+     */
+    @Query(value = "SELECT id, publication_request_id FROM blog_posts WHERE source_post_id IN (:sourcePostIds) "
+            + "AND deleted_at IS NULL ORDER BY id FOR UPDATE", nativeQuery = true)
+    List<Object[]> lockLiveCopiesBySourcePostIdIn(@Param("sourcePostIds") Collection<Long> sourcePostIds);
+
+    /**
+     * 写しを一括で論理削除する（CMP-261207-0834。連動の取り下げ。写しの件数に比例しない 1 本の UPDATE）。
+     * {@code version} を進め、読み込み済みの写しとの並行更新を楽観ロックで検知できるようにする。
+     *
+     * @param ids 写しの記事 ID
+     * @param now 削除時刻
+     * @return 論理削除した行数
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("UPDATE BlogPostEntity bp SET bp.deletedAt = :now, bp.updatedAt = :now, bp.version = bp.version + 1 "
+            + "WHERE bp.id IN :ids AND bp.sourcePostId IS NOT NULL AND bp.deletedAt IS NULL")
+    int softDeleteCopies(@Param("ids") Collection<Long> ids, @Param("now") LocalDateTime now);
+
+    /**
+     * プレビュートークンのハッシュ（{@code SecretTokenVault#hash}）で記事を引く。
+     * {@code preview_token_hash} の一意索引の等値検索 1 本で引き、論理削除済みは {@code @SQLRestriction} が除外する。
+     */
+    Optional<BlogPostEntity> findByPreviewTokenHash(String previewTokenHash);
 
     boolean existsByIdAndTeamId(Long id, Long teamId);
 
@@ -170,7 +245,8 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
                 bp.authorId,
                 bp.visibilityTemplateId,
                 bp.visibility,
-                bp.status)
+                bp.status,
+                bp.socialProfileId)
             FROM BlogPostEntity bp
             WHERE bp.id IN :ids AND bp.deletedAt IS NULL
             """)
@@ -216,6 +292,38 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             + "AND bp.publicVisible = true "
             + "ORDER BY bp.publishedAt DESC, bp.id DESC")
     Page<BlogPostEntity> findPublicPostsByOrganizationId(
+            @Param("organizationId") Long organizationId, Pageable pageable);
+
+    /**
+     * 公開ページの記事一覧で titleHidden の有料記事を除くための走査用（CMP-261125-2120）。
+     *
+     * <p>絞り込みと並びは {@link #findPublicPostsByTeamId(Long, Pageable)} と同じ。件数（count）の問い合わせを
+     * 発行しないよう {@link Slice} で返す（除外後の件数は呼び出し側が数える）。</p>
+     *
+     * @param teamId   対象チーム ID
+     * @param pageable 走査の位置と件数
+     * @return 公開記事の断片（次の有無だけを持つ）
+     */
+    @Query("SELECT bp FROM BlogPostEntity bp "
+            + "WHERE bp.teamId = :teamId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "ORDER BY bp.publishedAt DESC, bp.id DESC")
+    Slice<BlogPostEntity> scanPublicPostsByTeamId(@Param("teamId") Long teamId, Pageable pageable);
+
+    /**
+     * 組織版の走査用。
+     *
+     * @see #scanPublicPostsByTeamId(Long, Pageable)
+     */
+    @Query("SELECT bp FROM BlogPostEntity bp "
+            + "WHERE bp.organizationId = :organizationId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "ORDER BY bp.publishedAt DESC, bp.id DESC")
+    Slice<BlogPostEntity> scanPublicPostsByOrganizationId(
             @Param("organizationId") Long organizationId, Pageable pageable);
 
     /**
@@ -337,6 +445,23 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             """)
     List<Object[]> findMaxCreatedAtByTeamIdIn(@Param("teamIds") Collection<Long> teamIds);
 
+    /**
+     * 公開コメントの対象にできる記事か（CMP-261124-0159・F00 §20.5.3）。
+     *
+     * <p>{@code visibility = PUBLIC} かつ {@code status = PUBLISHED} かつ {@code public_visible = true} で未削除、
+     * かつ非公開チーム（メンバー限定）のスコープの記事ではないこと。非公開チームの判定は
+     * {@link #findPublicPostsByAuthorId} と同じ理由で、論理削除状態を問わず公開範囲だけで決まる SQL 断片で書く
+     * （{@code TeamEntity} の {@code @SQLRestriction} で述語が反転して再公開されるのを防ぐ）。</p>
+     * TODO: publicview → cms のクロスドメイン参照。将来はイベント駆動化候補。
+     */
+    @Query("SELECT COUNT(bp) > 0 FROM BlogPostEntity bp "
+            + "WHERE bp.id = :postId "
+            + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
+            + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
+            + "AND bp.publicVisible = true "
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0)")
+    boolean isPubliclyCommentable(@Param("postId") Long postId);
+
     // ========================================================================
     // F19.1 Phase 6: 公開ユーザープロフィール — 著者単位の公開投稿一覧
     // 設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.6
@@ -365,6 +490,11 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             + "AND bp.visibility = com.mannschaft.app.cms.Visibility.PUBLIC "
             + "AND bp.status = com.mannschaft.app.cms.PostStatus.PUBLISHED "
             + "AND bp.publicVisible = true "
+            // CMP-261124-0159: 非公開チーム（メンバー限定）のスコープの投稿は公開プロフィールに出さない（F00 §20.5.3）
+            // TeamEntity は @SQLRestriction("deleted_at IS NULL") で論理削除済みの行を JPQL のサブクエリからも隠すため、
+            // TeamEntity で書くと非公開チームを論理削除した瞬間に述語が反転して再公開される。削除状態を問わず公開範囲だけで
+            // 判定するよう、teams を直接引く SQL 断片（Hibernate の sql() 関数）で書く（MembersOnlyTeamQuery と同じ意味）。
+            + "AND (bp.teamId IS NULL OR cast(sql('(SELECT COUNT(*) FROM teams mt WHERE mt.id = ? AND mt.visibility = ''MEMBERS_AND_ABOVE'')', bp.teamId) as integer) = 0) "
             + "ORDER BY bp.createdAt DESC, bp.id DESC")
     Page<BlogPostEntity> findPublicPostsByAuthorId(@Param("authorId") Long authorId, Pageable pageable);
 
@@ -389,4 +519,32 @@ public interface BlogPostRepository extends JpaRepository<BlogPostEntity, Long> 
             GROUP BY bp.organizationId
             """)
     List<Object[]> findMaxCreatedAtByOrganizationIdIn(@Param("organizationIds") Collection<Long> organizationIds);
+
+    /**
+     * 再申請の承認で写しの本名の写し {@code author_real_name_snapshot} を取り直す（CMP-261207-0834・CMP-261217-1530）。
+     *
+     * <p>この列はエンティティで {@code updatable = false}（退会の匿名化の後に古いエンティティの保存で本名を書き戻さない
+     * ため）なので、正規に取り直す唯一の経路としてここで明示的に書く。写しの行ロック
+     * （{@link #findLiveTeamCopyForUpdate} 等）を取った取引の中で呼ぶこと。永続化文脈はクリアしない
+     * （呼出元が同じ取引で申請行などを続けて保存するため）。</p>
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE blog_posts SET author_real_name_snapshot = :snapshot WHERE id = :id", nativeQuery = true)
+    int replaceAuthorRealNameSnapshot(@Param("id") Long id, @Param("snapshot") String snapshot);
+
+    /**
+     * 退会者（30日後の完全削除）の本名の写し {@code author_real_name_snapshot} を匿名表示名へ上書きする（CMP-261217-1530）。
+     *
+     * <p>公開写し・チーム／組織の直接投稿・論理削除済みの行を含めるためネイティブ SQL にする（JPQL では
+     * {@code @SQLRestriction} で論理削除行が落ちる）。{@code author_id}（孤児IDのまま残す）と {@code version} は変えず、
+     * {@code updated_at} も据え置く。呼出元と同一トランザクションで実行すること。</p>
+     *
+     * @return 上書きした行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE blog_posts SET author_real_name_snapshot = :anonymousName, updated_at = updated_at "
+            + "WHERE author_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
+    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("anonymousName") String anonymousName);
 }

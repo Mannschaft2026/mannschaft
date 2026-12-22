@@ -1,0 +1,122 @@
+# CMP-261124-0159 PR-W3（学校出欠: school）。閲覧権（V）・日次登録権（R）の経路は ADMIN / DEPUTY_ADMIN だけが 2xx、MEMBER は既存の追加認可どおり 403。
+# 規程一覧（R-school-4）はチームメンバー全員、権限判定 API（R-school-3）は誰でも 200（権限なしは全項目 false。上限の確認は SchoolScopeContentAccessMatrixIT の個別テスト）。
+package: school
+routes:
+  - id: R-school-1
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/disclosure-history
+    params: { evaluationId: "@evaluation" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-2
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/locations?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-3
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/permissions
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+      SUPPORTER: STATUS:200
+      GUEST: STATUS:200
+      OUTSIDER: STATUS:200
+      OTHER_TEAM_MEMBER: STATUS:200
+      OTHER_ORG_MEMBER: STATUS:200
+  - id: R-school-4
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance-requirements?academicYear=2025
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  - id: R-school-5
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/requirements/at-risk
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-6
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/export?from=2026-04-01&to=2026-04-30
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-7
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/statistics/monthly?year=2026&month=4
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-8
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/summaries?academicYear=2025
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-9
+    method: GET
+    path: /api/v1/teams/{teamId}/homerooms?academicYear=2025
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-10
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/daily?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-15
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/daily/start-candidates?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-11
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/notices?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-12
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/periods?date=2026-04-10&periodNumber=1
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-13
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/periods/1/candidates?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-16
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/periods/1/start-candidates?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: R-school-14
+    method: GET
+    path: /api/v1/teams/{teamId}/attendance/transition-alerts?date=2026-04-10
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

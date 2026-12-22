@@ -2,6 +2,7 @@ package com.mannschaft.app.timetable.personal.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.personal.dto.FamilyPersonalTimetableResponse;
 import com.mannschaft.app.timetable.personal.dto.FamilyWeeklyViewResponse;
 import com.mannschaft.app.timetable.personal.service.FamilyPersonalTimetableService;
@@ -27,6 +28,7 @@ import java.util.List;
  * <p>家族チームのメンバーが、同じチームに所属する別メンバーの個人時間割を閲覧する API。
  * 設計書 §4 / §6.1 / §6.9 に従い、条件不一致は全て 404 統一でレスポンスする。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/families/{teamId}/members/{userId}/personal-timetables")
 @Tag(name = "家族個人時間割閲覧",

@@ -22,9 +22,9 @@ interface Post {
 
 interface Comment {
   commentId: string
-  authorId: number
   authorDisplayName: string
   content: string
+  mine: boolean
 }
 
 interface CommentPage {
@@ -99,6 +99,9 @@ test('WAVE7-REAL-001: 匿名訪問者が公開チームの導線で同一著者�
       expect(createComment.status(), `create comment ${content}`).toBe(201)
       const comment = (await createComment.json()) as Comment
       expect(comment.commentId).toBeTruthy()
+      // CMP-261218-1621: 作者のユーザー ID は返さず、投稿者本人には mine=true
+      expect(comment, 'POST response has no authorId').not.toHaveProperty('authorId')
+      expect(comment.mine, 'POST response mine').toBe(true)
       commentIds.push(comment.commentId)
     }
 
@@ -115,10 +118,10 @@ test('WAVE7-REAL-001: 匿名訪問者が公開チームの導線で同一著者�
       commentPage.totalElements,
       'comment count includes both created comments',
     ).toBeGreaterThanOrEqual(2)
-    expect(
-      new Set(createdComments.map((comment) => comment.authorId)).size,
-      'same author created both comments',
-    ).toBe(1)
+    for (const comment of createdComments) {
+      expect(comment, 'anonymous list has no authorId').not.toHaveProperty('authorId')
+      expect(comment.mine, 'anonymous viewer is never the author').toBe(false)
+    }
     expect(
       new Set(createdComments.map((comment) => comment.authorDisplayName)).size,
       'same author name returned',
@@ -156,7 +159,7 @@ test('WAVE7-REAL-001: 匿名訪問者が公開チームの導線で同一著者�
         data: { publicVisible: false },
       },
     )
-    expect(hide.status(), 'hide disposable post').toBe(204)
+    expect(hide.status(), 'hide disposable post').toBe(200)
 
     const hiddenComments = await anonymous.request.get(
       `${API_BASE}/api/v1/public/blog-posts/${post.id}/comments?page=0&size=20`,

@@ -6,6 +6,7 @@ import com.mannschaft.app.circulation.dto.StampCorrectionRequest;
 import com.mannschaft.app.circulation.dto.StampDelegationRequest;
 import com.mannschaft.app.circulation.dto.StampDelegationResponse;
 import com.mannschaft.app.circulation.dto.StampRequest;
+import com.mannschaft.app.circulation.service.CirculationStampFacade;
 import com.mannschaft.app.circulation.service.CirculationStampService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -32,6 +33,9 @@ public class CirculationStampController {
 
     private final CirculationStampService stampService;
 
+    /** 押印の入口（印鑑の所有者照合を書き込みトランザクションの外で行う。先行リリース 陣 A4-5 T9）。 */
+    private final CirculationStampFacade stampFacade;
+
 
     /**
      * 押印する。
@@ -42,7 +46,7 @@ public class CirculationStampController {
     public ResponseEntity<ApiResponse<RecipientResponse>> stamp(
             @PathVariable Long documentId,
             @Valid @RequestBody StampRequest request) {
-        RecipientResponse response = stampService.stamp(documentId, SecurityUtils.getCurrentUserId(), request);
+        RecipientResponse response = stampFacade.stamp(documentId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

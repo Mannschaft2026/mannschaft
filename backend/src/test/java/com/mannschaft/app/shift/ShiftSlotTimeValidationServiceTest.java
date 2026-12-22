@@ -8,6 +8,7 @@ import com.mannschaft.app.shift.repository.ShiftAssignmentRepository;
 import com.mannschaft.app.shift.repository.ShiftPositionRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftPublicationReservationService;
 import com.mannschaft.app.shift.service.ShiftSlotService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +57,9 @@ class ShiftSlotTimeValidationServiceTest {
 
     @Mock
     private ShiftScheduleRepository scheduleRepository;
+
+    @Mock
+    private ShiftPublicationReservationService publicationReservations;
 
     @Mock
     private ShiftAssignmentRepository assignmentRepository;

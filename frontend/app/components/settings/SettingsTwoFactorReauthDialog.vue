@@ -167,8 +167,33 @@ function submit() {
           :feedback="false"
           toggle-mask
           fluid
+          input-class="pe-12"
           data-testid="two-fa-reauth-password"
-        />
+        >
+          <!-- 既定の表示切替は 16px のアイコンだけで押しにくくキーボードでも届かないため、44px のボタンに置き換える（§3b） -->
+          <template #maskicon="{ toggleCallback }">
+            <button
+              type="button"
+              class="absolute inset-y-0 end-0 flex min-h-11 min-w-11 items-center justify-center text-surface-500"
+              :aria-label="$t('settings.security.two_fa.reauth.hide_password')"
+              data-testid="two-fa-reauth-password-toggle"
+              @click="toggleCallback"
+            >
+              <i class="pi pi-eye-slash" aria-hidden="true" />
+            </button>
+          </template>
+          <template #unmaskicon="{ toggleCallback }">
+            <button
+              type="button"
+              class="absolute inset-y-0 end-0 flex min-h-11 min-w-11 items-center justify-center text-surface-500"
+              :aria-label="$t('settings.security.two_fa.reauth.show_password')"
+              data-testid="two-fa-reauth-password-toggle"
+              @click="toggleCallback"
+            >
+              <i class="pi pi-eye" aria-hidden="true" />
+            </button>
+          </template>
+        </Password>
       </div>
 
       <div class="flex flex-col gap-2">
@@ -179,6 +204,7 @@ function submit() {
           option-label="label"
           option-value="value"
           :allow-empty="false"
+          :pt="{ pcToggleButton: { root: { class: 'min-h-11 min-w-11' } } }"
           data-testid="two-fa-reauth-method"
         />
       </div>

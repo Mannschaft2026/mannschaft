@@ -26,6 +26,14 @@ public interface StorageSubscriptionRepository extends JpaRepository<StorageSubs
     Optional<StorageSubscriptionEntity> findByScopeTypeAndScopeId(String scopeType, Long scopeId);
 
     /**
+     * スコープの契約があるか（Entity を読み込まない存在確認）。
+     *
+     * <p>続けて {@link #findForUpdate} でロックして読む処理の前に使う。{@link #findByScopeTypeAndScopeId} で先に
+     * 読むと Entity が永続化コンテキストに載り、後続の {@link #findForUpdate} がロック前の古い状態を返す。</p>
+     */
+    boolean existsByScopeTypeAndScopeId(String scopeType, Long scopeId);
+
+    /**
      * 同一 scope_type の複数 scope_id をまとめて取得する（使用量参照の一括取得・N+1 回避）。
      *
      * <p>{@code GET /api/v1/me/storage/usage} が本人の所属スコープ群の subscription を一括取得するために使う。

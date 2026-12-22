@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.dto.ReflectionSettingsResponse;
 import com.mannschaft.app.reflection.dto.UpdateReflectionSettingsRequest;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * F06.5 想起通知設定コントローラー（§2.7 / §7 #14〜#15）。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/settings")
 @Tag(name = "振り返り通知設定", description = "F06.5 アクティブリコール学習機能 — 想起通知の時刻設定")

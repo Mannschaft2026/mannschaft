@@ -101,6 +101,32 @@ class InboxDedupeKeyResolverTest {
     }
 
     @Nested
+    @DisplayName("CMP-261002-1602 AC1-9: 確認通知（試練 / red 先行）")
+    class ConfirmableNotification {
+
+        @Test
+        @DisplayName("終端 sourceType=CONFIRMABLE_NOTIFICATION は CONFIRMABLE_NOTIFICATION:{親id} に正規化される")
+        void confirmableNotificationNormalized() {
+            assertThat(resolver.resolveCanonicalKey("CONFIRMABLE_NOTIFICATION", 55L))
+                    .contains("CONFIRMABLE_NOTIFICATION:55");
+        }
+
+        @Test
+        @DisplayName("別の確認通知（親 id が違う）は別キー（誤突合しない）")
+        void differentParentDifferentKey() {
+            assertThat(resolver.canonicalRefOrSelf("CONFIRMABLE_NOTIFICATION", 55L, "NOTIFICATION:1"))
+                    .isNotEqualTo(resolver.canonicalRefOrSelf("CONFIRMABLE_NOTIFICATION", 56L, "NOTIFICATION:2"));
+        }
+
+        @Test
+        @DisplayName("親 id が null なら正規化不能（自分自身キーへフォールバック）")
+        void nullParentFallsBackToSelf() {
+            assertThat(resolver.canonicalRefOrSelf("CONFIRMABLE_NOTIFICATION", null, "NOTIFICATION:3"))
+                    .isEqualTo("NOTIFICATION:3");
+        }
+    }
+
+    @Nested
     @DisplayName("誤突合の安全弁")
     class MisMatchGuard {
 

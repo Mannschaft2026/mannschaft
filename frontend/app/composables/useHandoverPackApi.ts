@@ -11,14 +11,21 @@ import type {
  *
  * <p>設計書 docs/features/F08.8_repair_longterm_dashboard.md Phase 5 に準拠。</p>
  */
-export function useHandoverPackApi(scopeType: string, scopeId: string) {
+export function useHandoverPackApi(scopeType: string, scopeId: number | string) {
   const api = useApi()
-  const BASE = `/api/v1/${scopeType}/${scopeId}/repair-plan/handover-packs`
+  const { resolveScopeNumericId } = useScopeNumericId()
+
+  // BE は /{scopeType}/{scopeId}/...（種類が変数のパス）で数値 ID のみ受ける（CMP-261126-1100）。slug は数値へ解決して組み立てる
+  async function resolveBase(): Promise<string> {
+    const numericScopeId = await resolveScopeNumericId(scopeType, scopeId)
+    return `/api/v1/${scopeType}/${numericScopeId}/repair-plan/handover-packs`
+  }
 
   /**
    * 申し送りパックを生成する（非同期生成: 即座に GENERATING 状態で返る）。
    */
   async function generatePack(req: GenerateHandoverPackRequest): Promise<HandoverPack> {
+    const BASE = await resolveBase()
     const res = await api<{ data: HandoverPack }>(BASE, {
       method: 'POST',
       body: req,
@@ -30,6 +37,7 @@ export function useHandoverPackApi(scopeType: string, scopeId: string) {
    * 申し送りパック一覧を取得する（最新順、最大 50 件）。
    */
   async function listPacks(): Promise<HandoverPack[]> {
+    const BASE = await resolveBase()
     const res = await api<{ data: HandoverPack[] }>(BASE)
     return res.data
   }
@@ -39,6 +47,7 @@ export function useHandoverPackApi(scopeType: string, scopeId: string) {
    * URL は短時間しか有効でないため、取得直後に新タブを開くこと。
    */
   async function getDownloadUrl(packId: string): Promise<HandoverPackDownloadResponse> {
+    const BASE = await resolveBase()
     const res = await api<{ data: HandoverPackDownloadResponse }>(`${BASE}/${packId}/download-url`)
     return res.data
   }
@@ -47,6 +56,7 @@ export function useHandoverPackApi(scopeType: string, scopeId: string) {
    * 申し送りパックを削除する（ADMIN 専用）。
    */
   async function deletePack(packId: string): Promise<void> {
+    const BASE = await resolveBase()
     await api(`${BASE}/${packId}`, { method: 'DELETE' })
   }
 

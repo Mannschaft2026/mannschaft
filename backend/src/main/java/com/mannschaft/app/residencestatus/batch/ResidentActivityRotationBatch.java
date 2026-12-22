@@ -26,7 +26,7 @@ public class ResidentActivityRotationBatch {
      * 毎日 05:00 に 30 日以前の snapshot を論理削除する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。30日以前の居住者アクティビティ snapshot の論理削除であり、再開後に同じ条件で拾い直せる。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+            reason = "保持期限系のため止めない。30 日以前の居住者アクティビティ snapshot を論理削除する処理で、止めると保持期限を超えて残る。集計側（ResidentActivityAggregatorBatch、K1）と対で動かし、閉鎖中に集計だけが続いて古い snapshot が溜まるのを避ける")
     @BatchEndpoint(name = "residencestatus-activity-rotation-daily", description = "30 日以前の居住者アクティビティ snapshot を毎日 05:00 に論理削除する")
     @Scheduled(cron = "0 0 5 * * *")
     // 起動間隔は日次 05:00。30 日以前スナップショットの論理削除（一括 UPDATE）のみで最悪でも数分。余裕を取り 30 分を上限とする。

@@ -2,6 +2,7 @@ package com.mannschaft.app.pointcard.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.pointcard.dto.PointCardUserSettingsResponse;
 import com.mannschaft.app.pointcard.dto.UpdateUserSettingsRequest;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>オプトイン状態・規約同意・WebAuthn 要求設定の取得・更新を担当する。
  * 認証必須・PUT は {@code PointCardRateLimitFilter} で 10/h 制限。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/point-cards/settings")
 @Tag(name = "ポイントカード ユーザー設定", description = "F18 オプトイン・規約同意・生体認証要求設定")

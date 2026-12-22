@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
@@ -66,6 +67,13 @@ class BillingCurrentBandResolverSimultaneousPromotionTest {
                     .filter(v -> isEffectiveAt(v.getEffectiveFrom(), v.getEffectiveUntil(), at))
                     .toList();
         });
+        lenient().when(priceVersionRepository.countStartedScheduled(
+                any(), any(), any(), any())).thenAnswer(invocation -> {
+            Instant at = invocation.getArgument(3);
+            return List.of(revisionA, revisionB).stream()
+                    .filter(v -> v.getStatus() == BillingPriceVersionStatus.SCHEDULED)
+                    .filter(v -> !v.getEffectiveFrom().isAfter(at)).count();
+        });
         lenient().when(priceVersionRepository.findAllForUpdate(any(), any(), any()))
                 .thenReturn(List.of(revisionA, revisionB));
         lenient().when(bandRepository.findAllByPriceVersionIdForUpdate(revisionA.getId()))
@@ -87,7 +95,8 @@ class BillingCurrentBandResolverSimultaneousPromotionTest {
         assertThat(revisionB.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
 
         BillingCurrentBandResolver resolver =
-                new BillingCurrentBandResolver(priceVersionRepository, bandRepository);
+                new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                        new BillingPriceSnapshotReader(priceVersionRepository, bandRepository));
 
         var atTwenty = resolver.resolveCurrentBand(
                 BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, 20, BOUNDARY);

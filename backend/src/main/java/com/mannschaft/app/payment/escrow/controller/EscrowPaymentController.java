@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.escrow.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
@@ -38,6 +39,7 @@ import java.util.UUID;
  *
  * <p>エンドポイント数: 3（決済確認 GET / 汎用照会 GET / 受取側一覧 GET）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/escrow")
 @Tag(name = "謝礼決済 確認/照会", description = "F22.1 札主の決済確認（clientSecret）・エスクロー状態照会")

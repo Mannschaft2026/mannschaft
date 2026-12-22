@@ -25,7 +25,7 @@ import { loginViaApi } from '../fixtures/auth'
 const API = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const PASSWORD = 'TestPass2026!'
 const ACCOUNTS = {
-  sysadmin: { email: 'e2e-admin@test.mannschaft.local', password: PASSWORD },
+  sysadmin: { email: 'e2e-operator@test.mannschaft.local', password: PASSWORD },
   user: { email: 'e2e-user@test.mannschaft.local', password: PASSWORD },
   teamAdmin: { email: 'e2e-dummy-1@test.mannschaft.local', password: PASSWORD },
 } as const
@@ -42,6 +42,9 @@ function readGuardSpecPages(): string[] {
 }
 
 const PAGES = readGuardSpecPages()
+// 互換 URL は旧画面や旧 API を持たない。B/C/F の認可確認は引き続き PAGES で行う。
+// 正常遷移・旧 API 非呼出・機能スコープ閉鎖は CMP-260911-0109 の実機 spec で検証する。
+const SCREEN_PAGES = PAGES.filter(p => p !== 'module-pricing')
 const TITLE = 'アクセスできません'
 const BODY = '管理者権限が必要です'
 
@@ -108,9 +111,11 @@ test.afterAll(async () => {
   for (const c of [...Object.values(contexts), anonContext]) await c?.close()
 })
 
-test('番人テストの一覧と実機で回す一覧が一致する（23ページ）', async () => {
+test('番人の23入口を画面22件と互換URL1件に分類する', async () => {
   expect(PAGES).toHaveLength(23)
   expect(new Set(PAGES).size).toBe(23)
+  expect(SCREEN_PAGES).toHaveLength(22)
+  expect(PAGES).toContain('module-pricing')
 })
 
 test.describe('A. 正の視点: SYSTEM_ADMIN は各ページの本体が表示される', () => {
@@ -126,7 +131,7 @@ test.describe('A. 正の視点: SYSTEM_ADMIN は各ページの本体が表示�
     await page.close()
   })
 
-  for (const p of PAGES) {
+  for (const p of SCREEN_PAGES) {
     test(`A /admin/${p}`, async () => {
       const page = await newPageIn('sysadmin')
       const apis: string[] = []
@@ -296,10 +301,8 @@ const ADMIN_APIS: Record<string, string[]> = {
   'feature-flags': ['/api/v1/system-admin/feature-flags'],
   maintenance: ['/api/v1/system-admin/maintenance-schedules'],
   moderation: ['/api/v1/admin/moderation/reports'],
-  'module-pricing': ['/api/v1/system-admin/module-pricing'],
   modules: ['/api/v1/system-admin/modules'],
   organizations: ['/api/v1/system-admin/dashboard/organizations'],
-  packages: ['/api/v1/system-admin/packages', '/api/v1/system-admin/modules'],
   'point-card-synonyms': ['/api/v1/admin/point-cards/synonyms'],
   reports: ['/api/v1/system-admin/reports', '/api/v1/admin/reports/stats'],
   'seasonal-wallpapers': ['/api/v1/system-admin/template-wallpapers'],
@@ -312,13 +315,13 @@ const WRITE_ONLY_PROBES: Record<string, string> = {
   templates: '/api/v1/system-admin/templates/999999999',
 }
 
-test('G0 BE 確認の対象表が 23 ページを過不足なく覆っている', () => {
+test('G0 BE 確認の対象表が画面22件を過不足なく覆っている', () => {
   const covered = new Set([...Object.keys(ADMIN_APIS), ...Object.keys(WRITE_ONLY_PROBES)])
-  expect([...covered].sort()).toEqual([...PAGES].sort())
+  expect([...covered].sort()).toEqual([...SCREEN_PAGES].sort())
 })
 
 test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403（未ログインは 401）', () => {
-  for (const p of PAGES) {
+  for (const p of SCREEN_PAGES) {
     test(`G /admin/${p} の管理系 API`, async ({ playwright }) => {
       const anon = await playwright.request.newContext()
       const probe = WRITE_ONLY_PROBES[p]
@@ -360,13 +363,11 @@ test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403
 const KNOWN_ADMIN_API_DEFECTS: Record<string, string> = {
   campaigns: 'CMP-260917-0121: BE に system-admin/discount-campaigns の Controller が無い',
   'tax-settings': 'CMP-260917-0123: BE に system-admin/tax-settings の Controller が無い（税設定は billing/tax-codes のみ）',
-  'module-pricing': 'CMP-261123-1833: BE に system-admin/module-pricing の Controller が無い',
-  packages: 'CMP-261123-1833: BE に system-admin/packages の Controller が無い',
   'storage-plans': 'CMP-261123-1833: BE に system-admin/storage-plans・storage-usage の Controller が無い',
 }
 
-test.describe('H. BE 側: 管理者では各ページの初回 API が 2xx（既知の欠陥 5 ページは test.fail で固定）', () => {
-  for (const p of PAGES.filter((x) => ADMIN_APIS[x])) {
+test.describe('H. BE 側: 管理者では各ページの初回 API が 2xx（既知の欠陥は test.fail で固定）', () => {
+  for (const p of SCREEN_PAGES.filter((x) => ADMIN_APIS[x])) {
     test(`H /admin/${p} の管理者 API が成功する`, async () => {
       const known = KNOWN_ADMIN_API_DEFECTS[p]
       if (known) test.fail(true, known)

@@ -3,6 +3,7 @@ package com.mannschaft.app.tournament.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.tournament.TournamentStatus;
 import com.mannschaft.app.tournament.dto.CreateTournamentRequest;
 import com.mannschaft.app.tournament.dto.StatusChangeRequest;
@@ -50,6 +51,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * F00 共通可視性 Resolver に委譲し、主催組織 ADMIN/DEPUTY_ADMIN は自組織の DRAFT も閲覧できる
  * （管理画面の機能退行を防ぐ）。不可視・他組織は 404 で存在秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments")
 @Tag(name = "大会管理", description = "F08.7 大会・リーグCRUD")

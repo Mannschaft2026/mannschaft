@@ -377,7 +377,23 @@ class DateTimeAndZoneGuardTest {
     // CMP-261021-0021: 再発SLAをInstantからSERVER_ZONEへ明示変換し、移動した無引数nowを返済（3→2、1645→1644）。
     // CMP-261116-0722: 検索履歴の記録を UTC_TIMESTAMP() の UPSERT へ移し、SearchHistoryEntity#refreshSearchedAt の
     // 無引数nowを返済（2→1、1644→1643）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1643;
+    // CMP-261125-2221: アンケート督促の現在時刻を Clock 注入の Instant へ移し、SurveyRemindService の無引数nowを返済（1→0、1643→1642）。
+    // CMP-260928-1233: 欠席確定・処分再計算バッチの無引数nowを返済（各1→0、1642→1640）。
+    // CMP-261021-0718: recordedAtを注入Clockへ移し、無引数nowを1件返済（3→2、1640→1639）。
+    // CMP-261122-2356: 承認者の年齢判定を Clock 注入＋承認者の users.timezone へ移し、ParentalConsentService の
+    // 無引数nowを返済（3→2、1639→1638）。
+    // CMP-261202-1736: ブログ下書きプレビューで BlogPostShareService の無引数nowを返済（1→0、1637→1636）。
+    // 陣 A2b（再開時の下限）: 呼び出し元ゼロの OnboardingProgressEntity#updateLastRemindedAt() を削除し無引数nowを返済（4→3、1638→1637）。
+    // CMP-260907-0001: カルテ写真の旧署名プロバイダ2実装を廃止し、無引数nowを2件返済。
+    // CMP-261202-1736: main 取り込みで 1635→1634（BlogPostShareService の返済1件と合算）。
+    // CMP-261021-1341: EmailOutboxEntity の next_attempt_at 算出（applyBackoff / markPendingForRetry / prepareForEnqueue）を
+    // 呼び出し側の注入 Clock から渡す基準時刻へ移し、無引数nowを返済（6→3、1635→1632）。
+    // CMP-261002-1600: 通知クレジットの猶予期間の開始・判定を注入 Clock へ移し、NotificationCreditService（3→2）と
+    // OrganizationNotificationBalanceEntity（1→0）の無引数nowを返済（1632→1630）。
+    // CMP-261021-1345: 未知端末通知の是正で Auth2faService#issueTokenPair を削除し、無引数nowを返済（3→2、1630→1629）。
+    // CMP-261202-1736 再取り込み: main の 1629 に本ブランチの BlogPostShareService 返済 -1 を合算（1629→1628）。
+    // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その無引数nowを返済（1→0、1627→1626）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1625;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を
@@ -387,8 +403,12 @@ class DateTimeAndZoneGuardTest {
     private static final int EXPECTED_FROZEN_ZONE_SYSTEM_DEFAULT = 0;
     // 2026-08-13 返済 -1件: UserTimezoneFilter の ZoneId.of("Asia/Tokyo") 重複定義を
     // UserZoneLocalDateTimeParser.SERVER_ZONE 参照へ寄せた（issue #2616 / CMP-023 chip-away）。
-    private static final int EXPECTED_FROZEN_ZONE_LITERAL = 45;
-    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2651;
+    // CMP-261122-2356: 保護者同意の自動解放バッチを子ユーザーごとの users.timezone 判定へ移し、
+    // ParentalConsentReleaseBatchService の BATCH_ZONE（ZoneId.of("Asia/Tokyo")）を返済（1→0、45→44）。
+    // CMP-261203-1211 PR-2: ShiftAutoArchiveBatchService の ZoneId リテラルを ShiftArchivePolicy.ZONE（SERVER_ZONE 共通定数）へ寄せて返済（44→43）。
+    private static final int EXPECTED_FROZEN_ZONE_LITERAL = 43;
+    // CMP-261216-1649: 旧共有の表とともにその Entity を削除し、その LocalDateTime フィールドを返済（1→0、2651→2650）。
+    private static final int EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD = 2650;
 
     // ────────────────────────────────────────────────────────────
     // 検出本体（package-private: スキャンロジックテストから直接呼び出す）

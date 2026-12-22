@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.fee;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.CheckoutResponse;
 import com.mannschaft.app.tournament.fee.dto.CreateTournamentFeeRequest;
 import com.mannschaft.app.tournament.fee.dto.TournamentFeeResponse;
@@ -37,6 +38,7 @@ import java.util.UUID;
  *   <li>POST   /fees/{feeId}/teams/{teamId}/checkout  自チーム分の支払い（自チーム ADMIN/DEPUTY）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees")
 @Tag(name = "大会参加費", description = "F08.7.1/07 大会費用支払い（F08.2 決済基盤 再利用）")

@@ -5,9 +5,11 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
+import com.mannschaft.app.social.announcement.AnnouncementFeedPageParams;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
 import com.mannschaft.app.social.announcement.AnnouncementReadCommandService;
 import com.mannschaft.app.social.announcement.AnnouncementReadService;
+import com.mannschaft.app.social.announcement.AnnouncementScopeAccessGate;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.social.announcement.AnnouncementScopedFeedVisibilityGuard;
@@ -19,6 +21,8 @@ import com.mannschaft.app.social.announcement.dto.AnnouncementMarkAllReadResultD
 import com.mannschaft.app.social.announcement.dto.CreateAnnouncementRequestDto;
 import com.mannschaft.app.social.announcement.dto.PinAnnouncementRequestDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -71,6 +75,7 @@ public class AnnouncementFeedController {
     private final AnnouncementReadCommandService announcementReadCommandService;
     private final AnnouncementScopedFeedVisibilityGuard visibilityGuard;
     private final RoleResolver roleResolver;
+    private final AnnouncementScopeAccessGate scopeAccessGate;
     private final AnnouncementSourcePublicationGuard publicationGuard;
 
     // ═════════════════════════════════════════════════════════════
@@ -92,16 +97,27 @@ public class AnnouncementFeedController {
                     + "ピン留め優先 → 優先度（URGENT → IMPORTANT → NORMAL）→ 新着順で並ぶ。")
     public ResponseEntity<AnnouncementFeedResponseDto> getAnnouncementFeed(
             @PathVariable Long teamId,
-            @RequestParam(required = false) Long cursor,
-            @RequestParam(defaultValue = "10") int limit) {
+            // cursor・limit は文字列で受け、スコープの門の後で解釈する（CMP-261206-1822）。Long/int のままだと型変換が門より前に走り、
+            // 見えない slug への不正値が 400、不在 slug が 404 となって存在を漏らす。API 仕様上の型は integer のまま公開する。
+            @Parameter(schema = @Schema(implementation = Long.class))
+            @RequestParam(required = false) String cursor,
+            @Parameter(schema = @Schema(implementation = Integer.class, defaultValue = "10"))
+            @RequestParam(defaultValue = "10") String limit) {
 
         Long userId = SecurityUtils.getCurrentUserId();
+        // スコープの門（CMP-261206-1822）: 不在・PROVISIONED・論理削除・アーカイブ・公開範囲外のスコープは、
+        // 不在 slug と同じ 404 COMMON_005 にする（存在オラクルを塞ぐ）。役割解決・Service より前に評価する。
+        // 門は @Transactional を持たないので、クラス単位 readOnly の Service の中ではなく、ここ（tx の外）で呼ぶ（D-3T）。
+        scopeAccessGate.assertVisible(AnnouncementScopeType.TEAM, teamId, userId);
+        // cursor・limit の解釈は門の後（不正値は 400 COMMON_001。見えないチームに不正値を付けても 404 のまま）
+        Long cursorValue = AnnouncementFeedPageParams.parseCursor(cursor);
+        int limitValue = AnnouncementFeedPageParams.parseLimit(limit);
         // 固定 "MEMBER" ではなく、当該チームに対する閲覧者の実ロールを解決して渡す（可視性漏洩根治）。
         // 告知の可視性に使う役割はキャッシュ（60 秒）を使わない。降格・離脱の直後に会員限定の項目が見え続けるのを防ぐ
         // （ALIC-1 §2.6。Service は @Transactional なので、キャッシュなしの役割解決は tx の外のここで行って渡す）。
         ViewerRole viewerRole = roleResolver.resolveViewerRoleForPreview(userId, "TEAM", teamId);
         AnnouncementFeedService.AnnouncementFeedResult result = announcementFeedService.getAnnouncementFeed(
-                AnnouncementScopeType.TEAM, teamId, userId, viewerRole.name(), cursor, limit);
+                AnnouncementScopeType.TEAM, teamId, userId, viewerRole.name(), cursorValue, limitValue);
 
         List<AnnouncementFeedItemDto> items = result.data().stream()
                 .map(AnnouncementFeedItemDto::from)
@@ -134,7 +150,9 @@ public class AnnouncementFeedController {
     @Operation(
             summary = "コンテンツをお知らせ化",
             description = "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。"
-                    + "著者本人または ADMIN/DEPUTY_ADMIN のみ可。重複登録は 409 を返す。")
+                    + "著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・"
+                    + "個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。"
+                    + "重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。")
     public ResponseEntity<ApiResponse<AnnouncementFeedItemDto>> createAnnouncement(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateAnnouncementRequestDto request) {
@@ -144,6 +162,7 @@ public class AnnouncementFeedController {
 
         // 元コンテンツが公開状態でなければ不在と同じ ANNOUNCE_006（下書き等のタイトルを漏らさない。N9）。
         // スコープ・個人ブログ判定（Service 内の Resolver）より前に行い、存在オラクルを作らない。
+        // 以降のスコープ不一致・個人ブログ・作成資格なしも同じ ANNOUNCE_006 で返る（CMP-261202-1137）。
         publicationGuard.assertPublished(sourceType, request.getSourceId());
 
         var entity = announcementFeedService.createAnnouncement(

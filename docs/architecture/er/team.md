@@ -97,9 +97,10 @@ erDiagram
 | [chart](chart.md) | `chart_records` | `team_id` | ID参照 | `teams` |
 | [chart](chart.md) | `chart_section_settings` | `team_id` | ID参照 | `teams` |
 | [chat](chat.md) | `chat_channels` | `team_id` | ID参照 | `teams` |
+| [cms](cms.md) | `blog_post_publication_requests` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_post_series` | `team_id` | ID参照 | `teams` |
-| [cms](cms.md) | `blog_post_shares` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_posts` | `team_id` | ID参照 | `teams` |
+| [cms](cms.md) | `blog_scope_settings` | `team_id` | ID参照 | `teams` |
 | [cms](cms.md) | `blog_tags` | `team_id` | ID参照 | `teams` |
 | [effortrecord](effortrecord.md) | `effort_definitions` | `team_id` | ID参照 | `teams` |
 | [effortrecord](effortrecord.md) | `effort_records` | `share_team_id` | ID参照 | `teams` |
@@ -329,6 +330,8 @@ erDiagram
 | `reminder_48h_enabled` | `tinyint(1)` | NO | `1` |  |
 | `reminder_24h_enabled` | `tinyint(1)` | NO | `1` |  |
 | `reminder_12h_enabled` | `tinyint(1)` | NO | `0` |  |
+| `deputy_shift_view_enabled` | `tinyint(1)` | NO | `0` |  |
+| `deputy_hourly_rate_view_enabled` | `tinyint(1)` | NO | `0` |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 

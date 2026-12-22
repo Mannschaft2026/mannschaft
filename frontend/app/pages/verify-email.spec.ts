@@ -130,12 +130,12 @@ describe('CMP-261117-2159 verify-email の多言語化とBEメッセージ', () 
   // 本文は tr() ではなくリテラルで固定し、本文の削除・英語固定・展開漏れで落ちるようにする。
   const BODY = {
     en: {
-      sent: 'We sent a confirmation email. Click the link in the email to complete verification.',
+      sent: 'Enter the email address you registered with and we will resend the verification email.',
       sentTo: 'We sent a confirmation email to a@example.test. Click the link in the email to complete verification.',
       success: 'Your email address has been verified. Please log in.',
     },
     de: {
-      sent: 'Wir haben eine Bestätigungs-E-Mail gesendet. Klicken Sie auf den Link in der E-Mail, um die Bestätigung abzuschließen.',
+      sent: 'Geben Sie die bei der Registrierung verwendete E-Mail-Adresse ein, dann senden wir die Bestätigungs-E-Mail erneut.',
       sentTo: 'Wir haben eine Bestätigungs-E-Mail an a@example.test gesendet. Klicken Sie auf den Link in der E-Mail, um die Bestätigung abzuschließen.',
       success: 'Ihre E-Mail-Adresse wurde bestätigt. Bitte melden Sie sich an.',
     },
@@ -207,6 +207,33 @@ describe('CMP-261117-2159 verify-email の多言語化とBEメッセージ', () 
     const msg = tr('auth.verify_email.resend_success')
     expectTranslated(msg)
     expect(mocks.success).toHaveBeenCalledWith(msg)
+  })
+
+  it('CMP-261119-0131 AC-2a: 期限切れリンク（emailなし）でも、メールアドレスを入力して再送できる', async () => {
+    delete mocks.query.email
+    mocks.query.token = 'expired'
+    mocks.api.mockRejectedValueOnce({ data: { error: { code: 'AUTH_005', message: 'expired' } } })
+    const wrapper = await mountSuspended(VerifyEmailPage, options)
+    await flushPromises()
+    const input = wrapper.find('#resend-email')
+    expect(input.exists()).toBe(true)
+    await input.setValue('typed@example.test')
+    mocks.api.mockResolvedValueOnce({})
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenLastCalledWith('/api/v1/auth/verify-email/resend', {
+      method: 'POST', body: { email: 'typed@example.test' },
+    })
+  })
+
+  it('CMP-261119-0131: token も email も無い直接アクセスで「送信しました」と偽らない', async () => {
+    delete mocks.query.email
+    const wrapper = await mountSuspended(VerifyEmailPage, options)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain(tr('auth.verify_email.sent_title'))
+    expect(wrapper.text()).toContain(tr('auth.verify_email.no_email_title'))
+    expect(wrapper.find('#resend-email').exists()).toBe(true)
+    expect(mocks.api).not.toHaveBeenCalled()
   })
 
   it('AC-8c: 検証成功のトーストがi18nで出る', async () => {

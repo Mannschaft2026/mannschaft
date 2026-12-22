@@ -2,6 +2,7 @@ package com.mannschaft.app.tournament.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
 import com.mannschaft.app.tournament.service.TournamentFolderService;
@@ -32,6 +33,7 @@ import java.util.List;
  *
  * <p>設計書: docs/features/F08.7.1_tournament_extensions/04_file_storage.md §3</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/tournaments/{tournamentId}")
 @Tag(name = "ファイル共有 - 大会フォルダ", description = "F08.7.1 大会・ディビジョンファイル置き場")

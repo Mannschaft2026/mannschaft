@@ -1,6 +1,7 @@
 package com.mannschaft.app.moderation.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.moderation.dto.AppealResponse;
 import com.mannschaft.app.moderation.dto.SubmitAppealRequest;
 import com.mannschaft.app.moderation.service.ModerationAppealService;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 異議申立てコントローラー（トークン認証）。異議申立て詳細取得・理由送信APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/appeals")
 @Tag(name = "異議申立て", description = "F10.2 異議申立て（トークン認証）")

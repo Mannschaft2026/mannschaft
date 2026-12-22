@@ -98,3 +98,46 @@ describe('組織一覧の同時取得', () => {
     expect(secondStore.myOrganizations).toEqual([organization(2)])
   })
 })
+
+describe('組織一覧の取得結果（fetchMyOrganizationsWithResult）', () => {
+  it('成功は ok:true、失敗は ok:false と例外を返し、失敗を「所属なし」と区別できる', async () => {
+    const offline = new Error('offline')
+    api.mockResolvedValueOnce({ data: [organization(3)] }).mockRejectedValueOnce(offline)
+    const store = useOrganizationStore()
+    await expect(store.fetchMyOrganizationsWithResult()).resolves.toEqual({ ok: true })
+    expect(store.myOrganizations).toEqual([organization(3)])
+    await expect(store.fetchMyOrganizationsWithResult()).resolves.toEqual({ ok: false, error: offline })
+    expect(store.myOrganizations).toEqual([])
+  })
+
+  it('進行中の取得は fetchMyOrganizations と共有する', async () => {
+    const request = pending()
+    api.mockReturnValueOnce(request.promise)
+    const store = useOrganizationStore()
+    const plain = store.fetchMyOrganizations()
+    const withResult = store.fetchMyOrganizationsWithResult()
+    expect(api).toHaveBeenCalledTimes(1)
+    request.reject(new Error('offline'))
+    await expect(plain).resolves.toBeUndefined()
+    await expect(withResult).resolves.toMatchObject({ ok: false })
+  })
+})
+
+describe('AC-10 Codex7 P2-a: 所属組織一覧の最新の取得成否を共有する（lastFetchError）', () => {
+  it('AC-10 Codex7 P2-a: どの経路の取得でも、失敗で lastFetchError を立て、成功・clear で消す', async () => {
+    const store = useOrganizationStore()
+    expect(store.lastFetchError).toBeNull()
+    const offline = new Error('offline')
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyOrganizations()
+    expect(store.myOrganizations).toEqual([])
+    expect(store.lastFetchError).toBe(offline)
+    api.mockResolvedValueOnce({ data: [organization(1)] })
+    await store.fetchMyOrganizationsWithResult()
+    expect(store.lastFetchError).toBeNull()
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyOrganizations()
+    store.clear()
+    expect(store.lastFetchError).toBeNull()
+  })
+})

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 /**
  * F06.5 テーマ作成/編集ダイアログ（§7 #2/#4）。
  *
@@ -44,6 +45,11 @@ const notification = useNotification()
 const reflectionApi = useReflectionApi()
 
 const saving = ref(false)
+const {
+  invalid: examDateInvalid,
+  listeners: examDateListeners,
+  reset: resetExamDateValidation,
+} = useDatePickerManualValidation('yy-mm-dd')
 const termSuggestionLoading = ref(false)
 
 const form = ref({
@@ -150,6 +156,7 @@ watch(
   () => props.visible,
   (open) => {
     if (!open) return
+    resetExamDateValidation()
     fetchLinkableSlots()
     if (props.theme) {
       // Phase 2: 既存テーマの linkedSubjectName を候補リストと照合して初期選択を復元する。
@@ -214,7 +221,7 @@ function close() {
 }
 
 async function save() {
-  if (!form.value.title.trim()) return
+  if (examDateInvalid.value || !form.value.title.trim()) return
   saving.value = true
   try {
     let saved: ReflectionThemeResponse
@@ -272,6 +279,7 @@ async function save() {
     saving.value = false
   }
 }
+const reflectionExamDateDescription = datePickerInputDescription('reflection-exam-date-error')
 </script>
 
 <template>
@@ -354,7 +362,13 @@ async function save() {
           show-icon
           show-button-bar
           class="w-full"
+          :invalid="examDateInvalid"
+          :pt="reflectionExamDateDescription"
+          v-on="examDateListeners"
         />
+        <small v-if="examDateInvalid" id="reflection-exam-date-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
         <p class="mt-1 text-xs text-surface-500">{{ t('reflection.theme.exam_date_help') }}</p>
         <p v-if="examDateIsPast" class="mt-1 text-xs text-amber-600">
           {{ t('reflection.theme.exam_date_past_warning') }}

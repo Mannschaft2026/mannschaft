@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.todo.TodoScopeType;
@@ -96,7 +97,8 @@ public class OrgTodoController {
             @RequestParam(defaultValue = "RECENT") String sort) {
         // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
         todoAccessGuard.requireScopeMember(TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        TodoStatus todoStatus = status != null ? TodoStatus.valueOf(status) : null;
+        // 認可（所属確認）の後に検証する。未定義値は 400 COMMON_001
+        TodoStatus todoStatus = status != null ? EnumInputParser.parse(TodoStatus.class, status, "status") : null;
         return ResponseEntity.ok(todoService.listTodos(
                 TodoScopeType.ORGANIZATION, orgId, todoStatus, page, size, sort));
     }

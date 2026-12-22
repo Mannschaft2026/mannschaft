@@ -2,6 +2,7 @@ package com.mannschaft.app.auth.mfa;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.auth.MfaVerificationMethod;
+import com.mannschaft.app.auth.OAuthLoginStateTestSupport;
 import com.mannschaft.app.auth.entity.OAuthAccountEntity;
 import com.mannschaft.app.auth.entity.OAuthLinkTokenEntity;
 import com.mannschaft.app.auth.entity.RefreshTokenEntity;
@@ -10,6 +11,7 @@ import com.mannschaft.app.auth.event.NewDeviceLoginEvent;
 import com.mannschaft.app.auth.repository.OAuthAccountRepository;
 import com.mannschaft.app.auth.repository.OAuthLinkTokenRepository;
 import com.mannschaft.app.auth.repository.RefreshTokenRepository;
+import com.mannschaft.app.auth.service.OAuthLoginStateService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.util.SessionHashUtil;
 import org.awaitility.Awaitility;
@@ -76,6 +78,8 @@ class OAuthMfaLoginIT extends MfaEmailOtpItSupport {
     private OAuthLinkTokenRepository oauthLinkTokenRepository;
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
+    @Autowired
+    private OAuthLoginStateService oAuthLoginStateService;
 
     private final List<Long> oauthUserIds = new CopyOnWriteArrayList<>();
 
@@ -105,8 +109,11 @@ class OAuthMfaLoginIT extends MfaEmailOtpItSupport {
     }
 
     private MvcResult oauthLogin(OAuthAccountEntity.OAuthProvider provider, String sub, String email) throws Exception {
-        return mockMvc.perform(withIp(post(OAUTH_PATH + provider.name().toLowerCase())
-                                .servletPath(OAUTH_PATH + provider.name().toLowerCase()), ip)
+        // 本番と同じ state（クエリ＋Cookie）を付ける。state 無しは AUTH_090（CMP-261121-1332）
+        return mockMvc.perform(withIp(OAuthLoginStateTestSupport.withValidState(
+                                post(OAUTH_PATH + provider.name().toLowerCase())
+                                        .servletPath(OAUTH_PATH + provider.name().toLowerCase()),
+                                oAuthLoginStateService), ip)
                         .param("code", sub + "~" + email)
                         .header("User-Agent", UA_LOGIN))
                 .andReturn();
@@ -208,7 +215,10 @@ class OAuthMfaLoginIT extends MfaEmailOtpItSupport {
         assertThat(data.path("primaryMethod").asText()).isEqualTo("TOTP");
         assertThat(data.path("availableMethods").toString()).isEqualTo("[\"TOTP\",\"BACKUP_CODE\",\"EMAIL\"]");
         assertThat(data.has("accessToken")).as("AC-1 トークンを返さない").isFalse();
-        assertThat(r.getResponse().getHeaders("Set-Cookie")).as("AC-1 Cookie を付けない").isEmpty();
+        // トークン Cookie は付けない（state 検証後の state Cookie 削除のみ許容。CMP-261121-1332）
+        assertThat(r.getResponse().getHeaders("Set-Cookie").stream()
+                        .filter(h -> !h.startsWith(OAuthLoginStateService.COOKIE_NAME + "=;")).toList())
+                .as("AC-1 トークン Cookie を付けない").isEmpty();
         assertThat(refreshTokenCount(u.userId())).as("AC-1 refresh_tokens は増えない").isZero();
         assertThat(loginSuccess(u.userId())).as("AC-1 LOGIN_SUCCESS は出ない").isEmpty();
         assertThat(lastLoginAt(u.userId())).as("AC-1 last_login_at は不変").isNull();
@@ -764,6 +774,54 @@ class OAuthMfaLoginIT extends MfaEmailOtpItSupport {
     }
 
     // ═════════════════════════════════════════════════════════════
+    // CMP-261121-1332 state との処理順序（state 検証 → 交換 → 2FA 要求）
+    // ═════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("1332: 2FA 要求を返す場合も state は消費済みで Cookie は削除され、同じ state での再試行は AUTH_090")
+    void 二要素要求でもstateは消費され再利用不可() throws Exception {
+        MfaUser u = totpUser();
+        String sub = link(u.userId(), OAuthAccountEntity.OAuthProvider.GOOGLE);
+        String state = oAuthLoginStateService.issue();
+        String path = OAUTH_PATH + "google";
+
+        MvcResult first = mockMvc.perform(withIp(post(path).servletPath(path), ip)
+                        .param("code", sub + "~" + u.email()).param("state", state)
+                        .cookie(new jakarta.servlet.http.Cookie(OAuthLoginStateService.COOKIE_NAME, state))
+                        .header("User-Agent", UA_LOGIN))
+                .andReturn();
+        MvcResult replay = mockMvc.perform(withIp(post(path).servletPath(path), ip)
+                        .param("code", sub + "~" + u.email()).param("state", state)
+                        .cookie(new jakarta.servlet.http.Cookie(OAuthLoginStateService.COOKIE_NAME, state))
+                        .header("User-Agent", UA_LOGIN))
+                .andReturn();
+
+        assertThat(json(first).path("data").path("mfaRequired").asBoolean()).as("MFA 要求: %s", body(first)).isTrue();
+        assertThat(first.getResponse().getHeaders("Set-Cookie"))
+                .as("state Cookie は削除される（トークン Cookie は付かない）")
+                .singleElement().satisfies(c -> assertThat(c)
+                        .startsWith(OAuthLoginStateService.COOKIE_NAME + "=;").contains("Max-Age=0"));
+        assertThat(errorCode(replay)).as("使用済み state の再利用は拒否: %s", body(replay)).isEqualTo("AUTH_090");
+    }
+
+    @Test
+    @DisplayName("1332: state が無い OAuth ログインは 2FA 有効ユーザーでも AUTH_090（MFA 要求も発行も無い）")
+    void state無しは交換前に拒否される() throws Exception {
+        MfaUser u = totpUser();
+        String sub = link(u.userId(), OAuthAccountEntity.OAuthProvider.GOOGLE);
+        String path = OAUTH_PATH + "google";
+
+        MvcResult r = mockMvc.perform(withIp(post(path).servletPath(path), ip)
+                        .param("code", sub + "~" + u.email())
+                        .header("User-Agent", UA_LOGIN))
+                .andReturn();
+
+        assertThat(errorCode(r)).as("state 無しは拒否: %s", body(r)).isEqualTo("AUTH_090");
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("mfaSessionToken");
+        assertThat(refreshTokenCount(u.userId())).isZero();
+    }
+
+    // ═════════════════════════════════════════════════════════════
     // AC-17 FE/BE の code 受け渡し契約
     // ═════════════════════════════════════════════════════════════
 
@@ -773,7 +831,8 @@ class OAuthMfaLoginIT extends MfaEmailOtpItSupport {
         long userId = plainUser();
         String sub = link(userId, OAuthAccountEntity.OAuthProvider.GOOGLE);
 
-        MvcResult bodyOnly = mockMvc.perform(withIp(post(OAUTH_PATH + "google").servletPath(OAUTH_PATH + "google"), ip)
+        MvcResult bodyOnly = mockMvc.perform(withIp(OAuthLoginStateTestSupport.withValidState(
+                                post(OAUTH_PATH + "google").servletPath(OAUTH_PATH + "google"), oAuthLoginStateService), ip)
                         .header("User-Agent", UA_LOGIN)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("code", sub + "~x@example.com"))))

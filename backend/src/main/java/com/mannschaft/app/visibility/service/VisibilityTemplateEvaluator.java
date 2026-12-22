@@ -285,6 +285,7 @@ public class VisibilityTemplateEvaluator {
             }
             case EXPLICIT_TEAM, TEAM_MEMBER_OF -> {
                 if (rule.ruleTargetId() != null) {
+                    // CMP-261124-0159 PR-N（F00 §20.5.4）: 非公開チームの「メンバー」に正式メンバー未満を入れない
                     List<Long> userIds = userRoleRepository.findUserIdsByScope("TEAM", rule.ruleTargetId());
                     result.addAll(userIds);
                 }

@@ -81,7 +81,10 @@ class ReceiptCreateAmountContractTest {
         // 測りたい @NotNull ではなく別の理由で赤くなってしまう。
         objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         MessageSource messageSource = new StaticMessageSource();
-        mvc = MockMvcBuilders.standaloneSetup(new ReceiptAdminController(receiptService, readFacade, exportService))
+        mvc = MockMvcBuilders.standaloneSetup(new ReceiptAdminController(receiptService,
+                org.mockito.Mockito.mock(com.mannschaft.app.receipt.service.ReceiptManualIssueService.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.receipt.service.ReceiptRecipientDefaultsService.class),
+                readFacade, exportService))
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))
                 .build();

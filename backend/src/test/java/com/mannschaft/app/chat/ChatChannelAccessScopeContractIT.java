@@ -8,6 +8,7 @@ import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
+import com.mannschaft.app.chat.ws.ChatChannelStompAccess;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.EventStatus;
 import com.mannschaft.app.event.entity.EventEntity;
@@ -109,6 +110,10 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private EventRepository eventRepository;
+
+    /** STOMP の購読認可・入力中通知の所属検査が使う判定（REST と同じ述語であることを検証する）。 */
+    @Autowired
+    private ChatChannelStompAccess chatChannelStompAccess;
 
     @PersistenceContext
     private EntityManager em;
@@ -613,6 +618,15 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("CHAT_001"));
         }
+
+        @Test
+        @DisplayName("STOMP（本文・events 購読／入力中通知）の判定は REST の閲覧認可と一致する: 村の非メンバー・イベント非参加者は拒否、村メンバー・イベントスコープメンバーは許可")
+        void STOMPの判定はRESTと一致する() throws Exception {
+            assertStompMatchesRest(outsiderId, villageLobbyChannelId, false);
+            assertStompMatchesRest(villageMemberId, villageLobbyChannelId, true);
+            assertStompMatchesRest(outsiderId, eventChatChannelId, false);
+            assertStompMatchesRest(eventScopeMemberId, eventChatChannelId, true);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -791,6 +805,21 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(messageRepository.count()).isEqualTo(before);
         }
 
+        @Test
+        @DisplayName("STOMP（本文・events 購読／入力中通知）の判定は REST の閲覧認可と一致する: 非公開大会・ディビジョンチャットの非参加者は拒否、参加チームの一般メンバー・主催 ADMIN は許可、公開 CHAT は部外者も許可")
+        void STOMPの判定はRESTと一致する() throws Exception {
+            for (Long outsider : List.of(tOutsiderId, orgMemberId, wAdminId)) {
+                assertStompMatchesRest(outsider, t1ChannelId, false);
+                assertStompMatchesRest(outsider, d1ChannelId, false);
+                assertStompMatchesRest(outsider, t2ChannelId, false);
+            }
+            for (Long participant : List.of(pMemberId, pAdminId, orgAdminId)) {
+                assertStompMatchesRest(participant, t1ChannelId, true);
+                assertStompMatchesRest(participant, d1ChannelId, true);
+            }
+            assertStompMatchesRest(tOutsiderId, t3ChannelId, true);
+        }
+
         // ---- 補助 ----
 
         private MockHttpServletRequestBuilder send(Long channelId) throws Exception {
@@ -910,31 +939,46 @@ class ChatChannelAccessScopeContractIT extends AbstractMySqlIntegrationTest {
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 
+    /**
+     * REST のメッセージ一覧（閲覧認可）と STOMP の判定（{@link ChatChannelStompAccess}）が同じ可否を返すことを表明する。
+     * REST は 200 なら許可、404/403 なら拒否とみなす。
+     */
+    private void assertStompMatchesRest(Long actor, Long channelId, boolean expected) throws Exception {
+        setAuthentication(actor);
+        int restStatus = mockMvc.perform(get("/api/v1/chat/channels/{id}/messages", channelId))
+                .andReturn().getResponse().getStatus();
+        assertThat(restStatus).as("REST: actor=%s channel=%s", actor, channelId)
+                .isEqualTo(expected ? 200 : 404);
+        assertThat(chatChannelStompAccess.decide(channelId, actor))
+                .as("STOMP: actor=%s channel=%s", actor, channelId)
+                .isEqualTo(expected ? ChatChannelStompAccess.Decision.ALLOWED : ChatChannelStompAccess.Decision.DENIED);
+    }
+
     private void setAuthentication(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'チャット認可', 'テスト', 'チャット認可テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'チャット認可', 'テスト', 'チャット認可テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

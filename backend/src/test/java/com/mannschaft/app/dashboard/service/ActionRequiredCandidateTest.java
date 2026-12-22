@@ -34,14 +34,21 @@ import static org.mockito.Mockito.when;
 /** 候補は型付きで束ね、取得失敗を確定ゼロに変えない。 */
 @ExtendWith(MockitoExtension.class)
 class ActionRequiredCandidateTest {
+
+    /** CMP-261124-0159: 共通の門（親チーム上限）。公開側のチームでは従来の所属判定と同じ。 */
+    @org.mockito.Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     @Mock private CirculationService circulation;
     @Mock private SurveyService survey;
     @Mock private ScheduleAttendanceService attendance;
     @Mock private AccessControlService access;
+    /** CMP-261002-1602: 確認通知区分の候補（既定は空）。 */
+    @Mock private com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationQueryService confirmable;
     @InjectMocks private ScopeActionRequiredFacade facade;
     @Captor private ArgumentCaptor<List<Long>> circulationChunks;
     @Captor private ArgumentCaptor<List<Long>> surveyChunks;
     @Captor private ArgumentCaptor<List<Long>> attendanceChunks;
+    @Captor private ArgumentCaptor<List<Long>> confirmableChunks;
     private static final Long USER = 1L;
 
     @BeforeEach
@@ -49,6 +56,7 @@ class ActionRequiredCandidateTest {
         lenient().when(circulation.findUnconfirmedScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
         lenient().when(survey.findUnansweredScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
         lenient().when(attendance.findUnansweredScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
+        lenient().when(confirmable.findUnconfirmedScopeIds(any(), any(), eq(USER))).thenReturn(List.of());
     }
 
     @ParameterizedTest
@@ -63,7 +71,9 @@ class ActionRequiredCandidateTest {
         verify(circulation, times(calls)).findUnconfirmedScopeIds(eq("TEAM"), circulationChunks.capture(), eq(USER));
         verify(survey, times(calls)).findUnansweredScopeIds(eq("TEAM"), surveyChunks.capture(), eq(USER));
         verify(attendance, times(calls)).findUnansweredScopeIds(eq("TEAM"), attendanceChunks.capture(), eq(USER));
-        for (var chunks : List.of(circulationChunks.getAllValues(), surveyChunks.getAllValues(), attendanceChunks.getAllValues())) {
+        verify(confirmable, times(calls)).findUnconfirmedScopeIds(eq("TEAM"), confirmableChunks.capture(), eq(USER));
+        for (var chunks : List.of(circulationChunks.getAllValues(), surveyChunks.getAllValues(),
+                attendanceChunks.getAllValues(), confirmableChunks.getAllValues())) {
             chunks.forEach(chunk -> assertThat(chunk).isNotEmpty().hasSizeLessThanOrEqualTo(1000));
             assertThat(chunks.stream().flatMap(List::stream).toList()).containsExactlyElementsOf(teams);
         }

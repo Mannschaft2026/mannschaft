@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.tax;
 
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -28,6 +29,7 @@ import java.util.UUID;
  *
  * <p>正本: {@code .claude/campaigns/price-rev-plan-v3.md} 決定6・AC-4〜AC-16・AC-13。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController("priceRevisionSystemAdminTaxCodeController")
 @RequestMapping("/api/v1/system-admin/billing/tax-codes")
 @Tag(name = "システム管理 - 税コード", description = "価格改定: 税コードマスタ CRUD（SYSTEM_ADMIN専用）")

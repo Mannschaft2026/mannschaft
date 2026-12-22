@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorCode;
@@ -60,6 +61,8 @@ public class RecruitmentMoneyFacade {
     private final RecruitmentCancellationPolicyService policyService;
     private final AccessControlService accessControlService;
     private final ConnectChargeService connectChargeService;
+    /** 在籍・存在を知り得る者の判定に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     // ===========================================
     // キャンセル料の免除
@@ -103,9 +106,13 @@ public class RecruitmentMoneyFacade {
             return new BusinessException(CommonErrorCode.COMMON_005);
         }
         String accessScope = accessScopeName(scope.get().scopeType());
+        // 在籍の判定は共通の門。非公開チーム（MEMBERS_AND_ABOVE）で在籍を失いロールだけが残った管理者・上限越えの在籍者は、
+        // 記録の存在を知り得る者に含めず不在と同一の 404 にする。
         if (accessScope != null
-                && (accessControlService.isMember(actorUserId, scope.get().scopeId(), accessScope)
-                || accessControlService.isAdminOrAbove(actorUserId, scope.get().scopeId(), accessScope))) {
+                && (scopeContentAccessGate.canAccessScopeContent(actorUserId, scope.get().scopeId(), accessScope)
+                || (accessControlService.isAdminOrAbove(actorUserId, scope.get().scopeId(), accessScope)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(
+                        actorUserId, scope.get().scopeId(), accessScope)))) {
             return new BusinessException(CommonErrorCode.COMMON_002);
         }
         return new BusinessException(CommonErrorCode.COMMON_005);
@@ -233,7 +240,7 @@ public class RecruitmentMoneyFacade {
             return;
         }
         if (accessControlService.isSystemAdmin(userId)
-                || (accessScope != null && accessControlService.isMember(userId, scopeId, accessScope))) {
+                || (accessScope != null && scopeContentAccessGate.canAccessScopeContent(userId, scopeId, accessScope))) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
         throw new BusinessException(notFoundCode);

@@ -64,9 +64,21 @@ public record AllocationResponse(
         @JsonProperty("consumed_amount")
         BigDecimal consumedAmount,
 
+        /**
+         * 確定額 = 生存 CONFIRMED 消化の合計（CMP-260910-1558）。
+         * 割当削除の可否判定と同じ定義から導く。集計列 {@code confirmed_amount} の写しは使わない。
+         */
         @JsonView(BudgetView.BudgetViewer.class)
         @JsonProperty("confirmed_amount")
         BigDecimal confirmedAmount,
+
+        /**
+         * 生存 CONFIRMED 消化の件数（CMP-260910-1558）。1 件以上なら割当は削除できない
+         * （{@code SHIFT_BUDGET_013}）。管理画面はこの件数から確定済み消化の一覧・解除へ誘導する。
+         */
+        @JsonView(BudgetView.BudgetViewer.class)
+        @JsonProperty("confirmed_consumption_count")
+        Long confirmedConsumptionCount,
 
         @JsonView(BudgetView.Public.class)
         @JsonProperty("currency")
@@ -94,9 +106,18 @@ public record AllocationResponse(
 ) {
 
     /**
-     * Entity からレスポンス DTO に変換する。
+     * 新規作成直後の割当を変換する（消化はまだ 1 件も無いので確定は 0 件・0 円）。
      */
     public static AllocationResponse from(ShiftBudgetAllocationEntity entity) {
+        return from(entity, 0L, BigDecimal.ZERO);
+    }
+
+    /**
+     * Entity と、生存 CONFIRMED 消化の件数・合計からレスポンス DTO に変換する（CMP-260910-1558）。
+     */
+    public static AllocationResponse from(ShiftBudgetAllocationEntity entity,
+                                          long confirmedConsumptionCount,
+                                          BigDecimal confirmedAmount) {
         return AllocationResponse.builder()
                 .id(entity.getId())
                 .organizationId(entity.getOrganizationId())
@@ -108,7 +129,8 @@ public record AllocationResponse(
                 .periodEnd(entity.getPeriodEnd())
                 .allocatedAmount(entity.getAllocatedAmount())
                 .consumedAmount(entity.getConsumedAmount())
-                .confirmedAmount(entity.getConfirmedAmount())
+                .confirmedAmount(confirmedAmount)
+                .confirmedConsumptionCount(confirmedConsumptionCount)
                 .currency(entity.getCurrency())
                 .note(entity.getNote())
                 .createdBy(entity.getCreatedBy())

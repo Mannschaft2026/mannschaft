@@ -310,7 +310,7 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
 
 > **ステータス**: 🟢 設計完了。業務仕様は [03_business_logic.md](03_business_logic.md)「非公開化フロー（CMP-261124-0159）」。
 
-- **ファイル名**: `V{major}.{yyyyMMddHHmmss}__enforce_members_only_team_without_supporters.sql`。major は**マージ時に origin/main 全体の最大 major＋1 で確定**する（設計時点の origin/main 最大は 267。並行 PR と衝突しうるため設計書では確定しない）。minor は `date -u '+%Y%m%d%H%M%S'`。
+- **ファイル名**: `V{major}.{yyyyMMddHHmmss}__enforce_members_only_team_without_supporters.sql`。major は**マージ時に origin/main 全体の最大 major＋1 で確定**する（設計時点の origin/main 最大は 267。並行 PR と衝突しうるため設計書では確定しない。実装時点では V294）。minor は `date -u '+%Y%m%d%H%M%S'`。
 - **対象チーム**: `teams.visibility = 'MEMBERS_AND_ABOVE'`（論理削除・アーカイブ済みも含める。復元時に不変条件を崩さないため）。
 - **処理（すべて集合演算・冪等）**:
   1. 在籍サポーターの退出: `UPDATE memberships SET left_at = UTC_TIMESTAMP(), leave_reason = 'REMOVED', updated_at = UTC_TIMESTAMP() WHERE scope_type = 'TEAM' AND role_kind = 'SUPPORTER' AND left_at IS NULL AND scope_id IN (対象チーム)`（`chk_memberships_left_reason` を満たす）。
@@ -319,16 +319,32 @@ V268.20261124173054__alter_registration_pending_invites_reissue.sql（CMP-261107
   4. SUPPORTER 招待トークンの無効化: `UPDATE invite_tokens t JOIN roles r ON r.id = t.role_id AND r.name = 'SUPPORTER' SET t.revoked_at = UTC_TIMESTAMP() WHERE t.team_id IN (対象チーム) AND t.revoked_at IS NULL`（MEMBER のトークンは触らない）。
   5. サイネージのアクセストークンの無効化: 対象チームの画面（`signage_screens.scope_type = 'TEAM'`）の `signage_access_tokens` を `is_active = FALSE` にする（期限なしを含む。`is_active = TRUE` の行だけ）。
   6. 共有ファイルリンクの無効化: 対象チームのフォルダ（`shared_folders.scope_type = 'TEAM'`）にあるファイルの `shared_file_links` を `is_active = FALSE` にする（`is_active = TRUE` の行だけ）。F00 §20.5.3。
+  7. 非公開化の後始末（T のランタイム）と同じ範囲の追加処理（上の 1〜6 の前後に同じ集合で行う）: 現役役職の離任（`member_positions.ended_at`。在籍の終了より前）・GUEST の割当が作った在籍（`role_kind = MEMBER`）の退出（1 と同じ列を同じ値で確定）・外した利用者のチーム系チャンネル（`TEAM_PUBLIC` / `TEAM_PRIVATE`）の参加行の削除・そのチームのパーミッショングループ割当の削除・認可キャッシュ世代（`role_permission_cache_generations`）を進める・`teams.member_count` の再集計（外した利用者がいたチームだけ。ランタイムの `countLiveMembers` と同じ条件）。外す利用者は処理 1・2 の前に一時表へ確定する（処理の途中で集合が変わらない）。
+  - 退出時刻は `GREATEST(UTC_TIMESTAMP(), joined_at)`（`chk_memberships_period`・`member_positions` の期間 CHECK を満たす）。
 - **件数監査**: migration には件数出力を置かない。番人 IT がフィクスチャを置いて適用前後の件数（6 種）を検証する。本番に実データが無いため監査表は作らない。
 - **冪等**: 条件に「在籍中」「PENDING」「未失効」「GUEST 行が存在」「リンク・トークンが有効」を含むため、2 回目以降は 0 件更新。
 - **通知**: migration では通知しない（本番に実データが無い。実データ投入後に同種の是正が要る場合は業務フロー側で通知する）。
-- **キャッシュ**: サポーター数・権限キャッシュは TTL で収束するが、デプロイ手順で該当キー（CMP-261004-1942 のサポーター数キャッシュ）を削除する。
+- **キャッシュ**: 認可キャッシュ世代は migration が進める。サポーター数（CMP-261004-1942）を含むチーム詳細キャッシュ `team-detail` は、デプロイ手順（[PRODUCTION_DEPLOY_CHECKLIST.md](../../operations/PRODUCTION_DEPLOY_CHECKLIST.md)「V294」）で全キーを削除する。
 - **予約語・照合順序**: 新規列なし。文字列リテラルを隣接させない（COMMENT の分割連結禁止）。
 - **番人テスト** `MembersOnlyTeamSupporterCleanupMigrationIT`（Testcontainers MySQL・実 migration）:
   - **AC-0159-65**: 非公開チームと公開チーム（SUPPORTERS_AND_ABOVE）それぞれに、在籍サポーター 2・退出済みサポーター 1・GUEST 1・MEMBER 2・ADMIN 1・PENDING 申請 2・APPROVED 申請 1・SUPPORTER トークン（有効 1・失効済み 1）・MEMBER トークン 1 を置いて migration を適用すると、非公開チームだけが是正され（在籍サポーター 0・GUEST 0・PENDING 0・有効 SUPPORTER トークン 0）、MEMBER/ADMIN・退出済み行・APPROVED 申請・失効済み/MEMBER トークン・公開チームの全行は不変。非公開チームのファイルの共有リンク（有効 2）は無効になり、公開チームのリンクは不変。
   - **AC-0159-66**: 同じ SQL を 2 回目に流しても更新 0 件（冪等）。
   - **AC-0159-67**: 前後の件数（6 種。サイネージのアクセストークン 期限あり 1・期限なし 1 を含む）が期待値と一致。
   - **AC-0159-68**: 適用後、`MembersOnlyTeamSupporterInvariantIT`（F00 §20.6）の不変条件が成り立つ。
+
+### CMP-261212-1852 是正 migration（ロール変更が残した SUPPORTER 行・GUEST＋在籍の是正）
+
+> **ステータス**: 🟢 実装済み（`V298.20261215154449__fix_role_change_supporter_guest_memberships.sql`）。業務仕様は [03_business_logic.md](03_business_logic.md)「ロール変更フロー」7a〜7c。
+
+- **原因**: CMP-261124-0159 PR-RC より前の `RoleService#changeRole` は `user_roles` だけを変更先へ書き換え、在籍（`memberships.role_kind`）を MEMBER のまま残した。V267 は招待由来（確保記録の裏付けあり）だけを是正したので、changeRole 由来の行が残りうる。
+- **対象と是正後の形**（PR-RC 後の changeRole が作る形にそろえる）:
+  - A. `user_roles` の SUPPORTER 行（V60.010 で廃止済み）: 在籍中の MEMBER 在籍があれば、公開側のスコープでは旧在籍を `TRANSFER` で終えて SUPPORTER の在籍を新しい行で作り、非公開チーム（`MEMBERS_AND_ABOVE`）では SUPPORTER にせず `REMOVED` で終える（V294 と同じ）。在籍中の SUPPORTER 在籍があれば在籍はそのまま、在籍が無ければ在籍を作らない。いずれも SUPPORTER 行は消す。
+  - B. `user_roles` の GUEST 行と在籍中の在籍の組: 在籍を `TRANSFER` で終え、GUEST 行は残す（GUEST は在籍を持たない）。
+  - 正常な行（MEMBER 行＋MEMBER 在籍・在籍だけのサポーター・GUEST 行だけ・権限ロール・退会済みの在籍）は変えない。
+- **後始末**: 役職の離任・ロールに合わない権限グループ割当（`RolePermissionCleanupService#removeMismatched` と同じ条件）・スコープのチャット参加行・個人時間割のチームリンク・認可キャッシュの世代・`teams.member_count`。通知・マイスコープフォルダ・予定の委任などイベント駆動の残りは行わない（本番に実データが無い）。
+- **制約**: 終了時刻は `joined_at` 以上（`chk_memberships_period`）。新しい在籍の `joined_at` は同じ利用者・スコープの既存在籍の最大 `joined_at` より 1 秒後以降（`uq_memberships_history`）。旧在籍の `left_at` は新しい在籍の `joined_at` と同じ。チームの在籍の終了は `effort_share_disposition = 'REVOKED'`（組織は NULL）。
+- **冪等**: 対象（SUPPORTER 行・GUEST 行と在籍中の在籍の組）が 1 回目で無くなるので、2 回目以降は何もしない（世代も進まない）。
+- **番人テスト** `FlywayExistingDataRoleChangeMembershipRepairMigrationTest`（Testcontainers MySQL・実 Flyway。V294 の時点から最新へ移行）: 検出 SQL A・B が 0 件、各形の是正結果、正常な行の不変、2 回目の適用で全行が不変。
 
 ## 8. 未解決事項
 

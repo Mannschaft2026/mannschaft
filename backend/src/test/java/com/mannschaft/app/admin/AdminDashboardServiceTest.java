@@ -43,8 +43,17 @@ class AdminDashboardServiceTest {
     @Mock
     private ScheduleRepository scheduleRepository;
 
+    /** 先行リリース 陣 A3-3: 範囲外（通報＝moderation）の開閉。既定は開（従来の振る舞い）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
+
     @InjectMocks
     private AdminDashboardService service;
+
+    @org.junit.jupiter.api.BeforeEach
+    void extendedScopeOpenByDefault() {
+        org.mockito.Mockito.lenient().when(extendedScopeGate.isOpen()).thenReturn(true);
+    }
 
     // ========================================
     // テスト用定数
@@ -55,6 +64,21 @@ class AdminDashboardServiceTest {
     // ========================================
     // getDashboard
     // ========================================
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("陣 A3-3: 範囲外が閉じている間は通報件数を数えず、項目ごと応答（JSON）から外す")
+    void 閉鎖中は通報件数を外す() throws Exception {
+        given(extendedScopeGate.isOpen()).willReturn(false);
+        given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(25L);
+
+        AdminDashboardResponse result = service.getDashboard("TEAM", SCOPE_ID);
+
+        assertThat(result.getOpenReports()).isNull();
+        assertThat(result.getTotalMembers()).isEqualTo(25L);
+        org.mockito.Mockito.verifyNoInteractions(contentReportRepository);
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result);
+        assertThat(json).doesNotContain("openReports").contains("\"totalMembers\":25");
+    }
 
     @Nested
     @DisplayName("getDashboard")

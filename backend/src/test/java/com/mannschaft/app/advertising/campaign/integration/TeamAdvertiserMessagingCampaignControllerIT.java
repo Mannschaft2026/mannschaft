@@ -103,6 +103,9 @@ class TeamAdvertiserMessagingCampaignControllerIT {
 
     @BeforeEach
     void setUpSecurityContext() {
+        // CMP-261124-0159 PR-Z2: 読み取り（GET）の @PreAuthorize（親チーム上限）を通す。認可の本体は checkAdminOrAbove のスタブで検証する
+        given(accessGuard.isScopeAdmin(any(), any(), any())).willReturn(true);
+        given(accessGuard.isScopeAdminWithinContentCap(any(), any(), any())).willReturn(true);
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);

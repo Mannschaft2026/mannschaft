@@ -846,4 +846,15 @@ class AuthOAuthServiceTest {
             assertThat(events.get(0).getSessionHash()).isNotNull();
         }
     }
+
+    @Test
+    @DisplayName("AC-1a: Google 認可 URL に state が URL エンコードされて含まれる")
+    void generateGoogleLoginAuthUrl_stateを含む() {
+        given(oAuthProperties.getGoogleClientId()).willReturn("cid");
+        given(oAuthProperties.getGoogleRedirectUri()).willReturn("https://app/auth/oauth/callback");
+
+        String url = authOAuthService.generateGoogleLoginAuthUrl("a-b_c");
+
+        assertThat(url).contains("&state=a-b_c").contains("response_type=code");
+    }
 }

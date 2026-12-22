@@ -76,6 +76,11 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     boolean existsByChannelIdAndUserId(Long channelId, Long userId);
 
     /**
+     * チャンネルのメンバー行のうち、指定した利用者のもの（STOMP の既存購読の再認可の一括判定用。CMP-261124-0159 PR-WS）。
+     */
+    List<ChatChannelMemberEntity> findByChannelIdAndUserIdIn(Long channelId, Collection<Long> userIds);
+
+    /**
      * チャンネルのメンバー数を取得する。
      */
     long countByChannelId(Long channelId);
@@ -154,4 +159,18 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     @Query("UPDATE ChatChannelMemberEntity m SET m.unreadCount = m.unreadCount + 1 " +
            "WHERE m.channelId = :channelId AND m.userId <> :senderId")
     int incrementUnreadCountForOthers(@Param("channelId") Long channelId, @Param("senderId") Long senderId);
+
+    /**
+     * 非公開化フロー（CMP-261124-0159）: 複数の離脱者を同チームのメンバーシップ連動チャネルから一括で除外する
+     * （{@link #deleteByUserIdAndTeamScopeChannels} の一括版。DELETE 1 本）。
+     *
+     * @return 削除件数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "DELETE m FROM chat_channel_members m "
+            + "INNER JOIN chat_channels c ON c.id = m.channel_id "
+            + "WHERE m.user_id IN (:userIds) AND c.team_id = :teamId "
+            + "AND c.channel_type IN ('TEAM_PUBLIC', 'TEAM_PRIVATE')", nativeQuery = true)
+    int deleteByUserIdInAndTeamScopeChannels(@Param("userIds") java.util.Collection<Long> userIds,
+                                             @Param("teamId") Long teamId);
 }

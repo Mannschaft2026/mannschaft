@@ -33,6 +33,13 @@ const KEYS: Record<string, string[]> = {
     'auth.verify_email.sent_description',
     'auth.verify_email.sent_description_to',
     'auth.verify_email.back_to_login',
+    'auth.verify_email.resend_email_label',
+    'auth.verify_email.resend_email_placeholder',
+    'auth.verify_email.resend_cooldown',
+    'auth.verify_email.no_email_title',
+    'auth.verify_email.no_email_description',
+    'auth.login.resend_verification',
+    'auth.login.resend_verification_hint',
   ],
   payment: ['payment.ticket.create_success'],
 }

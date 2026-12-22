@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261215-2319",
+  "scope": "app",
+  "implementation": { "pr": 5837, "sha": "2cbd10aef015c46a45b0370275343b003346d3c2" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "LP に想いセクションを置き、全文をモーダルで 6 言語表示する",
+      "tests": [{ "name": "未ログインで想いモーダルを開閉し、登録画面へ遷移する（PC・iPhone 13、ja・en）", "evidence": "docs/evidence/CMP-261215-2319.md" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "左の現在地ナビがスクロール位置とクリック先のセクションに一致し、URL 直打ちでも見出しがヘッダーに隠れない",
+      "tests": [{ "name": "ナビ 8 点のクリック・300px ごとのスクロール・ハッシュ付き URL の直打ち", "evidence": "docs/evidence/CMP-261215-2319.md" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "全言語で分節テキストの語間の空白が失われない",
+      "tests": [{ "name": "landing の *_segments の端に通常の空白を置かない", "evidence": "frontend/tests/unit/i18n/landing-segments-no-edge-space.spec.ts" }]
+    },
+    {
+      "id": "AC-4",
+      "description": "共通枠線 field-bordered を 3px にそろえ、既存画面を崩さない",
+      "tests": [{ "name": "/help/qa・/settings・ダッシュボードの枠の太さと横はみ出し（ログイン済み）", "evidence": "docs/evidence/CMP-261215-2319.md" }]
+    }
+  ],
+  "ci": [
+    { "runId": 49568234256 },
+    { "runId": 49568234422 },
+    { "runId": 49568234165 },
+    { "runId": 49568234164 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261215-2319.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261215-2319.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261215-2319.md" }
+  },
+  "regressions": []
+}

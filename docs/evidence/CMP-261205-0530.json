@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261205-0530",
+  "scope": "app",
+  "implementation": {
+    "pr": 5327,
+    "sha": "56de95cbcc3549174b35294fd315de090ba3fc2b",
+    "note": "sha は実装 PR #5327 の head。main 上の squash commit は 84b93a80dfd1a9813e072e77afde33911d2c89cb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開記事を 10 回を超えて編集しても PUT が成功し（500 にならない）、リビジョン番号は記事内で一意かつ単調増加、残るのは番号の新しい 10 版だけ",
+      "tests": [
+        {
+          "name": "公開記事を20回連続で PUT しても全て 200、番号は一意かつ単調増加、件数は上限以下、最新版は最後の編集と一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionNumberingIT.java"
+        },
+        {
+          "name": "正常系: 採番は最大番号+1で、上限超過分は古い順に削除される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既に番号の欠番・上限超過がある既存データでも、PUT は成功し最大番号+1 で採番され、上限まで刈り込まれる",
+      "tests": [
+        {
+          "name": "既に番号が飛んでいる・上限超えの既存データがあっても、PUT は成功し最大番号+1で採番され上限まで刈り込まれる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionNumberingIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じ記事・同じ version への並行 PUT は 200 と 409 CMS_009 が 1 件ずつで、500 にならず番号も重複しない（PUT・復元は記事行を FOR UPDATE で最初に読む）",
+      "tests": [
+        {
+          "name": "上限(10版)到達済みの公開記事への同じ version の並行 PUT は 200 と 409 が1件ずつで、番号は重複せず11が1件だけ増える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "リビジョンからの復元は従来どおり（現在の状態を新しい版として保存し、下書きに戻す）で、復元後も採番が続く",
+      "tests": [
+        {
+          "name": "正常系: リビジョンから記事が復元されDRAFTに戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "実機: 復元後の採番の継続（チーム記事・個人記事・編集画面）",
+          "evidence": "docs/evidence/CMP-261205-0530-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "リビジョン一覧・復元の認可（作者・チーム ADMIN・他テナント ADMIN・部外者・未ログイン）と、他記事のリビジョン ID による復元の拒否は従来どおり",
+      "tests": [
+        {
+          "name": "異常系(認可根治Wave3-B7・BOLA): リビジョンが他postID配下でCMS_004例外（存在秘匿）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "異常系(認可根治Wave3-B7): 閲覧できる個人記事(team/org無し)を非所有者が復元しようとすると403(COMMON_002)",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostRevisionServiceTest.java"
+        },
+        {
+          "name": "実機: ロール別のリビジョン一覧・復元",
+          "evidence": "docs/evidence/CMP-261205-0530-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47514233543, "note": "実装PR head 56de95c に対する Backend — CI (PR Check) が success" },
+    { "runId": 47514233583, "note": "OpenAPI Drift Check success" },
+    { "runId": 47514233548, "note": "ER Diagram Drift Check success" },
+    { "runId": 47514233541, "note": "API Drift — Check (PR) success" },
+    { "runId": 47514233535, "note": "PR 軽量検査 success" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5327"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261205-0530-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261205-0530-real.md"
+    }
+  },
+  "regressions": []
+}

@@ -2,8 +2,8 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 10
-- ビュー数: 5
+- テーブル数: 17
+- ビュー数: 8
 
 ## ER 図
 
@@ -50,6 +50,12 @@ erDiagram
     event_publication {
         binary id PK
     }
+    notification_credit_customers {
+        binary id PK
+        bigint organization_id UK "ID参照"
+        varchar stripe_customer_id UK
+        varchar idempotency_key UK
+    }
     notifications_archive {
         bigint id PK
         bigint user_id "ID参照"
@@ -62,11 +68,37 @@ erDiagram
     shedlock {
         varchar name PK
     }
+    shift_budget_publication_audit_receipts {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+    }
+    shift_budget_publication_deferral_targets {
+        binary deferral_id PK
+        bigint shift_schedule_id "ID参照"
+        binary execution_id UK
+    }
+    shift_budget_publication_executions {
+        binary execution_id PK
+        bigint shift_schedule_id "ID参照"
+    }
+    shift_budget_publication_operations {
+        binary id PK
+        bigint shift_schedule_id "ID参照"
+        bigint user_id "ID参照"
+    }
+    user_email_key_metadata {
+        tinyint singleton_key PK
+    }
+    user_email_rotation_operations {
+        binary id PK
+        tinyint active_key UK
+    }
     billing_contract_operations
     billing_contracts
     billing_customers
     billing_price_band_versions
     organizations
+    shift_schedules
     users
     billing_contract_operations ||--o| billing_customer_migrations : "operation_id"
     billing_contracts ||--o| billing_customer_migrations : "contract_id"
@@ -83,9 +115,15 @@ erDiagram
     users |o..o{ content_reports_archive : "ID参照(FKなし) reviewed_by"
     users |o..o{ content_reports_archive : "ID参照(FKなし) target_user_id"
     users ||..o{ direct_mail_recipients_archive : "ID参照(FKなし) user_id"
+    organizations ||..o| notification_credit_customers : "ID参照(FKなし) organization_id"
     organizations |o..o{ notifications_archive : "ID参照(FKなし) organization_id"
     users ||..o{ notifications_archive : "ID参照(FKなし) user_id"
     users ||..o{ report_actions_archive : "ID参照(FKなし) action_by"
+    shift_schedules ||..o{ shift_budget_publication_audit_receipts : "ID参照(FKなし) shift_schedule_id"
+    shift_schedules ||..o{ shift_budget_publication_deferral_targets : "ID参照(FKなし) shift_schedule_id"
+    shift_schedules ||..o{ shift_budget_publication_executions : "ID参照(FKなし) shift_schedule_id"
+    shift_schedules ||..o{ shift_budget_publication_operations : "ID参照(FKなし) shift_schedule_id"
+    users ||..o{ shift_budget_publication_operations : "ID参照(FKなし) user_id"
 ```
 
 ## 被参照（他ドメインから）
@@ -123,8 +161,19 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `direct_mail_recipients_archive` | `mail_log_id` | 参照先テーブルを特定できない |
 | `direct_mail_recipients_archive` | `ses_message_id` | 参照先テーブルを特定できない |
 | `event_publication` | `listener_id` | 参照先テーブルを特定できない |
+| `notification_credit_customers` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
 | `notifications_archive` | `actor_id` | 参照先テーブルを特定できない |
 | `report_actions_archive` | `report_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_audit_receipts` | `execution_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_deferral_targets` | `deferral_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_deferral_targets` | `execution_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_executions` | `execution_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_operations` | `execution_id` | 参照先テーブルを特定できない |
+| `shift_budget_publication_operations` | `slot_id` | 参照先テーブルを特定できない |
+| `user_email_key_metadata` | `active_key_id` | 参照先テーブルを特定できない |
+| `user_email_key_metadata` | `pending_key_id` | 参照先テーブルを特定できない |
+| `user_email_rotation_operations` | `high_water_id` | 参照先テーブルを特定できない |
+| `user_email_rotation_operations` | `last_committed_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -271,6 +320,17 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `listener_id` | `varchar(255)` | NO | （なし） |  |
 | `serialized_event` | `varchar(255)` | NO | （なし） |  |
 
+### `notification_credit_customers`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `organization_id` | `bigint unsigned` | NO | （なし） |  |
+| `stripe_customer_id` | `varchar(255)` | YES | NULL |  |
+| `idempotency_key` | `varchar(255)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+| `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
 ### `notifications_archive`
 
 | 列名 | 型 | NULL | 既定値 | コメント |
@@ -318,10 +378,101 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `locked_at` | `timestamp(3)` | NO | `CURRENT_TIMESTAMP(3)` （式） |  |
 | `locked_by` | `varchar(255)` | NO | （なし） |  |
 
+### `shift_budget_publication_audit_receipts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+| `event_type` | `varchar(100)` | NO | （なし） |  |
+| `organization_key` | `varchar(22)` | NO | （なし） |  |
+
+### `shift_budget_publication_deferral_targets`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `deferral_id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+
+### `shift_budget_publication_executions`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `planned_slot_ids` | `json` | YES | NULL | 公開の対象勤務枠ID。NULLは未確定、空配列は対象なし |
+| `terminal_outcome` | `varchar(10)` | YES | NULL |  |
+| `finished_at` | `datetime(6)` | YES | NULL | 公開予算の業務実行を閉じた時刻（UTC） |
+
+### `shift_budget_publication_operations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `execution_id` | `binary(16)` | NO | （なし） |  |
+| `shift_schedule_id` | `bigint unsigned` | NO | （なし） |  |
+| `publication_generation` | `bigint` | NO | （なし） |  |
+| `operation_kind` | `varchar(8)` | NO | （なし） |  |
+| `slot_id` | `bigint unsigned` | NO | （なし） |  |
+| `user_id` | `bigint unsigned` | NO | （なし） |  |
+| `state` | `varchar(9)` | NO | （なし） |  |
+| `result` | `json` | YES | NULL |  |
+| `touched_at` | `datetime(6)` | NO | （なし） | 試行開始または予約取得時刻（UTC） |
+| `released_at` | `datetime(6)` | YES | NULL |  |
+| `current_key` | `tinyint` | YES | NULL |  |
+
+### `user_email_key_metadata`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `singleton_key` | `tinyint` | NO | （なし） |  |
+| `lookup_key_check` | `char(64)` | NO | （なし） |  |
+| `active_slot` | `char(1)` | NO | `A` |  |
+| `active_key_id` | `varchar(100)` | NO | `legacy-shared` |  |
+| `migration_state` | `varchar(16)` | NO | `SINGLE` |  |
+| `migration_epoch` | `bigint` | NO | `0` |  |
+| `pending_key_id` | `varchar(100)` | YES | NULL |  |
+| `pending_key_check` | `char(64)` | YES | NULL |  |
+
+### `user_email_rotation_operations`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `active_key` | `tinyint` | YES | NULL |  |
+| `source_epoch` | `bigint` | NO | （なし） |  |
+| `source_slot` | `char(1)` | NO | （なし） |  |
+| `target_slot` | `char(1)` | NO | （なし） |  |
+| `phase` | `varchar(32)` | NO | （なし） |  |
+| `high_water_id` | `bigint unsigned` | YES | NULL |  |
+| `last_committed_id` | `bigint unsigned` | YES | NULL |  |
+| `verified_epoch` | `bigint` | YES | NULL |  |
+| `verified_count` | `bigint unsigned` | YES | NULL |  |
+| `retire_after` | `datetime(6)` | YES | NULL |  |
+| `approval_ref` | `varchar(80)` | YES | NULL |  |
+| `promoted_epoch` | `bigint` | YES | NULL |  |
+| `retirement_epoch` | `bigint` | YES | NULL |  |
+| `discard_slot` | `char(1)` | YES | NULL |  |
+| `rollback_ref` | `varchar(80)` | YES | NULL |  |
+| `legacy_writer_user` | `varchar(32)` | YES | NULL |  |
+| `legacy_writer_host` | `varchar(255)` | YES | NULL |  |
+| `current_writer_user` | `varchar(32)` | YES | NULL |  |
+| `current_writer_host` | `varchar(255)` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+
 ## ビュー
 
 - `v_announcement_reads_by_person` （列: id, announcement_feed_id, user_id, read_at）
+- `v_auth_landing_active_user_count` （列: total）
+- `v_organization_landing_organization_count` （列: total）
 - `v_repair_fund_balance` （列: scope_type, scope_id, balance, as_of_date）
 - `v_repair_fund_yearly_summary` （列: scope_type, scope_id, fiscal_year_id, fiscal_year_name, total_income, total_expense）
 - `v_repair_plan_summary` （列: scope_type, scope_id, planned_year, category, planned_count, total_estimated）
 - `v_survey_responses_by_person` （列: id, survey_id, question_id, user_id, option_id, text_response, created_at, updated_at, is_proxy_input, proxy_input_record_id）
+- `v_team_landing_team_count` （列: total）

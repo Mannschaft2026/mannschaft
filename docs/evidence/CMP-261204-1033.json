@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1033",
+  "scope": "app",
+  "implementation": {
+    "pr": 5255,
+    "sha": "6f74744c376b1b71e6d57da924e916c8c76606bb",
+    "note": "sha は実装 PR #5255 の head（完了証拠ゲートは PR head SHA と照合する）。main 上の squash commit は ae56cdaf02623a09c9a440775de60acd67ee7af7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "npm audit で dompurify の high 脆弱性（GHSA-qm7q-q8h9-jg8q・GHSA-hrxw-jjj6-2g2j）が 0 件になる。lockfile の dompurify は 3.5.1",
+      "tests": [
+        {
+          "name": "frontend の node scripts/audit-with-exemption.mjs が「high/critical は0件」で合格する（main で再実行、実機記録に出力を記載）",
+          "evidence": "frontend/scripts/audit-with-exemption.mjs"
+        },
+        {
+          "name": "audit-with-exemption の判定ロジック（high/critical の検出と免除）の単体テスト",
+          "evidence": "frontend/scripts/audit-with-exemption.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "FE の Install ジョブが通る（package.json の dompurify ^3.5.1 と package-lock.json が整合し、npm ci が成功する）",
+      "tests": [
+        {
+          "name": "Frontend — CI (PR Check) の Install ジョブ success（ci の runId 47245744673）。ローカルでも npm ci が成功し npm ls dompurify は 3.5.1",
+          "evidence": "frontend/package-lock.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "サニタイズを使う既存の FE テストが dompurify 3.5.1 で通る",
+      "tests": [
+        {
+          "name": "useMarkdownRenderer.spec.ts（Markdown 描画とサニタイズ）が通る",
+          "evidence": "frontend/tests/unit/composables/useMarkdownRenderer.spec.ts"
+        },
+        {
+          "name": "BulletinThreadDetail.spec.ts（掲示板本文の描画）が通る",
+          "evidence": "frontend/app/components/bulletin/BulletinThreadDetail.spec.ts"
+        },
+        {
+          "name": "DashboardScopePreviewModal.spec.ts（プレビュー本文の描画）が通る",
+          "evidence": "frontend/app/components/dashboard/DashboardScopePreviewModal.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実 Chromium で dompurify 3.5.1 が onerror・script・javascript: href を除去し、通常の Markdown 由来 HTML（見出し・リンク・画像・表）は残す（実機記録に手順と結果）",
+      "tests": [
+        {
+          "name": "F22.1-AC7: 掲示板・ブログ本文の script・イベント属性・危険URLを実Chromiumで除去する（CI smoke。実装PR head の Frontend — E2E が success）",
+          "evidence": "frontend/tests/e2e/f221-swipe-dashboard.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47245744673,
+      "note": "実装PR head 6f74744 に対する Frontend — CI (PR Check)（Install ジョブを含む）が success"
+    },
+    {
+      "runId": 47245744695,
+      "note": "Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 47245744757,
+      "note": "Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 47245744715,
+      "note": "型定義自動生成チェック success"
+    },
+    {
+      "runId": 47245744676,
+      "note": "PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5255"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1033-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1033-real.md"
+    }
+  },
+  "regressions": []
+}

@@ -18,8 +18,20 @@
 | `shift_assignments` | 自動割当の実行結果履歴（監査・差し戻し用）【v2 新規】 | 親削除時に連鎖 |
 | `member_work_constraints` | メンバー単位の任意勤務制約（月次時間上限・連勤上限等）【v2 新規】 | なし |
 | `shift_assignment_runs` | 自動割当バッチの実行ログ（実行ユーザー・戦略・実行時間・警告集計・**【v2.1】**目視確認承認記録） | なし |
+| `shift_overlap_assignment_purges` | **【CMP-261125-2115】** 同一シフト表内の重なり割当を一回きり削除した記録（1 行 = 外した（外すはずだった）（枠, 人）。主キー UUIDv7・`UNIQUE(slot_id, user_id)`・FK なし。件数・後始末の完了日時・復元日時を持つ。V277.20261202030245。運用は `docs/operations/shift_overlap_assignment_purge.md`） | なし |
 
 ### テーブル定義
+
+#### 楽観ロック列の型整合（CMP-261008-1407）
+
+`shift_assignments`・`shift_assignment_runs`・`shift_change_requests`・`shift_swap_requests` の
+`version` は Java `Long` / `@Version` と同じ `BIGINT NOT NULL DEFAULT 0` とし、
+`CHECK (version >= 0)`（制約名 `chk_<表名>_version_nonnegative`）で非負を保つ。
+作成時の migration（V3.139 / V3.140 / V3.143 / V3.144）は `INT UNSIGNED` だったため、
+V296.20261215050643 で拡張した。既存値 0〜4294967295 と業務列はそのまま保たれ、4294967295 を越える更新もできる。
+Long 上限での増分は CHECK 違反でトランザクションごと戻る。適用済みの旧 migration は変更していない。
+回帰検証は `FlywayFromScratchMigrationTest`（`ShiftVersionBigintMigrationFixture`）が、既存行の移行・型 validate・
+境界値の更新・上限失敗時の全列保全・古い writer の拒否を実 MySQL で確かめる。
 
 #### `shift_schedules`
 
@@ -37,7 +49,7 @@
 | `request_deadline` | DATETIME | YES | NULL | 希望提出の締切日時（NULL = 管理者が手動で締め切る） |
 | `note` | TEXT | YES | NULL | 管理者からのメモ（希望収集時にメンバーに表示） |
 | `created_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
-| `published_at` | DATETIME | YES | NULL | 公開日時 |
+| `published_at` | DATETIME | YES | NULL | 最後に公開した日時。`status = PUBLISHED` のときは必須（CHECK 制約、下記）。公開後に ARCHIVED へ移っても保持する |
 | `published_by` | BIGINT UNSIGNED | YES | NULL | FK → users。ON DELETE SET NULL |
 | `is_reminder_sent` | BOOLEAN | NO | FALSE | 24h 前リマインド通知送信済みフラグ |
 | `is_reminder_sent_48h` | BOOLEAN | NO | FALSE | **【v2 新規】** 48h 前リマインド通知送信済みフラグ |
@@ -58,6 +70,7 @@ INDEX idx_shift_schedules_period (start_date, end_date)         -- 期間指定�
 **制約・備考**
 - `status` のライフサイクル: `DRAFT` → `COLLECTING`（希望収集開始）→ `ADJUSTING`（希望締切後、管理者調整中）→ `PUBLISHED`（確定・公開）→ `ARCHIVED`（期間終了後）
 - `COLLECTING` 状態の `shift_schedules` は同一チーム内で同時に複数存在可能（複数週分の希望を並行収集）
+- **公開日時の整合（CMP-260903-0659）**: `CONSTRAINT chk_shift_schedules_published_at CHECK (status <> 'PUBLISHED' OR published_at IS NOT NULL)`。片方向の不変条件であり、`published_at IS NOT NULL ⇒ PUBLISHED` は課さない（ARCHIVED は `published_at` を「公開を経たか」の手がかりとして残し、未公開シフトの可視性判定が参照する。`05_unpublished_visibility.md` §2.2(e)）。公開経路は `ShiftScheduleEntity#publish` だけで、status・`published_at`・`published_by` を同時に設定する。エンティティは `@PrePersist`/`@PreUpdate` で同じ条件を検査し、違反を DB 到達前に止める。導入時の既存違反行は status を変えずに `published_at = updated_at` で補った（`published_by` は NULL のまま）
 - 論理削除時: 親行を排他ロックし、壁時計から得た秒精度の同一削除日時を `shift_assignments` → `shift_requests` → `shift_slots` → 親 `shift_schedules` の固定4更新で設定する。全更新は同一トランザクションで、子更新の失敗時には親の更新SQLを実行せず全体をロールバックする。行・ID・業務値は保持し、通常読取では `@SQLRestriction` で非表示とする（CMP-260923-0953）。復元機能は設けない。
 - 子の作成・更新と親削除は親行の排他ロックで直列化する。削除コミット後の子追加を拒否し、削除途中の失敗は親子ともロールバックする。
 - 既存の削除済み親配下の子は移行時に親の `deleted_at` をコピーする。既に子へ削除日時が設定されている場合は保持する。件数を固定せず、ID・希望・割当状態・JSON・操作者を変更しない。
@@ -138,7 +151,7 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 
 メンバーのシフト希望。希望収集フェーズ（`COLLECTING`）中にメンバーが提出する。
 
-単独の希望取り下げは `delete_reason=WITHDRAWN` の論理削除、枠削除の連鎖は `SLOT_DELETED`、親削除の連鎖は `PARENT_DELETED` とする。本人履歴に復元表示するのは `PARENT_DELETED` だけである。`active_uq` 生成列を一意制約へ含めるため、取り下げ後は同じ希望を再提出できる。`ARCHIVED` 後30日経過の cleanup は削除理由を問わず物理削除する。
+単独の希望取り下げは `delete_reason=WITHDRAWN` の論理削除、シフト管理者による削除は `ADMIN_DELETED`、枠削除の連鎖は `SLOT_DELETED`、親削除の連鎖は `PARENT_DELETED` とする。本人履歴に復元表示するのは `PARENT_DELETED` だけである。`active_uq` 生成列を一意制約へ含めるため、取り下げ後は同じ希望を再提出できる。`ARCHIVED` 後30日経過の cleanup は削除理由を問わず物理削除する。
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
 |---------|---|------|-----------|------|
@@ -151,7 +164,10 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 | `note` | VARCHAR(200) | YES | NULL | 補足コメント（例: 「午後なら可」「早番希望」） |
 | `submitted_at` | DATETIME | NO | CURRENT_TIMESTAMP | 提出日時 |
 | `deleted_at` | DATETIME | YES | NULL | 論理削除日時 |
-| `delete_reason` | VARCHAR(20) | YES | NULL | `WITHDRAWN` / `PARENT_DELETED` / `SLOT_DELETED`。NULL は有効行 |
+| `input_source` | VARCHAR(20) | NO | `'SELF'` | **【CMP-261204-2259】** 誰が入力したか。`SELF`（本人・代理入力）/ `ADMIN`（シフト管理者の「管理者入力」）。CHECK 制約で2値に限定。本人が更新し直すと `SELF` に戻る |
+| `admin_input_by` | BIGINT UNSIGNED | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力したシフト管理者の users.id（ID参照・FK なし。退会者の物理削除時は NULL に戻す） |
+| `admin_input_at` | DATETIME | YES | NULL | **【CMP-261204-2259】** 最後に管理者入力した瞬間（UTC 格納。Entity・API は `Instant`。管理者の削除は生 SQL の `UTC_TIMESTAMP()` で書く） |
+| `delete_reason` | VARCHAR(20) | YES | NULL | `WITHDRAWN` / `ADMIN_DELETED`（シフト管理者が削除。CMP-261204-2259）/ `PARENT_DELETED` / `SLOT_DELETED`。NULL は有効行 |
 | `active_uq` | TINYINT（生成列） | YES | — | `IF(deleted_at IS NULL, 1, NULL)`。有効行だけ一意制約の対象にする |
 | `updated_at` | DATETIME | NO | CURRENT_TIMESTAMP ON UPDATE | |
 
@@ -160,7 +176,14 @@ INDEX idx_shift_slots_schedule_position (schedule_id, position_id, slot_date)  -
 UNIQUE KEY uq_sr_schedule_user_slot_active (schedule_id, user_id, slot_id_uq, slot_date_uq, active_uq)  -- 有効な同一希望の重複防止。削除後の再提出は許可
 INDEX idx_shift_requests_schedule_user (schedule_id, user_id)                       -- ユーザー別の希望一覧
 INDEX idx_shift_requests_schedule_date (schedule_id, slot_date)                     -- 日付別の希望集計
+INDEX idx_shift_requests_admin_input_by (admin_input_by)                             -- 退会者の物理削除時に参照を外す（CMP-261204-2259）
 ```
+
+**管理者入力（CMP-261204-2259 / `V286.20261206094414__add_admin_input_columns_to_shift_requests.sql`）**
+- シフト管理者（MANAGE_SHIFTS を持つ者）がメンバーの希望を入力・変更・削除すると `input_source='ADMIN'`・`admin_input_by`・`admin_input_at` を記録する。削除は `delete_reason='ADMIN_DELETED'` の論理削除（本人の履歴には出さない）
+- 自動割当は `input_source` を区別せず、本人の希望と同じ重みで扱う
+- 監査ログは `audit_logs`（`SHIFT_REQUEST_ADMIN_CREATED` / `SHIFT_REQUEST_ADMIN_UPDATED` / `SHIFT_REQUEST_ADMIN_DELETED`、metadata に `request_id` / `schedule_id` / `slot_id` / `slot_date` / `before_preference` / `after_preference`）、本人への通知は `notifications`（`notification_type='SHIFT_REQUEST_ADMIN_INPUT'`、`source_type='SHIFT_REQUEST'`、遷移先 `/my/shifts`）に残す
+- 列追加は旧版の読み取りと両立する（既定値 `SELF`。旧版は新列を読まない）。新しい列挙値 `ADMIN` / `ADMIN_DELETED` を旧版が読むと落ちるため、本番が構築された後に同種の変更を入れるときは `docs/development/persisted_enum_deployment.md` の二段階で出す（現時点で本番は未構築）
 
 **制約・備考**
 - `preference` は **v2 より5段階**:
@@ -234,7 +257,7 @@ INDEX idx_shift_swap_requests_target (target_user_id, status)         -- 【v2.1
 
 #### `shift_change_requests`【v2.1 新規】
 
-確定前（`DRAFT / COLLECTING / ADJUSTING`）のスケジュールに対する割当変更依頼（A-1 パターン）。メンバーが「この日の割当を変えてほしい」「この枠を別の人に」「この日付・スロットに移してほしい」等を、スケジュール作成者（= 管理者/副管理者）に対して依頼する。
+確定前（`COLLECTING / ADJUSTING`）のスケジュールに対する割当変更依頼（A-1 パターン。未公開の `DRAFT` は CMP-260905-1630 で対象外）。メンバーが「この日の割当を変えてほしい」「この枠を別の人に」「この日付・スロットに移してほしい」等を、スケジュール作成者（= 管理者/副管理者）に対して依頼する。
 
 公開後の交代依頼は `shift_swap_requests`、確定前の変更依頼は本テーブルと完全に分離する（ライフサイクル・承認フロー・影響先が異なるため）。
 
@@ -269,8 +292,8 @@ INDEX idx_shift_change_requests_type (schedule_id, request_type, status)        
 - **CHECK 制約**:
   - `CHECK (request_type IN ('SWAP_SELF','CHANGE_DATE','CHANGE_SLOT','CANCEL_SELF','OTHER'))`
   - `CHECK (status IN ('OPEN','ACCEPTED','REJECTED','WITHDRAWN'))`
-- **受付対象ステータス**: 対象スケジュールの `status` が `DRAFT / COLLECTING / ADJUSTING` のいずれかである場合のみ新規作成可能。`PUBLISHED / ARCHIVED` は `shift_swap_requests`（交代）の管轄となるため、本テーブルでは受け付けない（Service 層で 409 Conflict）
-- **提出可能期間**: `shift_schedules.status` が `PUBLISHED` に遷移するまで提出可能。`request_deadline`（希望提出締切）とは別軸で、あくまで公開前ならいつでも変更依頼を出せる
+- **受付対象ステータス**: 対象スケジュールの `status` が `COLLECTING / ADJUSTING` のいずれかである場合のみ新規作成可能。`PUBLISHED / ARCHIVED` は `shift_swap_requests`（交代）の管轄となるため、本テーブルでは受け付けない（Service 層で 409 Conflict）。`DRAFT` は未公開のシフト表で一般メンバーには存在ごと隠すため受け付けない（CMP-260905-1630。閲覧権限の無い人には認可ファサードが不在と同じ 404 `SHIFT_001` を先に返し、閲覧権限のある管理者の形には 409）。既に未公開のシフト表に残っている依頼の扱いは [05_unpublished_visibility.md §3.7](05_unpublished_visibility.md#37-参照系の未公開存在秘匿cmp-260905-1630)
+- **提出可能期間**: `shift_schedules.status` が `COLLECTING` または `ADJUSTING` の間だけ提出可能（`DRAFT` は CMP-260905-1630 で受付外、`PUBLISHED` 以降は交代の管轄）。`request_deadline`（希望提出締切）とは別軸で、この 2 状態の間なら締切後でも変更依頼を出せる
 - **ステータスライフサイクル**:
   - `OPEN` → `ACCEPTED`（管理者が実際にスロットを手動修正して受諾）
   - `OPEN` → `REJECTED`（管理者が理由付きで却下）
@@ -347,9 +370,10 @@ INDEX idx_hourly_rates_team (team_id, user_id)                                 -
 
 **制約・備考**
 - 時給は履歴管理。改定時は新しい `effective_from` のレコードを追加し、過去の時給は保持（過去シフトの給与概算に使用）
+- 時給履歴は、同一適用開始日の登録による訂正を行う。時給設定を削除する画面や API は提供しない（CMP-261014-1423）
 - 現在の時給 = `effective_from <= TODAY` の最新レコード
 - 時給の閲覧権限: **本人 + ADMIN / DEPUTY_ADMIN（MANAGE_SHIFTS）のみ**。他メンバーの時給は非公開
-- 時給の登録・同日訂正: 当該チームの **ADMIN / DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN の既存例外は維持する（CMP-261021-0659。閲覧権限とは分離）
+- 時給の登録・同日訂正: 当該チームの **ADMIN / MANAGE_SHIFTS 付き DEPUTY_ADMIN** に限定し、対象メンバーの在籍を確認する。一般メンバーは本人の時給も変更できない。SYSTEM_ADMIN は特別扱いしない（CMP-261125-2114 で既存例外を廃止。CMP-261021-0659 で閲覧権限とは分離済み）
 - 時給未設定のメンバーには給与概算を表示しない（`null` として返却）
 - 給与概算の計算: スロットの勤務時間（hours）× 適用時給。深夜跨ぎスロットの勤務時間は実時間で計算
 

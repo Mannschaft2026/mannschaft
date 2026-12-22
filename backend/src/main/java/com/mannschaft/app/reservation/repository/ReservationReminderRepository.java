@@ -53,6 +53,16 @@ public interface ReservationReminderRepository extends JpaRepository<Reservation
     int releaseClaim(@Param("id") Long id, @Param("claimedAt") LocalDateTime claimedAt);
 
     /**
+     * PENDING のリマインダーを送らずに取り消す（PENDING → CANCELLED。枠開始を過ぎた古いリマインド用）。
+     *
+     * <p>{@code WHERE status = PENDING} のため、先取り済み（SENT）や取消済みの行は動かさない。戻り値が 1 のときだけ取消。</p>
+     */
+    @Modifying
+    @Query("UPDATE ReservationReminderEntity r SET r.status = com.mannschaft.app.reservation.ReminderStatus.CANCELLED "
+            + "WHERE r.id = :id AND r.status = com.mannschaft.app.reservation.ReminderStatus.PENDING")
+    int cancelPending(@Param("id") Long id);
+
+    /**
      * 予約IDに紐付くリマインダー数を取得する。
      */
     long countByReservationId(Long reservationId);

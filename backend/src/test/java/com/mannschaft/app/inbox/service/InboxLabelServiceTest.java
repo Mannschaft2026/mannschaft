@@ -66,7 +66,9 @@ class InboxLabelServiceTest {
     @BeforeEach
     void wireService() {
         service = new InboxLabelService(labelRepository, labelLinkRepository,
-                new InboxAccessGuard(labelRepository, visibilityChecker));
+                new InboxAccessGuard(labelRepository, visibilityChecker,
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.notification.service.NotificationExtendedScopeGate.class)));
     }
 
     private NotificationLabelEntity label(UUID id, Long userId, String name) {

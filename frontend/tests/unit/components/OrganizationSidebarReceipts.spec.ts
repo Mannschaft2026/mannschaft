@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { ref, computed } from 'vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { scopeRouteMountOptions, warmUpScopeRoute } from '../helpers/scopeRoute'
 
 /**
  * CMP-260907-0851 組織サイドバーの領収書導線のユニットテスト。
@@ -44,8 +47,11 @@ vi.mock('~/composables/useModuleApi', () => ({
 
 const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue')).default
 
+// /admin/* 項目は current を部品のスコープへ揃えてから出す。揃える書き込みはルートがそのスコープのときだけなので、ログイン済みでスコープのページに載せる（CMP-260902-1016 AC-7）。
+beforeAll(warmUpScopeRoute, 30000)
+
 async function mountSidebar() {
-  const wrapper = await mountSuspended(OrganizationSidebar, { props: { orgId: 'my-org' } })
+  const wrapper = await mountSuspended(OrganizationSidebar, { ...scopeRouteMountOptions('organization', 'my-org'), props: { orgId: 'my-org' } })
   // onMounted 内のモジュール取得完了を待つ。
   await new Promise(resolve => setTimeout(resolve, 0))
   await wrapper.vm.$nextTick()
@@ -53,11 +59,16 @@ async function mountSidebar() {
 }
 
 function receiptLinks(html: string): string[] {
-  return ['/admin/receipts', '/admin/receipt-settings'].filter(p => html.includes(`href="${p}"`))
+  // リンクは対象スコープをクエリで運ぶ（AC-7 Codex再検分P1）。出ているかどうかはクエリの有無を問わず数える。
+  return ['/admin/receipts', '/admin/receipt-settings'].filter(p => html.includes(`href="${p}"`) || html.includes(`href="${p}?`))
 }
 
 describe('OrganizationSidebar 領収書導線', () => {
   beforeEach(() => {
+    // 先行リリースの閉鎖（A4-2。CMP-261201-2347）は開にして従来の導線を検証する（閉鎖中は useRouteAvailability の spec で検証）。
+    useFeatureFlagStore().closureState = 'open'
+    // /admin/* 項目は数値スコープ ID（所属一覧から slug で解決）が確定してから出る（CMP-260902-1016）。
+    useOrganizationStore().myOrganizations = [{ id: 201, slug: 'my-org', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 }]
     vi.clearAllMocks()
     roleName.value = 'ADMIN'
     enabledModules.value = [{ moduleSlug: 'payment', isEnabled: true }]
@@ -69,6 +80,8 @@ describe('OrganizationSidebar 領収書導線', () => {
       '/admin/receipt-settings',
       '/admin/receipts',
     ])
+    expect(wrapper.html()).toContain('href="/admin/receipts?scope=organizations&amp;scopeId=201"')
+    expect(wrapper.html()).toContain('href="/admin/receipt-settings?scope=organizations&amp;scopeId=201"')
   })
 
   it('ORG-SB-RCP-002: payment 無効なら領収書リンクは出ない', async () => {

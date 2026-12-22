@@ -240,6 +240,28 @@ async function visibilityDialog(entityType: 'team' | 'organization', visible = t
   })
 }
 
+describe('チーム作成のサポーターヘルプ', () => {
+  it('フォームを送信せず説明を開閉できる', async () => {
+    const wrapper = await visibilityDialog('team')
+    const help = wrapper.get('[data-testid="entity-create-supporter-help"]')
+    const dialog = '[data-testid="entity-create-supporter-help-dialog"]'
+
+    expect(wrapper.find(dialog).exists()).toBe(false)
+    await help.trigger('click')
+    expect(help.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get(dialog).text()).toContain('entity_create.supporter_help_description')
+    await wrapper.get(dialog).get('button').trigger('click')
+    expect(wrapper.find(dialog).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="entity-create-submit"]').exists()).toBe(true)
+    expect(apiMock).not.toHaveBeenCalled()
+  })
+
+  it('組織作成のフォームにはチーム用の説明を表示しない', async () => {
+    const wrapper = await visibilityDialog('organization')
+    expect(wrapper.find('[data-testid="entity-create-supporter-help"]').exists()).toBe(false)
+  })
+})
+
 describe('EntityCreateDialog 公開範囲の API 契約', () => {
   it('組織専用の非公開ラベルを描画し PRIVATE を送信する', async () => {
     apiMock.mockResolvedValue({ data: { id: '20', name: 'x', slug: 'x' } })
@@ -386,5 +408,15 @@ describe('EntityCreateDialog 組織作成の公開範囲とエラー表示 (CMP-
     const forAttr = wrapper.get('[data-testid="entity-create-supporter-label"]').attributes('for')
     expect(forAttr).toBeTruthy()
     expect(wrapper.find(`input[id="${forAttr}"]`).exists()).toBe(true)
+  })
+})
+
+describe('作成フォームの翻訳', () => {
+  it.each(['team', 'organization'] as const)('%s の作成フォームに翻訳を適用する', async (entityType) => {
+    const wrapper = await mountSuspended(EntityCreateDialog, { props: { visible: true, entityType }, global: { stubs } })
+    expect(wrapper.text()).toContain('entity_create.name')
+    expect(wrapper.text()).toContain('entity_create.genre')
+    expect(wrapper.text()).toContain('button.cancel')
+    expect(wrapper.text()).not.toContain('名前（カナ）')
   })
 })

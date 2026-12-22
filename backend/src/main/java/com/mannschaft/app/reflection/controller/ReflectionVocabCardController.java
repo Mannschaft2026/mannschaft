@@ -2,6 +2,7 @@ package com.mannschaft.app.reflection.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.reflection.ReflectionSourceType;
 import com.mannschaft.app.reflection.dto.ReflectionVocabCardsResponse;
@@ -26,6 +27,7 @@ import java.util.UUID;
  * <p>{@code GET /api/v1/me/reflections/cards}。認証必須＋本人スコープ。指定期間内の本人エントリの
  * TERM_CARD カードを横断抽出して返す（{@code recall_attempts} 非書込・閲覧専用）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/reflections/cards")
 @Tag(name = "振り返り単語帳", description = "F06.5 Phase 4 期間横断 単語帳ビュー")

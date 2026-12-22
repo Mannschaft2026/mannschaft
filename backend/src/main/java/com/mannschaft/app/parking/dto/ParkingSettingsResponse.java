@@ -17,4 +17,6 @@ public class ParkingSettingsResponse {
     private final Integer maxVisitorReservationsPerDay;
     private final Integer visitorReservationMaxDaysAhead;
     private final Boolean visitorReservationRequiresApproval;
+    /** 来場者予約のチェックイン・完了を予約者本人にも許可するか（CMP-261209-0440。未作成時は true）。 */
+    private final Boolean visitorSelfCheckInAllowed;
 }

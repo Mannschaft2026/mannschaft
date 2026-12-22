@@ -5,6 +5,7 @@ import com.mannschaft.app.proxyvote.dto.AttendanceResponse;
 import com.mannschaft.app.proxyvote.dto.DelegateRequest;
 import com.mannschaft.app.proxyvote.dto.DelegationResponse;
 import com.mannschaft.app.proxyvote.dto.ReviewDelegationRequest;
+import com.mannschaft.app.proxyvote.service.ProxyVoteAccessGuard;
 import com.mannschaft.app.proxyvote.service.ProxyDelegationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ProxyDelegationController {
 
     private final ProxyDelegationService delegationService;
+    private final ProxyVoteAccessGuard accessGuard;
 
 
     /**
@@ -41,6 +43,7 @@ public class ProxyDelegationController {
     @Operation(summary = "委任状提出")
     public ResponseEntity<ApiResponse<DelegationResponse>> delegate(
             @PathVariable Long id, @RequestBody DelegateRequest request) {
+        accessGuard.requireSessionContentAccess(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.of(delegationService.delegate(id, request, SecurityUtils.getCurrentUserId())));
     }
@@ -51,6 +54,7 @@ public class ProxyDelegationController {
     @DeleteMapping("/{id}/delegate")
     @Operation(summary = "委任状取り下げ")
     public ResponseEntity<Void> cancelDelegation(@PathVariable Long id) {
+        accessGuard.requireSessionContentAccess(id, SecurityUtils.getCurrentUserId());
         delegationService.cancelDelegation(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
@@ -72,6 +76,7 @@ public class ProxyDelegationController {
     @GetMapping("/{id}/attendance")
     @Operation(summary = "出席・委任状況")
     public ResponseEntity<ApiResponse<AttendanceResponse>> getAttendance(@PathVariable Long id) {
+        accessGuard.requireSessionContentAccess(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(
                 delegationService.getAttendance(id, SecurityUtils.getCurrentUserId())));
     }

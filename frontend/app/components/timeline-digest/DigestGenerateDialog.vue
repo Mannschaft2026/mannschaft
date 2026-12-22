@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
 import type { AiQuotaResponse } from '~/types/timeline-digest'
 
 const props = defineProps<{
   visible: boolean
   scopeType: 'ORGANIZATION' | 'TEAM'
-  scopeId: string
+  scopeId: number
 }>()
 
 const emit = defineEmits<{
@@ -26,6 +27,17 @@ const form = ref({
   digestStyle: 'SUMMARY',
   customPromptSuffix: '',
 })
+
+const {
+  invalid: startDateInvalid,
+  listeners: startDateListeners,
+  reset: resetStartDateValidation,
+} = useDatePickerManualValidation('yy/mm/dd')
+const {
+  invalid: endDateInvalid,
+  listeners: endDateListeners,
+  reset: resetEndDateValidation,
+} = useDatePickerManualValidation('yy/mm/dd')
 
 const quota = ref<AiQuotaResponse>({
   enabled: true,
@@ -67,7 +79,7 @@ function validate(): boolean {
 }
 
 async function submit() {
-  if (!validate()) return
+  if (startDateInvalid.value || endDateInvalid.value || !validate()) return
   submitting.value = true
   try {
     const res = await generateDigest({
@@ -97,6 +109,8 @@ async function submit() {
 }
 
 function resetForm() {
+  resetStartDateValidation()
+  resetEndDateValidation()
   form.value = {
     periodStart: null,
     periodEnd: null,
@@ -110,6 +124,8 @@ function onHide() {
   emit('update:visible', false)
   resetForm()
 }
+const digestPeriodStartDescription = datePickerInputDescription('digest-period-start-error')
+const digestPeriodEndDescription = datePickerInputDescription('digest-period-end-error')
 </script>
 
 <template>
@@ -126,31 +142,49 @@ function onHide() {
       </Message>
 
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">{{ $t('timeline_digest.label_period_start') }} <span class="text-red-500">*</span></label>
+        <label class="text-sm font-medium"
+          >{{ $t('timeline_digest.label_period_start') }} <span class="text-red-500">*</span></label
+        >
         <DatePicker
           v-model="form.periodStart"
           date-format="yy/mm/dd"
           :placeholder="$t('timeline_digest.placeholder_period_start')"
           class="w-full"
           show-icon
+          :invalid="startDateInvalid"
+          :pt="digestPeriodStartDescription"
+          v-on="startDateListeners"
         />
+        <small v-if="startDateInvalid" id="digest-period-start-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
         <small v-if="errors.periodStart" class="text-red-500">{{ errors.periodStart }}</small>
       </div>
 
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">{{ $t('timeline_digest.label_period_end') }} <span class="text-red-500">*</span></label>
+        <label class="text-sm font-medium"
+          >{{ $t('timeline_digest.label_period_end') }} <span class="text-red-500">*</span></label
+        >
         <DatePicker
           v-model="form.periodEnd"
           date-format="yy/mm/dd"
           :placeholder="$t('timeline_digest.placeholder_period_end')"
           class="w-full"
           show-icon
+          :invalid="endDateInvalid"
+          :pt="digestPeriodEndDescription"
+          v-on="endDateListeners"
         />
+        <small v-if="endDateInvalid" id="digest-period-end-error" class="text-sm text-red-600" role="alert">
+          {{ $t('common.dateInputInvalid') }}
+        </small>
         <small v-if="errors.periodEnd" class="text-red-500">{{ errors.periodEnd }}</small>
       </div>
 
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">{{ $t('timeline_digest.label_digest_style') }} <span class="text-red-500">*</span></label>
+        <label class="text-sm font-medium"
+          >{{ $t('timeline_digest.label_digest_style') }} <span class="text-red-500">*</span></label
+        >
         <Select
           v-model="form.digestStyle"
           :options="styleOptions"

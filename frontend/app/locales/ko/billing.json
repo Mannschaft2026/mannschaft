@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "패키지 관리",
+      "notice": "패키지 판매는 현재 보류 중입니다.",
+      "billingLink": "요금제 및 기능 관리",
+      "priceRevisionsLink": "가격 개정 관리"
+    },
     "plans": {
       "title": "요금 플랜",
       "subtitle": "필요한 기능만 선택할 수 있습니다. 베타 기간 중에는 모두 무료로 체험하실 수 있습니다.",
@@ -113,6 +119,7 @@
       "activeContract": "계약 중인 플랜",
       "addons": "애드온",
       "entitledFeatures": "이용 가능한 기능",
+      "noEntitledFeatures": "표시할 수 있는 이용 가능 기능이 없습니다.",
       "noContract": "계약 중인 플랜이 없습니다 (프리)",
       "noAddons": "계약 중인 애드온이 없습니다",
       "contractedAt": "계약일: {date}",
@@ -126,6 +133,7 @@
       "cancelSuccessFree": "해지했습니다. 대상 기능은 즉시 사용할 수 없게 됩니다",
       "cancelSuccessPaid": "해지 절차가 완료되었습니다. {date}까지 계속 이용하실 수 있습니다",
       "cancelError": "해지에 실패했습니다",
+      "cancelReservedTitle": "해지 예약됨",
       "cancelReservationTitle": "해지를 예약하시겠습니까?",
       "cancelReservationBody": "{endDate}까지 이용할 수 있습니다. {nextBillingDate} 이후에는 청구되지 않습니다.",
       "resumeCancelCta": "해지 예약 취소",
@@ -182,6 +190,18 @@
         "betaGrant": {
           "title": "베타 혜택과의 차이",
           "body": "「베타 혜택」 배지가 붙은 기능은 운영 측에서 부여한 것입니다. 직접 계약한 플랜·애드온과는 별개로 유효 기한이 설정되어 있을 수 있습니다."
+        }
+      },
+      "pendingCancellation": {
+        "target": "변경할 플랜: {plan}",
+        "action": "이 플랜 변경 취소",
+        "confirm": "{plan} 플랜으로의 변경을 취소하시겠습니까? 현재 플랜과 혜택은 유지됩니다.",
+        "status": {
+          "PROCESSING": "취소를 처리하고 있습니다. 상태가 바뀌지 않으면 페이지를 새로 고침하세요.",
+          "CANCELLED": "플랜 변경이 취소되었습니다.",
+          "PAID": "결제가 완료되었습니다. 계약의 최신 상태를 확인하세요.",
+          "EXPIRED": "플랜 변경이 만료되었습니다.",
+          "RETRY_REQUIRED": "취소를 다시 시도해 주세요."
         }
       }
     },
@@ -323,6 +343,30 @@
         "load": "베타 혜택 정보를 가져오지 못했습니다"
       }
     },
+    "scopePriceReconcile": {
+      "title": "계약 요금 확인",
+      "loading": "불러오는 중…",
+      "loadError": "요금 확인 정보를 불러오지 못했습니다.",
+      "retry": "다시 불러오기",
+      "notice": "계약 요금 정보를 확인해야 합니다.",
+      "details": "확인하기",
+      "notFound": "대상을 찾을 수 없습니다. 이미 확인이 완료되었을 수 있습니다.",
+      "detailError": "요금 정보를 확인하지 못했습니다. 다시 시도해 주세요.",
+      "appAmount": "앱 계약에 저장된 단가",
+      "stripeAmount": "Stripe 구독에서 확인한 단가",
+      "observedAt": "Stripe 확인 시각",
+      "checkedAt": "마지막 대조 시각",
+      "unverified": "미확인",
+      "stopped": "이 대상의 신규 계약과 이 계약의 플랜 변경이 일시 중지되었습니다.",
+      "step1": "계약 내용과 앱에 저장된 단가를 확인해 주세요.",
+      "step2": "Stripe 계약 가격을 확인하고 필요한 수정은 Stripe를 사용할 권한이 있는 담당자에게 요청해 주세요.",
+      "step3": "수정 후 「다시 대조」를 눌러 주세요. 계약 요금 정보가 일치하면 중지가 해제됩니다.",
+      "step4": "중지 해제 후 새 가격을 적용하려면 일반 플랜 변경에서 내용을 확인하고 진행해 주세요.",
+      "reconcile": "다시 대조",
+      "resultHELD": "계약의 요금 정보가 일치하지 않아 중지가 유지됩니다.",
+      "resultRECOVERED": "계약의 요금 정보가 일치하여 접수가 자동으로 재개되었습니다.",
+      "resultUNVERIFIED": "계약의 요금 정보를 확인할 수 없어 중지가 유지됩니다."
+    },
     "admin": {
       "title": "과금 마스터 관리",
       "tabs": {
@@ -331,6 +375,35 @@
         "priceBands": "인원 밴드",
         "grants": "수동 부여",
         "contracts": "계약 통합 검색"
+      },
+      "priceReconcile": {
+        "title": "요금 확인 대기",
+        "loadError": "목록을 불러오지 못했습니다.",
+        "retry": "다시 불러오기",
+        "empty": "요금 확인을 기다리는 계약이 없습니다.",
+        "contractId": "계약 ID",
+        "product": "상품",
+        "checkedAt": "확인 일시",
+        "details": "상세",
+        "loading": "불러오는 중…",
+        "notFound": "계약을 찾을 수 없습니다. 이미 복구되었을 수 있습니다.",
+        "detailError": "처리에 실패했습니다. 다시 시도해 주세요.",
+        "explanation": "앱에 저장된 금액과 Stripe에 등록된 금액이 다르거나 확인되지 않은 계약입니다.",
+        "scope": "대상",
+        "expected": "앱 저장 금액",
+        "observed": "Stripe 등록 금액",
+        "unverified": "미확인",
+        "stopped": "이 대상의 신규 계약과 이 계약의 플랜 변경이 일시 중지되었습니다.",
+        "instructions": "신청 당시의 계약 내용과 Stripe의 계약 가격을 대조하고 필요한 수정을 마친 후 「다시 대조」를 눌러 주세요. 양쪽 계약 정보가 일치하면 접수를 재개합니다.",
+        "reconcile": "다시 대조",
+        "resultRECOVERED": "계약의 요금 정보가 일치하여 접수가 자동으로 재개되었습니다.",
+        "resultHELD": "계약의 요금 정보가 일치하지 않아 중지가 유지됩니다.",
+        "resultUNVERIFIED": "계약의 요금 정보를 확인할 수 없어 중지가 유지됩니다.",
+        "reason": "사유",
+        "reasonItemNotFound": "가격 항목을 찾을 수 없습니다",
+        "reasonItemAmbiguous": "가격 항목이 여러 개입니다",
+        "reasonItemMismatch": "가격 정보가 일치하지 않습니다",
+        "reasonUnknown": "사유를 확인해 주세요"
       },
       "priceWarning": "가격을 설정하면 이후 신규 계약은 결제가 필수가 됩니다",
       "plansTab": {
@@ -428,6 +501,8 @@
       "generic": "처리에 실패했습니다. 잠시 후 다시 시도해 주세요"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "일치하는 Stripe 가격을 찾지 못했습니다. 상품과 가격을 확인한 후 이 화면에서 준비를 다시 시도하세요.",
+      "todoAttributeMismatch": "Stripe 가격 정보가 일치하지 않습니다. 금액, 통화, 세금, 청구 주기를 확인하고 올바른 가격을 준비한 후 다시 시도하세요.",
       "createTitle": "가격 개정 생성",
       "listTitle": "가격 개정 목록",
       "detailTitle": "가격 개정 상세",
@@ -462,7 +537,8 @@
       "cancelSuccess": "가격 개정을 취소했습니다",
       "taxPreviewTitle": "세액 미리보기 (확정 전 확인)",
       "errorOverlap": "유효 기간이 기존 가격 개정과 겹칩니다",
-      "errorFutureExists": "이미 미래 일정의 가격 개정이 존재합니다 (동시에 1건까지)",
+      "errorFutureExists": "이 날짜와 시간에는 가격 개정을 추가할 수 없습니다. 기존 예약을 확인하세요.",
+      "errorReservationOrder": "앞선 가격 개정을 먼저 확정하거나 취소하세요. 이미 확정된 예약보다 앞선 일정에는 추가할 수 없습니다.",
       "errorLockVersionConflict": "다른 작업으로 인해 업데이트되었습니다. 화면을 다시 불러와 주세요",
       "errorStateConflict": "현재 상태에서는 이 작업을 실행할 수 없습니다",
       "errorInvalidTaxCode": "지정된 세금 코드는 사용할 수 없습니다",
@@ -503,6 +579,25 @@
       "loadOptionsFailed": "상품 키와 세금 코드 선택지를 불러오지 못했습니다",
       "errorInvalidTaxRate": "세율은 0~100% 범위에서 소수점 둘째 자리까지 입력하세요",
       "taxCodeEnabled": "사용"
+    },
+    "pricing": {
+      "title": "요금제",
+      "description": "Mannschaft 요금제입니다. 월 요금은 세금 포함으로 표시되며 언제든지 해지할 수 있습니다.",
+      "heading": "요금제",
+      "scopeLabel": "대상",
+      "scopeUser": "개인",
+      "scopeTeam": "팀",
+      "scopeOrg": "조직",
+      "quoteRequired": "로그인 후 해당 팀/조직의 확정 견적이 표시됩니다",
+      "comingSoon": "준비 중",
+      "free": "무료",
+      "taxIncluded": "세금 포함",
+      "taxBreakdown": "(세금 제외 {excl} + {taxName} {tax}, 세율 {rate}%)",
+      "loadError": "요금을 불러오지 못했습니다",
+      "retry": "다시 시도",
+      "addonsHeading": "개별로 추가할 수 있는 기능(애드온)",
+      "register": "무료로 시작하기",
+      "login": "로그인"
     }
   }
 }

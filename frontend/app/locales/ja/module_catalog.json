@@ -1,0 +1,172 @@
+{
+  "module_catalog": {
+    "qr_membership": {
+      "name": "QR会員証",
+      "description": "QRコード会員証発行"
+    },
+    "payment": {
+      "name": "決済",
+      "description": "オンライン決済・集金（領収書発行を含む）"
+    },
+    "reservation": {
+      "name": "予約管理",
+      "description": "施設・サービス予約"
+    },
+    "service_record": {
+      "name": "サービス記録",
+      "description": "施術・サービス履歴管理"
+    },
+    "equipment": {
+      "name": "備品管理",
+      "description": "備品・設備管理"
+    },
+    "gallery": {
+      "name": "ギャラリー",
+      "description": "写真・動画ギャラリー"
+    },
+    "shift": {
+      "name": "シフト管理",
+      "description": "シフト作成・管理"
+    },
+    "voting": {
+      "name": "投票",
+      "description": "投票・アンケート集計（代理投票・委任状を含む）"
+    },
+    "resident_register": {
+      "name": "住民台帳",
+      "description": "住民・会員台帳管理"
+    },
+    "parking": {
+      "name": "駐車場管理",
+      "description": "駐車場割当・管理"
+    },
+    "medical_record": {
+      "name": "カルテ管理",
+      "description": "医療・施術カルテ"
+    },
+    "gamification": {
+      "name": "ゲーミフィケーション",
+      "description": "ポイント・バッジ・ランキング機能"
+    },
+    "knowledge_base": {
+      "name": "ナレッジベース",
+      "description": "ナレッジベース・Wiki機能・FAQ"
+    },
+    "incident_management": {
+      "name": "インシデント・メンテナンス管理",
+      "description": "インシデント管理・メンテナンススケジュール機能"
+    },
+    "webhook_api": {
+      "name": "Webhook/外部API連携",
+      "description": "外部サービスとのWebhook連携・APIキー管理機能"
+    },
+    "digital_signage": {
+      "name": "デジタルサイネージ",
+      "description": "デジタルサイネージ管理機能"
+    },
+    "multilingual_content": {
+      "name": "多言語コンテンツ",
+      "description": "多言語コンテンツ管理・翻訳機能"
+    },
+    "property_history": {
+      "name": "物件履歴台帳",
+      "description": "マンション・施設の改修・修繕・事故・点検履歴を時系列で管理"
+    },
+    "real_estate_disclosure": {
+      "name": "重要事項説明書出力",
+      "description": "マンション売買時の重要事項説明書をPDF/Excel/Wordで出力"
+    },
+    "repair_longterm_plan": {
+      "name": "修繕長期計画ダッシュボード",
+      "description": "マンション修繕の長期計画・積立金シミュレーション・相見積もりカンバン・申し送り PDF を統合管理"
+    },
+    "village": {
+      "name": "村",
+      "description": "組織・チームの垣根を越える横断コミュニティ（F17.1）"
+    },
+    "tournament": {
+      "name": "大会・トーナメント",
+      "description": "大会・トーナメントの運営管理"
+    },
+    "event": {
+      "name": "イベント",
+      "description": "イベントの企画・運営・参加管理"
+    },
+    "budget": {
+      "name": "予算管理",
+      "description": "予算計画・執行・実績管理"
+    },
+    "school_attendance": {
+      "name": "出欠・学校管理",
+      "description": "出欠・学校生活の管理"
+    },
+    "timetable": {
+      "name": "時間割",
+      "description": "時間割の作成・管理"
+    },
+    "recruitment": {
+      "name": "募集・応募",
+      "description": "メンバー・参加者の募集と応募管理"
+    },
+    "job_matching": {
+      "name": "求人・バイトマッチング",
+      "description": "求人情報の掲載と応募者マッチング"
+    },
+    "committee": {
+      "name": "委員会",
+      "description": "委員会・役員会の運営管理"
+    },
+    "promotion": {
+      "name": "プロモーション・クーポン",
+      "description": "クーポン・キャンペーンの配信管理"
+    },
+    "point_card": {
+      "name": "ポイントカード",
+      "description": "ポイントカードの発行と付与管理"
+    },
+    "blog_cms": {
+      "name": "ブログ・CMS",
+      "description": "ブログ記事・コンテンツの作成と公開"
+    },
+    "memo": {
+      "name": "メモ",
+      "description": "メモ・クイックノートの記録"
+    },
+    "contact": {
+      "name": "連絡先・問い合わせ",
+      "description": "連絡先管理と問い合わせ受付"
+    },
+    "social": {
+      "name": "ソーシャル",
+      "description": "フォロー・タイムライン等のソーシャル機能"
+    },
+    "reflection": {
+      "name": "ふりかえり",
+      "description": "活動のふりかえり記録"
+    },
+    "family": {
+      "name": "家族・世帯",
+      "description": "家族・世帯メンバーの管理"
+    },
+    "succession": {
+      "name": "事業承継",
+      "description": "事業承継の計画・手続き管理"
+    },
+    "market": {
+      "name": "マーケット",
+      "description": "商品の出品・売買管理"
+    },
+    "form": {
+      "name": "帳票・申請フォーム",
+      "description": "帳票・申請フォームの作成と受付"
+    },
+    "workflow": {
+      "name": "申請承認ワークフロー",
+      "description": "汎用の申請・承認ワークフロー"
+    },
+    "ticket": {
+      "name": "回数券・チケット販売",
+      "description": "回数券・チケットの販売と利用管理"
+    }
+  }
+}

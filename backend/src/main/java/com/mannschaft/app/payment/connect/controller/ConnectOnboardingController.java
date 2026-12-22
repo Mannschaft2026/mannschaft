@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.connect.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.connect.ConnectAccountService;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.connect.dto.ConnectStatusResponse;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>エンドポイント数: 2（POST onboarding-link / GET status）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/connect")
 @Tag(name = "謝礼決済 Connect", description = "F22.1 Connect onboarding / 状態照会")

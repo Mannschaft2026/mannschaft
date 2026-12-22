@@ -262,8 +262,8 @@ setReloadFn(() => { void load() })
       role="status"
       data-testid="corkboard-realtime-stopped"
     >
-      <i :class="realtimeState === 'DENIED' ? 'pi pi-lock' : 'pi pi-sign-in'" class="mt-0.5" />
-      <span>{{ realtimeState === 'DENIED' ? t('corkboard.ws.denied') : t('corkboard.ws.unauthenticated') }}</span>
+      <i :class="realtimeState === 'DENIED' ? 'pi pi-lock' : realtimeState === 'CLOSED' ? 'pi pi-ban' : 'pi pi-sign-in'" class="mt-0.5" />
+      <span>{{ realtimeState === 'DENIED' ? t('corkboard.ws.denied') : realtimeState === 'CLOSED' ? t('corkboard.ws.closed') : t('corkboard.ws.unauthenticated') }}</span>
     </div>
 
     <!-- ローディング -->

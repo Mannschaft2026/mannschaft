@@ -31,6 +31,25 @@
     "create": {
       "button": "募集を作成"
     },
+    "received": {
+      "title": "受信応募",
+      "requests": "自チームの募集",
+      "empty": "募集がありません",
+      "emptyProposals": "応募はありません",
+      "proposalCount": "応募 {count} 件",
+      "venue": "会場候補",
+      "status": { "PENDING": "保留中", "ACCEPTED": "承諾済み", "REJECTED": "拒否済み", "CANCELLED": "キャンセル済み", "WITHDRAWN": "取下げ済み" },
+      "accept": "承諾",
+      "reject": "拒否",
+      "cancel": "キャンセル",
+      "acceptConfirmTitle": "応募を承諾しますか？",
+      "acceptConfirmBody": "この応募を承諾すると、同じ募集の他の応募は拒否されます。",
+      "accepted": "応募を承諾しました",
+      "rejected": "応募を拒否しました",
+      "loadFailed": "受信応募の取得に失敗しました",
+      "updateFailed": "応募の更新に失敗しました",
+      "notFound": "対象の募集または応募は見つかりません"
+    },
     "guide": {
       "title": "対戦・交流を探す — 使い方",
       "browse": {

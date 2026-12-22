@@ -128,20 +128,16 @@ class TeamOrgMembershipPersonalDataIT extends TeamAffiliationItSupport {
         return rows;
     }
 
-    /** いずれかの要素が、加盟 ID・チーム ID・組織 ID を数値として（どこかのキーで）揃って持つか。 */
+    /**
+     * いずれかの要素が、加盟 ID・チーム ID・組織 ID をそれぞれ決まったキー（membershipId・teamId・organizationId）で
+     * 持つか。auto_increment の ID は teams・organizations・team_org_memberships で空間が別なので、数値が値として
+     * 偶然一致しうる（例: 別行の membershipId が、この行の teamId と同じ値）。キーを区別せず数値の有無だけを見ると
+     * 「関わっていない行は入らない」の検査が偶然の一致で落ちるため、キー名で照合する。
+     */
     private boolean containsMembership(List<JsonNode> rows, long membershipId, long teamId, long orgId) {
-        return rows.stream().anyMatch(row -> {
-            List<Long> numbers = new ArrayList<>();
-            collectNumbers(row, numbers);
-            return numbers.contains(membershipId) && numbers.contains(teamId) && numbers.contains(orgId);
-        });
-    }
-
-    private static void collectNumbers(JsonNode node, List<Long> out) {
-        if (node.isNumber()) {
-            out.add(node.asLong());
-        } else if (node.isContainerNode()) {
-            node.forEach(child -> collectNumbers(child, out));
-        }
+        return rows.stream().anyMatch(row ->
+                row.path("membershipId").asLong(-1) == membershipId
+                        && row.path("teamId").asLong(-1) == teamId
+                        && row.path("organizationId").asLong(-1) == orgId);
     }
 }

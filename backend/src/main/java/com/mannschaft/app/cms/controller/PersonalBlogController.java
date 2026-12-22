@@ -6,8 +6,6 @@ import com.mannschaft.app.cms.dto.BlogSettingsResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
@@ -38,11 +36,11 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 
 /**
- * 個人ブログコントローラー。個人ブログ記事CRUD・共有・セルフレビュー設定APIを提供する。
+ * 個人ブログコントローラー。個人ブログ記事CRUD・セルフレビュー設定APIを提供する。
  */
 @RestController
 @RequestMapping("/api/v1/users")
-@Tag(name = "個人ブログ", description = "F06.1 個人ブログ記事CRUD・共有・セルフレビュー設定")
+@Tag(name = "個人ブログ", description = "F06.1 個人ブログ記事CRUD・セルフレビュー設定")
 @RequiredArgsConstructor
 public class PersonalBlogController {
 
@@ -171,34 +169,6 @@ public class PersonalBlogController {
                 servletRequest.getAttribute("originalAdminId") != null)
                 .orElseGet(() -> postService.changeStatus(id, actor, request));
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
-    }
-
-    /**
-     * 個人ブログ記事をチーム/組織に共有する（実名記事のみ）。
-     */
-    @PostMapping("/me/blog/posts/{id}/share")
-    @Operation(summary = "個人ブログ記事共有")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "共有成功")
-    @AuthorizedInService // BlogPostShareService#sharePost の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
-    public ResponseEntity<ApiResponse<SharePostResponse>> sharePost(
-            @PathVariable Long id,
-            @Valid @RequestBody SharePostRequest request) {
-        SharePostResponse response = postService.sharePost(id, SecurityUtils.getCurrentUserId(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
-    }
-
-    /**
-     * 共有を取り消す。
-     */
-    @DeleteMapping("/me/blog/posts/{id}/shares/{shareId}")
-    @Operation(summary = "共有取消")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "取消成功")
-    @AuthorizedInService // BlogPostShareService#revokeShare の checkWriteAccess が投稿者本人/スコープADMIN以上を検証する
-    public ResponseEntity<Void> revokeShare(
-            @PathVariable Long id,
-            @PathVariable Long shareId) {
-        postService.revokeShare(id, shareId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.noContent().build();
     }
 
     /**

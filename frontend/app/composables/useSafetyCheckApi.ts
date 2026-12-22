@@ -7,7 +7,7 @@ export function useSafetyCheckApi() {
   // BE 契約: scopeType / scopeId は必須クエリパラメータ
   async function listSafetyChecks(params: {
     scopeType: string
-    scopeId: string
+    scopeId: number
     status?: string
     page?: number
     size?: number
@@ -95,7 +95,7 @@ export function useSafetyCheckApi() {
   // BE 契約: scopeType / scopeId は必須クエリパラメータ
   async function getHistory(params: {
     scopeType: string
-    scopeId: string
+    scopeId: number
     page?: number
     size?: number
   }) {

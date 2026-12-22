@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -64,6 +65,7 @@ class TeamPageServiceIsPageAdminTest {
     @Mock private MemberProfileRepository profileRepository;
     @Mock private MemberMapper memberMapper;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
     @InjectMocks private TeamPageService service;
 
@@ -142,7 +144,7 @@ class TeamPageServiceIsPageAdminTest {
         @DisplayName("AC-01: ORG・非会員(OUT)・サブタブPUBLIC・PUB → 404(MEMBER_001)。サブタブ判定・isSystemAdmin・hasRoleOrAbove を呼ばない")
         void AC01_ORG_非会員_サブタブPUBLIC_公開ページ_404で_緩和を見ない() {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             // サブタブ PUBLIC 相当: assertViewable は例外を投げない（既定の void スタブ）
 
@@ -157,7 +159,7 @@ class TeamPageServiceIsPageAdminTest {
         @DisplayName("AC-01b: ORG の SUPPORTER は（MEMBERS_ONLY ページでも）通る — 元どおり isMember で判定")
         void AC01b_ORG_SUPPORTER_会員限定ページでも通る() {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.MEMBERS_ONLY);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
 
@@ -168,7 +170,7 @@ class TeamPageServiceIsPageAdminTest {
         @DisplayName("AC-01b: ORG の MEMBER は DRAFT でも通る — 元どおり状態を見ない")
         void AC01b_ORG_MEMBER_下書きでも通る() {
             TeamPageEntity page = orgPage(PageStatus.DRAFT, PageVisibility.MEMBERS_ONLY);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
             assertThatCode(() -> service.checkPageMembershipOrNotFound(ACTOR_ID, page)).doesNotThrowAnyException();
@@ -179,7 +181,7 @@ class TeamPageServiceIsPageAdminTest {
         void AC01b_所属のないSYSTEM_ADMINは404() {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageMembershipOrNotFound(ACTOR_ID, page))
@@ -233,7 +235,7 @@ class TeamPageServiceIsPageAdminTest {
         void AC06_ORG_SUPPORTER_会員限定_404() {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.MEMBERS_ONLY);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
@@ -256,7 +258,7 @@ class TeamPageServiceIsPageAdminTest {
         void AC09_ORG_MEMBER_下書き_404() {
             TeamPageEntity page = orgPage(PageStatus.DRAFT, PageVisibility.PUBLIC);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(true);
 
             assertThatThrownBy(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
@@ -290,7 +292,7 @@ class TeamPageServiceIsPageAdminTest {
         void AC19_TEAM_MEMBER_下書き会員限定でも通る() {
             TeamPageEntity page = teamPage(PageStatus.DRAFT, PageVisibility.MEMBERS_ONLY);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertThatCode(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
                     .doesNotThrowAnyException();
@@ -302,7 +304,7 @@ class TeamPageServiceIsPageAdminTest {
         void AC19_TEAM_未所属者_404() {
             TeamPageEntity page = teamPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
                     .satisfies(TeamPageServiceIsPageAdminTest::assertMember001);
@@ -315,7 +317,7 @@ class TeamPageServiceIsPageAdminTest {
             TeamPageEntity page = teamPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
             given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
-            given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageViewableOrNotFound(ACTOR_ID, page))
                     .satisfies(TeamPageServiceIsPageAdminTest::assertMember001);
@@ -341,7 +343,7 @@ class TeamPageServiceIsPageAdminTest {
         @DisplayName("AC-12/13: SUPPORTER・非会員（hasRoleOrAbove=false）はサブタブ PUBLIC・公開ページでも 404(MEMBER_001)")
         void AC12_MEMBER未満は404() {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
-            given(accessControlService.isMember(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageMemberRoleOrNotFound(ACTOR_ID, page))
@@ -353,7 +355,7 @@ class TeamPageServiceIsPageAdminTest {
         @DisplayName("AC-13: TEAM でも同じ判定（TEAM の SUPPORTER は 404）")
         void AC13_TEAM_SUPPORTERは404() {
             TeamPageEntity page = teamPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
-            given(accessControlService.isMember(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.hasRoleOrAbove(ACTOR_ID, TEAM_ID, "TEAM", "MEMBER")).willReturn(false);
 
             assertThatThrownBy(() -> service.checkPageMemberRoleOrNotFound(ACTOR_ID, page))
@@ -384,7 +386,7 @@ class TeamPageServiceIsPageAdminTest {
             TeamPageEntity page = orgPage(PageStatus.PUBLISHED, PageVisibility.PUBLIC);
             given(pageRepository.findById(1L)).willReturn(Optional.of(page));
             given(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).willReturn(true);
-            given(accessControlService.isMember(anyLong(), anyLong(), anyString())).willReturn(true);
+            given(scopeContentAccessGate.canAccessScopeContent(anyLong(), anyLong(), anyString())).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -399,5 +401,32 @@ class TeamPageServiceIsPageAdminTest {
             verify(spied, times(1)).checkPageViewableOrNotFound(ACTOR_ID, page);
             verify(spied, never()).checkPageMembershipOrNotFound(ACTOR_ID, page);
         }
+    }
+
+    @Test
+    @DisplayName("本文・写真の本人編集には有効な正式チーム在籍が必要")
+    void 本人編集は正式在籍判定を使う() {
+        TeamPageEntity page = TeamPageEntity.builder().teamId(TEAM_ID).build();
+        given(scopeContentAccessGate.isActiveRegularTeamMember(ACTOR_ID, TEAM_ID)).willReturn(true, false);
+
+        service.checkActiveTeamMemberOrNotFound(ACTOR_ID, page);
+        assertThatThrownBy(() -> service.checkActiveTeamMemberOrNotFound(ACTOR_ID, page))
+                .satisfies(TeamPageServiceIsPageAdminTest::assertMember001);
+    }
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("CMP-261124-0159 PR-W3: 会員検索の判定は、従来許可されていた SYSTEM_ADMIN に親チーム上限を足さず、上限を越える一般者には 404")
+    void 会員検索の判定でSYSTEM_ADMINは従来どおり() {
+        com.mannschaft.app.member.entity.TeamPageEntity page = com.mannschaft.app.member.entity.TeamPageEntity.builder()
+                .teamId(70L).title("p").slug("p").pageType(com.mannschaft.app.member.PageType.MAIN).build();
+        given(accessControlService.hasRoleOrAbove(ACTOR_ID, 70L, "TEAM", "MEMBER")).willReturn(true);
+        given(scopeContentAccessGate.isBeyondTeamContentCap(ACTOR_ID, 70L, "TEAM")).willReturn(true);
+
+        given(scopeContentAccessGate.isSystemAdmin(ACTOR_ID)).willReturn(true);
+        service.checkPageMemberRoleOrNotFound(ACTOR_ID, page);
+
+        given(scopeContentAccessGate.isSystemAdmin(ACTOR_ID)).willReturn(false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.checkPageMemberRoleOrNotFound(ACTOR_ID, page))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
     }
 }

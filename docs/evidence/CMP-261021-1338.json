@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1338",
+  "scope": "app",
+  "implementation": {
+    "pr": 5806,
+    "sha": "0f52cd615550287035cdd079297bb6612b53c550"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "パスキーの登録前にパスワードを確認し、設定済みの二要素認証または登録済みメールの確認コードを求める",
+      "tests": [
+        {
+          "name": "追加用の確認手段とメールコードの検証",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PasskeyManageReauthEmailOtpTest.java"
+        },
+        {
+          "name": "設定済み二要素認証と登録メール確認の分岐",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PasskeyManageReauthFactorTest.java"
+        },
+        {
+          "name": "HTTPS検証環境で本人確認から登録までを試験",
+          "evidence": "docs/evidence/CMP-261021-1338-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "本人確認を登録操作に限定し、確認の失敗や取り消し後に登録をやり直せる",
+      "tests": [
+        {
+          "name": "登録と削除を区別し、登録の再認証を一回限りにする契約試験",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PasskeyReauthContractIT.java"
+        },
+        {
+          "name": "設定画面の登録成功、確認失敗、削除の回帰試験",
+          "evidence": "frontend/tests/e2e/settings/security.spec.ts"
+        },
+        {
+          "name": "登録再認証のやり直しの回帰試験",
+          "evidence": "frontend/app/components/settings/SettingsPasskeyReauthRetryDialog.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "メールを入力せず、パスキーボタンからログインできる",
+      "tests": [
+        {
+          "name": "メール省略時の署名付きログインと利用者の照合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/PasskeyLoginContractIT.java"
+        },
+        {
+          "name": "iPad SafariとWindowsの確認",
+          "evidence": "docs/evidence/CMP-261021-1338-real.md"
+        },
+        {
+          "name": "メール欄が空でもパスキーボタンからログインを開始するページ試験",
+          "evidence": "frontend/tests/unit/pages/login.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49502081670,
+      "note": "実MySQLの公式XMLをheadに照合。ログイン41件・再認証14件、失敗・エラー・skipはすべて0"
+    },
+    {
+      "runId": 49502081818,
+      "note": "Frontend CI 合格"
+    },
+    {
+      "runId": 49502081780,
+      "note": "Frontend Smoke E2E 合格"
+    },
+    {
+      "runId": 49502081983,
+      "note": "OpenAPI Drift Check 合格"
+    },
+    {
+      "runId": 49502081856,
+      "note": "ER Diagram Drift Check 合格"
+    },
+    {
+      "runId": 49502081774,
+      "note": "PR 軽量検査 合格"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5806"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1338-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1338-real.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "メール欄が空のときに入力欄へフォーカスが移り、パスキー認証が開始されなかった",
+      "test": "メールを入力しないパスキーの開始とログイン",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5806/commits/1e673b4de567c83030aa7f922fbb6f9098fb0af1",
+      "greenEvidence": "docs/evidence/CMP-261021-1338-real.md"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1415",
+  "scope": "app",
+  "implementation": {
+    "pr": 5869,
+    "sha": "d414ecadb8755f0e9f8e2ee4894f7a8abc74c7f4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "(a) ShiftManageAccessGate の評価済み閲覧権限（ViewAccess）を受け取るゲート（requireManageOrConceal・canView・requireViewOrConceal の prior 付き版。ShiftManageAccessGate.java の 126・192・250 行）が shift.service 外から呼べないこと。保証は package-private の修飾子とコンパイラだけで、退行を検出する番人テストは無い（下の3テストは3メソッドを public に戻しても緑のままで、退行は検出しない。番人は台帳に新規起票した）。下の3テストは、他パッケージの競合 IT が prior 付き版を使わずにコンパイル・合格すること、同じパッケージの単体テストが prior 付き版の判定を確かめることを示すだけである",
+      "tests": [
+        { "name": "修飾子（package-private）: ShiftManageAccessGate の prior 付き3メソッド（126・192・250 行）。番人テストではなく本番コードの宣言", "evidence": "backend/src/main/java/com/mannschaft/app/shift/service/ShiftManageAccessGate.java" },
+        { "name": "ShiftUnpublishedReadConcealmentFacadeTest$PriorViewAccess（shift.service 内から prior 付き版の判定を確認）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftUnpublishedReadConcealmentFacadeTest.java" },
+        { "name": "ShiftTxFacadeRaceAndQueryIT（他パッケージ。prior 付き版を呼ばずにフックを掛けてコンパイル・合格）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" },
+        { "name": "ShiftRequestPositionFacadeRaceAndQueryIT（同上）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftRequestPositionFacadeRaceAndQueryIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "(b) 変更依頼の取下げ（本人以外）で、公開側では在籍を読み直さず（追加の認可読取は未公開経路だけ）、応答は不変（公開側 403 SHIFT_019、未公開 404 SHIFT_030、SUPPORTER 403 SHIFT_019、本人 204）であること",
+      "tests": [
+        { "name": "ShiftTxFacadeRaceAndQueryIT「AC-18c（CMP-260905-1630）: 変更依頼の取下げ（本人以外）は、公開側では在籍を読み直さず（追加の認可読取は未公開経路だけ）SHIFT_019、未公開では不在と同じ 404」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" },
+        { "name": "ShiftUnpublishedReadConcealmentContractIT AC-10〜AC-13（取下げの本人・本人以外・SUPPORTER・閲覧切替 ON の DEPUTY）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftUnpublishedReadConcealmentContractIT.java" },
+        { "name": "ShiftChangeRequestReviewAndRequesterContractIT", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftChangeRequestReviewAndRequesterContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "(c) ShiftTxFacadeRaceAndQueryIT・ShiftRequestPositionFacadeRaceAndQueryIT の K1 で、公開済み（COLLECTING）のシフト表でも「閲覧認可の後・tx 開始前に親が削除される」競合が実際に再現され、削除の直前が判定を終えた認可であることを記録で確かめていること（Codex P2 の修正、commit d414ecad）",
+      "tests": [
+        { "name": "ShiftTxFacadeRaceAndQueryIT「K1: 本人以外の全経路で、認可後・tx 前の親の論理削除は解決時と同じコードの 404 になり DB は変わらない」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" },
+        { "name": "ShiftRequestPositionFacadeRaceAndQueryIT「K1: 全経路で、認可後・tx 前の親/対象の削除は解決時と同じコードの 404 になり DB は変わらない」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftRequestPositionFacadeRaceAndQueryIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実 BE・実 FE（dev）・専用の実 DB、モックなし。merge commit 6ab89915 で 2026-12-16 に実施）: 取下げの応答マトリクス（48 件。本人 204・本人以外の一般メンバー×公開側 403 SHIFT_019・×未公開 404 で不在 ID と完全一致・SUPPORTER は状態に依らず 403・他チーム 404）、MySQL general_log で公開側の取下げ（本人以外）の在籍照会が 1 回だけ、#5700 の参照系マトリクス 440 件が前回と同型、画面（1440px・375px）での依頼・取下げ・審査ダイアログ・案内表示。アリシゼーション 3 ペルソナで #5869 に起因する不備は 0 件",
+      "tests": [
+        { "name": "実機E2E（取下げマトリクス・SQL 本数・参照系マトリクス・画面）", "evidence": "docs/evidence/CMP-261216-1415-real.md" },
+        { "name": "アリシゼーション（3 ペルソナ）と裏取り", "evidence": "docs/evidence/CMP-261216-1415-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49730274381, "note": "実装 PR #5869 head d414ecad の Backend — CI (PR Check) success（attempt 1）。ci-class-end で ShiftTxFacadeRaceAndQueryIT・ShiftRequestPositionFacadeRaceAndQueryIT（shard 6）、ShiftUnpublishedReadConcealmentContractIT・ShiftChangeRequestReviewAndRequesterContractIT（shard 2）、ShiftUnpublishedReadConcealmentFacadeTest（shard 3。$PriorViewAccess を含む）が result=SUCCESS。ArchUnit tests も success" },
+    { "runId": 49730274377, "note": "PR #5869: PR 軽量検査 success" },
+    { "runId": 49730274382, "note": "PR #5869: OpenAPI Drift Check success" },
+    { "runId": 49730274409, "note": "PR #5869: ER Diagram Drift Check success" },
+    { "runId": 49730274353, "note": "PR #5869: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5869" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261216-1415-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261216-1415-exploratory.md" }
+  },
+  "regressions": []
+}

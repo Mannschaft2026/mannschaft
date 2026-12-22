@@ -2,6 +2,7 @@ package com.mannschaft.app.incident.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import com.mannschaft.app.incident.service.MaintenanceScheduleService;
 import com.mannschaft.app.incident.service.MaintenanceScheduleService.CreateMaintenanceScheduleRequest;
@@ -27,6 +28,7 @@ import java.util.List;
  * メンテナンススケジュール管理コントローラー。
  * 定期メンテナンスの作成・一覧取得・更新・削除・手動トリガーを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/maintenance-schedules")
 @RequiredArgsConstructor

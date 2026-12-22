@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.timetable.dto.CreateTermRequest;
 import com.mannschaft.app.timetable.dto.TimetableTermResponse;
 import com.mannschaft.app.timetable.service.TimetableTermService;
@@ -20,6 +21,7 @@ import com.mannschaft.app.common.SecurityUtils;
 
 import java.util.List;
 
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/organizations/{orgId}/timetable-terms")
 @Tag(name = "時間割学期管理（組織）", description = "F03.9 組織レベルの学期管理")

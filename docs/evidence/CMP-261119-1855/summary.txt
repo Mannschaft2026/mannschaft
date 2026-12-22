@@ -1,0 +1,27 @@
+専用 MySQL/Valkey コンテナ起動（本陣の共有 DB は使わない）
+bootJar exit=0
+BE 起動 pid=11575 port=8083
+health UP
+flyway 適用数: 47
+listener: *:8083 "java",pid=11575
+== users.locale=en の利用者（Accept-Language は逆の ja を送る）
+en利用者 GDPR_003(404): OK status=404(期待404) code=GDPR_003 日本語含む=False(期待False) message=Export data not found
+en利用者 403(AdminImpersonationFilter): OK status=403(期待403) code=ADMIN_007 日本語含む=False(期待False) message=Only system administrators can use the impersonation feature
+en利用者 未マップ COMMON_005(404): OK status=404(期待404) code=COMMON_005 日本語含む=False(期待False) message=The resource was not found
+en利用者 本文上限超過 COMMON_001(400): OK status=400(期待400) code=COMMON_001 日本語含む=False(期待False) message=Please check your input
+== users.locale=ja の利用者（Accept-Language は逆の en を送る）
+ja利用者 GDPR_003(404): OK status=404(期待404) code=GDPR_003 日本語含む=True(期待True) message=エクスポートデータが見つかりません
+ja利用者 403(AdminImpersonationFilter): OK status=403(期待403) code=ADMIN_007 日本語含む=True(期待True) message=変身機能はシステム管理者のみ使用できます
+ja利用者 未マップ COMMON_005(404): OK status=404(期待404) code=COMMON_005 日本語含む=True(期待True) message=リソースが見つかりません
+ja利用者 本文上限超過 COMMON_001(400): OK status=400(期待400) code=COMMON_001 日本語含む=True(期待True) message=入力内容に不備があります
+== id 再利用: 実在しない userId の既定 ja を引いた後に、同じ id の en 利用者が作られる
+一時利用者 id=5
+削除済み id の応答 HTTP 404
+再利用 id=5（一時利用者と同一か: yes）
+id再利用の en 利用者 未マップ(404): OK status=404(期待404) code=COMMON_005 日本語含む=False(期待False) message=The resource was not found
+id再利用の en 利用者 GDPR_003: OK status=404(期待404) code=GDPR_003 日本語含む=False(期待False) message=Export data not found
+総合: 全項目OK
+16:47:29.265 [tomcat-handler-30] WARN  c.m.a.common.GlobalExceptionHandler - BusinessException: code=GDPR_003, message=Export data not found
+16:47:29.267 [tomcat-handler-30] DEBUG c.m.a.c.w.ErrorResponseContentNegotiationConfig$JsonFallbackExceptionHandlerExceptionResolver - Resolved [com.mannschaft.app.common.BusinessException: エクス�
+16:47:29.268 [tomcat-handler-30] INFO  c.m.app.config.RequestLoggingFilter - request_completed
+cleanup done

@@ -59,7 +59,9 @@ class ReservationReminderDispatchBatchServiceContextTest {
                 ReservationSlotRepository slotRepository,
                 ReservationReminderDispatchRunner reminderRunner) {
             return new ReservationReminderDispatchBatchService(
-                    reminderService, reservationRepository, slotRepository, reminderRunner);
+                    reminderService, reservationRepository, slotRepository, reminderRunner,
+                    Mockito.mock(com.mannschaft.app.common.timezone.TeamTimezoneResolver.class),
+                    java.time.Clock.systemUTC());
         }
     }
 

@@ -1,6 +1,7 @@
 package com.mannschaft.app.ranch.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.PrivateSelfAccessGuard;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /** 本人の卵選定を一回だけ確定する。外部対象userIdやraw出生情報を受け付けない。 */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/me/ranch")
 @RequiredArgsConstructor

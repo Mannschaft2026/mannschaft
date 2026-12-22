@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260912-1823",
+  "scope": "app",
+  "implementation": {
+    "pr": 3285,
+    "sha": "c3341d1d4fed0aec97d44f16d1468e59eea45d35"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "PageMeta の型が BE の PagedResponse.PageMeta（total / page / size / totalPages）と一致する。総件数は total で、totalElements は存在しない",
+      "tests": [
+        { "name": "pageMeta.contract.spec.ts#BE の正本（openapi.json の PageMeta）とフィールド名が完全一致する", "evidence": "frontend/app/types/pageMeta.contract.spec.ts" },
+        { "name": "pageMeta.contract.spec.ts#正本 PageMeta の total は必須である（任意にすると読み側が黙って undefined を許す）", "evidence": "frontend/app/types/pageMeta.contract.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "手書きのコードに meta.totalElements の読み取りが無い（origin/main e23b461b で grep し、残るのは解説コメントのみ）",
+      "tests": [{ "name": "pageMeta.contract.spec.ts#meta.totalElements を読み取っている箇所が存在しない", "evidence": "frontend/app/types/pageMeta.contract.spec.ts" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "フィールド名の食い違い（meta の型宣言への totalElements の復活）を検出するテストがある",
+      "tests": [
+        { "name": "pageMeta.contract.spec.ts#meta の型宣言に totalElements が現れない", "evidence": "frontend/app/types/pageMeta.contract.spec.ts" },
+        { "name": "pageMeta.contract.spec.ts#正本 PageMeta の宣言に totalElements が復活していない", "evidence": "frontend/app/types/pageMeta.contract.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実際の画面で、件数がページサイズを超えるとページャーが出て、2 ページ目へ移れる（実機確認 7 画面、ロール横断を含む）",
+      "tests": [{ "name": "実機確認（BE 8080・FE 3001、origin/main e23b461b、2026-12-04）の記録", "evidence": "docs/evidence/CMP-260912-1823-real.md" }]
+    }
+  ],
+  "ci": [
+    { "runId": 34988762316 },
+    { "runId": 34988762309 },
+    { "runId": 34988762380 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3285" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260912-1823-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260912-1823-exploratory.md" }
+  },
+  "regressions": []
+}

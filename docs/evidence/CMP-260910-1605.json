@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260910-1605",
+  "scope": "app",
+  "implementation": {
+    "pr": 4734,
+    "sha": "fa41b58406500c3af690a5df92ab18c17aa52349"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "管理権限のある利用者が、チーム画面のシフト表一覧の下書き・収集中の行から枠編集に到達できる。",
+      "tests": [
+        {
+          "name": "AC1-a・AC1-b チーム一覧の「枠を編集」から編集画面へ到達する",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1605-shift-edit-entry.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一般会員に枠編集導線を表示せず、同じチームの一般会員、他チームの管理者、非所属の利用者の枠作成を拒否する。",
+      "tests": [
+        {
+          "name": "AC2-a・AC2-b・AC3-a・AC3-b 一般会員とチーム外利用者の権限境界",
+          "evidence": "frontend/tests/e2e/real/cmp-260910-1605-shift-edit-entry.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 44998404521 },
+    { "runId": 44998404526 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-260910-1605-verification-20261213.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260910-1605-verification-20261213.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260910-1605-verification-20261213.md" }
+  },
+  "regressions": []
+}

@@ -20,6 +20,7 @@ import com.mannschaft.app.family.service.CareAbsentAlertBatchService;
 import com.mannschaft.app.family.service.CareEventNotificationService;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.event.event.EventAdvanceNoticeNotificationEvent;
+import com.mannschaft.app.event.event.EventCareNotificationTriggerEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -223,7 +224,7 @@ class EventRsvpAdvanceNoticeServiceTest {
         private CareLinkService careLinkService;
 
         @Mock
-        private CareEventNotificationService careEventNotificationService;
+        private ApplicationEventPublisher eventPublisher;
 
         @InjectMocks
         private CareAbsentAlertBatchService batchService;
@@ -254,8 +255,9 @@ class EventRsvpAdvanceNoticeServiceTest {
             // Act
             batchService.runNoContactCheck();
 
-            // Assert: 遅刻申告ありのため cutoff が延長されて条件を満たし、sendNoContactCheck が呼ばれること
-            verify(careEventNotificationService).sendNoContactCheck(USER_ID, EVENT_ID);
+            // Assert: 遅刻申告ありのため cutoff が延長されて条件を満たし、NO_CONTACT_CHECK のイベントが publish されること
+            verify(eventPublisher).publishEvent(new EventCareNotificationTriggerEvent(
+                    EVENT_ID, EventCareNotificationTriggerEvent.Kind.NO_CONTACT_CHECK, List.of(USER_ID)));
         }
 
         @Test
@@ -277,11 +279,12 @@ class EventRsvpAdvanceNoticeServiceTest {
             batchService.runNoContactCheck();
 
             // Assert: 通常通知が送信されること
-            verify(careEventNotificationService).sendNoContactCheck(USER_ID, EVENT_ID);
+            verify(eventPublisher).publishEvent(new EventCareNotificationTriggerEvent(
+                    EVENT_ID, EventCareNotificationTriggerEvent.Kind.NO_CONTACT_CHECK, List.of(USER_ID)));
         }
 
         @Test
-        @DisplayName("cutoffAdjust_チェックイン済みはスキップ: チェックイン済み → sendNoContactCheck が呼ばれないこと")
+        @DisplayName("cutoffAdjust_チェックイン済みはスキップ: チェックイン済み → イベントが publish されないこと")
         void cutoffAdjust_チェックイン済みはスキップ() {
             // Arrange
             EventRsvpResponseEntity rsvp = buildRsvpWithLate(EVENT_ID, USER_ID, 30);
@@ -298,7 +301,7 @@ class EventRsvpAdvanceNoticeServiceTest {
             batchService.runNoContactCheck();
 
             // Assert: チェックイン済みなのでスキップされること
-            verify(careEventNotificationService, never()).sendNoContactCheck(anyLong(), anyLong());
+            verify(eventPublisher, never()).publishEvent(any());
         }
     }
 

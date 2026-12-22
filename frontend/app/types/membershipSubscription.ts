@@ -8,6 +8,10 @@
  * 設計書: docs/features/F08.9_membership_billing_paywall/02_api_design.md §4 / 04_ui_i18n.md §2
  */
 
+import type { components } from '~/types/generated'
+
+type GeneratedSchemas = components['schemas']
+
 /** 継続課金の状態。 */
 export type MembershipSubscriptionStatus =
   | 'PENDING'
@@ -15,6 +19,14 @@ export type MembershipSubscriptionStatus =
   | 'PAST_DUE'
   | 'CANCELLED'
   | 'EXPIRED'
+
+/**
+ * 期末解約の理由（CMP-261203-1520）。cancelAtPeriodEnd=true のときに意味を持つ。
+ * 生成型（MembershipSubscriptionListItemResponse.cancelReason の enum）から導出する。
+ */
+export type SubscriptionCancelReason = NonNullable<
+  GeneratedSchemas['MembershipSubscriptionListItemResponse']['cancelReason']
+>
 
 /** 受領主体の種別。 */
 export type SubscriptionScopeKind = 'TEAM' | 'ORG'
@@ -57,6 +69,8 @@ export interface MembershipSubscriptionListItem {
   validUntil: string | null
   /** 期末解約予約フラグ。 */
   cancelAtPeriodEnd: boolean | null
+  /** 期末解約の理由（予約なしは null）。 */
+  cancelReason?: SubscriptionCancelReason | null
   /** スキップ中の再開予定日（null=スキップなし・LocalDate "YYYY-MM-DD"）。 */
   skipUntil: string | null
 }
@@ -82,6 +96,8 @@ export interface MembershipSubscriptionResponse {
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
   cancelAtPeriodEnd: boolean | null
+  /** 期末解約の理由（予約なしは null）。 */
+  cancelReason?: SubscriptionCancelReason | null
   cancelledAt: string | null
   skipUntil: string | null
   createdAt: string | null

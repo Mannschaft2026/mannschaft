@@ -1,6 +1,7 @@
 package com.mannschaft.app.performance.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.performance.dto.BulkRecordResponse;
 import com.mannschaft.app.performance.dto.ScheduleBulkRecordRequest;
 import com.mannschaft.app.performance.service.PerformanceRecordService;
@@ -21,6 +22,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * スケジュール連携パフォーマンスコントローラー。
  * スケジュールからの一括記録入力APIを提供する。
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/schedules/{scheduleId}/performance/records")
 @Tag(name = "スケジュール連携パフォーマンス", description = "F07.2 スケジュールからの一括記録入力")

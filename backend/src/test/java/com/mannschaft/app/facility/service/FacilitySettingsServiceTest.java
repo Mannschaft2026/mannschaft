@@ -84,13 +84,11 @@ class FacilitySettingsServiceTest {
         }
 
         @Test
-        @DisplayName("正常系: 存在しない場合はデフォルト設定が作成される")
-        void 設定取得_存在しない_デフォルト作成される() {
+        @DisplayName("正常系: 存在しない場合は既定値を返し、行は作成しない（読み取り専用 TX で INSERT しない）")
+        void 設定取得_存在しない_既定値を返しINSERTしない() {
             // Given
             given(settingsRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.empty());
-            given(settingsRepository.save(any(FacilitySettingsEntity.class)))
-                    .willAnswer(invocation -> invocation.getArgument(0));
             given(facilityMapper.toSettingsResponse(any(FacilitySettingsEntity.class)))
                     .willReturn(mock(FacilitySettingsResponse.class));
 
@@ -99,7 +97,7 @@ class FacilitySettingsServiceTest {
 
             // Then
             assertThat(result).isNotNull();
-            verify(settingsRepository).save(any(FacilitySettingsEntity.class));
+            verify(settingsRepository, org.mockito.Mockito.never()).save(any(FacilitySettingsEntity.class));
         }
     }
 

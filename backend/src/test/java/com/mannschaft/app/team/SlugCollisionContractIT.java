@@ -1,5 +1,7 @@
 package com.mannschaft.app.team;
 
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -116,7 +118,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         softDeletedTeam(name, base);
 
         String[] slug = new String[1];
-        assertThatCode(() -> slug[0] = teamService.createTeam(userId, teamReq(name, null)).getData().getSlug())
+        assertThatCode(() -> slug[0] = judged(general(userId), () -> teamService.createTeam(userId, teamReq(name, null))).getData().getSlug())
                 .doesNotThrowAnyException();
         assertThat(slug[0]).isNotEqualTo(base);
     }
@@ -128,7 +130,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         softDeletedOrganization(name, base);
 
         String[] slug = new String[1];
-        assertThatCode(() -> slug[0] = organizationService.createOrganization(userId, orgReq(name, null))
+        assertThatCode(() -> slug[0] = judged(general(userId), () -> organizationService.createOrganization(userId, orgReq(name, null)))
                 .getData().getSlug()).doesNotThrowAnyException();
         assertThat(slug[0]).isNotEqualTo(base);
     }
@@ -174,7 +176,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         String deletedSlug = SlugGenerator.generate(asciiName("e2t"));
         softDeletedTeam(asciiName("e2td"), deletedSlug);
 
-        Throwable thrown = catchThrowable(() -> teamService.createTeam(userId, teamReq(asciiName("e2tn"), deletedSlug)));
+        Throwable thrown = catchThrowable(() -> judged(general(userId), () -> teamService.createTeam(userId, teamReq(asciiName("e2tn"), deletedSlug))));
 
         assertBusinessCode(thrown, "TEAM_062");
     }
@@ -185,7 +187,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         softDeletedOrganization(asciiName("e2od"), deletedSlug);
 
         Throwable thrown = catchThrowable(() ->
-                organizationService.createOrganization(userId, orgReq(asciiName("e2on"), deletedSlug)));
+                judged(general(userId), () -> organizationService.createOrganization(userId, orgReq(asciiName("e2on"), deletedSlug))));
 
         assertBusinessCode(thrown, "ORG_062");
     }
@@ -237,7 +239,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         inTx(() -> teamSlugHistoryRepository.saveAndFlush(TeamSlugHistoryEntity.builder()
                 .teamId(owner).oldSlug(base).createdAt(LocalDateTime.now()).build()));
 
-        String slug = teamService.createTeam(userId, teamReq(name, null)).getData().getSlug();
+        String slug = judged(general(userId), () -> teamService.createTeam(userId, teamReq(name, null))).getData().getSlug();
 
         assertThat(slug).isNotEqualTo(base);
     }
@@ -250,7 +252,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         inTx(() -> organizationSlugHistoryRepository.saveAndFlush(OrganizationSlugHistoryEntity.builder()
                 .organizationId(owner).oldSlug(base).createdAt(LocalDateTime.now()).build()));
 
-        String slug = organizationService.createOrganization(userId, orgReq(name, null)).getData().getSlug();
+        String slug = judged(general(userId), () -> organizationService.createOrganization(userId, orgReq(name, null))).getData().getSlug();
 
         assertThat(slug).isNotEqualTo(base);
     }
@@ -262,26 +264,26 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         String first = kanjiName("連続試練");
         String second = kanjiName("連続試練");
 
-        String a = teamService.createTeam(userId, teamReq(first, null)).getData().getSlug();
-        String b = teamService.createTeam(userId, teamReq(second, null)).getData().getSlug();
+        String a = judged(general(userId), () -> teamService.createTeam(userId, teamReq(first, null))).getData().getSlug();
+        String b = judged(general(userId), () -> teamService.createTeam(userId, teamReq(second, null))).getData().getSlug();
 
         assertThat(a).isNotEqualTo(b);
     }
 
     @Test
     void E5_チーム作成_名前の異なる日本語名2件を同時作成_どちらも成功し別slugが採番される() throws Exception {
-        assertConcurrentCreatesSucceed(name -> teamService.createTeam(userId, teamReq(name, null)).getData().getSlug(),
+        assertConcurrentCreatesSucceed(name -> judged(general(userId), () -> teamService.createTeam(userId, teamReq(name, null))).getData().getSlug(),
                 teamNames);
     }
 
     @Test
     void E5_組織作成_名前の異なる日本語名2件を同時作成_どちらも成功し別slugが採番される() throws Exception {
-        assertConcurrentCreatesSucceed(name -> organizationService.createOrganization(userId, orgReq(name, null))
+        assertConcurrentCreatesSucceed(name -> judged(general(userId), () -> organizationService.createOrganization(userId, orgReq(name, null)))
                 .getData().getSlug(), orgNames);
     }
 
     @Test
-    void E5_チームのプロビジョニング作成で採番済みslugを他者に取られていた_TEAM_073で500にしない() {
+    void E5_チームのプロビジョニング作成で採番済みslugを他者に取られていた_TEAM_075で500にしない() {
         String takenSlug = SlugGenerator.generate(asciiName("e5pt"));
         softDeletedTeam(asciiName("e5ptd"), takenSlug);
         teamNames.add(asciiName("e5ptn"));
@@ -291,7 +293,7 @@ class SlugCollisionContractIT extends AbstractMySqlIntegrationTest {
         Throwable thrown = catchThrowable(() ->
                 teamService.createProvisionedTeam(name, takenSlug, systemAdminId, false, null));
 
-        assertBusinessCode(thrown, "TEAM_073");
+        assertBusinessCode(thrown, "TEAM_075");
     }
 
     @Test

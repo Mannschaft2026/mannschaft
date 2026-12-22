@@ -34,7 +34,7 @@ import java.util.List;
  * <p>共通: {@code X-Organization-Id} ヘッダで組織スコープを強制（多テナント分離）。</p>
  */
 @RestController
-@RequireFeature("FEATURE_SHIFT_ENABLED")
+@RequireFeature({"FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"})
 @RequestMapping("/api/v1/shift-budget/failed-events")
 @Tag(name = "シフト予算 失敗イベント (F08.7)",
      description = "Phase 10-β: 通知失敗 / hook 失敗イベントの一覧・再実行・手動補正済マーク API")

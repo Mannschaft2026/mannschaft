@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-0224",
+  "scope": "app",
+  "implementation": {
+    "pr": 5481,
+    "sha": "ab8a4a8e605192f0d8422dc9cbb3a2e1038911e0"
+  },
+  "implementationLineage": {
+    "note": "本行の実装 PR は 2 本。#5457（head fd9fed8f10d48360bebea7b0b267a50453b998c5、2026-12-07T13:20:35Z マージ）が通知リンクへ scope を付与し、その実機E2E で見つかった内部 ID リンクの不具合を #5481 が直した。完了証拠の実装 PR は最終の #5481 とし、#5457 は系譜として記録する（証拠の形式が実装 PR を 1 本しか持てないため。ゲートが照合するのは #5481 だけ）",
+    "initialImplementationPr": 5457,
+    "initialImplementationSha": "fd9fed8f10d48360bebea7b0b267a50453b998c5",
+    "followUpRemediationOfPr": 5457
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "アンケートの公開・督促・締切延長の通知（チーム・組織の両スコープ）のリンクが、アンケート詳細ページの受け付ける形 /surveys/{id}?scope={TEAM|ORGANIZATION}&scopeSlug={slug} になる",
+      "tests": [
+        { "name": "SurveyPublishNotificationListenerTest（チーム・組織の公開通知が scope と slug 付きのリンクを持つ）", "evidence": "backend/src/test/java/com/mannschaft/app/survey/listener/SurveyPublishNotificationListenerTest.java" },
+        { "name": "SurveyReminderNotificationListenerTest（督促のリンクが scope と slug 付き）", "evidence": "backend/src/test/java/com/mannschaft/app/survey/listener/SurveyReminderNotificationListenerTest.java" },
+        { "name": "SurveyNotificationLinksTest（詳細の遷移先・slug の URL エンコード・slug 解決）", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyNotificationLinksTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "宛先を絞った組織告知の push のリンクも、組織の内部 ID ではなく slug で scopeSlug を指定する（BE のアンケート取得は内部 ID を 404 で返すため、内部 ID では開けない）。slug は告知の transaction の外で push を出すときだけ解決し、他ドメインの Repository に届かせない",
+      "tests": [
+        { "name": "OutboxAnnouncementPushEnqueuerLinkTest（組織の slug が scopeSlug に入る）", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/OutboxAnnouncementPushEnqueuerLinkTest.java" },
+        { "name": "AnnouncementBroadcastServicePushLinkTest（解決済み slug を push に載せる）", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBroadcastServicePushLinkTest.java" },
+        { "name": "BroadcastAudienceResolverPushLinkTest（push を出す告知だけ slug を解決して運ぶ）", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/audience/BroadcastAudienceResolverPushLinkTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "slug を解決できないスコープ（削除済みなど）では、内部 ID を scopeSlug に代用せず、開けない URL を作らない（スコープ無しの /surveys/{id} にする）",
+      "tests": [
+        { "name": "SurveyNotificationLinksTest（slug 無し・解決不可は内部 ID を入れない）", "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyNotificationLinksTest.java" },
+        { "name": "OutboxAnnouncementPushEnqueuerLinkTest（slug 不明なら内部 ID を入れない）", "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/OutboxAnnouncementPushEnqueuerLinkTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実機（実 BE・実 FE・実 DB・モックなし）: 通知画面の行をクリックすると、チーム・組織の両スコープで該当アンケートの詳細（回答欄）が開く。宛先を絞った組織告知の通知も開く（初回検証の NG を #5481 で直し、再検証で合格）。他テナント・チーム非所属・スコープ取り違え・存在しない slug の URL 直打ちは「取得できません」で存在を漏らさない。アリシゼーションでは範囲内の新たな不備は見つからなかった。修正前に作られた旧通知（scope 無し・内部 ID 形式）は書き換えておらず、開けないままである（既存データ。別行で扱う）",
+      "tests": [
+        { "name": "実機E2E（初回 main e690736e3 で 1 件 NG、#5481 取り込み後の main c207444fc で全件合格）", "evidence": "docs/evidence/CMP-261206-0224-real.md" },
+        { "name": "アリシゼーション（一般×素直・スマホ片手×表示崩れ・一般×隙間狙い）", "evidence": "docs/evidence/CMP-261206-0224-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 47845240621, "note": "実装 PR #5481 head ab8a4a8 に対する Backend — CI (PR Check) が success" },
+    { "runId": 47845240700, "note": "PR #5481: PR 軽量検査 success" },
+    { "runId": 47845240540, "note": "PR #5481: OpenAPI Drift Check success" },
+    { "runId": 47845240570, "note": "PR #5481: ER Diagram Drift Check success" },
+    { "runId": 47845240656, "note": "PR #5481: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5481" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0224-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261206-0224-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "#5457 の実機E2E で、宛先を絞った組織告知の通知リンクが scopeSlug に組織の内部 ID を持ち（/surveys/9?scope=ORGANIZATION&scopeSlug=4）、開くと「アンケート情報を取得できませんでした」になった。#5481 が slug に統一して直した",
+      "test": "SurveyNotificationLinksTest・SurveyPublishNotificationListenerTest（修正前は 15 件中 3 件が失敗: expected \"/surveys/100\" but was \"/surveys/100?scope=TEAM&scopeSlug=1\"）、OutboxAnnouncementPushEnqueuerLinkTest・AnnouncementBroadcastServicePushLinkTest・BroadcastAudienceResolverPushLinkTest（修正前は slug を運ぶ API が無くコンパイルエラー）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5481",
+      "greenEvidence": "docs/evidence/CMP-261206-0224-real.md"
+    }
+  ]
+}

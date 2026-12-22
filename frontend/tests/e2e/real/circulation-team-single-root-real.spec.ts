@@ -119,7 +119,7 @@ test.describe.serial('CMP-261013-0821 チーム回覧画面の単一ルート（
       const res = await listResponse
       expect(res.status()).toBe(403)
       await waitForHydration(s.page)
-      await expect(s.page.getByText('情報を取得できませんでした')).toBeVisible()
+      await expect(s.page.getByRole('heading', { name: '見つかりません', exact: true })).toBeVisible()
       await expect(s.page.getByText(TITLE)).toHaveCount(0)
       await expect(s.page.getByRole('button', { name: '回覧作成' })).toHaveCount(0)
       console.log(`[${label}] 画面本文: ${(await s.page.locator('body').innerText()).replace(/\n+/g, ' | ').slice(-160)}`)

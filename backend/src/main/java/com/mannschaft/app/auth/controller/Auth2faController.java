@@ -393,10 +393,13 @@ public class Auth2faController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "リカバリー完了")
     public ResponseEntity<ApiResponse<TokenResponse>> confirmMfaRecovery(
             @RequestBody(required = false) ConfirmMfaRecoveryRequest body,
-            @RequestParam(name = "token", required = false) String legacyToken) {
+            @RequestParam(name = "token", required = false) String legacyToken,
+            HttpServletRequest request) {
         // CMP-261012-0910 殿裁定: 本文を正とし、移行期間中はクエリも受け付ける（本文があれば本文を優先）
         String token = firstNonBlank(body == null ? null : body.getToken(), legacyToken);
-        ApiResponse<TokenResponse> response = auth2faService.confirmMfaRecovery(token);
+        // CMP-261021-1345: 発行するセッションに要求元の ip/UA を残す（欠けるとセッション一覧が「不明なデバイス」になる）
+        ApiResponse<TokenResponse> response = auth2faService.confirmMfaRecovery(
+                token, IpAddressUtils.getClientIp(request), request.getHeader("User-Agent"));
         // AC-52: メールのリンクから（MFA セッションも認証も無い別ブラウザで）開いてもログインを完了させる
         TokenResponse tokens = response.getData();
         return ResponseEntity.ok()

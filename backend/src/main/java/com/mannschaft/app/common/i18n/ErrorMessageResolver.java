@@ -3,6 +3,7 @@ package com.mannschaft.app.common.i18n;
 import com.mannschaft.app.common.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
+import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.i18n.LocaleContextHolder;
 
@@ -81,7 +82,7 @@ public class ErrorMessageResolver {
      * @param args        差し込む値（無ければ空）
      */
     public String resolveKey(String key, String jaMessage, Locale locale, Object... args) {
-        Object[] safeArgs = args == null ? new Object[0] : args;
+        Object[] safeArgs = resolveNestedArgs(args, locale);
         if (!isTranslated(locale)) {
             return formatJa(jaMessage, safeArgs);
         }
@@ -96,6 +97,28 @@ public class ErrorMessageResolver {
             log.warn("エラーメッセージの解決に失敗したため ja 正本へフォールバック: key={}, locale={}", key, locale, e);
             return formatJa(jaMessage, safeArgs);
         }
+    }
+
+    /**
+     * 引数のうち {@link MessageSourceResolvable} を、指定ロケールの文言へ解決する（ja を含む）。
+     * 「期末」のようにロケールで変わる語を、呼び出し側が言語を知らずに引数へ載せるためのもの。
+     * 訳が無ければ {@link MessageSourceResolvable#getDefaultMessage()}（ja 正本）に倒す。
+     */
+    private Object[] resolveNestedArgs(Object[] args, Locale locale) {
+        if (args == null || args.length == 0) {
+            return new Object[0];
+        }
+        Object[] resolved = args.clone();
+        for (int i = 0; i < resolved.length; i++) {
+            if (resolved[i] instanceof MessageSourceResolvable resolvable) {
+                try {
+                    resolved[i] = messageSource.getMessage(resolvable, locale == null ? Locale.JAPANESE : locale);
+                } catch (NoSuchMessageException e) {
+                    resolved[i] = resolvable.getDefaultMessage();
+                }
+            }
+        }
+        return resolved;
     }
 
     private static String formatJa(String message, Object[] args) {

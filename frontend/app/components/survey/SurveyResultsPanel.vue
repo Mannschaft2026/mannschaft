@@ -20,6 +20,8 @@ const props = defineProps<{
   initialResults?: SurveyResultSummary[] | null
 }>()
 
+const emit = defineEmits<{ refresh: [] }>()
+
 const { t } = useI18n()
 const { getResults } = useSurveyApi()
 const { error: showError } = useNotification()
@@ -37,15 +39,20 @@ const fetchFailed = ref(false)
  * 「失敗＋再試行」ではなく理由を明示する（症状を握りつぶさない）。
  */
 const forbidden = ref(false)
+let resultsRequest = 0
 
-async function loadResults() {
+async function loadResults(notifyParent = false) {
+  const request = ++resultsRequest
   loading.value = true
   fetchFailed.value = false
   forbidden.value = false
   try {
     const res = await getResults(props.surveyId)
+    if (request !== resultsRequest) return
     results.value = res.data.questionResults
+    if (notifyParent) emit('refresh')
   } catch (e) {
+    if (request !== resultsRequest) return
     const err = e as { statusCode?: number; response?: { status?: number } }
     const code = err.statusCode ?? err.response?.status
     if (code === 403) {
@@ -55,9 +62,11 @@ async function loadResults() {
       showError(t('surveys.detail.results.loadFailedToast'))
     }
   } finally {
-    loading.value = false
+    if (request === resultsRequest) loading.value = false
   }
 }
+
+onBeforeUnmount(() => { resultsRequest += 1 })
 
 onMounted(() => {
   // 既に取得済みの集計を渡されていればそれを使い、二重取得を避ける。
@@ -83,7 +92,7 @@ onMounted(() => {
         :loading="loading"
         data-testid="survey-results-refresh"
         class="min-h-11 min-w-11 shrink-0 whitespace-nowrap"
-        @click="loadResults"
+        @click="loadResults(true)"
       />
     </div>
 
@@ -111,7 +120,7 @@ onMounted(() => {
     >
       <i class="pi pi-exclamation-triangle text-2xl text-red-500" />
       <p class="text-sm text-red-700 dark:text-red-200">{{ t('surveys.detail.results.fetchFailed') }}</p>
-      <Button :label="t('surveys.detail.results.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" @click="loadResults" />
+      <Button :label="t('surveys.detail.results.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" @click="loadResults(true)" />
     </div>
 
     <!-- 空状態 -->

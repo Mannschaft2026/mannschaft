@@ -1,6 +1,7 @@
 package com.mannschaft.app.family.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.family.EventType;
 import com.mannschaft.app.family.dto.PresenceIconRequest;
@@ -37,6 +38,8 @@ class PresenceIconServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private PresenceIconService presenceIconService;

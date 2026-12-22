@@ -18,13 +18,19 @@ export interface FetchMyTeamsOptions {
 export type FetchMyTeamsResult = { ok: true } | { ok: false; error: unknown }
 
 // SSRの別リクエストや別Piniaへ進行中の取得を共有しない。
-const inFlightByStore = new WeakMap<object, { requestId: number, promise: Promise<void> }>()
+const inFlightByStore = new WeakMap<object, { requestId: number, promise: Promise<FetchMyTeamsResult> }>()
 
 export const useTeamStore = defineStore('team', {
   state: () => ({
     myTeams: [] as MyTeam[],
     loading: false,
     fetchRequestId: 0,
+    /**
+     * 最新の取得（後から始めた取得が優先）の失敗。成功・clear で null に戻る。どの経路（fetchMyTeams・
+     * fetchMyTeamsShared・fetchMyTeamsWithResult）の取得でも更新し、失敗で一覧が空になった理由を
+     * 一覧の利用者（管理メニュー等）が共有できるようにする（CMP-260902-1016 AC-10 Codex7 P2-a）。
+     */
+    lastFetchError: null as unknown,
   }),
 
   getters: {
@@ -35,21 +41,26 @@ export const useTeamStore = defineStore('team', {
 
   actions: {
     async fetchMyTeams(options: FetchMyTeamsOptions = {}): Promise<void> {
-      if (!options.signal) {
-        const inFlight = inFlightByStore.get(this)
-        if (inFlight?.requestId === this.fetchRequestId) {
-          await inFlight.promise
-          return
-        }
+      if (options.signal) {
+        await this.fetchMyTeamsWithResult(options)
+        return
       }
-      const request = this.fetchMyTeamsWithResult(options).then(() => {})
-      if (!options.signal) {
-        inFlightByStore.set(this, { requestId: this.fetchRequestId, promise: request })
-        void request.finally(() => {
-          if (inFlightByStore.get(this)?.promise === request) inFlightByStore.delete(this)
-        })
-      }
-      await request
+      await this.fetchMyTeamsShared()
+    },
+
+    /**
+     * 進行中の取得（signal なし）を共有して所属チームを取得し、成否を返す。
+     * {@link fetchMyTeams} と同じ共有規則で、失敗を「所属なし」と区別したい呼び出し元が使う。
+     */
+    fetchMyTeamsShared(): Promise<FetchMyTeamsResult> {
+      const inFlight = inFlightByStore.get(this)
+      if (inFlight?.requestId === this.fetchRequestId) return inFlight.promise
+      const request = this.fetchMyTeamsWithResult()
+      inFlightByStore.set(this, { requestId: this.fetchRequestId, promise: request })
+      void request.finally(() => {
+        if (inFlightByStore.get(this)?.promise === request) inFlightByStore.delete(this)
+      })
+      return request
     },
 
     async fetchMyTeamsWithResult(
@@ -62,10 +73,16 @@ export const useTeamStore = defineStore('team', {
         const response = await api<{ data: MyTeam[] }>('/api/v1/me/teams', {
           signal: options.signal,
         })
-        if (requestId === this.fetchRequestId) this.myTeams = response.data
+        if (requestId === this.fetchRequestId) {
+          this.myTeams = response.data
+          this.lastFetchError = null
+        }
         return { ok: true }
       } catch (error) {
-        if (requestId === this.fetchRequestId) this.myTeams = []
+        if (requestId === this.fetchRequestId) {
+          this.myTeams = []
+          this.lastFetchError = error
+        }
         return { ok: false, error }
       } finally {
         if (requestId === this.fetchRequestId) this.loading = false
@@ -77,6 +94,7 @@ export const useTeamStore = defineStore('team', {
       inFlightByStore.delete(this)
       this.myTeams = []
       this.loading = false
+      this.lastFetchError = null
     },
   },
 })

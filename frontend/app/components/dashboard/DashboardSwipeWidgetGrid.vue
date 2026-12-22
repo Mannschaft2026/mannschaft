@@ -31,8 +31,8 @@ const featureVisible = (key: string) => props.isFeatureVisible?.(key) ?? true
 const timelineScopeId = computed(() =>
   props.numericScopeId && /^[1-9]\d*$/.test(props.numericScopeId) ? props.numericScopeId : undefined,
 )
-const actionSections = computed(() => ({ circulation: featureVisible('circulation'), survey: featureVisible('surveys'), attendance: featureVisible('schedule') }))
-const showActionRequired = computed(() => Object.values(actionSections.value).some(Boolean))
+// 確認通知はモジュールの表示設定に依らない（CMP-261002-1602 AC2-3）。3 区分が全部 OFF のときにウィジェットを出すかは、ウィジェット側が確認通知の件数で決める。
+const actionSections = computed(() => ({ circulation: featureVisible('circulation'), survey: featureVisible('surveys'), attendance: featureVisible('schedule'), confirmable: true }))
 const preview = useScopeWidgetPreview(() => ({
   scopeType: props.scopeType,
   scopeSlug: props.scopeId,
@@ -163,7 +163,7 @@ const bulletinThreadItems = computed<ScopeBulletinThreadItem[]>(
         <DashboardScopeWidgetItem kind="todo" :item="item" @select="preview.open" />
       </template>
     </DashboardScopeListWidget>
-    <ScopeActionRequiredWidget v-if="showActionRequired" :key="scopeType + scopeId" :sections="actionSections" :scope-type="scopeType" :scope-id="scopeId" />
+    <ScopeActionRequiredWidget :key="scopeType + scopeId" :sections="actionSections" :scope-type="scopeType" :scope-id="scopeId" />
   </div>
   <LazyDashboardScopePreviewModal
     v-if="previewMounted"

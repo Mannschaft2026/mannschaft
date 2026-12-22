@@ -412,6 +412,30 @@ class ChatMemberServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261124-0159: 追加対象の在籍行はリクエスト順ではなく、重複を除いて利用者 ID の昇順でロックする（チャンネル作成と同じ順序）")
+        void 追加対象の在籍行を昇順でロックする() {
+            ChatChannelEntity channel = ChatChannelEntity.builder()
+                    .channelType(ChannelType.TEAM_PRIVATE).teamId(JOIN_TEAM_ID).name("昇順").build();
+            given(channelService.findChannelOrThrow(CHANNEL_ID)).willReturn(channel);
+            given(membershipService.isActiveMemberForUpdate(org.mockito.ArgumentMatchers.anyLong(),
+                    org.mockito.ArgumentMatchers.eq(ScopeType.TEAM), org.mockito.ArgumentMatchers.eq(JOIN_TEAM_ID)))
+                    .willReturn(true);
+            given(memberRepository.existsByChannelIdAndUserId(org.mockito.ArgumentMatchers.eq(CHANNEL_ID),
+                    org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
+            given(chatMapper.toMemberResponseList(any())).willReturn(List.of());
+
+            chatMemberService.addMembers(CHANNEL_ID, USER_ID, new AddMemberRequest(List.of(500L, 300L, 500L, 400L)));
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membershipService);
+            // 在籍行より先にチーム行を FOR SHARE で取る（非公開化と同じ teams → memberships の順。GUEST とサポーターの順の食い違いで循環待ちにしない）
+            order.verify(membershipService).lockTeamRowBeforeMembershipCheck(JOIN_TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(300L, ScopeType.TEAM, JOIN_TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(400L, ScopeType.TEAM, JOIN_TEAM_ID);
+            order.verify(membershipService).isActiveMemberForUpdate(500L, ScopeType.TEAM, JOIN_TEAM_ID);
+            verify(membershipService, org.mockito.Mockito.times(1)).isActiveMemberForUpdate(500L, ScopeType.TEAM, JOIN_TEAM_ID);
+        }
+
+        @Test
         @DisplayName("TEAM channel に非在籍ユーザーは追加できない")
         void teamOutsiderIsRejected() {
             Long outsiderId = 300L;

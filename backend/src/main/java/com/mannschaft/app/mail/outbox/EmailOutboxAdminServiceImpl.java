@@ -9,12 +9,14 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.EncryptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -36,6 +38,9 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
     private final EncryptionService encryptionService;
     private final AuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+    /** CMP-261021-1341: 再キュー時の {@code next_attempt_at} に使う壁時計（従来の引数なし now() と同じ基準）。 */
+    @Qualifier("wallClock")
+    private final Clock clock;
 
     @Override
     public Page<EmailOutboxSummaryResponse> listOutbox(
@@ -90,7 +95,7 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
             throw new IllegalStateException("状態が DEAD_LETTER ではありません: " + entity.getStatus());
         }
 
-        entity.markPendingForRetry();
+        entity.markPendingForRetry(LocalDateTime.now(clock));
         outboxRepository.save(entity);
 
         auditLogService.record(

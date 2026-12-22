@@ -1,6 +1,7 @@
 package com.mannschaft.app.membership;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
@@ -49,6 +50,7 @@ class MemberCardServicePlatformSelfOperationTest {
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private NameResolverService nameResolverService;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks private MemberCardService service;
 
@@ -145,7 +147,7 @@ class MemberCardServicePlatformSelfOperationTest {
     void teamNonMemberStillConcealed() {
         currentUser(OTHER);
         stub(card(ScopeType.TEAM, 100L, CardStatus.ACTIVE));
-        given(accessControlService.isMember(OTHER, 100L, "TEAM")).willReturn(false);
+        given(scopeContentAccessGate.canAccessScopeContent(OTHER, 100L, "TEAM")).willReturn(false);
 
         assertThatThrownBy(() -> service.suspend(CARD_ID))
                 .satisfies(e -> assertCode(e, MembershipErrorCode.MEMBERSHIP_001));

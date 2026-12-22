@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261003-1020",
+  "scope": "app",
+  "implementation": {
+    "pr": 3616,
+    "sha": "56e9c96c9bb8ddd480c47cf91fe84055cbe828c7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "代理 POST と GET /responses/me が、事前認可された同意書の対象本人 ID で配信対象・重複判定・再回答の置換・保存・取得を行う。操作履歴の代理者 ID は元の JWT 主体を維持する",
+      "tests": [
+        {
+          "name": "SurveyProxyIdentityHttpContractIT（HTTP 契約・実 Filter 経由、401 含む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyProxyIdentityHttpContractIT.java"
+        },
+        {
+          "name": "SurveyResponseServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyResponseServiceTest.java"
+        },
+        {
+          "name": "実機E2E J1〜J3（本人 991970 への保存・取得・履歴の主体分離）",
+          "evidence": "docs/evidence/CMP-261003-1020/ui-e2e-result.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "有効な SURVEY 同意・同意組合とアンケートの実体スコープ一致（チームは有効な所属組合）・PROXY_INPUT_EXECUTE・検証済み代理者と現在の認証主体の一致を業務 TX 前に強制し、アンケート・主体・送信/取得に束縛した認可印のない Context を拒否する。範囲外・権限なし・他人の同意書流用は 403",
+      "tests": [
+        {
+          "name": "ProxyInputContextSurveyAuthorizationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/proxy/ProxyInputContextSurveyAuthorizationTest.java"
+        },
+        {
+          "name": "ProxyInputContextFilterTest（検証済み代理者を渡す 6 引数）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/proxy/ProxyInputContextFilterTest.java"
+        },
+        {
+          "name": "実機E2E J4・J8・J9（範囲外・権限なし・流用で 403）",
+          "evidence": "docs/evidence/CMP-261003-1020/api-matrix.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "閲覧資格のない他組合の私有 ID と、代理者から見えない他人の下書き ID は、不在と同じ 404・コード・文言に揃える（存在オラクルを作らない）。他テナント・URL 直打ちも同様に拒否される",
+      "tests": [
+        {
+          "name": "SurveyProxyIdentityHttpContractIT（私有 ID・他人の下書き POST/GET が不在 ID と同一応答）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyProxyIdentityHttpContractIT.java"
+        },
+        {
+          "name": "実機E2E J5〜J7・J10",
+          "evidence": "docs/evidence/CMP-261003-1020/ui-e2e-result.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "同意検索と有効デスク一覧に SERVER_ZONE の業務日付を渡し、通常の本人操作・SYSTEM_ADMIN の既存例外を維持する。関連回帰・ArchUnit・全 CI が緑",
+      "tests": [
+        {
+          "name": "survey.* と proxy.* の関連テスト（PR 本文の検証記録）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3616"
+        },
+        {
+          "name": "Backend CI（PR Check）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/47988507425"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47988507425,
+      "note": "PR #3616 head 56e9c96c9b の Backend — CI (PR Check) が success"
+    },
+    {
+      "runId": 47988507521,
+      "note": "PR #3616: PR 軽量検査 success"
+    },
+    {
+      "runId": 47988507545,
+      "note": "PR #3616: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 47988507508,
+      "note": "PR #3616: ER Diagram Drift Check success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3616"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261003-1020/ui-e2e-result.json"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3616#issuecomment-7504151407"
+    }
+  },
+  "regressions": [
+    {
+      "description": "代理ヘッダー付き回答が対象本人ではなく JWT の代理者に保存され、代理中の回答取得も代理者の回答を返していた。また代理者から見えない他人の下書き ID が同意範囲判定より後に判定され 403 を返して実在が分かった",
+      "test": "SurveyProxyIdentityHttpContractIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/3616",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyProxyIdentityHttpContractIT.java"
+    }
+  ]
+}

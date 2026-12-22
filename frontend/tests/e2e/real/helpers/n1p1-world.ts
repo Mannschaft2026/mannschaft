@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
+import { activateRegisteredFixture, assertUnusedFixtureName } from './registered-fixture'
 
 /**
  * CMP-261103-1225 Phase1（N+1 解消）実機E2E の共通土台。
@@ -17,17 +18,26 @@ export const API = process.env.API_BASE_URL || 'http://localhost:8081'
 export const FE = process.env.BASE_URL || 'http://localhost:3017'
 export const PASSWORD = 'Passw0rd!2026'
 export const RUN = Date.now().toString(36)
+const MYSQL_CONTAINER = process.env.N1P1_MYSQL_CONTAINER || 'mannschaft-mysql'
+const MYSQL_DATABASE = process.env.N1P1_MYSQL_DATABASE || 'mannschaft'
+const VALKEY_CONTAINER = process.env.N1P1_VALKEY_CONTAINER || 'mannschaft-valkey'
+// 検証 BE が Valkey の別 DB 番号（spring.data.redis.database）を使う場合に合わせる。未指定は既定の DB 0。
+const VALKEY_DB = process.env.N1P1_VALKEY_DB
 
-/** 共有開発 DB に SQL を流す（WSL2 の docker 経由）。結果はタブ区切り・ヘッダなし。 */
+/** 指定された（既定は共有開発）DB に SQL を流す。結果はタブ区切り・ヘッダなし。 */
 export function sql(statement: string): string {
-  const args = ['exec', '-i', 'mannschaft-mysql', 'mysql', '-uroot', '-proot', '--default-character-set=utf8mb4', '-N', '-B', 'mannschaft']
+  const args = [
+    'exec', '-i', MYSQL_CONTAINER, 'sh', '-c',
+    'MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-root}" exec mysql -uroot --default-character-set=utf8mb4 -N -B --database="$1"',
+    'mysql', MYSQL_DATABASE,
+  ]
   const file = process.platform === 'win32' ? 'wsl.exe' : 'docker'
   const fullArgs = process.platform === 'win32' ? ['-e', 'docker', ...args] : args
   return execFileSync(file, fullArgs, { input: statement, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 }).trim()
 }
 
 function valkeyDel(key: string): void {
-  const args = ['exec', 'mannschaft-valkey', 'valkey-cli', 'DEL', key]
+  const args = ['exec', VALKEY_CONTAINER, 'valkey-cli', ...(VALKEY_DB ? ['-n', VALKEY_DB] : []), 'DEL', key]
   if (process.platform === 'win32') execFileSync('wsl.exe', ['-e', 'docker', ...args], { stdio: 'pipe', timeout: 60_000 })
   else execFileSync('docker', args, { stdio: 'pipe', timeout: 60_000 })
 }
@@ -73,6 +83,11 @@ async function bearer(actor: Pick<Actor, 'email' | 'password'>, fresh = false): 
   return token
 }
 
+/** SQL fixture でロールを付与した直後だけ、古い claim を持つ token cache を更新する。 */
+export async function refreshActorToken(actor: Pick<Actor, 'email' | 'password'>): Promise<void> {
+  await bearer(actor, true)
+}
+
 export async function apiAs(
   actor: Pick<Actor, 'email' | 'password'> | null,
   method: string,
@@ -113,6 +128,7 @@ export async function createActor(label: string): Promise<Actor> {
   const slug = label.toLowerCase().replace(/[^a-z0-9]/g, '')
   const email = `e2e-n1p1-${slug}-${RUN}@test.mannschaft.local`
   const nickname = `n1p1${slug}${RUN}`
+  assertUnusedFixtureName(sql, nickname)
   valkeyDel('mannschaft:auth:register_attempt:127.0.0.1')
   const register = await netFetch(`${API}/api/v1/auth/register`, {
     method: 'POST',
@@ -132,8 +148,7 @@ export async function createActor(label: string): Promise<Actor> {
     }),
   })
   if (register.status !== 201) throw new Error(`利用者登録失敗 ${label}: ${register.status} ${await register.text()}`)
-  sql(`UPDATE users SET status='ACTIVE' WHERE email='${email}' AND display_name='${nickname}' AND status='PENDING_VERIFICATION';`)
-  const id = Number(sql(`SELECT id FROM users WHERE email='${email}';`))
+  const id = activateRegisteredFixture(sql, nickname)
   const actor = { label, email, password: PASSWORD, id, nickname }
   await bearer(actor, true)
   return actor

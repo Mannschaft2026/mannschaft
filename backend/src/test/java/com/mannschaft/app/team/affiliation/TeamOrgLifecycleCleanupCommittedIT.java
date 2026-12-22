@@ -3,6 +3,7 @@ package com.mannschaft.app.team.affiliation;
 import com.mannschaft.app.organization.event.OrganizationArchivedEvent;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.team.batch.TeamOrgLifecycleCleanupBatch;
+import com.mannschaft.app.team.service.TeamRestoreService;
 import com.mannschaft.app.team.service.TeamOrgLifecycleCleanupService;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.AfterEach;
@@ -66,6 +67,9 @@ class TeamOrgLifecycleCleanupCommittedIT extends TeamOrgLifecycleCommittedItSupp
 
     @Autowired
     private TeamOrgLifecycleCleanupBatch cleanupBatch;
+
+    @Autowired
+    private TeamRestoreService teamRestoreService;
 
     @Autowired
     @Qualifier("event-pool")
@@ -890,7 +894,7 @@ class TeamOrgLifecycleCleanupCommittedIT extends TeamOrgLifecycleCommittedItSupp
                         + "closure_generation = closure_generation + 1 WHERE id = :id")
                 .setParameter("id", fx.team().id()).executeUpdate());
 
-        teamService.restoreTeam(fx.team().id(), fx.ta());
+        teamRestoreService.restoreTeam(fx.team().id(), fx.ta());
 
         assertThat(jdbc.queryForObject("SELECT deleted_at IS NULL FROM teams WHERE id = ?", Boolean.class,
                 fx.team().id())).as("復元はコミットされる").isTrue();
@@ -916,7 +920,7 @@ class TeamOrgLifecycleCleanupCommittedIT extends TeamOrgLifecycleCommittedItSupp
         jdbc.execute("ALTER TABLE teams ADD CONSTRAINT " + constraintName
                 + " CHECK (slug <> '" + ownedSlug + "' OR deleted_at IS NOT NULL)");
         try {
-            assertThatThrownBy(() -> teamService.restoreTeam(fx.team().id(), fx.ta()))
+            assertThatThrownBy(() -> teamRestoreService.restoreTeam(fx.team().id(), fx.ta()))
                     .hasStackTraceContaining(constraintName);
         } finally {
             jdbc.execute("ALTER TABLE teams DROP CHECK " + constraintName);

@@ -93,10 +93,14 @@ public class OrganizationNotificationBalanceEntity extends BaseEntity {
     /**
      * 猶予期間を開始する。
      *
-     * @param debt 初回負債通数
+     * <p>CMP-261002-1600: 開始時刻は呼び出し側が注入 Clock（wallClock）から渡す。
+     * エンティティ内で引数なし {@code now()} を呼ばないことで、猶予判定をテストで固定できる。</p>
+     *
+     * @param debt      初回負債通数
+     * @param startedAt 猶予期間の開始時刻（サーバー壁時計）
      */
-    public void startGracePeriod(long debt) {
-        this.gracePeriodStartAt = LocalDateTime.now();
+    public void startGracePeriod(long debt, LocalDateTime startedAt) {
+        this.gracePeriodStartAt = startedAt;
         this.gracePeriodDebt += debt;
     }
 

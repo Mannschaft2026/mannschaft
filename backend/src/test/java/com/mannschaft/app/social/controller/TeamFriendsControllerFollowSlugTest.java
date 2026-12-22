@@ -105,6 +105,10 @@ class TeamFriendsControllerFollowSlugTest {
     @MockitoBean
     private AccessGuard accessGuard;
 
+    /** CMP-261124-0159: 読み取りの共通の門（スライスに無いため mock。上限の判定本体は Matrix IT で検証する）。 */
+    @MockitoBean
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @BeforeEach
     void setUpSecurityContext() {
         given(sourceQueryService.isEligibleSource(USER_ID, TEAM_ID)).willReturn(true);

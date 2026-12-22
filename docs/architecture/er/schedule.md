@@ -220,6 +220,7 @@ erDiagram
 | [match](match.md) | `matches` | `schedule_id` | ID参照 | `schedules` |
 | [performance](performance.md) | `performance_records` | `schedule_id` | ID参照 | `schedules` |
 | [receipt](receipt.md) | `receipts` | `schedule_id` | ID参照 | `schedules` |
+| [shift](shift.md) | `shift_overlap_assignment_purges` | `schedule_id` | ID参照 | `schedules` |
 | [todo](todo.md) | `todos` | `linked_schedule_id` | ID参照 | `schedules` |
 | [tournament](tournament.md) | `tournament_matches` | `schedule_id` | ID参照 | `schedules` |
 

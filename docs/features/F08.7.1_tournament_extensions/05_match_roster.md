@@ -77,10 +77,12 @@ ADHD 配慮（入力摩擦最小・必須項目最小）を最優先する。
 |---------|-----|------|------|
 | GET | `/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me` | 自チーム MEMBER 以上 | 自チーム分の現在の roster を取得（participant は呼び出しチームから解決） |
 | PUT | `/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me` | **自チーム ADMIN/DEPUTY** | 自チーム分 roster を提出（UPSERT）。締切後は 409 でロック |
+| GET | `/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/candidates` | **自チーム ADMIN/DEPUTY** | 選手として追加できる候補（提出者のチームの**割当可能メンバー**）`[{ userId, displayName }]`。FE の「選手を追加」の唯一の候補源（CMP-261201-2239） |
 | POST | `/api/v1/tournaments/{tId}/matches/{matchId}/rosters/me/apply-template` | **自チーム ADMIN/DEPUTY** | エントリーテンプレを適用（テンプレ → roster 複製）。body: `{ templateId, overwriteExisting? }` |
 | GET | `/api/v1/tournaments/{tId}/matches/{matchId}/rosters` | **主催組織 ADMIN**（＋参加チーム閲覧はオプション） | 全チーム分の提出状況・内容を閲覧（主催者ビュー） |
 | PATCH | `/api/v1/tournaments/{tId}/matches/{matchId}` | **主催組織 ADMIN** | `roster_deadline` 設定（試合メタ更新の一部） |
 
+- 応答 `FixtureRosterResponse` に `skippedPlayerCount`（int）を持つ。テンプレ適用で割当不可・相手チーム提出済みのため除外した選手数（適用以外は 0）。`RosterPlayerResponse.displayName` は氏名を解決できないとき **null**（`"userId=…"` の代替文字列は入れない。FE は「不明なユーザー」と表示）。
 - `rosters/me` の participant 解決: 呼び出しユーザーの所属チーム → 当該 matchId が属する大会の `tournament_participants` から、ホーム/アウェイいずれかの participant を特定（自チームが対戦当事者でなければ 403）。
 - **IDOR 検証チェーン**（Service 層必須）: `matchId → matchday → division → tId` 帰属、`participant → division` 帰属、`team → participant` 帰属。
 - 主催者ビュー `GET .../rosters` での**相手チーム内容の非公開**はオプション（マスター裁可で「主催者は閲覧可」を既定とし、参加チーム同士で相手 roster を締切前に見せない設定はトグルで提供）。
@@ -101,6 +103,38 @@ ADHD 配慮（入力摩擦最小・必須項目最小）を最優先する。
 - **締切後ロック**: `roster_deadline` を過ぎた match への提出（PUT/apply-template）は **409 Conflict**（締切超過）で拒否。締切 NULL ならロックなし。
 - **提出監査**: 誰がいつ提出したかを記録する。`tournament_match_rosters.created_at` に加え、提出操作を監査ログ（`AuditEventType` に `TOURNAMENT_ROSTER_SUBMITTED` 等を追加）に残す。
 - 存在しない match / roster は **404**（IDOR 統一）。team_id・participant_id・user_id は ID 参照のみ（クロスドメイン FK なし／原則 1）。
+
+### 5.1 選手・役員 userId の検証（CMP-261201-2239・マスター裁定 2026-12-01）
+
+不具合: FE の「選手を追加」は userId=0 の行を積むだけで選択 UI も氏名列も無く、BE は userId の在籍・存在・重複を検証せず保存していた。`UNIQUE(match_id, user_id)`（`uq_tmr_match_user`）は**両チームをまたぐ**ため、両チームが userId=0 を出すと 500 になっていた。
+
+**割当可能メンバー**（単一の判定。検証と候補 API の両方が同じ述語を使う）:
+
+- その participant のチームの**正式メンバー**（ADMIN / DEPUTY_ADMIN / MEMBER。SUPPORTER は不可）かつ**利用可能なユーザー**（凍結・アーカイブ・死亡・論理削除は不可）。
+- 実装は `FixtureRosterPlayerFacade`（`@Transactional` を付けない窓口。候補 API・提出の検証・認可解決・表示名を担い、D-3T の入口を増やさない。ユーザーの有効状態・表示名は `UserStatusLookupService`、ユニフォームの所有確認は `TeamUniformSetLookupService` 経由で他ドメインの Repository に直接依存しない）。`ShiftSlotFacade#requireAssignableMembers` と同じ考え方（`isRegularMemberOrAbove && UserStatusLookupService.isActive`）。`AccessControlService.listActiveRegularMemberIds` は SUPPORTER 在籍の ADMIN 等と食い違うため単独では使わない。
+
+**`PUT rosters/me` の検査順**（すべて旧行の DELETE より前。失敗時は何も変えない。非代表に 422/409 を返さないため認可が先）:
+
+| 順 | 検査 | 結果 |
+|---|------|------|
+| 1 | 認可（自チーム ADMIN/DEPUTY） | 403（TOUR_046/047・既存） |
+| 2 | 締切 | 409 TOUR_048（既存） |
+| 3 | 提出内の `userId` 重複 | **400 TOUR_063** |
+| 4 | 選手・役員 `userId` の在籍（割当可能メンバーか） | 422 TOUR_021（既存・`USER_NOT_TEAM_MEMBER`） |
+| 5 | 相手 participant が同試合に同 `userId` を提出済み | **409 TOUR_064** |
+
+- **差分方式**: 現在保存済みの行にいる `userId`（途中退団者など）は変更なしで再提出できる。新しく加わる `userId` だけを在籍検査する。ただし `userId<=0` と存在しないユーザーは常に 422（既存の userId=0 行も再提出時に拒否＝FE で削除させる）。
+- **不存在と他チームの秘匿**: 存在しない userId と他チームの userId は code・message・body が完全一致（存在の有無を漏らさない）。TOUR_064 の文言は相手チーム名・内容を含めず「この試合に既に登録されている選手が含まれています」とする。
+- **役員**: `userId` なし（名前だけの外部の人）は従来どおり許可。付けるなら在籍正式メンバー（差分方式は選手と同じ）。
+- **競合保険**: 検査と INSERT の間に相手チームが同じ選手を提出した場合に備え、`saveAll`（IDENTITY のため persist で即 INSERT）の `DataIntegrityViolationException` のうち制約名が `uq_tmr_match_user` のものだけを 409 TOUR_064 に変換して即 throw する（Session は再利用しない）。それ以外の制約違反は変換しない。
+- **`jerseyNumber`**: `@Min(1) @Max(999)`（FE の入力範囲と同じ）。範囲外は 400。`userId` には `@Positive` を付けない（userId=0 を 422 TOUR_021 に揃えるため）。
+- **`isStarter`**: null のときは先発（true）として保存される現挙動を維持する。FE は null を送らず、追加時の既定を false にする。
+
+**`apply-template`**: 割当不可の選手と相手チーム提出済みの選手はスキップし（件数を `skippedPlayerCount` で返す）、役員の割当不可 `userId` は null 化する（氏名は残す）。
+
+**FE（`teams/[slug]/tournaments/[tId]/roster.vue`）**: 選手表に氏名列を持つ。代表者（編集可能時）は「選手を追加」の Select（filter 付き）で候補 API の結果から選ぶ。選択済みは候補から除外し、行を削除すると復帰する。候補取得に失敗したら `handleApiError` で通知し追加不可。`userId<=0` や氏名が解決できない行は「不明なユーザー」の目印を付けて表示し、削除できる。一般メンバー・締切後は読み取り専用で候補 API を呼ばない。テンプレ適用後も `uniformSetId` を保持し、スキップが 1 件以上なら通知する。提出・適用の失敗は TOUR_021 / 063 / 064 を固有文言で通知する。表は狭い画面（390px）で横スクロールにして操作できる。
+
+**範囲外**: 主催者向けの旧一括登録 `FixtureService#createRosters` は本件では変更しない（別行で起票済み）。
 
 ---
 

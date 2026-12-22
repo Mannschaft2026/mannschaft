@@ -3,6 +3,9 @@ package com.mannschaft.app.social.service;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.effortrecord.EffortErrorCode;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.dto.ForwardRequest;
 import com.mannschaft.app.social.dto.ForwardResponse;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * フレンドコンテンツ転送サービス（F01.5 Phase 1）。
@@ -80,6 +84,7 @@ public class FriendContentForwardService {
     private final TeamFriendRepository teamFriendRepository;
     private final TeamService teamService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
     private final TimelineFriendForwardPostService timelineFriendForwardPostService;
 
@@ -101,6 +106,14 @@ public class FriendContentForwardService {
     @Transactional
     public ForwardResponse forward(Long teamId, Long sourcePostId,
                                    ForwardRequest request, Long userId) {
+        // 0. F06.4.1: 努力由来の投稿の転送は、権限・フレンド関係の判定より先に 403 EFFORT_003 で拒否する。
+        //    投稿のチームに所属する（投稿が見えている）操作者に限って判定するため、見えない者には
+        //    努力由来かどうかを漏らさない（既存の 403 SOCIAL_105 / 404 SOCIAL_122 のまま）。
+        Optional<Long> effortTeamId = timelineFriendForwardPostService.findEffortSourceTeamId(sourcePostId);
+        if (effortTeamId.isPresent() && scopeContentAccessGate.canAccessScopeContent(userId, effortTeamId.get(), SCOPE_TEAM)) {
+            throw new BusinessException(EffortErrorCode.EFFORT_003);
+        }
+
         // 1. 権限チェック
         requireManageFriendTeams(userId, teamId);
 
@@ -252,6 +265,11 @@ public class FriendContentForwardService {
     public FriendForwardExportListResponse listExportedPosts(Long teamId,
                                                              Pageable pageable, Long userId) {
         requireManageFriendTeams(userId, teamId);
+        // CMP-261124-0159: 転送履歴は自チームの投稿（中身）を返す読み取り。権限（ロールだけで通る経路を含む）に親チーム上限を
+        // AND し、非公開チームの正式メンバー以上でない者は権限なしと同一の 403（COMMON_002）にする。
+        if (scopeContentAccessGate.isBeyondTeamContentCapUnlessSystemAdmin(userId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         Page<FriendContentForwardEntity> page = forwardRepository
                 .findBySourceTeamIdAndIsRevokedFalse(teamId, pageable);

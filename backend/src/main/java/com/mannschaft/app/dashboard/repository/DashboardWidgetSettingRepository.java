@@ -37,6 +37,19 @@ public interface DashboardWidgetSettingRepository extends JpaRepository<Dashboar
             @Param("scopeType") ScopeType scopeType,
             @Param("scopeId") Long scopeId);
 
+    /**
+     * 指定ユーザー×スコープの設定のうち、指定キー以外を削除する（範囲外が閉じている間のリセット用。
+     * 先行リリース 陣 A3-3: 閉鎖中に見えない範囲外ウィジェットの保存値は消さず、開けたときに復活させる）。
+     */
+    @Modifying
+    @Query("DELETE FROM DashboardWidgetSettingEntity e WHERE e.userId = :userId AND e.scopeType = :scopeType"
+            + " AND e.scopeId = :scopeId AND e.widgetKey NOT IN :keptWidgetKeys")
+    void deleteByUserIdAndScopeTypeAndScopeIdExceptWidgetKeys(
+            @Param("userId") Long userId,
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("keptWidgetKeys") java.util.Collection<String> keptWidgetKeys);
+
     /** 強匿名化専用。対象利用者の行を論理削除済みも含めて物理削除する。 */
     @Modifying
     @Query(value = "DELETE FROM dashboard_widget_settings WHERE user_id = :userId", nativeQuery = true)

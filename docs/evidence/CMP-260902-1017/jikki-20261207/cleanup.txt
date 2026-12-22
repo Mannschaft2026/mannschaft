@@ -1,0 +1,6 @@
+cleanup teams/c1017-o-t-mxcvqu48 -> 204
+cleanup teams/c1017-f-t-mxcvqwbh -> 204
+cleanup teams/c1017-s-t-mxcvqx5z -> 204
+cleanup organizations/c1017-o-o-mxcvqxq1 -> 204
+cleanup organizations/c1017-f-o-mxcvqzsv -> 204
+cleanup organizations/c1017-s-o-mxcvr0cs -> 204

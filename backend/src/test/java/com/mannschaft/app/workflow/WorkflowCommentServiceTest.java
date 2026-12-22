@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.workflow.dto.WorkflowCommentRequest;
 import com.mannschaft.app.workflow.dto.WorkflowCommentResponse;
@@ -49,6 +50,9 @@ class WorkflowCommentServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    @Mock
+    private ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private WorkflowCommentService workflowCommentService;

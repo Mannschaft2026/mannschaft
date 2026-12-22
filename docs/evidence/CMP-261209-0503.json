@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-0503",
+  "scope": "app",
+  "implementation": {
+    "pr": 5669,
+    "sha": "681e3b2a6c79eef0fcf304cdc871a9eb553246bc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "来客予約の取消（DELETE）を設計書 F09.3 のキャンセルポリシーどおりにする。予約者本人以外は ADMIN または MANAGE_PARKING 保有 DEPUTY だけが取消せ、権限なし DEPUTY・別 MEMBER は 404 PARKING_006（存在秘匿）、他テナントは 403 COMMON_002。PENDING_APPROVAL は本人・管理者とも取消可、CONFIRMED は開始の 24 時間より前なら本人も可・24 時間以内は管理者のみ（本人は 403 PARKING_038）、CHECKED_IN は管理者のみ、COMPLETED・REJECTED・CANCELLED などの終わった予約は 409 PARKING_023。チーム・組織の両スコープ",
+      "tests": [
+        { "name": "AbstractParkingVisitorReservationCancelContractIT（権限別・状態別・24 時間境界・CHECKED_IN・409 の契約。実 Security・実 MySQL）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationCancelContractIT.java" },
+        { "name": "ParkingVisitorReservationCancelContractIT（TEAM）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingVisitorReservationCancelContractIT.java" },
+        { "name": "ParkingOrgVisitorReservationCancelContractIT（ORGANIZATION）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgVisitorReservationCancelContractIT.java" },
+        { "name": "ParkingVisitorReservationServiceTest（Service が Controller から渡された判定結果に従う）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingVisitorReservationServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "サブリースの更新・削除・承認・終了の認可を、Controller の入口で ParkingApplicationAccessPolicy#canManage により ADMIN または MANAGE_PARKING 保有 DEPUTY に限る（結果の boolean を Service へ渡す）。提供者本人は更新・削除・終了ができ、承認は管理者のみ。権限なし DEPUTY・別 MEMBER・他テナントは 403 COMMON_002、管理者だけが存在しない ID・他スコープの ID で 404 PARKING_025。チーム・組織の両スコープ",
+      "tests": [
+        { "name": "AbstractParkingSubleaseManageContractIT（権限別の更新・削除・承認・終了、存在しない ID・他スコープ ID。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSubleaseManageContractIT.java" },
+        { "name": "ParkingSubleaseManageContractIT（TEAM）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSubleaseManageContractIT.java" },
+        { "name": "ParkingOrgSubleaseManageContractIT（ORGANIZATION）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgSubleaseManageContractIT.java" },
+        { "name": "ParkingSubleaseServiceTest（Service が渡された判定結果に従う）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/service/ParkingSubleaseServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "駐車場設定の更新（PUT）を ADMIN または MANAGE_PARKING 保有 DEPUTY に限る。権限なし DEPUTY・MEMBER・他テナントは 403 COMMON_002 で値は変わらず、未認証は 401。GET は従来どおり。チーム・組織の両スコープ",
+      "tests": [
+        { "name": "AbstractParkingSettingsUpdateContractIT（権限別の PUT。拒否後に値が変わらないことを含む。両スコープ）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingSettingsUpdateContractIT.java" },
+        { "name": "ParkingSettingsUpdateContractIT（TEAM）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSettingsUpdateContractIT.java" },
+        { "name": "ParkingOrgSettingsUpdateContractIT（ORGANIZATION）", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingOrgSettingsUpdateContractIT.java" },
+        { "name": "ParkingSettingsServiceTest", "evidence": "backend/src/test/java/com/mannschaft/app/parking/ParkingSettingsServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "設計書 F09.3 の権限表・キャンセルポリシー・エラーコード（PARKING_038 など）を実装と一致させ、メッセージを 6 言語に追加した",
+      "tests": [
+        { "name": "設計書 F09.3 の権限・キャンセルポリシーの記述", "evidence": "docs/features/F09.3_parking.md" },
+        { "name": "エラーコードとメッセージ（ja 以外 5 言語の messages_*.properties を含む）", "evidence": "backend/src/main/java/com/mannschaft/app/parking/ParkingErrorCode.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実機（実 BE・実 FE・実 DB・モックなし。チーム・組織の両スコープ、ロール横断）で、来客予約の取消 86 行・サブリース 134 行・設定 PUT/GET 30 行・FE 10 画面が期待どおり（実質 FAIL 0。生の FAIL 6 件は検証側の期待値誤り 2 件と、別件の既存不具合の踏み抜き 4 件で、後者は 1.5 秒空けた再実行で 4 件とも合格）。URL 直打ち（同一画面）まで確認した。FE に来客予約・サブリースの画面が無く、画面での取消・承認は確認できない（CMP-261210-0652 など）。アリシゼーションで確定した欠陥・導線の欠落・誤訳は、CMP-261212-0302・0303・0304・0305・0306として台帳へ起票した",
+      "tests": [
+        { "name": "実機E2E（来客予約の取消・サブリース更新削除承認終了・設定 PUT・FE のロール横断）", "evidence": "docs/evidence/CMP-261209-0503-real.md" },
+        { "name": "アリシゼーション（権限なし DEPUTY × 隙間狙い・MEMBER × 連打・MEMBER × 時間破壊・DEPUTY+権限 × スマホ片手。確定した欠陥を台帳へ起票）", "evidence": "docs/evidence/CMP-261209-0503-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 48772922342, "note": "実装 PR #5669 head 681e3b2 に対する Backend — CI (PR Check)（Compile & Test、ArchUnit、Test shard 0〜7、Non-JST timezone contract）が success" },
+    { "runId": 48772922167, "note": "PR #5669: PR 軽量検査 success" },
+    { "runId": 48772922838, "note": "PR #5669: OpenAPI Drift Check success" },
+    { "runId": 48772922109, "note": "PR #5669: ER Diagram Drift Check success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5669" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0503-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261209-0503-exploratory.md" }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、MANAGE_PARKING を持たない DEPUTY_ADMIN にも駐車場設定の更新・サブリースの更新削除承認終了・他人の来客予約の取消が通り（認可漏れ）、来客予約の取消は COMPLETED・REJECTED・CANCELLED などの終わった予約にも 204 で通って CANCELLED に書き換わっていた（状態チェックと取消ポリシーが未実装）",
+      "test": "AbstractParkingSettingsUpdateContractIT・AbstractParkingSubleaseManageContractIT・AbstractParkingVisitorReservationCancelContractIT の権限なし DEPUTY の拒否・終わった予約の 409・24 時間境界のケース（実装前は 403/404/409 を期待して 200/204 が返り失敗）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/5669",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/parking/AbstractParkingVisitorReservationCancelContractIT.java"
+    }
+  ]
+}

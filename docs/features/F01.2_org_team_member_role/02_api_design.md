@@ -55,6 +55,8 @@
 | GET | `/api/v1/me/organizations` | 必要 | 自分が所属する組織一覧（ロール・参加日時付き）|
 | POST | `/api/v1/teams/{slug}/follow` | 必要 | チームをフォロー（SUPPORTER 自己登録・招待コード不要）|
 | DELETE | `/api/v1/teams/{slug}/follow` | 必要 | フォロー解除（自分の SUPPORTER ロールを削除）|
+> **先行リリース（CMP-261201-2347 陣 A3-4）**: チーム・組織の `follow`（登録・解除・状態）、`supporters`、`supporter-applications`（承認・却下・一括承認を含む）、`supporter-settings` は範囲外機能。範囲外が閉じている間は 403 `FEATURE_GATE_001`。詳細: [`early_release/README.md`](../early_release/README.md) の A3-4。
+
 | GET | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN）| ブロック一覧 |
 | POST | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN）| ユーザーをブロック（自己登録禁止・現在のロールも同時除名）|
 | DELETE | `/api/v1/teams/{slug}/blocks/{userId}` | 必要（ADMIN/DEPUTY_ADMIN）| ブロック解除 |
@@ -297,7 +299,13 @@ DEPUTY_ADMIN・MEMBER 以外のロール、および未割当のメンバーは�
 > - ロールバックされた変更（例: 一括承認の途中で不正な申請 ID があり全件取り消し）では AFTER_COMMIT のため evict は発火せず、温めたキャッシュ（＝DB と同じ旧値）が残る
 > - Valkey 障害で evict が失敗しても、本番の FailOpen キャッシュ層が例外をログに残して握るため、応援・解除の応答とコミット済みデータには影響しない（キャッシュは TTL 10 分で自然収束）
 > - 申請中・申請取消・却下は所属を変えないため人数も変わらない（キャッシュも消さない）
-> - 範囲外: ヘッダの「メンバー ◯人」（`metadata.memberCount`）の数え方は別戦役で扱う（`docs/task-list.md` 参照）
+#### チーム・組織のヘッダと一覧のメンバー数（CMP-261005-1055）
+
+詳細 GET の `metadata.memberCount`、キーワード検索、チーム・組織の加盟一覧および子組織一覧の `memberCount` は、夜間の `teams.member_count` 再集計と同じ条件で直属の利用者を数える。同じスコープの現役メンバーシップ（応援者を含む）と役職付与の両方を対象にし、有効（`ACTIVE`）で削除されていない利用者だけを一人一回数える。退会済みのメンバーシップ、別スコープ、利用者が存在しない行は含めない。一覧では表示する ID をまとめて集計し、対象がいない場合は `0` を返す。
+
+**非公開チーム（`visibility = MEMBERS_AND_ABOVE`）の例外（CMP-261124-0159 PR-ALIC-BE）**: 在籍（現役メンバーシップ）の無い役職付与だけの人（在籍を失って `user_roles` のロールだけが残った元管理者・GUEST）は、F00 §20.2 規則 9 で部外者と同一に扱うため、人数（`metadata.memberCount`・一覧の `memberCount`・`teams.member_count` の再集計・非公開化の再集計）にもメンバー一覧（`GET /teams/{slug}/members`・`/members/all`）にも含めない。非公開チームでは現役メンバーシップだけを数え、`/me/teams` の `member_count`（現役メンバーシップの件数）と一致する。公開側のチームは上記のまま。
+
+`social.supporterCount`、`/me/teams`・`/me/organizations` のメンバーシップのみの集計、既存の認可・キャッシュ・夜間補正の方針は変更しない。
 
 ---
 
@@ -1535,6 +1543,7 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 |---|---|---|
 | `scopeAdmin` | Boolean | 対象スコープの ADMIN 割当があるか（SYSTEM_ADMIN の有無とは独立）|
 | `canGrantAdminOnlyPermissions` | Boolean | ADMIN 専用権限（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`）を含む権限グループの作成・更新・割当（付与・剥奪とも）ができるか。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
+| `scopeAdminOrDeputy` | Boolean | 対象スコープの ADMIN または DEPUTY_ADMIN か（`AccessControlService.isAdminOrAbove` の結果。CMP-261124-0159 PR-R）。SYSTEM_ADMIN 単独（対象スコープの割当なし）は `false`、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は `true`、MEMBER 以下は `false`。FE の `useRoleAccess().canManageScope` が管理者 UI の出し分けに使う（旧 BE が返さない間は roleName が ADMIN/DEPUTY_ADMIN のときだけ true）|
 
 権限グループ一覧の各要素には `containsAdminOnlyPermission`（そのグループが ADMIN 専用権限を含むか）を載せる。含むグループの更新・削除・割当（外す操作も）は `canGrantAdminOnlyPermissions=true` の操作者だけができる。
 

@@ -360,11 +360,11 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
      * <b>これは「直すべきバグ」を検出するテストではない。</b>
      *
      * <p>設計書 §11.1.3 に記したとおり、{@code PUBLISHED} への遷移は
-     * {@code ShiftAutoAssignService#assertNoUnreviewedRuns} を通り、当該 schedule に
-     * {@code SUCCEEDED} の run が 1 件でも残っていれば {@code VISUAL_REVIEW_REQUIRED}（SHIFT_025）
-     * で拒否される。それを解除できる唯一の経路である目視確認 API は、
-     * クラスレベルのゲートによって同時に塞がれる。したがってフラグ OFF では
-     * <b>未確認 run を抱えたシフト表は公開できなくなる</b>。
+     * {@code ShiftAutoAssignService#assertAutoAssignReadyForPublication} を通り、最新の有効な run が
+     * {@code SUCCEEDED} または未反映提案のある {@code CONFIRMED} なら
+     * {@code VISUAL_REVIEW_REQUIRED}（SHIFT_025）で拒否される。目視確認・確定・破棄 API は
+     * クラスレベルのゲートで塞がれるため、フラグ OFF では
+     * <b>最新の提案が未処理のシフト表は公開できなくなる</b>。
      * これは本設計における<b>既知の制約であり、仕様である</b>。</p>
      *
      * <p><b>この仕様が許されるのは「守るべき実データが無い」という現在の前提に依存している。</b>
@@ -481,25 +481,25 @@ class ShiftAutoAssignFeatureGateContractIT extends AbstractMySqlIntegrationTest 
     }
 
     private Long insertUser(String email) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'B1', 'テスト', 'B1 テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'B1', 'テスト', 'B1 テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", columns.ciphertext())
+                .setParameter("emailLookup", columns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

@@ -1,6 +1,7 @@
 package com.mannschaft.app.timetable;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.timetable.entity.TimetablePeriodTemplateEntity;
 import com.mannschaft.app.timetable.repository.TimetablePeriodTemplateRepository;
@@ -30,6 +31,7 @@ class TimetablePeriodTemplateServiceTest {
 
     @Mock private TimetablePeriodTemplateRepository periodTemplateRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @InjectMocks private TimetablePeriodTemplateService service;
 
     private static final Long ACTOR_USER_ID = 100L;

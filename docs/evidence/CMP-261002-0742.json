@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261002-0742",
+  "scope": "app",
+  "implementation": {
+    "pr": 4904,
+    "sha": "c4b920189d5e9cc27ae2b5d33ae6ba23adfd3560",
+    "note": "同じ欠陥を CMP-261124-1031 として #4904 で修正済み（同行は完了証拠つきで完了）。テンプレ適用がクリック時の composable 呼び出しで動かなかった件は #4945（CMP-261127-0342、完了）で修正し、適用成功を実機で確認した。組織に属さないチームの大会でのテンプレート利用（team スコープ API の要否）は CMP-261125-2050 へ分離した。"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "roster.vue がチームの所属組織 ID・チーム ID でエントリーテンプレート一覧 API を呼ぶ（orgId='0' に固定しない）",
+      "tests": [
+        { "name": "roster-templates.spec.ts", "evidence": "frontend/tests/unit/pages/tournaments/roster-templates.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "テンプレート取得の失敗を握りつぶさず画面に表示する",
+      "tests": [
+        { "name": "roster-templates.spec.ts", "evidence": "frontend/tests/unit/pages/tournaments/roster-templates.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機で「テンプレ適用」ボタンが表示され、適用が成功する",
+      "tests": [
+        { "name": "CMP-261124-1031 実機E2E（テンプレート取得 200・権限横断）", "evidence": "docs/evidence/CMP-261124-1031-real.md" },
+        { "name": "CMP-261127-0342 実機E2E（テンプレ上書き適用・提出）", "evidence": "docs/evidence/CMP-261127-2135-real.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 45605097013 },
+    { "runId": 45605096821 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4904"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261127-2135-real.md",
+      "note": "#4904 と #4945 の両方が入った main（16b87154）でテンプレ上書き適用・提出・権限横断を画面操作で確認。#4904 単体の取得・エラー表示・ロール横断は docs/evidence/CMP-261124-1031-real.md。"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261124-1031-exploratory.md",
+      "note": "#4904 のアリシゼーション。適用後の探索は docs/evidence/CMP-261127-2135-exploratory.md。"
+    }
+  },
+  "regressions": []
+}

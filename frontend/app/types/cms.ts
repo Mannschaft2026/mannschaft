@@ -6,6 +6,8 @@ export type BlogPostStatus =
   | 'PENDING_SELF_REVIEW'
   | 'REJECTED'
   | 'ARCHIVED'
+  /** 公開後に作者・管理者が公開面から下げた非公開（下書きとは別。CMP-261202-1047） */
+  | 'UNPUBLISHED'
 export type BlogPostScope = 'TEAM' | 'ORGANIZATION' | 'PUBLIC' | 'PERSONAL'
 
 export interface BlogPostContent {
@@ -25,6 +27,8 @@ export interface BlogPostMeta {
 
 export interface BlogPostAudit {
   publishedAt: string | null
+  /** 楽観ロック用バージョン番号（BE の audit.version）。PUT・自動保存の必須項目 */
+  version?: number | null
   createdAt: string
   updatedAt: string
   createdBy: { id: number; displayName: string; avatarUrl: string | null } | null
@@ -53,6 +57,8 @@ export interface BlogPostStats {
 
 export interface BlogPostResponse {
   id: number
+  /** 記事の名義（REAL_NAME / SOCIAL_PROFILE）。作者専用 API（edit-source・マイ記事取得）だけが返す（CMP-261008-1704）。 */
+  identity?: string | null
   content?: BlogPostContent
   meta?: BlogPostMeta
   audit?: BlogPostAudit

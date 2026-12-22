@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-2148",
+  "scope": "app",
+  "implementation": {
+    "pr": 6039,
+    "sha": "b7a9f7d7db6e718002e0fb4544c5572f46644084"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "現在の割当の正本を枠の担当者 JSON として読取経路を揃え、自動確定で既存の担当者を保持する",
+      "tests": [
+        {
+          "name": "自動確定後の現在担当 JSON の実 MySQL 契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAutoAssignCurrentSourceContractIT.java"
+        },
+        {
+          "name": "現在割当の全読取経路の走査",
+          "evidence": "docs/evidence/CMP-260909-2148-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ手動・自動割当について、充足サマリーと人件費が同じ人数と担当者を参照する",
+      "tests": [
+        {
+          "name": "採用後 main の画面操作、充足サマリー、人件費の照合",
+          "evidence": "docs/evidence/CMP-260909-2148-main-verification-20261214.md"
+        },
+        {
+          "name": "公開時の予算計上リスナー検査",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/listener/ShiftBudgetPublishedEventListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "予算閲覧担当が通常ログイン後の組織メニューから、同じ割当の担当者と勤務日ごとの時間・消化額を照合できる",
+      "tests": [
+        {
+          "name": "採用後の実機と独立探索",
+          "evidence": "docs/evidence/CMP-260909-2148-reacceptance-20261220.md"
+        },
+        {
+          "name": "人別と勤務日別の集計、記録時給の権限制御",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "閲覧担当の消化内訳の画面表示",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50502872401
+    },
+    {
+      "runId": 50502872357
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6039"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2148-reacceptance-20261220.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2148-reacceptance-20261220.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "自動確定で既存担当が消えたり古い履歴の担当が復活したりする",
+      "test": "ShiftAutoAssignCurrentSourceContractIT",
+      "redEvidence": "docs/evidence/CMP-260909-2148/red-results.json",
+      "greenEvidence": "docs/evidence/CMP-260909-2148/green-results.json"
+    },
+    {
+      "description": "予算閲覧担当の人別内訳と勤務日別明細が画面で見られない",
+      "test": "ShiftBudgetSummaryRateBreakdownTest と採用後の実機・独立探索",
+      "redEvidence": "docs/evidence/CMP-260909-2148-reacceptance-20261220.md",
+      "greenEvidence": "docs/evidence/CMP-260909-2148-reacceptance-20261220.md"
+    }
+  ]
+}

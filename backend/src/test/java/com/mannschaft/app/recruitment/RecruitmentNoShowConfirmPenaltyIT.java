@@ -16,7 +16,9 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -31,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +56,12 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbcTemplate;
     @PersistenceContext private EntityManager entityManager;
+
+    private TransactionTemplate readCommitted() {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return template;
+    }
 
     private Long userId;
     private Long teamId;
@@ -105,7 +114,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         prepareNoShow();
         RecruitmentNoShowConfirmBatch target = AopTestUtils.getUltimateTargetObject(batch);
 
-        transactionTemplate.executeWithoutResult(status -> target.confirmNoShows());
+        readCommitted().executeWithoutResult(status -> target.confirmNoShows());
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT confirmed FROM recruitment_no_show_records WHERE id = ?", Boolean.class, recordId)).isTrue();
@@ -122,7 +131,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
 
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(countConfirmableNotifications()).isEqualTo(1));
-        transactionTemplate.executeWithoutResult(status -> target.confirmNoShows());
+        readCommitted().executeWithoutResult(status -> target.confirmNoShows());
         assertThat(penaltyRepository.findByUserIdOrderByCreatedAtDesc(userId)).hasSize(1);
         assertThat(countConfirmableNotifications()).isEqualTo(1);
     }
@@ -140,11 +149,11 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         jdbcTemplate.update(
                 "UPDATE recruitment_no_show_records SET dispute_resolution = 'REVOKED' WHERE id = ?", recordId);
         assertThat(noShowRepository.countConfirmedNoShowsForPenalty(
-                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId)).isZero();
+                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId, ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))).isZero();
         jdbcTemplate.update(
                 "UPDATE recruitment_no_show_records SET dispute_resolution = NULL WHERE id = ?", recordId);
         assertThat(noShowRepository.countConfirmedNoShowsForPenalty(
-                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId)).isEqualTo(1);
+                userId, 180, true, RecruitmentScopeType.TEAM.name(), teamId, ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))).isEqualTo(1);
 
         TransactionTemplate firstTransaction = new TransactionTemplate(transactionManager);
         TransactionTemplate secondTransaction = new TransactionTemplate(transactionManager);
@@ -191,7 +200,7 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         prepareNoShow();
         RecruitmentNoShowConfirmBatch target = AopTestUtils.getUltimateTargetObject(batch);
 
-        transactionTemplate.executeWithoutResult(status -> {
+        readCommitted().executeWithoutResult(status -> {
             target.confirmNoShows();
             status.setRollbackOnly();
         });
@@ -260,14 +269,14 @@ class RecruitmentNoShowConfirmPenaltyIT extends AbstractMySqlIntegrationTest {
         String suffix = Long.toUnsignedString(System.nanoTime(), 36);
         String email = "cmp019-wave16-" + suffix + "@example.test";
         jdbcTemplate.update("""
-                INSERT INTO users (email, last_name, first_name, display_name, status,
+                INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status,
                     is_searchable, handle_searchable, contact_approval_required, online_visibility,
                     dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted,
                     follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at)
-                VALUES (?, 'CMP019', 'Wave16', 'CMP019 Wave16', 'ACTIVE',
+                VALUES (?, ?, 'CMP019', 'Wave16', 'CMP019 Wave16', 'ACTIVE',
                     1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
-                """, email);
-        userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                """, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).ciphertext(), com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).lookup());
+        userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).lookup());
 
         String slug = "cmp019-wave16-" + suffix;
         jdbcTemplate.update("""

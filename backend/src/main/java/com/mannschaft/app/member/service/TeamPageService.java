@@ -1,6 +1,7 @@
 package com.mannschaft.app.member.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.dashboard.ScopeType;
@@ -55,7 +56,9 @@ public class TeamPageService {
     private final MemberProfileRepository profileRepository;
     private final MemberMapper memberMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
+    private final TeamPageSelfEditWriter selfEditWriter;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String SCOPE_TEAM = "TEAM";
@@ -68,8 +71,8 @@ public class TeamPageService {
      * <p>CMP-260919-1140 Phase 1: 組織スコープは「紹介」サブタブの外側の門
      * （{@link MemberSubtabVisibilityService#assertViewable}）で判定する。既定値（MEMBER）は
      * 従来の {@code checkMembership} と等価。チームスコープは Phase 1 対象外のため従来どおり
-     * {@code checkMembership} を維持する。下書き（DRAFT）ページは ADMIN 以外には一覧に出さない
-     * （内側の扉。設計書 §5 合成ルール）。</p>
+     * {@code checkMembership} を維持する。組織の年度下書きは対象組織の ADMIN と実効
+     * MANAGE_CONTENT を持つ副管理者だけに一覧表示する。</p>
      *
      * <p>検分修正（P1）: サブタブが PUBLIC 設定でも、それは「サブタブという入口」の可視性に過ぎず、
      * ページ個別の {@code visibility}（{@link PageVisibility#MEMBERS_ONLY}）までは緩めない（AND 条件。
@@ -80,14 +83,14 @@ public class TeamPageService {
         boolean isAdmin;
         boolean isMember = false;
         if (teamId != null) {
-            accessControlService.checkMembership(actorUserId, teamId, SCOPE_TEAM);
+            scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
             isAdmin = accessControlService.isAdminOrAbove(actorUserId, teamId, SCOPE_TEAM);
         } else {
             memberSubtabVisibilityService.assertViewable(
                     actorUserId, ScopeType.ORGANIZATION, organizationId, MemberSubtabKey.MEMBER_PROFILES);
             // 検分修正（3巡目・P2）: assertViewable の外側の門は SYSTEM_ADMIN を無条件バイパスする
             // （設計書 F06.6 §9.1）。一覧の内側の判定も揃え、所属のない SYSTEM_ADMIN を ADMIN 同様に
-            // 下書き含む全件取得させる（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
+            // 従来の管理者経路へ通す（isAdminOrAbove だけだと SYSTEM_ADMIN は非会員扱いになり、
             // 外側の門のバイパスと矛盾して公開済みのみに縮退していた）。
             isAdmin = accessControlService.isSystemAdmin(actorUserId)
                     || accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION);
@@ -103,7 +106,10 @@ public class TeamPageService {
         if (teamId != null) {
             page = pageRepository.findByTeamIdOrderBySortOrder(teamId, pageable);
         } else if (isAdmin) {
-            page = pageRepository.findByOrganizationIdOrderBySortOrder(organizationId, pageable);
+            page = canViewOrganizationYearlyDraft(actorUserId, organizationId)
+                    ? pageRepository.findByOrganizationIdOrderBySortOrder(organizationId, pageable)
+                    : pageRepository.findOrganizationPagesExcludingTypeAndStatus(
+                            organizationId, PageType.YEARLY, PageStatus.DRAFT, pageable);
         } else if (isMember) {
             // 内側の扉: DRAFT ページは非管理者の一覧から除外（組織スコープのみ・Phase 1）
             page = pageRepository.findByOrganizationIdAndStatusOrderBySortOrder(
@@ -207,6 +213,12 @@ public class TeamPageService {
         TeamPageEntity entity = findPageOrThrow(pageId);
         checkPageAdminOrNotFound(actorUserId, entity);
 
+        // 旧 PUT からも、チーム管理者以外は許可の値を変えられない。
+        if (entity.getTeamId() != null && request.getAllowSelfEdit() != null
+                && !request.getAllowSelfEdit().equals(entity.getAllowSelfEdit())) {
+            checkTeamSelfEditSettingAdmin(actorUserId, entity);
+        }
+
         PageVisibility visibility = request.getVisibility() != null
                 ? EnumInputParser.parse(PageVisibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
         Boolean allowSelfEdit = request.getAllowSelfEdit() != null
@@ -220,6 +232,19 @@ public class TeamPageService {
         TeamPageEntity saved = pageRepository.save(entity);
         log.info("ページ更新: id={}", pageId);
         return memberMapper.toTeamPageResponse(saved);
+    }
+
+    /** 指定チームの管理者だけがページの本人編集許可を変更できる。 */
+    public TeamPageResponse updateSelfEdit(Long actorUserId, Long pageId, boolean allowed) {
+        TeamPageEntity page = findPageOrThrow(pageId);
+        checkTeamSelfEditSettingAdmin(actorUserId, page);
+        return memberMapper.toTeamPageResponse(selfEditWriter.update(pageId, allowed));
+    }
+
+    private void checkTeamSelfEditSettingAdmin(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null || !accessControlService.isAdmin(actorUserId, page.getTeamId(), SCOPE_TEAM)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
     }
 
     /**
@@ -251,7 +276,7 @@ public class TeamPageService {
     /**
      * プレビュートークンを発行する。
      */
-    @PlaintextTokenDebt(cmp = "CMP-260826-1457")
+    @PlaintextTokenDebt(cmp = "CMP-261125-0945")
     @Transactional
     public PreviewTokenResponse issuePreviewToken(Long actorUserId, Long pageId) {
         TeamPageEntity entity = findPageOrThrow(pageId);
@@ -306,8 +331,10 @@ public class TeamPageService {
     void checkPageMembershipOrNotFound(Long actorUserId, TeamPageEntity page) {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
-        if (!accessControlService.isMember(actorUserId, scopeId, scopeType)
-                && !accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+        // 非公開チームでは、会員でも管理者（user_roles のみ・在籍なしを含む）でも親チーム上限を越えれば見せない（CMP-261124-0159）
+        if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, scopeId, scopeType)
+                && !(accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, scopeType))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
@@ -326,8 +353,20 @@ public class TeamPageService {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
 
-        // ADMIN/DEPUTY_ADMIN 以上は常に全ページ閲覧可（下書き含む）
-        if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+        // 組織の年度下書きは通常閲覧の管理者バイパスより先に対象組織の実効権限を確認する。
+        if (SCOPE_ORGANIZATION.equals(scopeType) && page.getPageType() == PageType.YEARLY
+                && page.getStatus() == PageStatus.DRAFT) {
+            if (!canViewOrganizationYearlyDraft(actorUserId, scopeId)) {
+                throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+            }
+            return;
+        }
+
+        // 上記の年度下書きを除き、ADMIN/DEPUTY_ADMIN 以上は全ページ閲覧可
+        // 非公開チームでは管理者の高速パスにも親チーム上限を AND する（在籍を失ってロールだけ残った元管理者を通さない。
+        // CMP-261124-0159）。上限を越える者は下の会員確認（canAccessScopeContent）で 404 になる。
+        if (accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)
+                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, scopeId, scopeType)) {
             return;
         }
 
@@ -371,9 +410,16 @@ public class TeamPageService {
             return;
         }
 
-        if (!accessControlService.isMember(actorUserId, scopeId, scopeType)) {
+        if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, scopeId, scopeType)) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+    }
+
+    private boolean canViewOrganizationYearlyDraft(Long actorUserId, Long organizationId) {
+        return accessControlService.isAdmin(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                || (accessControlService.isAdminOrAbove(actorUserId, organizationId, SCOPE_ORGANIZATION)
+                && accessControlService.hasPermission(
+                        actorUserId, organizationId, SCOPE_ORGANIZATION, "MANAGE_CONTENT"));
     }
 
     /**
@@ -386,7 +432,11 @@ public class TeamPageService {
      */
     void checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
         if (!accessControlService.hasRoleOrAbove(
-                actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")) {
+                actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")
+                // 従来 hasRoleOrAbove が許可していた SYSTEM_ADMIN には上限を足さない（F00 §20.2 規則 6）
+                || (!scopeContentAccessGate.isSystemAdmin(actorUserId)
+                && scopeContentAccessGate.isBeyondTeamContentCap(
+                        actorUserId, resolveScopeId(page), resolveScopeType(page)))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }
@@ -419,6 +469,23 @@ public class TeamPageService {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
         if (!accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
+    /** 役割が残っていても在籍が終了した本人は編集不可。 */
+    void checkActiveTeamMemberOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (!scopeContentAccessGate.isActiveRegularTeamMember(actorUserId, page.getTeamId())) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+    }
+
+    /** TEAM の個別紹介削除のみ、対象スコープの管理者または委任済み副管理者に限る。 */
+    void checkProfileDeleteOrNotFound(Long actorUserId, TeamPageEntity page) {
+        if (page.getTeamId() == null) {
+            checkPageAdminOrNotFound(actorUserId, page);
+        } else if (!accessControlService.hasAdminOrPermissionInScope(
+                actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
     }

@@ -3,13 +3,14 @@ import { ref } from 'vue'
 
 const mockApi = vi.fn()
 const notificationSuccessMock = vi.fn()
+const notificationWarnMock = vi.fn()
 const handleApiErrorMock = vi.fn()
 
 vi.mock('~/composables/useApi', () => ({
   useApi: () => mockApi,
 }))
 vi.mock('~/composables/useNotification', () => ({
-  useNotification: () => ({ success: notificationSuccessMock, error: vi.fn() }),
+  useNotification: () => ({ success: notificationSuccessMock, warn: notificationWarnMock, error: vi.fn() }),
 }))
 vi.mock('~/composables/useErrorHandler', () => ({
   useErrorHandler: () => ({ handleApiError: handleApiErrorMock, getFieldErrors: () => ({}) }),
@@ -25,6 +26,7 @@ describe('useJoinRequestManagement', () => {
   beforeEach(() => {
     mockApi.mockReset()
     notificationSuccessMock.mockReset()
+    notificationWarnMock.mockReset()
     handleApiErrorMock.mockReset()
   })
 
@@ -225,5 +227,68 @@ describe('useJoinRequestManagement', () => {
     // 古い世代の失敗は現在の状態（requestsError=false）に影響しない
     expect(mgmt.requestsError.value).toBe(false)
     expect(mgmt.requests.value).toHaveLength(19)
+  })
+
+  // CMP-260909-1033 実機 D3 是正: 審査画面を開いたまま申請者が取り消した（あるいは他の管理者が先に処理した）
+  // 申請を承認・却下すると BE は 409 JOIN_REQUEST_004 を返す。一覧を取り直して最新状態を反映し、
+  // 「すでに取り消されたか処理済み」と分かる文言で通知する（行と承認/却下ボタンを残し続けない）。
+  function conflictError(code = 'JOIN_REQUEST_004') {
+    return Object.assign(new Error('conflict'), {
+      statusCode: 409,
+      data: { error: { code, message: 'この参加申請は既に処理済みです' } },
+    })
+  }
+
+  describe.each([
+    ['team', 12, 'teams'],
+    ['organization', 7, 'organizations'],
+  ] as const)('409（状態が変わっていた）を受けたとき: %s スコープ', (scopeType, scopeId, path) => {
+    it.each(['approve', 'reject'] as const)('%s は一覧を再取得し、取消・処理済みの通知を出す', async (action) => {
+      mockApi.mockResolvedValueOnce({ data: { content: [makeRequest('req-1'), makeRequest('req-2')], totalElements: 2, totalPages: 1, number: 0, size: 20 } }) // init
+      const mgmt = useJoinRequestManagement(ref(scopeType), ref(scopeId))
+      await mgmt.init()
+      expect(mgmt.requests.value).toHaveLength(2)
+
+      mockApi.mockRejectedValueOnce(conflictError()) // approve / reject → 409
+      mockApi.mockResolvedValueOnce({ data: { content: [makeRequest('req-2')], totalElements: 1, totalPages: 1, number: 0, size: 20 } }) // refetch
+      await mgmt[action]('req-1')
+
+      expect(mockApi).toHaveBeenLastCalledWith(`/api/v1/${path}/${scopeId}/join-requests?status=PENDING&page=0&size=20`)
+      expect(mgmt.requests.value.map(r => r.id)).toEqual(['req-2'])
+      expect(mgmt.totalElements.value).toBe(1)
+      expect(notificationWarnMock).toHaveBeenCalledWith('joinRequest.admin.staleConflict')
+      expect(handleApiErrorMock).not.toHaveBeenCalled()
+      expect(notificationSuccessMock).not.toHaveBeenCalled()
+      expect(mgmt.processingIds.value).not.toContain('req-1')
+    })
+  })
+
+  it('JOIN_REQUEST_004 以外の 409（例: 既にメンバー）は BE の文言で通知しつつ、一覧は取り直す', async () => {
+    mockApi.mockResolvedValueOnce({ data: { content: [makeRequest('req-1')], totalElements: 1, totalPages: 1, number: 0, size: 20 } }) // init
+    const mgmt = useJoinRequestManagement(ref('team'), ref(12))
+    await mgmt.init()
+
+    const error = conflictError('JOIN_REQUEST_002')
+    mockApi.mockRejectedValueOnce(error)
+    mockApi.mockResolvedValueOnce({ data: { content: [], totalElements: 0, totalPages: 0, number: 0, size: 20 } }) // refetch
+    await mgmt.approve('req-1')
+
+    expect(handleApiErrorMock).toHaveBeenCalledWith(error, '参加申請承認')
+    expect(notificationWarnMock).not.toHaveBeenCalled()
+    expect(mgmt.requests.value).toHaveLength(0)
+  })
+
+  it('409 以外の失敗（通信断など）では一覧を取り直さない', async () => {
+    mockApi.mockResolvedValueOnce({ data: { content: [makeRequest('req-1')], totalElements: 1, totalPages: 1, number: 0, size: 20 } }) // init
+    const mgmt = useJoinRequestManagement(ref('team'), ref(12))
+    await mgmt.init()
+    const callsAfterInit = mockApi.mock.calls.length
+
+    mockApi.mockRejectedValueOnce(new Error('network error'))
+    await mgmt.reject('req-1')
+
+    expect(handleApiErrorMock).toHaveBeenCalled()
+    expect(mockApi.mock.calls.length).toBe(callsAfterInit + 1)
+    expect(mgmt.requests.value.map(r => r.id)).toEqual(['req-1'])
   })
 })

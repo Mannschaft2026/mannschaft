@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.MonshoUploadUrlRequest;
 import com.mannschaft.app.village.dto.MonshoUploadUrlResponse;
 import com.mannschaft.app.village.dto.VillageMonshoResponse;
@@ -39,6 +40,7 @@ import java.util.UUID;
  * <p>権限検証は {@link VillageService#updateMonsho} / {@link VillageService#deleteMonsho} に集約。
  * 不足時は VILLAGE_024 MODERATION_FORBIDDEN を投げる。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/monsho")
 @Tag(name = "村紋 (F17.1 Phase 2)", description = "村の紋（家紋・ロゴ）の設定／削除")

@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.PublicNewsletterIssuePageResponse;
 import com.mannschaft.app.village.dto.PublicNewsletterIssueResponse;
 import com.mannschaft.app.village.service.VillageNewsletterIssueService;
@@ -32,6 +33,7 @@ import java.util.UUID;
  * クエリで直接引くため {@code VILLAGE_MEMBERS} 号は構造的に混入しない（AC-16）。PUBLIC 以外への
  * 直 ID アクセスは 404 で存在秘匿（AC-17・IDOR 対策）。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/newsletter/public")
 @Tag(name = "村ニュースレター公開一覧 (F17.1 ②-4)",

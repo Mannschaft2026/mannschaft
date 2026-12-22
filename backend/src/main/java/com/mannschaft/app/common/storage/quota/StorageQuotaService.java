@@ -12,6 +12,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -55,6 +57,79 @@ public class StorageQuotaService {
             throw new IllegalArgumentException("fileSizeBytes must be >= 0");
         }
         StorageSubscriptionEntity subscription = ensureSubscription(scopeType, scopeId);
+        assertWithinQuota(scopeType, scopeId, subscription, fileSizeBytes);
+    }
+
+    /**
+     * 契約行をロックしてから容量を判定し、複数ファイルの使用量をまとめて加算する（CMP-261207-0834 の掲載申請の画像複製）。
+     *
+     * <p>判定と加算を同じ行ロックの中で行うので、並行する加算と合わせて上限を超えることがない（判定と加算が分かれた
+     * {@link #checkQuota} → {@link #recordUpload} の間に割り込まれない）。契約の取得とロックはファイルの件数によらず
+     * 1 回で、使用量ログだけをファイルごとに 1 行書く。上限の判定は {@link #checkQuota} と同じ（基本容量内は可、
+     * 超過は超過課金なしなら不可、ありなら {@code max_bytes} まで可）。超えれば {@link StorageQuotaExceededException}。</p>
+     *
+     * @param scopeType     スコープ種別
+     * @param scopeId       スコープ ID
+     * @param uploads       加算するファイル（参照 ID とサイズ）
+     * @param featureType   機能種別
+     * @param referenceType 使用量ログの参照テーブル名
+     * @param actorId       操作者
+     */
+    @Transactional
+    public void recordUploadsWithinQuota(StorageScopeType scopeType, Long scopeId, List<UploadUsage> uploads,
+                                         StorageFeatureType featureType, String referenceType, Long actorId) {
+        if (uploads == null || uploads.isEmpty()) {
+            return;
+        }
+        long total = 0L;
+        for (UploadUsage upload : uploads) {
+            if (upload.fileSizeBytes() < 0) {
+                throw new IllegalArgumentException("fileSizeBytes must be >= 0");
+            }
+            total = Math.addExact(total, upload.fileSizeBytes());
+        }
+        // 契約の存在を先に保証してから悲観ロックを取る。未作成のまま FOR UPDATE すると、REPEATABLE READ では一意索引の
+        // 隙間にロックが掛かり、REQUIRES_NEW の自動作成（同じキーの INSERT）がこの取引のロック解放を待って
+        // タイムアウトする（CMP-261207-0834 検分 P1。存在確認はロックの無い読み取りなので隙間ロックを取らない）。
+        // 存在確認は exists で行い、契約の Entity をこの取引の永続化コンテキストへ載せない。載せてしまうと後続の
+        // findForUpdate はロックを取っても管理中の同じインスタンス（ロック前に読んだ古い使用量）を返し、待機中に
+        // 他の取引がコミットした加算を上書きで失う（契約に @Version は無い。再検分 P1）。自動作成は別 Bean の
+        // REQUIRES_NEW（別の永続化コンテキスト）で行うので、作った Entity もこの取引の永続化コンテキストには載らない
+        if (!subscriptionRepository.existsByScopeTypeAndScopeId(scopeType.name(), scopeId)) {
+            subscriptionProvisioningService.getOrCreateDefault(scopeType, scopeId);
+        }
+        StorageSubscriptionEntity locked = subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
+                .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
+        assertWithinQuota(scopeType, scopeId, locked, total);
+        long running = locked.getUsedBytes() != null ? locked.getUsedBytes() : 0L;
+        locked.applyDelta(total, uploads.size());
+        StorageSubscriptionEntity saved = subscriptionRepository.save(locked);
+        List<StorageUsageLogEntity> logs = new ArrayList<>();
+        for (UploadUsage upload : uploads) {
+            running += upload.fileSizeBytes();
+            logs.add(StorageUsageLogEntity.builder()
+                    .subscriptionId(saved.getId())
+                    .deltaBytes(upload.fileSizeBytes())
+                    .afterBytes(running)
+                    .featureType(featureType.name())
+                    .referenceType(referenceType)
+                    .referenceId(upload.referenceId())
+                    .action(StorageActionType.UPLOAD.name())
+                    .actorId(actorId)
+                    .build());
+        }
+        usageLogRepository.saveAll(logs);
+        log.info("F13 ストレージ使用量を一括更新: scope={}/{}, files={}, delta={}, after={}, feature={}",
+                scopeType, scopeId, uploads.size(), total, saved.getUsedBytes(), featureType);
+    }
+
+    /** {@link #recordUploadsWithinQuota} の 1 ファイル分。 */
+    public record UploadUsage(Long referenceId, long fileSizeBytes) {
+    }
+
+    /** 契約の使用量にファイルを足しても上限内か（超えれば {@link StorageQuotaExceededException}）。 */
+    private void assertWithinQuota(StorageScopeType scopeType, Long scopeId, StorageSubscriptionEntity subscription,
+                                   long fileSizeBytes) {
         StoragePlanEntity plan = planRepository.findById(subscription.getPlanId())
                 .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
 

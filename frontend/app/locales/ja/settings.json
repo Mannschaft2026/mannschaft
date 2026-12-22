@@ -198,7 +198,22 @@
         "register_confirm": "登録する",
         "register_cancel": "キャンセル",
         "register_success": "パスキーを登録しました",
-        "register_error": "パスキーの登録に失敗しました"
+        "register_error": "パスキーの登録に失敗しました",
+        "register_interrupted": "パスキーの登録が中断されました。続けるには「登録する」をもう一度押してください。",
+        "reauth": {
+          "title": "本人確認",
+          "description": "パスキーの登録・削除の前に、本人確認を行います。",
+          "password_label": "現在のパスワード",
+          "otp_label": "確認コード（6桁）",
+          "submit": "本人確認する",
+          "failed": "本人確認に失敗しました。入力内容を確認してください。",
+          "expired": "本人確認の有効期限が切れました。もう一度本人確認を行ってください。",
+          "passkey_failed": "パスキーによる本人確認ができませんでした。",
+          "uv_unavailable": "この端末では生体認証または画面ロックによる本人確認ができないため、パスキーの登録・削除はできません。",
+          "retry_button": "本人確認をやり直す",
+          "leftover_passkey": "認証器の側に残ったパスキーは、端末の設定から削除できます。"
+        },
+        "register_unsupported": "このブラウザはパスキーに対応していません"
       },
       "session": {
         "device_label": "{os} の {browser}",
@@ -247,6 +262,8 @@
           "saved_check": "バックアップコードを安全な場所に保存しました"
         },
         "reauth": {
+          "show_password": "パスワードを表示",
+          "hide_password": "パスワードを隠す",
           "disable_title": "2段階認証を無効化",
           "regenerate_title": "バックアップコードを再生成",
           "disable_description": "本人確認のため、次の情報をすべて入力してください。",
@@ -298,6 +315,8 @@
       "line_linked_at": "連携日: {date}",
       "line_unlink_button": "LINE連携を解除",
       "line_not_linked": "LINEアカウントは連携されていません",
+      "line_loading": "LINE連携の状態を読み込み中です",
+      "line_load_failed": "LINE連携の状態を取得できませんでした",
       "line_link_instruction": "LINE連携はLINEアプリから行ってください",
       "toast": {
         "load_error": "連携情報の取得に失敗しました",
@@ -305,6 +324,7 @@
         "unlink_error": "連携解除に失敗しました",
         "line_unlink_success": "LINE連携を解除しました",
         "line_unlink_error": "LINE連携の解除に失敗しました",
+        "line_load_error": "LINE連携の状態を取得できませんでした",
         "link_success": "{provider}と連携しました",
         "link_error": "連携URLの取得に失敗しました",
         "already_linked": "このアカウントはすでに{provider}と連携されています",
@@ -409,7 +429,9 @@
         "regenerate_success": "印鑑を再生成しました",
         "regenerate_error": "再生成に失敗しました（1時間に3回まで）",
         "save_defaults_success": "デフォルト設定を保存しました",
-        "save_defaults_error": "設定の保存に失敗しました"
+        "save_defaults_error": "設定の保存に失敗しました",
+        "load_error": "印鑑情報の取得に失敗しました",
+        "load_defaults_error": "デフォルト設定の取得に失敗しました"
       },
       "scope_defaults": {
         "section_title": "スコープ別デフォルト印鑑",
@@ -565,7 +587,8 @@
         "description": "ログイン・認証の履歴"
       },
       "linkedAccounts": {
-        "description": "OAuth・LINE連携管理"
+        "description": "OAuth・LINE連携管理",
+        "descriptionOauthOnly": "OAuth連携の管理"
       },
       "appearance": {
         "description": "テーマ・背景色・表示設定"

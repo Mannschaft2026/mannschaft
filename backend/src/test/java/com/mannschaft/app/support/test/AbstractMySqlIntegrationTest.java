@@ -1,8 +1,14 @@
 package com.mannschaft.app.support.test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -95,6 +101,30 @@ public abstract class AbstractMySqlIntegrationTest {
         if (isDockerAvailable()) {
             MYSQL.start();
             grantProcessToAppUser();
+            installPublicationJournalSchema();
+        }
+    }
+
+    /** Flyway無効のコンテナに非JPAの公開台帳だけを一度作る。閾値通知はHibernateが作る。 */
+    private static void installPublicationJournalSchema() {
+        var migration = new ClassPathResource(
+                "db/migration/V304.20261208044533__create_shift_budget_publication_operations.sql");
+        try {
+            String sql = migration.getContentAsString(StandardCharsets.UTF_8);
+            int boundary = sql.indexOf("-- Hibernate共有試験が適用する公開台帳DDLはここまで");
+            String journalDdl = boundary >= 0 ? sql.substring(0, boundary) : sql;
+            if (journalDdl.contains("ALTER TABLE")) {
+                throw new IllegalStateException("共有試験の公開台帳DDLにエンティティ既存表の変更が混入しました");
+            }
+            var dataSource = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
+            var ddl = new ByteArrayResource(journalDdl.getBytes(StandardCharsets.UTF_8), migration.getDescription());
+            var auditReceipts = new ClassPathResource(
+                    "db/migration/V291.20261208040000__create_shift_budget_publication_audit_receipts.sql");
+            var populator = new ResourceDatabasePopulator(auditReceipts, ddl);
+            populator.setSqlScriptEncoding(StandardCharsets.UTF_8.name());
+            populator.execute(dataSource);
+        } catch (IOException failure) {
+            throw new IllegalStateException("共有試験の公開台帳DDLを取得できません", failure);
         }
     }
 
@@ -102,12 +132,17 @@ public abstract class AbstractMySqlIntegrationTest {
      * アプリ接続ユーザーに PROCESS 権限を与える。TRIGGER 内で実行中の文は {@code information_schema.PROCESSLIST} 上で
      * DEFINER（root）のスレッドとして表示されるため、権限が無いと「処理中」の窓を観測できない
      * （F06.4.1 の冪等 receipt 試験が同時実行中の状態を PROCESSLIST で検出する）。専用 Testcontainer 内だけの権限。
+     *
+     * <p>あわせて {@code performance_schema} の読み取りを与える。並行試験が「相手が特定の行のロック待ちに入った」ことを
+     * {@code performance_schema.data_lock_waits}・{@code data_locks} で観測してから次へ進むため（固定時間の待機で
+     * 順序を仮定しない。CMP-261124-0159 の確認トークン競合試験）。</p>
      */
     private static void grantProcessToAppUser() {
         try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
                      MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              java.sql.Statement statement = connection.createStatement()) {
             statement.execute("GRANT PROCESS ON *.* TO '" + MYSQL.getUsername() + "'@'%'");
+            statement.execute("GRANT SELECT ON performance_schema.* TO '" + MYSQL.getUsername() + "'@'%'");
         } catch (java.sql.SQLException e) {
             throw new IllegalStateException("テスト用 MySQL への PROCESS 権限付与に失敗しました", e);
         }
@@ -152,6 +187,10 @@ public abstract class AbstractMySqlIntegrationTest {
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        // ドライバ層の束縛値の捕捉（BoundSqlCapture）は接続 URL ではなくドライバのプロパティで渡す
+        // （URL を変えると getMetaData().getURL() を MYSQL.getJdbcUrl() と比べる試験が崩れるため）。全コンテキストで同一登録。
+        registry.add("spring.datasource.hikari.data-source-properties.queryInterceptors",
+                BoundSqlCapture.class::getName);
         registry.add("spring.datasource.username", MYSQL::getUsername);
         registry.add("spring.datasource.password", MYSQL::getPassword);
         FakeOAuthProviders.registerProperties(registry);

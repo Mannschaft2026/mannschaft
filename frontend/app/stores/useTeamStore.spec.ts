@@ -162,3 +162,35 @@ describe('チーム一覧の同時取得', () => {
     expect(secondStore.myTeams).toEqual([team(2)])
   })
 })
+
+describe('AC-10 Codex7 P2-a: 所属チーム一覧の最新の取得成否を共有する（lastFetchError）', () => {
+  it('AC-10 Codex7 P2-a: どの経路の取得でも、失敗で lastFetchError を立て、成功・clear で消す', async () => {
+    const store = useTeamStore()
+    expect(store.lastFetchError).toBeNull()
+    const offline = new Error('offline')
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyTeams()
+    expect(store.myTeams).toEqual([])
+    expect(store.lastFetchError).toBe(offline)
+    api.mockResolvedValueOnce({ data: [team(1)] })
+    await store.fetchMyTeamsShared()
+    expect(store.lastFetchError).toBeNull()
+    api.mockRejectedValueOnce(offline)
+    await store.fetchMyTeamsWithResult()
+    expect(store.lastFetchError).toBe(offline)
+    store.clear()
+    expect(store.lastFetchError).toBeNull()
+  })
+
+  it('AC-10 Codex7 P2-a: 古い取得の失敗は、後から始めた取得の成否を上書きしない', async () => {
+    const store = useTeamStore()
+    const old = pending()
+    api.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ data: [team(1)] })
+    const first = store.fetchMyTeamsWithResult()
+    await store.fetchMyTeamsWithResult()
+    old.reject(new Error('offline'))
+    await first
+    expect(store.lastFetchError).toBeNull()
+    expect(store.myTeams).toEqual([team(1)])
+  })
+})

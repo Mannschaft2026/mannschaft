@@ -96,7 +96,8 @@ class InboxAggregationServiceTest {
                 itemStateRepository,
                 labelLinkRepository,
                 labelRepository,
-                suggestionRules);
+                suggestionRules,
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
     }
 
     /**
@@ -387,7 +388,8 @@ class InboxAggregationServiceTest {
                     itemStateRepository,
                     labelLinkRepository,
                     labelRepository,
-                    suggestionRules);
+                    suggestionRules,
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
         }
 
         @Test
@@ -565,7 +567,7 @@ class InboxAggregationServiceTest {
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
                     priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules);
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -649,7 +651,7 @@ class InboxAggregationServiceTest {
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
                     priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules);
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -712,7 +714,7 @@ class InboxAggregationServiceTest {
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
                     priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules);
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -744,7 +746,7 @@ class InboxAggregationServiceTest {
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
                     priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules);
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -821,7 +823,7 @@ class InboxAggregationServiceTest {
             return new InboxAggregationService(
                     List.of(adapters), priorityNormalizer,
                     itemStateRepository, labelLinkRepository, labelRepository,
-                    suggestionRules);
+                    suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
         }
 
         @Test

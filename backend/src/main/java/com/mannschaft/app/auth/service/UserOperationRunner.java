@@ -21,4 +21,13 @@ public class UserOperationRunner {
         }
         return operation.get();
     }
+    /** 二人の現役ユーザーをID順でロックし、処理の確定まで保持する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public <T> T withActiveUsers(Long first, Long second, Supplier<T> operation) {
+        var states = userRowLockService.lockAll(first, second);
+        if (states.size() != 2 || states.values().stream().anyMatch(s -> s != UserRowLockService.UserState.ACTIVE)) {
+            throw new BusinessException(UserOperationErrorCode.NOT_ALLOWED);
+        }
+        return operation.get();
+    }
 }

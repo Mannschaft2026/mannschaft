@@ -16,6 +16,7 @@ import com.mannschaft.app.returnstayplan.repository.ReturnStayPlanRepository;
 import com.mannschaft.app.returnstayplan.repository.ReturnStayPlanTeamVisibilityRepository;
 import com.mannschaft.app.returnstayplan.service.ReturnStayPlanService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -396,17 +397,19 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
     }
 
     private void insertUser(long id, String email, String displayName) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
         jdbc.update("""
                 INSERT INTO users
-                    (id, email, last_name, first_name, display_name, status,
+                    (id, email_ciphertext, email_lookup, last_name, first_name, display_name, status,
                      is_searchable, handle_searchable, contact_approval_required,
                      online_visibility, dm_receive_from, encryption_key_version,
                      locale, timezone, reporting_restricted, follow_list_visibility,
                      care_notification_enabled, offline_only, created_at, updated_at)
-                VALUES (?, ?, 'Test', 'User', ?, 'ACTIVE', 1, 1, 1,
+                VALUES (?, ?, ?, 'Test', 'User', ?, 'ACTIVE', 1, 1, 1,
                         'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0,
                         NOW(), NOW())
-                """, id, email, displayName);
+                """, id, emailColumns.ciphertext(),
+                emailColumns.lookup(), displayName);
     }
 
     private void insertTeam(long id, String slug) {
@@ -428,11 +431,7 @@ class ReturnStayPlanPersistenceIT extends AbstractMySqlIntegrationTest {
 
     private void insertSystemAdminRole(long userId) {
         // 本番 seed（V2.014）と同じ priority で入れる。roles は singleton container で全 IT が共有する参照表で、コミットした行は後続の IT にも残る（違う priority を残すと MeControllerMembershipIntegrationTest 等の前提を壊す）
-        jdbc.update("""
-                INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at)
-                VALUES ('SYSTEM_ADMIN', 'システム管理者', 1, 1, NOW(), NOW())
-                ON DUPLICATE KEY UPDATE name = VALUES(name)
-                """);
+        RoleSeedSupport.ensureCanonical(jdbc, "SYSTEM_ADMIN");
         Long roleId = jdbc.queryForObject(
                 "SELECT id FROM roles WHERE name = 'SYSTEM_ADMIN'", Long.class);
         jdbc.update("""

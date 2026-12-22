@@ -2,6 +2,7 @@ package com.mannschaft.app.village.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.village.dto.FestivalCreateRequest;
 import com.mannschaft.app.village.dto.FestivalLivePostResponse;
 import com.mannschaft.app.village.dto.FestivalLivePostTagRequest;
@@ -64,6 +65,7 @@ import java.util.UUID;
  *   <li>{@code POST   /api/v1/villages/{villageId}/festivals/{festivalId}/cancel} — 中止（HEADMAN / ELDER）</li>
  * </ul>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/villages/{villageId}/festivals")
 @Tag(name = "村お祭り (F17.1)",

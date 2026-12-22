@@ -1,11 +1,12 @@
 package com.mannschaft.app.shift;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
-import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.shift.entity.MemberAvailabilityDefaultEntity;
 import com.mannschaft.app.shift.repository.MemberAvailabilityDefaultRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -339,29 +340,24 @@ class ShiftAvailabilityConcurrentSaveIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbcTemplate, email);
         jdbcTemplate.update(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'H', 'テスト', 'H テスト', 'ACTIVE', 1, 1, 1, "
+                        + "VALUES (?, ?, 'H', 'テスト', 'H テスト', 'ACTIVE', 1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email);
-        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                emailColumns.ciphertext(), emailColumns.lookup());
+        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email_lookup = ?",
+                Long.class, emailColumns.lookup());
     }
 
     private void insertMembership(Long user, Long team) {
         // ShiftRequestSlotUniquenessConcurrencyIT と同じ理由で roles を冪等 seed する
         // （統合テスト環境は flyway.enabled=false のため seed が入らない）。
-        Integer roleRows = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM roles WHERE name = 'MEMBER'", Integer.class);
-        if (roleRows == null || roleRows == 0) {
-            jdbcTemplate.update(
-                    "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                            + "VALUES ('MEMBER', 'MEMBER', ?, 0, NOW(), NOW())",
-                    RolePriority.priority("MEMBER"));
-        }
+        RoleSeedSupport.ensureCanonical(jdbcTemplate, "MEMBER");
         jdbcTemplate.update(
                 "INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, "
                         + "created_at, updated_at) VALUES (?, 'TEAM', ?, 'MEMBER', NOW(), NOW(), NOW())",

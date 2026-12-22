@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Package management",
+      "notice": "Package sales are currently on hold.",
+      "billingLink": "Manage plans and features",
+      "priceRevisionsLink": "Manage price revisions"
+    },
     "plans": {
       "title": "Pricing plans",
       "subtitle": "Choose only the features you need. Everything is free during the beta period.",
@@ -113,6 +119,7 @@
       "activeContract": "Active plan",
       "addons": "Add-ons",
       "entitledFeatures": "Available features",
+      "noEntitledFeatures": "There are no available features to display.",
       "noContract": "No active plan (Free)",
       "noAddons": "No active add-ons",
       "contractedAt": "Contracted on {date}",
@@ -126,6 +133,7 @@
       "cancelSuccessFree": "Cancelled. The affected features are now disabled",
       "cancelSuccessPaid": "Cancellation received. You can keep using it until {date}",
       "cancelError": "Failed to cancel",
+      "cancelReservedTitle": "Cancellation scheduled",
       "cancelReservationTitle": "Schedule cancellation?",
       "cancelReservationBody": "You can keep using it until {endDate}. You will not be billed from {nextBillingDate} onward.",
       "resumeCancelCta": "Undo scheduled cancellation",
@@ -182,6 +190,18 @@
         "betaGrant": {
           "title": "Difference from beta perks",
           "body": "Features labeled \"Beta perk\" were granted by the operator. They're separate from plans/add-ons you contracted yourself and may have their own expiration date."
+        }
+      },
+      "pendingCancellation": {
+        "target": "Changing to: {plan}",
+        "action": "Cancel this plan change",
+        "confirm": "Cancel the change to {plan}? Your current plan and benefits will continue.",
+        "status": {
+          "PROCESSING": "Cancellation is processing. Reload this page if the status does not change.",
+          "CANCELLED": "The plan change was cancelled.",
+          "PAID": "Payment succeeded. Check the contract for the latest status.",
+          "EXPIRED": "The plan change expired.",
+          "RETRY_REQUIRED": "Please retry the cancellation."
         }
       }
     },
@@ -323,6 +343,30 @@
         "load": "Failed to load beta perk information"
       }
     },
+    "scopePriceReconcile": {
+      "title": "Review contract pricing",
+      "loading": "Loading…",
+      "loadError": "Could not load the price review.",
+      "retry": "Retry",
+      "notice": "Contract pricing needs review.",
+      "details": "Review",
+      "notFound": "The contract was not found. Review may already be complete.",
+      "detailError": "Could not verify pricing. Please try again.",
+      "appAmount": "Unit price saved on the app contract",
+      "stripeAmount": "Unit price verified on the Stripe subscription",
+      "observedAt": "Stripe observation time",
+      "checkedAt": "Last reconciliation time",
+      "unverified": "Unverified",
+      "stopped": "New contracts for this item and plan changes for this contract are temporarily suspended.",
+      "step1": "Check the contract terms and the unit price saved in the app.",
+      "step2": "Check the Stripe contract price and ask someone authorized to use Stripe to make any necessary corrections.",
+      "step3": "After corrections, select “Reconcile”. The suspension ends when the contract pricing information matches.",
+      "step4": "After the suspension ends, use the normal plan change flow to review and apply a new price if needed.",
+      "reconcile": "Reconcile",
+      "resultHELD": "The contract pricing information does not match; the suspension remains.",
+      "resultRECOVERED": "The contract pricing information matches, so processing has resumed automatically.",
+      "resultUNVERIFIED": "The contract pricing information could not be verified; the suspension remains."
+    },
     "admin": {
       "title": "Billing master data management",
       "tabs": {
@@ -331,6 +375,35 @@
         "priceBands": "Member bands",
         "grants": "Manual grant",
         "contracts": "Contract search"
+      },
+      "priceReconcile": {
+        "title": "Price review pending",
+        "loadError": "Could not load the list.",
+        "retry": "Retry",
+        "empty": "No contracts are awaiting price review.",
+        "contractId": "Contract ID",
+        "product": "Product",
+        "checkedAt": "Checked at",
+        "details": "Details",
+        "loading": "Loading…",
+        "notFound": "Contract not found. It may have already recovered.",
+        "detailError": "The operation failed. Please try again.",
+        "explanation": "The amount saved in the app differs from the amount registered in Stripe, or could not be verified.",
+        "scope": "Scope",
+        "expected": "Amount saved in app",
+        "observed": "Amount registered in Stripe",
+        "unverified": "Unverified",
+        "stopped": "New contracts for this item and plan changes for this contract are temporarily suspended.",
+        "instructions": "Compare the contract details from the application with the contract price in Stripe. After making any necessary corrections, select “Reconcile”. Processing will resume when both sets of contract information match.",
+        "reconcile": "Reconcile",
+        "resultRECOVERED": "The contract pricing information matches, so processing has resumed automatically.",
+        "resultHELD": "The contract pricing information does not match; the suspension remains.",
+        "resultUNVERIFIED": "The contract pricing information could not be verified; the suspension remains.",
+        "reason": "Reason",
+        "reasonItemNotFound": "Price item not found",
+        "reasonItemAmbiguous": "Multiple price items found",
+        "reasonItemMismatch": "Price information does not match",
+        "reasonUnknown": "Please review the reason"
       },
       "priceWarning": "Setting a price will make payment mandatory for new contracts going forward",
       "plansTab": {
@@ -428,6 +501,8 @@
       "generic": "The request failed. Please try again later"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "No matching Stripe price was found. Check the product and price, then retry preparation on this page.",
+      "todoAttributeMismatch": "The Stripe price details do not match. Check the amount, currency, tax and billing interval, prepare the correct price, then retry.",
       "createTitle": "Create price revision",
       "listTitle": "Price revisions",
       "detailTitle": "Price revision detail",
@@ -462,7 +537,8 @@
       "cancelSuccess": "The price revision was cancelled",
       "taxPreviewTitle": "Tax preview (confirm before submitting)",
       "errorOverlap": "The effective period overlaps with an existing price revision",
-      "errorFutureExists": "A future price revision already exists (only one at a time is allowed)",
+      "errorFutureExists": "A price revision cannot be added for this date and time. Check the existing reservations.",
+      "errorReservationOrder": "Confirm or cancel the earlier price revision first. A revision cannot be added before a confirmed reservation.",
       "errorLockVersionConflict": "This was updated by another operation. Please reload the page",
       "errorStateConflict": "This operation cannot be performed in the current state",
       "errorInvalidTaxCode": "The specified tax code is not available",
@@ -503,6 +579,25 @@
       "loadOptionsFailed": "Could not load the product key and tax code options",
       "errorInvalidTaxRate": "Enter a tax rate between 0 and 100 percent with at most 2 decimal places",
       "taxCodeEnabled": "Enabled"
+    },
+    "pricing": {
+      "title": "Pricing",
+      "description": "Mannschaft pricing. Monthly prices are shown tax included, and you can cancel any time.",
+      "heading": "Pricing",
+      "scopeLabel": "Applies to",
+      "scopeUser": "Individual",
+      "scopeTeam": "Team",
+      "scopeOrg": "Organization",
+      "quoteRequired": "A confirmed quote for your team or organization is shown after you log in",
+      "comingSoon": "Coming soon",
+      "free": "Free",
+      "taxIncluded": "Tax included",
+      "taxBreakdown": "(excl. tax {excl} + {taxName} {tax}, rate {rate}%)",
+      "loadError": "Failed to load pricing",
+      "retry": "Retry",
+      "addonsHeading": "Optional features (add-ons)",
+      "register": "Get started for free",
+      "login": "Log in"
     }
   }
 }

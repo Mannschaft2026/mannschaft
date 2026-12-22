@@ -1,4 +1,5 @@
 import type { ShiftSlotResponse } from '~/types/shift'
+import { findOverlappingSlot } from '~/utils/shiftOverlap'
 
 export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotResponse[]>) {
   const shiftApi = useShiftApi()
@@ -14,11 +15,16 @@ export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotRespo
   async function loadSlots(): Promise<void> {
     const load = ++latestLoad
     const requestedSchedule = scheduleId.value
-    const before = slots.value
     const res = await shiftApi.getShiftSlots(requestedSchedule)
-    // PATCH の確定応答や別スケジュールを、先に開始した GET で上書きしない。
-    if (load !== latestLoad || requestedSchedule !== scheduleId.value || slots.value !== before) return
-    slots.value = res.data
+    // 古い応答（後から開始した GET がある）と別スケジュールの応答は捨てる。
+    if (load !== latestLoad || requestedSchedule !== scheduleId.value) return
+    // 並行した別枠の PATCH 成功で、すでに GET の応答より新しい版を持つ枠は巻き戻さず、
+    // それ以外（失敗した枠など）は応答で必ず最新へ更新する。
+    const localById = new Map(slots.value.map((slot) => [slot.id, slot]))
+    slots.value = res.data.map((fetched) => {
+      const local = localById.get(fetched.id)
+      return local && local.version > fetched.version ? local : fetched
+    })
     syncAssignments()
   }
 
@@ -51,28 +57,64 @@ export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotRespo
 
   async function moveUser(fromSlotId: number, toSlotId: number, userId: number): Promise<void> {
     if (fromSlotId === toSlotId) return
-    // 両方の版を最初に確認し、片側の版不足で削除だけを実行しない。
-    const fromVersion = versionOf(fromSlotId)
-    const toVersion = versionOf(toSlotId)
+    // 両方の版を最初に確認してから、move API を 1 回だけ呼ぶ（1 トランザクション。拒否時はどちらの枠も変わらない）。
+    const sourceSlotVersion = versionOf(fromSlotId)
+    const targetSlotVersion = versionOf(toSlotId)
     try {
-      await patch(fromSlotId, fromVersion, { removeUserIds: [userId] })
-      await patch(toSlotId, toVersion, { addUserIds: [userId] })
+      const res = await shiftApi.moveSlotAssignment(fromSlotId, {
+        targetSlotId: toSlotId,
+        userId,
+        sourceSlotVersion,
+        targetSlotVersion,
+      })
+      applySlot(res.data.source)
+      applySlot(res.data.target)
     } catch (error) {
-      try {
-        await loadSlots()
-      } catch {
-        // 再取得失敗でも、確定した第1 PATCH の状態と元の操作エラーを保持する。
-      }
+      await reloadAfterFailure()
       throw error
     }
   }
 
+  /**
+   * ドロップ先の枠で、そのメンバーが既に入っている時間の重なる別の枠を返す（無ければ null）。
+   * 移動元の枠は、移動で外れるので判定から除く。BE の最終判定の代替ではなく、無駄な API 呼び出しを避けるためのもの。
+   */
+  function findDropConflict(fromSlotId: number | null, toSlotId: number, userId: number): ShiftSlotResponse | null {
+    const target = slots.value.find((slot) => slot.id === toSlotId)
+    if (!target) return null
+    return findOverlappingSlot(target, userId, slots.value, localAssignments.value, fromSlotId === null ? [] : [fromSlotId])
+  }
+
+  /**
+   * 失敗（409 版競合・5xx 等）の後は枠一覧を取り直し、次の操作が最新の版で成功するようにする。
+   * 再取得の失敗で元の操作エラーを隠さない（元のエラーを再送出する）。
+   */
+  async function reloadAfterFailure(): Promise<void> {
+    try {
+      await loadSlots()
+    } catch (reloadError) {
+      // 再取得失敗でも、利用者へは元の操作エラーを通知する。再取得の失敗は握りつぶさず記録する。
+      const { captureQuiet } = useErrorReport()
+      captureQuiet(reloadError, { context: 'useShiftBoard: 失敗後の枠再取得' })
+    }
+  }
+
   async function addUser(slotId: number, userId: number): Promise<void> {
-    await patch(slotId, versionOf(slotId), { addUserIds: [userId] })
+    try {
+      await patch(slotId, versionOf(slotId), { addUserIds: [userId] })
+    } catch (error) {
+      await reloadAfterFailure()
+      throw error
+    }
   }
 
   async function removeUser(slotId: number, userId: number): Promise<void> {
-    await patch(slotId, versionOf(slotId), { removeUserIds: [userId] })
+    try {
+      await patch(slotId, versionOf(slotId), { removeUserIds: [userId] })
+    } catch (error) {
+      await reloadAfterFailure()
+      throw error
+    }
   }
 
   watch(scheduleId, () => {
@@ -80,5 +122,5 @@ export function useShiftBoard(scheduleId: Ref<number>, slots: Ref<ShiftSlotRespo
     localAssignments.value = {}
   })
 
-  return { localAssignments, loadSlots, moveUser, addUser, removeUser }
+  return { localAssignments, loadSlots, moveUser, findDropConflict, addUser, removeUser }
 }

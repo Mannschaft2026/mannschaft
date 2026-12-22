@@ -1,5 +1,7 @@
 package com.mannschaft.app.membership.fanout;
 
+import com.mannschaft.app.common.MembersOnlyTeamQuery;
+import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.notification.fanout.FanoutPageRequest;
@@ -30,6 +32,13 @@ import java.util.List;
  * 本実装はこれを long へ復元し、被覆索引 {@code idx_membership_fanout_keyset}（V174 migration）を用いた
  * キーセットページングで受信者 user_id を 1 チャンクずつ返す。現役判定（{@code left_at IS NULL}）は
  * リポジトリのクエリに閉じ込め、退会者を漏れなく除外する。</p>
+ *
+ * <h2>非公開チームの宛先（CMP-261124-0159 PR-N・F00 §20.5.4・AC-0159-38）</h2>
+ * <p>チームの公開範囲が非公開（{@code MEMBERS_AND_ABOVE}）なら、宛先を正式メンバー以上（門の宛先判定と同じ。
+ * 明示の GUEST は除く）に絞ったキーセット問い合わせ {@link MembershipRepository#findTeamContentAudienceUserIdsByKeyset}
+ * を使う（不変条件「非公開チームにサポーターが在籍しない」に頼らない）。公開範囲はページごとに共通基盤の {@link MembersOnlyTeamQuery} で 1 本引く
+ * （受信者数に比例しない。非公開化がジョブの途中で起きても、以降のページから絞り込みが効く）。公開側のチームは従来どおり
+ * 在籍者全員（挙動不変）。カーソルは同じ user_id 昇順のため、どちらの問い合わせでも取りこぼし・重複は起きない。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -38,7 +47,9 @@ public class TeamFanoutRecipientSource implements FanoutRecipientSource {
     /** レジストリ解決キー。{@link ScopeType#TEAM} に対応する戦略キー。 */
     public static final String SCOPE_TYPE = "TEAM";
 
+
     private final MembershipRepository membershipRepository;
+    private final MembersOnlyTeamQuery membersOnlyTeamQuery;
 
     @Override
     public String scopeType() {
@@ -58,7 +69,14 @@ public class TeamFanoutRecipientSource implements FanoutRecipientSource {
         // 現役判定（left_at IS NULL）と scope_id 等値絞り込みはリポジトリのクエリに閉じ込め、
         // 被覆索引 idx_membership_fanout_keyset で 1 チャンクぶんの [user_id, locale] を昇順に返す。
         // includeSupporters は TEAM では母集団に影響しない（従来の 3 引数版と同じ挙動）。
+        // チャンクの件数は Worker が決める（1 以上）。共通の検証つきの組み立てを使う
+        PageRequest chunk = PageRequests.of(0, request.limit(), request.limit());
+        if (membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
+            // 非公開チーム: 正式メンバー以上だけ（サポーター・GUEST を宛先に入れない。同じ user_id 昇順のキーセット）
+            return FanoutRecipientRowMapper.toRecipients(membershipRepository.findTeamContentAudienceUserIdsByKeyset(
+                    scopeId, request.cursorSubjectId(), chunk));
+        }
         return FanoutRecipientRowMapper.toRecipients(membershipRepository.findActiveUserIdsByScopeKeyset(
-                ScopeType.TEAM, scopeId, request.cursorSubjectId(), PageRequest.of(0, request.limit())));
+                ScopeType.TEAM, scopeId, request.cursorSubjectId(), chunk));
     }
 }

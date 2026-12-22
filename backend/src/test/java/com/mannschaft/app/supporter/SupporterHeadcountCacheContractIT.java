@@ -8,6 +8,9 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -51,6 +54,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -123,6 +129,9 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private RedisDeleteFaultInjector faultInjector;
+
+    @Autowired
+    private SupporterCountReadBarrier supporterCountReadBarrier;
 
     @PersistenceContext
     private EntityManager em;
@@ -343,6 +352,45 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
 
             assertThat(dbSupporterCount(f.scope())).isEqualTo(3);
             assertThat(fetchSupporterCount(f.scope(), f.adminId())).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("CMP-261006-0303: 無効化前に旧人数を読んだチーム詳細GETが後続GETに旧値を残さない")
+        void 無効化前に始まったキャッシュミスが旧人数を戻さない() throws Exception {
+            Fixture fixture = autoApproveFixture(Kind.TEAM, Kind.TEAM.publicVisibility);
+            Scope team = fixture.scope();
+            Long fan = newUser("cache-race");
+            cacheManager.getCache(team.kind().cacheName).evictIfPresent(team.slug());
+            assertThat(cachedValue(team)).isNull();
+            var overlap = new InFlightSupporterCount(team.id());
+
+            try (var reader = Executors.newSingleThreadExecutor()) {
+                var firstDetail = reader.submit(() -> {
+                    supporterCountReadBarrier.observe(overlap);
+                    try {
+                        return fetchSupporterCount(team, fixture.adminId());
+                    } finally {
+                        supporterCountReadBarrier.clear();
+                        SecurityContextHolder.clearContext();
+                    }
+                });
+                try {
+                    assertThat(overlap.oldCountRead.await(20, TimeUnit.SECONDS))
+                            .as("最初の詳細GETがキャッシュミスから実DBの人数を読む").isTrue();
+                    assertThat(overlap.observedCount).as("無効化前に読み込んだ人数").isEqualTo(1);
+                    asUser(fan);
+                    mockMvc.perform(post(Kind.TEAM.basePath + "/{slug}/follow", team.slug()))
+                            .andExpect(status().isCreated())
+                            .andExpect(jsonPath("$.data.status").value("APPROVED"));
+                    assertThat(dbSupporterCount(team)).as("応援コミット後の実人数").isEqualTo(2);
+                } finally {
+                    overlap.resumeRead.countDown();
+                }
+                firstDetail.get(20, TimeUnit.SECONDS);
+                assertThat(fetchSupporterCount(team, fixture.adminId()))
+                        .as("無効化前に始まったGETの完了後も、後続GETはコミット済みの人数を返す")
+                        .isEqualTo(2);
+            }
         }
 
         @ParameterizedTest(name = "{0}")
@@ -656,25 +704,25 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
     private Long newUser(String role) {
         String email = TAG + "-" + role + "-" + System.nanoTime() + "@example.com";
         Long id = transactionTemplate.execute(tx -> {
+            var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
             em.createNativeQuery(
                             "INSERT INTO users ("
-                                    + "email, last_name, first_name, display_name, status, "
+                                    + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                     + "is_searchable, handle_searchable, contact_approval_required, "
                                     + "online_visibility, dm_receive_from, encryption_key_version, "
                                     + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                     + "care_notification_enabled, offline_only, "
                                     + "created_at, updated_at) "
-                                    + "VALUES (:email, '人数試練', 'テスト', '人数試練テスト', 'ACTIVE', "
+                                    + "VALUES (:email, :emailLookup, '人数試練', 'テスト', '人数試練テスト', 'ACTIVE', "
                                     + "1, 1, 1, "
                                     + "'NOBODY', 'ANYONE', 1, "
                                     + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                     + "1, 0, "
                                     + "NOW(), NOW())")
-                    .setParameter("email", email)
+                    .setParameter("email", emailColumns.ciphertext())
+                    .setParameter("emailLookup", emailColumns.lookup())
                     .executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                    .setParameter("email", email)
-                    .getSingleResult()).longValue();
+            return MembershipTestHelper.findUserIdByEmail(em, email);
         });
         createdUserIds.add(id);
         return id;
@@ -802,8 +850,57 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
      * 本番の {@link RedisConfig#cacheManager} をそのまま使い、接続先だけ本クラスの Redis コンテナへ向ける。
      * 接続は DEL/UNLINK の失敗注入と試行記録ができるプロキシを挟む（GET/SET は素通し）。
      */
+    private static final class InFlightSupporterCount {
+        private final Long teamId;
+        private final CountDownLatch oldCountRead = new CountDownLatch(1);
+        private final CountDownLatch resumeRead = new CountDownLatch(1);
+        private long observedCount;
+
+        private InFlightSupporterCount(Long teamId) {
+            this.teamId = teamId;
+        }
+    }
+
+    /** 実 Repository の読取結果は変えず、対象スレッドの旧値取得から応答までを制御する。 */
+    @Aspect
+    static class SupporterCountReadBarrier {
+        private final ThreadLocal<InFlightSupporterCount> readToPause = new ThreadLocal<>();
+
+        void observe(InFlightSupporterCount overlap) {
+            readToPause.set(overlap);
+        }
+
+        void clear() {
+            readToPause.remove();
+        }
+
+        @Around(value = "execution(* com.mannschaft.app.membership.repository.MembershipRepository"
+                + ".countActiveByScopeAndRoleKind(..)) && args(scopeType, scopeId, roleKind)",
+                argNames = "call,scopeType,scopeId,roleKind")
+        Object pauseAfterRead(ProceedingJoinPoint call, ScopeType scopeType, Long scopeId, RoleKind roleKind)
+                throws Throwable {
+            Object count = call.proceed();
+            var overlap = readToPause.get();
+            if (overlap != null && scopeType == ScopeType.TEAM && overlap.teamId.equals(scopeId)
+                    && roleKind == RoleKind.SUPPORTER && overlap.oldCountRead.getCount() != 0) {
+                overlap.observedCount = (Long) count;
+                overlap.oldCountRead.countDown();
+                if (!overlap.resumeRead.await(30, TimeUnit.SECONDS)) {
+                    throw new AssertionError("応援のコミットを待つ時間が上限を超えた");
+                }
+            }
+            return count;
+        }
+    }
+
     @TestConfiguration(proxyBeanMethods = false)
     static class ProductionLikeCacheConfig {
+
+        @Bean
+        SupporterCountReadBarrier supporterCountReadBarrier() {
+            return new SupporterCountReadBarrier();
+        }
+
 
         @Bean
         RedisDeleteFaultInjector redisDeleteFaultInjector() {
@@ -824,7 +921,7 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
      */
     static final class RedisDeleteFaultInjector implements DisposableBean {
 
-        private static final String KEY_PREFIX = "mannschaft:cache:";
+        private static final String KEY_PREFIX = "mannschaft:cache-generation:entry:";
 
         private final LettuceConnectionFactory delegate;
         private final RedisConnectionFactory proxy;
@@ -859,7 +956,7 @@ class SupporterHeadcountCacheContractIT extends AbstractMySqlIntegrationTest {
             deleteAttempts.clear();
         }
 
-        /** {@code mannschaft:cache:{cacheName}:{key}} への DEL/UNLINK 試行回数。 */
+        /** {@code mannschaft:cache-generation:entry:{cacheName}:{key}} への DEL/UNLINK 試行回数。 */
         long deleteAttemptsFor(String cacheName, String key) {
             String full = KEY_PREFIX + cacheName + ":" + key;
             return deleteAttempts.stream().filter(full::equals).count();

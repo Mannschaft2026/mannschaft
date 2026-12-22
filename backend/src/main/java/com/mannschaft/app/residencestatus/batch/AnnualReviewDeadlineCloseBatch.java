@@ -23,8 +23,9 @@ public class AnnualReviewDeadlineCloseBatch {
 
     private final AnnualReviewService annualReviewService;
 
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "対応する gate_key が無く停止条件を宣言できないため常時実行する。期限超過の年次見直しキャンペーンのクローズであり、再開後に同じ条件で拾い直せる。機能単位の閉栓が要るようになった時点で gate_key の発行から検討すること")
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
+            gateKeys = {"FEATURE_EXTENDED_SCOPE_ENABLED"},
+            reason = "閉鎖中は期限超過の年次見直しキャンペーンの自動クローズが止まる。「期限が過ぎた未クローズ分」を毎回現在時刻で拾い直す状態遷移で、再開後の初回実行で追いつく。通知は出さない")
     @BatchEndpoint(name = "residencestatus-annual-review-close-daily", description = "期限超過の年次見直しキャンペーンを毎日 04:00 に自動クローズする")
     @Scheduled(cron = "0 0 4 * * *")
     // 起動間隔は日次 04:00。期限超過キャンペーンのクローズのみで対象は少数。余裕を取り 30 分を上限とする。

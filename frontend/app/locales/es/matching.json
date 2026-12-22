@@ -31,6 +31,25 @@
     "create": {
       "button": "Crear anuncio"
     },
+    "received": {
+      "title": "Solicitudes recibidas",
+      "requests": "Anuncios de tu equipo",
+      "empty": "No hay anuncios",
+      "emptyProposals": "No hay solicitudes",
+      "proposalCount": "{count} solicitudes",
+      "venue": "Lugar propuesto",
+      "status": { "PENDING": "Pendiente", "ACCEPTED": "Aceptada", "REJECTED": "Rechazada", "CANCELLED": "Cancelada", "WITHDRAWN": "Retirada" },
+      "accept": "Aceptar",
+      "reject": "Rechazar",
+      "cancel": "Cancelar",
+      "acceptConfirmTitle": "¿Aceptar esta solicitud?",
+      "acceptConfirmBody": "Al aceptar esta solicitud, se rechazarán las demás solicitudes de este anuncio.",
+      "accepted": "Solicitud aceptada",
+      "rejected": "Solicitud rechazada",
+      "loadFailed": "No se pudieron cargar las solicitudes recibidas",
+      "updateFailed": "No se pudo actualizar la solicitud",
+      "notFound": "No se encontró el anuncio o la solicitud indicados"
+    },
     "guide": {
       "title": "Buscar encuentros — Cómo usar",
       "browse": {

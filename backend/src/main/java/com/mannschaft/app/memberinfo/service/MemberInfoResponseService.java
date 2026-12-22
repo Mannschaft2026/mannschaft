@@ -1,6 +1,7 @@
 package com.mannschaft.app.memberinfo.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.memberinfo.MemberInfoErrorCode;
 import com.mannschaft.app.memberinfo.TeamMemberInfoFieldEntity;
@@ -29,10 +30,11 @@ public class MemberInfoResponseService {
     private final TeamMemberInfoFieldRepository fieldRepository;
     private final TeamMemberInfoResponseRepository responseRepository;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ApplicationEventPublisher eventPublisher;
 
     public List<MemberInfoResponseMeItem> getMyResponses(Long teamId, Long userId) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> fields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         List<TeamMemberInfoResponseEntity> responses =
@@ -65,7 +67,7 @@ public class MemberInfoResponseService {
 
     @Transactional
     public void upsertMyResponses(Long teamId, Long userId, UpsertMemberInfoResponseRequest request) {
-        accessControlService.checkMembership(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> activeFields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         Map<Long, TeamMemberInfoFieldEntity> fieldMap = activeFields.stream()
@@ -117,7 +119,7 @@ public class MemberInfoResponseService {
     }
 
     public MemberInfoStatusResponse getStatus(Long teamId, Long userId) {
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, teamId, "TEAM");
         List<TeamMemberInfoFieldEntity> fields =
             fieldRepository.findByTeamIdAndIsActiveTrueOrderBySortOrderAsc(teamId);
         List<TeamMemberInfoResponseEntity> allResponses = responseRepository.findByTeamId(teamId);

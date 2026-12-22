@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ABSENCE_REASONS } from '~/constants/absenceReason'
-import type { DailyRollCallEntry } from '~/types/school'
+import type { DailyAttendanceResponse, DailyRollCallEntry } from '~/types/school'
 
 interface StudentEntry extends DailyRollCallEntry {
   displayName: string
+  latestRecord?: DailyAttendanceResponse | null
+  unrecorded?: boolean
 }
 
 const props = defineProps<{
   entries: StudentEntry[]
   date: string
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
   change: [entries: StudentEntry[]]
+  touch: [studentUserId: number]
 }>()
 
 const { t } = useI18n()
@@ -33,12 +37,22 @@ const REASON_OPTIONS = computed(() =>
 )
 
 function updateEntry(index: number, patch: Partial<StudentEntry>): void {
+  if (props.readonly) return
   const updated = props.entries.map((e, i) => (i === index ? { ...e, ...patch } : e))
   emit('change', updated)
+  emit('touch', props.entries[index]!.studentUserId)
 }
 
-function needsReason(entry: StudentEntry): boolean {
-  return entry.status === 'ABSENT' || entry.status === 'PARTIAL'
+function needsReason(status: StudentEntry['status']): boolean {
+  return status === 'ABSENT' || status === 'PARTIAL'
+}
+
+function changeStatus(index: number, status: StudentEntry['status']): void {
+  if (needsReason(status)) {
+    updateEntry(index, { status })
+  } else {
+    updateEntry(index, { status, absenceReason: undefined })
+  }
 }
 
 function needsTimes(entry: StudentEntry): boolean {
@@ -64,11 +78,15 @@ function needsTimes(entry: StudentEntry): boolean {
           <span class="font-semibold text-surface-800 dark:text-surface-100">
             {{ entry.displayName }}
           </span>
-          <div class="flex gap-1">
+          <span v-if="entry.unrecorded" class="ml-2 rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-300" :data-testid="'roll-call-row-' + entry.studentUserId + '-unrecorded'">
+            {{ $t('school.attendance.startCandidates.unrecorded') }}
+          </span>
+          <div class="ml-auto flex gap-1">
             <button
               v-for="opt in STATUS_OPTIONS"
               :key="opt.value"
               type="button"
+              :disabled="readonly"
               class="px-2 py-1 rounded text-xs font-medium transition-colors"
               :class="
                 entry.status === opt.value
@@ -76,19 +94,20 @@ function needsTimes(entry: StudentEntry): boolean {
                   : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'
               "
               :data-testid="'roll-call-row-' + entry.studentUserId + '-' + opt.value.toLowerCase()"
-              @click="updateEntry(index, { status: opt.value as DailyRollCallEntry['status'] })"
+              @click="changeStatus(index, opt.value as DailyRollCallEntry['status'])"
             >
               {{ opt.label() }}
             </button>
           </div>
         </div>
 
-        <div v-if="needsReason(entry)" class="grid grid-cols-2 gap-2 mt-2">
+        <div v-if="needsReason(entry.status)" class="grid grid-cols-2 gap-2 mt-2">
           <div>
             <label class="text-xs text-surface-500 mb-1 block">
               {{ $t('school.attendance.label.reason') }}
             </label>
             <Select
+              :disabled="readonly"
               :model-value="entry.absenceReason"
               :options="REASON_OPTIONS"
               option-label="label"
@@ -105,6 +124,7 @@ function needsTimes(entry: StudentEntry): boolean {
                 {{ $t('school.attendance.dailyRollCall.arrivalTime') }}
               </label>
               <InputText
+                :disabled="readonly"
                 :model-value="entry.arrivalTime ?? ''"
                 type="time"
                 class="w-full text-sm"
@@ -116,6 +136,7 @@ function needsTimes(entry: StudentEntry): boolean {
                 {{ $t('school.attendance.dailyRollCall.leaveTime') }}
               </label>
               <InputText
+                :disabled="readonly"
                 :model-value="entry.leaveTime ?? ''"
                 type="time"
                 class="w-full text-sm"
@@ -127,11 +148,20 @@ function needsTimes(entry: StudentEntry): boolean {
 
         <div class="mt-2">
           <InputText
+            :disabled="readonly"
             :model-value="entry.comment ?? ''"
             :placeholder="$t('school.attendance.dailyRollCall.comment')"
             class="w-full text-sm"
             @update:model-value="(v) => updateEntry(index, { comment: v || undefined })"
           />
+        </div>
+        <div v-if="entry.latestRecord" class="mt-3 rounded bg-amber-50 p-2 text-xs text-amber-900" :data-testid="'roll-call-row-' + entry.studentUserId + '-latest'">
+          {{ $t('school.attendance.startCandidates.latestRecord') }}:
+          {{ $t(`school.attendance.status.${entry.latestRecord.status}`) }}
+          <template v-if="entry.latestRecord.absenceReason"> / {{ $t(`school.attendance.absenceReason.${entry.latestRecord.absenceReason}`) }}</template>
+          <template v-if="entry.latestRecord.arrivalTime"> / {{ entry.latestRecord.arrivalTime }}</template>
+          <template v-if="entry.latestRecord.leaveTime"> - {{ entry.latestRecord.leaveTime }}</template>
+          <template v-if="entry.latestRecord.comment"> / {{ entry.latestRecord.comment }}</template>
         </div>
       </div>
     </div>

@@ -2,6 +2,8 @@
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
+  /** メンバー限定（MEMBERS_AND_ABOVE）のチームか。true ならサポーター招待を選べない（CMP-261124-0159）。 */
+  membersOnly?: boolean
 }>()
 
 /** 一覧の 1 行。平文トークンは持たない（サーバーにはハッシュしか残らず、再表示できない）。 */
@@ -56,9 +58,10 @@ const expiresOptions = computed(() => [
 ])
 
 // 共有招待で付与できるのは MEMBER / SUPPORTER だけ（BE は他のロールを 422 ROLE_009 で拒否する。CMP-261124-0157）
+// メンバー限定のチームでは SUPPORTER を出さない（BE は 403 TEAM_073 で拒否する）。
 const roleOptions = computed(() => [
   { label: t('role.MEMBER'), value: 4 },
-  { label: t('role.SUPPORTER'), value: 5 },
+  ...(props.membersOnly ? [] : [{ label: t('role.SUPPORTER'), value: 5 }]),
 ])
 
 async function loadTokens() {
@@ -96,8 +99,10 @@ async function createToken() {
     showIssuedDialog.value = true
     await loadTokens()
   }
-  catch {
-    notification.error(t('inviteToken.createError'))
+  catch (error) {
+    // TEAM_073（メンバー限定のチームにサポーターは追加できない）は BE の文言をそのまま出す。
+    const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : t('inviteToken.createError'))
   }
 }
 
@@ -276,6 +281,13 @@ onMounted(() => loadTokens())
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('inviteToken.inviteRole') }}</label>
+          <p
+            v-if="membersOnly"
+            class="mb-2 text-xs text-surface-500 dark:text-surface-400"
+            data-testid="invite-supporter-disabled"
+          >
+            {{ t('team_visibility.supporterInviteDisabled') }}
+          </p>
           <Select
             v-model="newToken.roleId"
             :options="roleOptions"

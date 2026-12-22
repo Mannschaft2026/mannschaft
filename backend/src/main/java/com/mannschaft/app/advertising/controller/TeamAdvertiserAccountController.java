@@ -6,6 +6,7 @@ import com.mannschaft.app.advertising.service.AdvertiserAccountService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  * チームの ADMIN 以上を要求し、Service 層の {@code scope_type=TEAM / scope_id=teamId} で
  * 二段防御する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/teams/{teamId}/advertiser")
 @RequiredArgsConstructor

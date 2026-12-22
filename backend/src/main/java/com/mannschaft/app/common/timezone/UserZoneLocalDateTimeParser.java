@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.timezone;
 
+import org.springframework.modulith.NamedInterface;
 import java.time.DateTimeException;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -86,6 +87,7 @@ import java.time.format.DateTimeParseException;
  * 実測値は {@code LocalDateTimeTimezoneDeserializerTest} の
  * 「DST_gap_存在しない時刻は前送りされる」「DST_overlap_早い方のオフセットが採用される」で固定している。</p>
  */
+@NamedInterface("wall-clock-boundary")
 public final class UserZoneLocalDateTimeParser {
 
     /**
@@ -97,6 +99,28 @@ public final class UserZoneLocalDateTimeParser {
     public static final ZoneId SERVER_ZONE = ZoneId.of("Asia/Tokyo");
 
     private UserZoneLocalDateTimeParser() {
+    }
+
+    /**
+     * 利用者の {@code users.timezone} 文字列を ZoneId へ解決する。未設定（null・空白）・不正値は
+     * {@link #SERVER_ZONE} とみなす（{@code UserTimezoneFilter}・{@code UserTimezoneCache} の既定と同じ扱い）。
+     *
+     * <p>リクエスト文脈（{@link TimezoneContextHolder}）を持たない経路（未認証のメール認証・バッチ）でも、
+     * 対象利用者本人の TZ で暦日を決めるために使う（年齢判定。CMP-261122-2356）。</p>
+     *
+     * @param timezone {@code users.timezone} の値（null 可）
+     * @return 解決した ZoneId（null にならない）
+     */
+    public static ZoneId userZoneOrDefault(String timezone) {
+        if (timezone == null || timezone.isBlank()) {
+            return SERVER_ZONE;
+        }
+        try {
+            return ZoneId.of(timezone);
+        } catch (java.time.DateTimeException e) {
+            // 不正な TZ 文字列は既定へ寄せる（UserTimezoneFilter#parseZoneId と同じ扱い）
+            return SERVER_ZONE;
+        }
     }
 
     /**

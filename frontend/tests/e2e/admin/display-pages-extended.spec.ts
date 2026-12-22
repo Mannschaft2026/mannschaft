@@ -86,24 +86,22 @@ test.describe('ADMIN-020〜043: 管理画面表示確認（拡張）', () => {
     ).toBeVisible({ timeout: 10_000 })
   })
 
-  test('ADMIN-032: モジュール価格管理ページが表示される', async ({ page }) => {
-    await page.goto('/admin/module-pricing')
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'モジュール価格管理' })).toBeVisible({
-      timeout: 10_000,
-    })
-  })
+  // ADMIN-032: 旧 URL の認可と価格改定一覧への互換遷移は、SYSTEM_ADMIN と
+  // 機能スコープ開放が必要なため CMP-260911-0109 の専用実機 spec で検証する。
 
   // ADMIN-033（旧: 組織数課金設定ページが表示される）は CMP-260909-1141・マスター裁可で
   // ページごと削除（お蔵入り）。確定設計 F20.1 は org_type による課金額変更を採用しておらず、
   // BE も未実装のため復活の予定は無い（将来取り入れる場合は docs/task-list.md 参照）。
 
-  test('ADMIN-034: パッケージ管理ページが表示される', async ({ page }) => {
+  test('ADMIN-034: パッケージ販売の案内が表示される', async ({ page }) => {
     await page.goto('/admin/packages')
     await waitForHydration(page)
     await expect(page.getByRole('heading', { name: 'パッケージ管理' })).toBeVisible({
       timeout: 10_000,
     })
+    await expect(page.getByText('パッケージ販売は現在保留しています。')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'プラン・機能の管理' })).toHaveAttribute('href', '/system-admin/billing')
+    await expect(page.getByRole('link', { name: '価格改定の管理' })).toHaveAttribute('href', '/system-admin/price-revisions')
   })
 
   test('ADMIN-035: 権限グループ管理ページが表示される', async ({ page }) => {

@@ -44,6 +44,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -252,6 +254,32 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void メール無しで開始し署名済みパスキーで一度だけログインできる() throws Exception {
+        MvcResult started = beginResult(null);
+        assertThat(started.getResponse().getStatus()).isEqualTo(200);
+        JsonNode options = data(started);
+        assertThat(options.path("allowCredentials").isArray()).isTrue();
+        assertThat(options.path("allowCredentials").size()).isZero();
+        String challenge = options.path("challenge").asText();
+        WebAuthnLoginCompleteRequest request = discoverableAssertion(challenge, user.getId());
+
+        assertSuccess(complete(request));
+        MvcResult replay = complete(request);
+        assertThat(replay.getResponse().getStatus()).isBetween(400, 499);
+        assertThat(replay.getResponse().getHeaders("Set-Cookie")).isEmpty();
+        assertThat(refreshTokens.countByUserId(user.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void メール無しのログインで資格情報と別のユーザーハンドルを拒否する() throws Exception {
+        String challenge = data(beginResult(null)).path("challenge").asText();
+        UserEntity other = createUser(UserEntity.UserStatus.ACTIVE);
+
+        assertRejected(complete(discoverableAssertion(challenge, other.getId())));
+        assertSuccess(complete(discoverableAssertion(challenge, user.getId())));
+    }
+
+    @Test
     void AC9_チャレンジを再利用できない() throws Exception {
         WebAuthnLoginCompleteRequest request = assertion(begin(user), 5, 0, 0);
         assertSuccess(complete(request));
@@ -332,7 +360,7 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     @Test
     void AC4_管理者ロールを実DBからトークンへ反映する() throws Exception {
         RoleEntity admin = roles.findByName("SYSTEM_ADMIN").orElseGet(() -> roles.save(RoleEntity.builder()
-                .name("SYSTEM_ADMIN").displayName("システム管理者").priority(100).isSystem(true).build()));
+                .name("SYSTEM_ADMIN").displayName("システム管理者").priority(com.mannschaft.app.role.authorization.RolePriority.priority("SYSTEM_ADMIN")).isSystem(true).build()));
         userRoles.save(UserRoleEntity.builder().userId(user.getId()).roleId(admin.getId()).build());
 
         MvcResult result = complete(assertion(begin(user), 5, 1, 1));
@@ -344,7 +372,7 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     @Test
     void AC4_AC11_ARCHIVED管理者は復帰後の管理者ロールでトークンを発行する() throws Exception {
         RoleEntity admin = roles.findByName("SYSTEM_ADMIN").orElseGet(() -> roles.save(RoleEntity.builder()
-                .name("SYSTEM_ADMIN").displayName("システム管理者").priority(100).isSystem(true).build()));
+                .name("SYSTEM_ADMIN").displayName("システム管理者").priority(com.mannschaft.app.role.authorization.RolePriority.priority("SYSTEM_ADMIN")).isSystem(true).build()));
         userRoles.save(UserRoleEntity.builder().userId(user.getId()).roleId(admin.getId()).build());
         user.archive();
         users.save(user);
@@ -443,7 +471,7 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
         // この試験ユーザーの行だけを拒否する自然なCHECK制約で、実DBの書込み・commitを失敗させる。
         // 共有DBの権限・global設定を変更せず、終了時は制約を必ず削除する。
         String condition = failingTable.equals("users")
-                ? "email <> '" + user.getEmail() + "' OR last_login_at IS NULL"
+                ? "email_lookup <> '" + user.getEmailLookup() + "' OR last_login_at IS NULL"
                 : "user_id <> " + user.getId();
         jdbc.execute("ALTER TABLE " + failingTable + " ADD CONSTRAINT passkey_login_failure CHECK (" + condition + ")");
         failureConstraintTable = failingTable;
@@ -520,7 +548,11 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private MvcResult beginResult(String email) throws Exception {
-        return mockMvc.perform(post(BEGIN).param("email", email).with(r -> {
+        var request = post(BEGIN);
+        if (email != null) {
+            request.param("email", email);
+        }
+        return mockMvc.perform(request.with(r -> {
             r.setRemoteAddr(ip); return r;
         })).andReturn();
     }
@@ -528,6 +560,14 @@ class PasskeyLoginContractIT extends AbstractMySqlIntegrationTest {
     private WebAuthnLoginCompleteRequest assertion(String challenge, int flags, long signed, long reported)
             throws Exception {
         return authenticator.assertion(challenge, origin, rpId, flags, signed, reported);
+    }
+
+    private WebAuthnLoginCompleteRequest discoverableAssertion(String challenge, long handleUserId) throws Exception {
+        var signed = assertion(challenge, 5, 1, 1);
+        String userHandle = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(handleUserId).array());
+        return new WebAuthnLoginCompleteRequest(signed.getCredentialId(), signed.getAuthenticatorData(),
+                signed.getClientDataJson(), signed.getSignature(), signed.getSignCount(), challenge, userHandle);
     }
 
     private MvcResult complete(WebAuthnLoginCompleteRequest request) throws Exception {

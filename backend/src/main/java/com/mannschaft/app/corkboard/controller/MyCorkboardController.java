@@ -3,6 +3,7 @@ package com.mannschaft.app.corkboard.controller;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.corkboard.dto.CorkboardDetailResponse;
 import com.mannschaft.app.corkboard.dto.CorkboardResponse;
@@ -35,6 +36,7 @@ import com.mannschaft.app.common.SecurityUtils;
  * <b>所有者本人のみ</b>に限定し、他者所有・不存在はいずれも 404（{@code CORKBOARD_001}）で
  * 存在を秘匿する。</p>
  */
+@RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/users/me/corkboards")
 @Tag(name = "個人コルクボード", description = "F09.8 個人コルクボードCRUD")

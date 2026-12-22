@@ -689,4 +689,24 @@ class GoogleCalendarServiceTest {
             verify(syncSettingRepository).upsert(USER_ID, "TEAM", 10L, false);
         }
     }
+
+    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.api.DisplayName("CMP-261124-0159: 退会連動の無効化は同期設定の行をロックしてから在籍を確かめ、再加入済みなら上書きも Google 削除もしない")
+    void 退会連動の無効化は再加入済みなら何もしない() {
+        java.util.concurrent.atomic.AtomicBoolean lockedBeforeCheck = new java.util.concurrent.atomic.AtomicBoolean(false);
+        org.mockito.BDDMockito.given(syncSettingRepository.lockByUserIdAndScope(USER_ID, "TEAM", 10L)).willAnswer(inv -> {
+            lockedBeforeCheck.set(true);
+            return java.util.Optional.empty();
+        });
+
+        googleCalendarService.handleMembershipEndedUnlessRejoined(USER_ID, "TEAM", 10L, () -> {
+            org.assertj.core.api.Assertions.assertThat(lockedBeforeCheck.get()).as("行のロックの後に在籍を確かめる").isTrue();
+            return true;
+        });
+
+        org.mockito.Mockito.verify(syncSettingRepository, org.mockito.Mockito.never())
+                .upsert(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
+        org.mockito.Mockito.verifyNoInteractions(googleEventRepository, googleApiClient);
+    }
 }

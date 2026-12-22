@@ -52,6 +52,7 @@ class TeamPaymentBeneficiarySettingControllerTest {
 
     @Mock private PaymentBeneficiarySettingService settingService;
     @Mock private AccessControlService accessControlService;
+    @Mock private com.mannschaft.app.common.TeamContentCapGuard teamContentCapGuard;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -62,7 +63,7 @@ class TeamPaymentBeneficiarySettingControllerTest {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
         TeamPaymentBeneficiarySettingController controller =
-                new TeamPaymentBeneficiarySettingController(settingService, accessControlService);
+                new TeamPaymentBeneficiarySettingController(settingService, accessControlService, teamContentCapGuard);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
