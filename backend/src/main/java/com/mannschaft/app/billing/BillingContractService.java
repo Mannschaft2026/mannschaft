@@ -156,7 +156,7 @@ public class BillingContractService {
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
-        return writeTransaction().execute(status -> {
+        return saleTransaction().execute(status -> {
             billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
             return createContractInternal(scopeKind, scopeId, organizationId,
                     contractKind, planKey, featureKey, operatorUserId, true, pricing);
@@ -169,7 +169,7 @@ public class BillingContractService {
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.GRANT_BAND) : null;
-        return writeTransaction().execute(status -> createContractInternal(scopeKind, scopeId, organizationId,
+        return saleTransaction().execute(status -> createContractInternal(scopeKind, scopeId, organizationId,
                 contractKind, planKey, featureKey, operatorUserId, false, pricing));
     }
 
@@ -177,6 +177,7 @@ public class BillingContractService {
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId, boolean requireFree,
             PlanPricing pricing) {
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
         LocalDateTime now = LocalDateTime.now(clock);
         List<String> grantedKeys;
         String slotAddonKey;
@@ -373,7 +374,7 @@ public class BillingContractService {
                 checkChangePlanPreconditions(scopeKind, scopeId, contractId, newPlanKey, operatorUserId));
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = preparePlanPricing(newPlanKey, scopeKind, scopeId, PricingMode.PRICE);
-        return writeTransaction().execute(status ->
+        return saleTransaction().execute(status ->
                 changePlanInTransaction(scopeKind, scopeId, contractId, newPlanKey, operatorUserId, pricing));
     }
 
@@ -410,6 +411,7 @@ public class BillingContractService {
         LocalDateTime now = LocalDateTime.now(clock);
         BillingContractEntity oldContract = checkChangePlanPreconditions(
                 scopeKind, scopeId, contractId, newPlanKey, operatorUserId);
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
 
         // ★AC-44（検分差し戻し・御裁可済み簡潔案A）: changePlan は決済レールを持たないため、有償が絡む変更は
         // 二重ガードで 409 拒否し「解約→新規契約」へ誘導する。
@@ -495,7 +497,7 @@ public class BillingContractService {
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
-        return writeTransaction().execute(status -> createPendingPaidContractInTransaction(
+        return saleTransaction().execute(status -> createPendingPaidContractInTransaction(
                 scopeKind, scopeId, organizationId, contractKind, planKey, featureKey, priceJpy, operatorUserId,
                 pricing));
     }
@@ -506,6 +508,7 @@ public class BillingContractService {
             PlanPricing pricing) {
 
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
         LocalDateTime now = LocalDateTime.now(clock);
         String slotAddonKey;
         BillingPriceResolver.ResolvedPlanPrice resolvedPrice = null;
@@ -1079,6 +1082,13 @@ public class BillingContractService {
             entitlementRepository.saveAll(rows);
         }
         return revokedKeys;
+    }
+
+    /** 不在holdのgap lockで別scopeの初回販売を待ち合わせない。販売予約だけに適用する。 */
+    private TransactionTemplate saleTransaction() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return transaction;
     }
 
     private TransactionTemplate writeTransaction() {

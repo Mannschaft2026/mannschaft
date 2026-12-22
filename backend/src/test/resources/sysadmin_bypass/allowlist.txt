@@ -28,6 +28,8 @@ com/mannschaft/app/advertising/ranking/controller/EquipmentRankingAdminControlle
 com/mannschaft/app/analytics/controller/AnalyticsAlertController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/analytics/controller/AnalyticsRevenueController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/analytics/controller/AnalyticsUserController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
+com/mannschaft/app/billing/BillingPriceHoldOperationsRecipients.java	個人契約（USER）の料金停止を知らせるプラットフォーム運営専用通知の宛先解決。TEAM／ORG は対象外で、スコープの閲覧・操作権限には使わない
+com/mannschaft/app/billing/api/BillingPriceReconcileAdminController.java	/api/v1/system-admin/billing/price-reconcile 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。チーム・組織の料金担当者向け API は別 Controller で所属と権限を確認する）
 com/mannschaft/app/billing/api/PriceRevisionController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/billing/api/SystemAdminBillingController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）
 com/mannschaft/app/billing/beta/api/SystemAdminBetaPerkController.java	/api/v1/system-admin/** 配下の運営専用 Controller（SecurityConfig のパス規則と @PreAuthorize で SYSTEM_ADMIN 専用。テナント業務の共通 Gate/Guard は通らない）

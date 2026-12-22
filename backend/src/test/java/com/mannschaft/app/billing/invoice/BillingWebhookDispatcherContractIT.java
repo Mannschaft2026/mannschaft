@@ -9,6 +9,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 
+import java.time.LocalDateTime;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -21,21 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("F20.1 PR5: webhook dispatcher 契約 IT（AC-15〜25, 27）")
 class BillingWebhookDispatcherContractIT extends AbstractBillingInvoiceWebhookIT {
 
-    /**
-     * PR5 では扱わない（受信するが確定させない）イベント種別。
-     *
-     * <p><b>PR6b-1 第9隊 AC-74/75/76</b>: {@code invoice.payment_action_required} /
-     * {@code customer.subscription.pending_update_applied} / {@code customer.subscription.pending_update_expired}
-     * の3種は billing の受け口へ配線したためここから外した（弱体化ではなく、保留リストから外した
-     * ことへの追随。{@code com.mannschaft.app.billing.BillingSubscriptionWebhookService} が処理する
-     * ようになったので、このクラスの「未対応（RECEIVED のまま）」の主張はもう成り立たない）。
-     * 残る2種は PR6b-1 でも引き続き未対応のまま（{@code customer.subscription.updated} はプラン変更以外の PR6b-1 対象外
-     * 目的での回収入口、{@code subscription_schedule.*} は PR6b-2 の担当）。</p>
-     */
-    private static final String[] PENDING_EVENT_TYPES = {
-            "customer.subscription.updated",
-            "subscription_schedule.updated",
-    };
+    /** 料金照合が customer.subscription.updated を処理し始めた後も保留する種別。 */
+    private static final String PENDING_SCHEDULE_EVENT = "subscription_schedule.updated";
 
     private String invoiceOf(String invoiceRef, String status) {
         String line = StripeWebhookPayloadFixture.lineObject(
@@ -48,6 +37,22 @@ class BillingWebhookDispatcherContractIT extends AbstractBillingInvoiceWebhookIT
     private ContractStatus contractStatus() {
         return billingContractRepository.findByIdAndDeletedAtIsNull(billingContractId)
                 .orElseThrow().getStatus();
+    }
+
+    private int postScheduleUpdate(String eventId) throws Exception {
+        String schedule = """
+                {"id":"sub_sched_dispatch","object":"subscription_schedule","customer":"%s",
+                 "subscription":"%s","status":"active","livemode":false}"""
+                .formatted(BILLING_CUSTOMER_REF, BILLING_SUBSCRIPTION_REF);
+        return postSigned(StripeWebhookPayloadFixture.event(eventId, PENDING_SCHEDULE_EVENT, schedule))
+                .getResponse().getStatus();
+    }
+
+    private int postSubscriptionUpdate(String eventId, String customerRef) throws Exception {
+        return postSigned(StripeWebhookPayloadFixture.event(eventId, "customer.subscription.updated",
+                StripeWebhookPayloadFixture.subscriptionObject(
+                        BILLING_SUBSCRIPTION_REF, customerRef, "active", 1_769_904_000L)))
+                .getResponse().getStatus();
     }
 
     // ───────────── A2. 既存イベントの回帰防止 ─────────────
@@ -154,37 +159,22 @@ class BillingWebhookDispatcherContractIT extends AbstractBillingInvoiceWebhookIT
     @Test
     @DisplayName("AC22: PR5 で扱わないイベントは 200 を返しつつ process_status=RECEIVED のまま確定させない")
     void AC22_未対応イベントはRECEIVEDのまま確定しない() throws Exception {
-        for (String type : PENDING_EVENT_TYPES) {
-            String eventId = "evt_ac22_" + type.replace('.', '_');
-            String object = type.startsWith("invoice.")
-                    ? invoiceOf("in_ac22_" + type.replace('.', '_'), "open")
-                    : StripeWebhookPayloadFixture.subscriptionObject(
-                    BILLING_SUBSCRIPTION_REF, BILLING_CUSTOMER_REF, "active", 1_769_904_000L);
-
-            int status = postSigned(StripeWebhookPayloadFixture.event(eventId, type, object))
-                    .getResponse().getStatus();
-
-            assertThat(status).as("%s は 200", type).isEqualTo(200);
-            assertThat(webhookEvent(eventId))
-                    .as("%s の受信記録が残る", type).isPresent();
-            assertThat(webhookEvent(eventId).orElseThrow().getProcessStatus())
-                    .as("%s は RECEIVED のまま（PROCESSED/IGNORED にしない）", type)
-                    .isEqualTo(WebhookProcessStatus.RECEIVED);
-        }
+        String eventId = "evt_ac22_schedule";
+        assertThat(postScheduleUpdate(eventId)).isEqualTo(200);
+        assertThat(webhookEvent(eventId).orElseThrow().getProcessStatus())
+                .as("未対応のスケジュール更新は RECEIVED のまま")
+                .isEqualTo(WebhookProcessStatus.RECEIVED);
     }
 
     @Test
     @DisplayName("AC23: RECEIVED の意味をイベント種別で判別できる（新規列を追加しない）")
     void AC23_RECEIVEDの意味を種別で判別できる() throws Exception {
-        postSigned(StripeWebhookPayloadFixture.event("evt_ac23_pending",
-                "customer.subscription.updated",
-                StripeWebhookPayloadFixture.subscriptionObject(
-                        BILLING_SUBSCRIPTION_REF, BILLING_CUSTOMER_REF, "active", 1_769_904_000L)));
+        assertThat(postScheduleUpdate("evt_ac23_pending")).isEqualTo(200);
 
         var event = webhookEvent("evt_ac23_pending").orElseThrow(() ->
                 new AssertionError("stripe_webhook_events に受信記録が無い"));
         assertThat(event.getType())
-                .as("既存の type 列だけで保留理由を判別できる").isEqualTo("customer.subscription.updated");
+                .as("既存の type 列だけで保留理由を判別できる").isEqualTo(PENDING_SCHEDULE_EVENT);
         assertThat(event.getProcessStatus()).isEqualTo(WebhookProcessStatus.RECEIVED);
 
         // 保留の意味づけのために列を足していないこと。
@@ -199,18 +189,38 @@ class BillingWebhookDispatcherContractIT extends AbstractBillingInvoiceWebhookIT
     @Test
     @DisplayName("AC24: 保留イベントの滞留件数を数える運用クエリで件数が取れる")
     void AC24_保留イベントの滞留件数が数えられる() throws Exception {
-        for (String type : PENDING_EVENT_TYPES) {
-            String object = type.startsWith("invoice.")
-                    ? invoiceOf("in_ac24_" + type.replace('.', '_'), "open")
-                    : StripeWebhookPayloadFixture.subscriptionObject(
-                    BILLING_SUBSCRIPTION_REF, BILLING_CUSTOMER_REF, "active", 1_769_904_000L);
-            postSigned(StripeWebhookPayloadFixture.event(
-                    "evt_ac24_" + type.replace('.', '_'), type, object));
-        }
+        assertThat(postScheduleUpdate("evt_ac24_schedule")).isEqualTo(200);
+        assertThat(postSubscriptionUpdate("evt_ac24_subscription", BILLING_CUSTOMER_REF)).isEqualTo(200);
 
-        assertThat(countPendingReceivedEvents(PENDING_EVENT_TYPES))
-                .as("保留 5 種すべてが RECEIVED で滞留している件数を数えられる")
-                .isEqualTo(PENDING_EVENT_TYPES.length);
+        assertThat(countPendingReceivedEvents(PENDING_SCHEDULE_EVENT, "customer.subscription.updated"))
+                .as("受理した2イベントのうち保留中のスケジュール更新だけを数える")
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2355: 所有が一致する通常更新は旧契約でも受理し、契約期間を変えない")
+    void ownedSubscriptionUpdateIsProcessedWithoutChangingContractPeriod() throws Exception {
+        String eventId = "evt_cmp2355_owned_subscription_update";
+        assertThat(postSubscriptionUpdate(eventId, BILLING_CUSTOMER_REF)).isEqualTo(200);
+
+        assertThat(webhookEvent(eventId).orElseThrow().getProcessStatus())
+                .isEqualTo(WebhookProcessStatus.PROCESSED);
+        var contract = billingContractRepository.findByIdAndDeletedAtIsNull(billingContractId).orElseThrow();
+        assertThat(contract.getPriceBandVersionId()).isNull();
+        assertThat(contract.getPriceReconcileRequestedAt()).isNull();
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(LocalDateTime.of(2026, 1, 15, 0, 0));
+    }
+
+    @Test
+    @DisplayName("CMP-260930-2355: 契約と異なるStripe Customerの通常更新は失敗を記録して再送を求める")
+    void subscriptionUpdateForDifferentCustomerRemainsRetryable() throws Exception {
+        String eventId = "evt_cmp2355_wrong_subscription_customer";
+        assertThat(postSubscriptionUpdate(eventId, "cus_someone_else")).isEqualTo(500);
+
+        assertThat(webhookEvent(eventId).orElseThrow().getProcessStatus())
+                .isEqualTo(WebhookProcessStatus.FAILED);
+        assertThat(billingContractRepository.findByIdAndDeletedAtIsNull(billingContractId).orElseThrow()
+                .getPriceReconcileRequestedAt()).isNull();
     }
 
     @Test

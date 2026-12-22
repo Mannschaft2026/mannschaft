@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Gestión de paquetes",
+      "notice": "La venta de paquetes está actualmente en pausa.",
+      "billingLink": "Gestionar planes y funciones",
+      "priceRevisionsLink": "Gestionar revisiones de precios"
+    },
     "plans": {
       "title": "Planes y precios",
       "subtitle": "Elija solo las funciones que necesite. Durante el periodo beta, puede probarlo todo gratis.",
@@ -337,6 +343,30 @@
         "load": "No se pudo cargar la información de los beneficios beta"
       }
     },
+    "scopePriceReconcile": {
+      "title": "Revisar precio del contrato",
+      "loading": "Cargando…",
+      "loadError": "No se pudo cargar la revisión de precio.",
+      "retry": "Reintentar",
+      "notice": "Es necesario revisar la información de precios del contrato.",
+      "details": "Revisar",
+      "notFound": "No se encontró el contrato. Es posible que la revisión ya haya terminado.",
+      "detailError": "No se pudo verificar el precio. Inténtelo de nuevo.",
+      "appAmount": "Precio unitario registrado en el contrato de la aplicación",
+      "stripeAmount": "Precio unitario verificado en la suscripción de Stripe",
+      "observedAt": "Hora de la comprobación en Stripe",
+      "checkedAt": "Última conciliación",
+      "unverified": "Sin verificar",
+      "stopped": "Los contratos nuevos de este artículo y los cambios de plan de este contrato están suspendidos temporalmente.",
+      "step1": "Compruebe las condiciones del contrato y el precio unitario registrado en la aplicación.",
+      "step2": "Compruebe el precio del contrato en Stripe y solicite las correcciones necesarias a una persona autorizada para usar Stripe.",
+      "step3": "Después de las correcciones, seleccione «Volver a conciliar». La suspensión terminará cuando coincida la información de precios del contrato.",
+      "step4": "Tras levantar la suspensión, use el proceso normal de cambio de plan para revisar y aplicar un nuevo precio si es necesario.",
+      "reconcile": "Volver a conciliar",
+      "resultHELD": "La información de precios del contrato no coincide; la suspensión continúa.",
+      "resultRECOVERED": "La información de precios del contrato coincide y la tramitación se ha reanudado automáticamente.",
+      "resultUNVERIFIED": "No se pudo verificar la información de precios del contrato; la suspensión continúa."
+    },
     "admin": {
       "title": "Gestión de datos maestros de facturación",
       "tabs": {
@@ -345,6 +375,35 @@
         "priceBands": "Tramos de miembros",
         "grants": "Concesión manual",
         "contracts": "Búsqueda de contratos"
+      },
+      "priceReconcile": {
+        "title": "Revisión de precio pendiente",
+        "loadError": "No se pudo cargar la lista.",
+        "retry": "Reintentar",
+        "empty": "No hay contratos pendientes de revisión de precio.",
+        "contractId": "ID de contrato",
+        "product": "Producto",
+        "checkedAt": "Fecha de comprobación",
+        "details": "Detalles",
+        "loading": "Cargando…",
+        "notFound": "No se encontró el contrato. Es posible que ya se haya restablecido.",
+        "detailError": "La operación falló. Inténtelo de nuevo.",
+        "explanation": "El importe guardado en la aplicación difiere del registrado en Stripe o no se pudo verificar.",
+        "scope": "Ámbito",
+        "expected": "Importe guardado en la aplicación",
+        "observed": "Importe registrado en Stripe",
+        "unverified": "Sin verificar",
+        "stopped": "Los contratos nuevos de este artículo y los cambios de plan de este contrato están suspendidos temporalmente.",
+        "instructions": "Compare los datos del contrato de la solicitud con el precio del contrato en Stripe. Tras realizar las correcciones necesarias, seleccione «Volver a conciliar». La tramitación se reanudará cuando coincida la información de ambos contratos.",
+        "reconcile": "Volver a conciliar",
+        "resultRECOVERED": "La información de precios del contrato coincide y la tramitación se ha reanudado automáticamente.",
+        "resultHELD": "La información de precios del contrato no coincide; la suspensión continúa.",
+        "resultUNVERIFIED": "No se pudo verificar la información de precios del contrato; la suspensión continúa.",
+        "reason": "Motivo",
+        "reasonItemNotFound": "No se encontró el elemento de precio",
+        "reasonItemAmbiguous": "Se encontraron varios elementos de precio",
+        "reasonItemMismatch": "La información de precio no coincide",
+        "reasonUnknown": "Revise el motivo"
       },
       "priceWarning": "Si establece un precio, los nuevos contratos a partir de ahora requerirán pago",
       "plansTab": {
@@ -442,6 +501,8 @@
       "generic": "No se pudo completar la operación. Inténtelo de nuevo más tarde"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "No se encontró un precio de Stripe coincidente. Compruebe el producto y el precio y vuelva a intentar la preparación aquí.",
+      "todoAttributeMismatch": "Los datos del precio de Stripe no coinciden. Compruebe importe, moneda, impuestos y período de facturación; prepare el precio correcto y vuelva a intentarlo.",
       "createTitle": "Crear revisión de precios",
       "listTitle": "Revisiones de precios",
       "detailTitle": "Detalle de la revisión de precios",
@@ -476,7 +537,8 @@
       "cancelSuccess": "Se canceló la revisión de precios",
       "taxPreviewTitle": "Vista previa de impuestos (comprobación antes de confirmar)",
       "errorOverlap": "El periodo de vigencia se solapa con una revisión de precios existente",
-      "errorFutureExists": "Ya existe una revisión de precios futura (solo se permite una a la vez)",
+      "errorFutureExists": "No se puede añadir una revisión de precios para esta fecha y hora. Consulta las reservas existentes.",
+      "errorReservationOrder": "Confirma o cancela primero la revisión de precios anterior. No se puede añadir una revisión antes de una reserva confirmada.",
       "errorLockVersionConflict": "Se ha actualizado con otra operación. Recargue la página",
       "errorStateConflict": "Esta operación no se puede realizar en el estado actual",
       "errorInvalidTaxCode": "El código fiscal indicado no está disponible",

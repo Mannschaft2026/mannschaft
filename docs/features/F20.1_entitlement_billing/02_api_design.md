@@ -273,7 +273,7 @@ POST                /api/v1/system-admin/billing/price-revisions/{id}/provision
 POST                /api/v1/system-admin/billing/price-revisions/{id}/retry-provision
 POST                /api/v1/system-admin/billing/price-revisions/{id}/reconcile-provision  # PROVISIONING停滞の全属性照合回収
 POST                /api/v1/system-admin/billing/price-revisions/{id}/activate
-POST                /api/v1/system-admin/billing/price-revisions/{id}/cancel  # 取り消し（DRAFT/READY/PROVISION_FAILED→CANCELLED。future枠を解放）
+POST                /api/v1/system-admin/billing/price-revisions/{id}/cancel  # 取り消し（対象のDRAFT/READY/PROVISION_FAILED→CANCELLED）
 PUT                 /api/v1/system-admin/billing/plans/{planKey}/price-bands # 【410封鎖済・出陣隊第4陣】旧API。エンドポイント自体は残すが常に410を返す
 POST                /api/v1/system-admin/billing/grants           # 手動付与（契約行を作って発行）
 GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&status=&page=  # 横断検索
@@ -281,6 +281,14 @@ GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&s
 ```
 
 - `fee_policies` シスアド CRUD（F22.1 P2-f・`/api/v1/system-admin/fee-policies`）と同じ設計様式（自然キー PATH・`@PreAuthorize` SYSTEM_ADMIN・DTO は `@Builder`）。
+
+### 料金の確認待ち
+
+`GET /api/v1/system-admin/billing/price-reconcile/holds` は確認待ちの契約をページ単位で返す。`contractId` を指定すると該当契約だけを読む。`POST /api/v1/system-admin/billing/price-reconcile/{contractId}/reconcile` はStripeの現在の契約・顧客・価格を取得し、一致、相違、確認不能を確認待ちの状態と合わせて返す。どちらも `SYSTEM_ADMIN` と `FEATURE_EXTENDED_SCOPE_ENABLED` が必要。
+
+金額は10進文字列で返す。`currency` はアプリに保存した単価、`observedCurrency` はStripeで確認した単価の通貨。未確認は `null`。再照合中に契約が更新された場合は古い観測を結果へ載せない。管理画面の「料金確認待ち」から対象の契約、停止中の操作、確認方法を読める。
+
+チーム・組織の料金担当管理者は `/api/v1/me/billing/scopes/{scopeKind}/{scopeId}/price-reconcile` の一覧・詳細・再照合を利用する。対象スコープの契約であることと既存の課金管理権限を検証する。詳細ではStripeの現在の契約単価を読み、保存単価と分けて観測日時を表示する。停止理由と再照合の結果は自分のスコープの課金設定で確認できる。一致で受付が再開し、その後に通常の見積りと契約変更を行う。
 
 | price revision API | request | response | status |
 |---|---|---|---|
@@ -306,17 +314,23 @@ GET                 /api/v1/system-admin/billing/contracts?scopeKind=&scopeId=&s
 - **旧形式の税 snapshot（fail-closed）**: `stripeTaxCode` キー自体が無い snapshot（2026-09-24 の修正前に作られた band）は「未設定（null）」と区別できないため、provision / retry-provision / reconcile-provision のいずれでも Stripe を呼ばずに band を `PROVISION_FAILED` ＋ `TAX_SNAPSHOT_LEGACY_FORMAT` にする（黙って tax_code 無しの Product を作らない）。決定8によりマスタから再導出しないので、**回復は `POST /price-revisions/{id}/cancel` で取り消してから作り直す**。
 - **metadata で見つけた既存 Price の採用（retry/provision）**: `findPriceByMetadata` で見つけた Price も、reconcile と同じ全属性照合（`BillingPriceSnapshotMatcher`：unit_amount・currency・recurring・Product の productKind/productKey/tax_code・tax_behavior・環境識別子）を通ったときだけ採用する。食い違えば採用も新規作成もせず `PROVISION_FAILED` ＋ `RECONCILE_ATTRIBUTE_MISMATCH`（AC-91/AC-97a）。
 - **complete の CAS（AC-101）**: provision / retry-provision の `complete` は begin 時点の lockVersion のままであることを確かめ、進んでいれば409（`LOCK_VERSION_CONFLICT`）で結果を反映しない（Stripe 呼び出し中の他操作との ABA 防止。reconcile と同じ扱い）。
+- **停止した価格準備の再照合**。対応版の全プロセスへの切替が終わった後、`MANNSCHAFT_BILLING_PRICE_REVISION_HEARTBEAT_ENABLED=true` で有効化する。将来の互換性を満たさない版への切り戻し前には設定を無効にし、有効設定のプロセスを排出する。処理中の価格版とAPI予約を定期確認し、停止した準備だけをバッチが自動で回収する。Stripeに同じ属性の価格が見つかれば準備済みにする。見つからない場合や属性に相違がある場合は、運営の価格改定詳細に確認項目と再試行手順を表示する。販売適用は元の確定操作と適用日に従う。
 - **税コードマスタの `stripeTaxCode` 形式検証**: 登録・更新時に `^txcd_\d{8}$` を検証し、違反は400（`INVALID_STRIPE_TAX_CODE`=`PRICE_REVISION_021`）。null・空白は「未設定」として null で保存する（AC-85）。管理画面（価格改定一覧の「税コードマスタ」）は Stripe 税コードを任意項目として入力でき、同じ `^txcd_\d{8}$` を画面でも検証して BE と同じ文言（「Stripe税コードの形式が不正です（txcd_ に続く数字8桁）」）を出し、形式違反のまま送信させない。空欄は null で送る。一覧にも Stripe 税コードを表示する（未設定は「未設定」）。
 - **管理画面の日時送信**: `effectiveFrom`/`effectiveUntil`/税コード `validFrom` は Java `Instant` のため、`<input type="datetime-local">` の値（オフセット無し）はそのまま送らず `useDatetime().buildOffsetDateTimeStr()` でオフセット付き ISO-8601 に変換して送る（オフセット無しは400）。
 - **Stripeのtest/live Price分離（環境識別子）**: `createPrice`が焼くPrice metadataには`revisionId`/`bandId`に加えて`environmentId`（`test`/`live`/`unknown`）を含める。値は`mannschaft.stripe.secret-key`のプレフィックス（`sk_test_`/`rk_test_`/`sk_live_`/`rk_live_`の前方一致）から起動時に一度だけ導出する（新しい設定項目は増やさない）。reconcile-provisionの全属性照合は、この`environmentId`が現在の実行環境の識別子と一致しない場合も`RECONCILE_ATTRIBUTE_MISMATCH`で隔離する（test環境で作られたPriceをlive環境が誤って回収する事故を防ぐ）。
 - **監査記録（AC-171）**: create/provision/retry-provision/reconcile-provision/activateの5経路すべてで`AuditEventType.PRICE_REVISION_CREATED`/`PROVISIONED`/`RETRY_PROVISIONED`/`RECONCILED`/`ACTIVATED`のいずれかを`AuditLogService`経由で記録する。metadataは`revisionId`/`productKind`/`productKey`/`scopeKind`/`status`のみとし、Stripe Price ID・Product ID・clientSecret・raw payload等は一切含めない（秘密かどうか迷うものは載せない側に倒す）。
-- activateは全band READY以外を409とし、future revisionはSCHEDULED、開始時に旧ACTIVEをRETIRED、新版をACTIVEへ遷移する。旧版を物理更新・削除しない。
+
+**価格改定の複数先行予約（CMP-260930-2356 裁可仕様）**
+
+- 作成では同一 `(productKind, productKey, scopeKind)` に開始日時の異なる複数の `DRAFT` を登録できる。同一開始日時の重複は409。対象商品の存在、必須の税コード snapshot、金額、バンド番号と連続する人数範囲の検証は引き続き行う。親と band は同一トランザクションで作成する。税額は JPY の端数規則で導出し、Stripe Price 参照と計算済み税額はリクエストで受け取らない。
+- 確定では全 band が Stripe Price 参照と税属性を照合済みの `READY` である改定だけを扱い、開始日時の昇順で確定済み履歴の末尾へ追加する。対象より前に `DRAFT`・`PROVISIONING`・`PROVISION_FAILED`・`READY` の改定が残っていれば、先に確定または許可された状態で取り消す。先行未確定の飛ばし、順序違反、明示期間の重複は409とし、他の版や価格バンドの状態・期間を変更しない。確定済みの版の間への差し込みと、販売済み期間への遡及適用は行わない。
+- 価格の有効期間は半開区間 `[effectiveFrom, effectiveUntil)`。直前の確定版の終了日時が未設定の場合だけ次版の開始日時で閉じ、同時にその版のすべての band の終期を揃える。明示終了と次版の開始の間に空白がある場合、空白期間の販売は不可とする。旧価格、旧カタログ、無料への自動切替は行わない。
+- 開始未来の確定版は `SCHEDULED`。通常の切替ではA→B→Cの順に `ACTIVE` が変わる。BとCの開始を過ぎてから初めて価格を読み取る場合も、初回の読み取りでその時刻に有効な版だけを選択する。期限切れの予約は `SCHEDULED` に残さず履歴化する。繰り返しの読み取りや同時操作で切替や履歴を重複させない。
+- 取消の対象は `DRAFT`・`READY`・`PROVISION_FAILED` の対象版だけ。確定済みの `SCHEDULED` および `ACTIVE` の取消は従来どおり409。既存契約と遅着した請求の価格 FK、Stripe Price 参照、保存済み金額・税 snapshot は保持し、新規販売・見積もりと既存契約の次周期では、それぞれの価格確定時点に有効な版を選ぶ。
+- 複数予約の追加作成は `mannschaft.billing.multiple-future-reservations-enabled=true` で解禁する（既定は `false`）。未移行の系列は設定が無効な間、旧規則に従う。解禁後に設定を戻しても、許可印のある系列の価格の読取・確定には新規則を適用する。解禁と旧版へ戻す条件は[データモデル](01_data_model.md)を参照。
 
 - **バリデーション（マスタ整合の一次防御・01 §7）**:
   - `plan_features` 置換: 各 featureKey が `feature_catalog` に実在しなければ 400。
-  - `price-bands` 互換入力は `PriceRevisionCreateRequest`（`productKind:'PLAN'|'ADDON'`,`productKey`,`scopeKind`,`effectiveFrom`,`effectiveUntil?`,`bands[]`）に変換し、DRAFT `billing_price_versions`親revision（不変`catalogRevision`/server採番`revisionNo`、可変`lockVersion`）とDRAFT `billing_price_band_versions`子行を一transactionで作る。`PriceBandInput={bandNo:int32,minMembers:int32,maxMembers:int32?,inputAmount:int64,taxBehavior:'INCLUSIVE'|'EXCLUSIVE',taxCode:string}`。taxCodeは必須のTax master snapshotを取得し、JPY端数規則でtax/excluding/includingを導出する。バンドは`band_no`昇順、`min_members = 前band max_members + 1`、最終だけ`max_members=null`、同一product/scopeのeffective interval・人数範囲重複なしをrow lockで検証する。ただしDRAFT/READY future Bは現ACTIVE A open-endedと共存でき、activate transactionがA.effective_until=B.effective_fromを設定する。違反は400/409。clientはStripe Price ref・計算済税額を渡せない。
-  - Provision はrevisionごとに非同期で各DRAFT bandのStripe Priceをmetadata照合して作成し、`provisionStatus:'DRAFT'|'PROVISIONING'|'PROVISION_FAILED'|'READY'|'SCHEDULED'|'ACTIVE'|'RETIRED'`、`provisionError?:string`、band別`stripePriceRef?:string`を返す。部分成功はREADYでなくPROVISION_FAILEDのまま、retryは失敗bandだけをidempotency key付きで再実行する。全bandがStripe refと税属性一致した場合だけactivate APIがlockVersion CASし、future BをSCHEDULED、即時BをACTIVEにする。future開始時schedulerがAをRETIRED、BをACTIVEへ遷移し、次のCも同じ境界で予約できる。同時activateは一方409であり、既存契約は保存済bandのまま次周期の価格確定時だけ新ACTIVE revisionを選ぶ。
-    - **【価格改定戦役（price-revisions）第6版・注記】** 上記「次のCも同じ境界で予約できる」は元の要求（BC-18）の記述であり、`POST /price-revisions` は**同一 `(productKind, productKey, scopeKind)` につき同時に存在できる future（DRAFT/PROVISIONING/PROVISION_FAILED/READY/SCHEDULED のいずれか。PROVISIONING・PROVISION_FAILED は DRAFT→READY の途中状態で retry/reconcile により READY へ戻りうるため含める＝2026-09-24 御裁可。DB 側 `uk_bpv_single_future` の生成列 `future_reservation_key` も同じ5状態を対象にする）を1本に限る**。既に future が存在する状態での2本目の `create` は、`effectiveFrom` の値に関わらず 409 を返す。複数 future（A→B→C の同時予約）は本戦役の射程外とし、後続の戦役で扱う。詳細は `05_billing_center.md` BC-18 の注記、および `.claude/campaigns/price-rev-plan-v3.md`（第6版）を参照。
   - `feature_catalog` 更新: `category=REVENUE` かつ `free_for_nonprofit=true` は 400（README 原則「収益機能は区分問わず有料」）。
   - `plans`/`feature_catalog` の DELETE は**参照中（ACTIVE 契約・plan_features 登録あり）なら 409**（`enabled=false` への運用を促す）。
 - 手動付与 `POST grants` Body: `{ scopeKind, scopeId, contractKind, planKey?, featureKey?, note? }` — 処理は §3.1 と同一（`created_by`=シスアド）。ベータ検証・サポート対応用。

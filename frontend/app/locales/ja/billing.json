@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "パッケージ管理",
+      "notice": "パッケージ販売は現在保留しています。",
+      "billingLink": "プラン・機能の管理",
+      "priceRevisionsLink": "価格改定の管理"
+    },
     "plans": {
       "title": "料金プラン",
       "subtitle": "必要な機能だけを選べます。ベータ期間中はすべて無料でお試しいただけます。",
@@ -337,6 +343,30 @@
         "load": "ベータ特典情報の取得に失敗しました"
       }
     },
+    "scopePriceReconcile": {
+      "title": "契約の料金確認",
+      "loading": "読み込み中…",
+      "loadError": "料金確認の情報を取得できませんでした。",
+      "retry": "再読み込み",
+      "notice": "契約の料金情報に確認が必要です。",
+      "details": "確認する",
+      "notFound": "対象が見つかりません。すでに確認が完了した可能性があります。",
+      "detailError": "料金情報を確認できませんでした。再度お試しください。",
+      "appAmount": "アプリの契約に登録された単価",
+      "stripeAmount": "Stripeの契約で確認した単価",
+      "observedAt": "Stripeの確認時刻",
+      "checkedAt": "前回の照合時刻",
+      "unverified": "未確認",
+      "stopped": "この対象の新規契約と、この契約のプラン変更を一時停止しています。",
+      "step1": "契約内容とアプリに登録された単価を確認してください。",
+      "step2": "Stripeの契約価格を確認し、必要な修正はStripeを操作できる担当者に依頼してください。",
+      "step3": "修正後に「再照合」を押してください。契約の料金情報が一致すれば停止を解除します。",
+      "step4": "停止解除後、新しい価格を適用する場合は通常のプラン変更から内容を確認して進めてください。",
+      "reconcile": "再照合",
+      "resultHELD": "契約の料金情報が一致していないため、停止を継続しています。",
+      "resultRECOVERED": "契約の料金情報が一致したため、受付を自動で再開しました。",
+      "resultUNVERIFIED": "契約の料金情報を確認できなかったため、停止を継続しています。"
+    },
     "admin": {
       "title": "課金マスタ管理",
       "tabs": {
@@ -345,6 +375,35 @@
         "priceBands": "人数バンド",
         "grants": "手動付与",
         "contracts": "契約横断検索"
+      },
+      "priceReconcile": {
+        "title": "料金確認待ち",
+        "loadError": "一覧を取得できませんでした。",
+        "retry": "再読み込み",
+        "empty": "料金確認待ちの契約はありません。",
+        "contractId": "契約ID",
+        "product": "商品",
+        "checkedAt": "照合日時",
+        "details": "詳細",
+        "loading": "読み込み中…",
+        "notFound": "対象の契約は見つかりませんでした。すでに復旧した可能性があります。",
+        "detailError": "処理できませんでした。再度お試しください。",
+        "explanation": "アプリの保存額とStripeの登録額が一致しない、または確認できない契約です。",
+        "scope": "対象",
+        "expected": "アプリ保存額",
+        "observed": "Stripe登録額",
+        "unverified": "未確認",
+        "stopped": "この対象の新規契約と、この契約のプラン変更を一時停止しています。",
+        "instructions": "申込み時の契約内容とStripeの契約価格を照合し、必要な修正が済んだら「再照合」を押してください。両方の契約情報が一致すれば受付を再開します。",
+        "reconcile": "再照合",
+        "resultRECOVERED": "契約の料金情報が一致したため、受付を自動で再開しました。",
+        "resultHELD": "契約の料金情報が一致していないため、停止を継続しています。",
+        "resultUNVERIFIED": "契約の料金情報を確認できなかったため、停止を継続しています。",
+        "reason": "理由",
+        "reasonItemNotFound": "価格項目が見つかりません",
+        "reasonItemAmbiguous": "価格項目が複数あります",
+        "reasonItemMismatch": "価格情報が一致しません",
+        "reasonUnknown": "理由を確認してください"
       },
       "priceWarning": "価格を設定すると、以降の新規契約は決済が必須になります",
       "plansTab": {
@@ -442,6 +501,8 @@
       "generic": "処理に失敗しました。時間をおいて再度お試しください"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "Stripeで該当する価格が見つかりませんでした。商品と価格を確認し、この画面の再試行から準備してください。",
+      "todoAttributeMismatch": "Stripeの価格情報が一致しません。金額・通貨・税・請求周期を確認し、正しい価格を用意してから再試行してください。",
       "createTitle": "価格改定を作成",
       "listTitle": "価格改定一覧",
       "detailTitle": "価格改定の詳細",
@@ -476,7 +537,8 @@
       "cancelSuccess": "価格改定を取り消しました",
       "taxPreviewTitle": "税額プレビュー（確定前確認）",
       "errorOverlap": "有効期間が既存の価格改定と重複しています",
-      "errorFutureExists": "既に未来日程の価格改定が存在します（同時に1本まで）",
+      "errorFutureExists": "この日程で価格改定を追加できません。既存の予約を確認してください",
+      "errorReservationOrder": "先行する価格改定を先に確定または取り消してください。確定済みの予約より前には追加できません",
       "errorLockVersionConflict": "他の操作により更新されています。画面を再読み込みしてください",
       "errorStateConflict": "現在の状態ではこの操作を実行できません",
       "errorInvalidTaxCode": "指定された税コードは利用できません",

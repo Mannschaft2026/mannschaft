@@ -167,7 +167,6 @@ NO_ARG_NOW|com.mannschaft.app.committee.entity.CommitteeMemberEntity|1
 NO_ARG_NOW|com.mannschaft.app.committee.service.CommitteeInvitationService|4
 NO_ARG_NOW|com.mannschaft.app.committee.service.CommitteeService|2
 NO_ARG_NOW|com.mannschaft.app.common.BaseEntity|2
-NO_ARG_NOW|com.mannschaft.app.common.entity.HolidayMasterEntity|1
 NO_ARG_NOW|com.mannschaft.app.common.event.BaseEvent|1
 NO_ARG_NOW|com.mannschaft.app.common.storage.S3ObjectDeleteEvent|2
 NO_ARG_NOW|com.mannschaft.app.common.storage.migration.StorageMigrationErrorEntity|1
@@ -245,6 +244,7 @@ NO_ARG_NOW|com.mannschaft.app.facility.entity.FacilityBookingDailyStatsEntity|1
 NO_ARG_NOW|com.mannschaft.app.facility.entity.FacilityBookingEntity|5
 NO_ARG_NOW|com.mannschaft.app.facility.entity.FacilityBookingPaymentEntity|2
 NO_ARG_NOW|com.mannschaft.app.facility.entity.FacilityEquipmentEntity|1
+NO_ARG_NOW|com.mannschaft.app.facility.entity.HolidayMasterEntity|1
 NO_ARG_NOW|com.mannschaft.app.facility.entity.SharedFacilityEntity|1
 NO_ARG_NOW|com.mannschaft.app.facility.service.FacilityBookingService|1
 NO_ARG_NOW|com.mannschaft.app.family.entity.CoinTossResultEntity|1

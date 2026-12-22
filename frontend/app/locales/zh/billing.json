@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "套餐管理",
+      "notice": "套餐销售目前暂缓。",
+      "billingLink": "管理方案和功能",
+      "priceRevisionsLink": "管理价格调整"
+    },
     "plans": {
       "title": "资费套餐",
       "subtitle": "只需选择您需要的功能。测试期间全部可免费试用。",
@@ -337,6 +343,30 @@
         "load": "获取测试福利信息失败"
       }
     },
+    "scopePriceReconcile": {
+      "title": "确认合同费用",
+      "loading": "加载中…",
+      "loadError": "无法加载费用确认信息。",
+      "retry": "重试",
+      "notice": "需要确认合同费用信息。",
+      "details": "查看",
+      "notFound": "未找到合同，确认可能已完成。",
+      "detailError": "无法确认费用信息，请重试。",
+      "appAmount": "应用合同中保存的单价",
+      "stripeAmount": "在 Stripe 订阅中确认的单价",
+      "observedAt": "Stripe 确认时间",
+      "checkedAt": "上次核对时间",
+      "unverified": "未确认",
+      "stopped": "此项目的新合同及此合同的套餐变更已暂时暂停。",
+      "step1": "请核对合同条款和应用中保存的单价。",
+      "step2": "请确认 Stripe 合同价格，并请有权操作 Stripe 的负责人进行必要修正。",
+      "step3": "修正后点击“重新核对”。合同费用信息一致后将解除暂停。",
+      "step4": "解除暂停后，如需应用新价格，请通过正常套餐变更流程确认并操作。",
+      "reconcile": "重新核对",
+      "resultHELD": "合同费用信息不一致，暂停继续。",
+      "resultRECOVERED": "合同费用信息一致，已自动恢复受理。",
+      "resultUNVERIFIED": "无法确认合同费用信息，暂停继续。"
+    },
     "admin": {
       "title": "计费主数据管理",
       "tabs": {
@@ -345,6 +375,35 @@
         "priceBands": "人数档位",
         "grants": "手动授予",
         "contracts": "合同综合搜索"
+      },
+      "priceReconcile": {
+        "title": "等待价格确认",
+        "loadError": "无法加载列表。",
+        "retry": "重试",
+        "empty": "没有等待价格确认的合同。",
+        "contractId": "合同 ID",
+        "product": "商品",
+        "checkedAt": "核对时间",
+        "details": "详情",
+        "loading": "加载中…",
+        "notFound": "未找到合同，可能已恢复。",
+        "detailError": "操作失败，请重试。",
+        "explanation": "应用中保存的金额与 Stripe 中登记的金额不一致，或无法确认。",
+        "scope": "范围",
+        "expected": "应用保存金额",
+        "observed": "Stripe 登记金额",
+        "unverified": "未确认",
+        "stopped": "此项目的新合同及此合同的套餐变更已暂时暂停。",
+        "instructions": "请核对申请时的合同内容和 Stripe 中的合同价格，完成必要修正后点击“重新核对”。双方合同信息一致后将恢复受理。",
+        "reconcile": "重新核对",
+        "resultRECOVERED": "合同费用信息一致，已自动恢复受理。",
+        "resultHELD": "合同费用信息不一致，暂停继续。",
+        "resultUNVERIFIED": "无法确认合同费用信息，暂停继续。",
+        "reason": "原因",
+        "reasonItemNotFound": "未找到价格项目",
+        "reasonItemAmbiguous": "存在多个价格项目",
+        "reasonItemMismatch": "价格信息不一致",
+        "reasonUnknown": "请确认原因"
       },
       "priceWarning": "设置价格后，此后的新合同必须付款",
       "plansTab": {
@@ -442,6 +501,8 @@
       "generic": "处理失败。请稍后重试"
     },
     "priceRevisions": {
+      "todoPriceNotFound": "未找到匹配的 Stripe 价格。请核对商品和价格，然后在此页面重试准备。",
+      "todoAttributeMismatch": "Stripe 价格信息不一致。请核对金额、币种、税费和计费周期，准备正确的价格后重试。",
       "createTitle": "创建价格调整",
       "listTitle": "价格调整列表",
       "detailTitle": "价格调整详情",
@@ -476,7 +537,8 @@
       "cancelSuccess": "已取消价格修订",
       "taxPreviewTitle": "税额预览（确认前核对）",
       "errorOverlap": "有效期间与现有价格调整重叠",
-      "errorFutureExists": "已存在未来日期的价格调整（同时最多一项）",
+      "errorFutureExists": "无法在此日期和时间添加价格调整。请检查现有预约。",
+      "errorReservationOrder": "请先确认或取消较早的价格调整。无法在已确认的预约之前添加价格调整。",
       "errorLockVersionConflict": "已被其他操作更新。请重新加载页面",
       "errorStateConflict": "当前状态下无法执行此操作",
       "errorInvalidTaxCode": "指定的税码不可用",

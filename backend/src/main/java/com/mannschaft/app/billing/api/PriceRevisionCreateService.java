@@ -24,16 +24,16 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -52,17 +52,8 @@ public class PriceRevisionCreateService {
     private static final long MIN_INPUT_AMOUNT = 1L;
     private static final long MAX_INPUT_AMOUNT = 9_999_999L;
 
-    /** future 予約とみなす状態（マスター裁可・第6版: 同時に1本まで）。 */
-    /**
-     * future（同一商品につき同時に1本まで）とみなす状態。PROVISIONING / PROVISION_FAILED は DRAFT→READY の
-     * 途中状態（retry / reconcile で READY に戻りうる）であり future の一形態として数える
-     * （御裁可 2026-09-24。外すと別 DRAFT を作れてしまい、READY へ戻す瞬間に future が2本併存する）。
-     * DB 側の {@code uk_bpv_single_future}（生成列 future_reservation_key）も同じ5状態を対象にする。
-     */
-    private static final Set<BillingPriceVersionStatus> FUTURE_STATUSES =
-            EnumSet.of(BillingPriceVersionStatus.DRAFT, BillingPriceVersionStatus.PROVISIONING,
-                    BillingPriceVersionStatus.PROVISION_FAILED, BillingPriceVersionStatus.READY,
-                    BillingPriceVersionStatus.SCHEDULED);
+    @Value("${mannschaft.billing.multiple-future-reservations-enabled:false}")
+    private boolean multipleFutureReservationsEnabled;
 
     private final BillingPriceVersionRepository priceVersionRepository;
     private final BillingPriceBandVersionRepository bandVersionRepository;
@@ -96,33 +87,31 @@ public class PriceRevisionCreateService {
     public PriceRevisionResponse create(PriceRevisionCreateRequest request, Long adminId) {
         validateProductKeyLength(request.productKey());
         List<PriceBandInput> bands = validateAndSortBands(request.bands());
-        Instant now = clock.instant();
-        validateEffectivePeriod(request.effectiveFrom(), request.effectiveUntil(), now);
-        validateProductExists(request.productKind(), request.productKey());
+        Instant from = toDatabasePrecision(request.effectiveFrom());
+        Instant until = toDatabasePrecision(request.effectiveUntil());
+        validateEffectivePeriod(from, until, toDatabasePrecision(clock.instant()));
 
         BillingProductKind productKind = request.productKind();
-        String productKey = request.productKey();
+        String productKey = validateProductExists(productKind, request.productKey());
         EntitlementScopeKind scopeKind = request.scopeKind();
 
-        // AC-52/53: 同一 (productKind, productKey, scopeKind) の revision を row lock してから
-        // 単一 future 制限・overlap を判定する。
         List<BillingPriceVersionEntity> existing =
                 priceVersionRepository.findAllForUpdate(productKind, productKey, scopeKind);
 
-        boolean futureExists = existing.stream().anyMatch(e -> FUTURE_STATUSES.contains(e.getStatus()));
-        if (futureExists) {
-            throw new BusinessException(PriceRevisionErrorCode.FUTURE_REVISION_ALREADY_EXISTS);
+        long nextRevisionNo;
+        if (multipleFutureReservationsEnabled) {
+            assertCanAppendDraft(existing, from, until);
+            nextRevisionNo = existing.stream().mapToLong(BillingPriceVersionEntity::getRevisionNo).max().orElse(0) + 1;
+        } else {
+            if (existing.stream().anyMatch(PriceRevisionCreateService::holdsFutureReservation)) {
+                throw new BusinessException(PriceRevisionErrorCode.FUTURE_REVISION_ALREADY_EXISTS);
+            }
+            assertNoActiveOverlap(existing, from, until);
+            nextRevisionNo = priceVersionRepository
+                    .findByProductKindAndProductKeyAndScopeKindAndDeletedAtIsNullOrderByRevisionNoDesc(
+                            productKind, productKey, scopeKind)
+                    .stream().findFirst().map(BillingPriceVersionEntity::getRevisionNo).orElse(0L) + 1;
         }
-
-        assertNoActiveOverlap(existing, request.effectiveFrom(), request.effectiveUntil());
-
-        long nextRevisionNo = priceVersionRepository
-                .findByProductKindAndProductKeyAndScopeKindAndDeletedAtIsNullOrderByRevisionNoDesc(
-                        productKind, productKey, scopeKind)
-                .stream()
-                .findFirst()
-                .map(BillingPriceVersionEntity::getRevisionNo)
-                .orElse(0L) + 1;
 
         UUID revisionId = UuidV7.generate();
         String catalogRevision = "REV-" + UuidV7.generate();
@@ -135,8 +124,9 @@ public class PriceRevisionCreateService {
                 .catalogRevision(catalogRevision)
                 .revisionNo(nextRevisionNo)
                 .status(BillingPriceVersionStatus.DRAFT)
-                .effectiveFrom(request.effectiveFrom())
-                .effectiveUntil(request.effectiveUntil())
+                .multipleFutureAllowed(multipleFutureReservationsEnabled)
+                .effectiveFrom(from)
+                .effectiveUntil(until)
                 .createdBy(adminId)
                 .creationSource(BillingPriceCreationSource.OPERATOR)
                 .build();
@@ -145,7 +135,7 @@ public class PriceRevisionCreateService {
         List<BillingPriceBandVersionEntity> bandEntities = new ArrayList<>();
         List<PriceRevisionBandResponse> bandResponses = new ArrayList<>();
         for (PriceBandInput input : bands) {
-            BillingTaxCodeView taxCode = taxCodeService.resolveEffective(input.taxCode(), request.effectiveFrom());
+            BillingTaxCodeView taxCode = taxCodeService.resolveEffective(input.taxCode(), from);
             BillingTaxDerivationResult tax = taxDerivationService.derive(
                     input.inputAmount(), input.taxBehavior(), taxCode);
 
@@ -167,8 +157,8 @@ public class PriceRevisionCreateService {
                     .taxNameSnapshot(tax.getTaxNameSnapshot())
                     .includedInPrice(tax.isIncludedInPrice())
                     .amountIncludingTax(tax.getAmountIncludingTax())
-                    .effectiveFrom(request.effectiveFrom())
-                    .effectiveUntil(request.effectiveUntil())
+                    .effectiveFrom(from)
+                    .effectiveUntil(until)
                     .status(BillingPriceVersionStatus.DRAFT)
                     .createdBy(adminId)
                     .creationSource(BillingPriceCreationSource.OPERATOR)
@@ -214,8 +204,8 @@ public class PriceRevisionCreateService {
                 .revisionNo(nextRevisionNo)
                 .catalogRevision(catalogRevision)
                 .status(BillingPriceVersionStatus.DRAFT)
-                .effectiveFrom(request.effectiveFrom())
-                .effectiveUntil(request.effectiveUntil())
+                .effectiveFrom(from)
+                .effectiveUntil(until)
                 .bands(bandResponses)
                 .lockVersion(revision.getLockVersion())
                 .build();
@@ -293,16 +283,59 @@ public class PriceRevisionCreateService {
         }
     }
 
-    private void validateProductExists(BillingProductKind productKind, String productKey) {
+    private String validateProductExists(BillingProductKind productKind, String productKey) {
         if (productKind == BillingProductKind.PLAN) {
+            if (multipleFutureReservationsEnabled) {
+                return planRepository.findForPriceRevisionUpdate(productKey)
+                        .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.PRODUCT_NOT_FOUND))
+                        .getPlanKey();
+            }
             if (!planRepository.existsById(productKey)) {
                 throw new BusinessException(PriceRevisionErrorCode.PRODUCT_NOT_FOUND);
             }
-        } else {
-            FeatureCatalogEntity feature = featureCatalogRepository.findById(productKey)
-                    .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.PRODUCT_NOT_FOUND));
-            if (!Boolean.TRUE.equals(feature.getAddonAvailable())) {
-                throw new BusinessException(PriceRevisionErrorCode.ADDON_NOT_AVAILABLE_FOR_REVISION);
+            return productKey;
+        }
+
+        FeatureCatalogEntity feature = (multipleFutureReservationsEnabled
+                ? featureCatalogRepository.findForPriceRevisionUpdate(productKey)
+                : featureCatalogRepository.findById(productKey))
+                .orElseThrow(() -> new BusinessException(PriceRevisionErrorCode.PRODUCT_NOT_FOUND));
+        if (!Boolean.TRUE.equals(feature.getAddonAvailable())) {
+            throw new BusinessException(PriceRevisionErrorCode.ADDON_NOT_AVAILABLE_FOR_REVISION);
+        }
+        return multipleFutureReservationsEnabled ? feature.getFeatureKey() : productKey;
+    }
+
+    private static Instant toDatabasePrecision(Instant instant) {
+        return instant == null ? null : instant.truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private static boolean holdsFutureReservation(BillingPriceVersionEntity revision) {
+        return revision.getStatus().isUnconfirmedPriceRevision()
+                || revision.getStatus() == BillingPriceVersionStatus.SCHEDULED;
+    }
+
+    private void assertCanAppendDraft(List<BillingPriceVersionEntity> existing, Instant from, Instant until) {
+        for (BillingPriceVersionEntity other : existing) {
+            boolean pending = holdsFutureReservation(other);
+            if (pending && from.equals(other.getEffectiveFrom())) {
+                throw new BusinessException(PriceRevisionErrorCode.FUTURE_REVISION_ALREADY_EXISTS);
+            }
+            boolean published = switch (other.getStatus()) {
+                case ACTIVE, SCHEDULED, RETIRED -> true;
+                default -> false;
+            };
+            if (published && !from.isAfter(other.getEffectiveFrom())) {
+                throw new BusinessException(PriceRevisionErrorCode.REVISION_ORDER_CONFLICT);
+            }
+            if (!(pending || published)) {
+                continue;
+            }
+            boolean otherFirst = other.getEffectiveFrom().isBefore(from);
+            Instant earlierEnd = otherFirst ? other.getEffectiveUntil() : until;
+            Instant laterStart = otherFirst ? from : other.getEffectiveFrom();
+            if (earlierEnd != null && earlierEnd.isAfter(laterStart)) {
+                throw new BusinessException(PriceRevisionErrorCode.REVISION_OVERLAP);
             }
         }
     }
