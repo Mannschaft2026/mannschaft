@@ -51,7 +51,7 @@ class BillingScopePriceReconcileServiceTest {
         Customer customer = new Customer(customerId, 1L, "cus_owned", "ACTIVE", kind, 42L, null);
         return new Plan(new Snapshot(contractId, kind, 42L, version, bandId, customerId, "sub_owned", "cus_owned",
                 ContractKind.PLAN, "BASIC", ContractStatus.ACTIVE, 1100, null, null,
-                "ITEM_MISMATCH", now.minusSeconds(1), null, band, customer, new Operation(null,null,null,0L), null, false));
+                "ITEM_MISMATCH", now.minusSeconds(1), null, band, customer, new Operation(null,null,null,0L), null, false, null));
     }
     BillingPriceObservationGateway.Observation observation(String customer) {
         return new BillingPriceObservationGateway.Observation("sub_owned", customer,
@@ -196,7 +196,7 @@ class BillingScopePriceReconcileServiceTest {
         Snapshot recovered=new Snapshot(s.contractId(),s.scopeKind(),s.scopeId(),s.version(),s.bandId(),s.customerId(),
                 s.subscriptionRef(),s.customerRef(),s.kind(),s.productKey(),s.status(),s.priceJpySnapshot(),
                 s.memberCountSnapshot(),s.bandNoSnapshot(),null,now,s.requestedAt(),s.band(),s.customer(),
-                s.latestOperation(),s.operationId(),s.pendingChange());
+                s.latestOperation(),s.operationId(),s.pendingChange(),s.initialCardRegistrationId());
         given(stateWriter.begin(contractId,null,EntitlementScopeKind.TEAM,42L)).willReturn(new Plan(recovered));
         var response=service().reconcile(11,EntitlementScopeKind.TEAM,42L,contractId);
         assertThat(response.getStatus()).isEqualTo("RECOVERED");
@@ -232,7 +232,7 @@ class BillingScopePriceReconcileServiceTest {
         Snapshot after=new Snapshot(s.contractId(),s.scopeKind(),s.scopeId(),5L,s.bandId(),s.customerId(),
                 s.subscriptionRef(),s.customerRef(),s.kind(),s.productKey(),s.status(),s.priceJpySnapshot(),
                 s.memberCountSnapshot(),s.bandNoSnapshot(),null,now,s.requestedAt(),changed,s.customer(),
-                s.latestOperation(),s.operationId(),s.pendingChange());
+                s.latestOperation(),s.operationId(),s.pendingChange(),s.initialCardRegistrationId());
         given(stateWriter.begin(contractId,null,EntitlementScopeKind.TEAM,42L)).willReturn(new Plan(after));
         var response=service().reconcile(11,EntitlementScopeKind.TEAM,42L,contractId);
         assertThat(response.getStatus()).isEqualTo("UNVERIFIED");
@@ -248,7 +248,7 @@ class BillingScopePriceReconcileServiceTest {
         Snapshot original=new Snapshot(base.contractId(),base.scopeKind(),base.scopeId(),base.version(),base.bandId(),base.customerId(),
                 base.subscriptionRef(),base.customerRef(),base.kind(),base.productKey(),base.status(),base.priceJpySnapshot(),
                 base.memberCountSnapshot(),base.bandNoSnapshot(),base.reason(),base.checkedAt(),base.requestedAt(),base.band(),base.customer(),
-                new Operation(operationId,1L,BillingOperationStatus.APPLIED,1L),null,false);
+                new Operation(operationId,1L,BillingOperationStatus.APPLIED,1L),null,false,base.initialCardRegistrationId());
         Plan before=new Plan(original);
         given(stateWriter.begin(contractId,4L,EntitlementScopeKind.TEAM,42L)).willReturn(before);
         given(gateway.observe("sub_owned")).willReturn(observation("cus_owned"));
@@ -256,7 +256,7 @@ class BillingScopePriceReconcileServiceTest {
         Snapshot after=new Snapshot(s.contractId(),s.scopeKind(),s.scopeId(),s.version(),s.bandId(),s.customerId(),
                 s.subscriptionRef(),s.customerRef(),s.kind(),s.productKey(),s.status(),s.priceJpySnapshot(),
                 s.memberCountSnapshot(),s.bandNoSnapshot(),s.reason(),s.checkedAt(),s.requestedAt(),s.band(),s.customer(),
-                new Operation(operationId,1L,BillingOperationStatus.APPLIED,2L),null,false);
+                new Operation(operationId,1L,BillingOperationStatus.APPLIED,2L),null,false,s.initialCardRegistrationId());
         given(stateWriter.begin(contractId,null,EntitlementScopeKind.TEAM,42L)).willReturn(new Plan(after));
         var response=service().detail(11,EntitlementScopeKind.TEAM,42L,contractId);
         assertThat(response.getStatus()).isEqualTo("UNVERIFIED");
