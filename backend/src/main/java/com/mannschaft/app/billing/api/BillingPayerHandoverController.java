@@ -79,15 +79,14 @@ public class BillingPayerHandoverController {
     @PostMapping("/teams/{teamId}/billing/payer-handover-requests/{handoverRequestId}/acceptance")
     @PreAuthorize("@billingAccessGuard.canManage(authentication, T(com.mannschaft.app.billing.EntitlementScopeKind).TEAM, #teamId)")
     @Operation(summary = "チーム契約の請求担当引継を承諾",
-            description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
+            description = "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForTeam(
             @PathVariable Long teamId, @PathVariable UUID handoverRequestId,
             @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
             HttpServletRequest request) {
         PaymentApprovalActor actor = PaymentApprovalActor.require(request);
-        var approval = acceptanceApproval.authorize(EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor, approvalId);
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor.userId(), approval)));
+        return ResponseEntity.ok(ApiResponse.of(acceptanceApproval.accept(
+                EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor, approvalId)));
     }
 
     // ============================================================
@@ -111,15 +110,14 @@ public class BillingPayerHandoverController {
     @PostMapping("/organizations/{organizationId}/billing/payer-handover-requests/{handoverRequestId}/acceptance")
     @PreAuthorize("@billingAccessGuard.canManage(authentication, T(com.mannschaft.app.billing.EntitlementScopeKind).ORG, #organizationId)")
     @Operation(summary = "組織契約の請求担当引継を承諾",
-            description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
+            description = "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForOrganization(
             @PathVariable Long organizationId, @PathVariable UUID handoverRequestId,
             @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
             HttpServletRequest request) {
         PaymentApprovalActor actor = PaymentApprovalActor.require(request);
-        var approval = acceptanceApproval.authorize(EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor, approvalId);
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor.userId(), approval)));
+        return ResponseEntity.ok(ApiResponse.of(acceptanceApproval.accept(
+                EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor, approvalId)));
     }
 
     // ============================================================

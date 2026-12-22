@@ -1,16 +1,11 @@
 package com.mannschaft.app.billing.api;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
-import com.mannschaft.app.billing.BillingPayerHandoverActorOperations;
-import com.mannschaft.app.billing.BillingPayerHandoverTxService;
+import com.mannschaft.app.billing.BillingHandoverFirstPayment;
 import com.mannschaft.app.billing.EntitlementScopeKind;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.payment.service.PaymentMethodService;
+import com.mannschaft.app.billing.api.dto.PayerHandoverAcceptResponse;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -19,57 +14,41 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 class BillingHandoverAcceptanceApprovalService {
-    private final BillingPayerHandoverActorOperations handovers;
-    private final PaymentMethodService paymentMethods;
+    private final BillingHandoverFirstPayment firstPayment;
     private final PaymentApprovalService approvals;
-    private final ObjectMapper mapper;
 
     record Prepared(UUID transactionId, EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId,
                     String productName, long amountNow, long monthlyAmount, String currency,
-                    Instant firstChargeAt, boolean paymentMethodRegistered) { }
+                    Instant firstChargeAt, boolean paymentMethodRegistered, String cardBrand, String cardLast4,
+                    long initialTaxAmount, Instant nextPeriodStart) { }
 
-    private record Terms(BillingPayerHandoverTxService.AcceptanceTerms contract,
-                         PaymentMethodService.SavedPaymentIdentity payer) {
-        String paymentMethod() {
-            return payer == null || payer.paymentMethodId() == null ? "" : payer.paymentMethodId();
-        }
-    }
+    record State(String paymentPhase, Instant graceExpiresAt) { }
 
     Prepared prepare(EntitlementScopeKind kind, Long scopeId, UUID handoverId, PaymentApprovalActor actor) {
-        Terms terms = resolve(kind, scopeId, handoverId, actor);
-        UUID transactionId = approvals.prepare(binding(kind, scopeId, handoverId, actor, terms));
-        return new Prepared(transactionId, kind, scopeId, handoverId, terms.contract().productName(), 0L,
-                terms.contract().monthlyJpy(), "JPY", terms.contract().firstChargeAt(), !terms.paymentMethod().isBlank());
+        var terms = firstPayment.prepare(kind, scopeId, handoverId, actor);
+        UUID transactionId = approvals.prepare(terms.binding());
+        return new Prepared(transactionId, kind, scopeId, handoverId, terms.productName(), terms.firstAmount(),
+                terms.monthlyAmount(), "JPY", terms.firstChargeAt(), true, terms.cardBrand(), terms.cardLast4(),
+                terms.initialTaxAmount(), terms.nextPeriodStart());
     }
 
     PaymentApprovalStore.Binding binding(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
                                          PaymentApprovalActor actor) {
-        return binding(kind, scopeId, handoverId, actor, resolve(kind, scopeId, handoverId, actor));
+        return firstPayment.prepare(kind, scopeId, handoverId, actor).binding();
     }
 
-    BillingPayerHandoverTxService.ApprovedAcceptance authorize(EntitlementScopeKind kind, Long scopeId,
-            UUID handoverId, PaymentApprovalActor actor, UUID id) {
-        if (id == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        Terms terms = resolve(kind, scopeId, handoverId, actor);
-        return new BillingPayerHandoverTxService.ApprovedAcceptance(id,
-                binding(kind, scopeId, handoverId, actor, terms), terms.contract(), terms.payer());
+    PayerHandoverAcceptResponse accept(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                       PaymentApprovalActor actor, UUID approvalId) {
+        var state = firstPayment.accept(kind, scopeId, handoverId, actor, approvalId);
+        return PayerHandoverAcceptResponse.builder()
+                .handoverRequestId(state.handoverRequestId().toString())
+                .status(state.status().name())
+                .newContractId(state.newContractId() == null ? null : state.newContractId().toString())
+                .paymentPhase(state.paymentPhase()).build();
     }
 
-    private Terms resolve(EntitlementScopeKind kind, Long scopeId, UUID handoverId, PaymentApprovalActor actor) {
-        var contract = handovers.validateAcceptable(kind, scopeId, handoverId, actor.userId())
-                .requireQuotedTerms();
-        return new Terms(contract, paymentMethods.findSavedPaymentIdentity(actor.userId()).orElse(null));
-    }
-
-    private PaymentApprovalStore.Binding binding(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
-                                                 PaymentApprovalActor actor, Terms terms) {
-        try {
-            return new PaymentApprovalStore.Binding(actor.userId().toString(), actor.sessionHash(),
-                    "BILLING_PAYER_HANDOVER_ACCEPT", kind.name() + ":" + scopeId, handoverId.toString(),
-                    terms.contract().monthlyJpy(), "JPY", mapper.writeValueAsString(terms),
-                    terms.paymentMethod().isBlank() ? "STRIPE_CHECKOUT_NO_DEFAULT" : terms.paymentMethod());
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("引継ぎの確認情報を作成できません", e);
-        }
+    State state(EntitlementScopeKind kind, Long scopeId, UUID handoverId, PaymentApprovalActor actor) {
+        var state = firstPayment.state(kind, scopeId, handoverId, actor);
+        return new State(state.paymentPhase(), state.graceExpiresAt());
     }
 }

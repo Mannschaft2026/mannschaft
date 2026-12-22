@@ -102,6 +102,14 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
     @Column(name = "checkout_first_reserved_at")
     private Instant checkoutFirstReservedAt;
 
+    /** 契約専用 Customer で現在実行または照合する初回請求の承認。 */
+    @Column(name = "first_payment_approval_id", columnDefinition = "BINARY(16)")
+    private UUID firstPaymentApprovalId;
+
+    /** 初回請求の確定不成立を最初に記録した時刻。再承認でも通知を重複させない。 */
+    @Column(name = "first_payment_declined_at")
+    private Instant firstPaymentDeclinedAt;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 

@@ -20,13 +20,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** BillingPayerHandoverTxService が対象スコープ、現行管理者、引継ぎ候補者を毎段階で再照合する。 */
+/** 各段階で対象スコープ、現行管理者、引継ぎ候補者を再照合する。 */
 @AuthorizedInService
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -41,6 +42,15 @@ class BillingHandoverAcceptanceApprovalController {
     record Approval(@NotNull UUID transactionId) { }
     record Passkey(@NotNull UUID transactionId, @NotNull @Valid WebAuthnReauthenticateCompleteRequest assertion) { }
     record Email(@NotNull UUID transactionId, @NotBlank String code) { }
+
+    @GetMapping
+    @Operation(operationId = "getBillingHandoverFirstPaymentState")
+    @AlwaysReachable(category = AlwaysReachableCategory.CORE, reason = REACHABLE_REASON)
+    public ApiResponse<BillingHandoverAcceptanceApprovalService.State> state(
+            @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
+            HttpServletRequest request) {
+        return ApiResponse.of(acceptance.state(kind(scopeType), scopeId, handoverId, actor(request)));
+    }
 
     @PostMapping("/prepare")
     @Operation(operationId = "prepareBillingHandoverAcceptanceApproval")
