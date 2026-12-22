@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3860);   // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
+                .isEqualTo(3982);   // 3982 = 3860 + CMP-261215-0852 支払い操作の再認証・引継ぎ・本人照合の122本。追加分は宣言済み。
+                                    // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
                                     //   5本ともクラス単位の閉鎖キーで宣言済み（0|2・0|3）。
                                     // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本
                                     // 3851 = 3850 + CMP-261008-1704 USER フォロー状態 GET /users/{id}/follow-state 1本
