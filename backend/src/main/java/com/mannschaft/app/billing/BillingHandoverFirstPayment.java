@@ -104,6 +104,8 @@ public class BillingHandoverFirstPayment {
         var read = transactions.readDispatch(handoverId);
         if (read == null) return;
         if (transactions.expireDeclined(handoverId, read.charge().approvalId())) return;
+        // 旧契約の予約がStripeで成立した事実は、承諾者が権限を失った後も読み取りでDBへ回収する。
+        if (!read.cancelConfirmed() && observeCancellation(read)) return;
 
         try {
             actors.withHandoverActor(read.payerUserId(), locked -> {
@@ -142,27 +144,30 @@ public class BillingHandoverFirstPayment {
     }
 
     private void confirmCancellation(Dispatch dispatch) {
-        var charge = dispatch.charge();
-        var request = charge.quote().request();
+        var command = dispatch.charge();
+        var request = command.quote().request();
         var now = clock.instant();
-        var old = billing.retrieveSubscription(request.oldSubscriptionId());
-        if (old == null || !Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) {
-            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
-        }
-        if (!old.cancelAtPeriodEnd() && !"canceled".equals(old.status()) && now.isBefore(request.oldPeriodEnd())) {
-            billing.scheduleCancelAtPeriodEndForHandover(request.oldSubscriptionId(), charge.handoverId());
-            old = billing.retrieveSubscription(request.oldSubscriptionId());
-        }
-        if (old == null || !Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) {
+        if (observeCancellation(dispatch)) return;
+        if (!now.isBefore(request.oldPeriodEnd())) {
+            apply(dispatch, invoices.reconcile(command, dispatch.firstSubmittedAt(), now));
             return;
         }
-        if ("canceled".equals(old.status())) {
-            if (invoices.oldEndedAsApproved(request)) {
-                transactions.confirmOldCancellation(charge.handoverId(), charge.approvalId(), request.oldPeriodEnd(), true);
-            }
-        } else if (old.cancelAtPeriodEnd() && now.isBefore(request.oldPeriodEnd())) {
-            transactions.confirmOldCancellation(charge.handoverId(), charge.approvalId(), request.oldPeriodEnd(), false);
+        if (!transactions.reserveOldCancellation(command.handoverId(), command.approvalId())) return;
+        billing.scheduleCancelAtPeriodEndForHandover(request.oldSubscriptionId(), command.handoverId());
+        observeCancellation(dispatch);
+    }
+
+    private boolean observeCancellation(Dispatch dispatch) {
+        var command = dispatch.charge();
+        var request = command.quote().request();
+        var old = billing.retrieveSubscription(request.oldSubscriptionId());
+        if (old == null || !Objects.equals(old.currentPeriodEnd(), request.oldPeriodEnd())) return false;
+        boolean ended = "canceled".equals(old.status()) && invoices.oldEndedAsApproved(request);
+        if (ended || (old.cancelAtPeriodEnd() && clock.instant().isBefore(request.oldPeriodEnd()))) {
+            transactions.confirmOldCancellation(command.handoverId(), command.approvalId(), request.oldPeriodEnd(), ended);
+            return true;
         }
+        return false;
     }
 
     private void apply(Dispatch dispatch, StripeHandoverFirstInvoiceGateway.CollectionResult result) {

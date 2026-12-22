@@ -45,6 +45,9 @@ class BillingHandoverFirstPaymentAttempt {
     @Column(name = "next_period_start", nullable = false, updatable = false)
     private Instant nextPeriodStart;
 
+    @Column(name = "old_cancel_submitted_at")
+    private Instant oldCancelSubmittedAt;
+
     @Column(name = "first_submitted_at")
     private Instant firstSubmittedAt;
 
@@ -67,6 +70,12 @@ class BillingHandoverFirstPaymentAttempt {
             throw new IllegalArgumentException("引継ぎの初回支払期間が無効です");
         }
         this.outcome = Outcome.AWAITING_PAYMENT;
+    }
+
+    void recordOldCancellationSubmission(Instant now) {
+        if (oldCancelSubmittedAt == null) {
+            oldCancelSubmittedAt = now;
+        }
     }
 
     /** 送信を許す前に、引継ぎ行のロック下でコミットする。 */

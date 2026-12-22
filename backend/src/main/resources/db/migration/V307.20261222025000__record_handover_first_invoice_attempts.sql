@@ -13,6 +13,7 @@ CREATE TABLE billing_handover_first_payment_attempts (
     approved_at TIMESTAMP(6) NOT NULL,
     old_period_end TIMESTAMP(6) NOT NULL,
     next_period_start TIMESTAMP(6) NOT NULL,
+    old_cancel_submitted_at TIMESTAMP(6),
     first_submitted_at TIMESTAMP(6),
     outcome VARCHAR(24) NOT NULL,
     paid_stripe_invoice_ref VARCHAR(255),

@@ -169,6 +169,8 @@ class BillingHandoverFirstPaymentTx {
             handover.setNewPayerUserId(actor.userId());
             handover.setAcceptedAt(now);
             handover.setStatus(PayerHandoverStatus.ACCEPTED);
+            // Stripeの予約応答を取りこぼしても、旧契約の期末から限られた利用権を維持できるように準備する。
+            grants.prepareGrace(old, requireContract(successorId), quote.oldPeriodEnd());
         }
         var command = new ApprovedCharge(approvalId, id, successorId, terms.quote());
         attempts.save(new BillingHandoverFirstPaymentAttempt(approvalId, id, serialize(command),
@@ -212,6 +214,24 @@ class BillingHandoverFirstPaymentTx {
         }
         if (!clock.instant().isBefore(attempt.deadline())) {
             expire(id, approvalId);
+        }
+        return true;
+    }
+
+    boolean reserveOldCancellation(UUID id, UUID approvalId) {
+        var handover = requireHandover(id);
+        var attempt = matchingAttempt(handover, approvalId);
+        if (attempt == null || handover.getOldCancelScheduledAt() != null
+                || attempt.getOutcome() != Outcome.AWAITING_PAYMENT
+                || !clock.instant().plusSeconds(120).isBefore(attempt.getOldPeriodEnd())) {
+            return false;
+        }
+        var old = requireContract(handover.getOldContractId());
+        if (old.getStatus() != ContractStatus.ACTIVE || !Objects.equals(periodEnd(old), attempt.getOldPeriodEnd())) {
+            return false;
+        }
+        if (attempt.getOldCancelSubmittedAt() == null) {
+            attempt.recordOldCancellationSubmission(clock.instant());
         }
         return true;
     }
