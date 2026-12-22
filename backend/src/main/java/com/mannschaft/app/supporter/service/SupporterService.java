@@ -34,6 +34,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
@@ -74,7 +75,9 @@ public class SupporterService {
      * @param scopeId   チームID または 組織ID
      * @return 申請後のフォロー状態
      */
-    @Transactional
+    // READ COMMITTED: users 行のロック待ちより前の snapshot を在籍の再確認へ持ち越さず、在籍・申請の INSERT を妨げる
+    // ギャップロックも取らない（下の「在籍の再確認」。ShiftSwapService#createSwapRequest・VillageMembershipSlotService と同じ作法）。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<FollowStatusResponse> follow(Long userId, String scopeType, Long scopeId) {
         // 運営アカウント（SYSTEM_ADMIN）はサポーター（フォロー）にもなれない（戦役 Z-A PR2）。申請行も作らない。
         // 判定は Team/OrganizationController が取引の外で済ませる（supporter の取引を role へ越境させない。D-3T）。
@@ -97,13 +100,14 @@ public class SupporterService {
         // Controller の事前検査と変更との競合の窓を閉じる。ロック順は users → スコープ行 → 申請・在籍の書き込み。
         // 在籍中の 409 SUPPORTER_002 は従来どおりこの関所より前で返す（既存の契約）。承認・一括承認には当てない。
         membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(scopeType, scopeId, userId);
-        // 在籍の再確認（CMP-261010-1127 検分 高）: 冒頭の在籍判定は users 行のロックより前の非ロック読みで、招待承諾
-        // （users 行 → 在籍を作る）がその間にコミットすると見落とす。users 行・スコープ行をロックした後に、在籍行を
-        // ロック付き（FOR UPDATE＝最新のコミット済み行を読む。REPEATABLE READ の非ロック読みは取引開始時点のスナップショットを
-        // 読むので使えない）で読み直し、在籍済みなら 409 SUPPORTER_002 にする（在籍と PENDING を併存させない）。
-        // ロック順は users → teams/organizations → memberships で、招待承諾（users → claim → teams → user_roles・memberships）・
-        // 承認（users → teams → 申請・在籍）・非公開化（teams → memberships）と同じ向き（ロック順の規則 teams → memberships）。
-        if (membershipService.isActiveMemberForUpdate(userId, scope, scopeId)) {
+        // 在籍の再確認（CMP-261010-1127 検分 高）: 冒頭の在籍判定は users 行のロックより前の読みで、招待承諾
+        // （users 行 → 在籍を作る）がその間にコミットすると見落とす。users 行のロックを取った後に在籍を読み直し、在籍済みなら
+        // 409 SUPPORTER_002 にする（在籍と PENDING を併存させない）。在籍を作る経路（招待承諾・参加申請承認・承認・自己登録）は
+        // どれも先に同じ users 行を FOR UPDATE で取るので、ロック取得後には相手の在籍はコミット済み。この取引は READ COMMITTED
+        // （メソッドの注釈）なので、非ロック読みでもロック取得後の確定値を読む。在籍行をロック読みしない理由: 行が無いと
+        // REPEATABLE READ のロック読みはギャップロックを取り、別利用者どうしの自己登録（自動承認）が同じ隙間へ INSERT して
+        // 互いに待ちデッドロックする（VillageMembershipSlotService と同じ理由・同じ回避）。
+        if (membershipService.isActiveMember(userId, scope, scopeId)) {
             throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
         }
 

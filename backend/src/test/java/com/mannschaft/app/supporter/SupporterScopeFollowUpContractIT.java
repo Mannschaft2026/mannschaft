@@ -83,6 +83,34 @@ class SupporterScopeFollowUpContractIT extends AbstractSupporterScopeIT {
                 .containsExactly("SUPPORTER");
     }
 
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> restrictedButNotMembersOnly() {
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(Scope.ORGANIZATION, "PRIVATE"),
+                org.junit.jupiter.params.provider.Arguments.of(Scope.TEAM, "SUPPORTERS_AND_ABOVE"),
+                org.junit.jupiter.params.provider.Arguments.of(Scope.TEAM, "GUESTS_AND_ABOVE"));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @org.junit.jupiter.params.provider.MethodSource("restrictedButNotMembersOnly")
+    @DisplayName("AC-1127-14/19: SUPPORTER 招待を発行した後に PATCH で限定公開へ変えても招待は残り、0159 の拒否対象外なので承諾できる")
+    void 限定公開へ変えても発行済みの招待を承諾できる(Scope scope, String restricted) throws Exception {
+        String token = issueSupporterInvite(scope);
+        assertThat(liveSupporterInvites(scope)).isEqualTo(1);
+
+        Resp changed = perform(patchJson(scope, fixture.slug(scope), body("visibility", restricted, "version",
+                version(scope))), scope, Actor.ADMIN);
+        assertThat(changed.status()).as("%s", changed).isEqualTo(200);
+        assertThat(visibility(scope)).isEqualTo(restricted);
+        assertThat(liveSupporterInvites(scope)).as("限定公開への変更は既存の招待に触れない").isEqualTo(1);
+
+        Long joiner = newUser();
+        Resp join = performAs(post("/api/v1/invite/{token}/join", token), joiner);
+        assertThat(join.status()).as("%s", join).isEqualTo(200);
+        assertThat(jdbc.queryForList("SELECT role_kind FROM memberships WHERE user_id = ? AND scope_type = ? "
+                + "AND scope_id = ? AND left_at IS NULL", String.class, joiner, scope.name(), fixture.scopeId(scope)))
+                .containsExactly("SUPPORTER");
+    }
+
     @Test
     @DisplayName("AC-1127-19: チームがメンバー限定なら、発行済みの SUPPORTER 招待の承諾は従来どおり 403 TEAM_073（在籍を作らない）")
     void メンバー限定では招待の承諾を拒否する() throws Exception {
@@ -152,6 +180,10 @@ class SupporterScopeFollowUpContractIT extends AbstractSupporterScopeIT {
         return perform(get("/api/v1/{path}/{slug}", scope.path(), slug), scope, actor);
     }
 
+    private Resp getPublicDetail(Scope scope, String slug, Actor actor) throws Exception {
+        return perform(get("/api/v1/public/{path}/{slug}", scope.path(), slug), scope, actor);
+    }
+
     private void assertSameResponse(String label, Resp outsider, Resp systemAdmin, int status) {
         assertThat(outsider.status()).as("%s 部外者 %s", label, outsider).isEqualTo(status);
         assertThat(systemAdmin.status()).as("%s SYSTEM_ADMIN %s", label, systemAdmin).isEqualTo(status);
@@ -178,15 +210,23 @@ class SupporterScopeFollowUpContractIT extends AbstractSupporterScopeIT {
         assertSameResponse("PUBLIC PATCH", perform(patchJson(scope, fixture.slug(scope), patchBody), scope,
                 Actor.OUTSIDER), perform(patchJson(scope, fixture.slug(scope), patchBody), scope, Actor.SYSTEM_ADMIN), 403);
 
-        assertSameResponse("不存在 内部詳細", getDetail(scope, NO_SUCH_SLUG, Actor.OUTSIDER),
-                getDetail(scope, NO_SUCH_SLUG, Actor.SYSTEM_ADMIN), 404);
+        String notFound = scope == Scope.TEAM ? "TEAM_001" : "ORG_001";
+        Resp absentDetail = getDetail(scope, NO_SUCH_SLUG, Actor.OUTSIDER);
+        assertSameResponse("不存在 内部詳細", absentDetail, getDetail(scope, NO_SUCH_SLUG, Actor.SYSTEM_ADMIN), 404);
+        assertThat(absentDetail.code()).as("不存在 内部詳細").isEqualTo(notFound);
+        Resp absentPublic = getPublicDetail(scope, NO_SUCH_SLUG, Actor.OUTSIDER);
         assertSameResponse("不存在 PATCH", perform(patchJson(scope, NO_SUCH_SLUG, patchBody), scope, Actor.OUTSIDER),
                 perform(patchJson(scope, NO_SUCH_SLUG, patchBody), scope, Actor.SYSTEM_ADMIN), 404);
 
         jdbc.update("UPDATE " + table(scope) + " SET deleted_at = NOW() WHERE id = ?", fixture.scopeId(scope));
         Resp deleted = getDetail(scope, fixture.slug(scope), Actor.OUTSIDER);
         assertSameResponse("論理削除済み 内部詳細", deleted, getDetail(scope, fixture.slug(scope), Actor.SYSTEM_ADMIN), 404);
-        assertThat(deleted.code()).isEqualTo(scope == Scope.TEAM ? "TEAM_001" : "ORG_001");
+        assertThat(deleted.code()).isEqualTo(notFound);
+        Resp deletedPublic = getPublicDetail(scope, fixture.slug(scope), Actor.OUTSIDER);
+        assertSameResponse("論理削除済み 公開詳細", deletedPublic,
+                getPublicDetail(scope, fixture.slug(scope), Actor.SYSTEM_ADMIN), 404);
+        assertThat(deletedPublic.code()).as("論理削除済み 公開詳細").isEqualTo(scope == Scope.TEAM ? "TEAM_001" : "PUBLIC_001");
+        assertThat(deletedPublic.json()).as("論理削除済みの公開詳細は不存在と同じ本文").isEqualTo(absentPublic.json());
         assertSameResponse("論理削除済み PATCH", perform(patchJson(scope, fixture.slug(scope), patchBody), scope,
                 Actor.OUTSIDER), perform(patchJson(scope, fixture.slug(scope), patchBody), scope, Actor.SYSTEM_ADMIN), 404);
     }

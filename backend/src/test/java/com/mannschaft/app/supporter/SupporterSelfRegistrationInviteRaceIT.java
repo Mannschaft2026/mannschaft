@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-261010-1127 検分（高）: サポーターの自己登録と SUPPORTER 招待の承諾の競合（実 MySQL・実スレッド）。
@@ -44,6 +45,11 @@ import static org.awaitility.Awaitility.await;
  * 自己登録を Controller と同じ順で走らせ、自己登録が申請者の users 行のロック待ちに入ったことを
  * {@code performance_schema.data_lock_waits} で観測してから承諾をコミットする。各組み合わせを {@value #REPEAT} 回繰り返す
  * （デッドロックは例外として失敗に出る）。</p>
+ *
+ * <p>チームでは承諾の全経路（{@code POST /api/v1/invite/{token}/join}。claim の確保と、付与の取引での claim のロックを通る）
+ * でも確かめる。付与の取引は users 行 → claim → チーム行（SUPPORTER 招待の 0159 の判定）の順にロックするので、チーム行を
+ * 別の取引で排他に握って付与の取引をその手前で止める。組織の付与の取引には止められる途中のロック（チーム行に当たるもの）が無く、
+ * 試験のためだけの差し込み口を本番コードに足さないため、組織は付与（{@code MembershipGrantService#grantRole}）を直接呼ぶ。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261010-1127 検分: 自己登録と SUPPORTER 招待の承諾の競合")
@@ -102,6 +108,73 @@ class SupporterSelfRegistrationInviteRaceIT extends AbstractSupporterScopeIT {
             assertThat(allApplications(c.scope(), applicant)).as("%s 回目 %d 申請", c, i).isZero();
             assertThat(activeMemberships(c.scope(), applicant)).as("%s 回目 %d 在籍は招待の 1 件だけ", c, i)
                     .isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest(name = "autoApprove={0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("招待承諾の全経路（POST /invite/{token}/join。claim を確保し、付与の取引で claim をロックする）で、付与の取引が "
+            + "users 行を握ってチーム行を待つ間の自己登録は、承諾のコミットを待って 409 SUPPORTER_002")
+    void 招待承諾の全経路でも自己登録は409(boolean autoApprove) throws Exception {
+        String token = issueSupporterInvite();
+        setAutoApprove(Scope.TEAM, autoApprove);
+        for (int i = 0; i < REPEAT; i++) {
+            Long applicant = newUser();
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            // チーム行を排他で握り、承諾の付与の取引（users 行 → claim → チーム行の共有ロック）をチーム行の手前で止める。
+            Future<Object> blocker = holdInTransaction(() -> em.createNativeQuery(
+                    "SELECT id FROM teams WHERE id = :id FOR UPDATE").setParameter("id", fixture.teamId)
+                    .getResultList(), held, release);
+            try {
+                assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+                Future<Resp> accept = async(() -> performAs(
+                        post("/api/v1/invite/{token}/join", token), applicant));
+                awaitScopeRowLockWait(Scope.TEAM, accept);
+                assertThat(usersRowLockedBy(applicant)).as("付与の取引が申請者の users 行を握ったまま待っている").isTrue();
+                Future<Object> registration = async(() -> register(Scope.TEAM, applicant));
+                awaitUsersRowLockWait(applicant, registration);
+                release.countDown();
+                assertThat(errorCodeOf(blocker)).isNull();
+                Resp accepted = accept.get(60, TimeUnit.SECONDS);
+                assertThat(accepted.status()).as("%s 回目 %d 承諾 %s", autoApprove, i, accepted).isEqualTo(200);
+                assertThat(errorCodeOf(registration)).as("%s 回目 %d 自己登録", autoApprove, i).isEqualTo("SUPPORTER_002");
+            } finally {
+                release.countDown();
+            }
+            assertThat(allApplications(Scope.TEAM, applicant)).isZero();
+            assertThat(activeMemberships(Scope.TEAM, applicant)).isEqualTo(1);
+        }
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void deleteInviteClaims() {
+        jdbc.update("DELETE c FROM invite_token_claims c JOIN invite_tokens t ON t.id = c.token_id WHERE t.team_id = ?",
+                fixture.teamId);
+    }
+
+    private String issueSupporterInvite() throws Exception {
+        RoleSeedSupport.ensureCanonical(jdbc, "SUPPORTER");
+        Long roleId = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'SUPPORTER'", Long.class);
+        Resp issued = perform(post("/api/v1/teams/{slug}/invite-tokens", fixture.teamSlug)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"roleId\":" + roleId + ",\"expiresIn\":\"7d\",\"maxUses\":null}"), Scope.TEAM, Actor.ADMIN);
+        assertThat(issued.status()).as("%s", issued).isEqualTo(201);
+        return issued.data().path("token").asText();
+    }
+
+    /** 申請者の users 行に排他ロックが与えられているか（付与の取引が握っている）。 */
+    private boolean usersRowLockedBy(Long userId) throws Exception {
+        String sql = "SELECT COUNT(*) FROM performance_schema.data_locks WHERE OBJECT_SCHEMA = DATABASE() "
+                + "AND OBJECT_NAME = 'users' AND LOCK_TYPE = 'RECORD' AND LOCK_STATUS = 'GRANTED' "
+                + "AND LOCK_MODE LIKE 'X%' AND (LOCK_DATA = ? OR LOCK_DATA LIKE CONCAT('%, ', ?))";
+        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+             PreparedStatement statement = root.prepareStatement(sql)) {
+            statement.setString(1, String.valueOf(userId));
+            statement.setString(2, String.valueOf(userId));
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next() && rs.getInt(1) >= 1;
+            }
         }
     }
 

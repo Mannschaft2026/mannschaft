@@ -282,5 +282,13 @@ class SupporterSelfRegistrationGuardIT extends AbstractSupporterScopeIT {
                 .count();
         assertThat(userLocks).as("申請者の users の FOR UPDATE: %s", sqls).isEqualTo(1);
         assertThat(scopeShares).as("%s の共有ロック: %s", scopeTable, sqls).isEqualTo(1);
+        // CMP-261010-1127 再検分（低）: 自己登録の取引での在籍の判定（利用者・スコープの等値）は users 行のロック前と後の 2 本（後の 1 本が 1127 の増分）。どちらも
+        // ロック読みにしない（在籍の不存在範囲のギャップロックを持ったまま INSERT しない）。1127 による増分は
+        // チーム +1（在籍の再確認。users・teams のロックは 0159 の関所から置き換え）、組織 +3（users・organizations・在籍の再確認）。
+        List<String> membershipReads = sqls.stream().map(s -> s.toLowerCase(Locale.ROOT))
+                .filter(s -> s.startsWith("select") && s.contains(" memberships ") && s.contains("scope_id=?")).toList();
+        assertThat(membershipReads).as("在籍の読み: %s", sqls).hasSize(2);
+        assertThat(membershipReads).as("在籍はロック読みしない")
+                .noneMatch(s -> s.contains("for update") || s.contains("for share") || s.contains("lock in share mode"));
     }
 }

@@ -182,6 +182,24 @@ class SupporterServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261010-1127 検分: users 行のロック後の在籍の読み直しで在籍済みなら 409 SUPPORTER_002（申請も在籍も作らない）")
+        void enrolledWhileWaitingForUserLock_conflict() {
+            given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L)).willReturn(false);
+            given(membershipService.isActiveMember(10L, ScopeType.TEAM, 20L)).willReturn(true);
+
+            assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", SupporterErrorCode.SUPPORTER_002);
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipRepository,
+                    membershipService);
+            order.verify(membershipRepository).existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L);
+            order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSelfRegistrationAllowed("TEAM", 20L, 10L);
+            order.verify(membershipService).isActiveMember(10L, ScopeType.TEAM, 20L);
+            verify(membershipService, never()).join(any());
+            verify(applicationRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("PENDING 申請が既にある → SUPPORTER_001 例外")
         void alreadyPending_throws() {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L))
