@@ -925,6 +925,7 @@
       "tags": "Etiquetas",
       "relatedPosts": "Artículos relacionados",
       "noPost": "Sin artículos",
+      "blogNotFound": "No se encontró este blog",
       "createFirst": "Escribe tu primer artículo",
       "settings": "Configuración del blog",
       "selfReview": "Autorevisión",

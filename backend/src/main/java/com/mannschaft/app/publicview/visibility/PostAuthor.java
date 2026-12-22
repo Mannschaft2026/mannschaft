@@ -11,6 +11,10 @@ package com.mannschaft.app.publicview.visibility;
  * <p>{@code avatarUrl} は閲覧者が「実アバター」を見ることが許可されるときの URL。
  * 未ログイン / 非メンバー閲覧者には汎用アバターが返るため、本フィールドは内部情報として扱う。</p>
  *
+ * <p>DB の作者列には退会者（退会受付中＝{@code users.deleted_at} あり、パージ済み＝users 行が物理削除）の孤児 ID が
+ * 残る（V104.001・F19.1 §11.1）。呼び出し側はユーザー行が引けない作者を退会者として {@code authorId=null}・
+ * スナップショット null で渡し、「退会済みユーザー」固定にする（CMP-261218-1621 AC-5。{@code PublicPostQueryService}）。</p>
+ *
  * <p>{@code fullName} は {@code users.last_name + users.first_name} の連結（本名）。
  * Phase 2 以降のメンバー以上向け本名表示で使用する。</p>
  *

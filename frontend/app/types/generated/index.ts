@@ -15781,6 +15781,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMonthlyCloseCorrectionHistory"];
+        put?: never;
+        post: operations["createMonthlyCloseCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections/{correctionId}/reversals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reverseMonthlyCloseCorrection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
         parameters: {
             query?: never;
@@ -53236,8 +53268,11 @@ export interface components {
             tags?: components["schemas"]["TagSummary"][];
         };
         BlogPostScopeDto: {
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID（投稿者が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）
+             */
+            authorId?: number | null;
             /** Format: int64 */
             organizationId?: number;
             /** @description 組織記事の組織 slug（組織記事以外・論理削除済み組織は null） */
@@ -53246,8 +53281,11 @@ export interface components {
             teamId?: number;
             /** @description チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null） */
             teamSlug: string | null;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。CMP-261218-1621）
+             */
+            userId?: number | null;
         };
         BlogPostSeriesDto: {
             /** Format: int64 */
@@ -57245,6 +57283,7 @@ export interface components {
             /** Format: int64 */
             confirmed_consumption_count?: number;
             consumed_amount?: number;
+            correction_delta_total?: number;
             /** Format: date-time */
             created_at?: string;
             /** Format: int64 */
@@ -68772,6 +68811,77 @@ export interface components {
             released_amount?: number;
             /** Format: int32 */
             released_count?: number;
+        };
+        MonthlyCloseCorrectionRequest: {
+            added_line_id?: string;
+            command_id?: string;
+            /** Format: int64 */
+            consumption_id?: number;
+            content?: string;
+            /** Format: int64 */
+            expected_revision?: number;
+            hourly_rate?: number;
+            hours?: number;
+            kind?: string;
+            line_kind?: string;
+            reason?: string;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: date */
+            work_date?: string;
+        };
+        ApiResponseShiftBudgetCorrectionView: {
+            data?: components["schemas"]["ShiftBudgetCorrectionView"];
+        };
+        ShiftBudgetCorrectionView: {
+            /** Format: int64 */
+            actor_user_id?: number;
+            /** Format: uuid */
+            added_line_id?: string;
+            after_amount?: number;
+            after_hourly_rate?: number;
+            after_hours?: number;
+            after_line_status?: string;
+            before_amount?: number;
+            before_hourly_rate?: number;
+            before_hours?: number;
+            before_line_status?: string;
+            /** Format: int64 */
+            budget_transaction_id?: number;
+            /** Format: int64 */
+            consumption_id?: number;
+            content?: string;
+            /** Format: date-time */
+            created_at?: string;
+            exact_delta?: number;
+            /** Format: uuid */
+            id?: string;
+            kind?: string;
+            line_kind?: string;
+            posted_delta?: number;
+            reason?: string;
+            /** Format: uuid */
+            reverses_correction_id?: string;
+            /** Format: int64 */
+            revision?: number;
+            /** Format: int64 */
+            shift_id?: number;
+            /** Format: int64 */
+            slot_id?: number;
+            /** Format: int64 */
+            user_id?: number;
+            /** Format: date */
+            work_date?: string;
+        };
+        MonthlyCloseReversalRequest: {
+            command_id?: string;
+            /** Format: int64 */
+            expected_revision?: number;
+            reason?: string;
         };
         AlertAcknowledgeRequest: {
             comment?: string;
@@ -84021,10 +84131,16 @@ export interface components {
             data?: components["schemas"]["UncountedShiftListResponse"];
         };
         UncountedShiftItem: {
+            add_available?: boolean;
+            hourly_rate?: number;
+            hours?: number;
+            /** Format: int64 */
+            shift_id?: number;
             /** Format: int64 */
             shift_schedule_id?: number;
             /** Format: int64 */
             slot_id?: number;
+            unavailable_reason?: string;
             /** Format: int64 */
             user_id?: number;
             /** Format: date */
@@ -84032,6 +84148,8 @@ export interface components {
         };
         UncountedShiftListResponse: {
             items?: components["schemas"]["UncountedShiftItem"][];
+            /** Format: int64 */
+            revision?: number;
         };
         ConsumptionSummaryResponse: {
             alerts?: components["schemas"]["AlertResponse"][];
@@ -84043,18 +84161,25 @@ export interface components {
             confirmed_amount?: number;
             consumed_amount?: number;
             consumption_rate?: number;
+            correction_delta_total?: number;
             flags?: string[];
             planned_amount?: number;
             remaining_amount?: number;
             status?: string;
         };
         HourlyRateConsumptionDto: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
             amount?: number;
             currency?: string;
             hourly_rate_snapshot?: number;
             hours?: number;
         };
         UserConsumptionDto: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
             amount?: number;
             currency?: string | null;
             hours?: number;
@@ -84101,6 +84226,36 @@ export interface components {
             items?: components["schemas"]["ConfirmedConsumptionItem"][];
             posted_amount?: number;
             releasable?: boolean;
+        };
+        ApiResponseShiftBudgetCorrectionHistoryView: {
+            data?: components["schemas"]["ShiftBudgetCorrectionHistoryView"];
+        };
+        ShiftBudgetCloseView: {
+            added_amount?: number;
+            /** Format: int32 */
+            added_count?: number;
+            close_actor_kind?: string;
+            /** Format: int64 */
+            close_actor_user_id?: number;
+            /** Format: date-time */
+            closed_at?: string;
+            correction_delta_total?: number;
+            original_amount?: number;
+            /** Format: int32 */
+            original_line_count?: number;
+            posted_total?: number;
+            /** Format: int64 */
+            revision?: number;
+        };
+        ShiftBudgetCorrectionHistoryView: {
+            close?: components["schemas"]["ShiftBudgetCloseView"];
+            items?: components["schemas"]["ShiftBudgetCorrectionView"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            total?: number;
         };
         ApiResponseShiftBudgetAllocationOptionsResponse: {
             data?: components["schemas"]["ShiftBudgetAllocationOptionsResponse"];
@@ -127028,6 +127183,93 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseConfirmedConsumptionReleaseResponse"];
+                };
+            };
+        };
+    };
+    listMonthlyCloseCorrectionHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionHistoryView"];
+                };
+            };
+        };
+    };
+    createMonthlyCloseCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonthlyCloseCorrectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionView"];
+                };
+            };
+        };
+    };
+    reverseMonthlyCloseCorrection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Organization-Id": number;
+            };
+            path: {
+                allocationId: number;
+                yearMonth: string;
+                correctionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonthlyCloseReversalRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftBudgetCorrectionView"];
                 };
             };
         };

@@ -47,7 +47,13 @@ public class BlogPostResponse {
     public record BlogPostScopeDto(
             Long teamId,
             Long organizationId,
+            @Schema(description = "個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。"
+                    + "退会者 = users 行なし・論理削除済み・ID 0。CMP-261218-1621）",
+                    types = {"integer", "null"}, format = "int64")
             Long userId,
+            @Schema(description = "投稿者のユーザー ID（投稿者が退会者のときは null。退会者 = users 行なし・論理削除済み・ID 0。"
+                    + "DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）",
+                    types = {"integer", "null"}, format = "int64")
             Long authorId,
             @JsonInclude(JsonInclude.Include.ALWAYS)
             @Schema(description = "チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null）",
@@ -61,6 +67,14 @@ public class BlogPostResponse {
         /** slug 未解決のスコープ（Entity からの変換直後）。slug は {@link #withSlugs} で付与する。 */
         public BlogPostScopeDto(Long teamId, Long organizationId, Long userId, Long authorId) {
             this(teamId, organizationId, userId, authorId, null, null);
+        }
+
+        /**
+         * 持ち主・投稿者のユーザー ID を差し替えた新しいインスタンスを返す（退会者の ID を null にするため。CMP-261218-1621）。
+         */
+        public BlogPostScopeDto withUserIds(Long resolvedUserId, Long resolvedAuthorId) {
+            return new BlogPostScopeDto(teamId, organizationId, resolvedUserId, resolvedAuthorId,
+                    teamSlug, organizationSlug);
         }
 
         /** チーム・組織の slug を付与した新しいインスタンスを返す。 */
