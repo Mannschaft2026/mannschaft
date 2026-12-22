@@ -12,6 +12,7 @@ import { useScopeNotFound } from '~/composables/useScopeNotFound'
  *   AC-3 成功して0件 → 空表示
  *   AC-4 成功後の再読込の失敗 → 古い行・総件数・選択を残さない。絞り込みは残す
  *   AC-5 team / organization で同じ
+ *   AC-6 一覧取得が重複したら、最後に始めた取得の結果だけを反映する
  */
 
 const { listTodos, notification } = vi.hoisted(() => ({
@@ -61,6 +62,30 @@ beforeEach(() => {
 afterEach(() => {
   useScopeNotFound().reset()
 })
+
+function deferred() {
+  let resolve!: (value: ReturnType<typeof success>) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<ReturnType<typeof success>>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** 1回目の取得が応答待ちのまま、並び順の切り替えで2回目の取得を始める */
+async function mountOverlapping(scopeType: 'team' | 'organization') {
+  const older = deferred()
+  const latest = deferred()
+  listTodos.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise)
+  const w = await mountTable(scopeType)
+  w.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'PRIORITY')
+  await flush()
+  expect(listTodos).toHaveBeenCalledTimes(2)
+  return { w, older, latest, table: () => w.findComponent({ name: 'DataTable' }) }
+}
+
+const staleRows = [{ id: 9, content: { title: 'STALE' }, assignees: [] }]
 
 describe.each(['team', 'organization'] as const)('TodoListTable の取得失敗（%s）', (scopeType) => {
   for (const status of [403, 404]) {
@@ -175,6 +200,85 @@ describe.each(['team', 'organization'] as const)('TodoListTable の取得失敗�
     expect(w.text()).toContain('TODO 1')
     // ページ送りの表示位置が取得したページと一致する
     expect(w.findComponent({ name: 'DataTable' }).props('first')).toBe(20)
+    w.unmount()
+  })
+
+  it('AC-6: 古い取得が後から 500 で失敗しても、最新の一覧と総件数と選択が残る', async () => {
+    const { w, older, latest, table } = await mountOverlapping(scopeType)
+    latest.resolve(success(todoRows, 45))
+    await flush()
+    table().vm.$emit('update:selection', todoRows)
+    await flush()
+
+    older.reject(httpError(500))
+    await flush()
+
+    expect(w.find(ERROR).exists()).toBe(false)
+    expect(w.text()).toContain('TODO 1')
+    expect(table().props('totalRecords')).toBe(45)
+    expect(w.text()).toContain('2件選択中')
+    w.unmount()
+  })
+
+  it('AC-6: 古い取得が後から成功しても、最新の一覧を上書きしない', async () => {
+    const { w, older, latest, table } = await mountOverlapping(scopeType)
+    latest.resolve(success(todoRows, 2))
+    await flush()
+
+    older.resolve(success(staleRows, 99))
+    await flush()
+
+    expect(w.text()).toContain('TODO 1')
+    expect(w.text()).not.toContain('STALE')
+    expect(table().props('totalRecords')).toBe(2)
+    w.unmount()
+  })
+
+  it('AC-6: 古い取得が後から成功しても、最新の失敗表示を消さない', async () => {
+    const { w, older, latest } = await mountOverlapping(scopeType)
+    latest.reject(httpError(500))
+    await flush()
+
+    older.resolve(success(staleRows))
+    await flush()
+
+    expect(w.find(ERROR).exists()).toBe(true)
+    // 再試行の応答待ちの間に、古い応答の行・総件数が裏から現れない
+    listTodos.mockReturnValue(new Promise(() => {}))
+    await w.get(RETRY).trigger('click')
+    await flush()
+    expect(w.text()).not.toContain('STALE')
+    expect(w.findComponent({ name: 'DataTable' }).props('totalRecords')).toBe(0)
+    w.unmount()
+  })
+
+  for (const outcome of ['成功', '失敗'] as const) {
+    it(`AC-6: 古い取得が先に${outcome}しても、最新の応答待ちの間は読み込み中のまま`, async () => {
+      const { w, older, table } = await mountOverlapping(scopeType)
+
+      if (outcome === '成功') older.resolve(success(staleRows))
+      else older.reject(httpError(500))
+      await flush()
+
+      expect(table().exists()).toBe(true)
+      expect(table().props('loading')).toBe(true)
+      expect(w.find(ERROR).exists()).toBe(false)
+      expect(w.text()).not.toContain('STALE')
+      expect(w.text()).not.toContain(EMPTY_TEXT)
+      w.unmount()
+    })
+  }
+
+  it('AC-6: 古い取得の 403 は notFound を立てず、最新の一覧を残す', async () => {
+    const { w, older, latest } = await mountOverlapping(scopeType)
+    latest.resolve(success())
+    await flush()
+
+    older.reject(httpError(403))
+    await flush()
+
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(w.text()).toContain('TODO 1')
     w.unmount()
   })
 })
