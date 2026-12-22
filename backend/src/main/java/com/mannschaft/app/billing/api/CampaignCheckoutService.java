@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
@@ -73,6 +74,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final BillingQuoteRepository quotes;
     private final BillingQuoteCalculator quoteCalculator;
     private final BillingCheckoutAccessGuard scopesGuard;
+    private final WithdrawalStateQueryService withdrawalState;
     private final BillingCheckoutCustomerRepository customers;
     private final BillingCustomerJpaRepository billingCustomers;
     private final BillingCheckoutPriceRepository sellable;
@@ -223,6 +225,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         var quote = quotes.findById(quoteId).orElseThrow(this::ineligible);
         verifyFresh(quote);
         var p = tx.execute(status -> {
+            if (!withdrawalState.lockAndIsActive(actor)) throw ineligible();
             var campaign = campaigns.findByIdForUpdate(found.getCampaignId()).orElseThrow(this::ineligible);
             var locked = purchases.findByIdForUpdate(found.getId()).orElseThrow(this::ineligible);
             if ("RESERVED".equals(locked.getStatus())) return locked;
@@ -421,6 +424,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
             var quote = quotes.findById(p.getQuoteId()).orElseThrow(this::ineligible);
             verifyFresh(quote);
             tx.executeWithoutResult(status -> {
+                if (!withdrawalState.lockAndIsActive(p.getActorId())) throw ineligible();
                 var locked = purchases.findByIdForUpdate(p.getId()).orElseThrow(this::ineligible);
                 if ("RESERVED".equals(locked.getStatus()) && clock.instant().isBefore(locked.getPayBefore())) {
                     locked.transition("CONFIRMED", clock.instant());
@@ -447,6 +451,15 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
                 : method.equals(invoice.paymentMethod()) && "succeeded".equals(invoice.paymentStatus());
         if (!collected(invoice, snap.first().total()) || !payment || invoice.paidAt() == null || !invoice.paidAt().isBefore(p.getPayBefore())
                 || !clock.instant().isBefore(snap.renewal())) return review(p, snap);
+        if (!Boolean.TRUE.equals(tx.execute(status -> withdrawalState.lockAndIsActive(p.getActorId())))) {
+            return review(p, snap);
+        }
+        try {
+            scopesGuard.check(p.getActorId(), EntitlementScopeKind.valueOf(p.getScopeKind()), p.getScopeId());
+        } catch (BusinessException ex) {
+            if (ex.getErrorCode() != EntitlementErrorCode.SCOPE_FORBIDDEN) throw ex;
+            return review(p, snap);
+        }
         var terms = snap.terms();
         var schedule = stripe.createSchedule(new CampaignStripeSchedule.Schedule(snap.customer(), method,
                 terms.price(), terms.taxRate(), snap.normalRenewal().isAfter(snap.renewal()) ? terms.coupon() : null,
