@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { test } from '@playwright/test'
-import type { Browser, BrowserContext, Page } from '@playwright/test'
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test'
 import {
   API, FE, RUN, apiAs, createActor, createOrg, createTeam, expect, gotoAndHydrate, joinAsMember, must, openAs,
   readAssets, refreshActorToken, sql, type Actor, type Scope,
@@ -58,6 +58,9 @@ async function sessionOf(browser: Browser, actor: Actor): Promise<Page> {
   sessions.set(actor.email, { context, page })
   return page
 }
+
+/** createActor が登録する姓名。 */
+const fullName = (actor: Actor) => `検証 ${actor.label}`
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(EVID_DIR, `${name}.png`), fullPage: true })
@@ -267,8 +270,10 @@ test('B-2: 切替 OFF の DEPUTY・MEMBER・他チーム ADMIN・SYSTEM_ADMIN �
     expect(screen, `${label}: 時給が画面に出ない`).not.toContain('円/h')
     expect(received, `${label}: 時給が応答に出ない`).not.toContain('"hourlyRate"')
     for (const other of [W.admin, W.depMng, W.depView, W.member].filter((a) => a.id !== actor.id)) {
-      expect(screen, `${label}: 氏名が画面に出ない`).not.toContain(other.nickname)
-      expect(received, `${label}: 氏名が応答に出ない`).not.toContain(other.nickname)
+      for (const shown of [other.nickname, fullName(other)]) {
+        expect(screen, `${label}: 氏名が画面に出ない`).not.toContain(shown)
+        expect(received, `${label}: 氏名が応答に出ない`).not.toContain(shown)
+      }
     }
     await shot(page, `b3-${label}`)
 
@@ -287,7 +292,8 @@ test('C: 委員会詳細。委員長は全表示、名前のみ公開の非委�
   await gotoAndHydrate(chair, `/committees/${W.nameOnly.id}`)
   await expect(chair.getByText(W.nameOnly.name).first()).toBeVisible({ timeout: 60_000 })
   await expect(chair.getByTestId('committee-detail-status')).toHaveText('活動中')
-  await expect(chair.getByTestId('committee-detail-members')).toContainText(W.chair.nickname)
+  // 委員一覧はニックネームではなく姓名を出す
+  await expect(chair.getByTestId('committee-detail-members')).toContainText(fullName(W.chair))
   await expect(chair.getByTestId('committee-edit-open')).toBeVisible()
   await shot(chair, 'c1-chair')
 
@@ -385,6 +391,24 @@ test('D-2: 委員会詳細の 500 は汎用エラー＋再試行で、再試行�
   await expect(state).toHaveCount(0)
 })
 
+/** 要素の文字が何行に折り返されたかを実測する（文字の描画矩形の縦位置の種類数）。 */
+async function expectSingleLine(target: Locator, label: string) {
+  const lines = await target.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const centers: number[] = []
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const rect of range.getClientRects()) {
+        const center = rect.top + rect.height / 2
+        if (rect.width > 0 && !centers.some((c) => Math.abs(c - center) < rect.height / 2)) centers.push(center)
+      }
+    }
+    return centers.length
+  })
+  expect.soft(lines, `${label} は 1 行に収まる`).toBe(1)
+}
+
 test('E: スマホ幅 390x844 でも適用開始前の表示が読め、ページが横に溢れない', async ({ browser }) => {
   const page = await sessionOf(browser, W.admin)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -395,6 +419,15 @@ test('E: スマホ幅 390x844 でも適用開始前の表示が読め、ペー�
     const [scrollWidth, innerWidth] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
     expect(scrollWidth, `横溢れ scrollWidth=${scrollWidth} innerWidth=${innerWidth}`).toBeLessThanOrEqual(innerWidth! + 1)
     await shot(page, 'e1-mobile')
+    const member = rowOf(page, W.member)
+    const table = page.getByTestId('hourly-rate-table')
+    await expectSingleLine(member.getByTestId('hourly-rate-upcoming').locator('.p-tag'), '適用開始前タグ')
+    await expectSingleLine(member.getByTestId('hourly-rate-upcoming').locator(':scope > span:last-child'), '適用開始前の金額')
+    await expectSingleLine(member.getByTestId('hourly-rate-upcoming-from'), '適用開始前の開始日')
+    await expectSingleLine(rowOf(page, W.admin).getByTestId('hourly-rate-unset'), '未設定タグ')
+    await expectSingleLine(rowOf(page, W.depMng).getByTestId('hourly-rate-value'), '現在の金額')
+    await expectSingleLine(rowOf(page, W.depMng).locator('td').nth(2), '現在の開始日')
+    await expectSingleLine(table.locator('thead th').filter({ hasText: '適用開始日' }), '見出し「適用開始日」')
     await rowOf(page, W.member).getByTestId('hourly-rate-upcoming-from').scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(EVID_DIR, 'e2-mobile-row.png') })
   } finally {
