@@ -1,19 +1,21 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { defineComponent, nextTick } from 'vue'
+import type { MembershipApprovalPreview } from '~/types/membershipSubscription'
 
 /**
  * F08.9 P5 加入ページ pages/payments/subscribe/[itemId].vue のフロー UT。
  *
  * 検証観点:
- *   SUB-001: 受益者=自分（既定）で次へ → createSetupIntent が呼ばれ card ステップへ
- *   SUB-002: カード success → confirmPaymentMethod → subscribe の順で呼ばれ完了ステップへ
+ *   SUB-001: 受益者=自分（既定）で次へ → カード登録の本人確認 → createSetupIntent → カード欄
+ *   SUB-002: カード success → confirmPaymentMethod → 加入の本人確認 → subscribe → 完了
  *   SUB-003: subscribe を呼ぶ body は beneficiaryUserId=自分・idempotencyKey 付き
  *   SUB-004: 後見下の子を選んで加入 → beneficiaryUserId=子 ID で subscribe
- *   SUB-005: 409 ALREADY_EXISTS → errorAlreadyExists 文言を表示し card ステップへ戻る
+ *   SUB-005: 409 ALREADY_EXISTS → errorAlreadyExists 文言を表示し確定画面に留まる
  *   SUB-006: 409 NOT_RECURRING → errorNotRecurring 文言にマップ
- *   SUB-007: 3DS 復帰（setup_intent_client_secret クエリ・succeeded）→ confirm→subscribe 続行
+ *   SUB-007: 3DS 復帰（setup_intent_client_secret クエリ・succeeded）→ confirm → 加入の本人確認 → subscribe 続行
  *   SUB-008: 3DS 復帰で router.replace によりクエリが除去される（secret を残さない）
  *   SUB-010: router.replace が reject しても加入が完了し console.warn が呼ばれる
  *   SUB-011: 3DS 復帰クエリの beneficiaryUserId が switchableChildren に無い → finalizeSubscription 呼ばれず・受益者ステップ表示・warn
@@ -44,6 +46,23 @@ vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
     skipSubscription: vi.fn(),
     resumeSubscription: vi.fn(),
   }),
+}))
+
+const cardApprovalId = 'card-approval-1'
+const subscriptionApprovalId = 'subscription-approval-1'
+const mockPrepareApproval = vi.fn()
+const mockSendApprovalEmail = vi.fn()
+const mockVerifyApprovalEmail = vi.fn()
+vi.mock('~/composables/usePaymentApprovalChallenges', () => ({
+  usePaymentApprovalChallenges: (base: string | (() => string), payload: () => object) => {
+    const path = () => typeof base === 'function' ? base() : base
+    return {
+      passkeyAvailable: { value: false },
+      prepare: () => mockPrepareApproval(path(), payload()),
+      sendEmail: (id: string) => mockSendApprovalEmail(path(), id),
+      verifyEmail: (id: string, code: string) => mockVerifyApprovalEmail(path(), id, code),
+    }
+  },
 }))
 
 const mockGetPaymentItemById = vi.fn()
@@ -129,12 +148,33 @@ function mountWith(routeQuery: Record<string, string> = {}) {
   routeState.params = { itemId: '7' }
   routeState.query = { ...routeQuery }
   return mountSuspended(SubscribePage, {
-    global: { stubs: { StripePaymentForm: StripePaymentFormStub } },
+    global: {
+      stubs: {
+        StripePaymentForm: StripePaymentFormStub,
+        Dialog: { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' },
+      },
+    },
   })
 }
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  mockPrepareApproval.mockReset().mockImplementation(async (path: string, payload: { beneficiaryUserId?: number }) => {
+    if (path === '/api/v1/me/payment-methods/setup-intent/approvals') return { data: { approvalId: cardApprovalId } }
+    const quote: MembershipApprovalPreview = {
+      transactionId: subscriptionApprovalId,
+      itemId: 7,
+      itemName: '年会費',
+      beneficiaryUserId: payload.beneficiaryUserId ?? 42,
+      amount: 1000,
+      currency: 'JPY',
+      interval: 'MONTHLY',
+      nextChargeAt: '2027-01-01T00:00:00Z',
+    }
+    return { data: quote }
+  })
+  mockSendApprovalEmail.mockReset().mockResolvedValue(undefined)
+  mockVerifyApprovalEmail.mockReset().mockResolvedValue(true)
   mockCreateSetupIntent.mockReset()
   mockConfirmPaymentMethod.mockReset()
   mockSubscribe.mockReset()
@@ -153,10 +193,11 @@ beforeEach(() => {
 })
 
 /** subscribe 呼び出しの body（型安全に取り出すためのヘルパー）。 */
-function subscribeBody(callIndex = 0): { beneficiaryUserId: number; idempotencyKey?: string } {
+function subscribeBody(callIndex = 0): { beneficiaryUserId: number; idempotencyKey?: string; transactionId: string } {
   return mockSubscribe.mock.calls[callIndex]![1] as {
     beneficiaryUserId: number
     idempotencyKey?: string
+    transactionId: string
   }
 }
 
@@ -175,8 +216,24 @@ async function clickNext(wrapper: Wrapper): Promise<void> {
   await flush()
 }
 
-function emitCardSuccess(wrapper: Wrapper, pm: string): void {
-  wrapper.findComponent(StripePaymentFormStub).vm.$emit('success', pm)
+async function approveByEmail(wrapper: Wrapper) {
+  await wrapper.get('[role="dialog"] [data-testid="email"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('#purchase-reauth-code').setValue('123456')
+  await wrapper.get('[role="dialog"] form').trigger('submit')
+  await flushPromises()
+}
+
+async function openCardStep(wrapper: Wrapper) {
+  await clickNext(wrapper)
+  await approveByEmail(wrapper)
+}
+
+async function confirmCardAndApproveSubscription(wrapper: Wrapper) {
+  wrapper.findComponent(StripePaymentFormStub).vm.$emit('success')
+  await flushPromises()
+  expect(mockSubscribe).not.toHaveBeenCalled()
+  await approveByEmail(wrapper)
 }
 
 function errorText(wrapper: Wrapper): string {
@@ -184,26 +241,28 @@ function errorText(wrapper: Wrapper): string {
 }
 
 describe('pages/payments/subscribe/[itemId].vue', () => {
-  it('SUB-001: 受益者=自分（既定）で次へ → createSetupIntent → card ステップ', async () => {
+  it('SUB-001: 次へ → カード登録の本人確認 → createSetupIntent → カード欄', async () => {
     const wrapper = await mountWith()
     await flush()
 
     await clickNext(wrapper)
 
-    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
+    expect(mockCreateSetupIntent).not.toHaveBeenCalled()
+    await approveByEmail(wrapper)
+
+    expect(mockCreateSetupIntent).toHaveBeenCalledExactlyOnceWith(cardApprovalId)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
   })
 
-  it('SUB-002/003: card success → confirm → subscribe の順・body は自分 ID＋idempotencyKey', async () => {
+  it('SUB-002/003: カードの確認 → 加入の本人確認 → 本人ID・冪等キー・承認IDを送る', async () => {
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
+    await openCardStep(wrapper)
 
-    // StripePaymentForm が success を emit（3DS 不要カードの非リダイレクト成功）。
-    emitCardSuccess(wrapper, 'pm_card_1')
-    await flush()
+    // Stripeの確認後も、加入用の再認証が済むまでは購入しない。
+    await confirmCardAndApproveSubscription(wrapper)
 
-    expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ paymentMethodId: 'pm_card_1' })
+    expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ setupIntentId: 'seti_1' })
     expect(mockSubscribe).toHaveBeenCalledTimes(1)
     // 呼び出し順: confirm が subscribe より前。
     expect(mockConfirmPaymentMethod.mock.invocationCallOrder[0]!)
@@ -212,6 +271,11 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
     expect(mockSubscribe.mock.calls[0]![0]).toBe(7)
     const body = subscribeBody()
     expect(body.beneficiaryUserId).toBe(42)
+    expect(body.transactionId).toBe(subscriptionApprovalId)
+    expect(mockVerifyApprovalEmail.mock.calls).toEqual([
+      ['/api/v1/me/payment-methods/setup-intent/approvals', cardApprovalId, '123456'],
+      ['/api/v1/payment-items/7/subscribe/approvals', subscriptionApprovalId, '123456'],
+    ])
     expect(typeof body.idempotencyKey).toBe('string')
     expect((body.idempotencyKey ?? '').length).toBeGreaterThan(0)
 
@@ -235,38 +299,37 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
     await radios[1]!.setValue()
     await flush()
 
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_card_2')
-    await flush()
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(subscribeBody().beneficiaryUserId).toBe(99)
   })
 
-  it('SUB-005: 409 ALREADY_EXISTS → errorAlreadyExists 文言を表示し card へ戻る', async () => {
+  it('SUB-005: 409 ALREADY_EXISTS → errorAlreadyExists 文言を表示し確定画面に留まる', async () => {
     mockSubscribe.mockRejectedValue({ data: { error: { code: 'MEMBERSHIP_BILLING_021' } } })
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_card_3')
-    await flush()
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toContain('An active recurring payment already exists')
-    // card ステップに戻り再試行できる（SetupIntent 再作成）。
-    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
+    // 同じ加入の試行を続けるため、完了済みのカード登録は繰り返さない。
+    expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="subscribe-next"]').exists()).toBe(false)
+    expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
   })
 
   it('SUB-006: 409 NOT_RECURRING → errorNotRecurring 文言にマップ', async () => {
     mockSubscribe.mockRejectedValue({ data: { error: { code: 'MEMBERSHIP_BILLING_019' } } })
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_card_4')
-    await flush()
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toContain('This fee does not support recurring payments')
   })
 
-  it('SUB-007/008: 3DS 復帰（succeeded）→ confirm→subscribe 続行・既存 SetupIntent を retrieve', async () => {
+  it('SUB-007/008: 3DS 復帰（succeeded）→ confirm → 加入の本人確認 → subscribe 続行・既存 SetupIntent を retrieve', async () => {
     mockRetrieveSetupIntent.mockResolvedValue({
       status: 'ok',
       setupIntent: { id: 'seti_1', status: 'succeeded', payment_method: 'pm_3ds' },
@@ -279,7 +342,9 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
     await flush(10)
 
     expect(mockRetrieveSetupIntent).toHaveBeenCalledWith('seti_secret_3ds')
-    expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ paymentMethodId: 'pm_3ds' })
+    expect(mockConfirmPaymentMethod).toHaveBeenCalledWith({ setupIntentId: 'seti_1' })
+    expect(mockSubscribe).not.toHaveBeenCalled()
+    await approveByEmail(wrapper)
     expect(mockSubscribe).toHaveBeenCalledTimes(1)
     expect(subscribeBody().beneficiaryUserId).toBe(42)
 
@@ -331,6 +396,8 @@ describe('pages/payments/subscribe/[itemId].vue', () => {
     })
     await flush(10)
 
+    expect(mockSubscribe).not.toHaveBeenCalled()
+    await approveByEmail(wrapper)
     // replace 失敗でも加入フローが継続し完了ステップが表示される。
     expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
     expect(mockSubscribe).toHaveBeenCalledTimes(1)
@@ -487,9 +554,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(wrapper.find('[data-testid="subscribe-error"]').exists()).toBe(false)
     expect(mockListSwitchableChildren).toHaveBeenCalledTimes(1)
 
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_ok')
-    await flush()
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(subscribeBody().beneficiaryUserId).toBe(42)
     expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
@@ -509,9 +575,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     expect(radios.length).toBe(2)
     await radios[1]!.setValue()
     await flush()
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_guardian')
-    await flush()
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(subscribeBody().beneficiaryUserId).toBe(99)
     expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
@@ -521,9 +586,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     mockSubscribe.mockRejectedValue(apiError(404, 'PAYMENT_001'))
     const wrapper = await mountWith()
     await flush(10)
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_x')
-    await flush(10)
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toContain('This fee could not be found, or it is not available to you')
   })
@@ -532,9 +596,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     mockSubscribe.mockRejectedValue(apiError(403, 'MEMBERSHIP_BILLING_001'))
     const wrapper = await mountWith()
     await flush(10)
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_y')
-    await flush(10)
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toContain('You are not authorized to pay for this member')
   })
@@ -576,9 +639,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     })
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_card_end')
-    await flush(10)
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toMatch(/ends on .*2026.*subscribe again/)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
@@ -598,9 +660,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
-    emitCardSuccess(wrapper, 'pm_card_end2')
-    await flush(10)
+    await openCardStep(wrapper)
+    await confirmCardAndApproveSubscription(wrapper)
 
     expect(errorText(wrapper)).toContain('end of the billing period')
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(false)
@@ -635,7 +696,7 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     })
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
+    await openCardStep(wrapper)
     expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
   })
@@ -673,7 +734,7 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     })
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
+    await openCardStep(wrapper)
     expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
   })
@@ -683,7 +744,7 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = await mountWith()
     await flush()
-    await clickNext(wrapper)
+    await openCardStep(wrapper)
     expect(mockCreateSetupIntent).toHaveBeenCalledTimes(1)
     expect(wrapper.findComponent(StripePaymentFormStub).exists()).toBe(true)
     warnSpy.mockRestore()
@@ -711,6 +772,8 @@ describe('CMP-261202-0850 受益者スコープ所属チェック（FE）', () =
     await wrapper.find('[data-testid="subscribe-retry"]').trigger('click')
     await flush(15)
 
+    expect(mockSubscribe).not.toHaveBeenCalled()
+    await approveByEmail(wrapper)
     expect(mockSubscribe).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="subscribe-done"]').exists()).toBe(true)
     warnSpy.mockRestore()
