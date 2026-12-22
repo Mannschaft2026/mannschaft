@@ -33,12 +33,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>順序づけ（sleep を使わない）: 別の取引でスコープ行を排他に握り、自己登録を「users 行を取った後・スコープ行の手前」で止める
  * （{@code performance_schema.data_lock_waits} でスコープ行の待ちを観測）。続けて却下を走らせ、却下が申請者の users 行の
  * ロック待ちに入ったことを観測してから、スコープ行を放す。各スコープ {@value #REPEAT} 回繰り返す。</p>
+ *
+ * <p>逆順（第4回検分）: 却下が先に申請者の users 行を取って REJECTED にし、コミットの手前で止まる。その間に自己登録を走らせ、
+ * 事前確認を通って申請者の users 行のロック待ちに入ったことを観測してから却下をコミットする。自己登録の重複判定は
+ * 一意制約と同じ単位（ステータスを問わない）なので、REJECTED の行を見て 409 {@code SUPPORTER_001}（自動承認 ON なら申請を
+ * 作らないので 201）。</p>
+ *
+ * <p>注: 試験の DB は {@code ddl-auto=create}（エンティティから作る）で、本番の一意制約 {@code uq_supporter_app} が無い。
+ * 本番で 500（一意制約違反）になる誤りは、ここでは申請が 2 件できることとして現れる（申請 1 件の表明で検出する）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261010-1127 第3回検分: 自己登録と申請の却下の競合は 409 SUPPORTER_001 で、500 にならない")
 class SupporterSelfRegistrationRejectRaceIT extends AbstractSupporterScopeIT {
 
     static final int REPEAT = 5;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.mannschaft.app.supporter.service.SupporterService supporterService;
 
     @ParameterizedTest
     @EnumSource(Scope.class)
@@ -75,6 +86,53 @@ class SupporterSelfRegistrationRejectRaceIT extends AbstractSupporterScopeIT {
             assertThat(applications(scope, applicant, "REJECTED")).isEqualTo(1);
             assertThat(activeMemberships(scope, applicant)).isZero();
         }
+    }
+
+    @ParameterizedTest(name = "{0} autoApprove={1}")
+    @org.junit.jupiter.params.provider.MethodSource("scopesAndAutoApprove")
+    @DisplayName("却下が先に users 行を取り REJECTED をコミットした後に users 行を取った自己登録は、自動承認 OFF なら 409 SUPPORTER_001"
+            + "（申請は REJECTED の 1 件のまま）、ON なら 201 で在籍 1 件。どちらも 500 にならない")
+    void 却下が先なら自己登録は500にならない(Scope scope, boolean autoApprove) throws Exception {
+        setAutoApprove(scope, autoApprove);
+        String base = "/api/v1/" + scope.path() + "/" + fixture.slug(scope);
+        for (int i = 0; i < REPEAT; i++) {
+            Long applicant = newUser();
+            Long applicationId = insertPending(scope, applicant);
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            // 却下を取引の中で済ませ（users 行 → 申請を REJECTED）、コミットの手前で止める。
+            Future<Object> reject = holdInTransaction(() -> {
+                supporterService.reject(applicationId, scope.name(), fixture.scopeId(scope));
+                return null;
+            }, held, release);
+            try {
+                assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+                // 自己登録は事前確認（在籍なし）を通り、申請者の users 行で却下のコミットを待つ。
+                Future<Resp> registration = async(() -> performAs(post(base + "/follow"), applicant));
+                awaitUsersRowLockWait(applicant, registration);
+                release.countDown();
+                assertThat(errorCodeOf(reject)).as("%s 回目 %d 却下", scope, i).isNull();
+                Resp registered = registration.get(60, TimeUnit.SECONDS);
+                if (autoApprove) {
+                    assertThat(registered.status()).as("%s 回目 %d 自己登録 %s", scope, i, registered).isEqualTo(201);
+                    assertThat(activeMemberships(scope, applicant)).isEqualTo(1);
+                } else {
+                    assertThat(registered.status()).as("%s 回目 %d 自己登録 %s", scope, i, registered).isEqualTo(409);
+                    assertThat(registered.code()).isEqualTo("SUPPORTER_001");
+                    assertThat(activeMemberships(scope, applicant)).isZero();
+                }
+            } finally {
+                release.countDown();
+            }
+            assertThat(allApplications(scope, applicant)).as("%s 回目 %d 申請", scope, i).isEqualTo(1);
+            assertThat(applications(scope, applicant, "REJECTED")).isEqualTo(1);
+        }
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> scopesAndAutoApprove() {
+        return java.util.stream.Stream.of(Scope.values()).flatMap(scope -> java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(scope, false),
+                org.junit.jupiter.params.provider.Arguments.of(scope, true)));
     }
 
     /** 申請者の users 行のロックを待つ取引が 1 本以上になるまで待つ（相手が先に終わったら失敗）。 */

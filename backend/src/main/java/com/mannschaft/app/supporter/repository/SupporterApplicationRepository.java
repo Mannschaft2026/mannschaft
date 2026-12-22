@@ -54,6 +54,12 @@ public interface SupporterApplicationRepository extends JpaRepository<SupporterA
     java.util.List<SupporterApplicationEntity> findAllByIdInAndScopeTypeAndScopeId(
             java.util.Collection<Long> ids, String scopeType, Long scopeId);
 
+    /**
+     * スコープとユーザーの申請行がステータスを問わず存在するか（一意制約 {@code uq_supporter_app (scope_type, scope_id, user_id)}
+     * と同じ単位。自己登録が申請を INSERT してよいかの判定に使う）。
+     */
+    boolean existsByScopeTypeAndScopeIdAndUserId(String scopeType, Long scopeId, Long userId);
+
     /** ユーザーがPEND申請中かどうか確認 */
     boolean existsByScopeTypeAndScopeIdAndUserIdAndStatus(
             String scopeType, Long scopeId, Long userId, SupporterApplicationStatus status);

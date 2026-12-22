@@ -127,8 +127,12 @@ public class SupporterService {
         }
         else {
             // 手動承認: PENDING 申請を作成
-            boolean alreadyApplied = applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    scopeType, scopeId, userId, SupporterApplicationStatus.PENDING);
+            // 重複の判定は一意制約 uq_supporter_app (scope_type, scope_id, user_id) と同じ単位で、ステータスを問わず既存の
+            // 申請行を見る（CMP-261010-1127 第4回検分）。PENDING なら従来どおり 409 SUPPORTER_001。PENDING 以外
+            // （REJECTED・APPROVED）の行が残っている場合も、INSERT が一意制約違反で 500 にならないよう 409 SUPPORTER_001 にする
+            // （却下・承認後の再申請をどう扱うかは未決。ここで再申請を許可しない）。users 行のロック後の READ COMMITTED の読みなので、
+            // 却下（users → 申請）が先にコミットした REJECTED も見える。
+            boolean alreadyApplied = applicationRepository.existsByScopeTypeAndScopeIdAndUserId(scopeType, scopeId, userId);
             if (alreadyApplied) {
                 throw new BusinessException(SupporterErrorCode.SUPPORTER_001);
             }

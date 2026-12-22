@@ -128,8 +128,7 @@ class SupporterServiceTest {
                     .willReturn(false);
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(false)));
-            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    "TEAM", 20L, 10L, SupporterApplicationStatus.PENDING)).willReturn(false);
+            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserId("TEAM", 20L, 10L)).willReturn(false);
             given(applicationRepository.save(any(SupporterApplicationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
 
@@ -200,14 +199,13 @@ class SupporterServiceTest {
         }
 
         @Test
-        @DisplayName("PENDING 申請が既にある → SUPPORTER_001 例外")
+        @DisplayName("申請行が既にある（CMP-261010-1127 以降はステータスを問わない）→ SUPPORTER_001 例外")
         void alreadyPending_throws() {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.TEAM, 20L))
                     .willReturn(false);
             given(settingsRepository.findByScopeTypeAndScopeId("TEAM", 20L))
                     .willReturn(Optional.of(settingsEntity(false)));
-            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserIdAndStatus(
-                    "TEAM", 20L, 10L, SupporterApplicationStatus.PENDING)).willReturn(true);
+            given(applicationRepository.existsByScopeTypeAndScopeIdAndUserId("TEAM", 20L, 10L)).willReturn(true);
 
             assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "TEAM", 20L)))
                     .isInstanceOf(BusinessException.class)
