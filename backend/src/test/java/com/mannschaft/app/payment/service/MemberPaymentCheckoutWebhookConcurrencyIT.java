@@ -11,11 +11,14 @@ import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.tournament.fee.TournamentTeamFeeAccessService;
 import com.mannschaft.app.tournament.fee.TournamentFeeTargetScope;
 import com.mannschaft.app.tournament.fee.TournamentTeamFeeAttemptService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
@@ -23,9 +26,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Checkout 完了と期限切れが並行しても、後から CANCELLED が PAID を上書きしない。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -35,14 +41,22 @@ class MemberPaymentCheckoutWebhookConcurrencyIT extends AbstractMySqlIntegration
     @Autowired PaymentItemRepository items;
     @Autowired TournamentTeamFeeAttemptService teamAttempts;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
+    @PersistenceContext EntityManager entityManager;
     private Long itemId;
     private Long paymentId;
     private UUID teamApprovalId;
+
+    @BeforeEach void seedPayer() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(
+                tx -> MembershipTestHelper.insertActiveUser(entityManager, 100022L));
+    }
 
     @AfterEach void clean() {
         if (teamApprovalId != null) jdbc.update("DELETE FROM tournament_team_fee_approval_attempts WHERE approval_id = ?", teamApprovalId.toString());
         if (paymentId != null) payments.deleteById(paymentId);
         if (itemId != null) items.deleteById(itemId);
+        jdbc.update("DELETE FROM users WHERE id = ?", 100022L);
     }
 
     @Test void チームcheckoutのsession保存と早着webhookはPAIDを保持する() throws Exception {
