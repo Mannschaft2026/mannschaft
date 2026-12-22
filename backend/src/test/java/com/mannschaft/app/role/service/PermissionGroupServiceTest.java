@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Answers;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -48,11 +49,38 @@ import static org.mockito.Mockito.*;
 @DisplayName("PermissionGroupService 単体テスト")
 class PermissionGroupServiceTest {
 
-    @Mock
-    private PermissionGroupRepository permissionGroupRepository;
+    /**
+     * 陣 A4-7 T3a: 割当系はスコープのグループ ID を射影（findIdsByTeamId/OrganizationId）で取る。
+     * 既存試験の findByTeamId/OrganizationId のスタブをそのまま使えるよう、射影は委譲の既定メソッドで実呼び出しする。
+     * {@code reset} 後も既定の Answer は残るので、拒否型試験（Z-A PR3 の固定対象）の本体と @BeforeEach を変えずに済む。
+     */
+    @Mock(answer = Answers.CALLS_REAL_METHODS)
+    private DelegatingPermissionGroupRepository permissionGroupRepository;
 
-    @Mock
-    private PermissionGroupPermissionRepository permissionGroupPermissionRepository;
+    /** 陣 A4-7 T3a: 割当系は権限の紐付けを findByGroupIdIn でまとめて取る。既存試験の findByGroupId のスタブへ委譲する（理由は上と同じ）。 */
+    @Mock(answer = Answers.CALLS_REAL_METHODS)
+    private DelegatingPermissionGroupPermissionRepository permissionGroupPermissionRepository;
+
+    /** 射影を Entity 取得のスタブへ委譲する試験用の型（抽象メソッドは CALLS_REAL_METHODS でも既定値を返す）。 */
+    interface DelegatingPermissionGroupRepository extends PermissionGroupRepository {
+        @Override
+        default List<Long> findIdsByTeamId(Long teamId) {
+            return findByTeamId(teamId).stream().map(PermissionGroupEntity::getId).toList();
+        }
+
+        @Override
+        default List<Long> findIdsByOrganizationId(Long organizationId) {
+            return findByOrganizationId(organizationId).stream().map(PermissionGroupEntity::getId).toList();
+        }
+    }
+
+    /** findByGroupIdIn を findByGroupId のスタブへ委譲する試験用の型。 */
+    interface DelegatingPermissionGroupPermissionRepository extends PermissionGroupPermissionRepository {
+        @Override
+        default List<PermissionGroupPermissionEntity> findByGroupIdIn(java.util.Collection<Long> groupIds) {
+            return groupIds.stream().flatMap(id -> findByGroupId(id).stream()).toList();
+        }
+    }
 
     @Mock
     private PermissionRepository permissionRepository;
@@ -81,8 +109,6 @@ class PermissionGroupServiceTest {
 
     @BeforeEach
     void stubPessimisticGroupLocks() {
-        lenient().when(extendedScopeView.isClosed()).thenReturn(false);
-        lenient().when(extendedScopeView.current()).thenReturn(ExtendedScopeView.Mode.OPEN);
         lenient().when(userRowLockService.lock(anyLong()))
                 .thenReturn(UserRowLockService.UserState.ACTIVE);
         lenient().when(userRowLockService.lockAll(anyLong(), anyLong()))
@@ -105,22 +131,6 @@ class PermissionGroupServiceTest {
         lenient().when(permissionGroupRepository.findByIdInForUpdateOrderByIdAsc(anyList()))
                 .thenAnswer(invocation -> ((List<Long>) invocation.getArgument(0)).stream()
                         .map(id -> createGroupEntity(id, "locked-" + id)).toList());
-        delegateFindByGroupIdInToFindByGroupId();
-        // 割当系はスコープのグループ ID を射影で取る（Entity を先に載せない）。既存試験の findByTeamId/OrganizationId のスタブを流用する。
-        lenient().when(permissionGroupRepository.findIdsByTeamId(anyLong()))
-                .thenAnswer(invocation -> permissionGroupRepository.findByTeamId(invocation.getArgument(0)).stream()
-                        .map(PermissionGroupEntity::getId).toList());
-        lenient().when(permissionGroupRepository.findIdsByOrganizationId(anyLong()))
-                .thenAnswer(invocation -> permissionGroupRepository.findByOrganizationId(invocation.getArgument(0)).stream()
-                        .map(PermissionGroupEntity::getId).toList());
-    }
-
-    /** 割当系は権限の紐付けを findByGroupIdIn でまとめて取る。既存試験の findByGroupId のスタブを流用する（reset 後も呼び直す）。 */
-    @SuppressWarnings("unchecked")
-    private void delegateFindByGroupIdInToFindByGroupId() {
-        lenient().when(permissionGroupPermissionRepository.findByGroupIdIn(anyCollection()))
-                .thenAnswer(invocation -> ((java.util.Collection<Long>) invocation.getArgument(0)).stream()
-                        .flatMap(id -> permissionGroupPermissionRepository.findByGroupId(id).stream()).toList());
     }
 
     // ========================================
@@ -622,9 +632,11 @@ class PermissionGroupServiceTest {
                     createGroupEntity(GROUP_ID, "A"), createGroupEntity(otherGroupId, "B")));
             given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
                     UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
-            given(permissionGroupPermissionRepository.findByGroupIdIn(anyCollection())).willReturn(List.of(
+            // 委譲の既定メソッドを実呼び出ししないよう doReturn で上書きする。
+            doReturn(List.of(
                     PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_1).build(),
-                    PermissionGroupPermissionEntity.builder().groupId(otherGroupId).permissionId(PERM_ID_2).build()));
+                    PermissionGroupPermissionEntity.builder().groupId(otherGroupId).permissionId(PERM_ID_2).build()))
+                    .when(permissionGroupPermissionRepository).findByGroupIdIn(anyCollection());
 
             permissionGroupService.assignUserPermissionGroups(USER_ID, SCOPE_ID, "TEAM",
                     new UserPermissionGroupAssignRequest(List.of(GROUP_ID, otherGroupId)), CREATED_BY);
@@ -886,7 +898,6 @@ class PermissionGroupServiceTest {
                 .isInstanceOf(BusinessException.class);
         // 敏感→通常（置換）
         reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
-        delegateFindByGroupIdInToFindByGroupId();
         given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup, normalGroup));
         given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
                 UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
@@ -905,7 +916,6 @@ class PermissionGroupServiceTest {
                 .isInstanceOf(BusinessException.class);
         // 敏感→空集合（解除）
         reset(userPermissionGroupRepository, permissionGroupPermissionRepository, permissionRepository);
-        delegateFindByGroupIdInToFindByGroupId();
         given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(sensitiveGroup));
         given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
                 UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));

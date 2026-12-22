@@ -41,7 +41,7 @@ class MemberDefaultPermissionServiceTest {
     @Mock private TeamRolePermissionRepository teamRolePermissionRepository;
     @Mock private RolePermissionCacheGenerationService cacheGenerationService;
     @Mock private AccessControlService accessControlService;
-    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。本試験は開放状態（3 件の完全指定）を明示する。閉鎖中は S5b の IT が扱う。 */
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。未スタブの isClosed() は false（開放状態）。拒否型試験（Z-A PR3 の固定対象）の指紋に入る @BeforeEach は変えない。閉鎖中は S5b の IT が扱う。 */
     @Mock private ExtendedScopeView extendedScopeView;
     @InjectMocks private MemberDefaultPermissionService service;
 
@@ -50,8 +50,6 @@ class MemberDefaultPermissionServiceTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(extendedScopeView.isClosed()).thenReturn(false);
-        lenient().when(extendedScopeView.current()).thenReturn(ExtendedScopeView.Mode.OPEN);
         memberRole = RoleEntity.builder().id(10L).name("MEMBER").priority(4).build();
         permissions = List.of(
                 permission(1L, "MANAGE_SCHEDULES"),

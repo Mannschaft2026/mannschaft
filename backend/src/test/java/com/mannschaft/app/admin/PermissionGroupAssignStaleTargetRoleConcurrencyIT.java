@@ -3,14 +3,15 @@ package com.mannschaft.app.admin;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.AbstractPermissionScopeIT;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
+import org.springframework.aop.framework.Advised;
+import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -25,8 +26,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -38,6 +37,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 管理中の Entity を更新せず、変更前の対象ロールで検証が通ってしまう。ここでは、ロックのクエリの直前で割当を止め、その間に
  * 対象ロールを DEPUTY_ADMIN → MEMBER に変えてコミットし、再開した割当が最新の対象ロールで 404 {@code ROLE_006} になり、
  * 割当が作られないことを確かめる。2 本の取引がそれぞれコミットする必要があるので、テスト用の取引を使わず、作ったデータは最後に消す。</p>
+ *
+ * <p>割当を止めるのに {@code @MockitoSpyBean} を使うと構成キー（テストコンテキスト）が 1 つ増える（規約 31 のラチェット）。
+ * そこで Repository の実 proxy の先頭に一時 advisor を足し、ロックのクエリの直前で 1 回だけ待たせる。</p>
  */
 @DisplayName("割当のロック前に対象ロールが変わった場合（A4-7 T3a）")
 class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissionScopeIT {
@@ -45,8 +47,11 @@ class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissi
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    @MockitoSpyBean
+    @Autowired
     private PermissionGroupRepository permissionGroupRepository;
+
+    private Advised repositoryProxy;
+    private DefaultPointcutAdvisor lockGate;
 
     private TransactionTemplate tx;
     private final long[] ids = new long[3];
@@ -67,7 +72,10 @@ class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissi
 
     @AfterEach
     void tearDown() {
-        Mockito.reset(permissionGroupRepository);
+        if (repositoryProxy != null) {
+            assertThat(repositoryProxy.removeAdvisor(lockGate)).isTrue();
+            repositoryProxy = null;
+        }
         tx.executeWithoutResult(s -> cleanUp(ids[0], List.of(ids[1], ids[2])));
     }
 
@@ -89,13 +97,17 @@ class PermissionGroupAssignStaleTargetRoleConcurrencyIT extends AbstractPermissi
         CountDownLatch reached = new CountDownLatch(1);
         CountDownLatch proceed = new CountDownLatch(1);
         AtomicBoolean armed = new AtomicBoolean(true);
-        doAnswer(inv -> {
-            if (armed.compareAndSet(true, false)) {
+        assertThat(permissionGroupRepository).as("前提: Repository は実 proxy").isInstanceOf(Advised.class);
+        repositoryProxy = (Advised) permissionGroupRepository;
+        lockGate = new DefaultPointcutAdvisor((MethodInterceptor) invocation -> {
+            if ("findByIdInForUpdateOrderByIdAsc".equals(invocation.getMethod().getName())
+                    && armed.compareAndSet(true, false)) {
                 reached.countDown();
                 assertThat(proceed.await(30, TimeUnit.SECONDS)).isTrue();
             }
-            return Mockito.mockingDetails(inv.getMock()).getMockCreationSettings().getDefaultAnswer().answer(inv);
-        }).when(permissionGroupRepository).findByIdInForUpdateOrderByIdAsc(anyList());
+            return invocation.proceed();
+        });
+        repositoryProxy.addAdvisor(0, lockGate);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
