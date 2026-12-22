@@ -44,8 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 掲示板（F05.1）添付ファイルの永続化サービス（方式 A：presigned URL）。
@@ -106,6 +109,10 @@ public class BulletinAttachmentService {
         merged.add("application/zip");
         ALLOWED_CONTENT_TYPES = java.util.Collections.unmodifiableSet(merged);
     }
+
+    /** {@link #buildFileKey} が作る fileKey のスコープ部分。 */
+    private static final Pattern FILE_KEY_SCOPE =
+            Pattern.compile("bulletin/(ORGANIZATION|TEAM|PERSONAL|VILLAGE|TOURNAMENT_DIVISION|TOURNAMENT)/([^/]+)/");
 
     private final BulletinAttachmentRepository attachmentRepository;
     private final BulletinThreadRepository threadRepository;
@@ -323,13 +330,6 @@ public class BulletinAttachmentService {
     // 5. 削除
     // ─────────────────────────────────────────────
 
-    /**
-     * 添付ファイルを削除する。本人 or モデレーター/ADMIN のみ。R2 はベストエフォート削除し、
-     * 使用量を減算して監査ログを発火する。
-     *
-     * @param attachmentId 添付ファイル ID
-     * @param userId       操作ユーザー ID
-     */
     void releaseAttachments(TargetType targetType, Long targetId) {
         List<BulletinAttachmentEntity> attachments = attachmentRepository
                 .findByTargetTypeAndTargetIdOrderByCreatedAtAsc(targetType, targetId);
@@ -346,15 +346,30 @@ public class BulletinAttachmentService {
         }
     }
 
+    /**
+     * 添付ファイルを削除する。R2 はコミット後にベストエフォート削除し、使用量を減算して監査ログを発火する。
+     *
+     * <p>資格（CMP-261216-0925）: 作成者本人は、添付が存在する限り、親が削除済み・不在・閲覧不可でも、
+     * 所属を外れていても削除できる（全スコープ共通）。本人以外は、親が削除済み・不在・閲覧不可なら添付の不在と
+     * 同じ 404（{@code BULLETIN_007}）、親が見えて資格が無ければ 403。</p>
+     *
+     * @param attachmentId 添付ファイル ID
+     * @param userId       操作ユーザー ID
+     */
     @Transactional
     public void deleteAttachment(Long attachmentId, Long userId) {
         BulletinAttachmentEntity attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new BusinessException(BulletinErrorCode.ATTACHMENT_NOT_FOUND));
 
-        BulletinThreadEntity thread = resolveThread(attachment.getTargetType(), attachment.getTargetId());
-
-        // 本人 or モデレーター/ADMIN
-        checkDeleteAuthorization(thread, attachment, userId);
+        ParentScope parent;
+        if (userId != null && userId.equals(attachment.getCreatedBy())) {
+            parent = resolveOwnerParentScope(attachment);
+        } else {
+            BulletinThreadEntity thread = resolveThread(attachment.getTargetType(), attachment.getTargetId(),
+                    BulletinErrorCode.ATTACHMENT_NOT_FOUND);
+            checkOthersDeleteAuthorization(thread, userId);
+            parent = ParentScope.of(thread);
+        }
 
         String fileKey = attachment.getFileKey();
         long size = attachment.getFileSize() != null ? attachment.getFileSize() : 0L;
@@ -369,16 +384,19 @@ public class BulletinAttachmentService {
         }
 
         // F13 使用量減算（作成者の所属スコープで計上：upload 時と対称）
-        QuotaScope qs = resolveQuotaScope(thread, attachment.getCreatedBy());
-        if (size > 0) {
+        if (parent == null) {
+            // 親が物理削除され fileKey からもスコープが分からない。別スコープから引かないよう使用量は触らない。
+            log.warn("掲示板添付 削除: 親スコープ不明のため使用量を減算しません attachmentId={}", attachmentId);
+        } else if (size > 0) {
+            QuotaScope qs = resolveQuotaScope(parent.type(), parent.scopeId(), attachment.getCreatedBy());
             storageQuotaService.recordDeletion(
                     qs.scopeType(), qs.scopeId(), size,
                     StorageFeatureType.BULLETIN, REFERENCE_TYPE, attachmentId, userId);
         }
 
         // 監査ログ
-        Long teamId = thread.getScopeType() == ScopeType.TEAM ? thread.getScopeId() : null;
-        Long orgId = thread.getScopeType() == ScopeType.ORGANIZATION ? thread.getScopeId() : null;
+        Long teamId = parent != null && parent.type() == ScopeType.TEAM ? parent.scopeId() : null;
+        Long orgId = parent != null && parent.type() == ScopeType.ORGANIZATION ? parent.scopeId() : null;
         auditLogService.record(
                 AuditEventType.BULLETIN_ATTACHMENT_DELETED.name(), userId, null,
                 teamId, orgId, null, null, null,
@@ -468,24 +486,43 @@ public class BulletinAttachmentService {
     }
 
     /**
-     * 削除認可。本人 or モデレーター/ADMIN（VILLAGE は村モデレーター、ORG/TEAM は ADMIN/DEPUTY、
-     * PERSONAL は本人のみ）。
+     * 作成者本人<b>以外</b>の削除認可。親が見えない者には添付の不在と同じ 404、見えて資格が無ければ 403。
+     *
+     * <ul>
+     *   <li>TEAM / ORGANIZATION: スレッド・返信の削除と同じ（ADMIN か {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）</li>
+     *   <li>VILLAGE: 村モデレーター</li>
+     *   <li>大会 / ディビジョン: {@code checkPost}（存在秘匿は Controller の認可門が先に行う）</li>
+     *   <li>PERSONAL: 掲示板の所有者（所有者でなければ見えないため 404）</li>
+     * </ul>
      */
-    private void checkDeleteAuthorization(BulletinThreadEntity thread,
-                                          BulletinAttachmentEntity attachment, Long userId) {
-        // 本人は常に許可
-        if (userId != null && userId.equals(attachment.getCreatedBy())) {
-            return;
-        }
+    private void checkOthersDeleteAuthorization(BulletinThreadEntity thread, Long userId) {
         switch (thread.getScopeType()) {
-            case VILLAGE -> villageBulletinAccessService
-                    .checkVillageBulletinModerator(thread.getScopeVillageId(), userId);
-            // F08.7.1: 大会/ディビジョン連絡の他者添付削除はモデレーション相当＝canPost（代表/主催者）を要求する。
+            case VILLAGE -> {
+                try {
+                    villageBulletinAccessService.checkVillageBulletinModerator(thread.getScopeVillageId(), userId);
+                } catch (BusinessException denied) {
+                    concealUnlessVisible(() -> villageBulletinAccessService
+                            .checkVillageBulletinViewAccess(thread.getScopeVillageId(), userId));
+                    throw denied;
+                }
+            }
             case TOURNAMENT, TOURNAMENT_DIVISION -> tournamentContactAccessService.checkPost(
                     toContactScope(thread.getScopeType()), thread.getScopeId(), userId);
-            case PERSONAL -> checkPersonalOwner(thread, userId); // 本人以外は 403
-            default -> accessGuard.checkOwnerOrAdmin(
-                    userId, attachment.getCreatedBy(), thread.getScopeType(), thread.getScopeId());
+            case PERSONAL -> concealUnlessVisible(() -> checkPersonalOwner(thread, userId));
+            case TEAM, ORGANIZATION -> {
+                concealUnlessVisible(() -> accessGuard.checkScopeContentAccess(
+                        userId, thread.getScopeType(), thread.getScopeId()));
+                accessGuard.requireManageContent(userId, thread.getScopeType(), thread.getScopeId());
+            }
+        }
+    }
+
+    /** 閲覧判定に通らなければ、拒否理由を出さず添付の不在（{@code BULLETIN_007}）にする。 */
+    private static void concealUnlessVisible(Runnable viewCheck) {
+        try {
+            viewCheck.run();
+        } catch (BusinessException e) {
+            throw new BusinessException(BulletinErrorCode.ATTACHMENT_NOT_FOUND, e);
         }
     }
 
@@ -563,10 +600,14 @@ public class BulletinAttachmentService {
      * （{@code ChatAttachmentService} の村ロビー添付と同方針）。
      */
     private QuotaScope resolveQuotaScope(BulletinThreadEntity thread, Long userId) {
-        return switch (thread.getScopeType()) {
-            case ORGANIZATION -> new QuotaScope(StorageScopeType.ORGANIZATION, thread.getScopeId());
-            case TEAM -> new QuotaScope(StorageScopeType.TEAM, thread.getScopeId());
-            case PERSONAL -> new QuotaScope(StorageScopeType.PERSONAL, thread.getScopeId());
+        return resolveQuotaScope(thread.getScopeType(), thread.getScopeId(), userId);
+    }
+
+    private QuotaScope resolveQuotaScope(ScopeType scopeType, Long scopeId, Long userId) {
+        return switch (scopeType) {
+            case ORGANIZATION -> new QuotaScope(StorageScopeType.ORGANIZATION, scopeId);
+            case TEAM -> new QuotaScope(StorageScopeType.TEAM, scopeId);
+            case PERSONAL -> new QuotaScope(StorageScopeType.PERSONAL, scopeId);
             // VILLAGE / 大会連絡スペース（TOURNAMENT / TOURNAMENT_DIVISION）は対応する
             // StorageScopeType が無いため、操作者の PERSONAL クォータに計上する
             // （ChatAttachmentService の村ロビー添付と同方針）。
@@ -583,6 +624,41 @@ public class BulletinAttachmentService {
             case TOURNAMENT -> StorageAclScope.tournament(thread.getScopeId());
             case TOURNAMENT_DIVISION -> StorageAclScope.tournamentDivision(thread.getScopeId());
         };
+    }
+
+    /**
+     * 作成者本人の削除で使う親スコープ。親が論理削除済みでも引き、物理的に無ければサーバー発行の fileKey
+     * （{@code bulletin/{scopeType}/{scopeId}/...}）から解決する。どちらも無理なら {@code null}。
+     */
+    private ParentScope resolveOwnerParentScope(BulletinAttachmentEntity attachment) {
+        Optional<Long> threadId = attachment.getTargetType() == TargetType.REPLY
+                ? replyRepository.findThreadIdByIdIncludingDeleted(attachment.getTargetId())
+                : Optional.of(attachment.getTargetId());
+        return threadId.flatMap(threadRepository::findByIdIncludingDeleted)
+                .map(ParentScope::of)
+                .orElseGet(() -> ParentScope.fromFileKey(attachment.getFileKey()));
+    }
+
+    /** 添付の親スレッドのスコープ。{@code scopeId} は村・大会では使用量の戻し先に使わない。 */
+    private record ParentScope(ScopeType type, Long scopeId) {
+
+        static ParentScope of(BulletinThreadEntity thread) {
+            return new ParentScope(thread.getScopeType(), thread.getScopeId());
+        }
+
+        static ParentScope fromFileKey(String fileKey) {
+            Matcher matcher = FILE_KEY_SCOPE.matcher(fileKey == null ? "" : fileKey);
+            if (!matcher.lookingAt()) {
+                return null;
+            }
+            ScopeType type = ScopeType.valueOf(matcher.group(1));
+            boolean quotaByScope = type == ScopeType.TEAM || type == ScopeType.ORGANIZATION
+                    || type == ScopeType.PERSONAL;
+            if (quotaByScope && !matcher.group(2).matches("\\d{1,18}")) {
+                return null;
+            }
+            return new ParentScope(type, quotaByScope ? Long.valueOf(matcher.group(2)) : null);
+        }
     }
 
     /** 解決された F13 クォータスコープ。 */
