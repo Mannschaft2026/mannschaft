@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import RequestList from './index.vue'
 import RequestDetail from './[id].vue'
 import Advances from '../payments/advances.vue'
 
-enableAutoUnmount(afterEach)
+vi.mock('@stripe/stripe-js', () => ({ loadStripe: vi.fn() }))
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), report: vi.fn() }))
 const params = reactive({ slug: 'team-a', id: 'request-a' })
