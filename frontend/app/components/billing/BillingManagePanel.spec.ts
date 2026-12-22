@@ -269,3 +269,42 @@ describe('BillingManagePanel — Portal 本人確認', () => {
     wrapper.unmount()
   })
 })
+
+
+describe('BillingManagePanel — 契約ごとのカード変更', () => {
+  it('選んだ有料契約の支払い方法だけを取得する', async () => {
+    const plan = activePlanFixture()
+    const addon = activePlanFixture({
+      contractId: '00000000-0000-7000-8000-000000000002',
+      planKey: null,
+      featureKey: 'ads.hide',
+    })
+    mockApi.mockResolvedValueOnce({
+      data: { scopeKind: 'TEAM', scopeId: 42, activePlan: plan, activeAddons: [addon], entitledFeatures: [] },
+    }).mockResolvedValueOnce({
+      data: {
+        contractId: addon.contractId,
+        scopeKind: 'TEAM',
+        scopeId: 42,
+        productName: 'Ad-free',
+        status: 'UNAVAILABLE',
+        availableCards: [],
+      },
+    })
+    const wrapper = await mountSuspended(BillingManagePanel, {
+      props: { scopeKind: 'TEAM', scopeId: 'test-team', canManage: true },
+      global: { stubs: { BillingPriceReconcileTodo: true } },
+    })
+    await flushPromises()
+
+    const buttons = wrapper.findAll('[data-testid="billing-contract-card-open"]')
+    expect(buttons).toHaveLength(2)
+    expect(mockApi).toHaveBeenCalledTimes(1)
+
+    await buttons[1]!.trigger('click')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledTimes(2)
+    expect(mockApi).toHaveBeenLastCalledWith(`/api/v1/me/billing/contracts/${addon.contractId}/payment-method`)
+  })
+})

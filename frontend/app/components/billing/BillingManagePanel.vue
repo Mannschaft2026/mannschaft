@@ -20,6 +20,7 @@ import type {
 } from '~/composables/useBillingApi'
 import BillingPriceReconcileTodo from '~/components/billing/BillingPriceReconcileTodo.vue'
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
+import BillingContractPaymentMethod from '~/components/billing/BillingContractPaymentMethod.vue'
 import BillingPayerHandoverAcceptance from '~/components/billing/BillingPayerHandoverAcceptance.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
@@ -1018,6 +1019,14 @@ defineExpose({ load })
               @click="openCancel(activePlan)"
             />
           </div>
+          <BillingContractPaymentMethod
+            v-if="canManage && scopeKind !== 'USER' && portalScopeId && activePlan.contractId && (activePlan.priceJpySnapshot ?? 0) > 0"
+            :key="activePlan.contractId"
+            :contract-id="activePlan.contractId"
+            :scope-kind="scopeKind"
+            :scope-id="portalScopeId"
+            class="basis-full"
+          />
         </div>
         <p v-else class="text-sm text-surface-500">
           {{ t('billing.manage.noContract') }}
@@ -1036,7 +1045,7 @@ defineExpose({ load })
           {{ t('billing.manage.noAddons') }}
         </p>
         <ul v-else class="divide-y divide-surface-200 dark:divide-surface-700">
-          <li v-for="addon in activeAddons" :key="addon.contractId" class="flex items-center justify-between gap-3 py-2.5">
+          <li v-for="addon in activeAddons" :key="addon.contractId" class="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div class="flex items-center gap-2">
               <span class="text-sm font-medium">{{ addon.featureKey }}</span>
               <Tag :value="sourceBadgeLabel('ADDON')" severity="secondary" />
@@ -1048,6 +1057,13 @@ defineExpose({ load })
               outlined
               size="small"
               @click="openCancel(addon)"
+            />
+            <BillingContractPaymentMethod
+              v-if="canManage && scopeKind !== 'USER' && portalScopeId && addon.contractId && (addon.priceJpySnapshot ?? 0) > 0"
+              :contract-id="addon.contractId"
+              :scope-kind="scopeKind"
+              :scope-id="portalScopeId"
+              class="basis-full"
             />
           </li>
         </ul>
