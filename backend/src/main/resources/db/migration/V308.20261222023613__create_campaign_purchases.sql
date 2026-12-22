@@ -31,7 +31,7 @@ CREATE TABLE campaign_purchases (
     CONSTRAINT fk_campaign_purchase_revision FOREIGN KEY (campaign_id, revision_id)
         REFERENCES discount_campaign_revisions (campaign_id, id),
     CONSTRAINT chk_campaign_purchase_scope CHECK (scope_kind IN ('USER', 'TEAM', 'ORG')),
-    CONSTRAINT chk_campaign_purchase_org CHECK ((scope_kind = 'ORG' AND organization_id = scope_id) OR (scope_kind <> 'ORG' AND organization_id IS NULL)),
+    CONSTRAINT chk_campaign_purchase_org CHECK ((scope_kind = 'ORG' AND organization_id IS NOT NULL AND organization_id = scope_id) OR (scope_kind <> 'ORG' AND organization_id IS NULL)),
     CONSTRAINT chk_campaign_purchase_product CHECK (product_kind IN ('PLAN', 'ADDON')),
     CONSTRAINT chk_campaign_purchase_status CHECK (status IN ('RESERVED', 'APPLIED', 'RELEASED', 'REVIEW')),
     CONSTRAINT chk_campaign_purchase_amount CHECK (expected_amount >= 0),
