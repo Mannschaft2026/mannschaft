@@ -27,7 +27,11 @@ export function useDetailReloadLock(reload: () => Promise<DetailReloadResult>) {
   /** 取り直しの失敗を表示する（取り直しの最中は出さない）。 */
   const showFailure = computed(() => unconfirmed.value && !reloading.value)
 
+  /** 最新の取り直しの世代。古い要求の完了が、後発の要求の状態を巻き戻さないようにする。 */
+  let generation = 0
+
   async function reloadAfter(next: DetailReloadReason): Promise<DetailReloadResult> {
+    const mine = ++generation
     reason.value = next
     unconfirmed.value = true
     reloading.value = true
@@ -41,7 +45,7 @@ export function useDetailReloadLock(reload: () => Promise<DetailReloadResult>) {
       return 'failed'
     }
     finally {
-      reloading.value = false
+      if (mine === generation) reloading.value = false
     }
   }
 
@@ -54,11 +58,14 @@ export function useDetailReloadLock(reload: () => Promise<DetailReloadResult>) {
    * 自分が始めた要求が stale でも、後発の最新取得が ok ならここで解除する（殿の補正 中-2）。failed は解除しない。
    */
   function noteFetchResult(result: DetailReloadResult) {
+    // 最新の取得が終わった。先発の要求が未完了でも、取り直しの最中ではなくなる（失敗なら案内と再試行をすぐ出す）。
+    reloading.value = false
     if (result === 'ok') unconfirmed.value = false
   }
 
   /** スコープ（slug）が変わったときの解除。別スコープへ古いロックを持ち越さない。 */
   function reset() {
+    generation++
     unconfirmed.value = false
     reloading.value = false
     reason.value = 'saved'

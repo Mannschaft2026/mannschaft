@@ -193,6 +193,16 @@ export function useSupporterManagement(
     }
   }
 
+  /**
+   * 処理（承認・却下・一括承認）の成功が確定した ID を、旧一覧と選択から外す。再取得の成否に関係なく行う
+   * （再取得が失敗して旧一覧を保っても、処理済みの申請を再送できない。未処理の申請と選択は保つ）。
+   */
+  function removeProcessed(ids: number[]) {
+    const done = new Set(ids)
+    applications.value = applications.value.filter((a) => !done.has(a.id))
+    selectedApplicationIds.value = selectedApplicationIds.value.filter((id) => !done.has(id))
+  }
+
   async function approve(applicationId: number) {
     processingIds.value.push(applicationId)
     try {
@@ -201,6 +211,7 @@ export function useSupporterManagement(
       } else {
         await orgApi.approveSupporterApplication(scopeId.value, applicationId)
       }
+      removeProcessed([applicationId])
       notification.success('申請を承認しました')
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
@@ -218,6 +229,7 @@ export function useSupporterManagement(
       } else {
         await orgApi.rejectSupporterApplication(scopeId.value, applicationId)
       }
+      removeProcessed([applicationId])
       notification.success('申請を却下しました')
       await fetchApplications(loadedApplicationPage.value)
     } catch (error) {
@@ -229,15 +241,16 @@ export function useSupporterManagement(
 
   async function bulkApprove() {
     if (!canBulkApprove.value) return
+    const ids = [...selectedApplicationIds.value]
     bulkApproving.value = true
     try {
       if (isTeam()) {
-        await teamApi.bulkApproveSupporterApplications(scopeId.value, selectedApplicationIds.value)
+        await teamApi.bulkApproveSupporterApplications(scopeId.value, ids)
       } else {
-        await orgApi.bulkApproveSupporterApplications(scopeId.value, selectedApplicationIds.value)
+        await orgApi.bulkApproveSupporterApplications(scopeId.value, ids)
       }
-      notification.success(`${selectedApplicationIds.value.length}件の申請を一括承認しました`)
-      selectedApplicationIds.value = []
+      removeProcessed(ids)
+      notification.success(`${ids.length}件の申請を一括承認しました`)
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApiError(error, 'サポーター一括承認')

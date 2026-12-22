@@ -87,12 +87,15 @@ async function commitSupporterEnabled(next: boolean) {
   try {
     await teamApi.updateTeam(props.teamId, { supporterEnabled: next, version: props.version })
     notification.success(t('scope_settings.supporter.saved'))
+    // 取り直しの完了を待たずに保存中を解く（編集の可否は reloadLock が決める）
+    supporterSaving.value = false
     await reloadLock.reloadAfter('saved')
   } catch (error) {
     supporterModel.value = props.supporterEnabled
     const { status } = apiErrorInfo(error)
     if (status === 409) {
       notification.error(t('scope_settings.conflictReload'))
+      supporterSaving.value = false
       await reloadLock.reloadAfter('conflict')
     } else if (status === 403) {
       notification.error(t('scope_settings.permissionLost'))

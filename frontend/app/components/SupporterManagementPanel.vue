@@ -58,7 +58,8 @@ onMounted(init)
       </div>
     </div>
 
-    <!-- 自動承認の設定に関係なく、PENDING が残っていれば出す（ON にした後に残った申請も処理できる） -->
+    <!-- 自動承認の設定に関係なく、PENDING が残っていれば出す（ON にした後に残った申請も処理できる）。
+         取得に失敗して 0 件のときは「申請はありません」を出さず、上のエラーだけにする（失敗と正常な 0 件を区別） -->
     <div
       v-if="applicationsError"
       class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
@@ -77,7 +78,7 @@ onMounted(init)
     </div>
 
     <SupporterApplicationList
-      v-if="!autoApprove || pendingApplications.length > 0 || applicationsError"
+      v-if="pendingApplications.length > 0 || (!autoApprove && !applicationsError)"
       :applications="pendingApplications"
       :selected-ids="selectedApplicationIds"
       :processing-ids="processingIds"

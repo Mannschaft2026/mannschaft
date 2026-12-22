@@ -191,6 +191,13 @@ describe('AC-1127-36: 保存後の GET がヘッダへ反映される', () => {
     // 取り直しが成功したので編集できる
     expect(w.find(q('team-supporter-enabled-toggle')).attributes('disabled')).toBeUndefined()
     expect(w.find(q('team-detail-reload-failed')).exists()).toBe(false)
+    // 取り直した版（3）が次回の保存の PATCH に使われる
+    mocks.getTeam.mockResolvedValue(teamBody({ supporterEnabled: false, version: 4 }))
+    await w.find(q('team-supporter-enabled-toggle')).setValue(false)
+    await settle()
+    await w.find(q('team-supporter-disable-confirm')).trigger('click')
+    await settle()
+    expect(mocks.updateTeam).toHaveBeenLastCalledWith('a', { supporterEnabled: false, version: 3 })
     w.unmount()
   })
 })
@@ -260,6 +267,11 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合', () => {
     const { w, a } = await saveWithPendingReloadA()
     mocks.getTeam.mockResolvedValueOnce(teamBody({ supporterEnabled: true, version: 3 }))
     await expect(ctxOut.value!.reloadDetail()).resolves.toBe('ok') // 後発 B
+    await settle()
+    // A が未完了のまま、後発 B の成功で解除される
+    expect(ctxOut.value!.reloadLock.locked.value).toBe(false)
+    expect(w.find(q('team-detail-reload-failed')).exists()).toBe(false)
+    expect(w.find(q('team-supporter-enabled-toggle')).attributes('disabled')).toBeUndefined()
     a.resolve(teamBody({ supporterEnabled: true, version: 9 }))
     await settle()
     expect(ctxOut.value!.reloadLock.locked.value).toBe(false)
@@ -272,6 +284,11 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合', () => {
     const { w, a } = await saveWithPendingReloadA()
     mocks.getTeam.mockRejectedValueOnce(httpError(503))
     await expect(ctxOut.value!.reloadDetail()).resolves.toBe('failed')
+    await settle()
+    // A が未完了のまま、後発 B の失敗で案内と再試行がすぐ出る
+    expect(w.find(q('team-detail-reload-failed')).exists()).toBe(true)
+    expect(w.find(q('team-detail-reload-retry')).exists()).toBe(true)
+    expect(w.find(q('team-supporter-enabled-toggle')).attributes('disabled')).toBeDefined()
     a.resolve(teamBody({ supporterEnabled: true, version: 9 }))
     await settle()
     expect(ctxOut.value!.reloadLock.locked.value).toBe(true)

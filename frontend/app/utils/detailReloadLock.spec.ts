@@ -67,4 +67,46 @@ describe('useDetailReloadLock', () => {
     await lock.retry()
     expect(lock.locked.value).toBe(false)
   })
+
+  it('先発 A が未完了のまま後発 B が ok になった時点で解除される（A の完了を待たない）', async () => {
+    let resolveA!: (r: DetailReloadResult) => void
+    const lock = useDetailReloadLock(() => new Promise<DetailReloadResult>((res) => { resolveA = res }))
+    const a = lock.reloadAfter('saved')
+    expect(lock.locked.value).toBe(true)
+    expect(lock.showFailure.value).toBe(false)
+    lock.noteFetchResult('ok') // 後発 B の成功
+    expect(lock.locked.value).toBe(false)
+    expect(lock.reloading.value).toBe(false)
+    expect(lock.showFailure.value).toBe(false)
+    resolveA('stale')
+    await a
+    expect(lock.locked.value).toBe(false)
+  })
+
+  it('先発 A が未完了のまま後発 B が failed になった時点で、失敗の案内と再試行がすぐ出る', async () => {
+    let resolveA!: (r: DetailReloadResult) => void
+    const lock = useDetailReloadLock(() => new Promise<DetailReloadResult>((res) => { resolveA = res }))
+    const a = lock.reloadAfter('saved')
+    lock.noteFetchResult('failed')
+    expect(lock.locked.value).toBe(true)
+    expect(lock.showFailure.value).toBe(true)
+    resolveA('stale')
+    await a
+    expect(lock.showFailure.value).toBe(true)
+  })
+
+  it('古い要求の完了が、後発の再試行の最中の状態を巻き戻さない', async () => {
+    const resolvers: Array<(r: DetailReloadResult) => void> = []
+    const lock = useDetailReloadLock(() => new Promise<DetailReloadResult>((res) => { resolvers.push(res) }))
+    const a = lock.reloadAfter('saved')
+    lock.noteFetchResult('failed')
+    const retry = lock.retry()
+    expect(lock.reloading.value).toBe(true)
+    resolvers[0]!('stale')
+    await a
+    expect(lock.reloading.value).toBe(true)
+    resolvers[1]!('ok')
+    await retry
+    expect(lock.locked.value).toBe(false)
+  })
 })

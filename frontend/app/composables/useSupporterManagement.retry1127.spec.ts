@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   approve: vi.fn(),
   reject: vi.fn(),
+  bulk: vi.fn(),
   handleApiError: vi.fn(),
 }))
 function api() {
@@ -25,7 +26,7 @@ function api() {
     updateSupporterSettings: vi.fn(),
     approveSupporterApplication: mocks.approve,
     rejectSupporterApplication: mocks.reject,
-    bulkApproveSupporterApplications: vi.fn(),
+    bulkApproveSupporterApplications: mocks.bulk,
   }
 }
 vi.mock('~/composables/useScopeNotFound', () => ({ useScopeNotFound: () => ({ markIfDenied: () => false }) }))
@@ -33,6 +34,8 @@ vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => api() }))
 vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => api() }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
+vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: (d: string) => d }) }))
+vi.stubGlobal('useDatetime', () => ({ formatDate: (d: string) => d }))
 vi.stubGlobal('useTeamApi', api)
 vi.stubGlobal('useOrganizationApi', api)
 vi.stubGlobal('useScopeNotFound', () => ({ markIfDenied: () => false }))
@@ -66,6 +69,7 @@ beforeEach(() => {
   mocks.getSettings.mockResolvedValue({ data: { autoApprove: false } })
   mocks.approve.mockResolvedValue({})
   mocks.reject.mockResolvedValue({})
+  mocks.bulk.mockResolvedValue({})
 })
 
 describe('再取得の途中失敗', () => {
@@ -87,7 +91,8 @@ describe('再取得の途中失敗', () => {
     await flushPromises()
     expect(m.applicationsError.value).toBe(true)
     expect(mocks.handleApiError).toHaveBeenCalled()
-    expect(m.pendingApplications.value).toHaveLength(100)
+    // 却下に成功した 1 は外れ、未処理の申請と選択は残る
+    expect(m.pendingApplications.value).toHaveLength(99)
     expect(m.selectedApplicationIds.value).toEqual([60])
     expect(m.hasMoreApplications.value).toBe(true)
 
@@ -113,29 +118,100 @@ describe('再取得の途中失敗', () => {
   })
 })
 
+describe('処理済みの申請は再取得が失敗しても旧一覧と選択から外れる（AC-31）', () => {
+  const fail503 = () => Object.assign(new Error('503'), { statusCode: 503 })
+
+  it('選択 [1,2] → 1 を却下 → 再取得失敗 → 一覧と選択は [2] のみで、一括承認の送信も [2]', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    m.toggleSelect(2)
+    mocks.getApps.mockRejectedValueOnce(fail503())
+    await m.reject(1)
+    await flushPromises()
+    expect(m.applicationsError.value).toBe(true)
+    expect(m.pendingApplications.value.map(a => a.id)).toEqual([2])
+    expect(m.selectedApplicationIds.value).toEqual([2])
+    expect(m.canBulkApprove.value).toBe(true)
+    mocks.getApps.mockRejectedValue(fail503())
+    await m.bulkApprove()
+    expect(mocks.bulk).toHaveBeenCalledWith('s', [2])
+  })
+
+  it('承認でも同じ（承認した ID は再取得の失敗後も一覧・選択に残らない）', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    m.toggleSelect(2)
+    mocks.getApps.mockRejectedValueOnce(fail503())
+    await m.approve(1)
+    await flushPromises()
+    expect(m.pendingApplications.value.map(a => a.id)).toEqual([2])
+    expect(m.selectedApplicationIds.value).toEqual([2])
+  })
+
+  it('一括承認した ID も、再取得の失敗後に旧一覧へ残らない', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2, 3], 0, 1))
+    const m = setup()
+    await m.init()
+    m.toggleSelect(1)
+    m.toggleSelect(2)
+    mocks.getApps.mockRejectedValueOnce(fail503())
+    await m.bulkApprove()
+    await flushPromises()
+    expect(mocks.bulk).toHaveBeenCalledWith('s', [1, 2])
+    expect(m.pendingApplications.value.map(a => a.id)).toEqual([3])
+    expect(m.selectedApplicationIds.value).toEqual([])
+  })
+})
+
 describe('パネル', () => {
-  it('自動承認 ON でも、取得に失敗したらエラーと再試行を出し、一覧の枠を消さない', async () => {
-    mocks.getSettings.mockResolvedValue({ data: { autoApprove: true } })
-    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
-    const w = mount(SupporterManagementPanel, {
-      props: { scopeType: 'team', scopeId: 's' },
-      global: {
-        mocks: { $t: (k: string) => k },
-        stubs: {
-          ToggleSwitch: true,
-          SupporterListGrid: true,
-          Button: { props: ['label'], emits: ['click'], template: '<button @click="$emit(\'click\')">{{ label }}</button>' },
-          SupporterApplicationList: { template: '<div data-testid="app-list" />' },
-        },
+  const mountPanel = () => mount(SupporterManagementPanel, {
+    props: { scopeType: 'team', scopeId: 's' },
+    global: {
+      mocks: { $t: (k: string) => k },
+      stubs: {
+        ToggleSwitch: true,
+        SupporterListGrid: true,
+        Badge: true,
+        Checkbox: true,
+        Avatar: true,
+        LoadingBounce: true,
+        Button: { props: ['label'], emits: ['click'], template: '<button @click="$emit(\'click\')">{{ label }}</button>' },
       },
-    })
+    },
+  })
+
+  it('初回の取得が失敗したら、エラーと再試行だけを出し、「承認待ちの申請はありません」は出さない（実際の一覧を通す）', async () => {
+    mocks.getSettings.mockResolvedValue({ data: { autoApprove: false } })
+    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
+    const w = mountPanel()
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(true)
-    expect(w.find('[data-testid="app-list"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('承認待ちの申請はありません')
+
+    mocks.getApps.mockResolvedValueOnce(page([], 0, 0))
+    await w.find('[data-testid="supporter-applications-retry"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(false)
+    // 正常な 0 件は従来どおり案内を出す
+    expect(w.text()).toContain('承認待ちの申請はありません')
+  })
+
+  it('自動承認 ON で初回の取得が失敗しても、エラーと再試行は残る。再試行で PENDING が取れれば一覧が出る', async () => {
+    mocks.getSettings.mockResolvedValue({ data: { autoApprove: true } })
+    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
+    const w = mountPanel()
+    await flushPromises()
+    expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('承認待ちの申請はありません')
 
     mocks.getApps.mockResolvedValueOnce(page([7], 0, 1))
     await w.find('[data-testid="supporter-applications-retry"]').trigger('click')
     await flushPromises()
     expect(w.find('[data-testid="supporter-applications-error"]').exists()).toBe(false)
+    expect(w.text()).toContain('u7')
   })
 })

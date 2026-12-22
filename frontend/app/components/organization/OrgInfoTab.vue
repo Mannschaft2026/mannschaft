@@ -82,6 +82,7 @@ async function handleSaveError(error: unknown, label: string) {
     notification.error(t('scope_settings.conflictReload'))
     selectedVisibility.value = currentVisibility.value
     supporterModel.value = supporterEnabled.value
+    saving.value = false
     await reloadLock.reloadAfter('conflict')
     return
   }
@@ -122,6 +123,8 @@ async function onVisibilityConfirm() {
     visibilityConfirmVisible.value = false
     notification.success(t('scope_settings.visibility.saved'))
     // PATCH の応答でシェルを置き換えない（人数の数え方が GET と違う）。詳細を GET で取り直す。
+    // 取り直しの完了を待たずに保存中を解く（編集の可否は reloadLock が決める。後発の取得の成功で先に解除されうる）
+    saving.value = false
     await reloadLock.reloadAfter('saved')
   }
   catch (error) {
@@ -144,6 +147,7 @@ async function commitSupporterEnabled(next: boolean) {
   try {
     await updateOrganization(props.org.id, { supporterEnabled: next, version })
     notification.success(t('scope_settings.supporter.saved'))
+    saving.value = false
     await reloadLock.reloadAfter('saved')
   }
   catch (error) {

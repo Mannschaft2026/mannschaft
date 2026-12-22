@@ -12,7 +12,6 @@ import { useOrgShellContext } from '~/composables/useOrgShellContext'
  * CMP-261010-1127 AC-1127-36（検分 中⑤・高①・中②）: 組織の親シェル・子ルート（基本情報）・実物のヘッダの結合。
  * 組織シェルにはチームのような同一スコープ内遷移時の再取得が無いので、編集禁止がシェルに保たれることがそのまま効く。
  */
-type Result = 'ok' | 'denied' | 'failed' | 'stale'
 interface Deferred { promise: Promise<unknown>, resolve: (v: unknown) => void }
 function deferred(): Deferred {
   let resolve!: (v: unknown) => void
@@ -31,7 +30,6 @@ const mocks = vi.hoisted(() => ({
   canManage: { value: null as unknown },
   permissionLost: { value: false },
   loadPermissions: vi.fn(),
-  seq: { value: 0 },
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/components/OrganizationSidebar.vue', () => ({ default: { template: '<div />' } }))
@@ -42,35 +40,7 @@ mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
 })
 mockNuxtImport('navigateTo', () => mocks.navigate)
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
-mockNuxtImport('useOrgDetail', () => () => {
-  const org = ref<unknown>(null)
-  const loading = ref(false)
-  const detailDenied = ref(false)
-  /** 実物の fetchOrg と同じ契約（最後に発行した要求だけを反映し、追い越された要求は stale）。 */
-  async function fetchOrg(): Promise<Result> {
-    const seq = ++mocks.seq.value
-    const next = mocks.queue.shift()
-    try {
-      const body = await (next === undefined ? orgBody() : next)
-      if (seq !== mocks.seq.value) return 'stale'
-      if (body === 'failed') return 'failed'
-      org.value = (body as { data: unknown }).data
-      return 'ok'
-    }
-    catch {
-      return seq === mocks.seq.value ? 'failed' : 'stale'
-    }
-  }
-  return {
-    org, orgTeams: ref([]), orgTeamsError: ref(false), orgTeamsLoading: ref(false), permissionGroups: ref([]),
-    loading, detailDenied,
-    joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false), joinRequestWithdrawLoading: ref(false),
-    showLeaveConfirm: ref(false),
-    fetchOrg, fetchOrgTeams: async () => {}, fetchPermissionGroups: async () => {},
-    fetchJoinRequestStatus: async () => {}, applyJoinRequest: async () => {}, withdrawJoinRequest: async () => {},
-    leaveOrganization: async () => {},
-  }
-})
+// useOrgDetail は実物を通す（取得の連番・stale 判定を再実装しない）。API 境界の getOrganization だけをキューで差し替える
 mockNuxtImport('useOrgHierarchy', () => () => ({
   ancestors: ref([]), children: ref([]), loading: ref(false), childrenHasNext: ref(false),
   fetchAncestors: async () => {}, fetchChildren: async () => {},
@@ -78,6 +48,14 @@ mockNuxtImport('useOrgHierarchy', () => () => ({
 mockNuxtImport('useOrganizationApi', () => () => ({
   followOrganization: vi.fn(), unfollowOrganization: vi.fn(), getFollowStatus: vi.fn(),
   getMemberSubtabVisibility: vi.fn().mockResolvedValue({ data: {} }),
+  getTeamsInOrg: vi.fn().mockResolvedValue({ data: [] }),
+  getPermissionGroups: vi.fn().mockResolvedValue({ data: [] }),
+  getOrganization: async () => {
+    const next = mocks.queue.shift()
+    const body = await (next === undefined ? orgBody() : next)
+    if (body === 'failed') throw Object.assign(new Error('HTTP 503'), { statusCode: 503, status: 503, response: { status: 503 } })
+    return body
+  },
   updateOrganization: mocks.updateOrganization,
 }))
 mockNuxtImport('useOrganizationModuleApi', () => () => ({ getOrganizationModules: async () => [] }))
@@ -193,7 +171,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.states.clear()
   mocks.queue.length = 0
-  mocks.seq.value = 0
   mocks.route.current = reactive({})
   Object.assign(mocks.route.current, { path: '/organizations/a/info', fullPath: '/organizations/a/info', params: { slug: 'a' }, query: {}, hash: '' })
   mocks.canManage.value = ref(true)
@@ -219,6 +196,13 @@ describe('AC-1127-36: 保存後の GET がヘッダへ反映される', () => {
     expect(w.find(q('scope-header-supporter-count')).exists()).toBe(true)
     expect(w.find(q('org-supporter-enabled-current')).text()).toBe('scope_settings.supporter.enabled')
     expect(w.find(q('org-detail-reload-failed')).exists()).toBe(false)
+    // 取り直した版（4）が次回の保存の PATCH に使われる
+    mocks.queue.push(orgBody({ supporterEnabled: false, version: 5 }))
+    await w.find(q('org-supporter-enabled-toggle')).setValue(false)
+    await settle()
+    await w.find(q('org-supporter-disable-confirm')).trigger('click')
+    await settle()
+    expect(mocks.updateOrganization).toHaveBeenLastCalledWith('a', { supporterEnabled: false, version: 4 })
     w.unmount()
   })
 })
@@ -268,6 +252,11 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合（組織�
     const { w, a } = await saveWithPendingReloadA()
     mocks.queue.push(orgBody({ supporterEnabled: true, version: 4 }))
     await expect(ctxOut.value!.reloadDetail()).resolves.toBe('ok')
+    await settle()
+    // A が未完了のまま、後発 B の成功で解除される
+    expect(ctxOut.value!.reloadLock.locked.value).toBe(false)
+    expect(w.find(q('org-detail-reload-failed')).exists()).toBe(false)
+    expect(w.find(q('org-supporter-enabled-toggle')).attributes('disabled')).toBeUndefined()
     a.resolve(orgBody({ supporterEnabled: true, version: 9 }))
     await settle()
     expect(ctxOut.value!.reloadLock.locked.value).toBe(false)
@@ -280,6 +269,11 @@ describe('検分 中②: 保存後の再取得 A と後発 B の競合（組織�
     const { w, a } = await saveWithPendingReloadA()
     mocks.queue.push('failed')
     await expect(ctxOut.value!.reloadDetail()).resolves.toBe('failed')
+    await settle()
+    // A が未完了のまま、後発 B の失敗で案内と再試行がすぐ出る
+    expect(w.find(q('org-detail-reload-failed')).exists()).toBe(true)
+    expect(w.find(q('org-detail-reload-retry')).exists()).toBe(true)
+    expect(w.find(q('org-supporter-enabled-toggle')).attributes('disabled')).toBeDefined()
     a.resolve(orgBody({ supporterEnabled: true, version: 9 }))
     await settle()
     expect(ctxOut.value!.reloadLock.locked.value).toBe(true)
