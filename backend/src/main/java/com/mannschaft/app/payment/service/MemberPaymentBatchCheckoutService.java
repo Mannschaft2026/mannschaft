@@ -98,7 +98,15 @@ public class MemberPaymentBatchCheckoutService {
         if (child == null || "ABANDONED".equals(child.state())) {
             if (line.memberPaymentId() != null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             // 先行明細の成否で受領側回収額が変わっていないことを、新規子試行の前に確認する。
-            requireCurrentLine(line, actor, null);
+            try {
+                requireCurrentLine(line, actor, null);
+            } catch (BusinessException failure) {
+                if (failure.getErrorCode() == PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND
+                        && isSending(attempts.find(lineId))) {
+                    throw reconcileSendingFailure(failure);
+                }
+                throw failure;
+            }
             if (child == null) {
                 attempts.reserve(lineId, line.itemId(), line.beneficiaryId(), actor, key, batch.binding(),
                         line.original().snapshot(), line.original().donation());
@@ -108,21 +116,26 @@ public class MemberPaymentBatchCheckoutService {
             }
         }
         final boolean[] startedNow = {false};
+        final boolean[] alreadySending = {isSending(child)};
         MemberPaymentApprovalAttemptService.Attempt attempt;
         try {
             attempt = attempts.startSending(lineId, locked -> {
+                alreadySending[0] = isSending(locked);
                 var currentBatch = validateExisting(request, actor, batch.approvalId());
                 attempts.requireSame(locked, lineId, line.itemId(), line.beneficiaryId(), actor, key, currentBatch.binding());
-                boolean reserved = "RESERVED".equals(locked.state());
                 // 送信開始済みの再送だけは、元の子試行に保存した回収額で照合する。
-                requireCurrentLine(line, actor, reserved ? null : line.original().snapshot().recoveryAmount());
-                if (reserved) {
+                try {
+                    requireCurrentLine(line, actor, alreadySending[0] ? line.original().snapshot().recoveryAmount() : null);
+                } catch (BusinessException failure) {
+                    throw alreadySending[0] ? reconcileSendingFailure(failure) : failure;
+                }
+                if (!alreadySending[0]) {
                     requireRedisAvailable();
                     startedNow[0] = true;
                 }
             });
         } catch (RuntimeException failure) {
-            attempts.abandonReserved(lineId, actor, key);
+            if (!alreadySending[0]) attempts.abandonReserved(lineId, actor, key);
             throw failure;
         }
         String stripeKey = "approval-" + lineId;
@@ -133,8 +146,14 @@ public class MemberPaymentBatchCheckoutService {
             }
             if (!startedNow[0]) requireRedisAvailable();
         }
-        ConnectCheckoutResponse result = access.createApprovedConnectCheckout(line.itemId(), line.beneficiaryId(),
-                actor.userId(), stripeKey, attempt.snapshot());
+        ConnectCheckoutResponse result;
+        try {
+            result = access.createApprovedConnectCheckout(line.itemId(), line.beneficiaryId(),
+                    actor.userId(), stripeKey, attempt.snapshot());
+        } catch (BusinessException failure) {
+            // SENDING は先行リクエストも使う。対象外になっても未送信と断定してはならない。
+            throw reconcileSendingFailure(failure);
+        }
         attempts.recordPayment(lineId, result.getMemberPaymentId());
         batches.recordPayment(batch.approvalId(), lineId, result.getMemberPaymentId(), actor);
         return result;
@@ -176,6 +195,16 @@ public class MemberPaymentBatchCheckoutService {
         if (!line.original().equals(current)) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
+    }
+
+    private boolean isSending(MemberPaymentApprovalAttemptService.Attempt attempt) {
+        return attempt != null && "SENDING".equals(attempt.state());
+    }
+
+    private BusinessException reconcileSendingFailure(BusinessException failure) {
+        return failure.getErrorCode() == PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND
+                ? new BusinessException(PaymentApprovalErrorCode.REQUIRED, failure)
+                : failure;
     }
 
     private void requireRedisAvailable() {

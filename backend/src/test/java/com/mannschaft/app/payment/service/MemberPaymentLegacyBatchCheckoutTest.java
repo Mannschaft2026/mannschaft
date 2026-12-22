@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -152,6 +153,66 @@ class MemberPaymentLegacyBatchCheckoutTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
         verifyNoInteractions(access, charges, approvals);
+    }
+
+    @Test
+    void 送信開始済み明細が再照合で対象外なら結果未確定のまま止める() {
+        var line = savedLine(10L, approvedLine(10L), null);
+        useBatch(List.of(line));
+        useExistingAttempt(line, "SENDING");
+        when(singles.quoteBatchLine(10L, 1L, actor, 0L))
+                .thenThrow(new BusinessException(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
+
+        assertThatThrownBy(() -> service.checkoutLine(request(10L), line.lineId(), actor))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
+        verify(attempts, never()).abandonReserved(any(), any(), any());
+        verifyNoInteractions(access, charges);
+    }
+
+    @Test
+    void 送信開始済み明細が決済窓口で対象外なら結果未確定のまま止める() {
+        var line = savedLine(10L, approvedLine(10L), null);
+        useBatch(List.of(line));
+        useExistingAttempt(line, "SENDING");
+        when(singles.quoteBatchLine(10L, 1L, actor, 0L)).thenReturn(line.original());
+        String stripeKey = "approval-" + line.lineId();
+        when(charges.hasExistingIdempotencyKey(stripeKey)).thenReturn(true);
+        when(access.createApprovedConnectCheckout(10L, 1L, 1L, stripeKey, line.original().snapshot()))
+                .thenThrow(new BusinessException(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
+
+        assertThatThrownBy(() -> service.checkoutLine(request(10L), line.lineId(), actor))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
+        verify(attempts, never()).abandonReserved(any(), any(), any());
+        verify(attempts, never()).recordPayment(any(), any());
+    }
+
+    @Test
+    void 未送信の予約が行ロック下で対象外なら明細単位の対象外として扱う() {
+        var line = savedLine(10L, approvedLine(10L), null);
+        useBatch(List.of(line));
+        useExistingAttempt(line, "RESERVED");
+        when(singles.quoteBatchLine(10L, 1L, actor, null))
+                .thenThrow(new BusinessException(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
+
+        assertThatThrownBy(() -> service.checkoutLine(request(10L), line.lineId(), actor))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
+        verify(attempts).abandonReserved(line.lineId(), actor, "batch-" + approvalId + "-" + line.lineId());
+        verifyNoInteractions(access, charges);
+    }
+
+    private void useExistingAttempt(MemberPaymentBatchAttemptService.Line line, String state) {
+        var attempt = new MemberPaymentApprovalAttemptService.Attempt(line.lineId(), 1L, line.beneficiaryId(),
+                line.itemId(), actor.sessionHash(), "key-hash", approved, line.original().snapshot(), null,
+                state, "SENDING".equals(state) ? Instant.now() : null);
+        when(attempts.find(line.lineId())).thenReturn(attempt);
+        when(attempts.startSending(eq(line.lineId()), any())).thenAnswer(invocation -> {
+            Consumer<MemberPaymentApprovalAttemptService.Attempt> validate = invocation.getArgument(1);
+            validate.accept(attempt);
+            return attempt;
+        });
     }
 
     private MemberPaymentBatchApprovalService.Request request(Long... itemIds) {
