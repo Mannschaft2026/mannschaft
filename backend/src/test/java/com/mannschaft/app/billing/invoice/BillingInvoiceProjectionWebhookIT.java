@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
@@ -82,14 +83,18 @@ class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT 
         customer.setScopeKind(EntitlementScopeKind.ORG);
         customer.setOrganizationId(BILLING_SCOPE_ID);
         billingCustomerRepository.saveAndFlush(customer);
-        var contract = billingContractRepository.findById(billingContractId).orElseThrow();
-        contract.setScopeKind(EntitlementScopeKind.ORG);
-        contract.setOrganizationId(BILLING_SCOPE_ID);
-        contract.setPspCustomerRef(customerRef);
-        contract.setInitialCardRegistrationId(UUID.randomUUID());
-        contract.setHandoverRequestId(UUID.randomUUID());
-        contract.setStatus(ContractStatus.PENDING_HANDOVER);
-        billingContractRepository.saveAndFlush(contract);
+        var base = billingContractRepository.findById(billingContractId).orElseThrow();
+        billingContractRepository.deleteById(billingContractId);
+        // 専用カード登録IDは契約作成時に固定されるため、既存USER契約の更新では設定できない。
+        var contract = billingContractRepository.saveAndFlush(BillingContractEntity.builder()
+                .scopeKind(EntitlementScopeKind.ORG).scopeId(BILLING_SCOPE_ID).organizationId(BILLING_SCOPE_ID)
+                .contractKind(base.getContractKind()).planKey(base.getPlanKey()).status(ContractStatus.PENDING_HANDOVER)
+                .billingCustomerId(billingCustomerId).pspCustomerRef(customerRef)
+                .pspSubscriptionRef(BILLING_SUBSCRIPTION_REF).initialCardRegistrationId(UUID.randomUUID())
+                .handoverRequestId(UUID.randomUUID()).version(0L).contractedAt(base.getContractedAt())
+                .currentPeriodEnd(base.getCurrentPeriodEnd()).createdAt(base.getCreatedAt()).updatedAt(base.getUpdatedAt())
+                .build());
+        billingContractId = contract.getId();
         assertThat(projection.resolveKnownDedicatedOwner(BILLING_SUBSCRIPTION_REF, customerRef))
                 .as("Webhook のローカル所有者照合で専用契約を特定する")
                 .hasValueSatisfying(owner -> assertThat(owner.contractId()).isEqualTo(billingContractId));
