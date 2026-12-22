@@ -3,6 +3,8 @@ package com.mannschaft.app.shiftbudget.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.shift.api.ShiftPublicationReservationApi.ReservedSlotInput;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService.RecordResult;
@@ -39,6 +41,9 @@ public class ShiftBudgetReservedPublicationRecord {
     private final ShiftBudgetConsumptionService consumption;
     private final ShiftBudgetFailedEventService failedEvents;
     private final ObjectMapper mapper;
+    private final ShiftBudgetCorrectionQueryService correctionQueryService;
+    private final ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    private final ShiftBudgetCorrectionConsistentRead consistentRead;
 
     public enum Outcome {
         PROCESSED,
@@ -184,11 +189,32 @@ public class ShiftBudgetReservedPublicationRecord {
             throw new IllegalArgumentException("勤務枠の割当全員に一致する時給入力が必要です");
         }
         List<SlotRate> orderedRates = assigned.stream().map(ratesByUser::get).toList();
+        // 閾値は訂正後の消化額で判定する（CMP-260909-2152）。訂正差額（budget）は TX に入る前に、読む前後の訂正番号を
+        // 照合する共通の部品で読み、値だけを予算 TX へ持ち込む（閾値判定の全入口と同じ。TX の中で差額を読まない）
+        BigDecimal correctionDelta = consistentRead.read(List.of(input.allocationId()),
+                () -> correctionDeltaReader.totalOf(input.allocationId()));
         return () -> storeSlot(writeSlot(key, teamId, slot,
-                new SlotInput(input.allocationId(), input.organizationId(), orderedRates)));
+                new SlotInput(input.allocationId(), input.organizationId(), orderedRates), correctionDelta));
     }
 
-    private SlotResult writeSlot(OperationKey key, long teamId, ReservedSlotInput slot, SlotInput input) {
+    /**
+     * 予約経路の予算 TX で、勤務枠の締め後訂正の状態を共有ロック付きで読む（CMP-260909-2152）。
+     *
+     * <p>listener 経路（{@code ShiftBudgetConsumptionService#recordSingleConsumption}）と同じ budget の判定関数
+     * （{@link ShiftBudgetCorrectionQueryService#correctionStateOfSlotsLocked}: 生存 ADD・最新の訂正で取り消した原明細）を、
+     * 割当・消化行のロックより前に呼ぶ。TX に入る前に読んだ値は、読んでから TX が始まるまでに確定した追加・取消を
+     * 取りこぼすので判定に使わず、TX の中の最新のコミット済み行（ロック付き読み取り）を正とする。予約経路の予算 TX は
+     * シフトの表に触れないため勤務枠の行ロックは取らない。直列化は訂正行・消化行の索引のロックで行う（訂正の書込み TX は
+     * 勤務枠×人の消化行を共有ロックで読み、予定があれば追加を拒む。こちらは訂正行を共有ロックで読んだ後に予定を書くので、
+     * 追加の確定を待つか、追加の側が予定を見て拒む。行き違いは MySQL のデッドロック検出で片方が巻き戻り、どちらでも
+     * 二重計上にはならない）。</p>
+     */
+    private ShiftBudgetSlotCorrectionState lockedCorrections(long slotId) {
+        return correctionQueryService.correctionStateOfSlotsLocked(List.of(slotId));
+    }
+
+    private SlotResult writeSlot(OperationKey key, long teamId, ReservedSlotInput slot, SlotInput input,
+                                 BigDecimal correctionDelta) {
         List<ReservedConsumptionInput> eligible = new ArrayList<>();
         var problems = new EnumMap<RateProblem, Integer>(RateProblem.class);
         List<SlotRate> rejected = new ArrayList<>();
@@ -203,7 +229,7 @@ public class ShiftBudgetReservedPublicationRecord {
         ReservedSlotConsumption recorded = eligible.isEmpty() ? new ReservedSlotConsumption(Map.of(), Map.of())
                 : consumption.recordReservedSlotInCurrentTransaction(input.allocationId(), key.scheduleId(),
                         key.slotId(), ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime()),
-                        slot.slotDate(), key.generation(), eligible);
+                        slot.slotDate(), key.generation(), eligible, lockedCorrections(key.slotId()), correctionDelta);
         for (SlotRate rate : rejected) {
             RateProblem problem = rate.hourlyRate() == null ? RateProblem.MISSING : RateProblem.NON_POSITIVE;
             failedEvents.recordPublicationRateFailureInCurrentTransaction(key.execution(), teamId, key.slotId(),
@@ -238,7 +264,8 @@ public class ShiftBudgetReservedPublicationRecord {
         }
         BigDecimal hours = ShiftBudgetConsumptionService.calculateHours(slot.startTime(), slot.endTime());
         var recorded = consumption.recordReservedConsumptionInCurrentTransaction(input.allocationId(),
-                key.scheduleId(), key.slotId(), key.userId(), rate, hours, slot.slotDate(), key.generation());
+                key.scheduleId(), key.slotId(), key.userId(), rate, hours, slot.slotDate(), key.generation(),
+                lockedCorrections(key.slotId()));
         return new Result(Outcome.PROCESSED, recorded, input.allocationId(), input.organizationId(), null);
     }
 

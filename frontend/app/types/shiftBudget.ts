@@ -104,6 +104,8 @@ export interface AllocationResponse {
   consumed_amount: number | null
   /** 確定額 = 生存 CONFIRMED 消化の合計（割当削除の可否判定と同じ定義。CMP-260910-1558） */
   confirmed_amount: number | null
+  /** 月次締め後の訂正による確定額の増減（訂正が無ければ 0）。consumed / confirmed は訂正後の値。 */
+  correction_delta_total?: number
   /** 生存 CONFIRMED 消化の件数。1 件以上なら割当は削除できない（CMP-260910-1558） */
   confirmed_consumption_count?: number | null
   currency: string
@@ -154,6 +156,9 @@ export interface HourlyRateConsumption {
   hourly_rate_snapshot: number
   hours: number
   amount: number
+  /** 同じ時給の、締め後に追加した有効な明細の件数・金額（hours / amount に含まれる）。 */
+  added_count?: number
+  added_amount?: number
 }
 
 /** 利用者1名の勤務日・通貨別の消化内訳。 */
@@ -174,6 +179,9 @@ export interface UserConsumption {
   work_date_breakdown?: WorkDateConsumption[]
   /** 記録時給別の内訳は BUDGET_ADMIN 保有時のみ返る。 */
   rate_breakdown?: HourlyRateConsumption[]
+  /** 締め後に追加した有効な明細の件数・金額（amount に含まれる。BUDGET_ADMIN 保有時のみ返る）。 */
+  added_count?: number
+  added_amount?: number
 }
 
 /**
@@ -198,6 +206,7 @@ export interface ConsumptionSummaryResponse {
   allocated_amount: number | null
   consumed_amount: number | null
   confirmed_amount: number | null
+  correction_delta_total?: number
   planned_amount: number | null
   remaining_amount: number | null
   consumption_rate: number | null
@@ -305,4 +314,56 @@ export interface FailedEventResponse {
   status: FailedEventStatus
   created_at: string
   updated_at: string
+}
+
+// ===== 月次締め後の訂正（CMP-260909-2152） =====
+
+/** 締め後に未計上の勤務（ワンクリック追加の候補）。 */
+export interface UncountedShift {
+  slot_id: number
+  shift_id: number
+  user_id: number
+  work_date: string
+  /** 時間の初期値。BUDGET_ADMIN の閲覧者にだけ返る（BUDGET_VIEW のみは null／項目なし）。 */
+  hours?: number | null
+  /** 勤務日に有効な時給。未設定は null（追加ボタンを無効にする）。BUDGET_ADMIN の閲覧者にだけ返る。 */
+  hourly_rate?: number | null
+  /** 締め後追加（ADD）できるか。BUDGET_VIEW のみの閲覧者には常に偽。 */
+  add_available?: boolean
+  /** 追加できない理由コード（HOURLY_RATE_MISSING / PLANNED_EXISTS）。 */
+  unavailable_reason?: string | null
+}
+
+export interface UncountedShiftsResponse {
+  items: UncountedShift[]
+  /** 追加（ADD）を送るときの expected_revision。 */
+  revision?: number
+}
+
+/** 締め後訂正の登録リクエスト（画面からは ADD のみ送る）。 */
+export interface MonthlyCloseCorrectionRequest {
+  command_id: string
+  expected_revision: number
+  kind: 'ADD' | 'MODIFY' | 'CANCEL'
+  line_kind?: 'ORIGINAL' | 'ADDED'
+  consumption_id?: number | null
+  added_line_id?: string | null
+  user_id?: number | null
+  work_date?: string | null
+  slot_id?: number | null
+  shift_id?: number | null
+  hours?: number | null
+  hourly_rate?: number | null
+  content?: string | null
+  reason: string
+}
+
+/** 締め後訂正の登録結果（訂正行）。 */
+export interface MonthlyCloseCorrectionResponse {
+  id: string
+  revision: number
+  kind: 'ADD' | 'MODIFY' | 'CANCEL' | 'REVERSAL'
+  line_kind: 'ORIGINAL' | 'ADDED'
+  posted_delta: number
+  after_amount: number
 }
