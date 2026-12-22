@@ -18,7 +18,9 @@ const mocks = vi.hoisted(() => ({
   reject: vi.fn(),
   bulk: vi.fn(),
   handleApiError: vi.fn(),
+  markIfDenied: vi.fn(() => false),
 }))
+const markIfDenied = mocks.markIfDenied
 function api() {
   return {
     getSupporterApplications: mocks.getApps,
@@ -30,7 +32,7 @@ function api() {
     bulkApproveSupporterApplications: mocks.bulk,
   }
 }
-vi.mock('~/composables/useScopeNotFound', () => ({ useScopeNotFound: () => ({ markIfDenied: () => false }) }))
+vi.mock('~/composables/useScopeNotFound', () => ({ useScopeNotFound: () => ({ markIfDenied: (e: unknown) => mocks.markIfDenied(e) }) }))
 vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => api() }))
 vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => api() }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }) }))
@@ -39,7 +41,7 @@ vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ formatDate: 
 vi.stubGlobal('useDatetime', () => ({ formatDate: (d: string) => d }))
 vi.stubGlobal('useTeamApi', api)
 vi.stubGlobal('useOrganizationApi', api)
-vi.stubGlobal('useScopeNotFound', () => ({ markIfDenied: () => false }))
+vi.stubGlobal('useScopeNotFound', () => ({ markIfDenied: (e: unknown) => mocks.markIfDenied(e) }))
 vi.stubGlobal('useNotification', () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
 vi.stubGlobal('useI18n', () => ({ t: (k: string) => k }))
@@ -52,11 +54,11 @@ const app = (id: number) => ({ id, userId: id, fullName: `u${id}`, avatarUrl: nu
 const page = (ids: number[], p: number, totalPages: number) => ({ data: ids.map(app), meta: { page: p, size: ids.length, total: 0, totalPages } })
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i)
 
-function setup() {
+function setup(options: { scopeNotFoundOnDenied?: boolean } = {}) {
   let out!: ReturnType<typeof useSupporterManagement>
   mount(defineComponent({
     setup() {
-      out = useSupporterManagement(ref<'team' | 'organization'>('team'), ref('s'))
+      out = useSupporterManagement(ref<'team' | 'organization'>('team'), ref('s'), options)
       return () => h('div')
     },
   }))
@@ -66,6 +68,8 @@ function setup() {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getApps.mockReset()
+  mocks.markIfDenied.mockReset()
+  mocks.markIfDenied.mockImplementation(() => false)
   mocks.getSupporters.mockResolvedValue({ data: [] })
   mocks.getSettings.mockResolvedValue({ data: { autoApprove: false } })
   mocks.approve.mockResolvedValue({})
@@ -383,6 +387,7 @@ describe('他の管理者が先に処理した申請の失敗（SUPPORTER_004 / 
     mocks.getApps.mockResolvedValueOnce(page([2, 3], 0, 1))
     await m.approve(1)
     expect(mocks.handleApiError).toHaveBeenCalled()
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
     expect(m.pendingApplications.value.map(a => a.id)).toEqual([2, 3])
     expect(m.selectedApplicationIds.value).toEqual([2])
   })
@@ -394,6 +399,7 @@ describe('他の管理者が先に処理した申請の失敗（SUPPORTER_004 / 
     mocks.reject.mockRejectedValueOnce(processed())
     mocks.getApps.mockResolvedValueOnce(page([2], 0, 1))
     await m.reject(1)
+    expect(mocks.reject).toHaveBeenCalledTimes(1)
     expect(m.pendingApplications.value.map(a => a.id)).toEqual([2])
   })
 
@@ -406,11 +412,13 @@ describe('他の管理者が先に処理した申請の失敗（SUPPORTER_004 / 
     mocks.bulk.mockRejectedValueOnce(processed())
     mocks.getApps.mockResolvedValueOnce(page([2, 3], 0, 1))
     await m.bulkApprove()
+    expect(mocks.bulk).toHaveBeenCalledTimes(1)
     expect(m.bulkApproving.value).toBe(false)
     expect(m.selectedApplicationIds.value).toEqual([2, 3])
     expect(m.canBulkApprove.value).toBe(true)
     mocks.getApps.mockResolvedValueOnce(page([], 0, 0))
     await m.bulkApprove()
+    expect(mocks.bulk).toHaveBeenCalledTimes(2)
     expect(mocks.bulk).toHaveBeenLastCalledWith('s', [2, 3])
   })
 
@@ -429,5 +437,53 @@ describe('他の管理者が先に処理した申請の失敗（SUPPORTER_004 / 
     await m.retryApplications()
     expect(m.applicationsError.value).toBe(false)
     expect(m.pendingApplications.value.map(a => a.id)).toEqual([2])
+  })
+
+  it('承認が通信断で失敗し取り直しも失敗しても、同じエラートーストを重ねない（取り直しの失敗は applicationsError で示す）', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    mocks.handleApiError.mockClear()
+    const net = () => Object.assign(new Error('network'), { statusCode: 0 })
+    mocks.approve.mockRejectedValueOnce(net())
+    mocks.getApps.mockRejectedValueOnce(net())
+    await m.approve(1)
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+    expect(m.applicationsError.value).toBe(true)
+  })
+
+  it('409 の後に取り直しが 503 でも、トーストは処理の失敗 1 件のみ。失敗は applicationsError と再試行で示す', async () => {
+    mocks.getApps.mockResolvedValueOnce(page([1, 2], 0, 1))
+    const m = setup()
+    await m.init()
+    mocks.handleApiError.mockClear()
+    mocks.approve.mockRejectedValueOnce(processed())
+    mocks.getApps.mockRejectedValueOnce(Object.assign(new Error('503'), { statusCode: 503 }))
+    await m.approve(1)
+    expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
+    expect(mocks.handleApiError.mock.calls[0]![1]).toBe('サポーター承認')
+    expect(m.applicationsError.value).toBe(true)
+  })
+
+  it('保留中の古い「さらに表示」が 403 で失敗しても、後の取り直しの成功は覆らず、通知もしない', async () => {
+    mocks.getApps.mockResolvedValueOnce(page(range(1, 50), 0, 2))
+    const m = setup({ scopeNotFoundOnDenied: true })
+    await m.init()
+    mocks.markIfDenied.mockImplementation(() => true)
+    let rejectMore!: (e: unknown) => void
+    mocks.getApps.mockReturnValueOnce(new Promise((_, rej) => { rejectMore = rej }))
+    const more = m.loadMoreApplications()
+    mocks.approve.mockRejectedValueOnce(processed())
+    mocks.getApps.mockResolvedValueOnce(page(range(2, 49), 0, 1))
+    await m.approve(1)
+    expect(m.applicationsError.value).toBe(false)
+    mocks.handleApiError.mockClear()
+    markIfDenied.mockClear()
+    rejectMore(Object.assign(new Error('403'), { statusCode: 403 }))
+    await more
+    expect(markIfDenied).not.toHaveBeenCalled()
+    expect(mocks.handleApiError).not.toHaveBeenCalled()
+    expect(m.applicationsError.value).toBe(false)
+    expect(m.pendingApplications.value).toHaveLength(49)
   })
 })

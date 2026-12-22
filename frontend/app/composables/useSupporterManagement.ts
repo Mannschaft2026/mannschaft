@@ -139,7 +139,7 @@ export function useSupporterManagement(
    * 申請一覧（PENDING）を先頭から `upToPage` ページ目まで取り直す。承認・却下の後は、読み込み済みのページまで
    * 取り直して、後ろのページで選んだ申請を無駄に外さない。最後に残っている PENDING に無い選択を整理する。
    */
-  async function fetchApplications(upToPage = 0) {
+  async function fetchApplications(upToPage = 0, opts: { silent?: boolean } = {}) {
     const seq = ++applicationsSeq
     applicationsLoading.value = true
     try {
@@ -165,7 +165,8 @@ export function useSupporterManagement(
       // 失敗は 0 件と区別する。読み込み済みの一覧・ページ情報・選択は消さない（承認・却下の直後の再取得が途中で失敗しても残る）
       if (denied(e)) return
       applicationsError.value = true
-      handleApiError(e, 'サポーター申請一覧')
+      // 処理失敗の直後の取り直し（silent）は、直前の失敗トーストと重ねない。失敗は applicationsError のエラー表示と再試行で示す
+      if (!opts.silent) handleApiError(e, 'サポーター申請一覧')
     } finally {
       if (seq === applicationsSeq) applicationsLoading.value = false
     }
@@ -191,6 +192,8 @@ export function useSupporterManagement(
       loadedApplicationPage.value = next
       applicationTotalPages.value = res.meta?.totalPages ?? applicationTotalPages.value
     } catch (e) {
+      // 古い要求（取り直しで世代が進んだ後）の失敗は無視する。403/404 で「見つかりません」へ切り替えたり、通知したりしない
+      if (seq !== applicationsSeq) return
       if (denied(e)) return
       handleApiError(e, 'サポーター申請一覧')
     } finally {
@@ -214,7 +217,7 @@ export function useSupporterManagement(
    * 取り直しの失敗は fetchApplications が一覧を保持したままエラー状態にする（再試行できる）。自動で再送はしない。
    */
   async function refreshAfterFailure() {
-    await fetchApplications(Math.max(loadedApplicationPage.value, 0))
+    await fetchApplications(Math.max(loadedApplicationPage.value, 0), { silent: true })
   }
 
   async function approve(applicationId: number) {
