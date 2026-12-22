@@ -94,6 +94,11 @@ async function registerViaUi(page: Page, actor: Actor, amount: number, from: str
   const date = page.locator('#hourly-rate-effective-from-input')
   await date.fill(from)
   await date.press('Tab')
+  await saveDialog(page, actor, amount, from)
+}
+
+/** 開いているダイアログを保存し、送信内容と 201 を確かめる。 */
+async function saveDialog(page: Page, actor: Actor, amount: number, from: string) {
   const saved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/shifts/hourly-rate')
   await page.getByTestId('hourly-rate-save-btn').click()
   const response = await saved
@@ -203,10 +208,28 @@ test('A: ADMIN が画面から未来日の時給を登録すると「適用開�
   await expectMixedList(page, '1,300')
   await shot(page, 'a2-registered')
 
-  await registerViaUi(page, W.member, 1350, FUTURE)
+  // 同日訂正: 「編集」で開くと予定の金額と開始日が入っている。日付に触れず金額だけ直す
+  const edit = page.getByTestId(`hourly-rate-edit-${W.member.id}`)
+  await expect(edit).toHaveText('編集')
+  await edit.click()
+  const amountInput = page.getByTestId('hourly-rate-input').locator('input')
+  await expect(amountInput).toHaveValue(/1,?300/)
+  await expect(page.locator('#hourly-rate-effective-from-input')).toHaveValue(FUTURE)
+  await amountInput.fill('1350')
+  await amountInput.press('Tab')
+  await saveDialog(page, W.member, 1350, FUTURE)
   await expectMixedList(page, '1,350')
   await expect(rowOf(page, W.member)).not.toContainText('1,300')
   await shot(page, 'a3-corrected')
+
+  // 訂正なので履歴はその日の 1 件だけ（今日付けの別の行が増えない）
+  await edit.click()
+  const history = page.getByTestId('hourly-rate-history').locator('li')
+  await expect(history).toHaveCount(1)
+  await expect(history).toContainText(FUTURE)
+  await expect(history).toContainText('1,350円/h')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('hourly-rate-save-btn')).toHaveCount(0)
 
   await page.reload()
   await openHourly(page)
@@ -428,7 +451,7 @@ test('E: スマホ幅 390x844 でも適用開始前の表示が読め、ペー�
     await expectSingleLine(rowOf(page, W.depMng).getByTestId('hourly-rate-value'), '現在の金額')
     await expectSingleLine(rowOf(page, W.depMng).locator('td').nth(2), '現在の開始日')
     await expectSingleLine(table.locator('thead th').filter({ hasText: '適用開始日' }), '見出し「適用開始日」')
-    await expectSingleLine(member.getByTestId(`hourly-rate-edit-${W.member.id}`), '操作ボタン「設定」')
+    await expectSingleLine(rowOf(page, W.admin).getByTestId(`hourly-rate-edit-${W.admin.id}`), '操作ボタン「設定」')
     await expectSingleLine(rowOf(page, W.depMng).getByTestId(`hourly-rate-edit-${W.depMng.id}`), '操作ボタン「編集」')
     await rowOf(page, W.member).getByTestId('hourly-rate-upcoming-from').scrollIntoViewIfNeeded()
     await page.screenshot({ path: path.join(EVID_DIR, 'e2-mobile-row.png') })

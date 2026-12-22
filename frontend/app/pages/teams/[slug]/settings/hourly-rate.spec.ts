@@ -351,3 +351,75 @@ describe('CMP-261014-1426 基準日はチームのタイムゾーン', () => {
     }
   })
 })
+
+describe('CMP-261014-1426 AC-9 適用開始前の時給の編集', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function open(wrapper: Awaited<ReturnType<typeof mountPage>>, userId: number) {
+    await wrapper.get(`[data-testid="hourly-rate-edit-${userId}"]`).trigger('click')
+    return {
+      amount: wrapper.getComponent({ name: 'HourlyRateAmountInput' }),
+      date: wrapper.getComponent(DatePicker).get('input'),
+    }
+  }
+  const dateValue = (input: { element: Element }) => (input.element as HTMLInputElement).value
+
+  // (a)(c): 端末の TZ がどこでも、チーム TZ の「今日」が前後しても、予定の開始日はそのまま。
+  it.each(['Asia/Tokyo', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])(
+    '適用開始前の行は「編集」で、開くと予定の金額と開始日が入り、金額だけ直すと同じ日の訂正になる（チーム TZ %s）',
+    async (timezone) => {
+      applyDatePickerManualInputFix(DatePicker)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+      mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone } })
+      mocks.setHourlyRate.mockResolvedValue({})
+      mocks.loadAll.mockResolvedValue(list([row(7, null, future)]))
+      const wrapper = await mountPage(true)
+      try {
+        const button = wrapper.get('[data-testid="hourly-rate-edit-7"]')
+        expect(button.text()).toBe('Edit')
+        expect(button.find('.pi-pencil').exists()).toBe(true)
+
+        const dialog = await open(wrapper, 7)
+        expect(dialog.amount.props('modelValue')).toBe(1300)
+        expect(dateValue(dialog.date)).toBe('2027-01-15')
+
+        dialog.amount.vm.$emit('update:modelValue', 1400)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+          userId: 7,
+          hourlyRate: 1400,
+          effectiveFrom: '2027-01-15',
+        })
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  // (b)
+  it.each([
+    ['現在の時給がある行', current, 'Edit', '.pi-pencil', 1200],
+    ['未設定の行', null, 'Set', '.pi-plus', null],
+  ])('%sのボタンと初期値（チームの今日）は従来どおり', async (_, rate, label, icon, amount) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+    mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone: 'Pacific/Kiritimati' } })
+    mocks.loadAll.mockResolvedValue(list([row(7, rate, null)]))
+    const wrapper = await mountPage(true)
+    try {
+      const button = wrapper.get('[data-testid="hourly-rate-edit-7"]')
+      expect(button.text()).toBe(label)
+      expect(button.find(icon).exists()).toBe(true)
+
+      const dialog = await open(wrapper, 7)
+      expect(dialog.amount.props('modelValue')).toBe(amount)
+      expect(dateValue(dialog.date)).toBe('2027-01-01')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
