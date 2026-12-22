@@ -107,6 +107,22 @@ class DedicatedBillingInvoiceProjectionTest {
     }
 
     @Test
+    void paidEventSupersedesOpenSnapshotRetrievedInSameStripeSecond() {
+        var prior = BillingInvoiceEntity.builder().pspInvoiceRef(INVOICE).pspSubscriptionRef(SUBSCRIPTION)
+                .billingCustomerId(logicalCustomerId).contractId(contractId).scopeKind(EntitlementScopeKind.ORG)
+                .scopeId(OWNER_SCOPE).organizationId(OWNER_SCOPE).status("OPEN")
+                .updatedAt(Instant.ofEpochSecond(200L, 200_000_000L)).build();
+        prior.setId(UUID.randomUUID());
+        when(invoices.findByPspInvoiceRef(INVOICE)).thenReturn(Optional.of(prior));
+        when(invoices.saveAndFlush(prior)).thenReturn(prior);
+        var owner = new BillingInvoiceOwner(logicalCustomerId, contractId, EntitlementScopeKind.ORG,
+                OWNER_SCOPE, OWNER_SCOPE, ContractSource.DEDICATED_LINKED);
+
+        assertThat(service.project(invoice(DEDICATED, "paid"), owner, "invoice.paid", 200L).eventStateApplied()).isTrue();
+        assertThat(prior.getStatus()).isEqualTo("PAID");
+    }
+
+    @Test
     void basilPaidInvoiceProjectsExactTaxBeforeDedicatedSubscriptionBinding() {
         contract.setPspSubscriptionRef(null);
         contract.setStatus(ContractStatus.PENDING_HANDOVER);

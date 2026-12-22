@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -229,7 +230,8 @@ public class BillingInvoiceProjectionService {
 
         ResolvedInvoice resolved = ResolvedInvoice.fromWebhook(incoming);
         if (existing.isPresent() && existing.get().getUpdatedAt() != null) {
-            Instant appliedAt = existing.get().getUpdatedAt();
+            // API 取得時刻にも Stripe event.created と同じ秒精度で状態順序を適用する。
+            Instant appliedAt = existing.get().getUpdatedAt().truncatedTo(ChronoUnit.SECONDS);
             if (appliedAt.isAfter(eventInstant)) {
                 log.info("F20.1 PR5: 投影より古い event のため適用しない（単調更新）: invoice={}, eventCreated={}",
                         incoming.id(), eventInstant);
