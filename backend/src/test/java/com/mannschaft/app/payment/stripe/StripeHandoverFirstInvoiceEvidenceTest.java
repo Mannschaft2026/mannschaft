@@ -31,7 +31,7 @@ class StripeHandoverFirstInvoiceEvidenceTest {
     private static final long NEXT_AT = 1799116330L;
     private static final StripeHandoverFirstInvoiceEvidence.Terms TERMS = new StripeHandoverFirstInvoiceEvidence.Terms(
             "sub_next", "sub_old", "cus_next", "pm_approved", "approval", "handover", "contract",
-            "prod_plan", "price_first", "price_monthly", 1277L, 3300L, OLD_END, NEXT_AT, Map.of("txr_vat", 116L));
+            "prod_plan", "price_monthly", 1277L, 3300L, OLD_END, NEXT_AT, Map.of("txr_vat", 116L));
     private static final String OLD_SUBSCRIPTION = """
             {"id":"sub_old","status":"canceled","ended_at":%d,"current_period_end":%d}
             """.formatted(OLD_END, OLD_END);
@@ -84,6 +84,19 @@ class StripeHandoverFirstInvoiceEvidenceTest {
         var actual = StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(TERMS,
                 decode(SUBSCRIPTION, Subscription.class), decode(INVOICE, Invoice.class),
                 decode(INTENT, PaymentIntent.class), decode(CHARGE, Charge.class));
+        assertThat(actual).isEqualTo(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice(
+                "in_first", "pi_first", FIRST_AT));
+    }
+
+    @Test
+    void 翌月のStripe更新後も当初の課金実物から初回の証拠を回収する() {
+        var subscription = decode(SUBSCRIPTION, Subscription.class);
+        subscription.setStatus("active");
+        subscription.setCurrentPeriodStart(NEXT_AT);
+        subscription.setCurrentPeriodEnd(NEXT_AT + (31 * 86400));
+
+        var actual = StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(TERMS, subscription,
+                decode(INVOICE, Invoice.class), decode(INTENT, PaymentIntent.class), decode(CHARGE, Charge.class));
         assertThat(actual).isEqualTo(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice(
                 "in_first", "pi_first", FIRST_AT));
     }

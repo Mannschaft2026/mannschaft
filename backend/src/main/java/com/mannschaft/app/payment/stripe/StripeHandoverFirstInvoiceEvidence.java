@@ -31,13 +31,12 @@ final class StripeHandoverFirstInvoiceEvidence {
     }
 
     record Terms(String subscriptionId, String oldSubscriptionId, String customerId, String paymentMethodId,
-                 String approvalId, String handoverId, String contractId, String productId, String firstPriceId,
-                 String monthlyPriceId,
+                 String approvalId, String handoverId, String contractId, String productId, String monthlyPriceId,
                  long firstAmountJpy, long monthlyAmountJpy, long oldPeriodEnd, long nextPeriodStart,
                  Map<String, Long> inclusiveTaxes) {
         Terms {
             if (List.of(subscriptionId, oldSubscriptionId, customerId, paymentMethodId, approvalId, handoverId, contractId,
-                    productId, firstPriceId, monthlyPriceId).stream().anyMatch(String::isBlank)
+                    productId, monthlyPriceId).stream().anyMatch(String::isBlank)
                     || oldSubscriptionId.equals(subscriptionId)
                     || firstAmountJpy <= 0 || monthlyAmountJpy <= 0 || oldPeriodEnd >= nextPeriodStart) {
                 throw new IllegalArgumentException("引継ぎの初回請求の照合条件が不正です");
@@ -101,17 +100,21 @@ final class StripeHandoverFirstInvoiceEvidence {
                 && terms.paymentMethodId().equals(subscription.getDefaultPaymentMethod())
                 && subscription.getPendingSetupIntent() == null
                 && AUTO_CHARGE.equals(subscription.getCollectionMethod())
-                && "trialing".equals(subscription.getStatus())
                 && metadata != null
                 && terms.approvalId().equals(metadata.get("billingHandoverCardAttemptId"))
                 && terms.handoverId().equals(metadata.get("handoverRequestId"))
                 && terms.contractId().equals(metadata.get("billingContractId")));
         var start = subscription.getTrialStart();
         require(start != null && terms.oldPeriodEnd() <= start && start < terms.nextPeriodStart()
-                && Objects.equals(subscription.getCurrentPeriodStart(), start)
                 && Objects.equals(subscription.getTrialEnd(), terms.nextPeriodStart())
-                && Objects.equals(subscription.getCurrentPeriodEnd(), terms.nextPeriodStart())
                 && Objects.equals(subscription.getBillingCycleAnchor(), terms.nextPeriodStart()));
+        var currentStart = subscription.getCurrentPeriodStart();
+        var currentEnd = subscription.getCurrentPeriodEnd();
+        boolean initialPeriod = "trialing".equals(subscription.getStatus()) && Objects.equals(currentStart, start)
+                && Objects.equals(currentEnd, terms.nextPeriodStart());
+        boolean renewedPeriod = "active".equals(subscription.getStatus()) && currentStart != null && currentEnd != null
+                && currentStart >= terms.nextPeriodStart() && currentEnd > currentStart;
+        require(initialPeriod || renewedPeriod);
         var items = subscription.getItems();
         require(items != null && Boolean.FALSE.equals(items.getHasMore())
                 && items.getData() != null && items.getData().size() == 1);
@@ -163,7 +166,7 @@ final class StripeHandoverFirstInvoiceEvidence {
         }
         require(initial != null && recurring != null
                 && Objects.equals(initial.getAmount(), amount) && Objects.equals(recurring.getAmount(), 0L));
-        requirePrice(initial.getPrice(), terms.firstPriceId(), terms.productId(), amount);
+        requirePrice(initial.getPrice(), terms.productId(), amount);
         require(initial.getPrice().getRecurring() == null && "one_time".equals(initial.getPrice().getType()));
         requireMonthlyPrice(terms, recurring.getPrice());
         requireTaxes(terms, invoice, initial, recurring);
@@ -183,7 +186,9 @@ final class StripeHandoverFirstInvoiceEvidence {
         for (var tax : recurring.getTaxAmounts()) {
             require(Objects.equals(tax.getAmount(), 0L) && Boolean.TRUE.equals(tax.getInclusive()));
         }
-        require(invoiceTaxes.equals(terms.inclusiveTaxes()) && initialTaxes.equals(terms.inclusiveTaxes()));
+        var approvedTaxes = new HashMap<>(terms.inclusiveTaxes());
+        approvedTaxes.values().removeIf(amount -> amount == 0L);
+        require(invoiceTaxes.equals(approvedTaxes) && initialTaxes.equals(approvedTaxes));
         long taxJpy = invoiceTaxes.values().stream().mapToLong(Long::longValue).sum();
         require(taxJpy <= terms.firstAmountJpy()
                 && Objects.equals(invoice.getTotalExcludingTax(), terms.firstAmountJpy() - taxJpy));
@@ -197,13 +202,14 @@ final class StripeHandoverFirstInvoiceEvidence {
     }
 
     private static void requireMonthlyPrice(Terms terms, Price price) {
-        requirePrice(price, terms.monthlyPriceId(), terms.productId(), terms.monthlyAmountJpy());
-        require(price.getRecurring() != null && "month".equals(price.getRecurring().getInterval())
+        requirePrice(price, terms.productId(), terms.monthlyAmountJpy());
+        require(terms.monthlyPriceId().equals(price.getId())
+                && price.getRecurring() != null && "month".equals(price.getRecurring().getInterval())
                 && Objects.equals(price.getRecurring().getIntervalCount(), 1L));
     }
 
-    private static void requirePrice(Price price, String priceId, String productId, long amountJpy) {
-        require(price != null && priceId.equals(price.getId()) && productId.equals(price.getProduct())
+    private static void requirePrice(Price price, String productId, long amountJpy) {
+        require(price != null && present(price.getId()) && productId.equals(price.getProduct())
                 && JPY.equals(price.getCurrency()) && Objects.equals(price.getUnitAmount(), amountJpy)
                 && INCLUSIVE.equals(price.getTaxBehavior()));
     }

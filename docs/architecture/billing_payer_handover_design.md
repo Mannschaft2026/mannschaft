@@ -148,7 +148,9 @@ Stripe公式ドキュメント（`docs.stripe.com/api/subscriptions/create`・`d
 
 後継契約を切り替える前に、旧契約の終了時刻と承認済みの顧客・保存カード、初回の税込額と税内訳、通常月額、商品・価格、対象期間を照合する。初回は `subscription_create` の請求書を確認する。請求書の初回有償明細と同期間の月額0円明細、PaymentIntent と実際のカード Charge が同じ請求書・顧客を参照し、税内訳と請求額、カードからの回収額、承認済みのカードがすべて一致することを確かめる。後続の定期請求は初回の証拠に使わない。顧客残高だけで支払済みになった請求書、外部で支払済みと記録された請求書、金額やカードが異なる請求書は切替の根拠にしない。
 
-同じ Stripe Customer に別の請求の未確定明細や請求残高があると、`Subscription.create` の初回確定で承認額と異なる請求が発生し得る。残高の取得から請求書の確定までに他の処理が入り得るため、課金時に金額を固定できることが公開条件となる。この照合段階では Stripe への書込みと後継契約への切替を接続していない。[Stripe Subscription Create](https://docs.stripe.com/api/subscriptions/create) [Stripe Customer Invoice Balance](https://docs.stripe.com/billing/customer/balance)
+同じ Stripe Customer に別の請求の未確定明細や請求残高があると、`Subscription.create` の初回確定で承認額と異なる請求が発生し得る。引継ぎ専用の Stripe Customer をカード登録にひも付け、他の請求や入金と共用しない。決済前には登録の所有、専用顧客の請求残高・未確定明細・請求履歴の有無、承認済みカードを確認する。初回の税込額と内税は Stripe の請求書プレビューで確かめる。旧契約上の内税率を使い、有効な月額 Price と同一商品の初回明細を渡す。自動税・外税・割引をそのまま引き継ぐ必要がある旧契約や、条件に合う現行の月額 Price がない旧契約は送信前に保留する。[Stripe Subscription Create](https://docs.stripe.com/api/subscriptions/create) [Stripe Customer Invoice Balance](https://docs.stripe.com/billing/customer/balance)
+
+旧契約が予定した時刻に Stripe 上でも終了してから、承認したカードを指定し、`error_if_incomplete` で初回請求と後継契約を同一要求にまとめる。送信開始時刻は呼出元で記録し、同じ承認の同じ Stripe 冪等キーで再送できるのは23時間以内かつ旧期末から7日以内とする。Stripe の応答を取得できなかったときは、専用顧客の同じ承認に対応する後継契約と実際の初回決済を読んで結果を確かめる。請求の有無を確定できない間は次の承認から課金を始めない。[Stripe Idempotent Requests](https://docs.stripe.com/api/idempotent_requests)
 
 ---
 
