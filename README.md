@@ -1338,6 +1338,8 @@ Phase 9 以降で実装される機能（**広告表示 #27・コルクボード
 
 ## Git運用ルール
 
+並行セッションの担当と依頼は、[セッション連絡板](docs/development/session-board.md)（`scripts/session-board.mjs`）で共有する。現在は CMP-260905-2214 での試行中で、他の戦役は従来どおり Issue で宣言する。
+
 境界返済戦役を複数セッションで進める場合は、[複数大名の領地調整手順](docs/development/boundary-coordination.md)を参照する。最新mainの同じ指令から各大名が自領を排他取得し、既存担当・依存条件・共有資産の予約と引継ぎを保持する。
 
 ### ブランチ戦略（GitHub Flow 準拠）
