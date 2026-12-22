@@ -216,6 +216,11 @@ public class BillingInvoiceProjectionService {
         // ここを後ろへ動かすと「非 JPY を永続化を試みる前に拒否する」（AC-34）が崩れる。
         validateHeader(incoming);
 
+        if (owner.source() != ContractSource.SCOPE && billingContractRepository.lockDedicatedInvoiceProjection(
+                owner.contractId(), owner.billingCustomerId(), incoming.customerRef(), incoming.subscriptionRef()).isEmpty()) {
+            throw reject("専用請求書の契約所有者を投影直前に再確認できません");
+        }
+
         Instant eventInstant = Instant.ofEpochSecond(eventCreatedEpoch);
         Optional<BillingInvoiceEntity> existing = invoiceRepository.findByPspInvoiceRef(incoming.id());
         if (owner.source() != ContractSource.SCOPE && existing.filter(row ->

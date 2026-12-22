@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -164,7 +165,8 @@ public class BillingSubscriptionWebhookService {
      *
      * @return billing の subscription なら処理して {@code true}。無関係（F08.9 会費 等）なら {@code false}。
      */
-    @Transactional
+    // 専用契約の行ロックを待った後に、先行通知が保存した請求書を読み取れるようにする。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean handleSubscriptionEventIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (event.type() != null && event.type().startsWith(INVOICE_EVENT_PREFIX)) {

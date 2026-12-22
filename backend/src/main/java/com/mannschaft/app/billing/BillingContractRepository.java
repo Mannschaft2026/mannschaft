@@ -26,6 +26,19 @@ import java.util.UUID;
 public interface BillingContractRepository
         extends AbstractTenantAwareRepository<BillingContractEntity, UUID> {
 
+    /** 初回請求書が未作成でも、専用契約をアンカーに同じ請求書の投影を直列化する。 */
+    @Query(value = """
+            SELECT version FROM billing_contracts
+            WHERE id = :contractId AND billing_customer_id = :billingCustomerId
+              AND psp_customer_ref = :customerRef AND initial_card_registration_id IS NOT NULL
+              AND (psp_subscription_ref IS NULL OR psp_subscription_ref = :subscriptionRef)
+              AND deleted_at IS NULL
+            FOR UPDATE
+            """, nativeQuery = true)
+    java.util.Optional<Long> lockDedicatedInvoiceProjection(
+            @Param("contractId") UUID contractId, @Param("billingCustomerId") UUID billingCustomerId,
+            @Param("customerRef") String customerRef, @Param("subscriptionRef") String subscriptionRef);
+
     /** scope UNIQUE行を販売と停止反映の固定アンカーにする。論理削除行も占有する。 */
     @Query(value = "SELECT version FROM billing_customers "
             + "WHERE scope_kind = :scopeKind AND scope_id = :scopeId FOR UPDATE", nativeQuery = true)
