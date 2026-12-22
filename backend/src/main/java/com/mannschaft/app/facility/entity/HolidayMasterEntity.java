@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.entity;
+package com.mannschaft.app.facility.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "Gestión de paquetes",
+      "notice": "La venta de paquetes está actualmente en pausa.",
+      "billingLink": "Gestionar planes y funciones",
+      "priceRevisionsLink": "Gestionar revisiones de precios"
+    },
     "plans": {
       "title": "Planes y precios",
       "subtitle": "Elija solo las funciones que necesite. Durante el periodo beta, puede probarlo todo gratis.",
@@ -531,7 +537,8 @@
       "cancelSuccess": "Se canceló la revisión de precios",
       "taxPreviewTitle": "Vista previa de impuestos (comprobación antes de confirmar)",
       "errorOverlap": "El periodo de vigencia se solapa con una revisión de precios existente",
-      "errorFutureExists": "Ya existe una revisión de precios futura (solo se permite una a la vez)",
+      "errorFutureExists": "No se puede añadir una revisión de precios para esta fecha y hora. Consulta las reservas existentes.",
+      "errorReservationOrder": "Confirma o cancela primero la revisión de precios anterior. No se puede añadir una revisión antes de una reserva confirmada.",
       "errorLockVersionConflict": "Se ha actualizado con otra operación. Recargue la página",
       "errorStateConflict": "Esta operación no se puede realizar en el estado actual",
       "errorInvalidTaxCode": "El código fiscal indicado no está disponible",

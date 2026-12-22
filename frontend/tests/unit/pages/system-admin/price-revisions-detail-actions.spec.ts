@@ -21,6 +21,7 @@ import { flushPromises } from '@vue/test-utils'
 const getPriceRevision = vi.fn()
 const cancelPriceRevision = vi.fn()
 const reconcileProvisionPriceRevision = vi.fn()
+const activatePriceRevision = vi.fn()
 const notifySuccess = vi.fn()
 const notifyError = vi.fn()
 
@@ -30,7 +31,7 @@ mockNuxtImport('useBillingApi', () => () => ({
   reconcileProvisionPriceRevision,
   provisionPriceRevision: vi.fn(),
   retryProvisionPriceRevision: vi.fn(),
-  activatePriceRevision: vi.fn(),
+  activatePriceRevision,
 }))
 mockNuxtImport('useAuthStore', () => () => ({ isSystemAdmin: true, user: { timezone: 'Asia/Tokyo' }, loadFromStorage: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { id: 'rev-1' }, query: {}, path: '/system-admin/price-revisions/rev-1' }))
@@ -84,6 +85,7 @@ beforeEach(() => {
   getPriceRevision.mockReset()
   cancelPriceRevision.mockReset().mockResolvedValue({ data: revision('CANCELLED') })
   reconcileProvisionPriceRevision.mockReset()
+  activatePriceRevision.mockReset()
   notifySuccess.mockReset()
   notifyError.mockReset()
   mockConfirmRequire.mockClear()
@@ -147,6 +149,24 @@ describe('/system-admin/price-revisions/[id] Activate', () => {
 
     expect(mockConfirmRequire).toHaveBeenCalledTimes(1)
     expect(confirmAcceptCallback).not.toBeNull()
+  })
+
+  it('確定順の 409 は先行する改定への案内を出し、確定可能な状態を保つ', async () => {
+    activatePriceRevision.mockRejectedValue({
+      statusCode: 409, data: { error: { code: 'PRICE_REVISION_023' } },
+    })
+    const wrapper = await mountPage('READY')
+    const button = wrapper.get('button[aria-label="activate-price-revision"]')
+    await button.trigger('click')
+    await confirmAcceptCallback!()
+
+    expect(activatePriceRevision).toHaveBeenCalledWith('rev-1', 3, expect.any(String))
+    const i18n = useNuxtApp().$i18n as { t: (key: string) => string }
+    const key = 'billing.priceRevisions.errorReservationOrder'
+    expect(i18n.t(key)).not.toBe(key)
+    expect(notifyError).toHaveBeenCalledExactlyOnceWith(i18n.t(key))
+    expect(notifySuccess).not.toHaveBeenCalled()
+    expect(button.attributes('disabled')).toBeUndefined()
   })
 })
 

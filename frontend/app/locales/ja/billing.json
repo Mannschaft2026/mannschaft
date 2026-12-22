@@ -1,5 +1,11 @@
 {
   "billing": {
+    "packageNotice": {
+      "title": "パッケージ管理",
+      "notice": "パッケージ販売は現在保留しています。",
+      "billingLink": "プラン・機能の管理",
+      "priceRevisionsLink": "価格改定の管理"
+    },
     "plans": {
       "title": "料金プラン",
       "subtitle": "必要な機能だけを選べます。ベータ期間中はすべて無料でお試しいただけます。",
@@ -531,7 +537,8 @@
       "cancelSuccess": "価格改定を取り消しました",
       "taxPreviewTitle": "税額プレビュー（確定前確認）",
       "errorOverlap": "有効期間が既存の価格改定と重複しています",
-      "errorFutureExists": "既に未来日程の価格改定が存在します（同時に1本まで）",
+      "errorFutureExists": "この日程で価格改定を追加できません。既存の予約を確認してください",
+      "errorReservationOrder": "先行する価格改定を先に確定または取り消してください。確定済みの予約より前には追加できません",
       "errorLockVersionConflict": "他の操作により更新されています。画面を再読み込みしてください",
       "errorStateConflict": "現在の状態ではこの操作を実行できません",
       "errorInvalidTaxCode": "指定された税コードは利用できません",
