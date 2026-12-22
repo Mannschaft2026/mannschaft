@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref } from 'vue'
+import { computed, hasInjectionContext, inject, provide, ref } from 'vue'
 import type { InjectionKey } from 'vue'
 
 type RunStripeOperation = <T>(action: () => Promise<T>) => Promise<T>
@@ -34,5 +34,5 @@ export function provideStripeOperationNotice() {
 /** 利用者の操作で Stripe に送る処理だけを案内の対象にする。 */
 export function useStripeOperationNotice() {
   const runImmediately: RunStripeOperation = action => action()
-  return { run: inject(operationNoticeKey, runImmediately) }
+  return { run: hasInjectionContext() ? inject(operationNoticeKey, runImmediately) : runImmediately }
 }
