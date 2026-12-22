@@ -192,8 +192,18 @@ class BillingHandoverFirstPaymentTx {
         }
         var command = charge(attempt);
         boolean confirmed = handover.getOldCancelScheduledAt() != null;
-        boolean canSubmit = confirmed && attempt.reserveSubmission(clock.instant());
+        boolean canSubmit = confirmed && clock.instant().isBefore(attempt.deadline());
         return new Dispatch(actor.id(), command, attempt.getFirstSubmittedAt(), canSubmit, confirmed);
+    }
+
+    Instant reserveFirstCharge(UUID id, UUID approvalId) {
+        var handover = requireHandover(id);
+        var attempt = matchingAttempt(handover, approvalId);
+        if (attempt == null || handover.getStatus() != PayerHandoverStatus.SWITCHING
+                || handover.getOldCancelScheduledAt() == null || !attempt.reserveSubmission(clock.instant())) {
+            return null;
+        }
+        return attempt.getFirstSubmittedAt();
     }
 
     Dispatch readDispatch(UUID id) {

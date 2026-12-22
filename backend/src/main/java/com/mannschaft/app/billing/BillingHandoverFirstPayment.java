@@ -139,7 +139,8 @@ public class BillingHandoverFirstPayment {
             return;
         }
         var result = dispatch.canSubmit()
-                ? invoices.collect(dispatch.charge(), dispatch.firstSubmittedAt(), clock.instant())
+                ? invoices.collect(dispatch.charge(), dispatch.firstSubmittedAt(), clock,
+                        () -> transactions.reserveFirstCharge(dispatch.charge().handoverId(), dispatch.charge().approvalId()))
                 : invoices.reconcile(dispatch.charge(), dispatch.firstSubmittedAt(), clock.instant());
         apply(dispatch, result);
     }
