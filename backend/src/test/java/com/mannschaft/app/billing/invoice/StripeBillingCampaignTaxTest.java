@@ -171,4 +171,64 @@ class StripeBillingCampaignTaxTest {
             verify(invoiceRepository, never()).saveAndFlush(any());
         }
     }
+    @ParameterizedTest
+    @ValueSource(strings = {"ok", "price", "rate", "period", "amount", "schedule", "contract", "customer"})
+    void 継続請求の税補完には紐付いた購読と該当月の見積の一致が必要(String mismatch) {
+        UUID customerId = UUID.randomUUID(), contractId = UUID.randomUUID();
+        long start = java.time.Instant.parse("2026-12-31T15:00:00Z").getEpochSecond();
+        long end = java.time.Instant.parse("2027-01-31T15:00:00Z").getEpochSecond();
+        String snapshot = """
+            {"customer":"cus_fixture","taxName":"Consumption tax","taxBps":1000,
+             "renewal":"2026-12-31T15:00:00Z","normalRenewal":"2026-12-31T15:00:00Z",
+             "terms":{"product":"prod_fixture","price":"price_monthly","taxRate":"txr_fixture","inclusive":false},
+             "first":{"base":323,"discount":65,"tax":26,"net":258,"total":284,"currency":"jpy"},
+             "nextRegular":{"base":1000,"discount":0,"tax":100,"net":1000,"total":1100,"currency":"jpy"}}
+            """;
+        String event = EVENT.replace(""parent":null",
+                ""parent":{"subscription_details":{"subscription":"sub_fixture"}}")
+                .replace(""billing_reason":"manual"", ""billing_reason":"subscription_create"")
+                .replace(""subtotal":323", ""subtotal":1000")
+                .replace(""amount":323", ""amount":1000")
+                .replace(""amount":65", ""amount":0")
+                .replace(""amount":26", ""amount":100")
+                .replace(""total":284", ""total":1100")
+                .replace(""quantity":1", """
+                        "parent":{"type":"subscription_item_details","subscription_item_details":{"proration":false}},
+                        "period":{"start":%d,"end":%d},"quantity":1
+                        """.formatted(start, "period".equals(mismatch) ? end - 1 : end))
+                .replace("price_initial", "price".equals(mismatch) ? "price_other" : "price_monthly");
+        if ("rate".equals(mismatch)) event = event.replace("txr_fixture", "txr_other");
+        if ("amount".equals(mismatch)) snapshot = snapshot.replace(""total":1100", ""total":1101");
+        var purchase = CampaignPurchaseEntity.builder()
+                .contractId("contract".equals(mismatch) ? UUID.randomUUID() : contractId)
+                .status("APPLIED").scopeKind("USER").scopeId(7L).productKind("PLAN").productKey("FULL")
+                .stripeScheduleId("schedule".equals(mismatch) ? null : "sub_sched_fixture")
+                .quoteSnapshot(snapshot).build();
+        var customer = BillingCustomerEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(7L)
+                .pspCustomerRef("cus_fixture").build();
+        customer.setId(customerId);
+        var contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(7L)
+                .contractKind(ContractKind.PLAN).planKey("FULL").billingCustomerId(customerId)
+                .pspCustomerRef("customer".equals(mismatch) ? "cus_other" : "cus_fixture").build();
+        contract.setId(contractId);
+        when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull("cus_fixture")).thenReturn(Optional.of(customer));
+        when(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull("sub_fixture")).thenReturn(Optional.of(contract));
+        when(campaignPurchaseRepository.findByContractId(contractId)).thenReturn(Optional.of(purchase));
+        var owner = new BillingInvoiceOwner(customerId, contractId, EntitlementScopeKind.USER, 7L, null);
+        var invoice = parser.parseInvoice(event).orElseThrow();
+        if ("ok".equals(mismatch)) {
+            when(invoiceRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+            service.project(invoice, owner, "invoice.paid", start);
+            verify(invoiceLineRepository).saveAllAndFlush(argThat(rows -> {
+                var saved = rows.iterator().next();
+                return saved.getAmountIncludingTax() == 1100L && saved.getTaxAmount() == 100L
+                        && saved.getTaxRateBasisPoints() == 1000 && "Consumption tax".equals(saved.getTaxNameSnapshot());
+            }));
+        } else {
+            assertThatThrownBy(() -> service.project(invoice, owner, "invoice.paid", start))
+                    .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
+            verify(invoiceRepository, never()).saveAndFlush(any());
+        }
+    }
+
 }

@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -82,6 +83,7 @@ public class BillingSubscriptionWebhookService {
     private final BillingCustomerJpaRepository billingCustomers;
     private final BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
     private final CampaignCheckoutService campaignCheckout;
+    private final TransactionTemplate transactions;
 
     /**
      * {@code checkout.session.completed} を処理する（billing 所有＝metadata に billingContractId あり）。
@@ -161,13 +163,22 @@ public class BillingSubscriptionWebhookService {
      *
      * @return billing の subscription なら処理して {@code true}。無関係（F08.9 会費 等）なら {@code false}。
      */
-    @Transactional
     public boolean handleSubscriptionEventIfBilling(String payload, String sigHeader) {
         BillingSubscriptionWebhookEventInfo event = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
         if (event.type() != null && event.type().startsWith(INVOICE_EVENT_PREFIX)) {
-            return handleInvoiceEventIfBilling(payload, event);
+            Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
+            // Stripe からの再取得と購入者の確認を、請求の投影・契約遷移のトランザクションより先に行う。
+            boolean campaignInvoice = INVOICE_PAID.equals(event.type()) && invoiceView
+                    .filter(invoice -> invoice.id() != null && invoice.customerRef() != null)
+                    .map(invoice -> observeCampaignPayment(invoice, event.livemode()))
+                    .orElse(false);
+            return Boolean.TRUE.equals(transactions.execute(status ->
+                    handleInvoiceEventIfBilling(payload, event, invoiceView, campaignInvoice)));
         }
+        return Boolean.TRUE.equals(transactions.execute(status -> handleSubscriptionEvent(payload, event)));
+    }
 
+    private boolean handleSubscriptionEvent(String payload, BillingSubscriptionWebhookEventInfo event) {
         String subscriptionId = event.subscriptionId();
         Optional<BillingContractEntity> subscriptionContract = subscriptionId == null ? Optional.empty()
                 : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionId);
@@ -280,12 +291,8 @@ public class BillingSubscriptionWebhookService {
         });
     }
 
-    private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event) {
-        Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
-        boolean campaignInvoice = INVOICE_PAID.equals(event.type()) && invoiceView
-                .filter(invoice -> invoice.id() != null && invoice.customerRef() != null)
-                .map(invoice -> observeCampaignPayment(invoice, event.livemode()))
-                .orElse(false);
+    private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event,
+            Optional<InvoiceView> invoiceView, boolean campaignInvoice) {
         Optional<BillingInvoiceOwner> owner = invoiceView.flatMap(invoiceProjectionService::resolveOwner);
         Optional<BillingContractEntity> bySubscription = event.subscriptionId() == null
                 ? Optional.empty()

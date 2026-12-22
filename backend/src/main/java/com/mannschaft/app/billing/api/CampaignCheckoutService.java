@@ -48,8 +48,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -164,7 +162,8 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
 
     @Override
     public boolean canAcceptPurchases(UUID revisionId) {
-        if (!enabled()) return false;
+        // 公開 API の機能フラグは Controller で確認し、この取引では購入経路の設定を検証する。
+        if (!checkoutConfigured()) return false;
         var revision = revisions.findById(revisionId).orElse(null);
         if (revision == null || !clock.instant().isBefore(revision.getEndsAt())) return false;
         var targets = products.findByRevisionId(revisionId);
@@ -298,7 +297,6 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     }
 
     /** 署名検証済みの通知から照合を始め、金額・顧客・状態はStripeから再取得する。 */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean observePaid(String invoiceId, String subscription, String customer, boolean live) {
         var found = purchases.findByStripeInvoiceId(invoiceId);
         if (found.isPresent()) {
@@ -624,8 +622,12 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     }
 
     private boolean enabled() {
-        return environment.getProperty("mannschaft.billing.campaign.checkout-enabled", Boolean.class, false)
+        return checkoutConfigured()
                 && flags.isEnabled("FEATURE_EXTENDED_SCOPE_ENABLED") && flags.isEnabled("FEATURE_PROMOTION_ENABLED");
+    }
+
+    private boolean checkoutConfigured() {
+        return environment.getProperty("mannschaft.billing.campaign.checkout-enabled", Boolean.class, false);
     }
 
     private BusinessException ineligible() {
