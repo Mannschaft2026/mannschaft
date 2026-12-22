@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.stripe;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.common.BusinessException;
 import com.stripe.model.Charge;
@@ -163,7 +164,7 @@ class StripeHandoverFirstInvoiceEvidenceTest {
         change(invoice, "total_excluding_tax", "3000");
         change(invoice, "total_tax_amounts.0.amount", "300");
         change(invoice, "lines.data.0", invoice.path("lines").path("data").get(1).toString());
-        ((com.fasterxml.jackson.databind.node.ArrayNode) invoice.path("lines").path("data")).remove(1);
+        ((ArrayNode) invoice.path("lines").path("data")).remove(1);
         change(invoice, "lines.data.0.type", "\"invoiceitem\"");
         change(invoice, "lines.data.0.proration", "true");
         change(invoice, "lines.data.0.amount", "3300");
@@ -342,6 +343,11 @@ class StripeHandoverFirstInvoiceEvidenceTest {
             String key = keys[index];
             parent = parent.isArray() ? parent.get(Integer.parseInt(key)) : parent.get(key);
         }
-        ((ObjectNode) parent).set(keys[keys.length - 1], parse(value));
+        String key = keys[keys.length - 1];
+        if (parent instanceof ArrayNode array) {
+            array.set(Integer.parseInt(key), parse(value));
+        } else {
+            ((ObjectNode) parent).set(key, parse(value));
+        }
     }
 }
