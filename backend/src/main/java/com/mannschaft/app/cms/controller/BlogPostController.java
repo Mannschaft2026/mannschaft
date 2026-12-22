@@ -64,6 +64,7 @@ public class BlogPostController {
     private final BlogReactionService reactionService;
     /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
     private final BlogPostScopeSlugResolver scopeSlugResolver;
+    private final com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
 
 
     /**
@@ -280,7 +281,7 @@ public class BlogPostController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<com.mannschaft.app.cms.dto.RevisionResponse>>> listRevisions(
             @PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.of(postService.listRevisions(id)));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskRevisions(postService.listRevisions(id))));
     }
 
     /**
