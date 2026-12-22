@@ -41,7 +41,9 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: computed(() => false),
   roleName: computed(() => 'MEMBER'),
   can: () => false,
-  loadPermissions: vi.fn().mockResolvedValue(undefined),
+  canCreateVoteSession: computed(() => false),
+  // 投票一覧（useVotingSessions）は loadPermissions の結果（{ ok }）を見て本文取得へ進む
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
 mockNuxtImport('useNotification', () => () => ({
   success: vi.fn(),
@@ -86,7 +88,8 @@ type Case = { name: string, page: object, fail: (status: number) => void, toastO
 const cases: Case[] = [
   { name: 'analytics', page: AnalyticsPage, fail: (s) => getAnalytics.mockRejectedValue(err(s)), toastOn500: true },
   { name: 'audit-logs', page: AuditLogsPage, fail: (s) => listByTeam.mockRejectedValue(err(s)), toastOn500: true },
-  { name: 'voting', page: VotingPage, fail: (s) => getSessions.mockRejectedValue(err(s)), toastOn500: true },
+  // 投票は useVotingSessions の handleApiError 経由。5xx のトーストは useApi の onResponseError が一元的に出す（CMP-261125-1951）ため、画面側では出さない
+  { name: 'voting', page: VotingPage, fail: (s) => getSessions.mockRejectedValue(err(s)), toastOn500: false },
   { name: 'service-records', page: ServiceRecordsPage, fail: (s) => getRecords.mockRejectedValue(err(s)), toastOn500: true },
   // gamification は 3 取得の認可が同一でない（ランキングだけ機能フラグも要する）ため、全取得の失敗で判定する
   {

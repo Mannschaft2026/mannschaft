@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "Acceso denegado",
-      "accessDeniedBody": "Se requieren privilegios de administrador"
+      "accessDeniedBody": "Se requieren privilegios de administrador",
+      "scopeSwitchFailedTitle": "No se pudo cambiar el ámbito",
+      "scopeSwitchFailedBody": "No se pudo obtener la información de pertenencia, por lo que la página y los datos sin guardar se han conservado. Espere un momento e inténtelo de nuevo"
     },
     "error": {
       "fetchFailedTitle": "No se pudieron cargar los permisos",
@@ -128,9 +130,35 @@
       }
     },
     "settingsHub": {
-      "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas."
+      "readOnly": "Solo consulta. Solo un administrador puede editar estas etiquetas.",
+      "empty": "No hay elementos de menú de administración disponibles.",
+      "groups": {
+        "operations": "Operación y ajustes",
+        "communication": "Comunicación y publicación",
+        "members": "Miembros",
+        "money": "Pagos",
+        "facility": "Instalaciones"
+      },
+      "scopeIdUnresolved": {
+        "title": "No se pudieron mostrar algunos elementos del menú de administración",
+        "message": "No pudimos confirmar el identificador de este equipo u organización en tus membresías, por lo que se ocultan los enlaces a las páginas de administración. Inténtalo de nuevo más tarde."
+      },
+      "modulesLoadError": {
+        "title": "No se pueden mostrar algunos elementos del menú de administración",
+        "message": "No pudimos cargar qué funciones están activadas, por lo que se ocultan los enlaces a los ajustes que dependen de ellas. Inténtalo de nuevo."
+      }
     },
     "personReports": {
+    "destination": "Destino",
+    "platform": "Administración",
+    "loading": "Cargando",
+    "retry": "Reintentar",
+    "rateLimited": "Se alcanzó el límite de denuncias. Inténtalo más tarde.",
+    "rateLimitedSeconds": "Se alcanzó el límite de denuncias. Inténtalo en unos {seconds} segundos.",
+    "conflict": "Otro administrador actualizó la denuncia. Vuelve a cargarla.",
+    "contentTab": "Denuncias de contenido",
+    "personTab": "Denuncias de personas",
+
       "title": "Denuncias de personas",
       "description": "Revisar denuncias",
       "report": "Denunciar",
@@ -172,6 +200,12 @@
         "RESOLVED": "Resuelta",
         "DISMISSED": "Desestimada",
         "WITHDRAWN": "Cerrada por baja"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "No se pueden mostrar algunos elementos del menú de administración",
+        "message": "No se pudo obtener la información de pertenencia, por lo que no se muestran los enlaces a las páginas de administración. Inténtalo de nuevo."
       }
     }
   },

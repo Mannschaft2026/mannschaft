@@ -63,7 +63,11 @@ const { resolveContext } = useMatchOrgContext()
 const { resolveMatchBySchedule, createMatch } = useMatchApi()
 // TEAM スコープ予定のみ記録ボタンを出す（teamId 文脈が要るため・organization/personal では非表示）。
 // Bug B 修正: scopeId が空の場合（個人予定）はボタンを非表示にする。
-const canRecordMatch = computed(() => props.scopeType === 'team' && !!props.scopeId)
+// 試合は範囲外（先行リリース A4-5 T6）。閉鎖・未取得・取得失敗（fail-closed）では記録ボタン・組織選択・補足を描かず、
+// 組織解決（/me/teams）・既存試合の照会（by-schedule）・作成（POST matches）の要求も出さない。開放が確定したら取り直す。
+const scopeOpen = useExtendedScopeOpen()
+const { isRouteAvailable } = useRouteAvailability()
+const canRecordMatch = computed(() => scopeOpen.value && props.scopeType === 'team' && !!props.scopeId)
 const recordingMatch = ref(false)
 
 // 試合を作る組織: 予定が組織に属していればその組織。属していなければ、チームの親組織が複数のとき
@@ -94,6 +98,8 @@ async function loadMatchOrganizations(): Promise<void> {
   if (!canRecordMatch.value) return
   try {
     const ctx = await resolveContext(props.scopeId, { orgId: selectedOrgId.value })
+    // 解決中に閉鎖へ変わったら、旧結果を出さない
+    if (!scopeOpen.value) return
     matchOrganizations.value = ctx?.organizations ?? []
     // 選択が必要なうちは既定（代表親組織）を見せない（セレクタは未選択の表示になる）
     matchOrgId.value = needsOrgChoice.value ? null : (ctx?.orgId ?? null)
@@ -113,6 +119,20 @@ watch(() => props.scopeId, () => {
   matchOrgsLoaded.value = false
   void loadMatchOrganizations()
 })
+// 閉鎖状態が後から確定したとき: 開放→組織解決を取り直す、閉鎖→旧状態（組織の選択肢・選択）を捨てる
+watch(scopeOpen, (open) => {
+  selectedOrgId.value = null
+  matchOrgsLoaded.value = false
+  matchOrganizations.value = []
+  matchOrgId.value = null
+  if (open) void loadMatchOrganizations()
+})
+
+/** 試合の live 画面へ移る。遷移先が閉鎖中・未取得なら移らない（共通の判定 isRouteAvailable を通す）。 */
+async function openLive(matchId: string | number, orgQuery: { org: string }): Promise<void> {
+  if (!isRouteAvailable(`/teams/${props.scopeId}/matches/${matchId}/live`)) return
+  await navigateTo({ path: `/teams/${props.scopeId}/matches/${matchId}/live`, query: orgQuery })
+}
 
 async function recordMatch(): Promise<void> {
   if (!canRecordMatch.value || recordingMatch.value || recordBlocked.value) return
@@ -122,6 +142,8 @@ async function recordMatch(): Promise<void> {
     const ctx = await resolveContext(props.scopeId, {
       orgId: props.event.organizationId ?? selectedOrgId.value,
     })
+    // 解決中に閉鎖へ変わったら、以降の照会・作成へ進まない
+    if (!scopeOpen.value) return
     if (!ctx) {
       // Bug C 修正: ctx が null の場合（チームが組織に所属していない等）はユーザーへ通知する。
       // 以前のコメント「composable 内で通知済み」は誤記で、実際には通知されていなかった。
@@ -148,8 +170,9 @@ async function recordMatch(): Promise<void> {
 
     // 1) この予定に紐づく既存 match があれば live を開く
     const existing = await resolveMatchBySchedule(ctx.orgId, ctx.teamId, props.event.id)
+    if (!scopeOpen.value) return
     if (existing?.id) {
-      await navigateTo({ path: `/teams/${props.scopeId}/matches/${existing.id}/live`, query: orgQuery })
+      await openLive(existing.id, orgQuery)
       return
     }
 
@@ -165,7 +188,7 @@ async function recordMatch(): Promise<void> {
       venue: props.event.location ?? undefined,
     })
     if (created.id) {
-      await navigateTo({ path: `/teams/${props.scopeId}/matches/${created.id}/live`, query: orgQuery })
+      await openLive(created.id, orgQuery)
     }
   } catch {
     // エラーは composable 内で通知済み（症状は隠さない）
@@ -315,7 +338,7 @@ onMounted(async () => {
     </div>
 
     <!-- F08.10 入口④: TEAM スコープ予定のみ「この試合を記録」ボタンを出す -->
-    <div v-if="canRecordMatch">
+    <div v-if="canRecordMatch" data-testid="match-record-section">
       <MatchOrgSelect
         v-if="showOrgSelect"
         :organizations="matchOrganizations"

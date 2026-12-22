@@ -106,6 +106,10 @@ class RecruitmentPolicyReferenceContractIT extends AbstractMySqlIntegrationTest 
             MembershipTestHelper.insertUserRole(em, admin, "ADMIN", null, org);
             MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", team, null);
             MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, org);
+            // 募集の作成（テンプレート経由を含む）は MANAGE_RECRUITMENTS 保有者のみ（CMP-261005-2105 ⑧。
+            // 仕様どおり ADMIN 自動付与・DEPUTY_ADMIN は手動付与）。本テストの副管理者は権限グループで付与済みとして扱う（grantTeamDeputyPermission が権限カタログ行も用意する）。
+            MembershipTestHelper.grantTeamDeputyPermission(em, deputy, team, "MANAGE_RECRUITMENTS");
+            MembershipTestHelper.grantOrganizationDeputyPermission(em, deputy, org, "MANAGE_RECRUITMENTS");
         });
     }
 
@@ -131,6 +135,10 @@ class RecruitmentPolicyReferenceContractIT extends AbstractMySqlIntegrationTest 
                     """, admin, deputy);
             jdbc.update("DELETE FROM recruitment_cancellation_policies WHERE created_by IN (?, ?)", admin, deputy);
             jdbc.update("DELETE FROM recruitment_categories WHERE id = ?", category);
+            jdbc.update("DELETE FROM user_permission_groups WHERE user_id = ?", deputy);
+            jdbc.update("DELETE FROM permission_group_permissions WHERE group_id IN "
+                    + "(SELECT id FROM permission_groups WHERE team_id = ? OR organization_id = ?)", team, org);
+            jdbc.update("DELETE FROM permission_groups WHERE team_id = ? OR organization_id = ?", team, org);
             jdbc.update("DELETE FROM user_roles WHERE user_id IN (?, ?, ?)", admin, deputy, member);
             jdbc.update("DELETE FROM memberships WHERE user_id IN (?, ?, ?)", admin, deputy, member);
             jdbc.update("DELETE FROM teams WHERE id = ?", team);

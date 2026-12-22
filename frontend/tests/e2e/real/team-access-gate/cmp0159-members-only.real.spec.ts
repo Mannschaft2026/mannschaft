@@ -534,7 +534,11 @@ test('AC-0159-60: 管理者が「メンバー限定」へ変える（人数つ�
   await expect(dialog).toHaveCount(0)
   await p.waitForTimeout(1500)
   expect(rec.reqs.filter(r => r.method() === 'PATCH').length, 'キャンセルでは PATCH を送らない').toBe(0)
-  // 了承: PATCH は confirmSupporterRemoval: true と version を付けて送られる
+  // キャンセルすると選択欄も保存済みの値に戻り、保存ボタンは押せない（ALIC-5）
+  await expect(p.getByTestId('team-visibility-select')).toContainText('サポーター以上')
+  await expect(p.getByTestId('team-visibility-save')).toBeDisabled()
+  // 了承: もう一度選び直して保存すると、PATCH は confirmSupporterRemoval: true と version を付けて送られる
+  await chooseOption(p, 'team-visibility-select', 'メンバー限定')
   await p.getByTestId('team-visibility-save').click()
   await expect(dialog).toBeVisible()
   const patchWait = p.waitForRequest(r => r.method() === 'PATCH' && /\/api\/v1\/teams\//.test(r.url()))
@@ -848,7 +852,9 @@ test('AC-0159-36: 通知から非公開チームの中身に入れない（開�
     if (await row.count() > 0) {
       const from = resTab.length
       await row.first().click()
-      await expect(tab).toHaveURL(new RegExp(n.actionUrl.split('?')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
+      const actionPath = n.actionUrl.split('?')[0]
+      if (actionPath === undefined) throw new Error('通知 ' + n.id + ' の actionUrl からパスを取り出せない: ' + n.actionUrl)
+      await expect(tab).toHaveURL(new RegExp(actionPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([/?]|$)'))
       await expectDenied(tab, null, titles)
       expect(bodyServed(resTab, from, bodyApi), '(a) クリックで本文 API（' + n.actionUrl + '）が中身を返さない').toEqual([])
       await expect(tab.locator('.p-toast-message'), '(a) トーストは出ない').toHaveCount(0)

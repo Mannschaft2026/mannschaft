@@ -10,7 +10,7 @@ definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
 // 週ビューの「今日」判定はユーザー設定タイムゾーンで行う（Codex 検分 [3]）。
-const { userTimezone } = useDatetime()
+const { userTimezone, formatCalendarDay, formatTime, formatTimeRange } = useDatetime()
 const router = useRouter()
 const { isRouteAvailable } = useRouteAvailability()
 const extendedScopeOpen = useExtendedScopeOpen()
@@ -1086,11 +1086,11 @@ onMounted(async () => {
           <SectionCard v-else-if="showDayPanel && selectedDay">
             <div class="space-y-3">
               <div class="flex items-center justify-between">
-                <h3 class="font-bold text-sm">{{ selectedDay }} の予定</h3>
-                <Button icon="pi pi-plus" size="small" text @click="openCreateDialog()" />
+                <h3 class="font-bold text-sm">{{ t('schedule.dayEvents', { date: formatCalendarDay(selectedDay) }) }}</h3>
+                <Button icon="pi pi-plus" size="small" text :aria-label="t('schedule.form.addPersonal')" @click="openCreateDialog()" />
               </div>
               <div v-if="dayEvents.length === 0" class="text-sm text-surface-400 text-center py-4">
-                予定はありません
+                {{ t('schedule.noDayEvents') }}
               </div>
               <div
                 v-for="ev in dayEvents"
@@ -1105,7 +1105,7 @@ onMounted(async () => {
                   <span class="text-sm font-medium truncate">{{ ev.title }}</span>
                 </div>
                 <div v-if="!ev.allDay" class="text-xs text-surface-400 mt-0.5 pl-4">
-                  {{ ev.startAt.slice(11, 16) }} - {{ ev.endAt.slice(11, 16) }}
+                  {{ formatTimeRange(formatTime(ev.startAt), formatTime(ev.endAt)) }}
                 </div>
               </div>
             </div>

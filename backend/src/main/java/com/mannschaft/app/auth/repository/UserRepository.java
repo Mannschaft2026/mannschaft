@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 /**
  * ユーザーリポジトリ。
  */
-public interface UserRepository extends JpaRepository<UserEntity, Long> {
+public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEmailRepository {
 
     /** 表示投影に必要なscalarだけを読む。inactiveの表示値はService境界で破棄する。 */
     interface ActiveDisplayStateRow {
@@ -34,6 +34,16 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "AND u.archivedAt IS NULL AND u.deletedAt IS NULL THEN true ELSE false END AS active "
             + "FROM UserEntity u WHERE u.id IN :ids")
     List<ActiveDisplayStateRow> findActiveDisplayStateRows(@Param("ids") Collection<Long> ids);
+
+    /**
+     * 「有効なユーザー」（{@code status = ACTIVE} かつ {@code deleted_at IS NULL}）の ID だけを 1 本の SQL で返す
+     * （CMP-261008-1704 軍議案 §1.3）。条件は {@link #findByIdForUpdate} と同一（{@code deleted_at IS NULL} は
+     * {@code @SQLRestriction} でも付くが、条件の一致を読み手に示すため明記する）。読み取り専用・ロックなし。
+     */
+    @Query("select u.id from UserEntity u where u.id in :ids "
+            + "and u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "and u.deletedAt is null")
+    List<Long> findEligibleIds(@Param("ids") Collection<Long> ids);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UserEntity u where u.id = :id "
@@ -107,7 +117,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             nativeQuery = true)
     Optional<Integer> findPurgeStartedFlag(@Param("id") Long id);
 
-    Optional<UserEntity> findByEmail(String email);
 
     /** @ハンドルでユーザーを取得する（F04.8 連絡先機能）。 */
     Optional<UserEntity> findByContactHandle(String contactHandle);
@@ -151,22 +160,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "WHERE u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
             + "AND u.deletedAt IS NULL")
     Page<Long> findActiveUserIdsForBeta(Pageable pageable);
-
-    boolean existsByEmail(String email);
-
-    /**
-     * メールアドレスの使用有無を確認する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会処理中の保持期間中は再登録を防ぐ。
-     */
-    @Query(value = "SELECT COUNT(*) > 0 FROM users WHERE email = :email", nativeQuery = true)
-    boolean existsByEmailIncludingDeleted(@Param("email") String email);
-
-    /**
-     * メールアドレスでユーザーを取得する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会取り消しログイン時に使用する。
-     */
-    @Query(value = "SELECT * FROM users WHERE email = :email LIMIT 1", nativeQuery = true)
-    Optional<UserEntity> findByEmailIncludingDeleted(@Param("email") String email);
 
     long countByStatus(UserEntity.UserStatus status);
 

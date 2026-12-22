@@ -25,7 +25,7 @@ public interface BillingCustomerLinkPort {
      * scope が所有する {@code billing_customers} を解決し、無ければ引き上げ（provision）て ID を返す。
      *
      * <p>{@code uk_bcu_scope (scope_kind, scope_id)} により scope ごとに高々1行であり、本メソッドは
-     * 冪等である。呼び出し元のトランザクションに参加する（{@code MANDATORY}）。</p>
+     * 冪等である。呼び出し元がトランザクションを保持しない状態で使用する。</p>
      *
      * @param scopeKind      USER / TEAM / ORG
      * @param scopeId        scope の ID

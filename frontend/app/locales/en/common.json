@@ -267,7 +267,9 @@
     "noFollowers": "No followers yet",
     "loadMore": "Load more",
     "unfollow": "Unfollow",
-    "advanced_settings": "Advanced settings"
+    "advanced_settings": "Advanced settings",
+    "follow": "Follow",
+    "followFailed": "Could not complete the follow action. Please try again later."
   },
   "dialog": {
     "confirm_delete": "Are you sure you want to delete this? This action cannot be undone.",
@@ -923,6 +925,7 @@
       "tags": "Tags",
       "relatedPosts": "Related posts",
       "noPost": "No posts yet",
+      "blogNotFound": "This blog could not be found",
       "createFirst": "Write your first post",
       "settings": "Blog settings",
       "selfReview": "Self review",
@@ -1042,6 +1045,20 @@
       "confirm": "Duplicate this post as a new draft? (The saved content will be copied.)",
       "success": "Post duplicated. Opening the new draft.",
       "failed": "Failed to duplicate the post"
+    },
+    "visibility": {
+      "label": "Visibility",
+      "option": {
+        "PUBLIC": "Public",
+        "FOLLOWERS_ONLY": "Followers only",
+        "PRIVATE": "Only me (private)",
+        "MEMBERS_ONLY": "Members only",
+        "OTHER": "Other (keep current setting)"
+      },
+      "downgradedNotice": "This post uses an anonymous identity, so it cannot be followers-only. Its visibility was changed to \"Only me (private)\". Save to apply the change.",
+      "followersOnlyRealNameOnly": "\"Followers only\" is available only for personal blog posts written under your real name.",
+      "followersOnlyNotAllowed": "\"Followers only\" is available only for personal blog posts under your real name. Please change the visibility.",
+      "lockedWhileBusy": "Visibility cannot be changed until saving or publishing finishes."
     }
   },
   "todo": {
@@ -2505,6 +2522,7 @@
       "noParticipants": "No participants have been registered",
       "attachments": "Attachments",
       "attachment": "Attachment {id}",
+      "attachmentUnavailable": "Attachment unavailable",
       "sourceSchedule": "Original event",
       "openSchedule": "Open event",
       "scheduleUnavailable": "The original event cannot be viewed",
@@ -3420,6 +3438,7 @@
       "CLUB": "Club or Circle",
       "CLINIC": "Clinic",
       "CLASS": "Class",
+      "SCHOOL": "School",
       "COMMUNITY": "Community",
       "COMPANY": "Company",
       "FAMILY": "Family",
@@ -3915,5 +3934,86 @@
     "load_more": "Show more",
     "reissue_context": "re-inviting",
     "decline_context": "declining the re-invitation request"
+  },
+  "promotions": {
+    "heading": "Promotions",
+    "team": "Team",
+    "organization": "Organization",
+    "scopeType": "Scope type",
+    "scopeId": "Scope ID",
+    "load": "Load",
+    "create": "Create",
+    "empty": "No promotions",
+    "title": "Title",
+    "status": "Status",
+    "target": "Audience",
+    "start": "Start",
+    "end": "End",
+    "actions": "Actions",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "previous": "Previous",
+    "next": "Next",
+    "pageSize": "Page size",
+    "body": "Description",
+    "invalidScope": "Enter a valid scope ID",
+    "loadFailed": "Could not load promotions",
+    "actionSuccess": "Action completed",
+    "actionFailed": "Action failed. Check the current status",
+    "created": "Promotion created",
+    "createUnknown": "Could not confirm creation. Check the list before trying again",
+    "statuses": {
+      "DRAFT": "Draft",
+      "PENDING_APPROVAL": "Pending approval",
+      "APPROVED": "Approved",
+      "SCHEDULED": "Scheduled",
+      "PUBLISHING": "Publishing",
+      "PUBLISHED": "Published",
+      "FAILED": "Failed",
+      "CANCELLED": "Cancelled"
+    },
+    "retry": "Retry",
+    "publish": "Publish",
+    "publishAccepted": "Delivery accepted. Check its status",
+    "createRejected": "Creation was rejected. Check your input",
+    "checkList": "Close and check list"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Visibility",
+      "save": "Change visibility",
+      "saved": "Visibility updated",
+      "confirmToPrivate": {
+        "title": "Make this organization restricted?",
+        "body": "If restricted, people who do not belong will no longer see the organization details or find it in search. Members, existing supporters and guests can still view it. Memberships and pending applications do not change."
+      },
+      "confirmToPublic": {
+        "title": "Make this public?",
+        "body": "If public, anyone can view the organization details and find it in search."
+      }
+    },
+    "supporter": {
+      "label": "Supporter feature",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "saved": "Supporter setting updated",
+      "disableConfirm": {
+        "title": "Stop accepting supporters",
+        "body": "New supporter registrations will stop. Current supporters and pending applications are kept."
+      }
+    },
+    "conflictReload": "Someone else updated this first. Loading the latest state.",
+    "savedButReloadFailed": "Saved, but the display could not be refreshed.",
+    "reloadFailedAfterConflict": "Could not load the latest state.",
+    "reloadRetry": "Reload",
+    "permissionLost": "You no longer have permission to make this change.",
+    "versionMissing": "The version needed for this update is missing. Please reload and try again.",
+    "memberCount": "{count} member | {count} members",
+    "supporterCount": "{count} supporter | {count} supporters",
+    "applications": {
+      "loadMore": "Show more",
+      "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
+      "loadFailed": "Could not load the application list. The list shown may be out of date."
+    }
   }
 }

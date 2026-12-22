@@ -14,15 +14,15 @@
       "tests": [
         {
           "name": "MEMBER で所属するチームへの共有は 201 で行ができる",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "MEMBER で所属する組織への共有は 201 で行ができる",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "ADMIN で所属するチーム・組織への共有は 201",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },
@@ -32,11 +32,11 @@
       "tests": [
         {
           "name": "チーム: 存在しない ID の応答は 404 CMS_024",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "組織: 存在しない ID の応答は 404 CMS_025",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },
@@ -46,11 +46,11 @@
       "tests": [
         {
           "name": "チーム: 他テナント・SUPPORTER のみ・論理削除済み・アーカイブ済みは不在と本文まで同一の 404",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "組織: 他テナント・SUPPORTER のみ・論理削除済み・アーカイブ済みは不在と本文まで同一の 404",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },
@@ -60,7 +60,7 @@
       "tests": [
         {
           "name": "SYSTEM_ADMIN でも所属していない共有先へは共有できない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },
@@ -70,11 +70,11 @@
       "tests": [
         {
           "name": "チームと組織を同時指定してどちらかが不適格なら共有行は作られない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "チームが不適格で組織が適格なら、チームの不在と同一の 404 CMS_024 で共有行は作られない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },
@@ -84,7 +84,7 @@
       "tests": [
         {
           "name": "他人の記事の ID を指しても、拒否の応答は共有先の適否だけで決まり記事の存否を漏らさない",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         },
         {
           "name": "正常系: 記事が共有される (201)（門が assertShareable を呼ぶこと）",
@@ -98,7 +98,7 @@
       "tests": [
         {
           "name": "未ログインは 401",
-          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/f6b0aee6f703ff836a849ee95e2ffc3c15c2b97a/backend/src/test/java/com/mannschaft/app/cms/BlogShareTargetScopeIT.java"
         }
       ]
     },

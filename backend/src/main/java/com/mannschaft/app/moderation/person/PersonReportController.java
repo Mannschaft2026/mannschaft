@@ -38,4 +38,14 @@ public class PersonReportController {
     public ResponseEntity<ApiResponse<Created>> create(@Valid @RequestBody Create body) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(service.create(SecurityUtils.getCurrentUserId(), body)));
     }
+    @AuthorizedInService
+    @PostMapping("/platform")
+    @Operation(operationId = "createPlatformPersonReport", responses = {
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "受付完了"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "受付上限",
+                    headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"))})
+    public ResponseEntity<ApiResponse<Created>> createPlatform(@Valid @RequestBody PlatformCreate body) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(service.createPlatform(SecurityUtils.getCurrentUserId(), body)));
+    }
+
 }

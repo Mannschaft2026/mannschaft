@@ -1,0 +1,29 @@
+# CMP-261124-0159 PR-ALIC-BE: アリシゼーションの裏取りで、経路台帳で「対象外」に分類されていたが実は非公開チームの中身
+# （参加申請・ブログ設定・委譲打診・再招待依頼）を管理者向けに返していた経路を「門」に分類し直した Matrix 表（F00 §20.5.1）。
+# 権限あり=既存の認可どおり（ALLOW）、権限なし=部外者と同一応答（既定。status・error.code・error.message の完全一致）。
+package: alicization_be
+routes:
+  - id: R-joinrequest-1
+    method: GET
+    path: /api/v1/teams/{teamId}/join-requests
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+  - id: R-cms-1
+    method: GET
+    path: /api/v1/teams/{teamId}/blog/settings
+    expect:
+      ADMIN: ALLOW
+      # MANAGE_CONTENT の無い副管理者・正式メンバーは上限の内側で、既存の 403 COMMON_002 のまま（部外者は存在秘匿の 404）
+      DEPUTY_ADMIN: STATUS:403
+      MEMBER: STATUS:403
+  - id: R-role-1
+    method: GET
+    path: /api/v1/teams/{slug}/transfer-ownership-offers/pending
+    expect:
+      ADMIN: ALLOW
+  - id: R-role-2
+    method: GET
+    path: /api/v1/teams/{slug}/invite-reissue-requests
+    expect:
+      ADMIN: ALLOW

@@ -1,3 +1,4 @@
+import type { components } from '~/types/generated'
 export interface ActivityRecordResponse {
   id: number
   scopeType: 'TEAM' | 'ORGANIZATION'
@@ -273,3 +274,13 @@ export interface PublicActivityResponse {
  * **一覧は詳細より広い項目を持ってはならない。**
  */
 export type PublicActivitySummaryResponse = PublicActivityResponse
+
+/**
+ * 活動記録の添付 1 件（`GET /api/v1/activities/{activityId}/attachments`。A4-5 T7）。
+ * 見られない添付は `available: false` で、`name`・`downloadDisabled` は null。
+ */
+export type ActivityAttachment = components['schemas']['ActivityAttachmentResponse']
+
+/** 活動記録の添付の DL 用署名 URL（`.../attachments/{fileId}/download-url`）。 */
+export type ActivityAttachmentDownloadUrl =
+  components['schemas']['ActivityAttachmentDownloadUrlResponse']

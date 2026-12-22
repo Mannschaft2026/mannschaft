@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import type { AttendancePermissions } from '~/composables/useAttendancePermissionsApi'
 import { createLatestGuard } from '~/utils/latestRequest'
 
@@ -34,10 +34,21 @@ export function useAttendancePermissions(teamId: Ref<string>) {
   const canRecordPeriod = computed(() => permissions.value?.canRecordPeriod === true)
   const latestRequest = createLatestGuard()
 
+  /** チーム切替時は、前チームの資格・結論を即座に破棄する（遅い旧応答は latestRequest で捨てる）。 */
+  function clear(): void {
+    latestRequest.next()
+    permissions.value = null
+    loaded.value = false
+    forbidden.value = false
+    loadFailed.value = false
+  }
+  watch(teamId, clear, { flush: 'sync' })
+
   async function loadPermissions() {
     const isLatest = latestRequest.next()
     const requestedTeamId = teamId.value
     const isCurrent = () => isLatest() && requestedTeamId === teamId.value
+    if (!requestedTeamId) return
     loaded.value = false
     loadFailed.value = false
     permissions.value = null
@@ -45,6 +56,7 @@ export function useAttendancePermissions(teamId: Ref<string>) {
     try {
       const response = await api.getPermissions(requestedTeamId)
       if (!isCurrent()) return
+      if (response == null) throw new Error('Attendance permissions missing')
       permissions.value = response
       return { permissions: response, isCurrent }
     } catch (e) {

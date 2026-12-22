@@ -25,6 +25,7 @@ import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
 import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -57,6 +58,9 @@ const {
  * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
+
+/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
 
 const {
   settings: widgetVisibilitySettings,
@@ -123,7 +127,7 @@ const {
   joinRequestLoading,
   joinRequestWithdrawLoading,
   showLeaveConfirm,
-  fetchOrg,
+  fetchOrg: fetchOrgRaw,
   fetchOrgTeams,
   fetchPermissionGroups,
   fetchJoinRequestStatus,
@@ -131,6 +135,19 @@ const {
   withdrawJoinRequest,
   leaveOrganization,
 } = useOrgDetail(orgSlug)
+
+/**
+ * 保存・409 の後の編集禁止の状態を、タブの往復で作り直される設定欄ではなくシェルが持つ（CMP-261010-1127 検分 高①）。
+ * 同一スコープでは維持し、最新の取得が ok になったとき（後発の取得の成功も含む）か、スコープが変わったときだけ解除する。
+ */
+const reloadLock = useDetailReloadLock(() => fetchOrg())
+
+/** 詳細の取得。結果を編集禁止の状態へ知らせる（stale は後発に追い越されたので知らせない）。 */
+async function fetchOrg() {
+  const result = await fetchOrgRaw()
+  if (result !== 'stale') reloadLock.noteFetchResult(result)
+  return result
+}
 
 // 子ページの主 API が 403/404 だったとき、または組織詳細自体が 403/404 だったとき、
 // 本文を共通「見つかりません」に置き換える（CMP-261125-1108。シェルのタブ・戻る導線は残す）
@@ -244,6 +261,14 @@ async function refresh() {
   await Promise.all([fetchOrg(), loadPermissions()])
   await fetchFollowStatus()
   await fetchJoinRequestStatus(roleName)
+}
+
+/**
+ * 詳細だけを取り直し、結果（ok/denied/failed/stale）を返す（CMP-261010-1127 AC-27）。
+ * 設定の保存後・409 の後に、結果で「表示の更新に失敗」を出して編集を止めるために使う（refresh は結果を捨てる）。
+ */
+function reloadDetail() {
+  return fetchOrg()
 }
 
 /** 参加申請状態の再取得（ヘッダのエラー表示からの再試行導線）。 */
@@ -444,6 +469,7 @@ watch(() => route.fullPath, () => {
 
 // 永続シェルを維持したまま別組織へ遷移した場合（同一親ルート record）に再取得する。
 watch(orgSlug, () => {
+  reloadLock.reset()
   detailDenied.value = false
   orgLoaded.value = false
   org.value = null
@@ -469,6 +495,7 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  canManageScope: () => canManageScope.value,
   policy: ORG_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
@@ -598,7 +625,9 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/supporters`,
       icon: 'pi pi-heart',
       labelKey: 'orgShell.tab.supporters',
-      visible: isAdmin.value && (org.value?.visibility?.supporterEnabled ?? false) && adminLens.value,
+      // CMP-261010-1127 C1'': supporterEnabled は条件にしない（OFF でも既存の PENDING・サポーターを管理できる）。
+      // 開放中（filterAvailable）・設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）・管理者レンズのとき。
+      visible: canManageScope.value && adminLens.value,
     },
     {
       key: 'join-requests',
@@ -636,6 +665,7 @@ provideOrgShellContext({
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
   effectiveViewerRole,
   adminLens,
   widgetVisibilitySettings,
@@ -652,6 +682,8 @@ provideOrgShellContext({
   orgTeamsLoading,
   refreshOrgTeams: fetchOrgTeams,
   refresh,
+  reloadDetail,
+  reloadLock,
   mutators: orgMutators,
 })
 </script>
@@ -694,6 +726,7 @@ provideOrgShellContext({
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
             :can-post-blog="canPostBlog"
+            :can-create-listing="canCreateListing"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

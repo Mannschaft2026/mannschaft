@@ -5,12 +5,15 @@ import com.mannschaft.app.common.storage.quota.entity.StoragePlanEntity;
 import com.mannschaft.app.common.storage.quota.entity.StorageSubscriptionEntity;
 import com.mannschaft.app.common.storage.quota.repository.StoragePlanRepository;
 import com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRepository;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
 
 /**
  * F13 ストレージサブスクリプションの自動プロビジョニング（未存在スコープのデフォルト作成）。
@@ -41,8 +44,15 @@ public class StorageSubscriptionProvisioningService {
     /**
      * スコープのサブスクリプションを取得し、未存在ならデフォルトプランで自動作成して返す。
      *
-     * <p>外側トランザクションから独立した {@code REQUIRES_NEW} トランザクションで実行し、
-     * 内部で存在確認 → 無ければ INSERT する（並行初回作成のレースを緩和）。</p>
+     * <p>外側トランザクションから独立した {@code REQUIRES_NEW} トランザクションで実行する。
+     * 最初の存在確認はこの新しい取引の最初の読み取りなので、それまでにコミットされた行は見える
+     * （外側の取引が既に行をロックしていても、ここで見つかって INSERT・ロックへ進まないので自分待ちにならない）。</p>
+     *
+     * <p>無ければ「既にあれば何もしない INSERT」（{@link StorageSubscriptionRepository#insertDefaultIfAbsent}）を行い、
+     * ロックを掛けた読み取り（{@link StorageSubscriptionRepository#findForUpdate}）で取り直す（CMP-261217-0206 S-2）。
+     * 並行する初回作成で相手が先に作っていても例外にならず、相手のコミット後の行を返す。旧実装の
+     * 「一意制約違反を捕まえて素の SELECT で再検索」は、REPEATABLE READ のスナップショットで相手の行が見えず、
+     * 失敗した flush の後のセッションも使い続けていた。</p>
      *
      * @param scopeType スコープ種別
      * @param scopeId   スコープ ID
@@ -50,31 +60,23 @@ public class StorageSubscriptionProvisioningService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public StorageSubscriptionEntity getOrCreateDefault(StorageScopeType scopeType, Long scopeId) {
-        return subscriptionRepository.findByScopeTypeAndScopeId(scopeType.name(), scopeId)
-                .orElseGet(() -> insertDefault(scopeType, scopeId));
-    }
-
-    private StorageSubscriptionEntity insertDefault(StorageScopeType scopeType, Long scopeId) {
+        Optional<StorageSubscriptionEntity> existing =
+                subscriptionRepository.findByScopeTypeAndScopeId(scopeType.name(), scopeId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
         StoragePlanEntity defaultPlan = planRepository
                 .findFirstByScopeLevelAndIsDefaultTrueAndDeletedAtIsNull(scopeType.name())
                 .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
-        StorageSubscriptionEntity entity = StorageSubscriptionEntity.builder()
-                .scopeType(scopeType.name())
-                .scopeId(scopeId)
-                .planId(defaultPlan.getId())
-                .usedBytes(0L)
-                .fileCount(0)
-                .build();
-        try {
-            StorageSubscriptionEntity saved = subscriptionRepository.saveAndFlush(entity);
+        int inserted = subscriptionRepository.insertDefaultIfAbsent(scopeType.name(), scopeId, defaultPlan.getId(),
+                LocalDateTime.now(UserZoneLocalDateTimeParser.SERVER_ZONE));
+        if (inserted > 0) {
             log.info("F13 ストレージサブスクリプションを自動作成: scope={}/{}, planId={}",
                     scopeType, scopeId, defaultPlan.getId());
-            return saved;
-        } catch (DataIntegrityViolationException e) {
-            // 並行初回作成で他リクエストが先に INSERT した場合は取り直す（一意制約: scope_type + scope_id）
+        } else {
             log.info("F13 ストレージサブスクリプションの並行作成を検知、既存を取得: scope={}/{}", scopeType, scopeId);
-            return subscriptionRepository.findByScopeTypeAndScopeId(scopeType.name(), scopeId)
-                    .orElseThrow(() -> e);
         }
+        return subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
+                .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
     }
 }

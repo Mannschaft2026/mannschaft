@@ -267,7 +267,9 @@
     "noFollowers": "フォロワーはいません",
     "loadMore": "もっと見る",
     "unfollow": "フォロー解除",
-    "advanced_settings": "詳細設定"
+    "advanced_settings": "詳細設定",
+    "follow": "フォロー",
+    "followFailed": "フォロー操作に失敗しました。時間をおいて再度お試しください"
   },
   "dialog": {
     "confirm_delete": "本当に削除しますか？この操作は取り消せません。",
@@ -923,6 +925,7 @@
       "tags": "タグ",
       "relatedPosts": "関連記事",
       "noPost": "記事がありません",
+      "blogNotFound": "このブログは見つかりません",
       "createFirst": "最初の記事を書く",
       "settings": "ブログ設定",
       "selfReview": "セルフレビュー",
@@ -1042,6 +1045,20 @@
       "confirm": "この記事を複製して新しい下書きを作成しますか？（保存済みの内容が複製されます）",
       "success": "記事を複製しました。新しい下書きを開きます",
       "failed": "記事の複製に失敗しました"
+    },
+    "visibility": {
+      "label": "公開範囲",
+      "option": {
+        "PUBLIC": "全体に公開",
+        "FOLLOWERS_ONLY": "フォロワーのみ",
+        "PRIVATE": "自分だけ(非公開)",
+        "MEMBERS_ONLY": "メンバーのみ",
+        "OTHER": "その他(現在の設定を維持)"
+      },
+      "downgradedNotice": "この記事は匿名名義のため、フォロワー限定にはできません。公開範囲を「自分だけ(非公開)」に変更しました。保存すると反映されます。",
+      "followersOnlyRealNameOnly": "「フォロワーのみ」は、実名で書く個人ブログの記事だけ選べます。",
+      "followersOnlyNotAllowed": "「フォロワーのみ」は、実名の個人ブログ記事だけ選べます。公開範囲を変更してください。",
+      "lockedWhileBusy": "保存・公開の処理が終わるまで、公開範囲は変更できません。"
     }
   },
   "todo": {
@@ -2505,6 +2522,7 @@
       "noParticipants": "参加者は登録されていません",
       "attachments": "添付ファイル",
       "attachment": "添付ファイル {id}",
+      "attachmentUnavailable": "閲覧できない添付ファイル",
       "sourceSchedule": "元の予定",
       "openSchedule": "予定を開く",
       "scheduleUnavailable": "元の予定は閲覧できません",
@@ -3420,6 +3438,7 @@
       "CLUB": "クラブ・サークル",
       "CLINIC": "クリニック",
       "CLASS": "クラス",
+      "SCHOOL": "学校",
       "COMMUNITY": "コミュニティ",
       "COMPANY": "企業",
       "FAMILY": "家族",
@@ -3915,5 +3934,86 @@
     "load_more": "もっと見る",
     "reissue_context": "再招待",
     "decline_context": "再招待を見送る操作"
+  },
+  "promotions": {
+    "heading": "プロモーション管理",
+    "team": "チーム",
+    "organization": "組織",
+    "scopeType": "対象種別",
+    "scopeId": "スコープID",
+    "load": "読み込む",
+    "create": "新規作成",
+    "empty": "プロモーションがありません",
+    "title": "タイトル",
+    "status": "ステータス",
+    "target": "対象数",
+    "start": "開始日",
+    "end": "終了日",
+    "actions": "操作",
+    "cancel": "キャンセル",
+    "delete": "削除",
+    "previous": "前へ",
+    "next": "次へ",
+    "pageSize": "表示件数",
+    "body": "説明・本文",
+    "invalidScope": "正しいスコープIDを入力してください",
+    "loadFailed": "一覧の取得に失敗しました",
+    "actionSuccess": "操作が完了しました",
+    "actionFailed": "操作に失敗しました。状態を確認してください",
+    "created": "プロモーションを作成しました",
+    "createUnknown": "作成結果を確認できません。再送する前に一覧を確認してください",
+    "statuses": {
+      "DRAFT": "下書き",
+      "PENDING_APPROVAL": "承認待ち",
+      "APPROVED": "承認済",
+      "SCHEDULED": "予約済",
+      "PUBLISHING": "配信中",
+      "PUBLISHED": "公開済",
+      "FAILED": "失敗",
+      "CANCELLED": "キャンセル"
+    },
+    "retry": "再試行",
+    "publish": "公開",
+    "publishAccepted": "配信を受け付けました。配信状況を確認してください",
+    "createRejected": "作成が拒否されました。入力内容を確認してください",
+    "checkList": "閉じて一覧を確認"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "公開設定",
+      "save": "公開範囲を変更",
+      "saved": "公開範囲を変更しました",
+      "confirmToPrivate": {
+        "title": "限定公開に変更しますか？",
+        "body": "限定公開にすると、所属していない人は組織の詳細を見られなくなり、検索にも表示されなくなります。メンバー・既存のサポーター・ゲストは引き続き閲覧できます。在籍や承認待ちは変わりません。"
+      },
+      "confirmToPublic": {
+        "title": "公開に変更しますか？",
+        "body": "公開にすると、誰でも組織の詳細を見られ、検索にも表示されます。"
+      }
+    },
+    "supporter": {
+      "label": "サポーター機能",
+      "enabled": "有効",
+      "disabled": "無効",
+      "saved": "サポーターの受け入れ設定を変更しました",
+      "disableConfirm": {
+        "title": "受け入れを停止する",
+        "body": "新しいサポーターの登録を止めます。今いるサポーターと承認待ちは残ります。"
+      }
+    },
+    "conflictReload": "他の人が先に更新しました。最新の状態を取得します。",
+    "savedButReloadFailed": "保存しました。表示の更新に失敗しました。",
+    "reloadFailedAfterConflict": "最新の状態を取得できませんでした。",
+    "reloadRetry": "再読み込み",
+    "permissionLost": "権限がなくなったため変更できませんでした。",
+    "versionMissing": "更新の基準となる版を取得できていないため保存できません。再読み込みしてください。",
+    "memberCount": "{count}人",
+    "supporterCount": "{count}人",
+    "applications": {
+      "loadMore": "さらに表示",
+      "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
+      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。"
+    }
   }
 }

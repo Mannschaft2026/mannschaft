@@ -103,6 +103,19 @@
       "downloadButton": "Descargar",
       "viewOnly": "Este archivo es solo de lectura y no se puede descargar.",
       "footer": "Este es un enlace público emitido por la función de uso compartido de archivos."
+    },
+    "browser": {
+      "root": "Raíz",
+      "createFolder": "Crear carpeta",
+      "folderNamePlaceholder": "Nombre de la carpeta",
+      "empty": "No hay archivos",
+      "fileCount": "{count} archivos",
+      "loadFailed": "No se pudo cargar la carpeta",
+      "downloadFailed": "No se pudo descargar",
+      "fileDeleted": "Archivo eliminado",
+      "deleteFailed": "No se pudo eliminar",
+      "folderCreated": "Carpeta creada",
+      "createFailed": "No se pudo crear"
     }
   }
 }

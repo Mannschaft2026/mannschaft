@@ -39,6 +39,14 @@ services:
     #      V175 が起動時に information_schema を見て差分のある表だけ変換するため、
     #      作り直さなくても収束する。
     #
+    # --log_bin_trust_function_creators=1 — トリガーを含む migration（V13.045・V13.046・V307 など）を
+    #   アプリ用ユーザー mannschaft（SUPER なし）で流すために必要。binlog が有効な MySQL 8.0 では、これが無いと
+    #   CREATE TRIGGER が「You do not have the SUPER privilege and binary logging is enabled」で失敗し、
+    #   migration が途中で止まって BE が起動できない。本番（RDS）はパラメータグループで同じ値にする
+    #   （2026-12-18 マスター裁可・案A。CMP-260909-2152）。CI・Testcontainers・E2E の workflow も同じ前提。
+    #   既存のコンテナへ反映するには作り直す（docker compose up -d mysql）か、再起動なしで
+    #   SET PERSIST log_bin_trust_function_creators = 1 を root で実行する。
+    #
     # ⚠️ 下の `command: >` は折り畳みスカラー。内部に # 行を書くとコメントではなく
     #    起動引数の一部として MySQL に渡り、起動が失敗する。注釈は必ずこの位置に書くこと。
     command: >
@@ -50,6 +58,7 @@ services:
       --long_query_time=1.0
       --log_queries_not_using_indexes=0
       --log_slow_admin_statements=1
+      --log_bin_trust_function_creators=1
 
   backend:
     # Spring Boot バックエンドコンテナ（ローカル開発用）

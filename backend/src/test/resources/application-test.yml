@@ -103,6 +103,9 @@ mannschaft:
   encryption:
     key: dGVzdC1lbmNyeXB0aW9uLWtleS0xMjM0NTY3ODkwYWI=
     hmac-key: dGVzdC1obWFjLWtleS0tLTEyMzQ1Njc4OTBhYmNkZWY=
+  user-email:
+    lookup-key-id: legacy-shared
+    lookup-key: dGVzdC1obWFjLWtleS0tLTEyMzQ1Njc4OTBhYmNkZWY=
   storage:
     type: local
   # PR5 Billing Center: Stripe platform Webhook 署名 — テスト決定性のために固定 secret を使用。

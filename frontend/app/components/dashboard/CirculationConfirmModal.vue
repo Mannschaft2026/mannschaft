@@ -6,8 +6,12 @@ import type { ElectronicSeal } from '~/types/seal'
  * 要対応ウィジェット — 回覧板確認モーダル。
  *
  * 回覧板アイテムをクリックしたときにページ遷移せず、このモーダルで押印できる。
- * - 印鑑あり → 「確認しました」ボタンで押印・モーダル閉じ
- * - 印鑑なし → 設定ページへのリンクを表示
+ * - 印鑑あり → 「確認しました」ボタンで先頭の印鑑で押印・モーダル閉じ（印鑑の選択 UI は持たない。選ぶのは詳細モーダル）
+ * - 印鑑なし → 設定ページ（/settings/seals）へのリンクを表示
+ * - 印鑑一覧の取得失敗 → 印鑑なしと区別して失敗を表示し、押印は不可・スキップは可
+ *
+ * 先行リリース A4-5 T9（CMP-261201-2347）: 印鑑の一覧・再生成は範囲内（マスター裁可 2026-12-17 Q1）なので、
+ * 閉鎖中も同じに動く。押印できるのは自分の印鑑だけ（BE が受信者本人の印鑑かを照合する）。
  *
  * 設計書: docs/features/F22.1_swipe_scope_dashboard/04_widgets.md §5
  */
@@ -32,6 +36,8 @@ const { skipStamp, stampDocument } = useCirculationApi()
 const userId = computed(() => authStore.currentUser?.id ?? null)
 const seals = ref<ElectronicSeal[]>([])
 const loadingSeals = ref(false)
+/** 印鑑一覧の取得に失敗した（印鑑 0 件とは区別する）。 */
+const sealLoadFailed = ref(false)
 const stamping = ref(false)
 const confirmingSkip = ref(false)
 const skipping = ref(false)
@@ -56,10 +62,12 @@ function onDialogVisibleChange(value: boolean) {
 async function loadSeals() {
   if (userId.value === null) return
   loadingSeals.value = true
+  sealLoadFailed.value = false
   try {
     seals.value = await getSeals(userId.value)
   } catch {
     seals.value = []
+    sealLoadFailed.value = true
   } finally {
     loadingSeals.value = false
   }
@@ -161,18 +169,32 @@ watch(
         <i class="pi pi-spin pi-spinner text-surface-400" />
       </div>
 
-      <div v-else-if="!hasSeal" class="rounded border border-amber-200 bg-amber-50 dark:bg-amber-900/20 p-3 text-sm">
+      <div
+        v-else-if="sealLoadFailed"
+        data-testid="circulation-seal-load-error"
+        class="rounded border border-red-200 bg-red-50 dark:bg-red-900/20 p-3 text-sm"
+      >
+        <p class="text-red-700 dark:text-red-300">
+          {{ $t('swipeWidgets.actionRequired.circulationModal.sealLoadError') }}
+        </p>
+      </div>
+
+      <div
+        v-else-if="!hasSeal"
+        data-testid="circulation-no-seal"
+        class="rounded border border-amber-200 bg-amber-50 dark:bg-amber-900/20 p-3 text-sm"
+      >
         <p class="text-amber-700 dark:text-amber-300">
           {{ $t('swipeWidgets.actionRequired.circulationModal.noSealMessage') }}
         </p>
-        <NuxtLink
-          to="/settings/seal"
+        <GuardedLink
+          to="/settings/seals"
           class="mt-2 inline-flex items-center text-primary hover:underline text-xs"
           @click="close"
         >
           <i class="pi pi-arrow-right mr-1" />
           {{ $t('swipeWidgets.actionRequired.circulationModal.goToSealSettings') }}
-        </NuxtLink>
+        </GuardedLink>
       </div>
 
       <div v-if="confirmingSkip" class="rounded border border-surface-200 p-3 text-sm dark:border-surface-700">
@@ -213,6 +235,7 @@ watch(
         />
         <Button
           v-if="hasSeal"
+          data-testid="circulation-confirm-submit"
           :label="$t('swipeWidgets.actionRequired.circulationModal.confirm')"
           :loading="stamping"
           :disabled="skipping"

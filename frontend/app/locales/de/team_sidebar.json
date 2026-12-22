@@ -65,5 +65,22 @@
       "signage": "Digitale Beschilderung",
       "blogSettings": "Blog-Einstellungen"
     }
+  },
+  "teamDetail": {
+    "name": "Teamname",
+    "nameKana": "Teamname (Kana)",
+    "nickname1": "Spitzname 1",
+    "nickname2": "Spitzname 2",
+    "genre": "Kategorie",
+    "location": "Standort",
+    "unset": "Nicht festgelegt",
+    "visibility": "Sichtbarkeit",
+    "memberCount": "Mitglieder",
+    "supporterFeature": "Unterstützerfunktion",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert",
+    "description": "Beschreibung",
+    "peopleCount": "keine Personen | {count} Person | {count} Personen",
+    "teamsCount": "keine Teams | {count} Team | {count} Teams"
   }
 }

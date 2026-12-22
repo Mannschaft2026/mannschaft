@@ -26,6 +26,7 @@ mockNuxtImport('navigateTo', () => mocks.navigateTo)
 mockNuxtImport('useNuxtApp', () => () => ({
   $i18n: { t: (key: string) => key },
   $toast: { add: mocks.toastAdd },
+  hook: () => {},
 }))
 mockNuxtImport('useRoleAccess', () => () => ({
   loadPermissions: async () => mocks.loadResult,

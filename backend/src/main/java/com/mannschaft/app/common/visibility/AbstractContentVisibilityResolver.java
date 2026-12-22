@@ -73,6 +73,10 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
     /**
      * §4.6 任意依存。FOLLOWERS_ONLY を扱う Resolver のみ Bean 配線が必要。
      * Spring 側で Bean 不在の場合は {@code null} 注入される。
+     *
+     * <p>型は IF のまま宣言すること。D-3T（{@code CrossDomainTransactionalTransitiveArchTest}）は認可境界を
+     * 完全修飾名 3 件（{@code ScopeContentAccessGate}・{@code ExtendedScopeGate}・本 IF）で登録しており、
+     * 呼出側の宣言型が IF であることで本フィールド経由の呼び出しを境界で止める（CMP-261008-1704）。</p>
      */
     protected final FollowBatchService followBatchService;
 
@@ -263,6 +267,9 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         //      これをループ内で行うと件数比例の N+1 になり §9 の SQL 本数上限に反する。
         Object additionalAxisContext = additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId);
 
+        // 3.6) FOLLOWERS_ONLY の閲覧可能作者を一括取得（バッチ全体で 1 回。CMP-261008-1704 §2.1-2）。
+        FollowContext followContext = loadFollowContext(rows, viewerUserId);
+
         // 4) 各 row の判定（DB アクセスなし、純メモリ）。
         Set<Long> result = new HashSet<>();
         for (P row : rows) {
@@ -287,7 +294,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
                 result.add(row.id());
                 continue;
             }
-            if (!visibleByVisibility(row, viewerUserId, snapshot, additionalAxisContext)) {
+            if (!visibleByVisibility(row, viewerUserId, snapshot, additionalAxisContext, followContext)) {
                 continue;
             }
             result.add(row.id());
@@ -455,7 +462,8 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
         //    単票経路でも filterAccessible と同一の追加軸コンテキストを用いる（判定の一貫性）。
         //    rows は 1 件なので一括取得のクエリ本数は従来（行ごと 1 本）と変わらない。
         boolean allowed = visibleByVisibility(
-                row, viewerUserId, snapshot, additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId));
+                row, viewerUserId, snapshot, additionalAxisLoader.apply(snapshot).apply(rows, viewerUserId),
+                loadFollowContext(rows, viewerUserId));
         DenyReason denyReason = allowed ? null : classifyDenyReason(level, row, viewerUserId, snapshot);
         VisibilityDecision decision = decisionWithLevel(allowed, contentId, denyReason, level, null);
         recordAudit(decision, viewerUserId);
@@ -545,12 +553,13 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      * <p>SystemAdmin 高速パス（§15 D-13）は撤去済み（戦役 Z-A PR4）。運営アカウントも一般利用者と同じ判定を通る。</p>
      */
     private boolean visibleByVisibility(P row, Long viewerUserId, UserScopeRoleSnapshot snapshot) {
-        return visibleByVisibility(row, viewerUserId, snapshot, null);
+        return visibleByVisibility(row, viewerUserId, snapshot, null, FollowContext.EMPTY);
     }
 
     /** 追加軸コンテキスト付きの visibility 評価（バッチ経路から使う）。 */
     private boolean visibleByVisibility(
-            P row, Long viewerUserId, UserScopeRoleSnapshot snapshot, Object additionalAxisContext) {
+            P row, Long viewerUserId, UserScopeRoleSnapshot snapshot, Object additionalAxisContext,
+            FollowContext followContext) {
         // CMP-261124-0159 F00 §20.2: 親チーム上限（作者特例・上位条件の貫通より先）。SystemAdmin にも特権は無い。
         if (exceedsMembersOnlyTeamCap(row, snapshot)) {
             return false;
@@ -583,8 +592,42 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             return true;
         }
 
-        return visibleByLevel(row, viewerUserId, snapshot, level, additionalAxisContext)
+        return visibleByLevel(row, viewerUserId, snapshot, level, additionalAxisContext, followContext)
                 && visibleByAdditionalAxis(row, viewerUserId, snapshot, level, additionalAxisContext);
+    }
+
+    /**
+     * FOLLOWERS_ONLY の事前読込結果（1 バッチ・1 単票あたり {@link FollowBatchService#findReadableAuthorIds} 1 回）。
+     *
+     * @param readableAuthorIds 閲覧者が FOLLOWERS_ONLY を読める作者の user_id
+     */
+    private record FollowContext(Set<Long> readableAuthorIds) {
+        static final FollowContext EMPTY = new FollowContext(Set.of());
+    }
+
+    /**
+     * FOLLOWERS_ONLY の個人記事（scope == null・作者あり・作者が閲覧者でない）の作者を重複なく集め、SPI を 1 回だけ呼ぶ。
+     * 閲覧者 null・対象 0 件・SPI Bean なしなら照会せず空集合（fail-closed）。照会の失敗は伝播させる。
+     */
+    private FollowContext loadFollowContext(List<P> rows, Long viewerUserId) {
+        if (followBatchService == null || viewerUserId == null || rows == null) {
+            return FollowContext.EMPTY;
+        }
+        Set<Long> authorIds = new HashSet<>();
+        for (P row : rows) {
+            if (row == null || row.authorUserId() == null || !isPersonal(row)
+                    || Objects.equals(viewerUserId, row.authorUserId())) {
+                continue;
+            }
+            if (resolveLevelSafely(row) == StandardVisibility.FOLLOWERS_ONLY) {
+                authorIds.add(row.authorUserId());
+            }
+        }
+        if (authorIds.isEmpty()) {
+            return FollowContext.EMPTY;
+        }
+        Set<Long> readable = followBatchService.findReadableAuthorIds(viewerUserId, authorIds);
+        return new FollowContext(readable == null ? Set.of() : new HashSet<>(readable));
     }
 
     /**
@@ -592,7 +635,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
      */
     private boolean visibleByLevel(
             P row, Long viewerUserId, UserScopeRoleSnapshot snapshot, StandardVisibility level,
-            Object additionalAxisContext) {
+            Object additionalAxisContext, FollowContext followContext) {
         ScopeKey scope = scopeOf(row);
         return switch (level) {
             case PUBLIC -> true;
@@ -623,9 +666,12 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             case CUSTOM_TEMPLATE -> row.visibilityTemplateId() != null
                     && templateEvaluator.canView(viewerUserId, row.visibilityTemplateId(),
                             row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService != null
+            // CMP-261008-1704 §2.1-1: 個人記事（scope == null）のみ。作者本人は SPI を通さず PRIVATE と同じ扱い。
+            case FOLLOWERS_ONLY -> isPersonal(row)
                     && viewerUserId != null
-                    && followBatchService.isFollower(viewerUserId, row.authorUserId());
+                    && row.authorUserId() != null
+                    && (Objects.equals(viewerUserId, row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
             case CUSTOM -> {
                 // filterAccessible 経路では recordCustomDispatch がここで行われる。
                 // decide 経路ではすでに記録済みのため二重記録を避けるための分岐は持たない
@@ -728,6 +774,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
     /**
      * Projection から {@link ScopeKey} を生成する。scopeType / scopeId が null なら null を返す。
      */
+    /** 個人コンテンツ（scopeType・scopeId とも null）か。片方だけ null の不整合はスコープ付き扱い（fail-closed）。 */
+    private boolean isPersonal(P row) {
+        return row.scopeType() == null && row.scopeId() == null;
+    }
+
     private ScopeKey scopeOf(P row) {
         if (row.scopeType() == null || row.scopeId() == null) {
             return null;

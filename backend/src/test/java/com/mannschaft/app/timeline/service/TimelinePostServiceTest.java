@@ -2771,13 +2771,13 @@ class TimelinePostServiceTest {
             // when
             timelinePostService.createPost(req, USER_ID);
 
-            // then: TEAM スコープで checkQuota → recordUpload が呼ばれる
+            // then: TEAM スコープで一括の within-quota が 1 回呼ばれる（CMP-261217-0206。目安の checkQuota は呼ばない）
             then(storageQuotaService).should()
-                    .checkQuota(StorageScopeType.TEAM, TEAM_ID, 2048L);
-            then(storageQuotaService).should()
-                    .recordUpload(eq(StorageScopeType.TEAM), eq(TEAM_ID), eq(2048L),
-                            eq(StorageFeatureType.TIMELINE),
-                            eq("timeline_post_attachments"), eq(ATTACHMENT_ID), eq(USER_ID));
+                    .recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                            List.of(new com.mannschaft.app.common.storage.quota.StorageQuotaService.UploadUsage(
+                                    ATTACHMENT_ID, 2048L)),
+                            StorageFeatureType.TIMELINE, "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
             then(storageAclService).should().claimPending(
                     eq("timeline/TEAM/50/tmp/uuid.jpg"), eq(USER_ID), eq(StorageAclScope.team(TEAM_ID)),
                     eq(new StorageAclContentReference("TIMELINE_SCOPE", "TEAM:" + TEAM_ID)),
@@ -3328,4 +3328,212 @@ class TimelinePostServiceTest {
         }
     }
 
+
+    // ========================================
+    // CMP-261217-0206 A6 タイムライン添付の付け替え（ループの後に一括の within-quota を 1 回）
+    // ========================================
+    @Nested
+    @DisplayName("CMP-261217-0206 A6 タイムライン添付は一括の within-quota を 1 回")
+    class WithinQuota0206 {
+
+        private static final Long TEAM_ID = 50L;
+        private final java.util.concurrent.atomic.AtomicLong attachmentIds = new java.util.concurrent.atomic.AtomicLong(900L);
+
+        private CreateAttachmentRequest attachment(String type, String fileKey, Long fileSize, String videoUrl) {
+            return new CreateAttachmentRequest(type, fileKey, "f", fileSize, "image/jpeg", null, null,
+                    videoUrl, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null);
+        }
+
+        private CreateAttachmentRequest image(int n, Long size) {
+            return attachment("IMAGE", "timeline/TEAM/50/tmp/" + n + ".jpg", size, null);
+        }
+
+        private CreateAttachmentRequest videoFile(int n, Long size) {
+            return attachment("VIDEO_FILE", "timeline/TEAM/50/tmp/" + n + ".mp4", size, null);
+        }
+
+        private void givenSavable() {
+            given(postRepository.save(any(TimelinePostEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            org.mockito.Mockito.lenient().when(attachmentRepository.save(any(TimelinePostAttachmentEntity.class)))
+                    .thenAnswer(inv -> {
+                        TimelinePostAttachmentEntity entity = inv.getArgument(0);
+                        try {
+                            var f = entity.getClass().getDeclaredField("id");
+                            f.setAccessible(true);
+                            f.set(entity, attachmentIds.incrementAndGet());
+                        } catch (ReflectiveOperationException e) {
+                            throw new RuntimeException(e);
+                        }
+                        return entity;
+                    });
+            org.mockito.Mockito.lenient().when(r2StorageService.objectExists(anyString())).thenReturn(true);
+            // 超過の試験では応答に変換されないので lenient にする
+            org.mockito.Mockito.lenient().when(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).thenReturn(PostResponse.builder()
+                    .id(POST_ID)
+                    .scope(new PostResponse.PostScopeDto("TEAM", TEAM_ID))
+                    .author(new PostResponse.PostAuthorDto(USER_ID, null, "USER", null))
+                    .content(new PostResponse.PostContentDto("チーム投稿", null, null, "PUBLISHED", null, false))
+                    .stats(new PostResponse.PostStatsDto(0, 0, 0, (short) 0, (short) 0))
+                    .audit(new PostResponse.PostAuditDto(LocalDateTime.now(), LocalDateTime.now()))
+                    .build());
+        }
+
+        private CreatePostRequest teamPost(List<CreateAttachmentRequest> attachments, PostStatus status) {
+            return new CreatePostRequest("チーム投稿", "TEAM", TEAM_ID, "USER", null, null, null, null, null,
+                    attachments, status);
+        }
+
+        private com.mannschaft.app.common.storage.quota.StorageQuotaService.UploadUsage usage(long id, long size) {
+            return new com.mannschaft.app.common.storage.quota.StorageQuotaService.UploadUsage(id, size);
+        }
+
+        @Test
+        @DisplayName("AC-20a IMAGE 2 件と VIDEO_FILE 1 件なら、一括の within-quota を 3 件の合計で 1 回だけ呼ぶ")
+        void AC20a_IMAGE2件とVIDEO_FILE1件は一括withinQuotaを1回() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, 100L), image(2, 200L), videoFile(3, 300L)), null),
+                    USER_ID);
+
+            then(storageQuotaService).should(org.mockito.Mockito.times(1)).recordUploadsWithinQuota(
+                    StorageScopeType.TEAM, TEAM_ID, List.of(usage(901L, 100L), usage(902L, 200L), usage(903L, 300L)),
+                    StorageFeatureType.TIMELINE, "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-20b URL 埋め込みの動画（VIDEO_LINK）は fileSize があっても計上しない")
+        void AC20b_URL埋め込みの動画は計上しない() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, 100L),
+                    attachment("VIDEO_LINK", null, 999L, "https://youtube.com/watch?v=x")), null), USER_ID);
+
+            then(storageQuotaService).should().recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    List.of(usage(901L, 100L)), StorageFeatureType.TIMELINE, "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-20c fileSize が null や 0 の添付は計上しない")
+        void AC20c_fileSizeがnullや0の添付は計上しない() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, null), image(2, 0L), image(3, 300L)), null),
+                    USER_ID);
+
+            then(storageQuotaService).should().recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    List.of(usage(903L, 300L)), StorageFeatureType.TIMELINE, "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-20d 計上対象が 0 件（リンクだけ・サイズ 0 だけ）なら within-quota を呼ばない（ロックを取らない）")
+        void AC20d_計上対象が0件ならwithinQuotaを呼ばない() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(
+                    attachment("LINK_PREVIEW", null, null, null), image(2, 0L)), null), USER_ID);
+
+            then(storageQuotaService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-21a Property の自動投稿（createSystemPost・添付 null）では容量の API を一切呼ばない")
+        void AC21a_添付nullのシステム投稿は容量APIを呼ばない() {
+            givenSavable();
+
+            timelinePostService.createSystemPost(teamPost(null, null), USER_ID);
+
+            then(storageQuotaService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-21b createSystemPost に添付を直接渡したときも AC-20a と同じ一括の within-quota を通る")
+        void AC21b_システム投稿に添付を渡しても一括withinQuotaを通る() {
+            givenSavable();
+
+            timelinePostService.createSystemPost(
+                    teamPost(List.of(image(1, 100L), image(2, 200L), videoFile(3, 300L)), null), USER_ID);
+
+            then(storageQuotaService).should(org.mockito.Mockito.times(1)).recordUploadsWithinQuota(
+                    StorageScopeType.TEAM, TEAM_ID, List.of(usage(901L, 100L), usage(902L, 200L), usage(903L, 300L)),
+                    StorageFeatureType.TIMELINE, "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-21c status=DRAFT で添付 2 件なら、下書きの時点で一括の within-quota で計上する（F04.1:1781）")
+        void AC21c_下書きでもwithinQuotaで計上する() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, 100L), image(2, 200L)), PostStatus.DRAFT),
+                    USER_ID);
+
+            then(storageQuotaService).should().recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    List.of(usage(901L, 100L), usage(902L, 200L)), StorageFeatureType.TIMELINE,
+                    "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("容量超過なら 409（既存の文言）にする")
+        void 容量超過は409() {
+            givenSavable();
+            org.mockito.BDDMockito.willThrow(new com.mannschaft.app.common.storage.quota.StorageQuotaExceededException(
+                            StorageScopeType.TEAM, TEAM_ID, 300L, 100L, 120L))
+                    .given(storageQuotaService).recordUploadsWithinQuota(any(), anyLong(), any(), any(), anyString(),
+                            anyLong());
+
+            assertThatThrownBy(() -> timelinePostService.createPost(
+                    teamPost(List.of(image(1, 100L), image(2, 200L)), null), USER_ID))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex)
+                            .getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+        }
+
+        @Test
+        @DisplayName("AC-32 添付 10 件でも容量 API の呼び出しは一括の within-quota 1 回だけ")
+        void AC32_添付10件でも容量APIは1回() {
+            givenSavable();
+            List<CreateAttachmentRequest> ten = new java.util.ArrayList<>();
+            for (int i = 1; i <= 10; i++) {
+                ten.add(image(i, 10L * i));
+            }
+
+            timelinePostService.createPost(teamPost(ten, null), USER_ID);
+
+            then(storageQuotaService).should(org.mockito.Mockito.times(1)).recordUploadsWithinQuota(
+                    eq(StorageScopeType.TEAM), eq(TEAM_ID), org.mockito.ArgumentMatchers.argThat(list -> list.size() == 10),
+                    eq(StorageFeatureType.TIMELINE), eq("timeline_post_attachments"), eq(USER_ID));
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-22u 添付の合計が long をあふれる（Long.MAX_VALUE と 1）なら、容量 API を呼ばずに容量超過と同じ 409（500 にしない）")
+        void AC22u_合計の桁あふれは容量APIを呼ばずに409() {
+            givenSavable();
+
+            assertThatThrownBy(() -> timelinePostService.createPost(
+                    teamPost(List.of(image(1, Long.MAX_VALUE), image(2, 1L)), null), USER_ID))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex)
+                            .getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT));
+            then(storageQuotaService).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-22u 境界: 合計がちょうど Long.MAX_VALUE なら桁あふれではないので、一括の within-quota に渡して上限を判定させる")
+        void AC22u_合計がちょうどlongの上限なら一括withinQuotaに渡す() {
+            givenSavable();
+
+            timelinePostService.createPost(teamPost(List.of(image(1, Long.MAX_VALUE - 1), image(2, 1L)), null), USER_ID);
+
+            then(storageQuotaService).should().recordUploadsWithinQuota(StorageScopeType.TEAM, TEAM_ID,
+                    List.of(usage(901L, Long.MAX_VALUE - 1), usage(902L, 1L)), StorageFeatureType.TIMELINE,
+                    "timeline_post_attachments", USER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+    }
 }

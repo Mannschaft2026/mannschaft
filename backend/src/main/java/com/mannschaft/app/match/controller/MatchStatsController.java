@@ -201,7 +201,11 @@ public class MatchStatsController {
             throw new BusinessException(MatchErrorCode.MATCH_010);
         }
         // (2) 閲覧者が当該チーム ADMIN/DEPUTY 以上
-        if (accessControlService.isAdminOrAbove(viewer, teamId, SCOPE_TEAM)) {
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: isAdminOrAbove は user_roles だけを見るため、非公開チームでは在籍を失って
+        // ロールだけが残った元管理者にも他メンバーの統計を返していた。親チーム上限（区分 (b)。§3.6 により SYSTEM_ADMIN も免除しない）を
+        // AND し、越える人は (3) へ進んで部外者と同じ MATCH_010 になる。公開側のチームでは上限は効かない（挙動不変）。
+        if (accessControlService.isAdminOrAbove(viewer, teamId, SCOPE_TEAM)
+                && !aggregationService.isViewerBeyondTeamContentCap(viewer, teamId)) {
             return;
         }
         // (3) F19.1 公開設定 ON ＋ 閲覧者が当該チームメンバー

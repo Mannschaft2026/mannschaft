@@ -1,6 +1,5 @@
 package com.mannschaft.app.filesharing;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -20,10 +19,10 @@ import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileQuotaService;
 import com.mannschaft.app.filesharing.service.SharedFileService;
+import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderQueryService;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +43,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
@@ -61,11 +59,6 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("SharedFileService 単体テスト")
 class SharedFileServiceTest {
-
-    @BeforeEach
-    void allowExistingAdminPaths() {
-        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
-    }
 
     @Mock
     private SharedFileRepository fileRepository;
@@ -100,11 +93,27 @@ class SharedFileServiceTest {
     @Mock
     private SharedFolderQueryService folderQueryService;
 
+    /**
+     * CMP-261222-1336: 書き込み認可（{@code SharedFolderAccessGuard#authorizeFileWrite}）。package-private のため
+     * このパッケージからは差し替えられず、ここでは許可（何もしない）として扱う。拒否の分岐と各入口からの呼び出しは
+     * service パッケージの {@code SharedFileWritePermissionTest} と実 DB の {@code SharedFileWriteAuthzIT} が確かめる。
+     */
     @Mock
-    private AccessControlService accessControlService;
+    private SharedFolderAccessGuard folderAccessGuard;
+
+    /** CMP-261217-0206 S-6: フォルダ行の共有ロック（FOR SHARE）。 */
+    @Mock
+    private com.mannschaft.app.filesharing.repository.SharedFolderRepository folderRepository;
+
+    /** CMP-261217-0206 S-6: ファイル行の排他ロック後にロック付きで読み直す。 */
+    @Mock
+    private jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks
     private SharedFileService sharedFileService;
+
+    private static final SharedFileQuotaService.ScopeResolution TEAM_SCOPE =
+            new SharedFileQuotaService.ScopeResolution(com.mannschaft.app.common.storage.quota.StorageScopeType.TEAM, 5L);
 
     private static final Long FILE_ID = 100L;
     private static final Long FOLDER_ID = 1L;
@@ -142,8 +151,8 @@ class SharedFileServiceTest {
             FileResponse response = new FileResponse(FILE_ID, FOLDER_ID, "test.pdf", "files/test.pdf",
                     1024L, "application/pdf", null, USER_ID, 1, null, null, null, null);
 
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            willDoNothing().given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(1024L));
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.of(folder));
+            given(quotaService.resolveScope(folder)).willReturn(TEAM_SCOPE);
             given(fileRepository.save(any(SharedFileEntity.class))).willReturn(savedFile);
             given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(
                     SharedFileVersionEntity.builder().id(200L).fileId(FILE_ID).versionNumber(1)
@@ -157,8 +166,9 @@ class SharedFileServiceTest {
             // Then
             assertThat(result.getName()).isEqualTo("test.pdf");
             verify(versionRepository).save(any(SharedFileVersionEntity.class));
-            verify(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(1024L));
-            verify(quotaService).recordFileUpload(any(SharedFolderEntity.class), nullable(Long.class), eq(1024L), eq(USER_ID));
+            // CMP-261217-0206: 目安の checkFileQuota は呼ばず、ロック後の値で判定して加算する窓口を 1 回
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
+            verify(quotaService).recordFileUploadWithinQuota(TEAM_SCOPE, FILE_ID, 1024L, USER_ID);
             verify(storageAclService).claimPending(
                     eq("files/test.pdf"), eq(USER_ID), eq(StorageAclScope.team(5L)),
                     eq(new StorageAclContentReference("SHARED_FOLDER", FOLDER_ID.toString())),
@@ -173,31 +183,69 @@ class SharedFileServiceTest {
                     FOLDER_ID, "big.pdf", "files/big.pdf", 999999L, "application/pdf", null, null, null);
             SharedFolderEntity folder = buildFolder();
 
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.of(folder));
+            given(quotaService.resolveScope(folder)).willReturn(TEAM_SCOPE);
+            given(fileRepository.save(any(SharedFileEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            given(versionRepository.save(any(SharedFileVersionEntity.class))).willAnswer(inv -> {
+                SharedFileVersionEntity v = inv.getArgument(0);
+                ReflectionTestUtils.setField(v, "id", 200L);
+                return v;
+            });
             willThrow(new BusinessException(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED))
-                    .given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(999999L));
+                    .given(quotaService).recordFileUploadWithinQuota(eq(TEAM_SCOPE), nullable(Long.class), eq(999999L),
+                            eq(USER_ID));
 
             // When & Then
             assertThatThrownBy(() -> sharedFileService.createFile(USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED));
-            verify(fileRepository, never()).save(any());
-            verify(quotaService, never()).recordFileUpload(any(), anyLong(), anyLong(), anyLong());
+            // CMP-261217-0206: 行の INSERT は契約行のロックより前（ロック順序 S-6）。超過時に行が残らないことは
+            // 取引の巻き戻りで担保し、実 DB の AC-23i（SharedFileQuotaCallerIT）で確かめる。
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
         }
 
         @Test
-        void memberWithoutManageFilesCannotCreateMetadata() {
-            given(accessControlService.isAdminOrAbove(USER_ID, 5L, "TEAM")).willReturn(false);
-            given(accessControlService.resolveEffectiveRoleName(USER_ID, 5L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 5L, "TEAM", "MANAGE_FILES")).willReturn(false);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(buildFolder());
+        @DisplayName("AC-23u createFile はフォルダの共有ロック → 行の INSERT → ACL claim → recordFileUploadWithinQuota の順で 1 回呼ぶ")
+        void AC23u_フォルダの共有ロックの後にwithinQuotaを1回() {
             CreateFileRequest request = new CreateFileRequest(
                     FOLDER_ID, "test.pdf", "files/test.pdf", 1024L, "application/pdf", null, null, null);
-            assertThatThrownBy(() -> sharedFileService.createFile(USER_ID, request))
-                    .isInstanceOf(BusinessException.class);
-            verify(fileRepository, never()).save(any());
+            SharedFolderEntity folder = buildFolder();
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.of(folder));
+            given(quotaService.resolveScope(folder)).willReturn(TEAM_SCOPE);
+            given(fileRepository.save(any(SharedFileEntity.class))).willReturn(SharedFileEntity.builder().id(FILE_ID)
+                    .folderId(FOLDER_ID).name("test.pdf").fileKey("files/test.pdf").fileSize(1024L).build());
+            given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(
+                    SharedFileVersionEntity.builder().id(200L).fileId(FILE_ID).versionNumber(1).build());
+
+            sharedFileService.createFile(USER_ID, request);
+
+            InOrder order = inOrder(folderRepository, fileRepository, versionRepository, storageAclService, quotaService);
+            order.verify(folderRepository).findByIdForShare(FOLDER_ID);
+            order.verify(fileRepository).save(any(SharedFileEntity.class));
+            order.verify(versionRepository).save(any(SharedFileVersionEntity.class));
+            order.verify(storageAclService).claimPending(eq("files/test.pdf"), eq(USER_ID), any(), any(), any());
+            order.verify(quotaService).recordFileUploadWithinQuota(TEAM_SCOPE, FILE_ID, 1024L, USER_ID);
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
+            verify(quotaService, org.mockito.Mockito.times(1))
+                    .recordFileUploadWithinQuota(any(), nullable(Long.class), anyLong(), any());
         }
+
+        @Test
+        @DisplayName("AC-23u 共有ロックの時点でフォルダが削除済みなら FOLDER_NOT_FOUND で、行も容量も触らない")
+        void AC23u_削除済みフォルダへの作成は計上しない() {
+            CreateFileRequest request = new CreateFileRequest(
+                    FOLDER_ID, "test.pdf", "files/test.pdf", 1024L, "application/pdf", null, null, null);
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> sharedFileService.createFile(USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(fileRepository, never()).save(any());
+            org.mockito.Mockito.verifyNoInteractions(quotaService, storageAclService);
+        }
+
     }
 
     // ========================================
@@ -207,6 +255,48 @@ class SharedFileServiceTest {
     @Nested
     @DisplayName("deleteFile")
     class DeleteFile {
+
+        /** CMP-261217-0206 S-6 B6: フォルダ行の共有ロック → ファイル行の排他ロック。 */
+        private void givenLocked(SharedFileEntity entity, SharedFolderEntity folder) {
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.of(folder));
+            given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.of(entity));
+        }
+
+        @Test
+        @DisplayName("CMP-261217-0206 S-6 B6: フォルダの共有ロック → ファイルの排他ロック → 論理削除 → 減算の順")
+        void B6_フォルダとファイルをロックしてから減算する() {
+            SharedFileEntity entity = SharedFileEntity.builder()
+                    .id(FILE_ID).folderId(FOLDER_ID).name("test.pdf").fileKey("key")
+                    .fileSize(1024L).contentType("application/pdf").build();
+            SharedFolderEntity folder = buildFolder();
+            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
+            givenLocked(entity, folder);
+
+            sharedFileService.deleteFile(FILE_ID, USER_ID);
+
+            InOrder order = inOrder(folderRepository, fileRepository, quotaService);
+            order.verify(folderRepository).findByIdForShare(FOLDER_ID);
+            order.verify(fileRepository).findByIdForUpdate(FILE_ID);
+            order.verify(fileRepository).save(entity);
+            order.verify(quotaService).recordFileDeletion(folder, FILE_ID, 1024L, USER_ID);
+        }
+
+        @Test
+        @DisplayName("CMP-261217-0206 S-6 B6: ロックを取った時点でファイルが削除済みなら FILE_NOT_FOUND で、二重に減算しない")
+        void B6_ロック後に削除済みなら減算しない() {
+            SharedFileEntity entity = SharedFileEntity.builder()
+                    .id(FILE_ID).folderId(FOLDER_ID).name("test.pdf").fileKey("key").fileSize(1024L).build();
+            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(Optional.of(buildFolder()));
+            given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> sharedFileService.deleteFile(FILE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
+            verify(fileRepository, never()).save(any());
+            verify(quotaService, never()).recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
+        }
 
         @Test
         @DisplayName("ファイル削除_正常_論理削除実行_クォータ減算")
@@ -218,7 +308,7 @@ class SharedFileServiceTest {
             SharedFolderEntity folder = buildFolder();
 
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
+            givenLocked(entity, folder);
             given(fileRepository.save(entity)).willReturn(entity);
 
             // When
@@ -243,8 +333,8 @@ class SharedFileServiceTest {
             ReflectionTestUtils.setField(v2, "id", 12L);
             SharedFolderEntity folder = buildFolder();
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(FILE_ID)).willReturn(List.of(v2, v1));
+            givenLocked(entity, folder);
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(FILE_ID)).willReturn(List.of(v2, v1));
 
             sharedFileService.deleteFile(FILE_ID, USER_ID);
 
@@ -270,18 +360,6 @@ class SharedFileServiceTest {
             verify(quotaService, never()).recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
         }
 
-        @Test
-        void memberWithoutManageFilesCannotDeleteFile() {
-            SharedFileEntity entity = SharedFileEntity.builder().folderId(FOLDER_ID).fileSize(1024L).build();
-            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(buildFolder());
-            given(accessControlService.isAdminOrAbove(USER_ID, 5L, "TEAM")).willReturn(false);
-            given(accessControlService.resolveEffectiveRoleName(USER_ID, 5L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 5L, "TEAM", "MANAGE_FILES")).willReturn(false);
-            assertThatThrownBy(() -> sharedFileService.deleteFile(FILE_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class);
-            verify(fileRepository, never()).save(any());
-        }
     }
 
     // ========================================

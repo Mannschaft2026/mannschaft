@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -46,6 +47,9 @@ class ShiftBudgetRetryExecutorTest {
     private ThresholdAlertEvaluationService thresholdAlertEvaluationService;
     @Mock
     private ShiftBudgetNotificationResendService notificationResendService;
+    /** TransactionTemplate の入口（モックの TX マネージャは何もしない）。 */
+    @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private ShiftBudgetRetryExecutor executor;
 
@@ -53,7 +57,7 @@ class ShiftBudgetRetryExecutorTest {
     void setUp() {
         executor = new ShiftBudgetRetryExecutor(
                 repository, thresholdAlertEvaluationService, notificationResendService,
-                new ObjectMapper());
+                new ObjectMapper(), transactionManager);
     }
 
     private ShiftBudgetFailedEventEntity entity(ShiftBudgetFailedEventType type,
@@ -118,6 +122,50 @@ class ShiftBudgetRetryExecutorTest {
     }
 
     @Test
+    @DisplayName("部分失敗では同じpayloadのuser_idsだけ未成功者へ縮める")
+    void 部分失敗で未成功受信者だけを保持する() throws Exception {
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID,
+                "{\"user_ids\":[10,11],\"title\":\"t\",\"unknown_field\":\"preserved\"}");
+        willThrow(new ShiftBudgetNotificationResendService.FailedRecipientsException(List.of(11L), 2))
+                .given(notificationResendService).resend(
+                        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        boolean result = executor.execute(e);
+
+        assertThat(result).isFalse();
+        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
+        assertThat(e.getRetryCount()).isEqualTo(1);
+        ObjectMapper mapper = new ObjectMapper();
+        var payload = mapper.readTree(e.getPayload());
+        assertThat(mapper.convertValue(payload.path("user_ids"), new TypeReference<List<Long>>() { }))
+                .containsExactly(11L);
+        assertThat(payload.path("title").asText()).isEqualTo("t");
+        assertThat(payload.path("unknown_field").asText()).isEqualTo("preserved");
+        verify(repository).save(e);
+    }
+
+    @Test
+    @DisplayName("部分失敗IDが元payloadに無ければpayloadを変えず失敗を記録する")
+    void payloadと一致しない失敗IDでは進捗を更新しない() throws Exception {
+        String originalPayload = "{\"user_ids\":[10,11],\"unknown_field\":\"preserved\"}";
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.NOTIFICATION_SEND, ALLOCATION_ID, originalPayload);
+        willThrow(new ShiftBudgetNotificationResendService.FailedRecipientsException(List.of(12L), 2))
+                .given(notificationResendService).resend(
+                        any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+
+        boolean result = executor.execute(e);
+
+        assertThat(result).isFalse();
+        assertThat(e.getPayload()).isEqualTo(originalPayload);
+        assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
+        assertThat(e.getRetryCount()).isEqualTo(1);
+        assertThat(e.getErrorMessage()).contains("Failed recipient IDs are not present in payload user_ids");
+        verify(repository).save(e);
+    }
+
+    @Test
     @DisplayName("NOTIFICATION_SEND payload に user_ids が無い → 再送を呼ばず FAILED（空・0件の攻め口）")
     void 通知再送_受信者なしペイロード() {
         ShiftBudgetFailedEventEntity e = entity(
@@ -171,14 +219,30 @@ class ShiftBudgetRetryExecutorTest {
     }
 
     @Test
-    @DisplayName("THRESHOLD_ALERT → 閾値再評価へ委譲し SUCCEEDED になる")
+    @DisplayName("THRESHOLD_ALERT → TX の外で整合させた判定の副作用を実行し SUCCEEDED になる（CMP-260909-2152 r3 P1-A／r8 P1）")
     void 閾値再評価() {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
+        ThresholdAlertEvaluationService.Decision decision = new ThresholdAlertEvaluationService.Decision(
+                ALLOCATION_ID, new java.math.BigDecimal("80000"), List.of(80));
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID)).willReturn(decision);
 
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateAndTrigger(ALLOCATION_ID);
+        verify(thresholdAlertEvaluationService).fireDecision(decision);
         assertThat(e.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("試練75b THRESHOLD_ALERT の再試行で、判定中に訂正が続いて整合した値を得られなければ副作用を起こさず FAILED（Codex r8 P1）")
+    void 閾値再評価_整合した値を得られない() {
+        ShiftBudgetFailedEventEntity e = entity(
+                ShiftBudgetFailedEventType.THRESHOLD_ALERT, ALLOCATION_ID, "{}");
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID))
+                .willThrow(new IllegalStateException("閾値判定中に訂正が続いた"));
+
+        assertThat(executor.execute(e)).isFalse();
+        verify(thresholdAlertEvaluationService, org.mockito.Mockito.never()).fireDecision(any());
+        assertThat(e.getErrorMessage()).contains("訂正が続いた");
     }
 
     @Test
@@ -198,8 +262,12 @@ class ShiftBudgetRetryExecutorTest {
         ShiftBudgetFailedEventEntity e = entity(
                 ShiftBudgetFailedEventType.WORKFLOW_START, 900L, "{\"allocation_id\":42}");
 
+        ThresholdAlertEvaluationService.Decision decision = new ThresholdAlertEvaluationService.Decision(
+                ALLOCATION_ID, new java.math.BigDecimal("150000"), List.of(80, 100, 120));
+        given(thresholdAlertEvaluationService.consistentDecision(ALLOCATION_ID)).willReturn(decision);
+
         assertThat(executor.execute(e)).isTrue();
-        verify(thresholdAlertEvaluationService).evaluateAndTrigger(ALLOCATION_ID);
+        verify(thresholdAlertEvaluationService).fireDecision(decision);
     }
 
     @Test

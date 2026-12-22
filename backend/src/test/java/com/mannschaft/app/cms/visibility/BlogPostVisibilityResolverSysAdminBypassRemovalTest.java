@@ -68,7 +68,7 @@ class BlogPostVisibilityResolverSysAdminBypassRemovalTest {
 
     private void post(Visibility visibility, PostStatus status) {
         when(blogPostRepository.findVisibilityProjectionsByIdIn(any())).thenReturn(List.of(
-                BlogPostVisibilityProjection.of(POST_ID, TEAM_ID, null, AUTHOR_ID, null, visibility, status)));
+                BlogPostVisibilityProjection.of(POST_ID, TEAM_ID, null, AUTHOR_ID, null, visibility, status, null)));
     }
 
     private void snapshot(UserScopeRoleSnapshot s) {

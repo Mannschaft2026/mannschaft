@@ -419,7 +419,9 @@
         "record": "記録する",
         "review": "振り返る"
       }
-    }
+    },
+    "widgetExpand": "ウィジェットを展開する",
+    "widgetCollapse": "ウィジェットを折り畳む"
   },
   "swipeWidgets": {
     "preview": {
@@ -472,7 +474,8 @@
         "noSealMessage": "印鑑が設定されていません。印鑑を設定してから押印できます。",
         "goToSealSettings": "印鑑の設定へ",
         "stampSuccess": "押印しました",
-        "stampError": "押印に失敗しました"
+        "stampError": "押印に失敗しました",
+        "sealLoadError": "印鑑を取得できませんでした。押印はできませんが、スキップはできます。"
       },
       "surveyModal": {
         "loadError": "アンケートの読み込みに失敗しました"
@@ -501,5 +504,32 @@
       "bulletinEmpty": "掲示板スレッドはありません",
       "unread": "未読"
     }
+  },
+  "timelineDashboard": {
+    "empty": "まだ投稿がありません",
+    "loadMore": "もっと読む",
+    "pin": "ピン留め",
+    "unpin": "ピン解除",
+    "delete": "削除",
+    "edited": "・編集済み",
+    "originalDeleted": "元の投稿は削除されました",
+    "readMore": "続きを読む",
+    "watchVideo": "動画を見る",
+    "votes": "{count}票",
+    "closed": " ・終了",
+    "until": " ・{time}まで",
+    "repost": "リポスト",
+    "repostConfirm": "この投稿をリポストしますか？",
+    "cancel": "キャンセル",
+    "repostAction": "リポストする",
+    "loadError": "タイムラインの取得に失敗しました",
+    "bookmarkError": "ブックマークに失敗しました",
+    "unpinned": "ピン解除しました",
+    "pinned": "ピン留めしました",
+    "pinError": "ピン操作に失敗しました",
+    "deleted": "投稿を削除しました",
+    "deleteError": "削除に失敗しました",
+    "reposted": "リポストしました",
+    "repostError": "リポストに失敗しました"
   }
 }

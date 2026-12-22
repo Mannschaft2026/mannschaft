@@ -65,5 +65,22 @@
       "signage": "Digital Signage",
       "blogSettings": "Blog Settings"
     }
+  },
+  "teamDetail": {
+    "name": "Team name",
+    "nameKana": "Team name (kana)",
+    "nickname1": "Nickname 1",
+    "nickname2": "Nickname 2",
+    "genre": "Genre",
+    "location": "Location",
+    "unset": "Not set",
+    "visibility": "Visibility",
+    "memberCount": "Members",
+    "supporterFeature": "Supporter feature",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "description": "Description",
+    "peopleCount": "no people | {count} person | {count} people",
+    "teamsCount": "no teams | {count} team | {count} teams"
   }
 }

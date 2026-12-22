@@ -35,7 +35,10 @@
         "comment_placeholder": "Comentario del sello (opcional)",
         "submit": "Sellar",
         "success": "Sellado",
-        "failed": "No se pudo sellar"
+        "failed": "No se pudo sellar",
+        "seal_load_failed": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir.",
+        "go_to_seal_settings": "Ir a la configuración de sellos",
+        "comment_failed": "El sello se registró, pero no se pudo guardar el comentario."
       },
       "comment": {
         "placeholder": "Escribe un comentario",

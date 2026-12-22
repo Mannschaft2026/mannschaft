@@ -382,7 +382,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p><b>候補集合は 2 系統の和集合（Issue #2786 丙層）</b>: 詳細は
      * {@link #findUserIdsByScope(String, Long)} の javadoc を参照。</p>
      */
-    @Query(value = "SELECT DISTINCT u.email FROM ( " +
+    @Query(value = "SELECT DISTINCT u.email_ciphertext FROM ( " +
             "  SELECT ur.user_id AS user_id FROM user_roles ur " +
             "    WHERE CASE WHEN :scopeType = 'TEAM' THEN ur.team_id = :scopeId " +
             "               WHEN :scopeType = 'ORGANIZATION' THEN ur.organization_id = :scopeId END " +
@@ -394,7 +394,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "JOIN users u ON u.id = cand.user_id " +
             "WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'",
             nativeQuery = true)
-    List<String> findEmailsByScope(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
+    List<String> findEmailsByScopeEncrypted(@Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
     /**
      * スコープに所属するメンバー数を取得する。
@@ -434,7 +434,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     /**
      * スコープ内の指定ロールのメールアドレス一覧を取得する。
      */
-    @Query(value = "SELECT DISTINCT u.email FROM users u " +
+    @Query(value = "SELECT DISTINCT u.email_ciphertext FROM users u " +
             "JOIN user_roles ur ON u.id = ur.user_id " +
             "JOIN roles r ON r.id = ur.role_id " +
             "WHERE CASE WHEN :scopeType = 'TEAM' THEN ur.team_id = :scopeId " +
@@ -442,7 +442,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "AND r.name = :roleName " +
             "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
             nativeQuery = true)
-    List<String> findEmailsByScopeAndRole(@Param("scopeType") String scopeType,
+    List<String> findEmailsByScopeAndRoleEncrypted(@Param("scopeType") String scopeType,
                                           @Param("scopeId") Long scopeId,
                                           @Param("roleName") String roleName);
 
@@ -452,7 +452,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p><b>候補集合は 2 系統の和集合（Issue #2786 丙層）</b>: 詳細は
      * {@link #findUserIdsByScope(String, Long)} の javadoc を参照。</p>
      */
-    @Query(value = "SELECT DISTINCT cand.user_id, u.email FROM ( " +
+    @Query(value = "SELECT DISTINCT cand.user_id, u.email_ciphertext FROM ( " +
             "  SELECT ur.user_id AS user_id FROM user_roles ur " +
             "    WHERE CASE WHEN :scopeType = 'TEAM' THEN ur.team_id = :scopeId " +
             "               WHEN :scopeType = 'ORGANIZATION' THEN ur.organization_id = :scopeId END " +
@@ -464,13 +464,13 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "JOIN users u ON u.id = cand.user_id " +
             "WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'",
             nativeQuery = true)
-    List<Object[]> findUserIdAndEmailByScope(@Param("scopeType") String scopeType,
+    List<Object[]> findUserIdAndEmailByScopeEncrypted(@Param("scopeType") String scopeType,
                                               @Param("scopeId") Long scopeId);
 
     /**
      * スコープ内の指定ロールのユーザーID・メールアドレスのペアを取得する。
      */
-    @Query(value = "SELECT DISTINCT ur.user_id, u.email FROM users u " +
+    @Query(value = "SELECT DISTINCT ur.user_id, u.email_ciphertext FROM users u " +
             "JOIN user_roles ur ON u.id = ur.user_id " +
             "JOIN roles r ON r.id = ur.role_id " +
             "WHERE CASE WHEN :scopeType = 'TEAM' THEN ur.team_id = :scopeId " +
@@ -478,9 +478,34 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "AND r.name = :roleName " +
             "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
             nativeQuery = true)
-    List<Object[]> findUserIdAndEmailByScopeAndRole(@Param("scopeType") String scopeType,
+    List<Object[]> findUserIdAndEmailByScopeAndRoleEncrypted(@Param("scopeType") String scopeType,
                                                      @Param("scopeId") Long scopeId,
                                                      @Param("roleName") String roleName);
+
+
+    default List<String> findEmailsByScope(String scopeType, Long scopeId) {
+        return findEmailsByScopeEncrypted(scopeType, scopeId).stream()
+                .map(com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService()::decrypt).toList();
+    }
+
+    default List<String> findEmailsByScopeAndRole(String scopeType, Long scopeId, String roleName) {
+        return findEmailsByScopeAndRoleEncrypted(scopeType, scopeId, roleName).stream()
+                .map(com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService()::decrypt).toList();
+    }
+
+    default List<Object[]> findUserIdAndEmailByScope(String scopeType, Long scopeId) {
+        return decryptEmails(findUserIdAndEmailByScopeEncrypted(scopeType, scopeId));
+    }
+
+    default List<Object[]> findUserIdAndEmailByScopeAndRole(String scopeType, Long scopeId, String roleName) {
+        return decryptEmails(findUserIdAndEmailByScopeAndRoleEncrypted(scopeType, scopeId, roleName));
+    }
+
+    private static List<Object[]> decryptEmails(List<Object[]> rows) {
+        return rows.stream().map(row -> new Object[]{row[0],
+                com.mannschaft.app.common.EncryptionServiceHolder.getEncryptionService().decrypt((String) row[1])})
+                .toList();
+    }
 
     /**
      * 全 SYSTEM_ADMIN ユーザーのIDリストを取得する（プラットフォーム通知用）。
@@ -707,7 +732,12 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * また {@link com.mannschaft.app.role.entity.PermissionGroupEntity} の {@code @SQLRestriction}
      * は native クエリに効かないため、{@code pg.deleted_at IS NULL} を SQL 側で明示する。</p>
      */
-    @Query(value =
+    @Query(value = ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL, nativeQuery = true)
+    List<Long> findUserIdsByOrganizationIdAndPermissionName(
+            @Param("organizationId") Long organizationId,
+            @Param("permissionName") String permissionName);
+
+    String ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL =
             "SELECT DISTINCT cand.user_id FROM ( " +
             "  SELECT ur.user_id AS user_id, ur.role_id AS role_id FROM user_roles ur " +
             "    WHERE ur.organization_id = :organizationId " +
@@ -786,11 +816,7 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             "        ) " +
             "        AND p2.name = :permissionName " +
             "    ) " +
-            "  )",
-            nativeQuery = true)
-    List<Long> findUserIdsByOrganizationIdAndPermissionName(
-            @Param("organizationId") Long organizationId,
-            @Param("permissionName") String permissionName);
+            "  )";
 
     /**
      * 指定ユーザーが指定組織で「DEPUTY_ADMIN ロールを持ち、かつ指定 Permission を保有している」かを判定する
@@ -1164,14 +1190,16 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
      * <p><b>注意</b>: メソッド名は {@code Admin} だが DEPUTY_ADMIN も含む。ADMIN のみが必要な場合は
      * {@link #findUserIdsByOrganizationIdAndRoleName} を使うこと。</p>
      */
-    @Query(value = "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+    @Query(value = ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL, nativeQuery = true)
+    List<Long> findAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+
+    String ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
             "JOIN roles r ON r.id = ur.role_id " +
             "JOIN users u ON u.id = ur.user_id " +
             "WHERE ur.organization_id = :organizationId " +
             "AND r.name IN ('ADMIN', 'DEPUTY_ADMIN') " +
-            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'",
-            nativeQuery = true)
-    List<Long> findAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId);
+            "AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
     /**
      * 複数チームに所属する ADMIN または DEPUTY_ADMIN の userId 一覧を返す（通知一斉送信用）。
@@ -3266,6 +3294,20 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     List<Object[]> findOrganizationAdminUserIdsKeyset(
             @Param("organizationId") long organizationId,
+            @Param("cursor") long cursor,
+            @Param("limit") int limit);
+
+    /**
+     * 時給未設定通知の宛先を user_id 昇順で返す。既存の組織管理者と予算管理権限の判定を共有する。
+     */
+    @Query(value = "SELECT CAST(u.id AS SIGNED) AS uid, u.locale AS locale FROM (" +
+            ORGANIZATION_ADMIN_RECIPIENT_IDS_SQL + " AND ur.user_id > :cursor UNION " +
+            ORGANIZATION_PERMISSION_RECIPIENT_IDS_SQL + " AND cand.user_id > :cursor " +
+            ") recipients JOIN users u ON u.id = recipients.user_id ORDER BY uid ASC LIMIT :limit",
+            nativeQuery = true)
+    List<Object[]> findOrganizationBudgetAdminUserIdsKeyset(
+            @Param("organizationId") long organizationId,
+            @Param("permissionName") String permissionName,
             @Param("cursor") long cursor,
             @Param("limit") int limit);
 

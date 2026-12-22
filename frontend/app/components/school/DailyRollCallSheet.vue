@@ -43,8 +43,16 @@ function updateEntry(index: number, patch: Partial<StudentEntry>): void {
   emit('touch', props.entries[index]!.studentUserId)
 }
 
-function needsReason(entry: StudentEntry): boolean {
-  return entry.status === 'ABSENT' || entry.status === 'PARTIAL'
+function needsReason(status: StudentEntry['status']): boolean {
+  return status === 'ABSENT' || status === 'PARTIAL'
+}
+
+function changeStatus(index: number, status: StudentEntry['status']): void {
+  if (needsReason(status)) {
+    updateEntry(index, { status })
+  } else {
+    updateEntry(index, { status, absenceReason: undefined })
+  }
 }
 
 function needsTimes(entry: StudentEntry): boolean {
@@ -86,14 +94,14 @@ function needsTimes(entry: StudentEntry): boolean {
                   : 'bg-surface-100 dark:bg-surface-800 text-surface-600 dark:text-surface-300 hover:bg-surface-200 dark:hover:bg-surface-700'
               "
               :data-testid="'roll-call-row-' + entry.studentUserId + '-' + opt.value.toLowerCase()"
-              @click="updateEntry(index, { status: opt.value as DailyRollCallEntry['status'] })"
+              @click="changeStatus(index, opt.value as DailyRollCallEntry['status'])"
             >
               {{ opt.label() }}
             </button>
           </div>
         </div>
 
-        <div v-if="needsReason(entry)" class="grid grid-cols-2 gap-2 mt-2">
+        <div v-if="needsReason(entry.status)" class="grid grid-cols-2 gap-2 mt-2">
           <div>
             <label class="text-xs text-surface-500 mb-1 block">
               {{ $t('school.attendance.label.reason') }}

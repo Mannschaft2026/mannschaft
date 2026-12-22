@@ -29,6 +29,12 @@ describe('useReceiptApi（admin 系はスコープ必須）', () => {
     )
   })
 
+  it('検索条件と false・ゼロをクエリへ送る', async () => {
+    await useReceiptApi().getReceipts('TEAM', 12, { page: 0, size: 20, recipient_name: '架空', issued_from: '2026-01-01', issued_to: '2026-12-31', amount_min: 0, amount_max: 100, is_voided: false })
+    const query = new URLSearchParams(mockApi.mock.calls[0]![0].split('?')[1])
+    expect(Object.fromEntries(query)).toEqual({ scopeType: 'TEAM', scopeId: '12', page: '0', size: '20', recipient_name: '架空', issued_from: '2026-01-01', issued_to: '2026-12-31', amount_min: '0', amount_max: '100', is_voided: 'false' })
+  })
+
   it('明細取得は scopeType/scopeId をクエリに載せる', async () => {
     await useReceiptApi().getReceipt('ORGANIZATION', 7, 55)
 
