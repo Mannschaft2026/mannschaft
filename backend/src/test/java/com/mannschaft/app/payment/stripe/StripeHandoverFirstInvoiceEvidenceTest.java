@@ -1,0 +1,232 @@
+package com.mannschaft.app.payment.stripe;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mannschaft.app.common.BusinessException;
+import com.stripe.model.Charge;
+import com.stripe.model.Invoice;
+import com.stripe.model.InvoiceCollection;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.Subscription;
+import com.stripe.net.ApiResource;
+import com.stripe.param.InvoiceListParams;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
+
+class StripeHandoverFirstInvoiceEvidenceTest {
+    private static final long OLD_END = 1797906700L;
+    private static final long FIRST_AT = 1797906732L;
+    private static final long NEXT_AT = 1799116330L;
+    private static final StripeHandoverFirstInvoiceEvidence.Terms TERMS = new StripeHandoverFirstInvoiceEvidence.Terms(
+            "sub_next", "sub_old", "cus_next", "pm_approved", "approval", "handover", "contract",
+            "prod_plan", "price_first", "price_monthly", 1277L, 3300L, OLD_END, NEXT_AT, Map.of("txr_vat", 116L));
+    private static final String OLD_SUBSCRIPTION = """
+            {"id":"sub_old","status":"canceled","ended_at":%d,"current_period_end":%d}
+            """.formatted(OLD_END, OLD_END);
+    private static final String RECURRING_PRICE = """
+            {"id":"price_monthly","product":"prod_plan","type":"recurring","unit_amount":3300,"currency":"jpy",
+             "tax_behavior":"inclusive","recurring":{"interval":"month","interval_count":1}}
+            """;
+    private static final String SUBSCRIPTION = """
+            {"id":"sub_next","customer":"cus_next","default_payment_method":"pm_approved",
+             "collection_method":"charge_automatically","status":"trialing",
+             "trial_start":%d,"current_period_start":%d,"trial_end":%d,"current_period_end":%d,"billing_cycle_anchor":%d,
+             "metadata":{"billingHandoverCardAttemptId":"approval","handoverRequestId":"handover",
+                         "billingContractId":"contract"},
+             "items":{"data":[{"quantity":1,"price":%s}],"has_more":false}}
+            """.formatted(FIRST_AT, FIRST_AT, NEXT_AT, NEXT_AT, NEXT_AT, RECURRING_PRICE);
+    private static final String INVOICE = """
+            {"id":"in_first","number":"TEST-0001","invoice_pdf":"https://example.com/sandbox-invoice.pdf",
+             "subscription":"sub_next","customer":"cus_next","payment_intent":"pi_first","charge":"ch_first",
+             "billing_reason":"subscription_create","collection_method":"charge_automatically",
+             "status":"paid","paid_out_of_band":false,"currency":"jpy",
+             "starting_balance":0,"ending_balance":0,"pre_payment_credit_notes_amount":0,
+             "post_payment_credit_notes_amount":0,"amount_remaining":0,"amount_due":1277,"amount_paid":1277,
+             "total":1277,"subtotal":1277,"total_excluding_tax":1161,
+             "status_transitions":{"finalized_at":%d,"paid_at":%d},
+             "total_tax_amounts":[{"tax_rate":"txr_vat","amount":116,"inclusive":true}],
+             "lines":{"has_more":false,"data":[
+                {"type":"invoiceitem","amount":1277,"subscription":"sub_next","currency":"jpy",
+                 "proration":false,"quantity":1,"period":{"start":%d,"end":%d},
+                 "price":{"id":"price_first","type":"one_time","product":"prod_plan","unit_amount":1277,
+                          "tax_behavior":"inclusive","currency":"jpy"},
+                 "tax_amounts":[{"tax_rate":"txr_vat","amount":116,"inclusive":true}]},
+                {"type":"subscription","amount":0,"subscription":"sub_next","currency":"jpy",
+                 "proration":false,"quantity":1,"period":{"start":%d,"end":%d},"price":%s,
+                 "tax_amounts":[{"tax_rate":"txr_vat","amount":0,"inclusive":true}]}
+             ]}}
+            """.formatted(FIRST_AT, FIRST_AT, FIRST_AT, NEXT_AT, FIRST_AT, NEXT_AT, RECURRING_PRICE);
+    private static final String INTENT = """
+            {"id":"pi_first","invoice":"in_first","customer":"cus_next","payment_method":"pm_approved",
+             "latest_charge":"ch_first","currency":"jpy","status":"succeeded","amount":1277,"amount_received":1277}
+            """;
+    private static final String CHARGE = """
+            {"object":"charge","id":"ch_first","invoice":"in_first","payment_intent":"pi_first","customer":"cus_next",
+             "payment_method":"pm_approved","status":"succeeded","currency":"jpy","paid":true,"captured":true,
+             "amount":1277,"amount_captured":1277,"amount_refunded":0,"refunded":false,"disputed":false,
+             "payment_method_details":{"type":"card"}}
+            """;
+
+    @Test
+    void 確定済み請求書とカード代金が承認に一致すれば発行証拠を返す() {
+        var actual = StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(TERMS,
+                decode(SUBSCRIPTION, Subscription.class), decode(INVOICE, Invoice.class),
+                decode(INTENT, PaymentIntent.class), decode(CHARGE, Charge.class));
+        assertThat(actual).isEqualTo(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice(
+                "in_first", "pi_first", FIRST_AT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "subscription|customer|\"cus_other\"",
+        "subscription|default_payment_method|\"pm_changed\"",
+        "subscription|metadata.billingHandoverCardAttemptId|\"different_approval\"",
+        "subscription|trial_start|1797906699",
+        "subscription|billing_cycle_anchor|1799116331",
+        "subscription|items.data.0.price.id|\"price_other\"",
+        "subscription|items.data.0.price.unit_amount|3500",
+        "invoice|billing_reason|\"subscription_cycle\"",
+        "invoice|status|\"open\"",
+        "invoice|invoice_pdf|null",
+        "invoice|starting_balance|250",
+        "invoice|ending_balance|-250",
+        "invoice|amount_due|1527",
+        "invoice|amount_paid|1027",
+        "invoice|paid_out_of_band|true",
+        "invoice|payment_intent|null",
+        "invoice|default_payment_method|\"pm_changed\"",
+        "invoice|total_tax_amounts.0.amount|117",
+        "invoice|lines.data.0.tax_amounts.0.inclusive|false",
+        "invoice|lines.data.0.period.end|1799116329",
+        "invoice|lines.data.0.price.product|\"prod_other\"",
+        "invoice|lines.data.0.price.tax_behavior|\"exclusive\"",
+        "invoice|lines.has_more|true",
+        "intent|amount_received|1027",
+        "intent|payment_method|\"pm_changed\"",
+        "intent|invoice|\"in_other\"",
+        "intent|status|\"requires_action\"",
+        "charge|amount_captured|1027",
+        "charge|amount_refunded|1",
+        "charge|payment_method|\"pm_changed\"",
+        "charge|payment_method_details.type|\"customer_balance\"",
+        "charge|disputed|true"
+    })
+    void Stripeの実物に不一致があれば決済済みの証拠にしない(String altered) {
+        String[] change = altered.split("\\|", 3);
+        var subscription = object(SUBSCRIPTION);
+        var invoice = object(INVOICE);
+        var intent = object(INTENT);
+        var charge = object(CHARGE);
+        var document = Map.of("subscription", subscription, "invoice", invoice, "intent", intent, "charge", charge)
+                .get(change[0]);
+        change(document, change[1], change[2]);
+
+        assertThatThrownBy(() -> StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(TERMS,
+                decode(subscription.toString(), Subscription.class), decode(invoice.toString(), Invoice.class),
+                decode(intent.toString(), PaymentIntent.class), decode(charge.toString(), Charge.class)))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void 継続の請求を無視し初回請求をStripeから読み直す() throws Exception {
+        var old = decode(OLD_SUBSCRIPTION, Subscription.class);
+        var subscription = decode(SUBSCRIPTION, Subscription.class);
+        var invoice = decode(INVOICE, Invoice.class);
+        var intent = decode(INTENT, PaymentIntent.class);
+        var charge = decode(CHARGE, Charge.class);
+        var listEntry = new Invoice();
+        listEntry.setId(invoice.getId());
+        listEntry.setBillingReason("subscription_create");
+        var later = new Invoice();
+        later.setBillingReason("subscription_cycle");
+        var invoices = mock(InvoiceCollection.class);
+        when(invoices.autoPagingIterable()).thenReturn(List.of(later, listEntry));
+
+        try (var subscriptions = mockStatic(Subscription.class);
+             var stripeInvoices = mockStatic(Invoice.class);
+             var intents = mockStatic(PaymentIntent.class);
+             var charges = mockStatic(Charge.class)) {
+            subscriptions.when(() -> Subscription.retrieve("sub_old")).thenReturn(old);
+            subscriptions.when(() -> Subscription.retrieve("sub_next")).thenReturn(subscription);
+            stripeInvoices.when(() -> Invoice.list(any(InvoiceListParams.class))).thenReturn(invoices);
+            stripeInvoices.when(() -> Invoice.retrieve("in_first")).thenReturn(invoice);
+            intents.when(() -> PaymentIntent.retrieve("pi_first")).thenReturn(intent);
+            charges.when(() -> Charge.retrieve("ch_first")).thenReturn(charge);
+
+            assertThat(StripeHandoverFirstInvoiceEvidence.read(TERMS))
+                    .contains(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice("in_first", "pi_first", FIRST_AT));
+            var listParams = ArgumentCaptor.forClass(InvoiceListParams.class);
+            stripeInvoices.verify(() -> Invoice.list(listParams.capture()));
+            assertThat(listParams.getValue().getSubscription()).isEqualTo("sub_next");
+            stripeInvoices.verify(() -> Invoice.retrieve("in_first"));
+        }
+    }
+
+    @Test
+    void 初回請求が未発行なら空を返し複数記録されていれば照合に失敗する() throws Exception {
+        var old = decode(OLD_SUBSCRIPTION, Subscription.class);
+        var subscription = decode(SUBSCRIPTION, Subscription.class);
+        var first = new Invoice();
+        first.setBillingReason("subscription_create");
+        first.setId("in_first");
+        var duplicate = new Invoice();
+        duplicate.setBillingReason("subscription_create");
+        duplicate.setId("in_duplicate");
+        var invoices = mock(InvoiceCollection.class);
+        when(invoices.autoPagingIterable()).thenReturn(List.of()).thenReturn(List.of(first, duplicate));
+
+        try (var subscriptions = mockStatic(Subscription.class); var stripeInvoices = mockStatic(Invoice.class)) {
+            subscriptions.when(() -> Subscription.retrieve("sub_old")).thenReturn(old);
+            subscriptions.when(() -> Subscription.retrieve("sub_next")).thenReturn(subscription);
+            stripeInvoices.when(() -> Invoice.list(any(InvoiceListParams.class))).thenReturn(invoices);
+
+            assertThat(StripeHandoverFirstInvoiceEvidence.read(TERMS)).isEmpty();
+            assertThatThrownBy(() -> StripeHandoverFirstInvoiceEvidence.read(TERMS))
+                    .isInstanceOf(BusinessException.class);
+        }
+    }
+
+    @Test
+    void Stripe上で旧契約が終了していなければ後継の請求照会を行わない() throws Exception {
+        var old = decode(OLD_SUBSCRIPTION, Subscription.class);
+        old.setStatus("active");
+        try (var subscriptions = mockStatic(Subscription.class); var stripeInvoices = mockStatic(Invoice.class)) {
+            subscriptions.when(() -> Subscription.retrieve("sub_old")).thenReturn(old);
+
+            assertThatThrownBy(() -> StripeHandoverFirstInvoiceEvidence.read(TERMS))
+                    .isInstanceOf(BusinessException.class);
+            stripeInvoices.verifyNoInteractions();
+        }
+    }
+
+    private static <T> T decode(String json, Class<T> type) {
+        return ApiResource.GSON.fromJson(json, type);
+    }
+
+    private static JsonObject object(String json) {
+        return JsonParser.parseString(json).getAsJsonObject();
+    }
+
+    private static void change(JsonObject root, String path, String value) {
+        String[] keys = path.split("\\.");
+        var parent = (com.google.gson.JsonElement) root;
+        for (int index = 0; index < keys.length - 1; index++) {
+            String key = keys[index];
+            parent = parent.isJsonArray() ? parent.getAsJsonArray().get(Integer.parseInt(key))
+                    : parent.getAsJsonObject().get(key);
+        }
+        parent.getAsJsonObject().add(keys[keys.length - 1], JsonParser.parseString(value));
+    }
+}

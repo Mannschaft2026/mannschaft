@@ -144,6 +144,12 @@ Stripe公式ドキュメント（`docs.stripe.com/api/subscriptions/create`・`d
 | 税の引継 | 引き継がない。新サブスク作成時に `automatic_tax` を新規指定する（対応時） |
 | trial（本来のプラン上のトライアル） | 本サービスの TEAM/ORG プランはトライアル未提供（実コード確認済み）。§2.3 の `trial_end` は「無課金期間を作る手段」として転用しているものであり、プラン上のトライアル機能とは無関係 |
 
+### 2.5 承認済みカードによる初回Stripe請求書の照合（CMP-261215-0852・公開前）
+
+後継契約を切り替える前に、旧契約の終了時刻と承認済みの顧客・保存カード、初回の税込額と税内訳、通常月額、商品・価格、対象期間を照合する。初回は `subscription_create` の請求書を確認する。請求書の初回有償明細と同期間の月額0円明細、PaymentIntent と実際のカード Charge が同じ請求書・顧客を参照し、税内訳と請求額、カードからの回収額、承認済みのカードがすべて一致することを確かめる。後続の定期請求は初回の証拠に使わない。顧客残高だけで支払済みになった請求書、外部で支払済みと記録された請求書、金額やカードが異なる請求書は切替の根拠にしない。
+
+同じ Stripe Customer に別の請求の未確定明細や請求残高があると、`Subscription.create` の初回確定で承認額と異なる請求が発生し得る。残高の取得から請求書の確定までに他の処理が入り得るため、課金時に金額を固定できることが公開条件となる。この照合段階では Stripe への書込みと後継契約への切替を接続していない。[Stripe Subscription Create](https://docs.stripe.com/api/subscriptions/create) [Stripe Customer Invoice Balance](https://docs.stripe.com/billing/customer/balance)
+
 ---
 
 ## §3. 冪等性と失敗回復（P0-2〜4・P1-5〜7・P1-11・P2-14 対応）
