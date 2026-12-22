@@ -14,6 +14,7 @@ export type DetailReloadReason = 'saved' | 'conflict'
  * - 再試行（`retry`）で `ok` になれば解除する。`denied` は詳細が閉じる（シェルが「見つかりません」を出す）ので、解除せず止めたままにする。
  * - 取り直しの最中も編集禁止（古い版で送らない）。
  *
+ * 永続シェルが 1 つ保持して子の設定欄へ渡す（CMP-261010-1127 検分 高①）。設定欄は渡されなければ自前で持つ。
  * 組織・チームの両方の設定欄で使うため、Vue の API は明示的に import している（コンポーネント単体の試験で自動 import に依存しない）。
  */
 export function useDetailReloadLock(reload: () => Promise<DetailReloadResult>) {
@@ -48,5 +49,23 @@ export function useDetailReloadLock(reload: () => Promise<DetailReloadResult>) {
     return reloadAfter(reason.value)
   }
 
-  return { locked, showFailure, reason, reloading, reloadAfter, retry }
+  /**
+   * シェルの詳細取得が終わるたびに結果を知らせる（永続シェルが保持する場合）。後発の要求に追い越された `stale` は渡さない。
+   * 自分が始めた要求が stale でも、後発の最新取得が ok ならここで解除する（殿の補正 中-2）。failed は解除しない。
+   */
+  function noteFetchResult(result: DetailReloadResult) {
+    if (result === 'ok') unconfirmed.value = false
+  }
+
+  /** スコープ（slug）が変わったときの解除。別スコープへ古いロックを持ち越さない。 */
+  function reset() {
+    unconfirmed.value = false
+    reloading.value = false
+    reason.value = 'saved'
+  }
+
+  return { locked, showFailure, reason, reloading, reloadAfter, retry, noteFetchResult, reset }
 }
+
+/** 永続シェルが保持して子の設定欄へ渡すロック（タブを往復して設定欄が作り直されても編集禁止を保つ）。 */
+export type DetailReloadLock = ReturnType<typeof useDetailReloadLock>

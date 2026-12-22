@@ -4011,7 +4011,8 @@
     "supporterCount": "{count} simpatizante | {count} simpatizantes",
     "applications": {
       "loadMore": "Mostrar más",
-      "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max})."
+      "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
+      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada."
     }
   }
 }

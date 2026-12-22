@@ -32,6 +32,7 @@ import {
 } from '~/utils/teamAffiliationAccess'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { isScopeNotFound } from '~/utils/loadError'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -228,6 +229,17 @@ const displayName = computed(
  * - AC-11: 取得失敗が 403（権限喪失）のときは team を null にして保護された詳細表示を閉じる。
  */
 let fetchTeamSeq = 0
+/**
+ * 保存・409 の後の編集禁止の状態を、タブの往復で作り直される設定欄ではなくシェルが持つ（CMP-261010-1127 検分 高①）。
+ * 同一スコープでは維持し、最新の取得が ok になったとき（後発の取得の成功も含む）か、スコープが変わったときだけ解除する。
+ */
+const reloadLock = useDetailReloadLock(() => fetchTeam())
+/** 取得の結果を編集禁止の状態へ知らせる（stale は後発に追い越されたので知らせない。後発の成功でも解除される）。 */
+function noteFetch(result: TeamFetchResult): TeamFetchResult {
+  if (result !== 'stale') reloadLock.noteFetchResult(result)
+  return result
+}
+
 async function fetchTeam(): Promise<TeamFetchResult> {
   const seq = ++fetchTeamSeq
   const requestedSlug = teamSlug.value
@@ -239,7 +251,7 @@ async function fetchTeam(): Promise<TeamFetchResult> {
     if (!isCurrent()) return 'stale'
     team.value = result.data
     shellDenied.value = false
-    return 'ok'
+    return noteFetch('ok')
   }
   catch (error) {
     if (!isCurrent()) return 'stale'
@@ -257,10 +269,10 @@ async function fetchTeam(): Promise<TeamFetchResult> {
     if (isScopeNotFound(error)) {
       team.value = null
       shellDenied.value = true
-      return 'denied'
+      return noteFetch('denied')
     }
     handleApiError(error, 'チーム詳細取得')
-    return 'failed'
+    return noteFetch('failed')
   }
   finally {
     // 後発の要求が無いときだけ解く（後発がある場合はその要求の完了で解く）
@@ -528,6 +540,7 @@ watch(() => route.fullPath, () => {
 // useRoleAccess / useDashboardWidgetVisibility は内部で teamSlug を watch して再取得するが、
 // team 本体・follow・予約フラグは本ページ側で明示的に再ロードする必要がある。
 watch(teamSlug, () => {
+  reloadLock.reset()
   shellDenied.value = false
   teamLoaded.value = false
   team.value = null
@@ -588,6 +601,7 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  canManageScope: () => canManageScope.value,
   policy: TEAM_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),
@@ -805,6 +819,7 @@ provideTeamShellContext({
   visibilityLabel,
   refresh,
   reloadDetail,
+  reloadLock,
   mutators: teamMutators,
 })
 </script>

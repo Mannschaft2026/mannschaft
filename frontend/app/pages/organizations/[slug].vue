@@ -25,6 +25,7 @@ import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
 import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -126,7 +127,7 @@ const {
   joinRequestLoading,
   joinRequestWithdrawLoading,
   showLeaveConfirm,
-  fetchOrg,
+  fetchOrg: fetchOrgRaw,
   fetchOrgTeams,
   fetchPermissionGroups,
   fetchJoinRequestStatus,
@@ -134,6 +135,19 @@ const {
   withdrawJoinRequest,
   leaveOrganization,
 } = useOrgDetail(orgSlug)
+
+/**
+ * 保存・409 の後の編集禁止の状態を、タブの往復で作り直される設定欄ではなくシェルが持つ（CMP-261010-1127 検分 高①）。
+ * 同一スコープでは維持し、最新の取得が ok になったとき（後発の取得の成功も含む）か、スコープが変わったときだけ解除する。
+ */
+const reloadLock = useDetailReloadLock(() => fetchOrg())
+
+/** 詳細の取得。結果を編集禁止の状態へ知らせる（stale は後発に追い越されたので知らせない）。 */
+async function fetchOrg() {
+  const result = await fetchOrgRaw()
+  if (result !== 'stale') reloadLock.noteFetchResult(result)
+  return result
+}
 
 // 子ページの主 API が 403/404 だったとき、または組織詳細自体が 403/404 だったとき、
 // 本文を共通「見つかりません」に置き換える（CMP-261125-1108。シェルのタブ・戻る導線は残す）
@@ -455,6 +469,7 @@ watch(() => route.fullPath, () => {
 
 // 永続シェルを維持したまま別組織へ遷移した場合（同一親ルート record）に再取得する。
 watch(orgSlug, () => {
+  reloadLock.reset()
   detailDenied.value = false
   orgLoaded.value = false
   org.value = null
@@ -480,6 +495,7 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  canManageScope: () => canManageScope.value,
   policy: ORG_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
@@ -667,6 +683,7 @@ provideOrgShellContext({
   refreshOrgTeams: fetchOrgTeams,
   refresh,
   reloadDetail,
+  reloadLock,
   mutators: orgMutators,
 })
 </script>

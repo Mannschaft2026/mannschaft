@@ -10,7 +10,7 @@ definePageMeta({
   layout: 'default',
 })
 
-const { org, isAdmin, canManageScope, ancestors, refresh, reloadDetail } = useOrgShellContext()
+const { org, isAdmin, canManageScope, ancestors, refresh, reloadDetail, reloadLock } = useOrgShellContext()
 </script>
 
 <template>
@@ -23,6 +23,7 @@ const { org, isAdmin, canManageScope, ancestors, refresh, reloadDetail } = useOr
       :ancestors="ancestors"
       :can-manage-scope="canManageScope"
       :reload-detail="reloadDetail"
+      :reload-lock="reloadLock"
       @updated="refresh"
       @permissions-stale="refresh"
     />

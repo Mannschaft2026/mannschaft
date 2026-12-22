@@ -46,6 +46,11 @@ const SCOPE_SETTINGS_KEYS = [
   'scope_settings.permissionLost',
   'scope_settings.versionMissing',
   'scope_settings.memberCount',
+  // 実装で足したキー（検分 低⑥）
+  'scope_settings.supporterCount',
+  'scope_settings.applications.loadMore',
+  'scope_settings.applications.bulkLimit',
+  'scope_settings.applications.loadFailed',
 ]
 
 /** vue-i18n の t() の型は全メッセージから展開されて深くなりすぎるため、使う形だけに絞る。 */

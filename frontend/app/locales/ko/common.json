@@ -4011,7 +4011,8 @@
     "supporterCount": "{count}명",
     "applications": {
       "loadMore": "더 보기",
-      "bulkLimit": "일괄 승인은 한 번에 최대 {max}건입니다 (전체 선택은 앞의 {max}건)."
+      "bulkLimit": "일괄 승인은 한 번에 최대 {max}건입니다 (전체 선택은 앞의 {max}건).",
+      "loadFailed": "신청 목록을 불러오지 못했습니다. 표시된 목록은 최신이 아닐 수 있습니다."
     }
   }
 }

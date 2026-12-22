@@ -14,6 +14,8 @@ const {
   supportersLoading,
   applicationsLoading,
   applicationsLoadingMore,
+  applicationsError,
+  retryApplications,
   hasMoreApplications,
   canBulkApprove,
   loadMoreApplications,
@@ -57,8 +59,25 @@ onMounted(init)
     </div>
 
     <!-- 自動承認の設定に関係なく、PENDING が残っていれば出す（ON にした後に残った申請も処理できる） -->
+    <div
+      v-if="applicationsError"
+      class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+      role="alert"
+      data-testid="supporter-applications-error"
+    >
+      <p>{{ $t('scope_settings.applications.loadFailed') }}</p>
+      <Button
+        class="mt-2"
+        size="small"
+        outlined
+        :label="$t('scope_settings.reloadRetry')"
+        data-testid="supporter-applications-retry"
+        @click="retryApplications"
+      />
+    </div>
+
     <SupporterApplicationList
-      v-if="!autoApprove || pendingApplications.length > 0"
+      v-if="!autoApprove || pendingApplications.length > 0 || applicationsError"
       :applications="pendingApplications"
       :selected-ids="selectedApplicationIds"
       :processing-ids="processingIds"

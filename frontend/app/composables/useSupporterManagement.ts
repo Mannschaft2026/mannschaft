@@ -44,6 +44,11 @@ export function useSupporterManagement(
   const applications = ref<ApplicationItem[]>([])
   const applicationsLoading = ref(false)
   const applicationsLoadingMore = ref(false)
+  /**
+   * 申請一覧の取得に失敗した。正常な 0 件と区別し、パネルがエラーと再試行を出す（既存の一覧・選択は消さない）。
+   * 次の取得の成功で false に戻る。
+   */
+  const applicationsError = ref(false)
   /** 読み込み済みの最後のページ（0 始まり）と、BE が返した総ページ数。「さらに表示」の可否に使う。 */
   const loadedApplicationPage = ref(-1)
   const applicationTotalPages = ref(0)
@@ -146,19 +151,24 @@ export function useSupporterManagement(
         page += 1
       } while (page <= upToPage && page < totalPages)
       applications.value = items
+      applicationsError.value = false
       loadedApplicationPage.value = loaded
       applicationTotalPages.value = totalPages
       pruneSelection()
     } catch (e) {
       if (seq !== applicationsSeq) return
-      applications.value = []
-      loadedApplicationPage.value = -1
-      applicationTotalPages.value = 0
-      selectedApplicationIds.value = []
+      // 失敗は 0 件と区別する。読み込み済みの一覧・ページ情報・選択は消さない（承認・却下の直後の再取得が途中で失敗しても残る）
       if (denied(e)) return
+      applicationsError.value = true
+      handleApiError(e, 'サポーター申請一覧')
     } finally {
       if (seq === applicationsSeq) applicationsLoading.value = false
     }
+  }
+
+  /** 失敗した申請一覧の再取得（読み込み済みのページまで取り直す）。 */
+  function retryApplications() {
+    return fetchApplications(Math.max(loadedApplicationPage.value, 0))
   }
 
   /** 「さらに表示」: 次のページの PENDING を足す。 */
@@ -264,6 +274,8 @@ export function useSupporterManagement(
     applications,
     applicationsLoading,
     applicationsLoadingMore,
+    applicationsError,
+    retryApplications,
     hasMoreApplications,
     canBulkApprove,
     loadMoreApplications,

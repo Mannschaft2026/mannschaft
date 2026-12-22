@@ -4011,7 +4011,8 @@
     "supporterCount": "{count} Unterstützer | {count} Unterstützer",
     "applications": {
       "loadMore": "Mehr anzeigen",
-      "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max})."
+      "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max}).",
+      "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet."
     }
   }
 }

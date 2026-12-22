@@ -4011,7 +4011,8 @@
     "supporterCount": "{count} supporter | {count} supporters",
     "applications": {
       "loadMore": "Show more",
-      "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max})."
+      "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
+      "loadFailed": "Could not load the application list. The list shown may be out of date."
     }
   }
 }

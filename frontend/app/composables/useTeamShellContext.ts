@@ -1,6 +1,7 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
 import type { TeamResponse } from '~/types/team'
+import type { DetailReloadLock } from '~/utils/detailReloadLock'
 
 /**
  * チーム詳細「永続シェル」用 provide/inject コンテキスト。
@@ -106,6 +107,8 @@ export interface TeamShellContext {
    * / stale=後発の要求・別スコープに追い越された。保存後・409 後の編集禁止の判定に使う。
    */
   reloadDetail: () => Promise<TeamReloadResult>
+  /** 保存・409 の後の編集禁止の状態（永続シェルが保持。同一スコープのタブ往復で保たれ、最新取得の成功かスコープ変更で解除）。 */
+  reloadLock: DetailReloadLock
   /** 親 team ref を部分更新するミューテータ群。 */
   mutators: TeamShellMutators
 }

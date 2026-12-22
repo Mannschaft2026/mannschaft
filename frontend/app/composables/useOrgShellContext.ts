@@ -1,6 +1,7 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
 import type { OrgDetail, OrgFetchResult } from '~/composables/useOrgDetail'
+import type { DetailReloadLock } from '~/utils/detailReloadLock'
 import type {
   AncestorOrganization,
   ChildOrganization,
@@ -97,6 +98,8 @@ export interface OrgShellContext {
    * / stale=後発の要求・別スコープに追い越された。
    */
   reloadDetail: () => Promise<OrgFetchResult>
+  /** 保存・409 の後の編集禁止の状態（永続シェルが保持。同一スコープのタブ往復で保たれ、最新取得の成功かスコープ変更で解除）。 */
+  reloadLock: DetailReloadLock
   /** 親 org ref を部分更新するミューテータ群。 */
   mutators: OrgShellMutators
 }

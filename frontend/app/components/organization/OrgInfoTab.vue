@@ -2,7 +2,7 @@
 import type { OrgDetail } from '~/composables/useOrgDetail'
 import type { AncestorOrganization } from '~/types/organization'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
-import type { DetailReloadResult } from '~/utils/detailReloadLock'
+import type { DetailReloadLock, DetailReloadResult } from '~/utils/detailReloadLock'
 
 const props = defineProps<{
   org: OrgDetail
@@ -15,6 +15,8 @@ const props = defineProps<{
   canManageScope: boolean
   /** シェルの詳細だけを取り直し、結果を返す（保存後・409 後に使う。応答でシェルを置き換えない）。 */
   reloadDetail: () => Promise<DetailReloadResult>
+  /** 永続シェルが保持する編集禁止の状態。渡されればタブを往復しても保たれる（無ければ自前で持つ）。 */
+  reloadLock?: DetailReloadLock
 }>()
 
 const emit = defineEmits<{
@@ -57,7 +59,7 @@ const supporterModel = ref<boolean>(supporterEnabled.value)
 watch(supporterEnabled, (v) => { supporterModel.value = v })
 
 // 保存・409 の後の取り直しが ok と確認できるまで、公開範囲の欄とスイッチを止める（古い版で送らない）
-const reloadLock = useDetailReloadLock(() => props.reloadDetail())
+const reloadLock = props.reloadLock ?? useDetailReloadLock(() => props.reloadDetail())
 const editDisabled = computed(() => saving.value || reloadLock.locked.value)
 
 function apiStatus(error: unknown): number | undefined {

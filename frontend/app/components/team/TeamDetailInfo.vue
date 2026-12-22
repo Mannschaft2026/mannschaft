@@ -2,7 +2,7 @@
 import type { CityResponse, PrefectureResponse } from '~/types/matching'
 import type { TeamResponse, TeamVisibility, TeamVisibilityChangePreviewResponse } from '~/types/team'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
-import type { DetailReloadResult } from '~/utils/detailReloadLock'
+import type { DetailReloadLock, DetailReloadResult } from '~/utils/detailReloadLock'
 
 interface Props {
   teamId: string
@@ -35,6 +35,8 @@ interface Props {
   version: number | null
   /** シェルの詳細だけを取り直し、結果を返す（保存後・409 後に使う。応答でシェルを置き換えない）。 */
   reloadDetail: () => Promise<DetailReloadResult>
+  /** 永続シェルが保持する編集禁止の状態。渡されればタブを往復しても保たれる（無ければ自前で持つ）。 */
+  reloadLock?: DetailReloadLock
 }
 
 const props = defineProps<Props>()
@@ -69,7 +71,7 @@ watch(() => props.supporterEnabled, (v) => { supporterModel.value = v })
 const supporterConfirmVisible = ref(false)
 const supporterSaving = ref(false)
 // 保存・409 の後の取り直しが ok と確認できるまで、スイッチと公開範囲の欄を止める（古い版で送らない）
-const reloadLock = useDetailReloadLock(() => props.reloadDetail())
+const reloadLock = props.reloadLock ?? useDetailReloadLock(() => props.reloadDetail())
 /** メンバー限定ではサポーターを受け付けない（0159）。操作不可にして注意文を残す。 */
 const supporterToggleDisabled = computed(() =>
   supporterSaving.value || reloadLock.locked.value || props.visibility === 'MEMBERS_AND_ABOVE')

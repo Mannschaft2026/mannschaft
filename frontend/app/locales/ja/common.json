@@ -4011,7 +4011,8 @@
     "supporterCount": "{count}人",
     "applications": {
       "loadMore": "さらに表示",
-      "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）"
+      "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
+      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。"
     }
   }
 }

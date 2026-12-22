@@ -4011,7 +4011,8 @@
     "supporterCount": "{count}人",
     "applications": {
       "loadMore": "显示更多",
-      "bulkLimit": "批量批准一次最多 {max} 件（全选仅选取前 {max} 件）。"
+      "bulkLimit": "批量批准一次最多 {max} 件（全选仅选取前 {max} 件）。",
+      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。"
     }
   }
 }

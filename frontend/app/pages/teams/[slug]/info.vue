@@ -22,6 +22,7 @@ const {
   canManageScope,
   refresh,
   reloadDetail,
+  reloadLock,
   templateLabel,
   visibilityLabel,
   mutators,
@@ -57,6 +58,7 @@ const {
       :timezone="team.timezone ?? 'Asia/Tokyo'"
       :version="team.metadata?.version ?? null"
       :reload-detail="reloadDetail"
+      :reload-lock="reloadLock"
       @updated:map-embed-url="mutators.updateTeamMapEmbed"
       @updated:region-codes="mutators.updateTeamRegionCodes"
       @updated:timezone="mutators.updateTeamTimezone"
