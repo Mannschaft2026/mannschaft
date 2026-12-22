@@ -181,7 +181,8 @@ public class BillingSubscriptionWebhookService {
         var contract = subscriptionContract.get();
         boolean dedicated = contract.getInitialCardRegistrationId() != null;
         if (dedicated) {
-            var owner = invoiceProjectionService.resolveKnownDedicatedOwner(contract, event.customerId());
+            var owner = invoiceProjectionService.resolveKnownDedicatedOwner(subscriptionId, event.customerId())
+                    .filter(resolved -> contract.getId().equals(resolved.contractId()));
             if (owner.isEmpty()) {
                 return runGated(event, () -> {
                     throw new StripeWebhookRetryableException("専用 Subscription の Customer を確認できません");

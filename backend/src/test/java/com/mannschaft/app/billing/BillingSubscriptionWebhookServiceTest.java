@@ -278,7 +278,7 @@ class BillingSubscriptionWebhookServiceTest {
 
         assertThatThrownBy(() -> service.handleSubscriptionEventIfBilling("p", "s"))
                 .isInstanceOf(com.mannschaft.app.payment.service.StripeWebhookRetryableException.class);
-        verify(invoiceProjectionService).resolveKnownDedicatedOwner(contract, "cus_1");
+        verify(invoiceProjectionService).resolveKnownDedicatedOwner("sub_dedicated", "cus_1");
         verifyNoInteractions(operationRecoveryService, billingContractService, priceReconcileRequests);
     }
 

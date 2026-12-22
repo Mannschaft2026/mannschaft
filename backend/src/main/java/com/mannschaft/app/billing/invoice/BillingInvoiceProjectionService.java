@@ -101,7 +101,7 @@ public class BillingInvoiceProjectionService {
                 : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionRef);
         var knownDedicated = known.filter(this::hasDedicatedCustomer);
         if (knownDedicated.isPresent()) {
-            return resolveKnownDedicatedOwner(knownDedicated.get(), invoice.customerRef());
+            return resolveBoundDedicatedOwner(knownDedicated.get(), invoice.customerRef());
         }
 
         var scopeCustomer = billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
@@ -119,7 +119,16 @@ public class BillingInvoiceProjectionService {
     }
 
     /** 署名済み Subscription イベントを、保存済み専用契約・Stripe Customer・論理所有者に照合する。 */
-    public Optional<BillingInvoiceOwner> resolveKnownDedicatedOwner(BillingContractEntity contract, String customerRef) {
+    public Optional<BillingInvoiceOwner> resolveKnownDedicatedOwner(String subscriptionRef, String customerRef) {
+        if (subscriptionRef == null || customerRef == null) {
+            return Optional.empty();
+        }
+        return billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionRef)
+                .filter(this::hasDedicatedCustomer)
+                .flatMap(contract -> resolveBoundDedicatedOwner(contract, customerRef));
+    }
+
+    private Optional<BillingInvoiceOwner> resolveBoundDedicatedOwner(BillingContractEntity contract, String customerRef) {
         if (customerRef == null || contract.getPspSubscriptionRef() == null
                 || !customerRef.equals(contract.getPspCustomerRef())
                 || dedicatedContract(customerRef).filter(c -> c.getId().equals(contract.getId())).isEmpty()) {

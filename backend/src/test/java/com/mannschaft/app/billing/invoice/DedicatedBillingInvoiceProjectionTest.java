@@ -112,6 +112,22 @@ class DedicatedBillingInvoiceProjectionTest {
     }
 
     @Test
+    void signedSubscriptionReferencesResolveOnlyTheirBoundDedicatedOwner() {
+        when(contracts.findByPspSubscriptionRefAndDeletedAtIsNull(SUBSCRIPTION)).thenReturn(Optional.of(contract));
+        when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(DEDICATED))
+                .thenReturn(List.of(contract));
+        when(customers.findByIdAndScopeKindAndScopeIdAndStatusAndDeletedAtIsNull(
+                logicalCustomerId, EntitlementScopeKind.ORG, OWNER_SCOPE, "ACTIVE")).thenReturn(Optional.of(owner(OWNER_SCOPE)));
+
+        assertThat(service.resolveKnownDedicatedOwner(SUBSCRIPTION, DEDICATED)).contains(
+                new BillingInvoiceOwner(logicalCustomerId, contractId, EntitlementScopeKind.ORG,
+                        OWNER_SCOPE, OWNER_SCOPE, ContractSource.DEDICATED_LINKED));
+        assertThat(service.resolveKnownDedicatedOwner(SUBSCRIPTION, SHARED)).isEmpty();
+        assertThat(service.resolveKnownDedicatedOwner("sub_other", DEDICATED)).isEmpty();
+        verifyNoInteractions(metadata);
+    }
+
+    @Test
     void dedicatedInvoiceCannotUseALogicalCustomerForAnotherScope() {
         when(contracts.findByPspSubscriptionRefAndDeletedAtIsNull(SUBSCRIPTION)).thenReturn(Optional.of(contract));
         when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull(DEDICATED))
