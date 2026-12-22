@@ -26,6 +26,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -35,7 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /**
  * CMP-261203-1520 AC8・AC9: 期末解約の予約中の契約に対する再加入・再開の本人確認準備 API の契約テスト。
@@ -47,7 +50,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       不在の項目と status・code・message が完全一致）→ 409 NOT_ACTIVE → 409 ENDING_AT_PERIOD_END。</li>
  * </ul>
  */
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -60,7 +63,8 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     private static final String ALREADY_EXISTS = "MEMBERSHIP_BILLING_021";
     private static final String ENDING_AT_PERIOD_END = "MEMBERSHIP_BILLING_026";
 
-    @Autowired private MockMvc mockMvc;
+    @Autowired private WebApplicationContext webContext;
+    private MockMvc mockMvc;
     @Autowired private AuthTokenService accessTokens;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
@@ -75,6 +79,8 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
 
     @BeforeEach
     void setUp() {
+        // 共通のSpring構成を再利用し、この試練のリクエストだけ本番SecurityFilterChainを適用する。
+        mockMvc = webAppContextSetup(webContext).apply(springSecurity()).build();
         when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
                 argThat(keys -> keys.size() == 1 && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
                 .thenReturn(1L);
