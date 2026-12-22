@@ -58,11 +58,12 @@ class BillingPayerHandoverFirstPaymentGrants {
     /** 課金成功の確認後、切替と同じトランザクションで通常の契約由来の権利を発行する。 */
     public List<String> grantOnSettlement(
             BillingContractEntity oldContract, BillingContractEntity newContract,
-            Instant verifiedPeriodEnd, Instant verifiedPaidAt) {
+            Instant verifiedPeriodEnd, Instant submittedAt, Instant verifiedPaidAt) {
         LocalDateTime periodEnd = requireConsistentTransfer(oldContract, newContract, verifiedPeriodEnd);
         Instant now = clock.instant();
-        if (verifiedPaidAt.isBefore(verifiedPeriodEnd)
-                || !verifiedPaidAt.isBefore(verifiedPeriodEnd.plus(GRACE_DAYS, ChronoUnit.DAYS))
+        if (submittedAt == null || submittedAt.isBefore(verifiedPeriodEnd)
+                || !submittedAt.isBefore(verifiedPeriodEnd.plus(GRACE_DAYS, ChronoUnit.DAYS))
+                || verifiedPaidAt.isBefore(submittedAt.truncatedTo(ChronoUnit.SECONDS))
                 || verifiedPaidAt.isAfter(now)) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
         }

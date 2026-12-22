@@ -155,7 +155,7 @@ class BillingHandoverFirstPaymentTx {
         approvals.consumeForRetry(approvalId, binding);
         UUID successorId = handover.getNewContractId();
         if (active == null) {
-            successorId = contracts.save(BillingContractEntity.builder()
+            var successor = contracts.save(BillingContractEntity.builder()
                     .scopeKind(kind).scopeId(scopeId).organizationId(old.getOrganizationId())
                     .contractKind(old.getContractKind()).planKey(old.getPlanKey()).featureKey(old.getFeatureKey())
                     .priceBandVersionId(old.getPriceBandVersionId()).priceJpySnapshot(old.getPriceJpySnapshot())
@@ -164,13 +164,14 @@ class BillingHandoverFirstPaymentTx {
                     .initialCardRegistrationId(quote.registrationId())
                     .contractedAt(LocalDateTime.ofInstant(now, clock.getZone())).createdBy(actor.userId())
                     .status(ContractStatus.PENDING_HANDOVER).payerUserId(actor.userId()).handoverRequestId(id)
-                    .build()).getId();
+                    .build());
+            successorId = successor.getId();
             handover.setNewContractId(successorId);
             handover.setNewPayerUserId(actor.userId());
             handover.setAcceptedAt(now);
             handover.setStatus(PayerHandoverStatus.ACCEPTED);
             // Stripeの予約応答を取りこぼしても、旧契約の期末から限られた利用権を維持できるように準備する。
-            grants.prepareGrace(old, requireContract(successorId), quote.oldPeriodEnd());
+            grants.prepareGrace(old, successor, quote.oldPeriodEnd());
         }
         var command = new ApprovedCharge(approvalId, id, successorId, terms.quote());
         attempts.save(new BillingHandoverFirstPaymentAttempt(approvalId, id, serialize(command),
@@ -291,7 +292,8 @@ class BillingHandoverFirstPaymentTx {
         var now = clock.instant();
         var old = requireContract(handover.getOldContractId());
         var successor = requireContract(handover.getNewContractId());
-        grants.grantOnSettlement(old, successor, attempt.getOldPeriodEnd(), settlement.paidAt());
+        grants.grantOnSettlement(old, successor, attempt.getOldPeriodEnd(),
+                attempt.getFirstSubmittedAt(), settlement.paidAt());
         attempt.recordPaid(settlement.stripeInvoiceId());
         successor.setPspSubscriptionRef(settlement.stripeSubscriptionId());
         successor.setCurrentPeriodEnd(LocalDateTime.ofInstant(attempt.getNextPeriodStart(), clock.getZone()));

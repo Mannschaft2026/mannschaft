@@ -101,7 +101,7 @@ class BillingPayerHandoverFirstPaymentGrantsTest {
 
         Instant later = PERIOD_END.plusSeconds(7200);
         var service = serviceAt(later);
-        assertThat(service.grantOnSettlement(oldContract, newContract, PERIOD_END, later))
+        assertThat(service.grantOnSettlement(oldContract, newContract, PERIOD_END, later, later))
                 .containsExactly("paid.feature");
 
         var paidGrant = savedGrant();
@@ -112,12 +112,25 @@ class BillingPayerHandoverFirstPaymentGrantsTest {
     }
 
     @Test
-    void paymentAfterGraceDoesNotContinueHandover() {
+    void firstSubmissionAtGraceExpiryCannotContinueHandover() {
         Instant cutoff = GRACE_END.toInstant(ZoneOffset.UTC);
         assertThatThrownBy(() -> serviceAt(cutoff)
-                .grantOnSettlement(oldContract, newContract, PERIOD_END, cutoff))
+                .grantOnSettlement(oldContract, newContract, PERIOD_END, cutoff, cutoff))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(entitlements);
+    }
+
+    @Test
+    void reconcilesConfirmedPaymentAfterGraceOnlyForTheSubmissionMadeBeforeTheDeadline() {
+        when(entitlements.findFeatureKeysEffectiveImmediatelyBefore(
+                EntitlementSourceKind.PLAN, oldId, GRACE_START)).thenReturn(List.of("paid.feature"));
+        Instant cutoff = GRACE_END.toInstant(ZoneOffset.UTC);
+        Instant submitted = cutoff.minusMillis(500);
+        Instant paid = cutoff.plusSeconds(2);
+
+        assertThat(serviceAt(paid).grantOnSettlement(oldContract, newContract, PERIOD_END, submitted, paid))
+                .containsExactly("paid.feature");
+        assertThat(savedGrant().getValidFrom()).isEqualTo(LocalDateTime.ofInstant(paid, ZoneOffset.UTC));
     }
 
     @Test
