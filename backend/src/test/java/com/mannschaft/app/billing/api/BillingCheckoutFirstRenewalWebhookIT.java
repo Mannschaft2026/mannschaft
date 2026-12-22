@@ -12,9 +12,10 @@ import com.mannschaft.app.payment.StripeWebhookEventRepository;
 import com.mannschaft.app.payment.WebhookProcessStatus;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.stripe.model.PaymentMethod;
+import com.stripe.model.StripeObject;
 import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionSchedule;
-import com.stripe.net.ApiResource;
+import com.stripe.net.Webhook;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -173,9 +174,19 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
         String paymentMethod = """
                 {"id":"%s","object":"payment_method","customer":"%s","livemode":false,"type":"card"}
                 """.formatted(PAYMENT_METHOD, CUSTOMER);
-        given(stripe.retrieveSubscription(SUBSCRIPTION)).willReturn(ApiResource.GSON.fromJson(subscription, Subscription.class));
-        given(stripe.retrieveSchedule(SCHEDULE)).willReturn(ApiResource.GSON.fromJson(schedule, SubscriptionSchedule.class));
-        given(stripe.retrievePaymentMethod(PAYMENT_METHOD)).willReturn(ApiResource.GSON.fromJson(paymentMethod, PaymentMethod.class));
-        return StripeWebhookPayloadFixture.event("evt_approved_renewal_created_it", "customer.subscription.created", subscription);
+        String started = StripeWebhookPayloadFixture.event("evt_approved_renewal_created_it", "customer.subscription.created", subscription);
+        String scheduleEvent = StripeWebhookPayloadFixture.event("evt_approved_schedule_it", "subscription_schedule.updated", schedule);
+        String paymentMethodEvent = StripeWebhookPayloadFixture.event("evt_approved_pm_it", "payment_method.attached", paymentMethod);
+        given(stripe.retrieveSubscription(SUBSCRIPTION)).willReturn(readStripeFixture(started, Subscription.class));
+        given(stripe.retrieveSchedule(SCHEDULE)).willReturn(readStripeFixture(scheduleEvent, SubscriptionSchedule.class));
+        given(stripe.retrievePaymentMethod(PAYMENT_METHOD)).willReturn(readStripeFixture(paymentMethodEvent, PaymentMethod.class));
+        return started;
+    }
+
+    private <T extends StripeObject> T readStripeFixture(String event, Class<T> model) throws Exception {
+        String signature = StripeWebhookPayloadFixture.signature(event, webhookSecret);
+        var payload = Webhook.constructEvent(event, signature, webhookSecret)
+                .getDataObjectDeserializer().getObject().orElseThrow();
+        return model.cast(payload);
     }
 }
