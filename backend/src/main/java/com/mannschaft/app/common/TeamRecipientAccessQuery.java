@@ -25,7 +25,7 @@ public interface TeamRecipientAccessQuery {
      */
     Set<Long> findActiveExplicitAdmins(Long teamId, Collection<Long> userIds);
 
-    /** 担当スタッフになれる権限の名前（V301 でカタログへ登録。チームの MEMBER 向け権限グループ経由で MEMBER に付与する）。 */
+    /** 担当スタッフになれる権限の名前（V308 でカタログへ登録。チームの MEMBER 向け権限グループ経由で MEMBER に付与する）。 */
     String SERVE_AS_STAFF_PERMISSION = "SERVE_AS_STAFF";
 
     /**
