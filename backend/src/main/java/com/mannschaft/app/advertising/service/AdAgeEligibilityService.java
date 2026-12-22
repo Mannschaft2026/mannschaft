@@ -1,14 +1,24 @@
 package com.mannschaft.app.advertising.service;
 
+import com.mannschaft.app.auth.service.UserAgeProfileQueryService;
+import com.mannschaft.app.common.util.AgeGroupCalculator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 広告配信の年齢判定の窓口（CMP-261216-1823）。
@@ -20,19 +30,20 @@ import java.util.Set;
  * {@code AdAgeEligibilityGateArchTest}）。</p>
  *
  * <p>年齢判定は {@code AgeGroupCalculator#isMinorInUserZone}（利用者 TZ の暦日）を唯一の算出元とし、
- * 本クラスで二重実装しない。取得は {@code ParentalConsentReleaseBatchService} と同じ二段構え
- * （{@code birth_year} での粗い絞り込み → 境界年のみ復号して確定）で、chunk 単位に行う
- * （対象者数に比例してクエリ数が増えないこと）。</p>
- *
- * <p><b>試練時点の骨格</b>: 本体ロジックは未実装。入力をそのまま返す／{@code true} を返すため、
- * 受け入れテストは red になる。実装は出陣で行う。</p>
+ * 本クラスで二重実装しない。取得は二段構えで行う。平文の {@code birth_year} で明らかな未成年と
+ * 年齢不明を除き、残りを {@code birth_date} の復号値で確定する。生年が十分古くても、
+ * {@code birth_date} が無い・解析できない利用者は年齢不明として外す。取得は auth の
+ * {@link UserAgeProfileQueryService} を通し、chunk 単位に行う。</p>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AdAgeEligibilityService {
 
     /** 現在時刻（{@code ClockConfig#utcClock}）。暦日は利用者ごとの {@code users.timezone} で決める。 */
     private final Clock clock;
+
+    private final UserAgeProfileQueryService userAgeProfileQueryService;
 
     /**
      * 配信してよい（18歳以上と確定した）利用者 ID だけを返す。
@@ -52,12 +63,27 @@ public class AdAgeEligibilityService {
      * @return 配信してよい利用者 ID
      */
     public Set<Long> filterEligibleAt(Collection<Long> userIds, Instant now) {
-        // TODO(CMP-261216-1823 出陣): 二段構えの年齢判定を実装する。骨格は入力をそのまま返す。
         Set<Long> result = new LinkedHashSet<>();
         if (userIds == null) {
             return result;
         }
-        userIds.stream().filter(Objects::nonNull).forEach(result::add);
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return result;
+        }
+        // 暦日は利用者ごとに違うので、最も暦日が進んだオフセットの今日で生年の上限を決め、成人を取りこぼさない。
+        LocalDate latestToday = LocalDate.ofInstant(now, ZoneOffset.MAX);
+        int maxBirthYear = AgeGroupCalculator.adultBirthDateThreshold(latestToday).getYear();
+
+        Map<Long, UserAgeProfileQueryService.AgeProfile> profiles =
+                userAgeProfileQueryService.findAgeProfiles(ids, maxBirthYear).stream()
+                        .collect(Collectors.toMap(UserAgeProfileQueryService.AgeProfile::userId, Function.identity()));
+        for (Long id : ids) {
+            UserAgeProfileQueryService.AgeProfile profile = profiles.get(id);
+            if (profile != null && isAdult(profile, now)) {
+                result.add(id);
+            }
+        }
         return result;
     }
 
@@ -79,7 +105,18 @@ public class AdAgeEligibilityService {
      * @return 配信してよいなら true
      */
     public boolean isEligibleAt(Long userId, Instant now) {
-        // TODO(CMP-261216-1823 出陣): 年齢判定を実装する。骨格は常に true を返す。
-        return true;
+        return userId != null && !filterEligibleAt(List.of(userId), now).isEmpty();
+    }
+
+    /** 生年月日が解析でき、利用者 TZ の暦日で18歳以上なら true。解析できなければ年齢不明（false）。 */
+    private boolean isAdult(UserAgeProfileQueryService.AgeProfile profile, Instant now) {
+        LocalDate birthDate;
+        try {
+            birthDate = LocalDate.parse(profile.birthDate());
+        } catch (DateTimeParseException e) {
+            log.warn("AD_AGE_UNKNOWN reason=UNPARSABLE_BIRTH_DATE userId={}", profile.userId());
+            return false;
+        }
+        return !AgeGroupCalculator.isMinorInUserZone(birthDate, now, profile.timezone());
     }
 }

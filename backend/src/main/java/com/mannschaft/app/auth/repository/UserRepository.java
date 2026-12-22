@@ -406,6 +406,19 @@ public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEma
     long countUserIdsByCityCodeHashIn(@Param("hashes") List<String> hashes);
 
     /**
+     * 年齢を確定しうる利用者の生年月日と timezone を 1 クエリで返す（CMP-261216-1823）。
+     *
+     * <p>{@code birth_year} が {@code maxBirthYear} より後（明らかな未成年）・NULL、{@code birth_date} が NULL の
+     * 利用者と、論理削除済み・存在しない利用者は返さない。対象外の行は復号もしない。</p>
+     *
+     * @return {@code [Long id, String birthDate（復号済み）, String timezone]} の行
+     */
+    @Query("SELECT u.id, u.birthDate, u.timezone FROM UserEntity u "
+            + "WHERE u.id IN :ids AND u.birthYear <= :maxBirthYear AND u.birthDate IS NOT NULL")
+    List<Object[]> findAgeProfiles(@Param("ids") java.util.Collection<Long> ids,
+                                   @Param("maxBirthYear") int maxBirthYear);
+
+    /**
      * AGE_RANGE セグメント: birth_year が指定範囲（minBirthYear 以上 maxBirthYear 以下）のアクティブユーザーIDを取得する。
      *
      * <p>birth_date は AES-256-GCM 暗号化のため索引不可。
