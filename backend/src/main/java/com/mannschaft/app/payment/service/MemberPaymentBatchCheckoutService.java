@@ -98,10 +98,7 @@ public class MemberPaymentBatchCheckoutService {
         if (child == null || "ABANDONED".equals(child.state())) {
             if (line.memberPaymentId() != null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
             // 先行明細の成否で受領側回収額が変わっていないことを、新規子試行の前に確認する。
-            var live = singles.quoteBatchLine(line.itemId(), line.beneficiaryId(), actor, null);
-            if (!live.snapshot().equals(line.original().snapshot())) {
-                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-            }
+            requireCurrentLine(line, actor, null);
             if (child == null) {
                 attempts.reserve(lineId, line.itemId(), line.beneficiaryId(), actor, key, batch.binding(),
                         line.original().snapshot(), line.original().donation());
@@ -116,11 +113,10 @@ public class MemberPaymentBatchCheckoutService {
             attempt = attempts.startSending(lineId, locked -> {
                 var currentBatch = validateExisting(request, actor, batch.approvalId());
                 attempts.requireSame(locked, lineId, line.itemId(), line.beneficiaryId(), actor, key, currentBatch.binding());
-                if ("RESERVED".equals(locked.state())) {
-                    var live = singles.quoteBatchLine(line.itemId(), line.beneficiaryId(), actor, null);
-                    if (!live.snapshot().equals(line.original().snapshot())) {
-                        throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                    }
+                boolean reserved = "RESERVED".equals(locked.state());
+                // 送信開始済みの再送だけは、元の子試行に保存した回収額で照合する。
+                requireCurrentLine(line, actor, reserved ? null : line.original().snapshot().recoveryAmount());
+                if (reserved) {
                     requireRedisAvailable();
                     startedNow[0] = true;
                 }
@@ -161,16 +157,25 @@ public class MemberPaymentBatchCheckoutService {
                                                                      PaymentApprovalActor actor, UUID id) {
         var batch = batches.findOwned(id, actor);
         if (batch == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-        var savedRecovery = new HashMap<MemberPaymentBatchApprovalService.Selection, Long>();
+        var originalSelections = new HashSet<MemberPaymentBatchApprovalService.Selection>();
         for (var line : batch.lines()) {
-            savedRecovery.put(new MemberPaymentBatchApprovalService.Selection(line.beneficiaryId(), line.itemId()),
-                    line.original().snapshot().recoveryAmount());
+            originalSelections.add(new MemberPaymentBatchApprovalService.Selection(line.beneficiaryId(), line.itemId()));
         }
-        var current = carts.quote(request.items(), actor, savedRecovery);
-        if (!batch.binding().equals(current.binding()) || batch.lines().size() != current.lines().size()) {
+        var supplied = request.items();
+        // 保存済みの承認は元の全明細に束縛する。現在の権原・見積りは送信対象の子明細で照合する。
+        if (supplied == null || supplied.size() != originalSelections.size()
+                || !originalSelections.equals(new HashSet<>(supplied))) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
         return batch;
+    }
+
+    private void requireCurrentLine(MemberPaymentBatchAttemptService.Line line, PaymentApprovalActor actor,
+                                    Long recoveryOverride) {
+        var current = singles.quoteBatchLine(line.itemId(), line.beneficiaryId(), actor, recoveryOverride);
+        if (!line.original().equals(current)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
     }
 
     private void requireRedisAvailable() {
