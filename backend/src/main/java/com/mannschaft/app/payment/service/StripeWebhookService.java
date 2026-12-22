@@ -3,7 +3,9 @@ package com.mannschaft.app.payment.service;
 import com.mannschaft.app.billing.BillingContractOperationRecoveryService;
 import com.mannschaft.app.billing.BillingSubscriptionWebhookService;
 import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutFirstRenewalInvoiceDispatcher;
 import com.mannschaft.app.billing.api.BillingCheckoutInitialInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutSubscriptionWebhookDispatcher;
 import com.mannschaft.app.billing.invoice.BillingInvoiceAdjustmentWebhookService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
@@ -41,6 +43,8 @@ public class StripeWebhookService {
     private final StripeBillingPayloadParser billingPayloadParser;
     private final BillingApprovedCheckoutWebhookDispatcher approvedCheckout;
     private final BillingCheckoutInitialInvoiceDispatcher approvedInitialInvoice;
+    private final BillingCheckoutSubscriptionWebhookDispatcher approvedCheckoutSubscription;
+    private final BillingCheckoutFirstRenewalInvoiceDispatcher approvedFirstRenewalInvoice;
 
     /** F22.1 与信系 platform Webhook の対象イベント種別（payment_intent.* の接頭辞）。 */
     private static final String ESCROW_EVENT_PREFIX = "payment_intent.";
@@ -104,10 +108,21 @@ public class StripeWebhookService {
             return;
         }
 
-        // F08.9 P5: 継続課金（Subscription）は platform 上に作られ invoice.* / customer.subscription.deleted が
-        // platform Webhook で届く。event_id 冪等＋subscription 逆引き＋invoice.created 固定手数料上書きは
-        // MembershipSubscriptionWebhookService に委譲する（設計書 02 §4.2・専用 record で再パース）。
-        if (event.type() != null && event.type().startsWith("invoice.") && approvedInitialInvoice.handle(payload, sigHeader)) return;
+        if ("customer.subscription.created".equals(event.type())
+                && approvedCheckoutSubscription.handle(payload, sigHeader)) {
+            return;
+        }
+        if (event.type() != null && event.type().startsWith("invoice.") && approvedInitialInvoice.handle(payload, sigHeader)) {
+            return;
+        }
+        // 初回継続請求は、契約への Subscription の紐付けが確定してから汎用 Billing へ渡す。
+        if ("invoice.paid".equals(event.type()) && approvedFirstRenewalInvoice.handle(payload, sigHeader)) {
+            return;
+        }
+
+        // F08.9 P5: invoice.* / customer.subscription.deleted は platform Webhook で届く。
+        // event_id 冪等・subscription 逆引き・invoice.created の固定手数料上書きは
+        // MembershipSubscriptionWebhookService に委譲する（設計書 02 §4.2）。
         if (MembershipSubscriptionWebhookService.isSubscriptionEvent(event.type())) {
             // F20.1: 自社受取サブスク（billing）は subscriptionId を psp_subscription_ref で逆引きしてヒットすれば
             // billing が処理する。無関係なら false → 従来どおり F08.9 会費側へ（D-2・相互 no-op・AC-38）。

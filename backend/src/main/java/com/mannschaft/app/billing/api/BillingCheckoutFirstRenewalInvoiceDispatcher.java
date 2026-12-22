@@ -15,11 +15,11 @@ import org.springframework.stereotype.Service;
 
 /**
  * 翌月開始の最初の支払済み請求を、Subscription の紐付け確定後に既存の Billing 処理へ渡す。
- * この入口は未接続。Webhook ルーターに接続する場合は汎用 invoice 処理より先に呼ぶ。
+ * Webhook ルーターから汎用 invoice 処理より先に呼ばれる。
  */
 @Service
 @RequiredArgsConstructor
-class BillingCheckoutFirstRenewalInvoiceDispatcher {
+public class BillingCheckoutFirstRenewalInvoiceDispatcher {
     private final StripePaymentProvider stripe;
     private final BillingCheckoutAttemptRepository attempts;
     private final BillingContractRepository contracts;
@@ -27,7 +27,7 @@ class BillingCheckoutFirstRenewalInvoiceDispatcher {
     private final ObjectMapper mapper;
 
     /** 専用請求が先着した場合は冪等ゲートに入らず、Stripe に同じイベントの再送を求める。 */
-    boolean handle(String payload, String signature) {
+    public boolean handle(String payload, String signature) {
         var event = stripe.constructBillingSubscriptionEvent(payload, signature);
         if (!"invoice.paid".equals(event.type())) {
             return false;

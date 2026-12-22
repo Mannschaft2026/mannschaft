@@ -1,5 +1,7 @@
 package com.mannschaft.app.payment;
 
+import com.mannschaft.app.billing.api.BillingCheckoutFirstRenewalInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutSubscriptionWebhookDispatcher;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -24,8 +26,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link StripeWebhookService} の単体テスト。
@@ -49,6 +53,8 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
     @Mock private com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookDispatcher approvedCheckout;
     @Mock private com.mannschaft.app.billing.api.BillingCheckoutInitialInvoiceDispatcher approvedInitialInvoice;
+    @Mock private BillingCheckoutSubscriptionWebhookDispatcher approvedCheckoutSubscription;
+    @Mock private BillingCheckoutFirstRenewalInvoiceDispatcher approvedFirstRenewalInvoice;
 
     private StripeWebhookService service;
 
@@ -57,7 +63,8 @@ class StripeWebhookServiceTest {
         var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
-                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, approvedCheckout, approvedInitialInvoice);
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser,
+                approvedCheckout, approvedInitialInvoice, approvedCheckoutSubscription, approvedFirstRenewalInvoice);
     }
 
     @Nested
@@ -95,8 +102,59 @@ class StripeWebhookServiceTest {
             given(approvedInitialInvoice.handle("payload", "sig")).willReturn(true);
             service.handleWebhook("payload", "sig");
             verify(approvedInitialInvoice).handle("payload", "sig");
+            verifyNoInteractions(approvedFirstRenewalInvoice);
             verify(billingSubscriptionWebhookService, never()).handleSubscriptionEventIfBilling(any(), any());
             verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
+        void 承認済み継続契約の開始通知は署名検証後に専用処理へ渡す() {
+            var event = new StripePaymentProvider.WebhookEventInfo("customer.subscription.created", null, null, null,
+                    "sub_billing", null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedCheckoutSubscription.handle("payload", "sig")).willReturn(true);
+
+            service.handleWebhook("payload", "sig");
+
+            var calls = inOrder(stripePaymentProvider, approvedCheckoutSubscription);
+            calls.verify(stripePaymentProvider).constructEvent("payload", "sig");
+            calls.verify(approvedCheckoutSubscription).handle("payload", "sig");
+            verifyNoInteractions(approvedInitialInvoice, approvedFirstRenewalInvoice,
+                    billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
+        }
+
+        @Test
+        void 継続契約の開始通知が未照合なら再送を要求する() {
+            var event = new StripePaymentProvider.WebhookEventInfo("customer.subscription.created", null, null, null,
+                    "sub_billing", null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedCheckoutSubscription.handle("payload", "sig"))
+                    .willThrow(new StripeWebhookRetryableException("初回申込の照合待ち"));
+
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig")).isInstanceOf(StripeWebhookRetryableException.class);
+            verifyNoInteractions(billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
+        }
+
+        @Test
+        void 先着した初回継続請求は汎用処理へ渡さず同じ通知の再送で続ける() {
+            var event = new StripePaymentProvider.WebhookEventInfo("invoice.paid", null, null, null,
+                    "sub_billing", null, null, null, null, null, null);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            given(approvedFirstRenewalInvoice.handle("payload", "sig"))
+                    .willThrow(new StripeWebhookRetryableException("Subscription の紐付け待ち"))
+                    .willReturn(true);
+
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig")).isInstanceOf(StripeWebhookRetryableException.class);
+            service.handleWebhook("payload", "sig");
+
+            var calls = inOrder(stripePaymentProvider, approvedInitialInvoice, approvedFirstRenewalInvoice);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                calls.verify(stripePaymentProvider).constructEvent("payload", "sig");
+                calls.verify(approvedInitialInvoice).handle("payload", "sig");
+                calls.verify(approvedFirstRenewalInvoice).handle("payload", "sig");
+            }
+            verifyNoInteractions(approvedCheckoutSubscription,
+                    billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
         }
 
         @Test
@@ -147,6 +205,7 @@ class StripeWebhookServiceTest {
             verify(memberPaymentRepository, never()).findById(any());
             verify(memberPaymentRepository, never()).findByStripePaymentIntentId(any());
             verify(memberPaymentRepository, never()).save(any());
+            verifyNoInteractions(approvedCheckoutSubscription, approvedFirstRenewalInvoice);
         }
 
         @Test
@@ -163,6 +222,7 @@ class StripeWebhookServiceTest {
             service.handleWebhook("payload", "sig");
 
             verify(membershipSubscriptionWebhookService).handleWebhook("payload", "sig");
+            verifyNoInteractions(approvedFirstRenewalInvoice);
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
             verify(memberPaymentRepository, never()).save(any());
@@ -181,6 +241,10 @@ class StripeWebhookServiceTest {
             service.handleWebhook("payload", "sig");
 
             // billing が処理 → membership は関与しない（相互 no-op・AC-38）。
+            var calls = inOrder(approvedInitialInvoice, approvedFirstRenewalInvoice, billingSubscriptionWebhookService);
+            calls.verify(approvedInitialInvoice).handle("payload", "sig");
+            calls.verify(approvedFirstRenewalInvoice).handle("payload", "sig");
+            calls.verify(billingSubscriptionWebhookService).handleSubscriptionEventIfBilling("payload", "sig");
             verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
         }
@@ -232,6 +296,7 @@ class StripeWebhookServiceTest {
             verify(billingSubscriptionWebhookService, never()).handleCheckoutCompletedIfBilling(any(), any());
             verify(billingSubscriptionWebhookService, never()).handleSubscriptionEventIfBilling(any(), any());
             verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
+            verifyNoInteractions(approvedCheckoutSubscription, approvedFirstRenewalInvoice);
         }
 
         @Test
