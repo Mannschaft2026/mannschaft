@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "Contracción automática"
-    }
+    },
+    "ariaLabel": "Navegación global"
   }
 }
