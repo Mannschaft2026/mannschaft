@@ -107,7 +107,10 @@ public class MembershipSubscriptionController {
             @Valid @RequestBody SubscribeRequest request, HttpServletRequest httpRequest) {
 
         var actor = PaymentApprovalActor.require(httpRequest);
-        if (request.getTransactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        if (request.getTransactionId() == null) {
+            paymentItemAccessFacade.requireSubscriptionPurchase(itemId, actor.userId(), request.getBeneficiaryUserId());
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         MembershipSubscriptionResponse response = membershipInitialApprovalService.execute(
                 itemId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), actor, request.getTransactionId());
 

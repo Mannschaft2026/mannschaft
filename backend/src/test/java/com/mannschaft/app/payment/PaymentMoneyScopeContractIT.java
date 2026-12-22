@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.auth.service.AuthTokenService;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,11 +23,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -35,6 +37,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -62,13 +66,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 認可拒否（403 / {@code MEMBERSHIP_BILLING_001}）と明確に区別できるため、
  * 正常系（＝認可が正当な払い手を通していること）の裏取りとして用いる。</p>
  *
- * <p><b>未認証（401）経路について</b>: {@code addFilters = false} でフィルタチェーンを外しているため
- * 未認証リクエストの経路は存在しない。未認証の遮断は {@code SecurityConfig} の
- * {@code anyRequest().authenticated()} が担保する（金型 {@code QuickMemoSelfScopeContractIT} と同方針）。</p>
+ * <p>認証には通常の Bearer JWT フィルタを通し、本人確認で参照するセッションもトークンに束縛する。</p>
  *
  * <p>seed ヘルパーは {@link MemberPaymentAuthzIntegrationTest} を踏襲する。</p>
  */
-@AutoConfigureMockMvc(addFilters = false)
+@AutoConfigureMockMvc
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("会費・継続課金・領収書 認可契約テスト（認可根治 第2波・金銭）")
@@ -87,6 +89,11 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private AuthTokenService accessTokens;
+
+    private String authorization;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -116,6 +123,9 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                argThat(keys -> keys.size() == 1 && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
+                .thenReturn(1L);
         teamId = insertTeam("金銭認可テスト チーム " + System.nanoTime());
 
         payerId = insertUser("money-payer@example.com");
@@ -150,17 +160,17 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             // 越境は 403 ではなく 404。不在（下のテスト）と同一ステータスに揃えることで
             // 応答差から支払い記録 ID の実在を判別できないようにしている（存在オラクル封じ）。
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
+            perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value(MEMBER_PAYMENT_NOT_FOUND));
 
             setAuthentication(payerId);
-            mockMvc.perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
+            perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.memberPaymentId").value(paymentId));
 
             setAuthentication(beneficiaryId);
-            mockMvc.perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
+            perform(get("/api/v1/member-payments/{id}/receipt", paymentId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.memberPaymentId").value(paymentId));
         }
@@ -169,7 +179,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("存在しない支払い記録 ID は 404 で秘匿する")
         void 不在の支払い記録は404() throws Exception {
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/member-payments/{id}/receipt", 999_999_999L))
+            perform(get("/api/v1/member-payments/{id}/receipt", 999_999_999L))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value(MEMBER_PAYMENT_NOT_FOUND));
         }
@@ -191,9 +201,9 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(findSubscription(subscriptionId).getPayerUserId()).isEqualTo(payerId);
 
             setAuthentication(outsiderId);
-            MockHttpServletResponse denied = mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
+            MockHttpServletResponse denied = perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
                     .andReturn().getResponse();
-            MockHttpServletResponse absent = mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", UUID.randomUUID()))
+            MockHttpServletResponse absent = perform(delete("/api/v1/membership-subscriptions/{id}", UUID.randomUUID()))
                     .andReturn().getResponse();
             assertConcealedAsAbsent(denied, absent);
 
@@ -209,9 +219,9 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(findSubscription(subscriptionId).getPayerUserId()).isEqualTo(payerId);
 
             setAuthentication(outsiderId);
-            MockHttpServletResponse denied = mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId))
+            MockHttpServletResponse denied = perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId))
                     .andReturn().getResponse();
-            MockHttpServletResponse absent = mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", UUID.randomUUID()))
+            MockHttpServletResponse absent = perform(post("/api/v1/membership-subscriptions/{id}/skip", UUID.randomUUID()))
                     .andReturn().getResponse();
             assertConcealedAsAbsent(denied, absent);
 
@@ -227,9 +237,9 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(findSubscription(subscriptionId).getPayerUserId()).isEqualTo(payerId);
 
             setAuthentication(outsiderId);
-            MockHttpServletResponse denied = mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId))
+            MockHttpServletResponse denied = perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId))
                     .andReturn().getResponse();
-            MockHttpServletResponse absent = mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", UUID.randomUUID()))
+            MockHttpServletResponse absent = perform(post("/api/v1/membership-subscriptions/{id}/resume", UUID.randomUUID()))
                     .andReturn().getResponse();
             assertConcealedAsAbsent(denied, absent);
 
@@ -245,7 +255,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
 
             // 認可拒否（404 秘匿）ではなく状態制約（409）で止まる＝門番が正当な払い手を通していることの裏取り。
             setAuthentication(payerId);
-            mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
+            perform(delete("/api/v1/membership-subscriptions/{id}", subscriptionId))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.error.code").value(MembershipBillingErrorCode
                             .SUBSCRIPTION_NOT_ACTIVE.getCode()));
@@ -255,7 +265,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("存在しない継続課金 ID は 404 で秘匿する")
         void 不在の継続課金は404() throws Exception {
             setAuthentication(outsiderId);
-            mockMvc.perform(delete("/api/v1/membership-subscriptions/{id}", UUID.randomUUID()))
+            perform(delete("/api/v1/membership-subscriptions/{id}", UUID.randomUUID()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value(SUBSCRIPTION_NOT_FOUND));
         }
@@ -275,7 +285,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             long before = membershipSubscriptionRepository.count();
 
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
+            perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(subscribeRequest(outsiderId))))
                     .andExpect(status().isForbidden())
@@ -287,21 +297,28 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("本人払いの継続課金 加入は認可を通過する（受領口座未登録の 409 まで進む）")
+        @DisplayName("本人払いの継続課金は受領口座の見積まで進み、本人確認なしでは起票しない")
         void 本人払いの加入は認可を通過する() throws Exception {
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
+            long before = membershipSubscriptionRepository.count();
+            perform(post("/api/v1/payment-items/{itemId}/subscribe/approvals/prepare", recurringItemId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(subscribeRequest(payerId))))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.error.code").value(ONBOARDING_NOT_READY));
+            perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(subscribeRequest(payerId))))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+            assertThat(membershipSubscriptionRepository.count()).isEqualTo(before);
         }
 
         @Test
         @DisplayName("権原のない受益者を指定した会費チェックアウトは 403 で拒否し、支払い記録を作らない")
         void 権原なき受益者へのチェックアウトは拒否される() throws Exception {
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+            perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
                             .header("Idempotency-Key", "payment-money-scope-forbidden-checkout")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(checkoutRequest(outsiderId))))
@@ -314,22 +331,28 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("本人払いの会費チェックアウトは認可を通過する（受領口座未登録の 409 まで進む）")
+        @DisplayName("本人払いの会費は受領口座の見積まで進み、本人確認なしでは起票しない")
         void 本人払いのチェックアウトは認可を通過する() throws Exception {
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
-                            .header("Idempotency-Key", "payment-money-scope-own-checkout")
+            perform(post("/api/v1/payment-items/{itemId}/checkout/approvals/prepare", oneTimeItemId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(checkoutRequest(payerId))))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.error.code").value(ONBOARDING_NOT_READY));
+            perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+                            .header("Idempotency-Key", "payment-money-scope-own-checkout")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(checkoutRequest(payerId))))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+            assertThat(memberPaymentRepository.findByPaymentItemId(oneTimeItemId)).isEmpty();
         }
 
         @Test
         @DisplayName("まとめ払いで権原のない受益者を指定した明細はスキップされ、支払い記録を作らない")
         void まとめ払いは権原なき明細をスキップする() throws Exception {
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+            perform(post("/api/v1/me/payable-dues/bulk-checkout")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(new BulkCheckoutRequest(outsiderId, List.of(oneTimeItemId)))))
                     .andExpect(status().isOk())
@@ -346,7 +369,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("まとめ払いで本人払いの明細は認可を通過する（受領口座未登録としてスキップ理由が分かれる）")
         void まとめ払いの本人払い明細は認可を通過する() throws Exception {
             setAuthentication(payerId);
-            mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+            perform(post("/api/v1/me/payable-dues/bulk-checkout")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(new BulkCheckoutRequest(payerId, List.of(oneTimeItemId)))))
                     .andExpect(status().isOk())
@@ -369,14 +392,14 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
 
             // 受益者（user_id）本人には見える。
             setAuthentication(beneficiaryId);
-            mockMvc.perform(get("/api/v1/me/payments"))
+            perform(get("/api/v1/me/payments"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
                     .andExpect(jsonPath("$.data[0].id").value(paymentId));
 
             // 無関係な第三者には 1 件も見えない。
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/me/payments"))
+            perform(get("/api/v1/me/payments"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(0));
         }
@@ -387,13 +410,13 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
             UUID subscriptionId = insertPendingSubscription();
 
             setAuthentication(payerId);
-            mockMvc.perform(get("/api/v1/me/membership-subscriptions"))
+            perform(get("/api/v1/me/membership-subscriptions"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(1))
                     .andExpect(jsonPath("$.data[0].id").value(subscriptionId.toString()));
 
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/me/membership-subscriptions"))
+            perform(get("/api/v1/me/membership-subscriptions"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(0));
         }
@@ -402,11 +425,11 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("未払い項目一覧・払える未払い会費一覧は認証主体の分だけを返す")
         void 未払い一覧は自己スコープに閉じる() throws Exception {
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/me/payment-requirements"))
+            perform(get("/api/v1/me/payment-requirements"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.length()").value(0));
 
-            mockMvc.perform(get("/api/v1/me/payable-dues"))
+            perform(get("/api/v1/me/payable-dues"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.items.length()").value(0));
         }
@@ -415,7 +438,7 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("ペイウォール判定は存在しないコンテンツを 404 で秘匿する")
         void ペイウォール判定は存在しないコンテンツを秘匿する() throws Exception {
             setAuthentication(outsiderId);
-            mockMvc.perform(get("/api/v1/content-gates/check")
+            perform(get("/api/v1/content-gates/check")
                             .param("contentType", "POST")
                             .param("contentId", "999999999"))
                     .andExpect(status().isNotFound())
@@ -428,8 +451,11 @@ class PaymentMoneyScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     private void setAuthentication(Long userId) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+        authorization = "Bearer " + accessTokens.issueAccessToken(userId, List.of("USER"));
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request.header("Authorization", authorization));
     }
 
     private String json(Object body) throws Exception {

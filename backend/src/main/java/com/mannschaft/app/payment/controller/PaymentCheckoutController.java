@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
 import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
@@ -182,8 +184,13 @@ public class PaymentCheckoutController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key は空白にできません");
         }
 
+        var actor = PaymentApprovalActor.require(servletRequest);
+        if (request.getApprovalId() == null) {
+            paymentItemAccessFacade.requirePurchasable(itemId, request.getBeneficiaryUserId(), actor.userId());
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
         ConnectCheckoutResponse response = approvalService.checkout(itemId, request.getBeneficiaryUserId(),
-                PaymentApprovalActor.require(servletRequest), request.getApprovalId(), idempotencyKey);
+                actor, request.getApprovalId(), idempotencyKey);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
