@@ -249,6 +249,14 @@ async function refresh() {
   await fetchJoinRequestStatus(roleName)
 }
 
+/**
+ * 詳細だけを取り直し、結果（ok/denied/failed/stale）を返す（CMP-261010-1127 AC-27）。
+ * 設定の保存後・409 の後に、結果で「表示の更新に失敗」を出して編集を止めるために使う（refresh は結果を捨てる）。
+ */
+function reloadDetail() {
+  return fetchOrg()
+}
+
 /** 参加申請状態の再取得（ヘッダのエラー表示からの再試行導線）。 */
 async function retryJoinRequestStatus() {
   await fetchJoinRequestStatus(roleName)
@@ -601,7 +609,9 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/supporters`,
       icon: 'pi pi-heart',
       labelKey: 'orgShell.tab.supporters',
-      visible: isAdmin.value && (org.value?.visibility?.supporterEnabled ?? false) && adminLens.value,
+      // CMP-261010-1127 C1'': supporterEnabled は条件にしない（OFF でも既存の PENDING・サポーターを管理できる）。
+      // 開放中（filterAvailable）・設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）・管理者レンズのとき。
+      visible: canManageScope.value && adminLens.value,
     },
     {
       key: 'join-requests',
@@ -639,6 +649,7 @@ provideOrgShellContext({
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
+  canManageScope,
   effectiveViewerRole,
   adminLens,
   widgetVisibilitySettings,
@@ -655,6 +666,7 @@ provideOrgShellContext({
   orgTeamsLoading,
   refreshOrgTeams: fetchOrgTeams,
   refresh,
+  reloadDetail,
   mutators: orgMutators,
 })
 </script>

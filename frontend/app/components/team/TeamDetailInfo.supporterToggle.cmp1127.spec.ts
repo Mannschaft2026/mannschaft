@@ -41,6 +41,13 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }) }))
 vi.mock('~/composables/useMatchingApi', () => ({ useMatchingApi: () => ({ getPrefectures: vi.fn().mockResolvedValue({ data: [] }), getCities: vi.fn() }) }))
+// コンポーネントは Nuxt の自動 import 経由で composable を呼ぶため、モジュール側もモックする（stubGlobal だけでは差し替わらない）
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: mocks.success, error: mocks.error, warn: mocks.warn, info: vi.fn() }) }))
+vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
+vi.mock('~/composables/useRouteAvailability', async () => {
+  const { computed } = await import('vue')
+  return { useExtendedScopeOpen: () => computed(() => mocks.gateOpen.value) }
+})
 vi.stubGlobal('useTeamApi', () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }))
 vi.stubGlobal('useNotification', () => ({ success: mocks.success, error: mocks.error, warn: mocks.warn, info: vi.fn() }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
@@ -64,7 +71,7 @@ function mountInfo(over: Record<string, unknown> = {}, locale: 'en' | 'ja' = 'en
       canEditVisibility: true, mapEmbedUrl: null, timezone: 'Asia/Tokyo', version: 7, ...over, reloadDetail,
     },
     global: {
-      plugins: [createI18n({ legacy: false, locale, messages: { en, ja } })],
+      plugins: [createI18n({ legacy: false, locale, messages: { en, ja } as never })],
       stubs: {
         TeamExtendedProfileDisplay: true,
         InputText: true,

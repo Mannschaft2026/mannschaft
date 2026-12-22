@@ -6,6 +6,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, onMounted, ref, toRef, watch } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import OrgInfoTab from './OrgInfoTab.vue'
+import type { OrgDetail } from '~/composables/useOrgDetail'
 import en from '~/locales/en/common.json'
 import ja from '~/locales/ja/common.json'
 
@@ -41,6 +42,14 @@ const mocks = vi.hoisted(() => ({
   handleApiError: vi.fn(),
   gateOpen: { value: true },
 }))
+// コンポーネントは Nuxt の自動 import 経由で composable を呼ぶため、モジュール側もモックする（stubGlobal だけでは差し替わらない）
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ updateOrganization: mocks.updateOrganization }) }))
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: mocks.success, error: mocks.error, warn: mocks.warn, info: vi.fn() }) }))
+vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
+vi.mock('~/composables/useRouteAvailability', async () => {
+  const { computed } = await import('vue')
+  return { useExtendedScopeOpen: () => computed(() => mocks.gateOpen.value) }
+})
 vi.stubGlobal('useOrganizationApi', () => ({ updateOrganization: mocks.updateOrganization }))
 vi.stubGlobal('useNotification', () => ({ success: mocks.success, error: mocks.error, warn: mocks.warn, info: vi.fn() }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
@@ -63,7 +72,7 @@ function orgOf(over: { visibility?: string, supporterEnabled?: boolean, version?
     location: {},
     visibility: { visibility: over.visibility ?? 'PUBLIC', supporterEnabled: over.supporterEnabled ?? true },
     metadata: version === null ? { memberCount: over.memberCount ?? 3 } : { version, memberCount: over.memberCount ?? 3 },
-  }
+  } as OrgDetail
 }
 
 function mountTab(props: Record<string, unknown> = {}, locale: 'en' | 'ja' = 'en') {
@@ -71,7 +80,7 @@ function mountTab(props: Record<string, unknown> = {}, locale: 'en' | 'ja' = 'en
   const wrapper = mount(OrgInfoTab, {
     props: { org: orgOf(), isAdmin: true, ancestors: [], canManageScope: true, ...props, reloadDetail },
     global: {
-      plugins: [createI18n({ legacy: false, locale, messages: { en, ja } })],
+      plugins: [createI18n({ legacy: false, locale, messages: { en, ja } as never })],
       stubs: {
         OrgBasicInfoEditDialog: true,
         OrgExtendedProfileDisplay: true,

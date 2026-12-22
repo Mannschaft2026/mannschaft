@@ -27,6 +27,9 @@ import type { TeamResponse } from '~/types/team'
  *    コンテキストに含める。
  */
 
+/** 詳細の取り直し結果（`pages/teams/[slug].vue` の fetchTeam と同形）。 */
+export type TeamReloadResult = 'ok' | 'denied' | 'failed' | 'stale'
+
 /** 親が保持するチーム ref を子から部分更新するためのミューテータ群。 */
 export interface TeamShellMutators {
   /** アイコン URL を更新（TeamPageHeader / TeamDetailInfo の icon-updated 由来）。 */
@@ -98,6 +101,11 @@ export interface TeamShellContext {
   visibilityLabel: Record<string, string>
   /** チーム再取得（状態同期用）。 */
   refresh: () => Promise<void>
+  /**
+   * 詳細だけを取り直し、結果を返す（CMP-261010-1127 AC-27）。ok=反映 / denied=403・404 / failed=5xx・通信失敗（例外は投げない）
+   * / stale=後発の要求・別スコープに追い越された。保存後・409 後の編集禁止の判定に使う。
+   */
+  reloadDetail: () => Promise<TeamReloadResult>
   /** 親 team ref を部分更新するミューテータ群。 */
   mutators: TeamShellMutators
 }

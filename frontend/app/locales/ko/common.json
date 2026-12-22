@@ -3976,5 +3976,42 @@
     "publishAccepted": "발송이 접수되었습니다. 상태를 확인하세요",
     "createRejected": "생성이 거부되었습니다. 입력 내용을 확인하세요",
     "checkList": "닫고 목록 확인"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "공개 설정",
+      "save": "공개 범위 변경",
+      "saved": "공개 범위를 변경했습니다",
+      "confirmToPrivate": {
+        "title": "제한 공개로 변경하시겠습니까?",
+        "body": "제한 공개로 바꾸면 소속되지 않은 사람은 조직 상세를 볼 수 없고 검색에도 표시되지 않습니다. 멤버, 기존 서포터, 게스트는 계속 볼 수 있습니다. 가입 상태와 승인 대기는 바뀌지 않습니다."
+      },
+      "confirmToPublic": {
+        "title": "공개로 변경하시겠습니까?",
+        "body": "공개로 바꾸면 누구나 조직 상세를 볼 수 있고 검색에도 표시됩니다."
+      }
+    },
+    "supporter": {
+      "label": "서포터 기능",
+      "enabled": "사용",
+      "disabled": "사용 안 함",
+      "saved": "서포터 수락 설정을 변경했습니다",
+      "disableConfirm": {
+        "title": "수락 중지",
+        "body": "새 서포터 등록을 중지합니다. 현재 서포터와 승인 대기는 그대로 유지됩니다."
+      }
+    },
+    "conflictReload": "다른 사람이 먼저 수정했습니다. 최신 상태를 불러옵니다.",
+    "savedButReloadFailed": "저장했지만 화면을 갱신하지 못했습니다.",
+    "reloadFailedAfterConflict": "최신 상태를 불러오지 못했습니다.",
+    "reloadRetry": "다시 불러오기",
+    "permissionLost": "권한이 없어져 변경할 수 없었습니다.",
+    "versionMissing": "업데이트에 필요한 버전 정보를 가져오지 못해 저장할 수 없습니다. 다시 불러온 후 시도해 주세요.",
+    "memberCount": "{count}명",
+    "supporterCount": "{count}명",
+    "applications": {
+      "loadMore": "더 보기",
+      "bulkLimit": "일괄 승인은 한 번에 최대 {max}건입니다 (전체 선택은 앞의 {max}건)."
+    }
   }
 }

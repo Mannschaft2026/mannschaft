@@ -1,6 +1,6 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
-import type { OrgDetail } from '~/composables/useOrgDetail'
+import type { OrgDetail, OrgFetchResult } from '~/composables/useOrgDetail'
 import type {
   AncestorOrganization,
   ChildOrganization,
@@ -55,6 +55,11 @@ export interface OrgShellContext {
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
+  /**
+   * 当該組織の ADMIN/DEPUTY_ADMIN か（BE の PATCH /organizations/{slug} の認可 checkAdminOrAbove と同じ結果。
+   * SYSTEM_ADMIN 単独は false）。公開範囲・サポーター受け入れの変更 UI とサポーター管理タブの表示条件（CMP-261010-1127 B1）。
+   */
+  canManageScope: ComputedRef<boolean>
   /** ScopeDashboard に渡す実効 viewerRole（レンズ OFF 時は MEMBER）。 */
   effectiveViewerRole: ComputedRef<ViewerRole>
   /** 管理者レンズ状態（true=管理者ビュー / false=メンバービュー）。 */
@@ -87,6 +92,11 @@ export interface OrgShellContext {
   refreshOrgTeams: () => Promise<void>
   /** 組織再取得（状態同期用）。 */
   refresh: () => Promise<void>
+  /**
+   * 詳細だけを取り直し、結果を返す（CMP-261010-1127 AC-27）。ok=反映 / denied=403・404 / failed=失敗（例外は投げない）
+   * / stale=後発の要求・別スコープに追い越された。
+   */
+  reloadDetail: () => Promise<OrgFetchResult>
   /** 親 org ref を部分更新するミューテータ群。 */
   mutators: OrgShellMutators
 }

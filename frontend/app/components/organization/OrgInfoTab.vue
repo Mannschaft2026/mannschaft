@@ -1,22 +1,178 @@
 <script setup lang="ts">
 import type { OrgDetail } from '~/composables/useOrgDetail'
 import type { AncestorOrganization } from '~/types/organization'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import type { DetailReloadResult } from '~/utils/detailReloadLock'
 
 const props = defineProps<{
   org: OrgDetail
   isAdmin: boolean
   ancestors?: AncestorOrganization[]
+  /**
+   * 公開範囲・サポーター受け入れを変えてよいか（BE の PATCH /organizations/{slug} の認可と同じ。ADMIN/DEPUTY_ADMIN。
+   * シェルの canManageScope。SYSTEM_ADMIN 単独は false。CMP-261010-1127 B1）。
+   */
+  canManageScope: boolean
+  /** シェルの詳細だけを取り直し、結果を返す（保存後・409 後に使う。応答でシェルを置き換えない）。 */
+  reloadDetail: () => Promise<DetailReloadResult>
 }>()
 
-const emit = defineEmits<{ updated: [] }>()
+const emit = defineEmits<{
+  updated: []
+  /** 保存が 403（画面を開いた後に権限を失った）。親が権限を取り直して編集欄を消す。 */
+  'permissions-stale': []
+}>()
 
 const { t } = useI18n()
+const notification = useNotification()
+const { handleApiError } = useErrorHandler()
+const { updateOrganization } = useOrganizationApi()
+/** 先行リリースのゲート。閉鎖・未取得・取得失敗は false（スイッチだけ隠し、表示行は残す）。 */
+const extendedScopeOpen = useExtendedScopeOpen()
+
 const visibilityLabel = computed(() => {
   const visibility = props.org.visibility?.visibility
   return visibility === 'PUBLIC' || visibility === 'PRIVATE'
     ? t(`organization_visibility.${visibility}`)
     : visibility
 })
+
+// =====================================================================
+// CMP-261010-1127: 公開範囲・サポーター受け入れの変更（確認 → PATCH → 詳細の取り直し）
+// =====================================================================
+type OrgVisibilityValue = 'PUBLIC' | 'PRIVATE'
+const visibilityOptions = computed(() => (['PUBLIC', 'PRIVATE'] as OrgVisibilityValue[])
+  .map(value => ({ value, label: t(`organization_visibility.${value}`) })))
+const currentVisibility = computed(() => props.org.visibility?.visibility ?? '')
+const selectedVisibility = ref<string>(currentVisibility.value)
+watch(currentVisibility, (v) => { selectedVisibility.value = v })
+const visibilityChanged = computed(() => selectedVisibility.value !== currentVisibility.value)
+const visibilityConfirmVisible = ref(false)
+const supporterConfirmVisible = ref(false)
+const saving = ref(false)
+const toPrivate = computed(() => selectedVisibility.value === 'PRIVATE')
+
+const supporterEnabled = computed(() => props.org.visibility?.supporterEnabled ?? false)
+const supporterModel = ref<boolean>(supporterEnabled.value)
+watch(supporterEnabled, (v) => { supporterModel.value = v })
+
+// 保存・409 の後の取り直しが ok と確認できるまで、公開範囲の欄とスイッチを止める（古い版で送らない）
+const reloadLock = useDetailReloadLock(() => props.reloadDetail())
+const editDisabled = computed(() => saving.value || reloadLock.locked.value)
+
+function apiStatus(error: unknown): number | undefined {
+  const e = error as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return e?.statusCode ?? e?.status ?? e?.response?.status
+}
+
+/** 楽観ロックの版。無ければ送らずに理由を見せる（0 は正しい版）。 */
+function currentVersion(): number | null {
+  const version = props.org.metadata?.version
+  if (typeof version === 'number') return version
+  notification.error(t('scope_settings.versionMissing'))
+  return null
+}
+
+/** 保存の失敗の共通処理。409 は最新を取り直し、403 は権限を取り直させ、その他は共通のエラー処理へ渡す。 */
+async function handleSaveError(error: unknown, label: string) {
+  const status = apiStatus(error)
+  if (status === 409) {
+    notification.error(t('scope_settings.conflictReload'))
+    selectedVisibility.value = currentVisibility.value
+    supporterModel.value = supporterEnabled.value
+    await reloadLock.reloadAfter('conflict')
+    return
+  }
+  if (status === 403) {
+    notification.error(t('scope_settings.permissionLost'))
+    selectedVisibility.value = currentVisibility.value
+    supporterModel.value = supporterEnabled.value
+    emit('permissions-stale')
+    return
+  }
+  supporterModel.value = supporterEnabled.value
+  handleApiError(error, label)
+}
+
+/** 保存: 版を確かめてから、向きごとの文言で確認する。 */
+function onVisibilitySave() {
+  if (!visibilityChanged.value || editDisabled.value) return
+  if (currentVersion() === null) return
+  visibilityConfirmVisible.value = true
+}
+
+function onVisibilityCancel() {
+  visibilityConfirmVisible.value = false
+  // 保存していない選択は確定済みの値へ戻す
+  selectedVisibility.value = currentVisibility.value
+}
+
+async function onVisibilityConfirm() {
+  if (saving.value) return
+  const version = currentVersion()
+  if (version === null) {
+    visibilityConfirmVisible.value = false
+    return
+  }
+  saving.value = true
+  try {
+    await updateOrganization(props.org.id, { visibility: selectedVisibility.value, version })
+    visibilityConfirmVisible.value = false
+    notification.success(t('scope_settings.visibility.saved'))
+    // PATCH の応答でシェルを置き換えない（人数の数え方が GET と違う）。詳細を GET で取り直す。
+    await reloadLock.reloadAfter('saved')
+  }
+  catch (error) {
+    visibilityConfirmVisible.value = false
+    await handleSaveError(error, t('scope_settings.visibility.label'))
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+async function commitSupporterEnabled(next: boolean) {
+  if (saving.value) return
+  const version = currentVersion()
+  if (version === null) {
+    supporterModel.value = supporterEnabled.value
+    return
+  }
+  saving.value = true
+  try {
+    await updateOrganization(props.org.id, { supporterEnabled: next, version })
+    notification.success(t('scope_settings.supporter.saved'))
+    await reloadLock.reloadAfter('saved')
+  }
+  catch (error) {
+    await handleSaveError(error, t('scope_settings.supporter.label'))
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+/** OFF にする前に「今いるサポーターと承認待ちは残ります」と確認する。ON は確認なし。 */
+function onSupporterToggle(next: boolean) {
+  if (editDisabled.value || next === supporterEnabled.value) return
+  supporterModel.value = next
+  if (next) {
+    void commitSupporterEnabled(true)
+    return
+  }
+  supporterConfirmVisible.value = true
+}
+
+function onSupporterDisableCancel() {
+  supporterConfirmVisible.value = false
+  supporterModel.value = supporterEnabled.value
+}
+
+async function onSupporterDisableConfirm() {
+  if (saving.value) return
+  supporterConfirmVisible.value = false
+  await commitSupporterEnabled(false)
+}
 
 const ancestorList = computed<AncestorOrganization[]>(() => props.ancestors ?? [])
 
@@ -110,20 +266,78 @@ const showBasicInfoEdit = ref(false)
         </p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">公開設定</label>
-        <p class="mt-1">
+        <label class="text-sm font-medium text-gray-500">{{ t('scope_settings.visibility.label') }}</label>
+        <p class="mt-1" data-testid="org-visibility-current">
           {{ visibilityLabel }}
         </p>
       </div>
-      <div>
-        <label class="text-sm font-medium text-gray-500">メンバー数</label>
-        <p class="mt-1">{{ org.metadata?.memberCount }}人</p>
+      <div
+        v-if="canManageScope"
+        class="rounded-lg border border-surface-200 p-4 dark:border-surface-700"
+        data-testid="org-visibility-section"
+      >
+        <label for="org-visibility-select" class="text-sm font-medium text-gray-500">
+          {{ t('scope_settings.visibility.label') }}
+        </label>
+        <Select
+          v-model="selectedVisibility"
+          input-id="org-visibility-select"
+          :options="visibilityOptions"
+          option-label="label"
+          option-value="value"
+          class="mt-2 w-full"
+          :disabled="editDisabled || visibilityConfirmVisible"
+          data-testid="org-visibility-select"
+        />
+        <Button
+          class="mt-2"
+          size="small"
+          :label="t('scope_settings.visibility.save')"
+          :loading="saving"
+          :disabled="!visibilityChanged || editDisabled"
+          data-testid="org-visibility-save"
+          @click="onVisibilitySave"
+        />
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">サポーター機能</label>
-        <p class="mt-1">
-          {{ org.visibility?.supporterEnabled ? '有効' : '無効' }}
+        <label class="text-sm font-medium text-gray-500">メンバー数</label>
+        <p class="mt-1" data-testid="org-member-count">
+          {{ t('scope_settings.memberCount', { count: org.metadata?.memberCount ?? 0 }, org.metadata?.memberCount ?? 0) }}
         </p>
+      </div>
+      <div>
+        <label class="text-sm font-medium text-gray-500">{{ t('scope_settings.supporter.label') }}</label>
+        <p class="mt-1" data-testid="org-supporter-enabled-current">
+          {{ supporterEnabled ? t('scope_settings.supporter.enabled') : t('scope_settings.supporter.disabled') }}
+        </p>
+        <!-- 先行リリースの範囲外（閉鎖・未取得・取得失敗）では操作欄を出さない。表示行は残す -->
+        <ToggleSwitch
+          v-if="canManageScope && extendedScopeOpen"
+          class="mt-2"
+          :model-value="supporterModel"
+          :disabled="editDisabled"
+          :aria-label="t('scope_settings.supporter.label')"
+          data-testid="org-supporter-enabled-toggle"
+          @update:model-value="onSupporterToggle"
+        />
+      </div>
+      <div
+        v-if="reloadLock.showFailure.value"
+        class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+        role="alert"
+        data-testid="org-detail-reload-failed"
+      >
+        <p>
+          {{ reloadLock.reason.value === 'conflict' ? t('scope_settings.reloadFailedAfterConflict') : t('scope_settings.savedButReloadFailed') }}
+        </p>
+        <Button
+          class="mt-2"
+          size="small"
+          outlined
+          :label="t('scope_settings.reloadRetry')"
+          data-testid="org-detail-reload-retry"
+          @click="reloadLock.retry()"
+        />
       </div>
       <div v-if="org.description">
         <label class="text-sm font-medium text-gray-500">説明</label>
@@ -133,6 +347,65 @@ const showBasicInfoEdit = ref(false)
       </div>
     </div>
   </div>
+  <Dialog
+    v-model:visible="visibilityConfirmVisible"
+    modal
+    :header="toPrivate ? t('scope_settings.visibility.confirmToPrivate.title') : t('scope_settings.visibility.confirmToPublic.title')"
+    :style="{ width: 'min(32rem, calc(100vw - 2rem))' }"
+    data-testid="org-visibility-confirm-dialog"
+    @update:visible="(v: boolean) => { if (!v) onVisibilityCancel() }"
+  >
+    <p class="text-sm">
+      {{ toPrivate ? t('scope_settings.visibility.confirmToPrivate.body') : t('scope_settings.visibility.confirmToPublic.body') }}
+    </p>
+    <template #footer>
+      <Button
+        :label="t('button.cancel')"
+        text
+        :disabled="saving"
+        data-testid="org-visibility-cancel"
+        @click="onVisibilityCancel"
+      />
+      <Button
+        :label="t('scope_settings.visibility.save')"
+        :loading="saving"
+        :disabled="saving"
+        data-testid="org-visibility-confirm"
+        @click="onVisibilityConfirm"
+      />
+    </template>
+  </Dialog>
+
+  <Dialog
+    v-model:visible="supporterConfirmVisible"
+    modal
+    :header="t('scope_settings.supporter.disableConfirm.title')"
+    :style="{ width: 'min(32rem, calc(100vw - 2rem))' }"
+    data-testid="org-supporter-disable-confirm-dialog"
+    @update:visible="(v: boolean) => { if (!v) onSupporterDisableCancel() }"
+  >
+    <p class="text-sm">
+      {{ t('scope_settings.supporter.disableConfirm.body') }}
+    </p>
+    <template #footer>
+      <Button
+        :label="t('button.cancel')"
+        text
+        :disabled="saving"
+        data-testid="org-supporter-disable-cancel"
+        @click="onSupporterDisableCancel"
+      />
+      <Button
+        :label="t('scope_settings.supporter.disableConfirm.title')"
+        severity="danger"
+        :loading="saving"
+        :disabled="saving"
+        data-testid="org-supporter-disable-confirm"
+        @click="onSupporterDisableConfirm"
+      />
+    </template>
+  </Dialog>
+
   <OrgExtendedProfileDisplay
     :org-id="org.id"
     :is-admin-or-deputy="isAdmin"

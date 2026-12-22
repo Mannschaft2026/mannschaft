@@ -48,6 +48,10 @@ const SCOPE_SETTINGS_KEYS = [
   'scope_settings.memberCount',
 ]
 
+/** vue-i18n の t() の型は全メッセージから展開されて深くなりすぎるため、使う形だけに絞る。 */
+type PluralT = (key: string, named: Record<string, unknown>, plural: number) => string
+const pluralT = (i18n: { global: unknown }): PluralT => (i18n.global as { t: PluralT }).t
+
 const KANA = /[\u3040-\u309F\u30A0-\u30FF]/
 
 describe.each(LANGS)('CMP-261010-1127 の i18n キー（%s）', (lang) => {
@@ -68,16 +72,16 @@ describe.each(LANGS)('CMP-261010-1127 の i18n キー（%s）', (lang) => {
   }
 
   it.each([0, 1, 5])('memberCount は人数 %i を含む', (n) => {
-    const i18n = createI18n({ legacy: false, locale: lang, messages: { [lang]: common } })
-    expect(i18n.global.t('scope_settings.memberCount', { count: n }, n)).toContain(String(n))
+    const i18n = createI18n({ legacy: false, locale: lang, messages: { [lang]: common } as never })
+    expect(pluralT(i18n)('scope_settings.memberCount', { count: n }, n)).toContain(String(n))
   })
 })
 
 describe('人数の複数形（en）', () => {
   it('1 と 5 で文言が変わる（単数・複数）', () => {
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: readCommon('en') } })
-    const one = i18n.global.t('scope_settings.memberCount', { count: 1 }, 1).replace('1', '#')
-    const many = i18n.global.t('scope_settings.memberCount', { count: 5 }, 5).replace('5', '#')
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: readCommon('en') } as never })
+    const one = pluralT(i18n)('scope_settings.memberCount', { count: 1 }, 1).replace('1', '#')
+    const many = pluralT(i18n)('scope_settings.memberCount', { count: 5 }, 5).replace('5', '#')
     expect(one).not.toBe(many)
   })
 })

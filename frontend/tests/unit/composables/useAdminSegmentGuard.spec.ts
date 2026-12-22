@@ -14,7 +14,7 @@ import {
  *
  *   ASG-01 ready 前（権限・シェルの読み込み中）は、誰であっても差し戻さない（正当な管理者を追い返さない）
  *   ASG-02 ready 後、レンズ OFF なら管理者でも差し戻す
- *   ASG-03 ready 後、管理権限が無ければ差し戻す（組織の ADMIN 限定タブは副管理者も不可）
+ *   ASG-03 ready 後、管理権限が無ければ差し戻す（組織の ADMIN 限定タブは副管理者も不可。supporters は CMP-261010-1127 B1 で副管理者以上）
  *   ASG-04 ready 後、管理者・レンズ ON なら留まる
  *   ASG-05 管理ルートでなければ差し戻さない
  *   ASG-06 フルロード相当（初期状態で管理ルート・ready=false → true）で、ready になった時点で一度判定する
@@ -41,14 +41,16 @@ describe('shouldLeaveAdminSegment', () => {
     }
   })
 
-  it('ASG-03 権限が無ければ差し戻す（組織の ADMIN 限定タブは副管理者も不可）', () => {
+  it('ASG-03 権限が無ければ差し戻す（組織の ADMIN 限定タブは副管理者も不可。supporters は B1 で副管理者可）', () => {
     expect(shouldLeaveAdminSegment({ ...member, tab: 'join-requests', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
     expect(shouldLeaveAdminSegment({ ...member, tab: 'join-requests', ready: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(true)
     expect(shouldLeaveAdminSegment({ ...deputy, tab: 'join-requests', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
     expect(shouldLeaveAdminSegment({ ...deputy, tab: 'invites', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
-    for (const tab of ['permission-groups', 'supporters', 'modules']) {
+    for (const tab of ['permission-groups', 'modules']) {
       expect(shouldLeaveAdminSegment({ ...deputy, tab, ready: true, policy: ORG_ADMIN_SEGMENT_POLICY }), tab).toBe(true)
     }
+    // CMP-261010-1127 B1: サポーター管理は ADMIN・DEPUTY_ADMIN 全員（BE の checkAdminOrAbove と同じ）
+    expect(shouldLeaveAdminSegment({ ...deputy, tab: 'supporters', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
     // チームは管理タブすべて副管理者以上（従来の判定を維持）
     for (const tab of Object.keys(TEAM_ADMIN_SEGMENT_POLICY)) {
       expect(shouldLeaveAdminSegment({ ...deputy, tab, ready: true, policy: TEAM_ADMIN_SEGMENT_POLICY }), tab).toBe(false)

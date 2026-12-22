@@ -10,7 +10,7 @@ definePageMeta({
   layout: 'default',
 })
 
-const { org, isAdmin, ancestors, refresh } = useOrgShellContext()
+const { org, isAdmin, canManageScope, ancestors, refresh, reloadDetail } = useOrgShellContext()
 </script>
 
 <template>
@@ -21,7 +21,10 @@ const { org, isAdmin, ancestors, refresh } = useOrgShellContext()
       :org="org"
       :is-admin="isAdmin"
       :ancestors="ancestors"
+      :can-manage-scope="canManageScope"
+      :reload-detail="reloadDetail"
       @updated="refresh"
+      @permissions-stale="refresh"
     />
   </div>
 </template>

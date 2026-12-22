@@ -308,6 +308,14 @@ async function refresh() {
   await fetchJoinRequestStatus()
 }
 
+/**
+ * 詳細だけを取り直し、結果（ok/denied/failed/stale）を返す（CMP-261010-1127 AC-27）。
+ * 設定の保存後・409 の後に、結果で「表示の更新に失敗」を出して編集を止めるために使う（refresh は結果を捨てる）。
+ */
+function reloadDetail(): Promise<TeamFetchResult> {
+  return fetchTeam()
+}
+
 // =============================================================================
 // アクティブタブ導出（ルート末尾セグメント → タブ key）
 // =============================================================================
@@ -704,7 +712,9 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/supporters`,
       icon: 'pi pi-heart',
       labelKey: 'teamShell.tab.supporters',
-      visible: isAdmin.value && (team.value?.visibility?.supporterEnabled ?? false) && adminLens.value,
+      // CMP-261010-1127 C1'': supporterEnabled は条件にしない（OFF でも既存の PENDING・サポーターを管理できる）。
+      // 開放中（filterAvailable）・設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）・管理者レンズのとき。
+      visible: canManageScope.value && adminLens.value,
     },
     {
       key: 'join-requests',
@@ -794,6 +804,7 @@ provideTeamShellContext({
   templateLabel,
   visibilityLabel,
   refresh,
+  reloadDetail,
   mutators: teamMutators,
 })
 </script>

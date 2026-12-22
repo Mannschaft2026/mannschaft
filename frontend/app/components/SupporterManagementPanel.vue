@@ -13,6 +13,10 @@ const {
   supporters,
   supportersLoading,
   applicationsLoading,
+  applicationsLoadingMore,
+  hasMoreApplications,
+  canBulkApprove,
+  loadMoreApplications,
   selectedApplicationIds,
   bulkApproving,
   processingIds,
@@ -52,18 +56,23 @@ onMounted(init)
       </div>
     </div>
 
+    <!-- 自動承認の設定に関係なく、PENDING が残っていれば出す（ON にした後に残った申請も処理できる） -->
     <SupporterApplicationList
-      v-if="!autoApprove"
+      v-if="!autoApprove || pendingApplications.length > 0"
       :applications="pendingApplications"
       :selected-ids="selectedApplicationIds"
       :processing-ids="processingIds"
       :bulk-approving="bulkApproving"
       :loading="applicationsLoading"
+      :can-bulk-approve="canBulkApprove"
+      :has-more="hasMoreApplications"
+      :loading-more="applicationsLoadingMore"
       @approve="approve"
       @reject="reject"
       @bulk-approve="bulkApprove"
       @toggle-select-all="toggleSelectAll"
       @toggle-select="toggleSelect"
+      @load-more="loadMoreApplications"
     />
 
     <SupporterListGrid :supporters="supporters" :loading="supportersLoading" />

@@ -13,12 +13,12 @@
 export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy'
 export type AdminSegmentPolicy = Readonly<Record<string, AdminSegmentRequirement>>
 
-/** 組織: 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。 */
+/** 組織: 招待・参加申請・サポーター（CMP-261010-1127 B1。チームと同じ）は副管理者以上、その他（権限グループ/機能設定）は管理者のみ。 */
 export const ORG_ADMIN_SEGMENT_POLICY: AdminSegmentPolicy = {
   'invites': 'adminOrDeputy',
   'join-requests': 'adminOrDeputy',
   'permission-groups': 'admin',
-  'supporters': 'admin',
+  'supporters': 'adminOrDeputy',
   'modules': 'admin',
 }
 

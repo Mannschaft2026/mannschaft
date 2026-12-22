@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { CityResponse, PrefectureResponse } from '~/types/matching'
 import type { TeamResponse, TeamVisibility, TeamVisibilityChangePreviewResponse } from '~/types/team'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import type { DetailReloadResult } from '~/utils/detailReloadLock'
 
 interface Props {
   teamId: string
@@ -29,6 +31,10 @@ interface Props {
   mapEmbedUrl: string | null
   /** 予約枠の基準タイムゾーン（IANA）。 */
   timezone: string
+  /** 楽観ロックの版（`team.metadata.version`。supporterEnabled の保存で送る。0 は正しい版。無ければ送らない。CMP-261010-1127）。 */
+  version: number | null
+  /** シェルの詳細だけを取り直し、結果を返す（保存後・409 後に使う。応答でシェルを置き換えない）。 */
+  reloadDetail: () => Promise<DetailReloadResult>
 }
 
 const props = defineProps<Props>()
@@ -40,8 +46,11 @@ const emit = defineEmits<{
   (e: 'updated:timezone', value: string): void
   /** 公開範囲の変更（PATCH）の応答。親シェルの team を差し替える。 */
   (e: 'updated:team', value: TeamResponse): void
-  /** 他者の更新と衝突した（楽観ロック 409）。親がチームを再取得する。 */
-  (e: 'reload-requested'): void
+  /**
+   * reload-requested: 他者の更新と衝突した（楽観ロック 409）。親がチームを再取得する。
+   * permissions-stale: supporterEnabled の保存が 403（画面を開いた後に権限を失った）。親が権限を取り直して編集欄を消す。
+   */
+  (e: 'reload-requested' | 'permissions-stale'): void
 }>()
 
 const { t } = useI18n()
@@ -49,6 +58,72 @@ const teamApi = useTeamApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const { getPrefectures, getCities } = useMatchingApi()
+/** 先行リリースのゲート。閉鎖・未取得・取得失敗は false（スイッチだけ隠し、表示行と注意文は残す）。 */
+const extendedScopeOpen = useExtendedScopeOpen()
+
+// =====================================================================
+// CMP-261010-1127: サポーター受け入れ（supporterEnabled）の切替。保存後は詳細を GET で取り直す
+// =====================================================================
+const supporterModel = ref<boolean>(props.supporterEnabled)
+watch(() => props.supporterEnabled, (v) => { supporterModel.value = v })
+const supporterConfirmVisible = ref(false)
+const supporterSaving = ref(false)
+// 保存・409 の後の取り直しが ok と確認できるまで、スイッチと公開範囲の欄を止める（古い版で送らない）
+const reloadLock = useDetailReloadLock(() => props.reloadDetail())
+/** メンバー限定ではサポーターを受け付けない（0159）。操作不可にして注意文を残す。 */
+const supporterToggleDisabled = computed(() =>
+  supporterSaving.value || reloadLock.locked.value || props.visibility === 'MEMBERS_AND_ABOVE')
+
+async function commitSupporterEnabled(next: boolean) {
+  if (supporterSaving.value) return
+  if (typeof props.version !== 'number') {
+    notification.error(t('scope_settings.versionMissing'))
+    supporterModel.value = props.supporterEnabled
+    return
+  }
+  supporterSaving.value = true
+  try {
+    await teamApi.updateTeam(props.teamId, { supporterEnabled: next, version: props.version })
+    notification.success(t('scope_settings.supporter.saved'))
+    await reloadLock.reloadAfter('saved')
+  } catch (error) {
+    supporterModel.value = props.supporterEnabled
+    const { status } = apiErrorInfo(error)
+    if (status === 409) {
+      notification.error(t('scope_settings.conflictReload'))
+      await reloadLock.reloadAfter('conflict')
+    } else if (status === 403) {
+      notification.error(t('scope_settings.permissionLost'))
+      emit('permissions-stale')
+    } else {
+      handleApiError(error, t('scope_settings.supporter.label'))
+    }
+  } finally {
+    supporterSaving.value = false
+  }
+}
+
+/** OFF にする前に「今いるサポーターと承認待ちは残ります」と確認する。ON は確認なし。 */
+function onSupporterToggle(next: boolean) {
+  if (supporterToggleDisabled.value || next === props.supporterEnabled) return
+  supporterModel.value = next
+  if (next) {
+    void commitSupporterEnabled(true)
+    return
+  }
+  supporterConfirmVisible.value = true
+}
+
+function onSupporterDisableCancel() {
+  supporterConfirmVisible.value = false
+  supporterModel.value = props.supporterEnabled
+}
+
+async function onSupporterDisableConfirm() {
+  if (supporterSaving.value) return
+  supporterConfirmVisible.value = false
+  await commitSupporterEnabled(false)
+}
 
 // =====================================================================
 // CMP-261124-0159: 公開範囲の変更（事前問い合わせ → 確認 → PATCH）
@@ -388,7 +463,7 @@ async function saveTimezone() {
         </p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">公開設定</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('scope_settings.visibility.label') }}</label>
         <p class="mt-1" data-testid="team-visibility-current">
           {{ visibilityLabel }}
         </p>
@@ -408,7 +483,7 @@ async function saveTimezone() {
           option-label="label"
           option-value="value"
           class="mt-2 w-full"
-          :disabled="visibilitySaving || !!visibilityPreview"
+          :disabled="visibilitySaving || !!visibilityPreview || reloadLock.locked.value"
           data-testid="team-visibility-select"
         />
         <Button
@@ -416,14 +491,14 @@ async function saveTimezone() {
           size="small"
           :label="$t('team_visibility.save')"
           :loading="visibilitySaving"
-          :disabled="!visibilityChanged || visibilitySaving"
+          :disabled="!visibilityChanged || visibilitySaving || reloadLock.locked.value"
           data-testid="team-visibility-save"
           @click="onVisibilitySave"
         />
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">メンバー数</label>
-        <p class="mt-1">{{ memberCount }}人</p>
+        <p class="mt-1" data-testid="team-member-count">{{ $t('scope_settings.memberCount', { count: memberCount }, memberCount) }}</p>
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">{{ $t('label.teamFriendCount') }}</label>
@@ -431,13 +506,23 @@ async function saveTimezone() {
       </div>
       <div>
         <label class="text-sm font-medium text-gray-500">{{ $t('label.supporterCount') }}</label>
-        <p class="mt-1">{{ supporterCount }}人</p>
+        <p class="mt-1" data-testid="team-supporter-count">{{ $t('scope_settings.supporterCount', { count: supporterCount }, supporterCount) }}</p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">サポーター機能</label>
-        <p class="mt-1">
-          {{ supporterEnabled ? '有効' : '無効' }}
+        <label class="text-sm font-medium text-gray-500">{{ $t('scope_settings.supporter.label') }}</label>
+        <p class="mt-1" data-testid="team-supporter-enabled-current">
+          {{ supporterEnabled ? $t('scope_settings.supporter.enabled') : $t('scope_settings.supporter.disabled') }}
         </p>
+        <!-- 先行リリースの範囲外（閉鎖・未取得・取得失敗）では操作欄を出さない。表示行と注意文は残す -->
+        <ToggleSwitch
+          v-if="canEditVisibility && extendedScopeOpen"
+          class="mt-2"
+          :model-value="supporterModel"
+          :disabled="supporterToggleDisabled"
+          :aria-label="$t('scope_settings.supporter.label')"
+          data-testid="team-supporter-enabled-toggle"
+          @update:model-value="onSupporterToggle"
+        />
         <p
           v-if="isMembersOnly"
           class="mt-1 text-xs text-gray-500 dark:text-gray-400"
@@ -445,6 +530,24 @@ async function saveTimezone() {
         >
           {{ $t('team_visibility.supporterSettingInactive') }}
         </p>
+      </div>
+      <div
+        v-if="reloadLock.showFailure.value"
+        class="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+        role="alert"
+        data-testid="team-detail-reload-failed"
+      >
+        <p>
+          {{ reloadLock.reason.value === 'conflict' ? $t('scope_settings.reloadFailedAfterConflict') : $t('scope_settings.savedButReloadFailed') }}
+        </p>
+        <Button
+          class="mt-2"
+          size="small"
+          outlined
+          :label="$t('scope_settings.reloadRetry')"
+          data-testid="team-detail-reload-retry"
+          @click="reloadLock.retry()"
+        />
       </div>
       <div v-if="description">
         <label class="text-sm font-medium text-gray-500">説明</label>
@@ -595,6 +698,36 @@ async function saveTimezone() {
         :loading="visibilitySaving"
         data-testid="team-visibility-confirm-ok"
         @click="onVisibilityConfirm"
+      />
+    </template>
+  </Dialog>
+
+  <Dialog
+    v-model:visible="supporterConfirmVisible"
+    modal
+    :header="$t('scope_settings.supporter.disableConfirm.title')"
+    :style="{ width: 'min(32rem, calc(100vw - 2rem))' }"
+    data-testid="team-supporter-disable-confirm-dialog"
+    @update:visible="(v: boolean) => { if (!v) onSupporterDisableCancel() }"
+  >
+    <p class="text-sm">
+      {{ $t('scope_settings.supporter.disableConfirm.body') }}
+    </p>
+    <template #footer>
+      <Button
+        :label="$t('button.cancel')"
+        text
+        :disabled="supporterSaving"
+        data-testid="team-supporter-disable-cancel"
+        @click="onSupporterDisableCancel"
+      />
+      <Button
+        :label="$t('scope_settings.supporter.disableConfirm.title')"
+        severity="danger"
+        :loading="supporterSaving"
+        :disabled="supporterSaving"
+        data-testid="team-supporter-disable-confirm"
+        @click="onSupporterDisableConfirm"
       />
     </template>
   </Dialog>

@@ -15,6 +15,12 @@ export interface ApplicationItem {
   createdAt: string
 }
 
+/** 一括承認の上限（BE `BulkApproveRequest` の 100 件と同じ）。 */
+export const BULK_APPROVE_MAX = 100
+
+/** 申請一覧の 1 ページの件数（BE の既定と同じ）。 */
+const APPLICATIONS_PAGE_SIZE = 50
+
 export function useSupporterManagement(
   scopeType: Ref<'team' | 'organization'>,
   scopeId: Ref<string>,
@@ -37,12 +43,21 @@ export function useSupporterManagement(
 
   const applications = ref<ApplicationItem[]>([])
   const applicationsLoading = ref(false)
+  const applicationsLoadingMore = ref(false)
+  /** 読み込み済みの最後のページ（0 始まり）と、BE が返した総ページ数。「さらに表示」の可否に使う。 */
+  const loadedApplicationPage = ref(-1)
+  const applicationTotalPages = ref(0)
+  let applicationsSeq = 0
 
   const selectedApplicationIds = ref<number[]>([])
   const bulkApproving = ref(false)
   const processingIds = ref<number[]>([])
 
   const pendingApplications = computed(() => applications.value.filter((a) => a.status === 'PENDING'))
+  const hasMoreApplications = computed(() => loadedApplicationPage.value + 1 < applicationTotalPages.value)
+  /** 一括承認を押せるか（選択が 1〜100 件のとき。BE の上限と揃える）。 */
+  const canBulkApprove = computed(() =>
+    selectedApplicationIds.value.length >= 1 && selectedApplicationIds.value.length <= BULK_APPROVE_MAX)
 
   function isTeam() {
     return scopeType.value === 'team'
@@ -96,18 +111,75 @@ export function useSupporterManagement(
     }
   }
 
-  async function fetchApplications() {
+  function fetchApplicationPage(page: number) {
+    // 自動承認の設定に関係なく、PENDING だけを状態で絞って取る（処理済みが先頭ページを埋めても古い PENDING に届く）
+    const params = { page, size: APPLICATIONS_PAGE_SIZE, status: 'PENDING' as const }
+    return isTeam()
+      ? teamApi.getSupporterApplications(scopeId.value, params)
+      : orgApi.getSupporterApplications(scopeId.value, params)
+  }
+
+  /** 残っている PENDING に無い ID（他の管理者が処理済みなど）を選択から外す。 */
+  function pruneSelection() {
+    const remaining = new Set(pendingApplications.value.map((a) => a.id))
+    selectedApplicationIds.value = selectedApplicationIds.value.filter((id) => remaining.has(id))
+  }
+
+  /**
+   * 申請一覧（PENDING）を先頭から `upToPage` ページ目まで取り直す。承認・却下の後は、読み込み済みのページまで
+   * 取り直して、後ろのページで選んだ申請を無駄に外さない。最後に残っている PENDING に無い選択を整理する。
+   */
+  async function fetchApplications(upToPage = 0) {
+    const seq = ++applicationsSeq
     applicationsLoading.value = true
     try {
-      const res = isTeam()
-        ? await teamApi.getSupporterApplications(scopeId.value)
-        : await orgApi.getSupporterApplications(scopeId.value)
-      applications.value = res.data
+      const items: ApplicationItem[] = []
+      let page = 0
+      let totalPages = 0
+      let loaded = -1
+      do {
+        const res = await fetchApplicationPage(page)
+        if (seq !== applicationsSeq) return
+        items.push(...res.data)
+        totalPages = res.meta?.totalPages ?? 0
+        loaded = page
+        page += 1
+      } while (page <= upToPage && page < totalPages)
+      applications.value = items
+      loadedApplicationPage.value = loaded
+      applicationTotalPages.value = totalPages
+      pruneSelection()
     } catch (e) {
+      if (seq !== applicationsSeq) return
       applications.value = []
+      loadedApplicationPage.value = -1
+      applicationTotalPages.value = 0
+      selectedApplicationIds.value = []
       if (denied(e)) return
     } finally {
-      applicationsLoading.value = false
+      if (seq === applicationsSeq) applicationsLoading.value = false
+    }
+  }
+
+  /** 「さらに表示」: 次のページの PENDING を足す。 */
+  async function loadMoreApplications() {
+    if (!hasMoreApplications.value || applicationsLoadingMore.value || applicationsLoading.value) return
+    const seq = applicationsSeq
+    const next = loadedApplicationPage.value + 1
+    applicationsLoadingMore.value = true
+    try {
+      const res = await fetchApplicationPage(next)
+      if (seq !== applicationsSeq) return
+      // 別の管理者の処理で並びがずれても重複して並べない
+      const known = new Set(applications.value.map((a) => a.id))
+      applications.value = [...applications.value, ...res.data.filter((a) => !known.has(a.id))]
+      loadedApplicationPage.value = next
+      applicationTotalPages.value = res.meta?.totalPages ?? applicationTotalPages.value
+    } catch (e) {
+      if (denied(e)) return
+      handleApiError(e, 'サポーター申請一覧')
+    } finally {
+      applicationsLoadingMore.value = false
     }
   }
 
@@ -120,7 +192,7 @@ export function useSupporterManagement(
         await orgApi.approveSupporterApplication(scopeId.value, applicationId)
       }
       notification.success('申請を承認しました')
-      await Promise.all([fetchApplications(), fetchSupporters()])
+      await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApiError(error, 'サポーター承認')
     } finally {
@@ -137,7 +209,7 @@ export function useSupporterManagement(
         await orgApi.rejectSupporterApplication(scopeId.value, applicationId)
       }
       notification.success('申請を却下しました')
-      await fetchApplications()
+      await fetchApplications(loadedApplicationPage.value)
     } catch (error) {
       handleApiError(error, 'サポーター却下')
     } finally {
@@ -146,7 +218,7 @@ export function useSupporterManagement(
   }
 
   async function bulkApprove() {
-    if (selectedApplicationIds.value.length === 0) return
+    if (!canBulkApprove.value) return
     bulkApproving.value = true
     try {
       if (isTeam()) {
@@ -156,7 +228,7 @@ export function useSupporterManagement(
       }
       notification.success(`${selectedApplicationIds.value.length}件の申請を一括承認しました`)
       selectedApplicationIds.value = []
-      await Promise.all([fetchApplications(), fetchSupporters()])
+      await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
       handleApiError(error, 'サポーター一括承認')
     } finally {
@@ -164,12 +236,11 @@ export function useSupporterManagement(
     }
   }
 
+  /** 全選択は読み込み済みの PENDING の先頭 100 件まで（一括承認の上限）。選び切っていれば全解除する。 */
   function toggleSelectAll() {
-    if (selectedApplicationIds.value.length === pendingApplications.value.length) {
-      selectedApplicationIds.value = []
-    } else {
-      selectedApplicationIds.value = pendingApplications.value.map((a) => a.id)
-    }
+    const selectable = pendingApplications.value.slice(0, BULK_APPROVE_MAX).map((a) => a.id)
+    const allSelected = selectable.length > 0 && selectable.every((id) => selectedApplicationIds.value.includes(id))
+    selectedApplicationIds.value = allSelected ? [] : selectable
   }
 
   function toggleSelect(id: number) {
@@ -192,6 +263,10 @@ export function useSupporterManagement(
     supportersLoading,
     applications,
     applicationsLoading,
+    applicationsLoadingMore,
+    hasMoreApplications,
+    canBulkApprove,
+    loadMoreApplications,
     selectedApplicationIds,
     bulkApproving,
     processingIds,
