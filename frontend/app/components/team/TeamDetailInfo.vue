@@ -521,9 +521,9 @@ async function saveTimezone() {
         <p class="mt-1" data-testid="team-supporter-count">{{ $t('teamDetail.peopleCount', { count: supporterCount }, supporterCount) }}</p>
       </div>
       <div>
-        <label class="text-sm font-medium text-gray-500">{{ $t('teamDetail.supporterFeature') }}</label>
+        <label class="text-sm font-medium text-gray-500">{{ $t('scope_settings.supporter.label') }}</label>
         <p class="mt-1" data-testid="team-supporter-enabled-current">
-          {{ supporterEnabled ? $t('teamDetail.enabled') : $t('teamDetail.disabled') }}
+          {{ supporterEnabled ? $t('scope_settings.supporter.enabled') : $t('scope_settings.supporter.disabled') }}
         </p>
         <!-- 先行リリースの範囲外（閉鎖・未取得・取得失敗）では操作欄を出さない。表示行と注意文は残す -->
         <ToggleSwitch
