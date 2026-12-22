@@ -158,14 +158,14 @@ const menuItems = computed(() => {
   const items = []
   if (props.canPin) {
     items.push({
-      label: props.post.content?.isPinned ? 'ピン解除' : 'ピン留め',
+      label: props.post.content?.isPinned ? t('timelineDashboard.unpin') : t('timelineDashboard.pin'),
       icon: 'pi pi-thumbtack',
       command: () => emit('pin', props.post.id),
     })
   }
   if (props.canDeleteOthers) {
     items.push({
-      label: '削除',
+      label: t('timelineDashboard.delete'),
       icon: 'pi pi-trash',
       command: () => emit('delete', props.post.id),
     })
@@ -354,7 +354,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
     <!-- ピン表示 -->
     <div v-if="post.content?.isPinned" class="mb-2 flex items-center gap-1 text-xs text-surface-400 dark:text-surface-300">
       <i class="pi pi-thumbtack" />
-      <span>ピン留め</span>
+      <span>{{ t('timelineDashboard.pin') }}</span>
     </div>
 
     <!-- ヘッダー -->
@@ -391,7 +391,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
             >
               {{ relativeTime(post.audit?.createdAt) }}
             </NuxtLink>
-            <span v-if="post.isEdited" class="text-surface-300">・編集済み</span>
+            <span v-if="post.isEdited" class="text-surface-300">{{ t('timelineDashboard.edited') }}</span>
           </div>
         </div>
       </div>
@@ -419,7 +419,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
       class="mb-2 rounded-lg border border-surface-100 bg-surface-50 p-3 text-sm dark:border-surface-700 dark:bg-surface-900"
     >
       <template v-if="post.repostOf.deleted">
-        <span class="text-surface-400 dark:text-surface-300">元の投稿は削除されました</span>
+        <span class="text-surface-400 dark:text-surface-300">{{ t('timelineDashboard.originalDeleted') }}</span>
       </template>
       <template v-else>
         <div class="mb-1 flex items-center gap-2 text-xs text-surface-400 dark:text-surface-300">
@@ -440,7 +440,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
         class="mt-1 text-sm font-medium text-primary hover:underline"
         @click.stop="expanded = true"
       >
-        続きを読む
+        {{ t('timelineDashboard.readMore') }}
       </button>
     </div>
 
@@ -479,7 +479,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
           @click.stop
         >
           <img v-if="att.video?.videoThumbnailUrl" :src="att.video.videoThumbnailUrl" class="h-16 w-24 rounded object-cover" >
-          <span class="text-sm text-primary">{{ att.video?.videoTitle || '動画を見る' }}</span>
+          <span class="text-sm text-primary">{{ att.video?.videoTitle || t('timelineDashboard.watchVideo') }}</span>
         </a>
         <a
           v-else-if="att.attachmentType === 'LINK_PREVIEW' && att.link?.linkUrl"
@@ -516,14 +516,14 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
           />
           <div class="relative flex items-center justify-between">
             <span>{{ opt.optionText }}</span>
-            <span class="text-xs text-surface-400 dark:text-surface-300">{{ opt.voteCount }}票</span>
+            <span class="text-xs text-surface-400 dark:text-surface-300">{{ t('timelineDashboard.votes', { count: opt.voteCount }, opt.voteCount) }}</span>
           </div>
         </div>
       </div>
       <p class="mt-2 text-xs text-surface-400 dark:text-surface-300">
-        {{ post.poll.totalVoteCount }}票
-        <span v-if="post.poll.isClosed"> ・終了</span>
-        <span v-else-if="post.poll.expiresAt"> ・{{ relativeTime(post.poll.expiresAt) }}まで</span>
+        {{ t('timelineDashboard.votes', { count: post.poll.totalVoteCount }, post.poll.totalVoteCount) }}
+        <span v-if="post.poll.isClosed">{{ t('timelineDashboard.closed') }}</span>
+        <span v-else-if="post.poll.expiresAt">{{ t('timelineDashboard.until', { time: relativeTime(post.poll.expiresAt) }) }}</span>
       </p>
     </div>
 

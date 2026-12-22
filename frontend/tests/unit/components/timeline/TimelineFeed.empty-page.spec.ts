@@ -69,7 +69,7 @@ describe('TimelineFeed — 走査上限の空ページ', () => {
     getFeed.mockResolvedValue(emptyPage(-1))
     const w = await mountSuspended(TimelineFeed, { props: { scopeType: 'TEAM', scopeId: '7' } })
     await flushPromises()
-    expect(w.text()).not.toContain('まだ投稿がありません')
+    expect(w.text()).not.toContain(useNuxtApp().$i18n.t('timelineDashboard.empty'))
   })
 
   it('空ページが上限まで続いたら自動継続を止め、「もっと読む」で続きを読める（無限ループしない）', async () => {
@@ -82,6 +82,7 @@ describe('TimelineFeed — 走査上限の空ページ', () => {
     expect(getFeed.mock.calls.length).toBe(calls)
     const button = w.find('[data-testid="timeline-load-more-button"]')
     expect(button.exists()).toBe(true)
+    expect(button.text()).toContain(useNuxtApp().$i18n.t('timelineDashboard.loadMore'))
     getFeed.mockResolvedValueOnce({ data: { pinned: [], posts: [makePost(9)] }, meta: { nextCursor: null, limit: 20, hasNext: false } })
     await button.trigger('click')
     await flushPromises()

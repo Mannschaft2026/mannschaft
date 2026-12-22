@@ -2,8 +2,13 @@ package com.mannschaft.app.filesharing.repository;
 
 import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -58,4 +63,25 @@ public interface SharedFolderRepository extends JpaRepository<SharedFolderEntity
      * 組織IDとフォルダIDで取得する。
      */
     Optional<SharedFolderEntity> findByIdAndOrganizationId(Long id, Long organizationId);
+
+    /**
+     * フォルダ行を共有ロック（{@code FOR SHARE}）で読む（CMP-261217-0206 S-6）。
+     *
+     * <p>ファイル作成・版の追加・ファイル削除が、契約行（容量）より先に親のフォルダ行を取るための入口。ロックを掛けた読み取りは
+     * 最新のコミット済みの行を見るので、論理削除済みのフォルダは {@code @SQLRestriction} で空になる（呼び出し側で
+     * {@code FOLDER_NOT_FOUND}）。フォルダ削除（排他ロック）とは待ち合い、循環待ちを作らない。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT f FROM SharedFolderEntity f WHERE f.id = :id")
+    Optional<SharedFolderEntity> findByIdForShare(@Param("id") Long id);
+
+    /**
+     * 部分木のフォルダ行を id の昇順で排他ロック（{@code FOR UPDATE}）する（CMP-261217-0206 S-6 フォルダ削除）。
+     *
+     * <p>ファイルの論理削除や容量の減算より前に取り、ロック順序を「親コンテンツの行 → 契約行」にそろえる。id 昇順で取るので、
+     * フォルダ削除どうしでも循環待ちを作らない。論理削除済みのフォルダは含まない。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT f FROM SharedFolderEntity f WHERE f.id IN :ids ORDER BY f.id ASC")
+    List<SharedFolderEntity> findAllByIdInForUpdateOrderByIdAsc(@Param("ids") Collection<Long> ids);
 }

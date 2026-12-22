@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "Automatisch eingeklappt"
-    }
+    },
+    "ariaLabel": "Globale Navigation"
   }
 }
