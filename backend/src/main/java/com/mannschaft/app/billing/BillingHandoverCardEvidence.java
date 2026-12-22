@@ -30,7 +30,7 @@ class BillingHandoverCardEvidence {
     Optional<RegisteredCard> findAccepted(UUID handoverId, Long payerId, UUID registrationId,
                                           String customerId, String paymentMethodId) {
         if (registrationId == null || customerId == null || paymentMethodId == null) return Optional.empty();
-        return setups.findById(registrationId).filter(setup -> setup.getConfirmedAt() != null
+        return setups.findByApprovalId(registrationId).filter(setup -> setup.getConfirmedAt() != null
                 && handoverId.equals(setup.getHandoverId()) && payerId.equals(setup.getUserId())
                 && customerId.equals(setup.getStripeCustomerId()) && paymentMethodId.equals(setup.getPaymentMethodId()))
                 .map(BillingHandoverCardEvidence::registered);

@@ -353,7 +353,7 @@ class BillingHandoverFirstPaymentTx {
 
     private BillingHandoverFirstPaymentAttempt activeAttempt(BillingPayerHandoverRequestEntity handover) {
         var id = handover.getFirstPaymentApprovalId();
-        return id == null ? null : attempts.findById(id).orElseThrow();
+        return id == null ? null : attempts.findByApprovalId(id).orElseThrow();
     }
 
     private BillingHandoverFirstPaymentAttempt matchingAttempt(BillingPayerHandoverRequestEntity handover, UUID id) {

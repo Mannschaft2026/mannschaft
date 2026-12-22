@@ -2,12 +2,15 @@ package com.mannschaft.app.billing;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 interface BillingHandoverCardSetupRepository extends JpaRepository<BillingHandoverCardSetupEntity, UUID> {
+    Optional<BillingHandoverCardSetupEntity> findByApprovalId(UUID approvalId);
+
     @Query("""
             SELECT setup FROM BillingHandoverCardSetupEntity setup
              WHERE setup.handoverId = :handoverId AND setup.userId = :userId AND setup.sessionHash = :sessionHash

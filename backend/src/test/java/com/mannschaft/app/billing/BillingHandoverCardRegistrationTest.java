@@ -79,7 +79,7 @@ class BillingHandoverCardRegistrationTest {
     @Test
     void 別の引継ぎの承認は消費できず専用顧客を作らない() {
         ActionBinding binding = registration.binding(TEAM, SCOPE_ID, HANDOVER, ACTOR);
-        when(setups.findById(REGISTRATION)).thenReturn(Optional.empty());
+        when(setups.findByApprovalId(REGISTRATION)).thenReturn(Optional.empty());
         doThrow(new BusinessException(PaymentApprovalErrorCode.REQUIRED))
                 .when(approvals).consume(REGISTRATION, binding);
 
@@ -93,7 +93,7 @@ class BillingHandoverCardRegistrationTest {
     void Stripeの開始結果を紛失しても同じ登録だけを再開する() {
         var setup = new BillingHandoverCardSetupEntity(REGISTRATION, HANDOVER, PAYER, ACTOR.sessionHash(),
                 NOW.plusSeconds(900));
-        when(setups.findById(REGISTRATION)).thenReturn(Optional.empty(), Optional.of(setup));
+        when(setups.findByApprovalId(REGISTRATION)).thenReturn(Optional.empty(), Optional.of(setup));
         when(setups.save(any())).thenReturn(setup);
         when(stripe.createCustomer(REGISTRATION)).thenReturn("cus_dedicated");
         var response = new SetupIntentInfo("seti_registered", "secret", "requires_payment_method");
@@ -122,7 +122,7 @@ class BillingHandoverCardRegistrationTest {
         var anotherSession = new BillingHandoverCardSetupEntity(REGISTRATION, HANDOVER, PAYER, "other-session",
                 NOW.plusSeconds(900));
         var expired = new BillingHandoverCardSetupEntity(REGISTRATION, HANDOVER, PAYER, ACTOR.sessionHash(), NOW);
-        when(setups.findById(REGISTRATION)).thenReturn(Optional.of(anotherSession), Optional.of(expired));
+        when(setups.findByApprovalId(REGISTRATION)).thenReturn(Optional.of(anotherSession), Optional.of(expired));
 
         assertThatThrownBy(() -> registration.start(TEAM, SCOPE_ID, HANDOVER, ACTOR, REGISTRATION))
                 .isInstanceOf(BusinessException.class);
@@ -137,7 +137,7 @@ class BillingHandoverCardRegistrationTest {
                 NOW.minusSeconds(5));
         expired.recordStripeSetup("cus_dedicated", "seti_registered");
         expired.confirm("pm_verified", "visa", "4242", NOW.minusSeconds(60));
-        when(setups.findById(REGISTRATION)).thenReturn(Optional.of(expired));
+        when(setups.findByApprovalId(REGISTRATION)).thenReturn(Optional.of(expired));
         var evidence = new BillingHandoverCardEvidence(setups, Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThat(evidence.findConfirmed(HANDOVER, ACTOR)).isEmpty();
@@ -154,7 +154,7 @@ class BillingHandoverCardRegistrationTest {
         var setup = new BillingHandoverCardSetupEntity(REGISTRATION, HANDOVER, PAYER, ACTOR.sessionHash(),
                 NOW.plusSeconds(900));
         setup.recordStripeSetup("cus_dedicated", "seti_registered");
-        when(setups.findById(REGISTRATION)).thenReturn(Optional.of(setup));
+        when(setups.findByApprovalId(REGISTRATION)).thenReturn(Optional.of(setup));
         when(stripe.ownsDedicatedCustomer("cus_dedicated", REGISTRATION)).thenReturn(true);
         when(stripe.confirm("seti_registered", "cus_dedicated", REGISTRATION)).thenReturn(Optional.empty(),
                 Optional.of(new VerifiedCard("pm_verified", "visa", "4242")));

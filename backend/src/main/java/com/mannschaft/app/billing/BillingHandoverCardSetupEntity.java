@@ -1,8 +1,8 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
@@ -15,9 +15,8 @@ import lombok.NoArgsConstructor;
 @Table(name = "billing_handover_card_setups")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-class BillingHandoverCardSetupEntity {
-    @Id
-    @Column(name = "approval_id", columnDefinition = "BINARY(16)")
+class BillingHandoverCardSetupEntity extends UuidV7Entity {
+    @Column(name = "approval_id", columnDefinition = "BINARY(16)", nullable = false, unique = true, updatable = false)
     private UUID approvalId;
     @Column(name = "handover_id", columnDefinition = "BINARY(16)", nullable = false)
     private UUID handoverId;

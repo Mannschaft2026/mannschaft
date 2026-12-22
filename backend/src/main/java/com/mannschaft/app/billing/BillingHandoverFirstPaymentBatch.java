@@ -39,8 +39,7 @@ public class BillingHandoverFirstPaymentBatch {
         var after = new UUID(0, 0);
         for (int page = 0; page < MAX_PAGES; page++) {
             var ids = handovers.findFirstPaymentWork(PENDING, after, now, now.minus(7, ChronoUnit.DAYS),
-                    BillingHandoverFirstPaymentAttempt.Outcome.AWAITING_PAYMENT,
-                    BillingHandoverFirstPaymentAttempt.Outcome.DECLINED, PageRequest.of(0, PAGE_SIZE));
+                    PageRequest.of(0, PAGE_SIZE));
             for (UUID id : ids) {
                 try {
                     service.advance(id);

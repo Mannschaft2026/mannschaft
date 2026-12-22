@@ -257,13 +257,12 @@ public interface BillingPayerHandoverRequestRepository
             JOIN BillingHandoverFirstPaymentAttempt a ON a.approvalId = h.firstPaymentApprovalId
             WHERE h.status IN :statuses AND h.id > :afterId
               AND (h.oldCancelScheduledAt IS NULL OR a.oldPeriodEnd <= :now)
-              AND (a.outcome = :awaiting OR (a.outcome = :declined AND a.oldPeriodEnd <= :graceThreshold))
+              AND a.paidStripeInvoiceRef IS NULL AND a.expiredAt IS NULL
+              AND (a.declinedAt IS NULL OR a.oldPeriodEnd <= :graceThreshold)
             ORDER BY h.id
             """)
     List<UUID> findFirstPaymentWork(@Param("statuses") List<PayerHandoverStatus> statuses,
                                    @Param("afterId") UUID afterId, @Param("now") Instant now,
                                    @Param("graceThreshold") Instant graceThreshold,
-                                   @Param("awaiting") BillingHandoverFirstPaymentAttempt.Outcome awaiting,
-                                   @Param("declined") BillingHandoverFirstPaymentAttempt.Outcome declined,
                                    Pageable pageable);
 }

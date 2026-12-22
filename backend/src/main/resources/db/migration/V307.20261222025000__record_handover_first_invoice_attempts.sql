@@ -7,6 +7,7 @@ ALTER TABLE billing_payer_handover_requests
     ADD COLUMN first_payment_declined_at TIMESTAMP(6);
 
 CREATE TABLE billing_handover_first_payment_attempts (
+    id BINARY(16) NOT NULL,
     approval_id BINARY(16) NOT NULL,
     handover_request_id BINARY(16) NOT NULL,
     approved_terms JSON NOT NULL,
@@ -15,13 +16,16 @@ CREATE TABLE billing_handover_first_payment_attempts (
     next_period_start TIMESTAMP(6) NOT NULL,
     old_cancel_submitted_at TIMESTAMP(6),
     first_submitted_at TIMESTAMP(6),
-    outcome VARCHAR(24) NOT NULL,
+    declined_at TIMESTAMP(6),
+    expired_at TIMESTAMP(6),
     paid_stripe_invoice_ref VARCHAR(255),
-    PRIMARY KEY (approval_id),
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_bhfpa_approval (approval_id),
     KEY idx_bhfpa_handover (handover_request_id),
     CONSTRAINT fk_bhfpa_handover FOREIGN KEY (handover_request_id)
         REFERENCES billing_payer_handover_requests (id) ON DELETE CASCADE,
     CONSTRAINT ck_bhfpa_period CHECK (old_period_end < next_period_start),
-    CONSTRAINT ck_bhfpa_paid_invoice CHECK ((outcome = 'PAID') = (paid_stripe_invoice_ref IS NOT NULL)),
-    CONSTRAINT ck_bhfpa_outcome CHECK (outcome IN ('AWAITING_PAYMENT', 'DECLINED', 'PAID', 'EXPIRED'))
+    CONSTRAINT ck_bhfpa_result CHECK (
+        (paid_stripe_invoice_ref IS NOT NULL) + (declined_at IS NOT NULL) + (expired_at IS NOT NULL) <= 1
+    )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

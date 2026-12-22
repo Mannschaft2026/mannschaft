@@ -103,7 +103,7 @@ public class BillingHandoverCardRegistration {
     }
 
     private BillingHandoverCardSetupEntity reserve(Target target, UUID approvalId, UUID contractId) {
-        var existing = setups.findById(approvalId);
+        var existing = setups.findByApprovalId(approvalId);
         if (existing.isPresent()) {
             return requireBound(target, existing.get());
         }
@@ -117,7 +117,7 @@ public class BillingHandoverCardRegistration {
         var target = new Target(kind, scopeId, handoverId, actor);
         return withActor(target, locked -> {
             validate(target, locked);
-            var setup = transaction.execute(status -> setups.findById(registrationId)
+            var setup = transaction.execute(status -> setups.findByApprovalId(registrationId)
                     .map(row -> requireBound(target, row)).orElseThrow(this::approvalRequired));
             if (setup.getSetupIntentId() == null || !stripe.ownsDedicatedCustomer(setup.getStripeCustomerId(), registrationId)) {
                 throw approvalRequired();
