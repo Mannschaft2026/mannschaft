@@ -23,6 +23,14 @@ class CampaignStripeScheduleTest {
         assertEquals(1L, p.getPhases().get(1).getIterations());
         assertEquals("price", p.getPhases().get(1).getItems().get(0).getPrice());
     }
+    @Test void setupIntentRequiresMatchingCustomerAndExposesStatusAndPaymentMethod() {
+        var intent = new com.stripe.model.SetupIntent();
+        intent.setId("seti"); intent.setCustomer("cus"); intent.setStatus("succeeded"); intent.setPaymentMethod("pm");
+        var facts = CampaignStripeSchedule.setupIntent(intent, "cus");
+        assertEquals("succeeded", facts.status());
+        assertEquals("pm", facts.paymentMethod());
+        assertThrows(IllegalStateException.class, () -> CampaignStripeSchedule.setupIntent(intent, "other"));
+    }
     @Test void invalidPeriodFailsClosed() {
         assertThrows(IllegalArgumentException.class, () -> CampaignStripeSchedule.scheduleParams(new CampaignStripeSchedule.Schedule("c", "p", "p", "t", "c", 100, 100, Map.of())));
     }

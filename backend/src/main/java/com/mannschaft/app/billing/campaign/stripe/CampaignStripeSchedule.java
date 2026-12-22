@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.campaign.stripe;
 
 import com.stripe.exception.StripeException;
 import com.stripe.model.SubscriptionSchedule;
+import com.stripe.model.SetupIntent;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
@@ -15,6 +16,7 @@ final class CampaignStripeSchedule {
     record Schedule(String customer, String paymentMethod, String price, String taxRate, String coupon,
                     long startsAt, long normalStartsAt, Map<String, String> metadata) {}
     record SetupFacts(String id, String customer, String status, String setupIntent, Boolean live, String url) {}
+    record SetupIntentFacts(String id, String customer, String status, String paymentMethod, Boolean live) {}
     record ScheduleFacts(String id, String customer, String status, String subscription, Boolean live,
                          Map<String, String> metadata) {}
 
@@ -46,6 +48,15 @@ final class CampaignStripeSchedule {
     }
     SetupFacts createSetup(Setup c, String key) throws StripeException { return setup(Session.create(setupParams(c), options(key))); }
     SetupFacts retrieveSetup(String id) throws StripeException { require(id); return setup(Session.retrieve(id)); }
+    SetupIntentFacts retrieveSetupIntent(String id, String expectedCustomer) throws StripeException {
+        require(id); require(expectedCustomer);
+        return setupIntent(SetupIntent.retrieve(id), expectedCustomer);
+    }
+    static SetupIntentFacts setupIntent(SetupIntent intent, String expectedCustomer) {
+        require(expectedCustomer);
+        if (!expectedCustomer.equals(intent.getCustomer())) throw new IllegalStateException("SetupIntent の顧客が一致しません");
+        return new SetupIntentFacts(intent.getId(), intent.getCustomer(), intent.getStatus(), intent.getPaymentMethod(), intent.getLivemode());
+    }
     ScheduleFacts createSchedule(Schedule c, String key) throws StripeException { return schedule(SubscriptionSchedule.create(scheduleParams(c), options(key))); }
     ScheduleFacts retrieveSchedule(String id) throws StripeException { require(id); return schedule(SubscriptionSchedule.retrieve(id)); }
     private static SetupFacts setup(Session s) { return new SetupFacts(s.getId(), s.getCustomer(), s.getStatus(), s.getSetupIntent(), s.getLivemode(), s.getUrl()); }
