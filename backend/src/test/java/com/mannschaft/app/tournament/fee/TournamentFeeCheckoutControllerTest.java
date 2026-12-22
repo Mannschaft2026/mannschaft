@@ -1,9 +1,12 @@
 package com.mannschaft.app.tournament.fee;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.tournament.fee.dto.MyTournamentFeeItem;
 import com.mannschaft.app.tournament.fee.dto.MyTournamentFeesResponse;
 import com.mannschaft.app.tournament.fee.dto.TournamentFeeCheckoutRequest;
@@ -26,9 +29,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -45,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TournamentFeeCheckoutControllerTest {
 
     private static final Long USER_ID = 100L;
+    private static final String TOKEN_ID = "tournament-fee-test-session";
 
     @Mock
     private TournamentFeePaymentService tournamentFeePaymentService;
@@ -97,35 +100,50 @@ class TournamentFeeCheckoutControllerTest {
     @DisplayName("POST /{feeId}/checkout: 200 OK / clientSecret 返却")
     void checkout_200_returnsClientSecret() throws Exception {
         UUID feeId = UUID.randomUUID();
+        UUID approvalId = UUID.randomUUID();
         UUID escrowId = UUID.randomUUID();
         TournamentFeeCheckoutResponse serviceResponse =
                 new TournamentFeeCheckoutResponse("pi_test_secret", 42L, escrowId);
+        PaymentApprovalActor actor = stubVerifiedActor();
 
-        given(tournamentFeePaymentService.checkoutFee(eq(feeId), eq(USER_ID), eq("key-001")))
+        given(approvalService.checkout(feeId, actor, approvalId, "key-001"))
                 .willReturn(serviceResponse);
 
-        TournamentFeeCheckoutRequest requestBody = new TournamentFeeCheckoutRequest("key-001");
+        TournamentFeeCheckoutRequest requestBody = new TournamentFeeCheckoutRequest("key-001", approvalId);
         mockMvc.perform(post("/api/v1/tournament-fees/{feeId}/checkout", feeId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(requestBody)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.clientSecret").value("pi_test_secret"))
                 .andExpect(jsonPath("$.data.memberPaymentId").value(42))
                 .andExpect(jsonPath("$.data.escrowTransactionId").value(escrowId.toString()));
+        verifyNoInteractions(tournamentFeePaymentService);
     }
 
     @Test
-    @DisplayName("POST /{feeId}/checkout: リクエストボディなし（required=false）でも 200 OK")
-    void checkout_noBody_200() throws Exception {
+    @DisplayName("POST /{feeId}/checkout: ログイン済みでも承認IDなしでは 409")
+    void checkout_noBody_requiresApproval() throws Exception {
         UUID feeId = UUID.randomUUID();
-        UUID escrowId = UUID.randomUUID();
-        given(tournamentFeePaymentService.checkoutFee(eq(feeId), eq(USER_ID), eq(null)))
-                .willReturn(new TournamentFeeCheckoutResponse("secret", 1L, escrowId));
+        stubVerifiedActor();
 
         mockMvc.perform(post("/api/v1/tournament-fees/{feeId}/checkout", feeId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.clientSecret").value("secret"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+        verifyNoInteractions(approvalService, tournamentFeePaymentService);
+    }
+
+    private PaymentApprovalActor stubVerifiedActor() {
+        String sessionHash = SessionHashUtil.hash(TOKEN_ID);
+        securityUtilsMock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
+        securityUtilsMock.when(SecurityUtils::getCurrentSessionHash).thenReturn(sessionHash);
+        return new PaymentApprovalActor(USER_ID, sessionHash);
+    }
+
+    private VerifiedAccessToken verifiedToken() {
+        return new VerifiedAccessToken(USER_ID, TOKEN_ID, Long.MAX_VALUE);
     }
 
     @Test
