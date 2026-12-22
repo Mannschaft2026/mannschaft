@@ -32,7 +32,7 @@ describe('useMemberRefundApproval', () => {
   })
 
   it('旧明細のメール認証が後から成功しても新明細を承認済みにしない', async () => {
-    const previous = Promise.withResolvers<void>()
+    const previous = Promise.withResolvers<undefined>()
     api.mockResolvedValueOnce(quote(3, 'stale')).mockReturnValueOnce(previous.promise)
       .mockResolvedValueOnce(quote(5, 'current'))
     const approval = useMemberRefundApproval()
@@ -40,7 +40,7 @@ describe('useMemberRefundApproval', () => {
     const stale = approval.authenticateEmail('123456')
     approval.clear()
     await approval.prepare('team', '1', 2, 5, true)
-    previous.resolve()
+    previous.resolve(undefined)
 
     await expect(stale).resolves.toBe(false)
   })
