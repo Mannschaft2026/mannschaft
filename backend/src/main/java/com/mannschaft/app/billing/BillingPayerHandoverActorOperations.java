@@ -47,6 +47,25 @@ public class BillingPayerHandoverActorOperations {
         return withActor(actor, locked -> handovers.validateAcceptable(kind, scopeId, id, locked));
     }
 
+    <T> T withCardRegistrationActor(EntitlementScopeKind kind, Long scopeId, UUID id, Long actor,
+                                    Function<LockedActor, T> operation) {
+        handovers.requireHandoverScope(kind, scopeId, id);
+        return withHandoverActor(actor, operation);
+    }
+
+    <T> T withHandoverActor(Long actor, Function<LockedActor, T> operation) {
+        return withActor(actor, operation);
+    }
+
+    UUID validateCardRegistration(EntitlementScopeKind kind, Long scopeId, UUID id, LockedActor actor) {
+        AcceptValidation validation = handovers.validateAcceptable(kind, scopeId, id, actor);
+        if (validation.status() != PayerHandoverStatus.REQUESTED
+                && validation.status() != PayerHandoverStatus.REQUIRES_PAYMENT_METHOD) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ACCEPTABLE);
+        }
+        return validation.requireQuotedTerms().oldContractId();
+    }
+
     AcceptTransition transitionToAccepted(EntitlementScopeKind kind, Long scopeId, UUID id, Long actor) {
         return transitionToAccepted(kind, scopeId, id, actor, null);
     }
