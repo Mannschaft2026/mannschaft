@@ -2,6 +2,7 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -19,10 +20,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,13 +32,13 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * CMP-261203-1520 AC8・AC9: 期末解約の予約中の契約に対する subscribe（再加入）と resume（スキップ解除）の API 契約テスト。
+ * CMP-261203-1520 AC8・AC9: 期末解約の予約中の契約に対する再加入・再開の本人確認準備 API の契約テスト。
  *
  * <ul>
  *   <li>AC8: 予約中の契約がある受益者×項目への subscribe は 409 {@code MEMBERSHIP_BILLING_026}
@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       不在の項目と status・code・message が完全一致）→ 409 NOT_ACTIVE → 409 ENDING_AT_PERIOD_END。</li>
  * </ul>
  */
-@AutoConfigureMockMvc(addFilters = false)
+@AutoConfigureMockMvc
 @Transactional
 @MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -61,6 +61,7 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     private static final String ENDING_AT_PERIOD_END = "MEMBERSHIP_BILLING_026";
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private AuthTokenService accessTokens;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
@@ -74,6 +75,9 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
 
     @BeforeEach
     void setUp() {
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                argThat(keys -> keys.size() == 1 && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
+                .thenReturn(1L);
         teamId = insertTeam("ESG チーム");
         member = insertUser("esg-member@example.com");
         leaver = insertUser("esg-leaver@example.com");
@@ -189,16 +193,18 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     }
 
     @Test
-    @DisplayName("AC9-6: 適格・ACTIVE・予約なし・スキップ中なら 200 で再開（pause_collection 解除）する")
-    void AC9_正常系は200() throws Exception {
+    @DisplayName("AC9-6: 適格・ACTIVE・予約なし・スキップ中でも本人確認前は再開しない")
+    void AC9_本人確認前は再開しない() throws Exception {
         UUID sub = newContract(member, member, recurringItemId, MembershipSubscriptionStatus.ACTIVE, false, true);
 
-        MockHttpServletResponse response = resume(member, sub);
+        MockHttpServletResponse response = mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", sub)
+                        .header("Authorization", authorization(member)))
+                .andReturn().getResponse();
 
-        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
-        JsonNode data = objectMapper.readTree(response.getContentAsString()).at("/data");
-        assertThat(data.at("/skipUntil").isMissingNode() || data.at("/skipUntil").isNull()).isTrue();
-        verify(stripePaymentProvider).resumeSubscriptionCollection(anyString(), anyString());
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(409);
+        assertThat(code(response)).isEqualTo("PAYMENT_APPROVAL_001");
+        assertThat(membershipSubscriptionRepository.findById(sub).orElseThrow().getSkipUntil()).isNotNull();
+        verifyNoInteractions(stripePaymentProvider);
     }
 
     @Test
@@ -216,23 +222,22 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
     // ─── 補助 ───
 
     private MockHttpServletResponse skip(Long actor, UUID subscriptionId) throws Exception {
-        setAuthentication(actor);
-        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId))
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/skip", subscriptionId)
+                        .header("Authorization", authorization(actor)))
                 .andReturn().getResponse();
     }
 
     private MockHttpServletResponse subscribe(Long payer, Long itemId, Long beneficiary) throws Exception {
-        setAuthentication(payer);
-        return mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", itemId)
-                        .header("Idempotency-Key", "esg-subscribe-" + UUID.randomUUID())
+        return mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe/approvals/prepare", itemId)
+                        .header("Authorization", authorization(payer))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new SubscribeRequest(beneficiary, null, null))))
                 .andReturn().getResponse();
     }
 
     private MockHttpServletResponse resume(Long actor, UUID subscriptionId) throws Exception {
-        setAuthentication(actor);
-        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", subscriptionId))
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume/approvals/prepare", subscriptionId)
+                        .header("Authorization", authorization(actor)))
                 .andReturn().getResponse();
     }
 
@@ -240,9 +245,8 @@ class MembershipSubscriptionEndingGateContractIT extends AbstractMySqlIntegratio
         return objectMapper.readTree(response.getContentAsString()).at("/error/code").asText();
     }
 
-    private void setAuthentication(Long userId) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    private String authorization(Long userId) {
+        return "Bearer " + accessTokens.issueAccessToken(userId, List.of("USER"));
     }
 
     private UUID newContract(Long beneficiary, Long payer, Long itemId, MembershipSubscriptionStatus status,

@@ -262,8 +262,11 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     void AC4_払い手は操作できる() throws Exception {
         UUID sub = newContract(child, parent, itemA, false);
 
-        assertThat(skip(parent, sub).getStatus()).isEqualTo(200);
-        assertThat(resumeApproved(parent, sub).getStatus()).isEqualTo(200);
+        var skipped = skip(parent, sub);
+        assertThat(skipped.getStatus()).as(skipped.getContentAsString()).isEqualTo(200);
+        var resumed = resumeApproved(parent, sub);
+        assertThat(resumed.getStatus()).as(resumed.getContentAsString()).isEqualTo(200);
+        assertThat(find(sub).getSkipUntil()).isNull();
         MockHttpServletResponse cancelled = cancel(parent, sub);
         assertThat(cancelled.getStatus()).as(cancelled.getContentAsString()).isEqualTo(200);
         assertThat(find(sub).getCancelAtPeriodEnd()).isTrue();
@@ -274,8 +277,11 @@ class MembershipSubscriptionBeneficiaryOpsContractIT extends AbstractMySqlIntegr
     void AC4_自己払いの成人は操作できる() throws Exception {
         UUID sub = newContract(adult, adult, itemA, false);
 
-        assertThat(skip(adult, sub).getStatus()).isEqualTo(200);
-        assertThat(resumeApproved(adult, sub).getStatus()).isEqualTo(200);
+        var skipped = skip(adult, sub);
+        assertThat(skipped.getStatus()).as(skipped.getContentAsString()).isEqualTo(200);
+        var resumed = resumeApproved(adult, sub);
+        assertThat(resumed.getStatus()).as(resumed.getContentAsString()).isEqualTo(200);
+        assertThat(find(sub).getSkipUntil()).isNull();
         assertThat(cancel(adult, sub).getStatus()).isEqualTo(200);
         assertThat(find(sub).getCancelAtPeriodEnd()).isTrue();
     }

@@ -922,7 +922,8 @@ public class MembershipSubscriptionService {
             throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
         }
         requireNoUserCancelInProgress(subscription);
-        if (membershipSubscriptionRepository.hasOpenResume(subscription.getPaymentItemId(), subscription.getBeneficiaryUserId())) {
+        if (membershipSubscriptionRepository.countOpenResumes(
+                subscription.getPaymentItemId(), subscription.getBeneficiaryUserId()) > 0) {
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
         }
 

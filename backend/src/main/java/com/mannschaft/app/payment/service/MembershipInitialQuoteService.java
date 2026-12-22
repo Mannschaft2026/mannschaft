@@ -89,8 +89,16 @@ public class MembershipInitialQuoteService {
         if (!Boolean.TRUE.equals(item.getIsActive()) || !"JPY".equalsIgnoreCase(item.getCurrency())
                 || item.getAmount() == null || item.getAmount().signum() <= 0) throw new BusinessException(PaymentErrorCode.STRIPE_PRICE_MISMATCH);
         long face = item.getAmount().longValueExact();
+        var activeLikeStatuses = List.of(MembershipSubscriptionStatus.PENDING, MembershipSubscriptionStatus.ACTIVE,
+                MembershipSubscriptionStatus.PAST_DUE);
         if (!retry && subscriptions.existsByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndDeletedAtIsNull(
-                beneficiaryId, itemId, List.of(MembershipSubscriptionStatus.PENDING, MembershipSubscriptionStatus.ACTIVE, MembershipSubscriptionStatus.PAST_DUE))) {
+                beneficiaryId, itemId, activeLikeStatuses)) {
+            var ending = subscriptions
+                    .findByBeneficiaryUserIdAndPaymentItemIdAndStatusInAndCancelAtPeriodEndTrueAndDeletedAtIsNullOrderByCreatedAtDesc(
+                            beneficiaryId, itemId, activeLikeStatuses);
+            if (!ending.isEmpty()) {
+                throw MembershipSubscriptionService.endingAtPeriodEnd(ending.getFirst().getCurrentPeriodEnd());
+            }
             throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ALREADY_EXISTS);
         }
         ScopeKind scope = item.getTeamId() == null ? ScopeKind.ORG : ScopeKind.TEAM;

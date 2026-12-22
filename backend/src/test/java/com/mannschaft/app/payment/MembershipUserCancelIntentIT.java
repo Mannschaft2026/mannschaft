@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -32,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -776,8 +778,12 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             membershipSubscriptionRepository.saveAndFlush(other);
         });
 
+        Mockito.when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                org.mockito.ArgumentMatchers.argThat(keys -> keys.size() == 1
+                        && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
+                .thenReturn(1L);
         for (UUID target : List.of(sub, noSkip)) {
-            MockHttpServletResponse resumed = operate(parent, target, "resume");
+            MockHttpServletResponse resumed = operate(parent, target, "resume/approvals/prepare");
             assertThat(resumed.getStatus()).as(resumed.getContentAsString()).isEqualTo(409);
             assertThat(objectMapper.readTree(resumed.getContentAsString()).at("/error/code").asText())
                     .as("スキップ未適用（022）より解約処理中を先に返す").isEqualTo(CANCEL_IN_PROGRESS);
@@ -830,9 +836,14 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
 
     /** 今月スキップ（{@code skip}）・再開（{@code resume}）を操作者として呼ぶ。 */
     private MockHttpServletResponse operate(Long actor, UUID subscriptionId, String operation) throws Exception {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of()));
-        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/" + operation, subscriptionId))
+        var authentication = new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of());
+        String session = "cancel-intent-contract-" + actor;
+        // フィルタを外した契約試験で、署名済みJWT検証後のリクエスト属性とprincipalのjtiを揃える。
+        authentication.setDetails(Map.of("jti", session));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/" + operation, subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE,
+                                new VerifiedAccessToken(actor, session, Instant.now().plusSeconds(120).getEpochSecond())))
                 .andReturn().getResponse();
     }
 
