@@ -7031,6 +7031,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/{registrationId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmBillingHandoverCardSetupIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/setup-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createBillingHandoverCardSetupIntent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareBillingHandoverCardSetupApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeBillingHandoverCardSetupApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["beginBillingHandoverCardSetupApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyBillingHandoverCardSetupApprovalEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendBillingHandoverCardSetupApprovalEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/prepare": {
         parameters: {
             query?: never;
@@ -13109,7 +13221,7 @@ export interface paths {
         put?: never;
         /**
          * チーム契約の請求担当引継を承諾
-         * @description 新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。
+         * @description 新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。
          */
         post: operations["acceptForTeam"];
         delete?: never;
@@ -18769,7 +18881,7 @@ export interface paths {
         put?: never;
         /**
          * 組織契約の請求担当引継を承諾
-         * @description 新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。
+         * @description 新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。
          */
         post: operations["acceptForOrganization"];
         delete?: never;
@@ -23862,6 +23974,134 @@ export interface paths {
          * @description USER スコープ。Idempotency-Key 必須。
          */
         post: operations["createForMe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewBillingContractPaymentMethod"];
+        put?: never;
+        post: operations["updateBillingContractPaymentMethod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startBillingContractPaymentMethodSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmBillingContractPaymentMethodSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["prepareBillingContractPaymentMethodApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeBillingContractPaymentMethodApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["beginBillingContractPaymentMethodApprovalPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyBillingContractPaymentMethodApprovalEmailCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendBillingContractPaymentMethodApprovalEmailCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -35498,6 +35738,38 @@ export interface paths {
         };
         /** 保管庫スレッド一覧 */
         get: operations["listArchiveThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBillingHandoverRegisteredCard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getBillingHandoverFirstPaymentState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -62329,6 +62601,27 @@ export interface components {
             /** Format: uuid */
             transactionId: string;
         };
+        ApiResponseCard: {
+            data?: components["schemas"]["Card"];
+        };
+        Card: {
+            brand?: string;
+            last4?: string;
+            /** Format: uuid */
+            registrationId?: string;
+        };
+        ApiResponseStarted: {
+            data?: components["schemas"]["Started"];
+        };
+        Started: {
+            clientSecret?: string;
+            /** Format: uuid */
+            registrationId?: string;
+            status?: string;
+        };
+        ApiResponseApproval: {
+            data?: components["schemas"]["Approval"];
+        };
         CreateUnflagRequest: {
             reason?: string;
         };
@@ -67738,6 +68031,8 @@ export interface components {
             handoverRequestId?: string;
             /** @description 引継先として先行作成された契約 ID（PENDING_HANDOVER 状態。差し戻し時は null） */
             newContractId?: string;
+            /** @description 初回請求の状態（承認後、入金確認を別に通知する） */
+            paymentPhase?: string;
             /** @description 承諾後の状態。REQUIRES_PAYMENT_METHOD は支払い方法未登録による差し戻し */
             status?: string;
         };
@@ -72400,20 +72695,6 @@ export interface components {
             successorUseApproved?: boolean;
             uniquelyMatched?: boolean;
         };
-        ApiResponseCard: {
-            data?: components["schemas"]["Card"];
-        };
-        Card: {
-            available?: boolean;
-            brand?: string;
-            /** Format: uuid */
-            id?: string;
-            last4?: string;
-            /** @enum {string} */
-            ownership?: "MANAGER" | "ORGANIZATION";
-            /** @enum {string} */
-            state?: "REGISTERING" | "PENDING" | "CONFIRMED" | "REVOKED";
-        };
         SetupRequest: {
             acceptedConsent?: boolean;
             /** @enum {string} */
@@ -73451,6 +73732,12 @@ export interface components {
             skipReason?: string;
             status?: string;
         };
+        Selection: {
+            /** Format: int64 */
+            beneficiaryUserId: number;
+            /** Format: int64 */
+            paymentItemId: number;
+        };
         ApiResponseIcalTokenResponse: {
             data?: components["schemas"]["IcalTokenResponse"];
         };
@@ -73736,6 +74023,49 @@ export interface components {
             /** @enum {string} */
             scopeKind: "USER" | "TEAM" | "ORG";
         };
+        ApiResponsePreview: {
+            data?: components["schemas"]["Preview"];
+        };
+        AvailableCard: {
+            brand?: string;
+            id?: string;
+            last4?: string;
+        };
+        Preview: {
+            availableCards?: components["schemas"]["AvailableCard"][];
+            canRegisterCard?: boolean;
+            /** Format: uuid */
+            contractId?: string;
+            currentCard?: components["schemas"]["Card"];
+            productName?: string;
+            replacementCard?: components["schemas"]["Card"];
+            /** Format: int64 */
+            scopeId?: number;
+            /** @enum {string} */
+            scopeKind?: "USER" | "TEAM" | "ORG";
+            /** @enum {string} */
+            status?: "READY" | "NO_SAVED_CARD" | "ALREADY_APPLIED" | "UNAVAILABLE";
+        };
+        SetupStart: {
+            /** Format: uuid */
+            registrationId: string;
+        };
+        ApiResponseSetupChallenge: {
+            data?: components["schemas"]["SetupChallenge"];
+        };
+        SetupChallenge: {
+            clientSecret?: string;
+            setupIntentId?: string;
+            status?: string;
+        };
+        SetupConfirmation: {
+            /** Format: uuid */
+            registrationId: string;
+            setupIntentId?: string;
+        };
+        ApiResponseAvailableCard: {
+            data?: components["schemas"]["AvailableCard"];
+        };
         BillingPlanChangeRequest: {
             /** Format: uuid */
             previewId: string;
@@ -73778,10 +74108,6 @@ export interface components {
             operationId?: string;
             /** @enum {string} */
             status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
-        };
-        Preview: {
-            /** Format: uuid */
-            previewId: string;
         };
         BillingChangePreviewRequest: {
             toProductKey?: string;
@@ -79299,6 +79625,14 @@ export interface components {
         ArchiveFolderTreeResponse: {
             data?: components["schemas"]["ArchiveFolderResponse"][];
             meta?: components["schemas"]["Meta"];
+        };
+        ApiResponseState: {
+            data?: components["schemas"]["State"];
+        };
+        State: {
+            /** Format: date-time */
+            graceExpiresAt?: string;
+            paymentPhase?: string;
         };
         ApiResponseListWorkflowCommentResponse: {
             data?: components["schemas"]["WorkflowCommentResponse"][];
@@ -111105,6 +111439,193 @@ export interface operations {
         };
     };
     sendBillingHandoverRevertApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
+    confirmBillingHandoverCardSetupIntent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+                registrationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    createBillingHandoverCardSetupIntent: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Payment-Approval-Id"?: string;
+            };
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStarted"];
+                };
+            };
+        };
+    };
+    prepareBillingHandoverCardSetupApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseApproval"];
+                };
+            };
+        };
+    };
+    completeBillingHandoverCardSetupApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Passkey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginBillingHandoverCardSetupApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyBillingHandoverCardSetupApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Email"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendBillingHandoverCardSetupApprovalEmailCode: {
         parameters: {
             query?: never;
             header?: never;
@@ -143690,6 +144211,236 @@ export interface operations {
             };
         };
     };
+    previewBillingContractPaymentMethod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePreview"];
+                };
+            };
+        };
+    };
+    updateBillingContractPaymentMethod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transaction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePreview"];
+                };
+            };
+        };
+    };
+    startBillingContractPaymentMethodSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupStart"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSetupChallenge"];
+                };
+            };
+        };
+    };
+    confirmBillingContractPaymentMethodSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupConfirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAvailableCard"];
+                };
+            };
+        };
+    };
+    prepareBillingContractPaymentMethodApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Selection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePrepared"];
+                };
+            };
+        };
+    };
+    completeBillingContractPaymentMethodApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Passkey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    beginBillingContractPaymentMethodApprovalPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transaction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebAuthnReauthenticateBeginResponse"];
+                };
+            };
+        };
+    };
+    verifyBillingContractPaymentMethodApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Email"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseString"];
+                };
+            };
+        };
+    };
+    sendBillingContractPaymentMethodApprovalEmailCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contractId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Transaction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMfaEmailSendResponse"];
+                };
+            };
+        };
+    };
     change: {
         parameters: {
             query?: never;
@@ -165736,6 +166487,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseBulletinThreadResponse"];
+                };
+            };
+        };
+    };
+    getBillingHandoverRegisteredCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseCard"];
+                };
+            };
+        };
+    };
+    getBillingHandoverFirstPaymentState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scopeType: string;
+                scopeId: number;
+                handoverId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseState"];
                 };
             };
         };

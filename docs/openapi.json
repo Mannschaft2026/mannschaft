@@ -34022,6 +34022,400 @@
         }
       }
     },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/{registrationId}/confirm": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "confirmBillingHandoverCardSetupIntent",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/setup-intent": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "createBillingHandoverCardSetupIntent",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Payment-Approval-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "prepareBillingHandoverCardSetupApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseApproval"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "completeBillingHandoverCardSetupApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "beginBillingHandoverCardSetupApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "verifyBillingHandoverCardSetupApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "sendBillingHandoverCardSetupApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/prepare": {
       "post": {
         "tags": [
@@ -55390,7 +55784,7 @@
           "課金 - 請求担当の引継"
         ],
         "summary": "チーム契約の請求担当引継を承諾",
-        "description": "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。",
+        "description": "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。",
         "operationId": "acceptForTeam",
         "parameters": [
           {
@@ -72162,7 +72556,7 @@
           "課金 - 請求担当の引継"
         ],
         "summary": "組織契約の請求担当引継を承諾",
-        "description": "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。",
+        "description": "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。",
         "operationId": "acceptForOrganization",
         "parameters": [
           {
@@ -87981,6 +88375,363 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingContractResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method": {
+      "get": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "previewBillingContractPaymentMethod",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePreview"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "updateBillingContractPaymentMethod",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "startBillingContractPaymentMethodSetup",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSetupChallenge"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents/confirm": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "confirmBillingContractPaymentMethodSetup",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAvailableCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "prepareBillingContractPaymentMethodApproval",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "completeBillingContractPaymentMethodApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "beginBillingContractPaymentMethodApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "verifyBillingContractPaymentMethodApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "sendBillingContractPaymentMethodApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -123790,6 +124541,102 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseBulletinThreadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup": {
+      "get": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "getBillingHandoverRegisteredCard",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals": {
+      "get": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "getBillingHandoverFirstPaymentState",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseState"
                 }
               }
             }
@@ -191298,6 +192145,60 @@
           "transactionId"
         ]
       },
+      "ApiResponseCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApiResponseStarted": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Started"
+          }
+        }
+      },
+      "Started": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseApproval": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Approval"
+          }
+        }
+      },
       "CreateUnflagRequest": {
         "type": "object",
         "properties": {
@@ -206257,6 +207158,10 @@
             "type": "string",
             "description": "引継先として先行作成された契約 ID（PENDING_HANDOVER 状態。差し戻し時は null）"
           },
+          "paymentPhase": {
+            "type": "string",
+            "description": "初回請求の状態（承認後、入金確認を別に通知する）"
+          },
           "status": {
             "type": "string",
             "description": "承諾後の状態。REQUIRES_PAYMENT_METHOD は支払い方法未登録による差し戻し"
@@ -218793,48 +219698,6 @@
           "evidence"
         ]
       },
-      "ApiResponseCard": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Card"
-          }
-        }
-      },
-      "Card": {
-        "type": "object",
-        "properties": {
-          "available": {
-            "type": "boolean"
-          },
-          "brand": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "last4": {
-            "type": "string"
-          },
-          "ownership": {
-            "type": "string",
-            "enum": [
-              "MANAGER",
-              "ORGANIZATION"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "REGISTERING",
-              "PENDING",
-              "CONFIRMED",
-              "REVOKED"
-            ]
-          }
-        }
-      },
       "SetupRequest": {
         "type": "object",
         "properties": {
@@ -222000,6 +222863,23 @@
           }
         }
       },
+      "Selection": {
+        "type": "object",
+        "properties": {
+          "beneficiaryUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "beneficiaryUserId",
+          "paymentItemId"
+        ]
+      },
       "ApiResponseIcalTokenResponse": {
         "type": "object",
         "properties": {
@@ -222778,6 +223658,136 @@
           "scopeKind"
         ]
       },
+      "ApiResponsePreview": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Preview"
+          }
+        }
+      },
+      "AvailableCard": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          }
+        }
+      },
+      "Preview": {
+        "type": "object",
+        "properties": {
+          "availableCards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableCard"
+            }
+          },
+          "canRegisterCard": {
+            "type": "boolean"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currentCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "replacementCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "TEAM",
+              "ORG"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "NO_SAVED_CARD",
+              "ALREADY_APPLIED",
+              "UNAVAILABLE"
+            ]
+          }
+        }
+      },
+      "SetupStart": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "registrationId"
+        ]
+      },
+      "ApiResponseSetupChallenge": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SetupChallenge"
+          }
+        }
+      },
+      "SetupChallenge": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "setupIntentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "SetupConfirmation": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "setupIntentId": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 0,
+            "pattern": "seti_[A-Za-z0-9_]+"
+          }
+        },
+        "required": [
+          "registrationId"
+        ]
+      },
+      "ApiResponseAvailableCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AvailableCard"
+          }
+        }
+      },
       "BillingPlanChangeRequest": {
         "type": "object",
         "properties": {
@@ -222891,18 +223901,6 @@
             ]
           }
         }
-      },
-      "Preview": {
-        "type": "object",
-        "properties": {
-          "previewId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "required": [
-          "previewId"
-        ]
       },
       "BillingChangePreviewRequest": {
         "type": "object",
@@ -238486,6 +239484,26 @@
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "ApiResponseState": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/State"
+          }
+        }
+      },
+      "State": {
+        "type": "object",
+        "properties": {
+          "graceExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paymentPhase": {
+            "type": "string"
           }
         }
       },
