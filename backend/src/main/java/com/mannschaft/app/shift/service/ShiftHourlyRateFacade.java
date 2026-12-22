@@ -76,4 +76,8 @@ public class ShiftHourlyRateFacade {
         List<Long> activeMemberIds = accessControlService.listActiveMemberIds(teamId, TEAM);
         return hourlyRateService.listEffectiveRatesForTeam(teamId, date, activeMemberIds);
     }
+
+    public List<HourlyRateResponse> listUpcomingRatesForTeam(Long teamId, LocalDate date, Long currentUserId) {
+        return List.of();
+    }
 }

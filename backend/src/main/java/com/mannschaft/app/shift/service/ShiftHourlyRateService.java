@@ -96,6 +96,11 @@ public class ShiftHourlyRateService {
         return shiftMapper.toHourlyRateResponseList(entities);
     }
 
+    public List<HourlyRateResponse> listUpcomingRatesForTeam(Long teamId, LocalDate date,
+                                                            List<Long> activeMemberIds) {
+        return List.of();
+    }
+
     /**
      * 時給を設定する。
      *

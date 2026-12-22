@@ -111,6 +111,13 @@ public interface ShiftHourlyRateRepository extends JpaRepository<ShiftHourlyRate
             @Param("teamId") Long teamId,
             @Param("date") LocalDate date,
             @Param("userIds") List<Long> userIds);
+    @Query("SELECT r FROM ShiftHourlyRateEntity r WHERE r.teamId = :teamId AND r.userId IN :userIds "
+            + "AND r.effectiveFrom > :date AND 1 = 0")
+    List<ShiftHourlyRateEntity> findUpcomingRatesByTeam(
+            @Param("teamId") Long teamId,
+            @Param("date") LocalDate date,
+            @Param("userIds") List<Long> userIds);
+
     /**
      * 複数勤務日の時給照合に必要な履歴を 1 クエリで取得する（CMP-261115-1821 公開時給ガード）。
      *

@@ -7,6 +7,7 @@ import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.team.entity.TeamShiftSettingsEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeAll;
@@ -416,6 +417,225 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
                             .param("teamId", teamAId.toString()).contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
                     .andExpect(status().isBadRequest());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 4. GET /shifts/hourly-rates/upcoming?teamId=&date=（適用開始前の時給・CMP-261014-1426）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("4. GET /shifts/hourly-rates/upcoming（適用開始前の時給の一括取得）")
+    class ListTeamUpcomingHourlyRates {
+
+        private static final String UPCOMING = "/api/v1/shifts/hourly-rates/upcoming";
+        private static final LocalDate BASE_DATE = LocalDate.of(2026, 4, 1);
+
+        @Test
+        @DisplayName("AC-1: 基準日当日は含めず翌日は含み、未来が複数なら最も近い 1 行だけを返す")
+        void 基準日より後の最も近い1行を返す() throws Exception {
+            saveRate(memberTeamAId, teamAId, "1250.00", BASE_DATE);
+            saveRate(memberTeamAId, teamAId, "1400.00", BASE_DATE.plusDays(30));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(memberTeamAId))
+                    .andExpect(jsonPath("$.data[0].teamId").value(teamAId))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(1300))
+                    .andExpect(jsonPath("$.data[0].effectiveFrom").value("2026-04-02"));
+        }
+
+        @Test
+        @DisplayName("AC-1: 現在の時給が無い人も未来の時給があれば返り、未来の時給が無い人は含まれない")
+        void 未来の時給がある人だけが返る() throws Exception {
+            saveRate(deputyTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(10));
+            saveRate(adminTeamAId, teamAId, "1100.00", BASE_DATE);
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(deputyTeamAId));
+        }
+
+        @Test
+        @DisplayName("AC-1: 未来の時給が誰にも無ければ空配列")
+        void 未来の時給が無ければ空配列() throws Exception {
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data").isArray())
+                    .andExpect(jsonPath("$.data").isEmpty());
+        }
+
+        @Test
+        @DisplayName("AC-3: 同じ人の別チームの未来の時給は混ざらず、対象チームの最短行だけが返る")
+        void 他チームの時給は混ざらない() throws Exception {
+            MembershipTestHelper.insertMembership(em, memberTeamAId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
+            saveRate(memberTeamAId, teamBId, "9999.00", BASE_DATE.plusDays(1));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(5));
+            saveRate(memberTeamBId, teamBId, "8888.00", BASE_DATE.plusDays(2));
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].teamId").value(teamAId))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(1300));
+        }
+
+        @Test
+        @DisplayName("AC-3: 脱退した元メンバーの未来の時給は返らない")
+        void 脱退した元メンバーの時給は返らない() throws Exception {
+            Long leftUserId = insertUser("cmp1426-rate-left-team-a@example.com");
+            MembershipTestHelper.insertMembership(em, leftUserId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            saveRate(leftUserId, teamAId, "9999.00", BASE_DATE.plusDays(1));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            leave(leftUserId);
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(memberTeamAId));
+        }
+
+        @Test
+        @DisplayName("AC-2: MANAGE_SHIFTS 付き DEPUTY_ADMIN は 200")
+        void 権限ありDEPUTYは200() throws Exception {
+            getAs(deputyTeamAId, teamAId).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("AC-2: 時給閲覧切替 ON の権限なし DEPUTY_ADMIN は 200")
+        void 切替ONの権限なしDEPUTYは200() throws Exception {
+            Long deputyId = insertDeputyWithoutPermission();
+            enableHourlyRateView();
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            flushAndClear();
+
+            getAs(deputyId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1));
+        }
+
+        @Test
+        @DisplayName("AC-2: 時給閲覧切替 OFF の権限なし DEPUTY_ADMIN は 403")
+        void 切替OFFの権限なしDEPUTYは403() throws Exception {
+            getAs(insertDeputyWithoutPermission(), teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 一般メンバーは時給閲覧切替 ON でも 403")
+        void 切替ONでもMEMBERは403() throws Exception {
+            enableHourlyRateView();
+            flushAndClear();
+
+            getAs(memberTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 他チームの ADMIN は 403")
+        void 他チームADMINは403() throws Exception {
+            getAs(adminTeamBId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: チームロールの無い SYSTEM_ADMIN は 403")
+        void システム管理者は403() throws Exception {
+            getAs(systemAdminId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 脱退済みでロール行だけ残る ADMIN は 403")
+        void 脱退済みADMINは403() throws Exception {
+            leave(adminTeamAId);
+
+            getAs(adminTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 脱退済みでロール行だけ残る DEPUTY_ADMIN は 403")
+        void 脱退済みDEPUTYは403() throws Exception {
+            enableHourlyRateView();
+            leave(deputyTeamAId);
+
+            getAs(deputyTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 未認証は 401")
+        void 未認証は401() throws Exception {
+            mockMvc.perform(get(UPCOMING)
+                            .param("teamId", teamAId.toString())
+                            .param("date", BASE_DATE.toString()))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("AC-2: teamId・date の欠落と不正な日付は 400")
+        void 入力不備は400() throws Exception {
+            setAuth(adminTeamAId);
+            mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                            .param("date", BASE_DATE.toString()))
+                    .andExpect(status().isBadRequest());
+            mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                            .param("teamId", teamAId.toString()))
+                    .andExpect(status().isBadRequest());
+            for (String invalid : List.of("2026-13-01", "2026/04/01", "abc")) {
+                mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                                .param("teamId", teamAId.toString())
+                                .param("date", invalid))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+
+        private org.springframework.test.web.servlet.ResultActions getAs(Long actorId, Long teamId) throws Exception {
+            setAuth(actorId);
+            return mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                    .param("teamId", teamId.toString())
+                    .param("date", BASE_DATE.toString()));
+        }
+
+        private void saveRate(Long userId, Long teamId, String rate, LocalDate from) {
+            hourlyRateRepository.save(ShiftHourlyRateEntity.builder()
+                    .userId(userId)
+                    .teamId(teamId)
+                    .hourlyRate(new BigDecimal(rate))
+                    .effectiveFrom(from)
+                    .build());
+        }
+
+        private void flushAndClear() {
+            em.flush();
+            em.clear();
+        }
+
+        /** memberships.left_at を立てる（user_roles の行は残したまま＝脱退済みの状態）。 */
+        private void leave(Long userId) {
+            em.flush();
+            em.createNativeQuery("UPDATE memberships SET left_at = created_at "
+                            + "WHERE user_id = :userId AND scope_type = 'TEAM' AND scope_id = :scopeId")
+                    .setParameter("userId", userId)
+                    .setParameter("scopeId", teamAId)
+                    .executeUpdate();
+            flushAndClear();
+        }
+
+        private Long insertDeputyWithoutPermission() {
+            Long userId = insertUser("cmp1426-rate-deputy-noperm@example.com");
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, userId, "DEPUTY_ADMIN", teamAId, null);
+            flushAndClear();
+            return userId;
+        }
+
+        private void enableHourlyRateView() {
+            TeamShiftSettingsEntity settings = TeamShiftSettingsEntity.createDefault(teamAId);
+            settings.updateDeputyViewToggles(false, true);
+            em.persist(settings);
+            em.flush();
         }
     }
 

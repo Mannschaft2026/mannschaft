@@ -167,4 +167,13 @@ public class ShiftAvailabilityController {
                 .listEffectiveRatesForTeam(teamId, date, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
+
+    @GetMapping("/hourly-rates/upcoming")
+    public ResponseEntity<ApiResponse<List<HourlyRateResponse>>> listTeamUpcomingHourlyRates(
+            @RequestParam Long teamId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<HourlyRateResponse> responses = hourlyRateFacade
+                .listUpcomingRatesForTeam(teamId, date, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(responses));
+    }
 }
