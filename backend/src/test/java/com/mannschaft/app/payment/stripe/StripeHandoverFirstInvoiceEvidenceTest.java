@@ -11,6 +11,7 @@ import com.stripe.model.InvoiceCollection;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Subscription;
 import com.stripe.model.StripeObject;
+import com.stripe.net.StripeResponseGetter;
 import com.stripe.param.InvoiceListParams;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -228,7 +229,14 @@ class StripeHandoverFirstInvoiceEvidenceTest {
     }
 
     private static <T> T decode(String json, Class<T> type) {
-        return StripeObject.deserializeStripeObject(json, type, null);
+        try {
+            // SDK の別オーバーロードが使う Gson は実行時依存のため、公開の文字列版だけを呼び出す。
+            var decoder = StripeObject.class.getMethod("deserializeStripeObject",
+                    String.class, Class.class, StripeResponseGetter.class);
+            return type.cast(decoder.invoke(null, json, type, null));
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("Stripe の応答 fixture を読み込めません", e);
+        }
     }
 
     private static ObjectNode object(String json) {
