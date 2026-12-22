@@ -184,21 +184,22 @@ class StripeBillingCampaignTaxTest {
              "first":{"base":323,"discount":65,"tax":26,"net":258,"total":284,"currency":"jpy"},
              "nextRegular":{"base":1000,"discount":0,"tax":100,"net":1000,"total":1100,"currency":"jpy"}}
             """;
-        String event = EVENT.replace(""parent":null",
-                ""parent":{"subscription_details":{"subscription":"sub_fixture"}}")
-                .replace(""billing_reason":"manual"", ""billing_reason":"subscription_create"")
-                .replace(""subtotal":323", ""subtotal":1000")
-                .replace(""amount":323", ""amount":1000")
-                .replace(""amount":65", ""amount":0")
-                .replace(""amount":26", ""amount":100")
-                .replace(""total":284", ""total":1100")
-                .replace(""quantity":1", """
-                        "parent":{"type":"subscription_item_details","subscription_item_details":{"proration":false}},
-                        "period":{"start":%d,"end":%d},"quantity":1
-                        """.formatted(start, "period".equals(mismatch) ? end - 1 : end))
-                .replace("price_initial", "price".equals(mismatch) ? "price_other" : "price_monthly");
-        if ("rate".equals(mismatch)) event = event.replace("txr_fixture", "txr_other");
-        if ("amount".equals(mismatch)) snapshot = snapshot.replace(""total":1100", ""total":1101");
+        String event = """
+            {"type":"invoice.paid","api_version":"2025-07-30.basil","data":{"object":{
+              "object":"invoice","id":"in_renewal","customer":"cus_fixture","status":"paid",
+              "parent":{"subscription_details":{"subscription":"sub_fixture"}},
+              "billing_reason":"subscription_create","currency":"jpy","subtotal":1000,"total":1100,
+              "total_taxes":[{"amount":100,"tax_behavior":"exclusive","tax_rate_details":{"tax_rate":"%s"}}],
+              "lines":{"has_more":false,"data":[{"id":"il_renewal","quantity":1,"amount":1000,
+                "parent":{"type":"subscription_item_details","subscription_item_details":{"proration":false}},
+                "period":{"start":%d,"end":%d},
+                "pricing":{"price_details":{"price":"%s","product":"prod_fixture"}},
+                "taxes":[{"amount":100,"tax_behavior":"exclusive","tax_rate_details":{"tax_rate":"%s"}}]}]}}}}
+            """.formatted("rate".equals(mismatch) ? "txr_other" : "txr_fixture",
+                    start, "period".equals(mismatch) ? end - 1 : end,
+                    "price".equals(mismatch) ? "price_other" : "price_monthly",
+                    "rate".equals(mismatch) ? "txr_other" : "txr_fixture");
+        if ("amount".equals(mismatch)) snapshot = snapshot.replace("\"total\":1100", "\"total\":1101");
         var purchase = CampaignPurchaseEntity.builder()
                 .contractId("contract".equals(mismatch) ? UUID.randomUUID() : contractId)
                 .status("APPLIED").scopeKind("USER").scopeId(7L).productKind("PLAN").productKey("FULL")
