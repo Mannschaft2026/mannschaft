@@ -9,6 +9,9 @@ import com.mannschaft.app.billing.FeatureCatalogRepository;
 import com.mannschaft.app.billing.FeatureCategory;
 import com.mannschaft.app.billing.PlanEntity;
 import com.mannschaft.app.billing.PlanRepository;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
+import com.mannschaft.app.billing.campaign.persistence.DiscountCampaignRepository;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
@@ -22,8 +25,11 @@ import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import jakarta.persistence.EntityManager;
 
 import java.util.UUID;
+import java.time.Instant;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -32,6 +38,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 /** 割引キャンペーンの運営下書きを実認可・実 MySQL に対して検証する。 */
 @AutoConfigureMockMvc
@@ -59,6 +67,10 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
     @Autowired private FeatureCatalogRepository featureCatalog;
     @Autowired private FeatureFlagRepository flags;
     @Autowired private CacheManager cacheManager;
+    @Autowired private EntityManager entityManager;
+    @Autowired private CampaignPurchaseRepository purchases;
+    @Autowired private DiscountCampaignRepository campaigns;
+    @MockitoBean private DiscountCampaignPurchaseReadiness purchaseReadiness;
 
     @BeforeEach
     void seedDraftPrerequisites() {
@@ -170,5 +182,110 @@ class DiscountCampaignAdminApiIT extends AbstractMySqlIntegrationTest {
                         .header("Idempotency-Key", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON).content(request.toString()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void lifecycleRoutesRespectRolesAndBothFlags() throws Exception {
+        String path = CAMPAIGNS + "/" + UUID.randomUUID();
+        String body = lifecycleBody(0, UUID.randomUUID());
+        for (String action : new String[]{"publish", "stop"}) {
+            mvc.perform(post(path + "/" + action).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(post(path + "/" + action).with(user(SYSTEM_ADMIN_ID).roles("ADMIN")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        }
+        mvc.perform(get(path + "/usages")).andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "/usages").with(user(SYSTEM_ADMIN_ID).roles("ADMIN"))).andExpect(status().isForbidden());
+        for (String flag : new String[]{PROMOTION_FLAG, ExtendedScopeGate.CLOSURE_KEY}) {
+            setFlag(flag, false);
+            evictFlag();
+            for (String action : new String[]{"publish", "stop"}) {
+                mvc.perform(post(path + "/" + action).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+            }
+            mvc.perform(get(path + "/usages").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN"))).andExpect(status().isForbidden());
+            setFlag(flag, true);
+            evictFlag();
+        }
+    }
+
+    @Test
+    void publicationFailsClosedThenReplayReturnsOnlyMaskedCodeAndStopReplays() throws Exception {
+        var created = createDraft();
+        String path = CAMPAIGNS + "/" + created.path("id").asText();
+        long version = created.path("version").asLong();
+        UUID publishKey = UUID.randomUUID();
+        String publishBody = lifecycleBody(version, publishKey);
+        mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(publishBody))
+                .andExpect(status().isServiceUnavailable());
+        when(purchaseReadiness.canAcceptPurchases(any())).thenReturn(true);
+        mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(publishBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.code").isNotEmpty())
+                .andExpect(jsonPath("$.data.maskedCode").isNotEmpty());
+        entityManager.flush();
+        entityManager.clear();
+        mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(publishBody))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.code").doesNotExist());
+        mvc.perform(post(path + "/publish").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(lifecycleBody(version, UUID.randomUUID())))
+                .andExpect(status().isConflict());
+        long publishedVersion = json.readTree(mvc.perform(get(path).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data").path("version").asLong();
+        String stopBody = lifecycleBody(publishedVersion, UUID.randomUUID());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(path + "/stop").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON).content(stopBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("STOPPED"));
+            entityManager.flush();
+            entityManager.clear();
+        }
+        mvc.perform(post(path + "/stop").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(lifecycleBody(publishedVersion, UUID.randomUUID())))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void usagesRejectsBadCursorAndReportsEmptyPage() throws Exception {
+        var draft = createDraft();
+        String path = CAMPAIGNS + "/" + draft.path("id").asText() + "/usages";
+        mvc.perform(get(path).param("limit", "1").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0))
+                .andExpect(jsonPath("$.meta.hasNext").value(false)).andExpect(jsonPath("$.meta.limit").value(1));
+        mvc.perform(get(path).param("cursor", "bad").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path).param("limit", "0").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isBadRequest());
+        UUID campaignId = UUID.fromString(draft.path("id").asText());
+        UUID revisionId = campaigns.findById(campaignId).orElseThrow().getCurrentRevisionId();
+        Instant now = Instant.now();
+        for (int i = 0; i < 2; i++) {
+            purchases.save(CampaignPurchaseEntity.builder().campaignId(campaignId).revisionId(revisionId)
+                    .quoteId(UUID.randomUUID()).actorId(1L).scopeKind("USER").scopeId(1L)
+                    .productKind("PLAN").productKey("FULL").status("QUOTED").quoteSnapshot("{}")
+                    .currency("JPY").expectedAmount(100).payBefore(now.plusSeconds(600))
+                    .operationKey(UUID.randomUUID().toString()).createdAt(now).updatedAt(now).build());
+        }
+        entityManager.flush();
+        String first = mvc.perform(get(path).param("limit", "1").with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.meta.hasNext").value(true)).andReturn().getResponse().getContentAsString();
+        String cursor = json.readTree(first).path("meta").path("nextCursor").asText();
+        mvc.perform(get(path).param("limit", "1").param("cursor", cursor)
+                        .with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.meta.hasNext").value(false));
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode createDraft() throws Exception {
+        return json.readTree(mvc.perform(post(CAMPAIGNS).with(user(SYSTEM_ADMIN_ID).roles("SYSTEM_ADMIN")).with(csrf())
+                        .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON).content(DRAFT))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("data");
+    }
+
+    private String lifecycleBody(long version, UUID key) {
+        return json.createObjectNode().put("expectedVersion", version).put("idempotencyKey", key.toString()).toString();
     }
 }
