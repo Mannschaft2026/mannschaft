@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.stripe;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.stripe.exception.StripeException;
@@ -58,11 +59,37 @@ public class StripeHandoverFirstInvoiceGateway {
         }
     }
 
-    public record Quote(QuoteRequest request, String productId, Map<String, Long> inclusiveTaxes) {
+    public enum TaxBehavior {
+        INCLUSIVE,
+        EXCLUSIVE
+    }
+
+    public record Quote(QuoteRequest request, String productId,
+                        @JsonAlias("inclusiveTaxes") Map<String, Long> taxAmounts, TaxBehavior taxBehavior) {
         public Quote {
             Objects.requireNonNull(request);
             Objects.requireNonNull(productId);
-            inclusiveTaxes = Map.copyOf(inclusiveTaxes);
+            taxBehavior = taxBehavior == null ? TaxBehavior.INCLUSIVE : taxBehavior;
+            taxAmounts = Map.copyOf(taxAmounts);
+            if (taxAmounts.values().stream().anyMatch(amount -> amount < 0)
+                    || taxAmounts.values().stream().reduce(0L, Math::addExact) >= request.firstAmountJpy()
+                    || taxBehavior == TaxBehavior.EXCLUSIVE
+                            && (taxAmounts.isEmpty() || request.firstAmountJpy() != request.monthlyAmountJpy())) {
+                throw new IllegalArgumentException("引継ぎの初回税額が不正です");
+            }
+        }
+
+        public Quote(QuoteRequest request, String productId, Map<String, Long> taxAmounts) {
+            this(request, productId, taxAmounts, TaxBehavior.INCLUSIVE);
+        }
+
+        public Map<String, Long> inclusiveTaxes() {
+            return taxAmounts;
+        }
+
+        long initialUnitJpy() {
+            return taxBehavior == TaxBehavior.INCLUSIVE ? request.firstAmountJpy()
+                    : request.firstAmountJpy() - taxAmounts.values().stream().reduce(0L, Math::addExact);
         }
     }
 
@@ -226,7 +253,8 @@ public class StripeHandoverFirstInvoiceGateway {
         return customer;
     }
 
-    private static List<String> requireOldPlan(QuoteRequest request, Subscription old, Price activePrice) {
+    private static List<String> requireOldPlan(
+            QuoteRequest request, Subscription old, Price activePrice, TaxBehavior taxBehavior) {
         var items = old.getItems();
         require(request.oldSubscriptionId().equals(old.getId())
                 && Objects.equals(old.getCurrentPeriodEnd(), request.oldPeriodEnd().getEpochSecond())
@@ -239,21 +267,27 @@ public class StripeHandoverFirstInvoiceGateway {
         require(Objects.equals(originalItem.getQuantity(), 1L)
                 && empty(originalItem.getDiscounts())
                 && request.monthlyPriceId().equals(activePrice.getId()) && Boolean.TRUE.equals(activePrice.getActive())
-                && isMonthlyInclusivePrice(activePrice, request.monthlyAmountJpy())
-                && isMonthlyInclusivePrice(originalPrice, request.monthlyAmountJpy())
-                && activePrice.getProduct() != null && activePrice.getProduct().equals(originalPrice.getProduct()));
+                && isMonthlyPrice(activePrice, taxBehavior) && isMonthlyPrice(originalPrice, taxBehavior)
+                && activePrice.getUnitAmount().equals(originalPrice.getUnitAmount())
+                && activePrice.getProduct() != null && activePrice.getProduct().equals(originalPrice.getProduct())
+                && (taxBehavior == TaxBehavior.INCLUSIVE
+                        ? Objects.equals(activePrice.getUnitAmount(), request.monthlyAmountJpy())
+                        : request.firstAmountJpy() == request.monthlyAmountJpy()));
         var rates = !empty(originalItem.getTaxRates()) ? originalItem.getTaxRates() : old.getDefaultTaxRates();
         if (empty(rates)) {
+            require(taxBehavior == TaxBehavior.INCLUSIVE);
             return List.of();
         }
-        require(rates.stream().allMatch(rate -> rate.getId() != null && Boolean.TRUE.equals(rate.getInclusive())
+        boolean inclusive = taxBehavior == TaxBehavior.INCLUSIVE;
+        require(rates.stream().allMatch(rate -> rate.getId() != null && Objects.equals(rate.getInclusive(), inclusive)
                 && Boolean.TRUE.equals(rate.getActive())));
         return rates.stream().map(TaxRate::getId).distinct().sorted().toList();
     }
 
-    private static boolean isMonthlyInclusivePrice(Price price, long amount) {
-        return price != null && JPY.equals(price.getCurrency()) && "inclusive".equals(price.getTaxBehavior())
-                && Objects.equals(price.getUnitAmount(), amount) && price.getRecurring() != null
+    private static boolean isMonthlyPrice(Price price, TaxBehavior taxBehavior) {
+        return price != null && JPY.equals(price.getCurrency())
+                && taxBehavior.name().equalsIgnoreCase(price.getTaxBehavior())
+                && price.getUnitAmount() != null && price.getUnitAmount() > 0 && price.getRecurring() != null
                 && "month".equals(price.getRecurring().getInterval())
                 && Objects.equals(price.getRecurring().getIntervalCount(), 1L)
                 && "licensed".equals(price.getRecurring().getUsageType());
@@ -290,11 +324,16 @@ public class StripeHandoverFirstInvoiceGateway {
     private static Quote preview(QuoteRequest request, Subscription old) throws StripeException {
         requireCleanCustomer(request);
         var monthlyPrice = Price.retrieve(request.monthlyPriceId());
-        var taxRates = requireOldPlan(request, old, monthlyPrice);
+        require("inclusive".equals(monthlyPrice.getTaxBehavior()) || "exclusive".equals(monthlyPrice.getTaxBehavior()));
+        boolean inclusive = "inclusive".equals(monthlyPrice.getTaxBehavior());
+        var taxBehavior = inclusive ? TaxBehavior.INCLUSIVE : TaxBehavior.EXCLUSIVE;
+        var taxRates = requireOldPlan(request, old, monthlyPrice, taxBehavior);
+        long initialUnitJpy = inclusive ? request.firstAmountJpy() : monthlyPrice.getUnitAmount();
         var item = InvoiceCreatePreviewParams.InvoiceItem.builder()
                 .setPriceData(InvoiceCreatePreviewParams.InvoiceItem.PriceData.builder()
-                        .setProduct(monthlyPrice.getProduct()).setCurrency(JPY).setUnitAmount(request.firstAmountJpy())
-                        .setTaxBehavior(InvoiceCreatePreviewParams.InvoiceItem.PriceData.TaxBehavior.INCLUSIVE).build())
+                        .setProduct(monthlyPrice.getProduct()).setCurrency(JPY).setUnitAmount(initialUnitJpy)
+                        .setTaxBehavior(inclusive ? InvoiceCreatePreviewParams.InvoiceItem.PriceData.TaxBehavior.INCLUSIVE
+                                : InvoiceCreatePreviewParams.InvoiceItem.PriceData.TaxBehavior.EXCLUSIVE).build())
                 .setQuantity(1L).addAllTaxRate(taxRates).build();
         var invoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setCustomer(request.customerId())
                 .addInvoiceItem(item).build());
@@ -306,13 +345,13 @@ public class StripeHandoverFirstInvoiceGateway {
         taxRates.forEach(rate -> taxes.put(rate, 0L));
         for (var tax : invoice.getTotalTaxAmounts()) {
             require(taxes.containsKey(tax.getTaxRate()) && tax.getAmount() != null && tax.getAmount() >= 0
-                    && Boolean.TRUE.equals(tax.getInclusive()));
+                    && Objects.equals(tax.getInclusive(), inclusive));
             taxes.merge(tax.getTaxRate(), tax.getAmount(), Math::addExact);
         }
         long totalTax = taxes.values().stream().mapToLong(Long::longValue).sum();
         require(totalTax <= request.firstAmountJpy()
                 && Objects.equals(invoice.getTotalExcludingTax(), request.firstAmountJpy() - totalTax));
-        return new Quote(request, monthlyPrice.getProduct(), taxes);
+        return new Quote(request, monthlyPrice.getProduct(), taxes, taxBehavior);
     }
 
     private static void requireChargeableAmounts(QuoteRequest request) {
@@ -325,11 +364,13 @@ public class StripeHandoverFirstInvoiceGateway {
     static SubscriptionCreateParams subscriptionParams(ApprovedCharge command) {
         var quote = command.quote();
         var request = quote.request();
-        var taxRates = quote.inclusiveTaxes().keySet().stream().sorted().toList();
+        boolean inclusive = quote.taxBehavior() == TaxBehavior.INCLUSIVE;
+        var taxRates = quote.taxAmounts().keySet().stream().sorted().toList();
         var first = SubscriptionCreateParams.AddInvoiceItem.builder()
                 .setPriceData(SubscriptionCreateParams.AddInvoiceItem.PriceData.builder()
-                        .setProduct(quote.productId()).setCurrency(JPY).setUnitAmount(request.firstAmountJpy())
-                        .setTaxBehavior(SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.INCLUSIVE).build())
+                        .setProduct(quote.productId()).setCurrency(JPY).setUnitAmount(quote.initialUnitJpy())
+                        .setTaxBehavior(inclusive ? SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.INCLUSIVE
+                                : SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.EXCLUSIVE).build())
                 .setQuantity(1L).addAllTaxRate(taxRates).build();
         return SubscriptionCreateParams.builder().setCustomer(request.customerId())
                 .setDefaultPaymentMethod(request.paymentMethodId()).setOffSession(true)
@@ -356,7 +397,7 @@ public class StripeHandoverFirstInvoiceGateway {
                 r.customerId(), r.paymentMethodId(), command.approvalId().toString(), command.handoverId().toString(),
                 command.contractId().toString(), quote.productId(), r.monthlyPriceId(), r.firstAmountJpy(),
                 r.monthlyAmountJpy(), r.oldPeriodEnd().getEpochSecond(), r.nextPeriodStart().getEpochSecond(),
-                quote.inclusiveTaxes());
+                quote.taxAmounts(), quote.taxBehavior() == TaxBehavior.INCLUSIVE);
         return StripeHandoverFirstInvoiceEvidence.read(terms)
                 .map(evidence -> new CollectionResult(Status.PAID, new Settlement(subscriptionId, evidence.invoiceId(),
                         evidence.paymentIntentId(), Instant.ofEpochSecond(evidence.paidAt()))))

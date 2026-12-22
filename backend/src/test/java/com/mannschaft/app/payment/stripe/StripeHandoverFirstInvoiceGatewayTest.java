@@ -5,6 +5,7 @@ import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.Appro
 import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.Quote;
 import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.QuoteRequest;
 import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.Status;
+import com.mannschaft.app.payment.stripe.StripeHandoverFirstInvoiceGateway.TaxBehavior;
 import com.stripe.model.Customer;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceItem;
@@ -70,6 +71,25 @@ class StripeHandoverFirstInvoiceGatewayTest {
         });
         assertThat(params.getMetadata()).isEqualTo(Map.of("billingHandoverCardAttemptId", APPROVAL.toString(),
                 "handoverRequestId", HANDOVER.toString(), "billingContractId", CONTRACT.toString()));
+    }
+
+    @Test
+    void 外税の初回請求には確認済みのStripe税率と税抜額を渡す() {
+        var request = new QuoteRequest(REGISTRATION, "sub_old", "cus_dedicated", "pm_approved",
+                "price_monthly", 1100L, 1100L, OLD_END, NEXT_START);
+        var quote = new Quote(request, "prod_plan", Map.of("txr_vat", 100L), TaxBehavior.EXCLUSIVE);
+        var params = StripeHandoverFirstInvoiceGateway.subscriptionParams(
+                new ApprovedCharge(APPROVAL, HANDOVER, CONTRACT, quote));
+
+        assertThat(params.getAddInvoiceItems()).singleElement().satisfies(item -> {
+            assertThat(item.getTaxRates()).isEqualTo(List.of("txr_vat"));
+            assertThat(item.getPriceData().getUnitAmount()).isEqualTo(1000L);
+            assertThat(item.getPriceData().getTaxBehavior())
+                    .isEqualTo(SubscriptionCreateParams.AddInvoiceItem.PriceData.TaxBehavior.EXCLUSIVE);
+        });
+        assertThat(params.getDefaultTaxRates()).isEqualTo(List.of("txr_vat"));
+        assertThatThrownBy(() -> new Quote(request, "prod_plan", Map.of(), TaxBehavior.EXCLUSIVE))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

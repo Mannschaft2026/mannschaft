@@ -46,6 +46,7 @@ class StripeHandoverFirstInvoiceEvidenceTest {
     private static final String SUBSCRIPTION = """
             {"id":"sub_next","customer":"cus_next","default_payment_method":"pm_approved",
              "collection_method":"charge_automatically","status":"trialing",
+             "default_tax_rates":[{"id":"txr_vat","inclusive":true}],
              "trial_start":%d,"current_period_start":%d,"trial_end":%d,"current_period_end":%d,"billing_cycle_anchor":%d,
              "metadata":{"billingHandoverCardAttemptId":"approval","handoverRequestId":"handover",
                          "billingContractId":"contract"},
@@ -101,6 +102,45 @@ class StripeHandoverFirstInvoiceEvidenceTest {
 
         var actual = StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(TERMS, subscription,
                 decode(INVOICE, Invoice.class), decode(INTENT, PaymentIntent.class), decode(CHARGE, Charge.class));
+        assertThat(actual).isEqualTo(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice(
+                "in_first", "pi_first", FIRST_AT));
+    }
+
+    @Test
+    void 確認済みの外税率では税抜明細と税込決済を別々に照合する() {
+        var terms = new StripeHandoverFirstInvoiceEvidence.Terms(
+                "sub_next", "sub_old", "cus_next", "pm_approved", "approval", "handover", "contract",
+                "prod_plan", "price_monthly", 1100L, 1100L, OLD_END, NEXT_AT, Map.of("txr_vat", 100L), false);
+        var subscription = object(SUBSCRIPTION);
+        change(subscription, "items.data.0.price.unit_amount", "1000");
+        change(subscription, "items.data.0.price.tax_behavior", "\"exclusive\"");
+        change(subscription, "default_tax_rates.0.inclusive", "false");
+
+        var invoice = object(INVOICE);
+        for (String field : List.of("amount_due", "amount_paid", "total")) {
+            change(invoice, field, "1100");
+        }
+        for (String field : List.of("subtotal", "total_excluding_tax", "lines.data.0.amount",
+                "lines.data.0.price.unit_amount", "lines.data.1.price.unit_amount")) {
+            change(invoice, field, "1000");
+        }
+        for (String field : List.of("total_tax_amounts.0.inclusive", "lines.data.0.tax_amounts.0.inclusive",
+                "lines.data.1.tax_amounts.0.inclusive")) {
+            change(invoice, field, "false");
+        }
+        change(invoice, "total_tax_amounts.0.amount", "100");
+        change(invoice, "lines.data.0.tax_amounts.0.amount", "100");
+        change(invoice, "lines.data.0.price.tax_behavior", "\"exclusive\"");
+        change(invoice, "lines.data.1.price.tax_behavior", "\"exclusive\"");
+        var intent = decode(INTENT, PaymentIntent.class);
+        intent.setAmount(1100L);
+        intent.setAmountReceived(1100L);
+        var charge = decode(CHARGE, Charge.class);
+        charge.setAmount(1100L);
+        charge.setAmountCaptured(1100L);
+
+        var actual = StripeHandoverFirstInvoiceEvidence.requirePaidInvoice(terms,
+                decode(subscription.toString(), Subscription.class), decode(invoice.toString(), Invoice.class), intent, charge);
         assertThat(actual).isEqualTo(new StripeHandoverFirstInvoiceEvidence.VerifiedInvoice(
                 "in_first", "pi_first", FIRST_AT));
     }

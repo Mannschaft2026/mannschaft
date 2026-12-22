@@ -25,7 +25,6 @@ final class StripeHandoverFirstInvoiceEvidence {
     private static final String AUTO_CHARGE = "charge_automatically";
     private static final String FIRST_INVOICE = "subscription_create";
     private static final String JPY = "jpy";
-    private static final String INCLUSIVE = "inclusive";
 
     private StripeHandoverFirstInvoiceEvidence() {
     }
@@ -33,7 +32,7 @@ final class StripeHandoverFirstInvoiceEvidence {
     record Terms(String subscriptionId, String oldSubscriptionId, String customerId, String paymentMethodId,
                  String approvalId, String handoverId, String contractId, String productId, String monthlyPriceId,
                  long firstAmountJpy, long monthlyAmountJpy, long oldPeriodEnd, long nextPeriodStart,
-                 Map<String, Long> inclusiveTaxes) {
+                 Map<String, Long> taxAmounts, boolean taxInclusive) {
         Terms {
             if (List.of(subscriptionId, oldSubscriptionId, customerId, paymentMethodId, approvalId, handoverId, contractId,
                     productId, monthlyPriceId).stream().anyMatch(String::isBlank)
@@ -41,7 +40,20 @@ final class StripeHandoverFirstInvoiceEvidence {
                     || firstAmountJpy <= 0 || monthlyAmountJpy <= 0 || oldPeriodEnd >= nextPeriodStart) {
                 throw new IllegalArgumentException("引継ぎの初回請求の照合条件が不正です");
             }
-            inclusiveTaxes = Map.copyOf(inclusiveTaxes);
+            taxAmounts = Map.copyOf(taxAmounts);
+        }
+
+        Terms(String subscriptionId, String oldSubscriptionId, String customerId, String paymentMethodId,
+              String approvalId, String handoverId, String contractId, String productId, String monthlyPriceId,
+              long firstAmountJpy, long monthlyAmountJpy, long oldPeriodEnd, long nextPeriodStart,
+              Map<String, Long> taxAmounts) {
+            this(subscriptionId, oldSubscriptionId, customerId, paymentMethodId, approvalId, handoverId, contractId,
+                    productId, monthlyPriceId, firstAmountJpy, monthlyAmountJpy, oldPeriodEnd, nextPeriodStart,
+                    taxAmounts, true);
+        }
+
+        long unitAmountJpy(long grossAmountJpy) {
+            return taxInclusive ? grossAmountJpy : grossAmountJpy - taxAmounts.values().stream().reduce(0L, Math::addExact);
         }
     }
 
@@ -121,11 +133,15 @@ final class StripeHandoverFirstInvoiceEvidence {
         var recurring = items.getData().getFirst();
         require(Objects.equals(recurring.getQuantity(), 1L));
         requireMonthlyPrice(terms, recurring.getPrice());
+        var rates = subscription.getDefaultTaxRates();
+        var rateIds = rates == null ? List.<String>of() : rates.stream().map(rate -> rate.getId()).distinct().toList();
+        require(rateIds.size() == terms.taxAmounts().size() && terms.taxAmounts().keySet().containsAll(rateIds));
         return start;
     }
 
     private static void requireInvoice(Terms terms, Invoice invoice, long trialStart) {
         long amount = terms.firstAmountJpy();
+        long unitAmount = terms.unitAmountJpy(amount);
         require(present(invoice.getId()) && present(invoice.getInvoicePdf()) && present(invoice.getNumber())
                 && terms.subscriptionId().equals(invoice.getSubscription())
                 && terms.customerId().equals(invoice.getCustomer())
@@ -137,7 +153,7 @@ final class StripeHandoverFirstInvoiceEvidence {
                 && Objects.equals(invoice.getPostPaymentCreditNotesAmount(), 0L)
                 && Objects.equals(invoice.getAmountRemaining(), 0L) && Objects.equals(invoice.getAmountDue(), amount)
                 && Objects.equals(invoice.getAmountPaid(), amount) && Objects.equals(invoice.getTotal(), amount)
-                && Objects.equals(invoice.getSubtotal(), amount)
+                && Objects.equals(invoice.getSubtotal(), unitAmount)
                 && (invoice.getDefaultPaymentMethod() == null
                         || terms.paymentMethodId().equals(invoice.getDefaultPaymentMethod())));
         var transitions = invoice.getStatusTransitions();
@@ -165,8 +181,8 @@ final class StripeHandoverFirstInvoiceEvidence {
             }
         }
         require(initial != null && recurring != null
-                && Objects.equals(initial.getAmount(), amount) && Objects.equals(recurring.getAmount(), 0L));
-        requirePrice(initial.getPrice(), terms.productId(), amount);
+                && Objects.equals(initial.getAmount(), unitAmount) && Objects.equals(recurring.getAmount(), 0L));
+        requirePrice(initial.getPrice(), terms, unitAmount);
         require(initial.getPrice().getRecurring() == null && "one_time".equals(initial.getPrice().getType()));
         requireMonthlyPrice(terms, recurring.getPrice());
         requireTaxes(terms, invoice, initial, recurring);
@@ -178,15 +194,16 @@ final class StripeHandoverFirstInvoiceEvidence {
         require(invoice.getTotalTaxAmounts() != null && initial.getTaxAmounts() != null
                 && recurring.getTaxAmounts() != null);
         for (var tax : invoice.getTotalTaxAmounts()) {
-            addTax(invoiceTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive());
+            addTax(invoiceTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive(), terms.taxInclusive());
         }
         for (var tax : initial.getTaxAmounts()) {
-            addTax(initialTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive());
+            addTax(initialTaxes, tax.getTaxRate(), tax.getAmount(), tax.getInclusive(), terms.taxInclusive());
         }
         for (var tax : recurring.getTaxAmounts()) {
-            require(Objects.equals(tax.getAmount(), 0L) && Boolean.TRUE.equals(tax.getInclusive()));
+            require(Objects.equals(tax.getAmount(), 0L) && Objects.equals(tax.getInclusive(), terms.taxInclusive())
+                    && terms.taxAmounts().containsKey(tax.getTaxRate()));
         }
-        var approvedTaxes = new HashMap<>(terms.inclusiveTaxes());
+        var approvedTaxes = new HashMap<>(terms.taxAmounts());
         approvedTaxes.values().removeIf(amount -> amount == 0L);
         require(invoiceTaxes.equals(approvedTaxes) && initialTaxes.equals(approvedTaxes));
         long taxJpy = invoiceTaxes.values().stream().mapToLong(Long::longValue).sum();
@@ -194,24 +211,25 @@ final class StripeHandoverFirstInvoiceEvidence {
                 && Objects.equals(invoice.getTotalExcludingTax(), terms.firstAmountJpy() - taxJpy));
     }
 
-    private static void addTax(Map<String, Long> taxes, String rateId, Long amount, Boolean inclusive) {
-        require(present(rateId) && amount != null && amount >= 0 && Boolean.TRUE.equals(inclusive));
+    private static void addTax(Map<String, Long> taxes, String rateId, Long amount,
+                               Boolean inclusive, boolean expectedInclusive) {
+        require(present(rateId) && amount != null && amount >= 0 && Objects.equals(inclusive, expectedInclusive));
         if (amount > 0) {
             taxes.merge(rateId, amount, Math::addExact);
         }
     }
 
     private static void requireMonthlyPrice(Terms terms, Price price) {
-        requirePrice(price, terms.productId(), terms.monthlyAmountJpy());
+        requirePrice(price, terms, terms.unitAmountJpy(terms.monthlyAmountJpy()));
         require(terms.monthlyPriceId().equals(price.getId())
                 && price.getRecurring() != null && "month".equals(price.getRecurring().getInterval())
                 && Objects.equals(price.getRecurring().getIntervalCount(), 1L));
     }
 
-    private static void requirePrice(Price price, String productId, long amountJpy) {
-        require(price != null && present(price.getId()) && productId.equals(price.getProduct())
+    private static void requirePrice(Price price, Terms terms, long amountJpy) {
+        require(price != null && present(price.getId()) && terms.productId().equals(price.getProduct())
                 && JPY.equals(price.getCurrency()) && Objects.equals(price.getUnitAmount(), amountJpy)
-                && INCLUSIVE.equals(price.getTaxBehavior()));
+                && (terms.taxInclusive() ? "inclusive" : "exclusive").equals(price.getTaxBehavior()));
     }
 
     private static VerifiedInvoice verifyPayment(Terms terms, Invoice invoice, PaymentIntent intent, Charge charge) {
