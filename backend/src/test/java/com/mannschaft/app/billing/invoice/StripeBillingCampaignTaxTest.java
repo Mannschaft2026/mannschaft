@@ -95,8 +95,13 @@ class StripeBillingCampaignTaxTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ok", "rate", "product", "state", "currency", "amount", "owner"})
-    void 確定購入の税参照と所有者と金額が一致した場合だけ税を補完する(String mismatch) {
+    @ValueSource(strings = {"ok", "rate", "product", "state", "currency", "amount", "owner",
+            "inclusive-ok", "inclusive-rate", "inclusive-product", "inclusive-state", "inclusive-currency",
+            "inclusive-amount", "inclusive-owner", "inclusive-foreign-currency", "inclusive-negative",
+            "inclusive-incomplete", "inclusive-ordinary", "inclusive-multiple", "inclusive-line", "inclusive-net"})
+    void 確定購入の税参照と所有者と金額が一致した場合だけ税を補完する(String mismatch) throws Exception {
+        boolean inclusive = mismatch.startsWith("inclusive-");
+        if (inclusive) mismatch = mismatch.substring("inclusive-".length());
         UUID customerId = UUID.randomUUID(), contractId = UUID.randomUUID();
         var customer = BillingCustomerEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(7L)
                 .pspCustomerRef("cus_fixture").status("ACTIVE").build();
@@ -108,31 +113,54 @@ class StripeBillingCampaignTaxTest {
         String snapshot = """
             {"customer":"cus_fixture","taxName":"Consumption tax","taxBps":1000,
              "terms":{"product":"prod_fixture","price":"price_monthly","taxRate":"txr_fixture","inclusive":false},
-             "first":{"base":323,"discount":65,"tax":26,"total":284,"currency":"jpy"}}
+             "first":{"base":323,"discount":65,"tax":26,"net":258,"total":284,"currency":"jpy"}}
             """;
+        String event = EVENT;
+        if (inclusive) {
+            snapshot = snapshot.replace("323", "488").replace("65", "98").replace("26", "35")
+                    .replace("284", "390").replace("258", "355").replace("\"inclusive\":false", "\"inclusive\":true");
+            event = event.replace("323", "488").replace("65", "98").replace("26", "35")
+                    .replace("284", "390").replace("exclusive", "inclusive");
+        }
+        if ("foreign-currency".equals(mismatch)) event = event.replace("jpy", "usd");
+        if ("negative".equals(mismatch)) event = event.replace("\"amount\":488", "\"amount\":-1");
+        if ("incomplete".equals(mismatch)) event = event.replace("\"has_more\":false", "\"has_more\":true");
+        if ("line".equals(mismatch)) event = event.replace("\"amount\":488", "\"amount\":489");
+        if ("net".equals(mismatch)) snapshot = snapshot.replace("\"net\":355", "\"net\":356");
+        if ("multiple".equals(mismatch)) {
+            var root = objectMapper.readTree(event);
+            var lines = (com.fasterxml.jackson.databind.node.ArrayNode) root.path("data").path("object").path("lines").path("data");
+            lines.add(lines.get(0).deepCopy());
+            event = objectMapper.writeValueAsString(root);
+        }
         if ("rate".equals(mismatch)) snapshot = snapshot.replace("txr_fixture", "txr_other");
         if ("product".equals(mismatch)) snapshot = snapshot.replace("prod_fixture", "prod_other");
         var purchase = CampaignPurchaseEntity.builder().contractId(contractId).scopeKind("USER").scopeId(7L)
                 .productKind("PLAN").productKey("FULL").stripeInvoiceId("in_fixture")
                 .status("state".equals(mismatch) ? "CONFIRMED" : "APPLIED")
                 .currency("currency".equals(mismatch) ? "usd" : "jpy")
-                .expectedAmount("amount".equals(mismatch) ? 285 : 284).quoteSnapshot(snapshot).build();
-        when(campaignPurchaseRepository.findByStripeInvoiceId("in_fixture")).thenReturn(Optional.of(purchase));
-        when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull("cus_fixture"))
+                .expectedAmount((inclusive ? 390 : 284) + ("amount".equals(mismatch) ? 1 : 0)).quoteSnapshot(snapshot).build();
+        lenient().when(campaignPurchaseRepository.findByStripeInvoiceId("in_fixture"))
+                .thenReturn("ordinary".equals(mismatch) ? Optional.empty() : Optional.of(purchase));
+        lenient().when(billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull("cus_fixture"))
                 .thenReturn(Optional.of(customer));
         lenient().when(billingContractRepository.findByIdAndDeletedAtIsNull(contractId)).thenReturn(Optional.of(contract));
         var owner = new BillingInvoiceOwner(customerId, contractId, EntitlementScopeKind.USER, 7L, null);
-        var invoice = parser.parseInvoice(EVENT).orElseThrow();
+        var invoice = parser.parseInvoice(event).orElseThrow();
         if ("ok".equals(mismatch)) {
             when(invoiceRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
             service.project(invoice, owner, "invoice.paid", 1L);
             var captor = ArgumentCaptor.forClass(BillingInvoiceEntity.class);
             verify(invoiceRepository).saveAndFlush(captor.capture());
-            assertThat(captor.getValue().getTaxAmount()).isEqualTo(26);
-            assertThat(captor.getValue().getTotalAmount()).isEqualTo(284);
+            assertThat(captor.getValue().getSubtotalAmount()).isEqualTo(inclusive ? 488 : 323);
+            assertThat(captor.getValue().getDiscountAmount()).isEqualTo(inclusive ? 98 : 65);
+            assertThat(captor.getValue().getTaxAmount()).isEqualTo(inclusive ? 35 : 26);
+            assertThat(captor.getValue().getTotalAmount()).isEqualTo(inclusive ? 390 : 284);
             verify(invoiceLineRepository).saveAllAndFlush(argThat(rows -> {
                 var saved = rows.iterator().next();
-                return saved.getTaxAmount() == 26 && saved.getTaxRateBasisPoints() == 1000
+                return saved.getTaxAmount() == (inclusive ? 35 : 26) && saved.getTaxRateBasisPoints() == 1000
+                        && saved.getAmountIncludingTax() == (inclusive ? 390 : 284)
+                        && saved.getAmountExcludingTax() == (inclusive ? 355 : 323)
                         && "Consumption tax".equals(saved.getTaxNameSnapshot())
                         && "price_initial".equals(saved.getStripePriceRef());
             }));
