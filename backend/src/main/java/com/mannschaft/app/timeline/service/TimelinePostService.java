@@ -149,7 +149,7 @@ public class TimelinePostService {
      * {@link #getReplies}）・書き込み経路（リプライ/リポストの参照先検証）が共有する唯一の述語。
      */
     private final TimelinePostVisibilityAccessGuard postVisibilityGuard;
-    /** 投稿の更新・削除・ピン留め切替の管理操作ゲート（本人 or TEAM/ORGANIZATION スコープの ADMIN+）。 */
+    /** 投稿の編集・削除・ピン留め切替の資格判定（CMP-261216-0924。見えない投稿の 404 は Controller が先に判定する）。 */
     private final TimelinePostAccessGuard postAccessGuard;
     /**
      * 配下配信（delivery_scope）の到達範囲を求める唯一の正準実装。マイフィード・ユーザー投稿一覧・
@@ -211,9 +211,20 @@ public class TimelinePostService {
         // 委譲追跡（MAX_DELEGATION_DEPTH = 2）で accessControlService の呼び出しが
         // 3 ホップ目に沈み検出されなくなる。番人に見える位置を保つため、ここは
         // checkScopeWriteAccess を直接呼ぶ形にフラット化している。
-        if (parseScopeType(req.getScopeTypeOrDefault()) != PostScopeType.VILLAGE) {
+        //
+        // 返信（parentId 指定）は申告スコープでは判定しない（CMP-261216-0922 AC-3）。返信は親投稿のスコープを
+        // 継承して保存されるため、申告値（省略時 PUBLIC）で判定すると、省略・偽装で判定を外したり、
+        // 親のスコープでは資格がある SUPPORTER や配下配信の受信者を誤って弾いたりする。返信の資格は
+        // doCreatePost の requireReplyableParent が親投稿の可視性（見えなければ不在と同じ 404）で判定する。
+        if (req.getParentId() == null && parseScopeType(req.getScopeTypeOrDefault()) != PostScopeType.VILLAGE) {
             checkScopeWriteAccess(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
-            checkCanCreateInManagedScope(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
+            // TEAM・ORGANIZATION の新規投稿は MEMBER 以上（マスター裁定 D1。SUPPORTER・GUEST は不可）
+            if (isTeamOrOrganization(req.getScopeTypeOrDefault())
+                    && !accessControlService.isAdminOrAbove(userId, resolvedScopeId, req.getScopeTypeOrDefault())
+                    && !"MEMBER".equals(accessControlService.resolveEffectiveRoleName(
+                            userId, resolvedScopeId, req.getScopeTypeOrDefault()))) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
         }
         // 配下配信（CHILDREN / DESCENDANTS）の送信権限ゲート。
         //
@@ -484,21 +495,8 @@ public class TimelinePostService {
         }
     }
 
-    private void checkCanCreateInManagedScope(String scopeType, Long scopeId, Long userId) {
-        if (!("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))) {
-            return;
-        }
-        if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
-            return;
-        }
-        String roleName = accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType);
-        if ("MEMBER".equals(roleName)
-                && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_POSTS")) {
-            return;
-        }
-        if ("MEMBER".equals(roleName)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
+    private static boolean isTeamOrOrganization(String scopeType) {
+        return "TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType);
     }
 
     /**
@@ -755,9 +753,11 @@ public class TimelinePostService {
     /**
      * 投稿を更新する。編集履歴を記録する。
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 更新できる（{@link TimelinePostAccessGuard#checkCanManage}）。それ以外は
-     * {@link TimelineErrorCode#NOT_POST_OWNER}。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D3・D5）</b>: 編集は投稿者本人だけ（MANAGE_POSTS は不要。
+     * TEAM/ORGANIZATION では在籍を要し、HIDDEN は本人でも不可）。ADMIN・DEPUTY_ADMIN も他人の投稿は編集できない
+     * （{@link TimelinePostAccessGuard#checkCanEdit}。違反は {@link TimelineErrorCode#NOT_POST_OWNER}）。
+     * 見えない投稿を不在と同じ 404 にする判定は、Controller がトランザクションの外で先に行う
+     * （{@link TimelinePostAccessGuard#requireReachableForManagement}）。</p>
      *
      * @param postId 投稿ID
      * @param req    更新リクエスト
@@ -795,8 +795,10 @@ public class TimelinePostService {
      * <p><b>F13 Phase 4-γ</b>: 論理削除完了後に添付ファイル（IMAGE / VIDEO_FILE）の
      * 使用量を {@link StorageQuotaService#recordDeletion} で減算する。</p>
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 削除できる（{@link TimelinePostAccessGuard#checkCanManage}）。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D2・D3）</b>: 投稿者本人（所属を外れていても）、または
+     * TEAM/ORGANIZATION の在籍する ADMIN・MANAGE_POSTS 付き DEPUTY_ADMIN が削除できる
+     * （{@link TimelinePostAccessGuard#checkCanDelete}）。見えない投稿の 404 は
+     * {@link TimelinePostAccessGuard#requireReachableForManagement} が先に判定する。</p>
      *
      * @param postId 投稿ID
      * @param userId ユーザーID
@@ -804,7 +806,7 @@ public class TimelinePostService {
     @Transactional
     public void deletePost(Long postId, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
-        postAccessGuard.checkCanManage(userId, post);
+        postAccessGuard.checkCanDelete(userId, post);
         // F06.4.1: 努力由来の投稿の通常の削除は禁止（取消 API へ誘導する。管理できる者にだけ返す）
         effortOperationGuard.rejectIfEffortSource(postId);
 
@@ -1578,8 +1580,9 @@ public class TimelinePostService {
     /**
      * 投稿のピン留め状態を切り替える。
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 切り替えできる（{@link TimelinePostAccessGuard#checkCanManage}）。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D2）</b>: TEAM/ORGANIZATION は在籍する ADMIN・MANAGE_POSTS 付き
+     * DEPUTY_ADMIN だけが切り替えできる（本人のピン留めは廃止。{@link TimelinePostAccessGuard#checkCanPin}）。
+     * 見えない投稿の 404 は {@link TimelinePostAccessGuard#requireReachableForManagement} が先に判定する。</p>
      *
      * @param postId 投稿ID
      * @param pinned ピン留めするかどうか
@@ -1589,7 +1592,7 @@ public class TimelinePostService {
     @Transactional
     public PostResponse togglePin(Long postId, boolean pinned, Long userId) {
         TimelinePostEntity post = findPostOrThrow(postId);
-        postAccessGuard.checkCanManage(userId, post);
+        postAccessGuard.checkCanPin(userId, post);
         // F06.4.1: 努力由来の投稿のピン留めは禁止（管理できる者にだけ返す）
         effortOperationGuard.rejectIfEffortSource(postId);
 

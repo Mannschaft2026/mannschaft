@@ -160,6 +160,19 @@ class TimelinePostServiceTest {
                 .thenReturn(new TimelineDeliveryScopeResolver.Reach(List.of(), List.of()));
     }
 
+    /**
+     * CMP-261216-0922: TEAM・ORGANIZATION の新規投稿は MEMBER 以上を要する（裁定 D1）。所属の確認だけを主題にする
+     * 既存の試験が実効ロール未設定（null＝無資格）で落ちないよう、既定の実効ロールを MEMBER とする。
+     * SUPPORTER などを確かめる試験は個別にスタブで上書きする。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void stubEffectiveRoleAsMember() {
+        org.mockito.Mockito.lenient().when(accessControlService.resolveEffectiveRoleName(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn("MEMBER");
+    }
+
     private static final Long POST_ID = 1L;
     private static final Long USER_ID = 100L;
     private static final Long OTHER_USER_ID = 200L;
@@ -447,16 +460,36 @@ class TimelinePostServiceTest {
         }
 
         @Test
-        void teamMemberWithoutManagePostsCannotCreate() {
+        @DisplayName("CMP-261216-0922 AC-2: TEAM の SUPPORTER は新規投稿できない（MEMBER 以上が必要）")
+        void teamSupporterCannotCreate() {
+            // 裁定 D1 で「MEMBER は MANAGE_POSTS なしで投稿可・SUPPORTER/GUEST は不可」に改めたため、旧試験
+            // （MEMBER は MANAGE_POSTS が無いと投稿不可）を SUPPORTER 拒否の試験へ書き換えた。
+            CreatePostRequest req = new CreatePostRequest("test", "TEAM", 10L,
+                    "USER", null, null, null, null, null, null);
+            given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(false);
+            given(accessControlService.resolveEffectiveRoleName(USER_ID, 10L, "TEAM")).willReturn("SUPPORTER");
+
+            assertThatThrownBy(() -> timelinePostService.createPost(req, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+            verify(postRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261216-0922 AC-1: TEAM の MEMBER は MANAGE_POSTS なしで新規投稿できる")
+        void teamMemberWithoutManagePostsCanCreate() {
             CreatePostRequest req = new CreatePostRequest("test", "TEAM", 10L,
                     "USER", null, null, null, null, null, null);
             given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(false);
             given(accessControlService.resolveEffectiveRoleName(USER_ID, 10L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 10L, "TEAM", "MANAGE_POSTS")).willReturn(false);
+            given(postRepository.save(any(TimelinePostEntity.class))).willReturn(createPost());
+            given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(createPostResponse());
 
-            assertThatThrownBy(() -> timelinePostService.createPost(req, USER_ID))
-                    .isInstanceOf(BusinessException.class);
-            verify(postRepository, never()).save(any());
+            timelinePostService.createPost(req, USER_ID);
+
+            verify(postRepository).save(any(TimelinePostEntity.class));
+            verify(accessControlService, never()).hasPermission(any(), any(), any(), any());
         }
 
         @Test
@@ -1428,7 +1461,7 @@ class TimelinePostServiceTest {
             // 認可根治 Wave7: 所有者判定は TimelinePostAccessGuard へ委譲される（先にスローするため
             // attachmentRepository は呼ばれない）
             org.mockito.BDDMockito.willThrow(new BusinessException(TimelineErrorCode.NOT_POST_OWNER))
-                    .given(postAccessGuard).checkCanManage(OTHER_USER_ID, post);
+                    .given(postAccessGuard).checkCanDelete(OTHER_USER_ID, post);
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.deletePost(POST_ID, OTHER_USER_ID))
@@ -2703,7 +2736,7 @@ class TimelinePostServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(post));
             // 認可根治 Wave7: 所有者判定は TimelinePostAccessGuard へ委譲されるためスタブする
             org.mockito.BDDMockito.willThrow(new BusinessException(TimelineErrorCode.NOT_POST_OWNER))
-                    .given(postAccessGuard).checkCanManage(OTHER_USER_ID, post);
+                    .given(postAccessGuard).checkCanPin(OTHER_USER_ID, post);
 
             // when & then
             assertThatThrownBy(() -> timelinePostService.togglePin(POST_ID, true, OTHER_USER_ID))
