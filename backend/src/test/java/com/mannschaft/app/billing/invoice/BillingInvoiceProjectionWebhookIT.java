@@ -8,6 +8,8 @@ import com.mannschaft.app.payment.WebhookProcessStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +32,8 @@ import static org.mockito.BDDMockito.given;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("F20.1 PR5: invoice 投影 webhook IT（AC-1〜14）")
 class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT {
+    @Autowired private BillingInvoiceProjectionService projection;
+    @Autowired private TransactionTemplate transactionTemplate;
 
     /** 税抜の基本検体: 単価1,000円×数量10・税率10%・割引500円 → 税抜9,500 / 税額950 / 税込10,450。 */
     private String standardInvoice(String invoiceRef, String status) {
@@ -86,6 +90,13 @@ class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT 
         contract.setHandoverRequestId(UUID.randomUUID());
         contract.setStatus(ContractStatus.PENDING_HANDOVER);
         billingContractRepository.saveAndFlush(contract);
+        assertThat(projection.resolveKnownDedicatedOwner(BILLING_SUBSCRIPTION_REF, customerRef))
+                .as("Webhook のローカル所有者照合で専用契約を特定する")
+                .hasValueSatisfying(owner -> assertThat(owner.contractId()).isEqualTo(billingContractId));
+        var lockedVersion = transactionTemplate.execute(tx -> billingContractRepository.lockDedicatedInvoiceProjection(
+                billingContractId, billingCustomerId, customerRef, BILLING_SUBSCRIPTION_REF));
+        assertThat(lockedVersion)
+                .as("同じ専用契約に対して投影ロックを取得できる").isPresent();
 
         String line = StripeWebhookPayloadFixture.lineObject(
                 "il_dedicated_invoice_lock", "団体プラン", 1L, 3_000L, 0L, 273L, true, 1_000);
@@ -112,7 +123,12 @@ class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT 
             try {
                 var draft = pool.submit(() -> postSigned(
                         StripeWebhookPayloadFixture.event(draftEvent, "invoice.created", partialDraft)));
-                assertThat(draftRead.await(10, TimeUnit.SECONDS)).isTrue();
+                await().atMost(15, TimeUnit.SECONDS).until(() -> draftRead.getCount() == 0L || draft.isDone());
+                if (draft.isDone()) {
+                    var response = draft.get(1, TimeUnit.SECONDS).getResponse();
+                    throw new AssertionError("先行通知が投影前の待機に到達しないまま終了: HTTP " + response.getStatus()
+                            + ", processStatus=" + webhookEvent(draftEvent).map(event -> event.getProcessStatus().name()));
+                }
                 var paid = pool.submit(() -> postSigned(
                         StripeWebhookPayloadFixture.event(paidEvent, "invoice.paid", partialPaid)));
                 await().atMost(10, TimeUnit.SECONDS).until(() -> webhookEvent(paidEvent).isPresent());
