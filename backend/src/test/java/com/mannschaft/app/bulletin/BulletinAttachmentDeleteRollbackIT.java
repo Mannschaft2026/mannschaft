@@ -68,6 +68,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
                 .title("AC31").body("AC31").priority(Priority.INFO)
                 .readTrackingMode(ReadTrackingMode.COUNT_ONLY).build()).getId();
         threadIds.add(threadId);
+        BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", ownerId);
         doNothing().when(storageService).deleteAll(anyList());
     }
 
@@ -109,8 +110,8 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
         assertThat(usageLogCount()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM storage_acls WHERE owner_id = ? AND status = 'CLAIMED'",
                 Long.class, ownerId)).isEqualTo(1L);
-        assertThat(jdbc.queryForList("SELECT used_bytes FROM storage_subscriptions "
-                + "WHERE scope_type = 'PERSONAL' AND scope_id = ? AND used_bytes <> 0", ownerId)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions "
+                + "WHERE scope_type = 'PERSONAL' AND scope_id = ?", Long.class, ownerId)).isEqualTo(1048576L);
         verify(storageService, never()).deleteAll(anyList());
         verify(storageService, never()).delete(anyString());
     }

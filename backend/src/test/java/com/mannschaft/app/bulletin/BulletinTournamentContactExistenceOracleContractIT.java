@@ -268,6 +268,8 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
             if (!userIds.isEmpty()) {
                 jdbc.update("DELETE FROM storage_acls WHERE owner_id IN " + in(userIds));
                 jdbc.update("DELETE FROM storage_usage_logs WHERE actor_id IN " + in(userIds));
+                jdbc.update("DELETE FROM storage_subscriptions WHERE scope_type = 'PERSONAL' AND scope_id IN "
+                        + in(userIds));
             }
             for (Long id : tournamentIds) {
                 jdbc.update("DELETE FROM tournament_contact_space WHERE scope_type = 'TOURNAMENT' AND scope_id = ?", id);
@@ -1210,6 +1212,7 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
             BulletinAttachmentEntity attachment = attachmentRepository.findById(attachmentId).orElseThrow();
             StorageAclContentReference parent = new StorageAclContentReference("BULLETIN_THREAD",
                     String.valueOf(attachment.getTargetId()));
+            BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", ownerId);
             storageAclService.registerPending(attachment.getFileKey(), ownerId, scope, "image/png",
                     java.time.Duration.ofMinutes(5), parent);
             storageAclService.claimPending(attachment.getFileKey(), ownerId, scope, parent,

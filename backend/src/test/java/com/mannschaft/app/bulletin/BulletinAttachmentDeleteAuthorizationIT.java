@@ -37,6 +37,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -78,6 +79,7 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
     @Autowired private StorageAclService storageAclService;
     @Autowired private VillageRepository villageRepository;
     @Autowired private VillageMembershipRepository villageMembershipRepository;
+    @Autowired private JdbcTemplate jdbc;
     @PersistenceContext private EntityManager em;
 
     private Long teamId;
@@ -528,6 +530,15 @@ class BulletinAttachmentDeleteAuthorizationIT extends AbstractMySqlIntegrationTe
                 .createdBy(createdBy).build()).getId();
         StorageAclContentReference parent = new StorageAclContentReference("BULLETIN_THREAD",
                 String.valueOf(targetId));
+        String quotaType = scope.type().name();
+        boolean byScope = "TEAM".equals(quotaType) || "ORGANIZATION".equals(quotaType);
+        BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, byScope ? quotaType : "PERSONAL",
+                byScope ? Long.valueOf(scope.scopeKey()) : createdBy);
+        // PERSONAL 掲示板は所有者のスコープから使用量を引く
+        if ("PERSONAL".equals(quotaType)) {
+            BulletinThreadEntity target = threadRepository.findById(targetId).orElseThrow();
+            BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", target.getScopeId());
+        }
         storageAclService.registerPending(fileKey, createdBy, scope, "image/png", Duration.ofMinutes(5), parent);
         storageAclService.claimPending(fileKey, createdBy, scope, parent,
                 new StorageAclAttachmentBinding("BULLETIN_ATTACHMENT", String.valueOf(id)));
