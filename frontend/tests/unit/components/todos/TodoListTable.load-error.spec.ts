@@ -321,6 +321,25 @@ describe.each(['team', 'organization'] as const)('TodoListTable の取得失敗�
     })
   }
 
+  it('AC-6: 一括変更後の再取得が並び替えで置き換わっても、変更済みの行は選択から外れる', async () => {
+    const reload = deferred()
+    listTodos
+      .mockResolvedValueOnce(success())
+      .mockReturnValueOnce(reload.promise)
+      .mockResolvedValue(success())
+    const w = await mountTable(scopeType)
+    await bulkComplete(w)
+
+    w.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'PRIORITY')
+    await flush()
+    reload.resolve(success())
+    await flush()
+
+    expect(w.findComponent({ name: 'DataTable' }).props('selection')).toEqual([todoRows[1]])
+    expect(w.text()).toContain('1件選択中')
+    w.unmount()
+  })
+
   it('AC-4: 一括変更後の再取得が失敗したら、選択を復元しない', async () => {
     listTodos.mockResolvedValueOnce(success()).mockRejectedValue(httpError(500))
     const w = await mountTable(scopeType)
