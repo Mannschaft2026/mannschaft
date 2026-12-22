@@ -50,6 +50,7 @@ public class StripeHandoverCancellation {
         if ("canceled".equals(subscription.getStatus())) {
             return Objects.equals(subscription.getEndedAt(), expected) ? State.ENDED : State.DIFFERENT_PERIOD;
         }
+        if (!"active".equals(subscription.getStatus())) return State.DIFFERENT_PERIOD;
         if (subscription.getCancelAt() != null) {
             return Objects.equals(subscription.getCancelAt(), expected) ? State.SCHEDULED : State.DIFFERENT_PERIOD;
         }
