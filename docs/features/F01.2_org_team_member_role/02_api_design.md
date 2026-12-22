@@ -1708,6 +1708,14 @@ JSON は既存規約どおり camelCase、ページングなし。数値はす�
 | 公開範囲が PUBLIC 以外 | 403 `VISIBILITY_001`（公開範囲の詳細は教えない） |
 | `supporter_enabled` が OFF | 403 `MEMBERSHIP_SUPPORTER_DISABLED` |
 
+関所の後の判定（BE コミット 6743baa4 / 448d274c / c9174472 / 93d7e4ba）:
+
+- 取引は READ COMMITTED（別利用者どうしの自己登録のギャップロック・デッドロック回避）。
+- 関所の後に在籍を非ロック読みで再確認し、在籍済みなら 409 `SUPPORTER_002`（招待承諾との競合対策）。
+- 自動承認 OFF の重複判定は `uq_supporter_app (scope_type, scope_id, user_id)` と同じ単位で、ステータス不問。既存の申請（PENDING・REJECTED・APPROVED のいずれ）があれば 409 `SUPPORTER_001`。再申請の扱いは未決。
+- 申請の却下（`POST .../supporter-applications/{applicationId}/reject`）は申請者の users 行を先に `FOR UPDATE` で取り、自己登録と直列化する（ロック順 users → 申請）。応答の契約は変わらない。
+- SQL の増分（自己登録 1 件あたり）: チーム +1、組織 +3。
+
 承認・一括承認・招待承諾は従来の関所のみ（この関所は当てない）。OFF にしても、既存の PENDING・招待・サポーターは残り、開放中なら承認・却下・解除・承諾は従来どおりできる（C1''）。
 
 ### 変更 `GET /api/v1/{teams|organizations}/{slug}/supporter-applications`（一覧）
@@ -1716,6 +1724,7 @@ JSON は既存規約どおり camelCase、ページングなし。数値はす�
 - 並びは `created_at DESC, id DESC` に固定する（同じ日時がページの境目をまたいでも重複・欠落しない）。
 - 申請者の氏名・アバターは一括で取得する（N+1 を作らない）。
 - 存在しない slug の 404 は汎用の 404 になった（`ScopeSlugIdConverter`）。従来の個別コードではない。
+- **slug 解決の契約**: 存在しない slug は 404 `COMMON_005`（`ScopeSlugIdConverter`）。数値を指定した場合は内部 ID として解釈する。権限のない利用者が指定した場合と、存在しない内部 ID を指定した場合は、同じ 403 `COMMON_002`（存在を漏らさない）。
 
 ### FE（組織の公開範囲・supporterEnabled のスイッチ）
 

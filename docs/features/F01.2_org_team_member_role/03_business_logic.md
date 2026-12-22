@@ -1355,7 +1355,15 @@ WHERE o.archived_at IS NULL
 - ロック順: 申請者の `users`（`FOR UPDATE`）→ `teams` / `organizations`（`WHERE id = ? AND deleted_at IS NULL FOR SHARE`）→ 申請・在籍の書き込み。組織でも users を先に取る。判定はロックして読んだ値だけで行う。
 - 判定順: 不在 404（`TEAM_001`／`ORG_001`）→ アーカイブ 403 `VISIBILITY_001` → チームのメンバー限定 403 `TEAM_073` → PUBLIC 以外 403 `VISIBILITY_001` → OFF 403 `MEMBERSHIP_SUPPORTER_DISABLED`。
 - follow 全体の順は、閲覧検査 → 受け入れ検査 → 運営アカウント → 既存在籍 409 `SUPPORTER_002`（関所より前。在籍付きの GUEST も 409）→ 関所。
-- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本（チームは現行と同数、組織は 2 本増）。
+- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本。実測の増分は自己登録 1 件あたり チーム +1・組織 +3（下の追補の在籍の再確認を含む）。
+
+#### 自己登録の取引と競合の扱い（追補・BE コミット 6743baa4 / 448d274c / c9174472 / 93d7e4ba）
+
+- **分離レベル**: `SupporterService#follow` の取引は READ COMMITTED。users 行のロック待ちより前の snapshot を持ち越さず、在籍・申請の INSERT を妨げるギャップロックも取らない（別利用者どうしの自己登録が同じ隙間へ INSERT して互いに待つデッドロックの回避。`VillageMembershipSlotService` と同じ方式）。
+- **在籍の再確認**: 関所（users `FOR UPDATE` → スコープ行 `FOR SHARE`）の**後**に、在籍を**非ロック読み**で読み直し、在籍済みなら 409 `SUPPORTER_002`（招待承諾との競合対策。在籍と PENDING を併存させない）。冒頭の在籍判定は users ロックより前の読みなので、それだけでは招待承諾のコミットを見落とす。在籍行をロック読みしないのは、行が無いと REPEATABLE READ ではギャップロックを取るため。この方式は、在籍を作る全経路（招待承諾・参加申請承認・承認・自己登録）が先に同じ users 行を `FOR UPDATE` で取ることを前提とする（取らない新経路を足すと破れる）。
+- **自動承認 OFF の重複判定**: 一意制約 `uq_supporter_app (scope_type, scope_id, user_id)` と同じ単位で、**ステータス不問**で既存の申請があれば 409 `SUPPORTER_001`。PENDING に限らず、REJECTED・APPROVED の行が残っている場合も 409（INSERT の一意制約違反による 500 を避ける）。却下後・承認後の解除の利用者の**再申請の扱いは未決**（台帳に別行。当面は再申請できない）。
+- **却下（reject）のロック順**: 申請者の users 行を先に `FOR UPDATE` で取ってから申請を更新する（`MembersOnlyTeamEntryGuard#lockUsersInIdOrder`）。ロック順は users → 申請で、自己登録・承認と同じ。自己登録が users を握った後に却下が PENDING → REJECTED をコミットして重複検査が PENDING を見失う競合を、直列化で閉じる。申請行は非ロックで読んで申請者を知るだけ（対象スコープの申請に限る）。
+- **SQL の増分**（自己登録 1 件あたり。AC-24 の試験が実測で固定）: チーム +1、組織 +3。
 
 #### 組織の公開範囲の遷移表（D1）
 
