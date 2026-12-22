@@ -61,11 +61,6 @@ public class MemberPaymentBatchApprovalService {
     }
 
     public Cart quote(List<Selection> selections, PaymentApprovalActor actor) {
-        return quote(selections, actor, null);
-    }
-
-    /** 起票済み明細による残高変動を、保存済み配分に固定して元のカートと照合する。 */
-    public Cart quote(List<Selection> selections, PaymentApprovalActor actor, Map<Selection, Long> savedRecovery) {
         if (selections == null || selections.isEmpty()) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         Set<Selection> unique = new HashSet<>(selections);
         if (unique.size() != selections.size() || unique.contains(null)
@@ -80,15 +75,6 @@ public class MemberPaymentBatchApprovalService {
         long total = 0;
         try {
             for (Selection selection : sorted) {
-                if (savedRecovery != null) {
-                    Long recovery = savedRecovery.get(selection);
-                    if (recovery == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                    var line = singles.quoteAuthorizedBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, recovery);
-                    if (!line.binding().scope().equals(authorizedScopes.get(selection))) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
-                    lines.add(line);
-                    total = Math.addExact(total, line.prepared().amount());
-                    continue;
-                }
                 var current = singles.quoteAuthorizedBatchLine(selection.paymentItemId(), selection.beneficiaryUserId(), actor, null);
                 if (!current.binding().scope().equals(authorizedScopes.get(selection))) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
                 var snapshot = current.snapshot();
