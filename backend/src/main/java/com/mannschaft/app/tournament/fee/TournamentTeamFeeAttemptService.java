@@ -83,8 +83,8 @@ public class TournamentTeamFeeAttemptService {
                     }
                     Long paymentId = payments.createPending(actor.userId(), context.paymentItemId(), context.amount());
                     jdbc.update("INSERT INTO tournament_team_fee_approval_attempts (id, approval_id, active_obligation, "
-                                    + "payer_user_id, team_id, payment_item_id, session_hash, client_key_hash, binding_json, member_payment_id) "
-                                    + "VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?)", com.mannschaft.app.common.UuidV7.generate().toString(), id.toString(), obligation, actor.userId(), context.teamId(),
+                                    + "payer_user_id, team_id, payment_item_id, session_hash, client_key_hash, binding_json, member_payment_id, created_at) "
+                                    + "VALUES (UNHEX(REPLACE(?, '-', '')),?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6))", com.mannschaft.app.common.UuidV7.generate().toString(), id.toString(), obligation, actor.userId(), context.teamId(),
                             context.paymentItemId(), actor.sessionHash(), vault.hash(clientKey), write(binding), paymentId);
                 });
                 return null;
