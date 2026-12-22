@@ -113,6 +113,7 @@ class DedicatedBillingInvoiceProjectionTest {
                 .scopeId(OWNER_SCOPE).organizationId(OWNER_SCOPE).status("OPEN")
                 .updatedAt(Instant.ofEpochSecond(200L, 200_000_000L)).build();
         prior.setId(UUID.randomUUID());
+        when(contracts.findByIdAndDeletedAtIsNull(contractId)).thenReturn(Optional.of(contract));
         when(invoices.findByPspInvoiceRef(INVOICE)).thenReturn(Optional.of(prior));
         when(invoices.saveAndFlush(prior)).thenReturn(prior);
         var owner = new BillingInvoiceOwner(logicalCustomerId, contractId, EntitlementScopeKind.ORG,
