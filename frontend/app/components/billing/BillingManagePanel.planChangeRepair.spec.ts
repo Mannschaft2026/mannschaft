@@ -51,6 +51,7 @@ mockNuxtImport('usePlanChangePolling', () => () => ({
 const CONTRACT_ID = '00000000-0000-7000-8000-000000000001'
 const CHANGE_ID = '00000000-0000-7000-8000-000000000020'
 const PREVIEW_ID = '00000000-0000-7000-8000-000000000010'
+const APPROVAL_ID = '00000000-0000-7000-8000-000000000030'
 const CLIENT_SECRET = 'pi_test_secret_value'
 const EFFECTIVE_AT = '2026-09-16T00:00:00Z'
 const PENDING_UPDATE_EXPIRES_AT = '2026-09-16T23:00:00Z'
@@ -103,6 +104,7 @@ function catalogResponse() {
 async function mountPanel() {
   const wrapper = await mountSuspended(BillingManagePanel, {
     props: { scopeKind: 'USER' as const, scopeId: '', canManage: true },
+    global: { stubs: { teleport: true } },
   })
   await flushPromises()
   return wrapper
@@ -225,6 +227,26 @@ describe('P2-3(AC-135): 再取得が失敗しても暫定状態を捨てず監�
           },
         }
       }
+      if (String(url).endsWith('/changes/approvals/prepare')) {
+        return { data: {
+          transactionId: APPROVAL_ID,
+          contractId: CONTRACT_ID,
+          previewId: PREVIEW_ID,
+          fromPlan: 'BASIC',
+          toPlan: 'FULL',
+          amount: 1500,
+          currency: 'JPY',
+          nextAmount: 2000,
+          nextAt: '2026-10-01T00:00:00Z',
+          expiresAt: '2026-09-16T00:10:00Z',
+          paymentMethodBrand: 'Visa',
+          paymentMethodLast4: '0042',
+          lines: [{ amount: 1500, currency: 'JPY', description: '変更分' }],
+          nextLines: [{ amount: 2000, currency: 'JPY', description: '次月分' }],
+        } }
+      }
+      if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')
+      if (String(url).includes('/changes/approvals/email/')) return { data: {} }
       if (String(url).endsWith('/changes')) {
         return { data: { changeId: CHANGE_ID, status: 'PENDING_PAYMENT', effectiveAt: EFFECTIVE_AT } }
       }
@@ -239,6 +261,24 @@ describe('P2-3(AC-135): 再取得が失敗しても暫定状態を捨てず監�
     await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
     await flushPromises()
 
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+    const passkey = wrapper.find('[data-testid="passkey"]')
+    if (passkey.exists()) {
+      await passkey.trigger('click')
+      await flushPromises()
+    }
+    await wrapper.get('[data-testid="email"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#purchase-reauth-code').setValue('123456')
+    const form = wrapper.findAll('form').find(candidate => candidate.find('#purchase-reauth-code').exists())
+    expect(form).toBeDefined()
+    await form?.trigger('submit')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledWith(
+      `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes`,
+      expect.objectContaining({ body: expect.objectContaining({ transactionId: APPROVAL_ID }) }),
+    )
     // 欠陥版は「失敗した再取得」を成功と見なして 1 周で監視を打ち切る（=2）。
     expect(entitlementsCalls).toBeGreaterThanOrEqual(3)
   })
