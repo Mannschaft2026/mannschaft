@@ -5,9 +5,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -106,5 +108,30 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
         // （EntitlementQueryServiceTest / EntitlementEntityActiveAtTest）で完全に担保済みのため、
         // 本起動スモークではキャッシュ操作を伴う呼び出しは行わない（本テストの責務は
         // ApplicationContext とリポジトリ Bean の起動＋派生クエリ/@Query の妥当性確認）。
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("初回支払猶予の元になる権利は、期末以降のWebhookによる取消を含めて抽出する")
+    void findEntitlementKeysImmediatelyBeforePeriodEnd() {
+        LocalDateTime periodEnd = LocalDateTime.of(2026, 12, 31, 15, 0);
+        UUID source = UUID.randomUUID();
+        var grant = EntitlementEntity.builder()
+                .scopeKind(EntitlementScopeKind.TEAM)
+                .scopeId(7L)
+                .sourceKind(EntitlementSourceKind.PLAN)
+                .sourceRefId(source)
+                .validFrom(periodEnd.minusMonths(1))
+                .validUntil(periodEnd);
+        entitlementRepository.saveAllAndFlush(List.of(
+                grant.featureKey("keep").revokedAt(periodEnd).build(),
+                grant.featureKey("ended_early").revokedAt(periodEnd.minusSeconds(1)).build(),
+                grant.featureKey("future").validFrom(periodEnd).validUntil(null).revokedAt(null).build()));
+
+        assertThat(entitlementRepository.findFeatureKeysEffectiveImmediatelyBefore(
+                EntitlementSourceKind.PLAN, source, periodEnd)).containsExactly("keep");
+        assertThat(entitlementRepository.findFeatureKeysIssuedAt(
+                EntitlementSourceKind.PLAN, source, periodEnd.minusMonths(1)))
+                .containsExactlyInAnyOrder("keep", "ended_early");
     }
 }

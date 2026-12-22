@@ -63,6 +63,25 @@ public interface EntitlementRepository extends AbstractTenantAwareRepository<Ent
     List<EntitlementEntity> findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
             EntitlementSourceKind sourceKind, UUID sourceRefId);
 
+    /** 期末より前に有効だった機能。期末以降に到着した失効通知による取消も含める。 */
+    @Query("SELECT DISTINCT e.featureKey FROM EntitlementEntity e "
+            + "WHERE e.sourceKind = :sourceKind AND e.sourceRefId = :sourceRefId "
+            + "AND e.validFrom < :periodEnd "
+            + "AND (e.validUntil IS NULL OR e.validUntil >= :periodEnd) "
+            + "AND (e.revokedAt IS NULL OR e.revokedAt >= :periodEnd)")
+    List<String> findFeatureKeysEffectiveImmediatelyBefore(
+            @Param("sourceKind") EntitlementSourceKind sourceKind,
+            @Param("sourceRefId") UUID sourceRefId,
+            @Param("periodEnd") LocalDateTime periodEnd);
+
+    /** 再試行で同じ開始時刻の付与行を上書きしないよう、取消の有無に関係なく取得する。 */
+    @Query("SELECT e.featureKey FROM EntitlementEntity e "
+            + "WHERE e.sourceKind = :sourceKind AND e.sourceRefId = :sourceRefId AND e.validFrom = :validFrom")
+    List<String> findFeatureKeysIssuedAt(
+            @Param("sourceKind") EntitlementSourceKind sourceKind,
+            @Param("sourceRefId") UUID sourceRefId,
+            @Param("validFrom") LocalDateTime validFrom);
+
     /**
      * 複数の発行元に紐づく未取消の権利行を<b>1本のクエリで</b>取得する（PR6a AC-72 / AC-72b）。
      *
