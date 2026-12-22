@@ -11,7 +11,7 @@
 5. DB・seedが必要な開発は、既存の [開発環境コマンド（`CLAUDE.md` から移設）](claude-md-details.md#12-よく使うコマンド旧-claudemd-の節)と `/陣立て` の手順に従う。この診断CLIからDBやseedを起動・変更しない。
 6. 画面台帳の宣言と実ファイルを確認するときは `node scripts/guard-coverage.mjs` を実行する。機械可読な全一覧は `--json` を付ける。
 
-固定コミットの BE・FE で実機確認する場合は、[ローカル検証環境の起動手順](local-verification.md)へ進む。追跡外の local 設定・鍵の安全な持込、検証用ポートと CORS、WSL の `verification-run`、起動確認と終了処理をまとめている。
+固定コミットの BE・FE で実機確認する場合は、[ローカル検証環境の起動手順](local-verification.md)へ進む。追跡外の local 設定・鍵の安全な持込、Windows・WSL 両側で空きを確認して確保する検証用 BE・FE ポート組と CORS、WSL の `verification-run`、起動確認と終了処理をまとめている。
 
 ## doctorの判定
 

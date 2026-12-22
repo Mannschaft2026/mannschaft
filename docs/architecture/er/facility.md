@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 9
+- テーブル数: 10
 - ビュー数: 0
 
 ## ER 図
@@ -47,6 +47,9 @@ erDiagram
         bigint id PK
         bigint facility_id FK, UK
     }
+    holiday_master {
+        bigint id PK
+    }
     shared_facilities {
         bigint id PK
         bigint created_by "ID参照"
@@ -79,6 +82,7 @@ erDiagram
 | --- | --- | --- |
 | `facility_booking_daily_stats` | `scope_type` | `scope_id` |
 | `facility_settings` | `scope_type` | `scope_id` |
+| `holiday_master` | `scope_type` | `scope_id` |
 | `shared_facilities` | `scope_type` | `scope_id` |
 
 ## 推定不能参照
@@ -241,6 +245,19 @@ erDiagram
 | `notes` | `varchar(500)` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `holiday_master`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
+| `scope_type` | `varchar(20)` | NO | `SYSTEM` | SYSTEM / ORGANIZATION / TEAM |
+| `scope_id` | `bigint unsigned` | NO | `0` | scope_type=SYSTEM の場合は 0 |
+| `holiday_date` | `date` | NO | （なし） |  |
+| `name` | `varchar(200)` | NO | （なし） | 祝日名 |
+| `country` | `varchar(5)` | NO | `JP` | ISO 3166-1 alpha-2 |
+| `is_recurring` | `tinyint(1)` | NO | `0` | 毎年繰り返すか（振替休日等は FALSE） |
+| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `shared_facilities`
 

@@ -154,9 +154,9 @@ worktree は作業完了後に必ず掃除する（agent 完了直後にその c
 
 ### ポート一覧・常駐サーバーのポート規約
 
-本陣と検証・E2E 用 worktree でポートを分ける（奪い合い事故防止）: Spring Boot API は本陣 8080 / 検証用 8081（`--args='--server.port=8081'`）、Nuxt dev server は本陣 3000 / 検証用 3001（`npm run dev -- --port 3001`）。MySQL 8.0 は 3306（`mannschaft-mysql`）、Valkey は 6379（`mannschaft-valkey`）。
+本陣の常駐ポート（BE 8080 / FE 3000）と OpenAPI 生成専用の8082は保護し、検証・E2E 用 worktree は**起動前に Windows・WSL 両側で空きを確認した BE・FE の専有ポート組**を担当間で確保する。8081/3001も固定・予約済みとは扱わない。既存 listener の PID・開始時刻・所有者を確認し、本陣や他担当のプロセスを停止・奪取しない。空き確認後に bind が競合した場合も、別の組を再確認して選び直す。MySQL 8.0 は3306（`mannschaft-mysql`）、Valkey は6379（`mannschaft-valkey`）。
 
-- ⚠️ **検証用 BE の CORS 許可オリジン**（`application.yml:94` の `mannschaft.allowed-origins`、既定 `localhost:3000,8080`）**に 3001 を足さないと全 API が落ちる**。起動時に上書き: `MANNSCHAFT_ALLOWED_ORIGINS=http://localhost:3001,http://localhost:8081 ./gradlew bootRun --args='--server.port=8081'`
+- 選んだ組を BE の `server.port`、FE の `--port`、BE の `MANNSCHAFT_ALLOWED_ORIGINS`、FE の `NUXT_PUBLIC_API_BASE` / `NUXT_INTERNAL_API_BASE`、E2E の `BASE_URL` / `API_BASE_URL` と設定・証跡へ一貫して反映する。固定 SHA と所有 PID 世代の照合を含む手順は [ローカル実機検証](docs/development/local-verification.md)を正本とする。
 - テスト（試練）はこの規約の対象外（Testcontainers 自動採番でポート固定しない）
 
 ### 型定義の管理

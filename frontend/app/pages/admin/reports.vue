@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import PlatformPersonReportAdmin from '~/components/person-report/PlatformPersonReportAdmin.vue'
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 // `?status=` を絞り込みの初期値にする（旧 /admin/moderation からの転送は status=PENDING）。不正値は全件。
 const route = useRoute()
+const extendedScopeOpen = useExtendedScopeOpen()
+const reportTab = ref<'content' | 'person'>('content')
+watch(extendedScopeOpen, open => { if (!open) reportTab.value = 'content' })
 
 const {
   reports,
@@ -54,6 +58,14 @@ const { formatDateTime } = useDatetime()
   <div class="mx-auto max-w-6xl">
     <PageHeader :title="$t('admin_report.title')" class="mb-4" />
 
+    <Tabs v-model:value="reportTab">
+      <TabList>
+        <Tab value="content" data-testid="admin-report-content-tab">{{ $t('adminConsole.personReports.contentTab') }}</Tab>
+        <Tab v-if="extendedScopeOpen" value="person" data-testid="admin-report-person-tab">{{ $t('adminConsole.personReports.personTab') }}</Tab>
+      </TabList>
+      <TabPanels>
+        <TabPanel value="person"><PlatformPersonReportAdmin v-if="reportTab === 'person' && extendedScopeOpen" /></TabPanel>
+        <TabPanel value="content">
     <div class="mb-4">
       <Select
         v-model="statusFilter"
@@ -175,5 +187,8 @@ const { formatDateTime } = useDatetime()
       v-model:form="escalateForm"
       @escalate="escalate"
     />
+        </TabPanel>
+      </TabPanels>
+    </Tabs>
   </div>
 </template>

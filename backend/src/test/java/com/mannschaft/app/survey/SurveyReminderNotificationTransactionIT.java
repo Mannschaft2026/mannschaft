@@ -509,19 +509,26 @@ class SurveyReminderNotificationTransactionIT extends AbstractMySqlIntegrationTe
         for (int i = 0; i < n; i++) {
             emails.add(prefix + i + "@example.com");
         }
+        var emailColumns = emails.stream().map(email ->
+                com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email)).toList();
         jdbc.batchUpdate(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'G5', 'テスト', 'G5 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                        + "VALUES (?, ?, 'G5', 'テスト', 'G5 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                         + "?, 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                emails, 500, (ps, email) -> {
-                    ps.setString(1, email);
-                    ps.setString(2, locale);
+                emailColumns, 500, (ps, columns) -> {
+                    ps.setString(1, columns.ciphertext());
+                    ps.setString(2, columns.lookup());
+                    ps.setString(3, locale);
                 });
-        return jdbc.queryForList("SELECT id FROM users WHERE email LIKE ? ORDER BY id", Long.class, prefix + "%");
+        if (emailColumns.isEmpty()) return List.of();
+        String placeholders = String.join(",", java.util.Collections.nCopies(emailColumns.size(), "?"));
+        Object[] lookups = emailColumns.stream().map(columns -> columns.lookup()).toArray();
+        return jdbc.queryForList("SELECT id FROM users WHERE email_lookup IN (" + placeholders + ") ORDER BY id",
+                Long.class, lookups);
     }
 
     private Long insertTeam(String slugBase) {

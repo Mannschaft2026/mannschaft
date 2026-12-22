@@ -1,0 +1,363 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260905-1414",
+  "scope": "app",
+  "implementation": {
+    "pr": 6072,
+    "sha": "c46e239aca7a4d160bf720f956e38c18aa0e4927"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "既存メールを移行後も、登録・ログイン・変更・OAuth 等の照合結果と既存の一意性を保ち、DB 内の対象メールを暗号化して保存し、承認済みの保持・復旧境界を満たして旧平文列を撤去する。",
+      "tests": [
+        {
+          "name": "UserEmailProtectionMySqlIT#registerAndLookupWithoutLegacyPlaintextColumn",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailProtectionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailMigrationMaintenanceMySqlIT#maintenanceModesStopBeforeNormalStartupAndAfterSuccessfulCutover",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailMigrationMaintenanceMySqlIT.java"
+        },
+        {
+          "name": "AuthOAuthLoginAuditContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuthOAuthLoginAuditContractIT.java"
+        },
+        {
+          "name": "固定 SHA の実機・移行および独立探索の記録",
+          "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "本番相当 DB と代表データで大小文字・空白等の同値集合を確認し、同値入力の検索・重複拒否が移行前と一致する。既存衝突は勝手に統合せず移行を停止する。",
+      "tests": [
+        {
+          "name": "UserEmailProtectionMySqlIT#lookupAndDuplicateFollowMysqlCollation",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailProtectionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailMigrationMySqlIT#prepareVerifyAndCutover",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailMigrationMySqlIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "退会済みを含む検索が移行前の対象集合と結果を保ち、空・null は既存契約どおりに扱う。",
+      "tests": [
+        {
+          "name": "UserEmailProtectionMySqlIT#withdrawnEmailRemainsReserved",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailProtectionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailWriterLockOrderIT#withdrawalWaitsForMetadataBeforeTakingUserLock",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailWriterLockOrderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3a",
+      "description": "再設定、WebAuthn、保護者同意・引継ぎの各経路で有効・不存在・退会済みメールの応答が既存契約を保つ。",
+      "tests": [
+        {
+          "name": "AuthPasswordResetServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuthPasswordResetServiceTest.java"
+        },
+        {
+          "name": "AuthWebAuthnServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/AuthWebAuthnServiceTest.java"
+        },
+        {
+          "name": "ParentalConsentServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/ParentalConsentServiceTest.java"
+        },
+        {
+          "name": "GuardianshipHandoverServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/guardianship/GuardianshipHandoverServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "バックフィル中の同時登録・更新および再実行でも欠落・不整合・一意性違反を生じず、失敗時は切替を止め、定めた復旧手順で再開できる。",
+      "tests": [
+        {
+          "name": "UserEmailRotationTransactionMySqlIT#managedBackfillWaitsForJpaEmailChangeAndKeepsConcurrentInsert",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationTransactionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationTransactionMySqlIT#loginKeepsMatchingWhilePendingLookupIsBackfilled",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationTransactionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationTransactionMySqlIT#backfillPageMismatchRollsBackPriorRowAndCursor",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationTransactionMySqlIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "切替前後の失敗とロールバックを試し、各段階での読取・書込整合性と復旧境界を確認する。",
+      "tests": [
+        {
+          "name": "UserEmailMigrationMaintenanceMySqlIT#maintenanceModesStopBeforeNormalStartupAndAfterSuccessfulCutover",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailMigrationMaintenanceMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationMaintenanceMySqlIT#bothDirectionsRetainServiceAndCanRecoverWithoutOldKey",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationMaintenanceMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationDdlCheckpointMySqlIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationDdlCheckpointMySqlIT.java"
+        },
+        {
+          "name": "固定 SHA の実機・移行および独立探索の記録",
+          "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5a",
+      "description": "新旧鍵版が共存する間も同値の二重登録を拒否し、全件検証後に旧版を廃止できる。",
+      "tests": [
+        {
+          "name": "UserEmailDualConstraintMySqlIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailDualConstraintMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationMaintenanceMySqlIT#bothDirectionsRetainServiceAndCanRecoverWithoutOldKey",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationMaintenanceMySqlIT.java"
+        },
+        {
+          "name": "固定 SHA の実機・移行および独立探索の記録",
+          "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "メール平文や鍵をログ・例外・監査等へ新たに出力しない。暗号化・照合処理の失敗を成功として扱わない。",
+      "tests": [
+        {
+          "name": "UserEmailRotationCliTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationCliTest.java"
+        },
+        {
+          "name": "UserEmailRotationTransactionMySqlIT#missingMetadataIsNotAnEmptyLookup",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailRotationTransactionMySqlIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "認可された団体の一覧で任意の日付・金額・受領者名・無効状態の条件を単独・組合せで指定すると、仕様の部分一致に合う行だけを返す。該当なしは空一覧、検索条件なしは既存閲覧契約を保つ。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#recipientPartialMatchReturnsOnlyOwnScope",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#recipientNoMatchReturnsEmptyPage",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#voidedFilterSeparatesStates",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "発行日・金額の各境界ちょうどとその前後を裁可された契約に従い扱う。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#dateAndAmountBoundsIncludeEndpoints",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#issuedToIncludesLastMicrosecondButNotNextDay",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8a",
+      "description": "空・null・不正値と逆転範囲を裁可された応答契約に従い扱う。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#invalidRangesAreRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#blankRecipientNameIsUnspecified",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "未認証、権限なし、別団体、他テナントの指定で対象の情報を返さない。既存の認可応答に従う。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#manageRoutes",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#recipientPartialMatchReturnsOnlyOwnScope",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "受領者名指定時に絞り込み後の候補が上限以下では全候補を照合して安定した順序・正しい総数でページングする。上限超過では途中結果を返さず明示エラーにする。上限ちょうどと前後を検証する。受領者名なしの日付・金額検索を含む既存一覧には候補上限を適用せず通常ページングする。超過時の復号は0件である。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#candidateLimitBoundaries",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "ReceiptManageRoleMatrixIT#recipientMatchesArePagedAfterStableSort",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "復号・DB 処理の途中失敗を正常な空結果や部分成功にせず、定めたエラーを返す。",
+      "tests": [
+        {
+          "name": "ReceiptServiceListReceiptsAuthzTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptServiceListReceiptsAuthzTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11a",
+      "description": "合成データで裁可された性能目標を満たし、N+1 がないことを確認する。",
+      "tests": [
+        {
+          "name": "ReceiptManageRoleMatrixIT#candidateLimitBoundaries",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptManageRoleMatrixIT.java"
+        },
+        {
+          "name": "固定 SHA の実機・移行および独立探索の記録",
+          "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "F08.12 の運営側契約を変更しない。対象外の未接続機能を本戦役の完了として扱わない。",
+      "tests": [
+        {
+          "name": "PlatformReceiptAuthzContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/PlatformReceiptAuthzContractIT.java"
+        },
+        {
+          "name": "PlatformReceiptDuplicateGuardIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/PlatformReceiptDuplicateGuardIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "メールを投影するネイティブ SQL と通知送信の全経路を調査し、`UserRoleRepository.java:385–397,455–481` と直接 outbox 宛先を扱う `ConfirmableFanoutChunkSink.java:285–309` を含め、旧列撤去後も宛先と通知内容が既存契約どおりであることを検証する。暗号文や照合値を宛先にしない。",
+      "tests": [
+        {
+          "name": "UserRoleRepositoryCandidateEligibilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/repository/UserRoleRepositoryCandidateEligibilityIT.java"
+        },
+        {
+          "name": "ConfirmableFanoutChunkSinkEmailAndReceiptIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/confirmable/service/ConfirmableFanoutChunkSinkEmailAndReceiptIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "UNIQUE 制約名の切替前後と同時登録競合時に、メール重複を既存の `AUTH_004` 契約に変換し、同時登録は一件だけ成功し他方は `AUTH_004` を返す（`AuthRegistrationService.java:204–212,246–254`）。",
+      "tests": [
+        {
+          "name": "UserEmailProtectionMySqlIT#concurrentRegistrationHasOneWinner",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailProtectionMySqlIT.java"
+        },
+        {
+          "name": "UserEmailDualConstraintMySqlIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/service/UserEmailDualConstraintMySqlIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "UI の検索入力と再絞り込み導線は、権限のある各ロールで利用でき、上限超過時に条件を修正して再検索できる。権限のないロールには情報を表示しない。",
+      "tests": [
+        {
+          "name": "固定 SHA の実機・移行および独立探索の記録",
+          "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+        },
+        {
+          "name": "領収書管理画面の検索とロール別UI",
+          "evidence": "frontend/tests/unit/pages/admin/receipts-manage-permission.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50721171144
+    },
+    {
+      "runId": 50721171160
+    },
+    {
+      "runId": 50721171127
+    },
+    {
+      "runId": 50721171258
+    },
+    {
+      "runId": 50721171098
+    },
+    {
+      "runId": 50721171325
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6072"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260905-1414-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "退会・期限切れ・保護者引継ぎで、利用者行を確保したまま照合状態を待つ逆順が発生した。",
+      "test": "UserEmailWriterLockOrderIT",
+      "redEvidence": "docs/evidence/CMP-260905-1414-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260905-1414-verification.md"
+    },
+    {
+      "description": "既存DBで切替が完了した後に保守プロセスが通常起動へ進んだ。",
+      "test": "UserEmailMigrationMaintenanceMySqlIT#maintenanceModesStopBeforeNormalStartupAndAfterSuccessfulCutover",
+      "redEvidence": "docs/evidence/CMP-260905-1414-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260905-1414-verification.md"
+    },
+    {
+      "description": "利用者作成ランナーのドメイン横断と照合状態表の不要なJPA定義が設計規約に違反した。",
+      "test": "CrossDomainEntityImportArchTest / EntityUuidV7ConventionArchTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50704931996/job/156463797908",
+      "greenEvidence": "docs/evidence/CMP-260905-1414-verification.md"
+    }
+  ]
+}

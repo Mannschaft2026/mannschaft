@@ -19,8 +19,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -29,15 +27,15 @@ import java.util.Map;
  * <p>マスター御裁可 Q7 により {@link ShiftBudgetAllocationController} から責務分離。
  * API パスは互換維持: {@code GET /api/v1/shift-budget/allocations/{id}/consumption-summary}。</p>
  *
- * <p>設計書 F08.7 (v1.2) §6.2.3 / §9.3 に準拠。
+ * <p>設計書 F08.7-shift_budget_team_owned §6.7 の消化サマリ。
  * {@link BudgetView} 階層を {@link MappingJacksonValue} 経由で切り替えることで、
  * フィールド単位のマスキング（個人別時給の漏洩防止）を実現する。</p>
  *
  * <p>権限による View 解決:</p>
  * <ul>
  *   <li>{@code BUDGET_ADMIN} 保有 → {@link BudgetView.BudgetAdmin}（全フィールド公開、{@code by_user} 含む）</li>
- *   <li>{@code BUDGET_VIEW} のみ → {@link BudgetView.BudgetViewer}（{@code by_user} 空配列、flags=BY_USER_HIDDEN）</li>
-     *   <li>権限なし → FacadeのPolicyが 403 を返すため到達しない</li>
+ *   <li>{@code BUDGET_VIEW} のみ → {@link BudgetView.BudgetViewer}（人別・勤務日別の時間と金額）</li>
+ *   <li>組織の閲覧権限なし → Facade の Policy が 403 を返す</li>
  * </ul>
  *
  * <p>共通: {@code X-Organization-Id} ヘッダで組織スコープを強制（多テナント分離）。</p>
@@ -57,9 +55,8 @@ public class ShiftBudgetSummaryController {
      * 指定 allocation の消化サマリを返す。
      *
      * <p>{@link MappingJacksonValue} で {@link BudgetView} を切替えることでフィールド単位のマスキングを行う。
-     * FacadeのPolicyでは {@code BUDGET_VIEW} を必須とし、{@code BUDGET_ADMIN} 保有時のみ {@code by_user} に
-     * 実データを詰める。Controller 側でも実組織権限で View 階層を選択し、個人別の要素項目を
-     * {@code BudgetAdmin} View で保護する。閲覧者にも {@code by_user} の空配列は返す。</p>
+     * 表示直前に実組織の所属と {@code BUDGET_VIEW} を再確認し、記録時給別の内訳を
+     * {@code BudgetAdmin} View で保護する。</p>
      *
      * <p>レスポンス形式は他 API と整合させるため {@code Map.of("data", ...)} で {@code data} ラップ。
      * {@link com.mannschaft.app.common.ApiResponse} は {@code @JsonView} を持たないため
@@ -68,7 +65,7 @@ public class ShiftBudgetSummaryController {
      * Map ベースの簡易 wrap で同等のレスポンス形状を維持する。</p>
      */
     @GetMapping("/{id}/consumption-summary")
-    @Operation(summary = "シフト予算消化サマリを取得 (BUDGET_ADMIN なら by_user 込み)")
+    @Operation(summary = "シフト予算消化サマリの人別・勤務日別の内訳を取得")
     @ApiResponse(responseCode = "200", description = "消化サマリ",
             content = @Content(mediaType = "application/json", schema = @Schema(type = "object"),
                     schemaProperties = @SchemaProperty(name = "data",
@@ -78,16 +75,8 @@ public class ShiftBudgetSummaryController {
             @PathVariable("id") Long id) {
         ConsumptionSummaryResponse response = summaryFacade.getConsumptionSummary(organizationId, id);
         // 表示直前もFacadeのPolicyで実所属・VIEW・ADMINを再確認する。
-        Class<?> view = summaryFacade.isBudgetAdmin(organizationId)
+        Class<?> view = summaryFacade.requireViewAndDetectAdmin(organizationId)
                 ? BudgetView.BudgetAdmin.class : BudgetView.BudgetViewer.class;
-        if (view == BudgetView.BudgetViewer.class) {
-            // 集計後の権限変更でも、空オブジェクトの配列を返さず閲覧者の形状へ揃える。
-            List<String> flags = new ArrayList<>(response.flags());
-            if (!flags.contains("BY_USER_HIDDEN")) {
-                flags.add("BY_USER_HIDDEN");
-            }
-            response = response.toBuilder().byUser(List.of()).flags(List.copyOf(flags)).build();
-        }
 
         // ApiResponse 互換の {"data": {...}} 形状を保ちつつ @JsonView を効かせるため Map で wrap
         MappingJacksonValue jacksonValue = new MappingJacksonValue(Map.of("data", response));

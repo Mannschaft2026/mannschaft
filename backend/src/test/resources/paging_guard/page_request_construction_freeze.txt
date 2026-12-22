@@ -110,7 +110,6 @@ com.mannschaft.app.forms.controller.FormSubmissionAdminController#listSubmission
 com.mannschaft.app.forms.controller.FormSubmissionController#listMySubmissions×1
 com.mannschaft.app.forms.controller.FormTemplateController#listTemplates×1
 com.mannschaft.app.forms.controller.MeFormSubmissionController#listMySubmissions×1
-com.mannschaft.app.gallery.controller.PhotoAlbumController#listAlbums×1
 com.mannschaft.app.gallery.controller.PhotoAlbumController#listPhotos×1
 com.mannschaft.app.gamification.service.GamificationBadgeBatchService#runBadgeEvaluation×1
 com.mannschaft.app.gamification.service.GamificationPointService#getMyPointHistory×2

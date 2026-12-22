@@ -2,6 +2,7 @@ package com.mannschaft.app.notification.fanout;
 
 import com.mannschaft.app.common.i18n.DeliveryLocales;
 import com.mannschaft.app.notification.NotificationPriority;
+import com.mannschaft.app.notification.api.ShiftBudgetHourlyRateMissingNoticeApi;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -66,6 +67,8 @@ class NotificationFanoutEnqueueCommandIT extends AbstractMySqlIntegrationTest {
     static final String FAIL_MARKER = "F0121-B18-配信失敗シミュレーション";
 
     @Autowired
+    private ShiftBudgetHourlyRateMissingNoticeApi hourlyRateMissingNoticeApi;
+    @Autowired
     private NotificationFanoutJobService jobService;
     @Autowired
     private NotificationFanoutJobRepository jobRepository;
@@ -85,6 +88,47 @@ class NotificationFanoutEnqueueCommandIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void setUp() {
         tx = new TransactionTemplate(transactionManager);
+    }
+
+    @Test
+    @DisplayName("時給未設定通知は公開実行と組織ごとに文面付きジョブを1件登録する")
+    void hourlyRateMissingNoticeEnqueueIsDurableAndIdempotent() {
+        String organizationName = "hourly-rate-notice-" + UUID.randomUUID();
+        tx.executeWithoutResult(status -> insertBusinessRow(organizationName));
+        Long organizationId = jdbc.queryForObject(
+                "SELECT id FROM organizations WHERE name = ?", Long.class, organizationName);
+        UUID executionId = UUID.randomUUID();
+        String notificationType = "SHIFT_BUDGET_HOURLY_RATE_MISSING";
+
+        tx.executeWithoutResult(status -> {
+            hourlyRateMissingNoticeApi.enqueue(executionId, organizationId, 71, "team-name");
+            status.setRollbackOnly();
+        });
+        hourlyRateMissingNoticeApi.enqueue(executionId, organizationId, 71, "team-name");
+        hourlyRateMissingNoticeApi.enqueue(UUID.randomUUID(), organizationId, 72, null);
+
+        assertThat(jdbc.queryForList("""
+                SELECT id, scope_type, scope_ref, priority, source_type, source_id, action_url, shard_count
+                  FROM notification_fanout_jobs
+                 WHERE organization_id = ? AND notification_type = ?
+                 ORDER BY source_id
+                """, organizationId, notificationType)).satisfiesExactly(first -> {
+            assertThat(first)
+                    .containsEntry("scope_type", ShiftBudgetHourlyRateMissingNoticeApi.RECIPIENT_SCOPE)
+                    .containsEntry("scope_ref", organizationId.toString())
+                    .containsEntry("priority", "HIGH")
+                    .containsEntry("source_type", notificationType)
+                    .containsEntry("action_url", "/teams/team-name/settings/hourly-rate");
+            assertThat(((Number) first.get("source_id")).longValue()).isEqualTo(71);
+            assertThat(((Number) first.get("shard_count")).intValue()).isEqualTo(1);
+            Integer messageCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM notification_fanout_job_messages WHERE job_id = ?", Integer.class,
+                    first.get("id"));
+            assertThat(messageCount).isEqualTo(DeliveryLocales.TAGS.size());
+        }, second -> {
+            assertThat(((Number) second.get("source_id")).longValue()).isEqualTo(72);
+            assertThat(second).containsEntry("action_url", null);
+        });
     }
 
     // =====================================================================

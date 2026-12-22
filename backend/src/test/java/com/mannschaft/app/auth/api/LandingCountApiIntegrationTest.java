@@ -69,21 +69,23 @@ class LandingCountApiIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     private void insertUser(String email, String status, boolean deleted) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(entityManager, email);
         entityManager.createNativeQuery("""
                         INSERT INTO users (
-                            email, last_name, first_name, display_name, status,
+                            email_ciphertext, email_lookup, last_name, first_name, display_name, status,
                             is_searchable, handle_searchable, contact_approval_required,
                             online_visibility, dm_receive_from, encryption_key_version,
                             locale, timezone, reporting_restricted, follow_list_visibility,
                             care_notification_enabled, offline_only, deleted_at, created_at, updated_at)
                         VALUES (
-                            :email, '件数', '試験', '件数 試験', :status,
+                            :ciphertext, :lookup, '件数', '試験', '件数 試験', :status,
                             1, 1, 1,
                             'NOBODY', 'ANYONE', 1,
                             'ja', 'Asia/Tokyo', 0, 'PUBLIC',
                             1, 0, :deletedAt, NOW(), NOW())
                         """)
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .setParameter("status", status)
                 .setParameter("deletedAt", deleted ? java.time.LocalDateTime.now() : null)
                 .executeUpdate();

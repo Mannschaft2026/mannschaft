@@ -1,0 +1,1624 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260929-2235",
+  "runs": [
+    {
+      "runId": "3ac568bd-25d2-4e8e-975c-e8e8b4cfcbc7",
+      "sourceHead": "9066e2a6d83ac4ead436cc9d16cb54163bccb0f5",
+      "jarSha256": "0f8c542fc03b0199a45ac0a28892f22456f22bf921bc28781f681b1736eb1e43",
+      "startedAt": "2026-12-19T15:30:53.146Z",
+      "finishedAt": "2026-12-19T15:49:57.786Z",
+      "receiptSha256": "703038980441c26d7373da9b16ccf947198216b8c253f28d2e4902b9bd157fc6",
+      "priorReceiptSha256": "1a3b98853e6a53884abc4c5e36968433f5de62ef06cc32d9bf0b01f5392b697d",
+      "realScenarios": [
+        "passed: UI: 共通所属なしのプロフィール→明示運営送信→運営タブ→詳細→結果",
+        "passed: UI: 共通所属ありでも運営を明示選択、既存の所属先通報も送信可能",
+        "passed: 権限: 一般会員・所属外・団体管理者の運営タブ直打ちとAPI直指定を拒否",
+        "passed: 機能閉鎖: 公開プロフィールを維持し入力・運営入口・直接APIを閉じる",
+        "passed: 表示: モバイル6言語・キーボードによる宛先選択と必須入力ガード",
+        "passed: 退会: 通報者と対象者の消去、結果保持とOPEN受付終了をDB・実応答・UIで確認"
+      ],
+      "cleanup": "removed",
+      "residents": [
+        {
+          "role": "reporter",
+          "receiptSha256": "38ba598673a0a747f9c29f0da02232c6cd5aaff23679e897c073fa7706ca40e4",
+          "verdict": "findings",
+          "summary": "探索未完了: destination。送信なし",
+          "observations": [
+            {
+              "step": "start-at-home",
+              "reached": "unclear",
+              "hesitation": "まず個人メニューから相談窓口を探す",
+              "screen": {
+                "path": "/",
+                "summary": "一般利用者のホームから開始"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-home",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "look-in-menu",
+              "reached": "unclear",
+              "hesitation": "ホームに窓口が見当たらずメニューを開く",
+              "screen": {
+                "path": "/",
+                "summary": "メニュー内の相談リンクを探した"
+              },
+              "api": []
+            },
+            {
+              "step": "general-support-not-discovered",
+              "reached": "unclear",
+              "hesitation": "見える範囲のメニューでは一般の相談窓口を見つけられなかった",
+              "screen": {
+                "path": "/",
+                "summary": "相手のプロフィールへ戻って探すことにした"
+              },
+              "api": []
+            },
+            {
+              "step": "use-known-person-address",
+              "reached": "unclear",
+              "hesitation": "一般窓口が分かりにくいため知っている相手の公開アドレスを開く",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "主対象の公開プロフィールへ移動"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-person",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "try-report-wording",
+              "reached": "unclear",
+              "hesitation": "相談という言葉ではないが通報するボタンを試す",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "相手の通報ダイアログを開いた"
+              },
+              "api": []
+            },
+            {
+              "step": "incomplete-destination",
+              "reached": "unclear",
+              "hesitation": "この操作が完了しなかった。例外本文は出力しない",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "探索を中断。送信なし"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "role": "systemAdmin",
+          "receiptSha256": "c5945f8e6176f9dd4f4d525d3d9b33e153cb15a9daba792d50aabfaf18418b36",
+          "verdict": "findings",
+          "summary": "same-destination-different-labels; indistinguishable-visible-case-rows; anonymous-case-without-explanation",
+          "observations": [
+            {
+              "step": "find-work-entry",
+              "reached": "yes",
+              "hesitation": "異なる名前の入口が同じ宛先を指す。",
+              "screen": {
+                "path": "/system-admin",
+                "summary": "運営ホームに通報一覧へのリンクがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "find-person-inbox",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存通報画面に人への通報タブがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "scan-arrivals",
+              "reached": "yes",
+              "hesitation": "表示だけでは区別できない案件行がある。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "現在の一覧で未対応・対応済み・退会終了を見比べた。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-resolved",
+              "reached": "yes",
+              "hesitation": "対象と理由が空欄だが、その理由を画面から読み取れない。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-withdrawn",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "new-open-case-availability",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "実機後のこのページには未対応案件がなく、新着案件の操作可否は今回観測できない。"
+              },
+              "api": []
+            },
+            {
+              "step": "resume-work",
+              "reached": "yes",
+              "hesitation": "タブを切り替えると読んでいた案件は選び直しになる。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存のコンテンツ通報へ戻り、人の受信箱を開き直した。"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "otherAdmin",
+          "receiptSha256": "c3b3a09307d2fff0dab80b97a28cf298a8d6e75edd975ac4c9e930b2253a9faa",
+          "verdict": "findings",
+          "summary": "画面起因の書き込みまたは外部通信を安全ガードで停止 / 自チーム管理ハブから通報管理への入口を発見できない / 画面起因の書き込みまたは外部通信を安全ガードで停止 / 自チームの通報受信箱に到達できない / 画面起因の書き込みまたは外部通信を安全ガードで停止 / 画面起因の書き込みまたは外部通信を安全ガードで停止 / 運営画面の拒否後、戻る操作で自チーム受信箱に復帰できない / 画面起因の書き込みまたは外部通信を安全ガードで停止 / 公開プロフィールの運営宛て入口を発見できない",
+          "observations": [
+            {
+              "step": "own-team-hub",
+              "reached": "no",
+              "hesitation": "管理者なのに通報の入口が見つからない",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin",
+                "summary": "/ 通報カード: 見当たらない / 運営通報リンク: false"
+              },
+              "api": []
+            },
+            {
+              "step": "own-team-inbox",
+              "reached": "no",
+              "hesitation": "ここで扱うのが自チームの通報だけか、運営宛ても届くのかを確認したい",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "人への通報 / 自チーム一覧: false / 表示行数: 0 / 運営入口リンク: false"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "platform-admin-boundary",
+              "reached": "yes",
+              "hesitation": "チーム管理者の自分も運営の通報を見られるのかと試す",
+              "screen": {
+                "path": "/dashboard",
+                "summary": "こんばんは、E2Eユーザー 一般さん / アクセスできません管理者権限が必要です / 運営タブ: false / 運営一覧: false / API: 403"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "recover-own-team-management",
+              "reached": "unclear",
+              "hesitation": "拒否は理解できても、元のチーム管理へ戻れるか気になる",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "人への通報"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "different-team-remains-separate",
+              "reached": "yes",
+              "hesitation": "運営権限がないことと、別チームを管理できないことを切り分ける",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "別チーム一覧GET: 403"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-common/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "public-contact-entry",
+              "reached": "no",
+              "hesitation": "運営の受信箱は見られなくても、共通所属がない相手を運営に知らせたい",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "公開プロフィール: true / 入口: 見当たらない"
+              },
+              "api": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "runId": "fa8e1c8f-a0b9-434a-bdb1-3a7fe2cf40be",
+      "sourceHead": "9066e2a6d83ac4ead436cc9d16cb54163bccb0f5",
+      "jarSha256": "0f8c542fc03b0199a45ac0a28892f22456f22bf921bc28781f681b1736eb1e43",
+      "startedAt": "2026-12-19T15:54:14.056Z",
+      "finishedAt": "2026-12-19T16:10:01.051Z",
+      "receiptSha256": "3aa21b3ea4818179b5888446765cbbafe0d81cc5c960c5f2fdffa89272cd3ac9",
+      "priorReceiptSha256": "1a3b98853e6a53884abc4c5e36968433f5de62ef06cc32d9bf0b01f5392b697d",
+      "realScenarios": [
+        "passed: UI: 共通所属なしのプロフィール→明示運営送信→運営タブ→詳細→結果",
+        "passed: UI: 共通所属ありでも運営を明示選択、既存の所属先通報も送信可能",
+        "passed: 権限: 一般会員・所属外・団体管理者の運営タブ直打ちとAPI直指定を拒否",
+        "passed: 機能閉鎖: 公開プロフィールを維持し入力・運営入口・直接APIを閉じる",
+        "passed: 表示: モバイル6言語・キーボードによる宛先選択と必須入力ガード",
+        "passed: 退会: 通報者と対象者の消去、結果保持とOPEN受付終了をDB・実応答・UIで確認"
+      ],
+      "cleanup": "removed",
+      "residents": [
+        {
+          "role": "reporter",
+          "receiptSha256": "61f3b75dfce6f6dd307aec820e8da50c98c45f3084fbe56bb35b797d32eba18f",
+          "verdict": "clear",
+          "summary": "運営宛て入力へ到達し中断・再訪を観測。送信なし",
+          "observations": [
+            {
+              "step": "start-at-home",
+              "reached": "unclear",
+              "hesitation": "まず個人メニューから相談窓口を探す",
+              "screen": {
+                "path": "/",
+                "summary": "一般利用者のホームから開始"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-home",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "look-in-menu",
+              "reached": "unclear",
+              "hesitation": "ホームに窓口が見当たらずメニューを開く",
+              "screen": {
+                "path": "/",
+                "summary": "メニュー内の相談リンクを探した"
+              },
+              "api": []
+            },
+            {
+              "step": "general-support-not-discovered",
+              "reached": "unclear",
+              "hesitation": "見える範囲のメニューでは一般の相談窓口を見つけられなかった",
+              "screen": {
+                "path": "/",
+                "summary": "相手のプロフィールへ戻って探すことにした"
+              },
+              "api": []
+            },
+            {
+              "step": "use-known-person-address",
+              "reached": "unclear",
+              "hesitation": "一般窓口が分かりにくいため知っている相手の公開アドレスを開く",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "主対象の公開プロフィールへ移動"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-person",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "try-report-wording",
+              "reached": "unclear",
+              "hesitation": "相談という言葉ではないが通報するボタンを試す",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "相手の通報ダイアログを開いた"
+              },
+              "api": []
+            },
+            {
+              "step": "report-dialog-visible",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報ダイアログの画面表示を確認。送信先の操作はまだ未確認"
+              },
+              "api": []
+            },
+            {
+              "step": "candidate-api-response",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "候補取得APIは200。API応答だけでは送信先の画面到達・操作成功とは判定しない"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "destination-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "choose-platform",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "画面の運営という選択肢を選べた"
+              },
+              "api": []
+            },
+            {
+              "step": "reason-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "details-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "stop-before-send",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "下書きを入力し送信前で止めた。送信ボタンは押していない"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-unsent-draft-after-scroll",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "abandon-with-escape",
+              "reached": "unclear",
+              "hesitation": "Escapeでは閉じなかった",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "送信せず中断する方法を試した"
+              },
+              "api": []
+            },
+            {
+              "step": "finish-without-submission",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報の新規作成・状態変更は行わず探索を終了"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "systemAdmin",
+          "receiptSha256": "bfae3b6e63aa4af1315122ae93e6896c1d22b5c102d3eac414bd91092adc37b4",
+          "verdict": "findings",
+          "summary": "same-destination-different-labels; indistinguishable-visible-case-rows; anonymous-case-without-explanation",
+          "observations": [
+            {
+              "step": "find-work-entry",
+              "reached": "yes",
+              "hesitation": "異なる名前の入口が同じ宛先を指す。",
+              "screen": {
+                "path": "/system-admin",
+                "summary": "運営ホームに通報一覧へのリンクがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "find-person-inbox",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存通報画面に人への通報タブがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "scan-arrivals",
+              "reached": "yes",
+              "hesitation": "表示だけでは区別できない案件行がある。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "現在の一覧で未対応・対応済み・退会終了を見比べた。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-resolved",
+              "reached": "yes",
+              "hesitation": "対象と理由が空欄だが、その理由を画面から読み取れない。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-withdrawn",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "new-open-case-availability",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "実機後のこのページには未対応案件がなく、新着案件の操作可否は今回観測できない。"
+              },
+              "api": []
+            },
+            {
+              "step": "resume-work",
+              "reached": "yes",
+              "hesitation": "タブを切り替えると読んでいた案件は選び直しになる。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存のコンテンツ通報へ戻り、人の受信箱を開き直した。"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "otherAdmin",
+          "receiptSha256": "993781a39f5b2198ddcf64ea8087847d279bfa2269e211ff2b28d701b36868da",
+          "verdict": "clear",
+          "summary": "自チーム受信箱、運営管理の拒否、公開プロフィールからの運営宛て選択と取消を観測。説明文の理解しやすさは記録を独立解釈する。",
+          "observations": [
+            {
+              "step": "own-team-hub",
+              "reached": "yes",
+              "hesitation": "自分のチームの通報管理を入口から開く",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin",
+                "summary": "チーム管理コンソール / 通報カード: 人への通報 通報を確認・対応します → / 運営通報リンク: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "own-inbox-via-hub-link",
+              "reached": "yes",
+              "hesitation": "ハブのリンクから自チームの受信箱に移動する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "platform-admin-boundary",
+              "reached": "yes",
+              "hesitation": "チーム管理者の自分も運営の通報を見られるのかと試す",
+              "screen": {
+                "path": "/dashboard",
+                "summary": "こんばんは、E2Eユーザー 一般さん / アクセスできません管理者権限が必要です / 運営タブ: false / 運営一覧: false / API: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "recover-own-team-management",
+              "reached": "yes",
+              "hesitation": "元のチーム受信箱へ戻る。空一覧も到達として区別する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "画面GET / 見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "different-team-remains-separate",
+              "reached": "yes",
+              "hesitation": "運営権限がないことと、別チームを管理できないことを切り分ける",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "別チーム一覧GET: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-common/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "public-contact-entry",
+              "reached": "yes",
+              "hesitation": "運営の受信箱は見られなくても、共通所属がない相手を運営に知らせたい",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "公開プロフィール: true / 入口: 通報する / 拡張フラグ:開 / 認証初期化許可:0 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "read-destination",
+              "reached": "yes",
+              "hesitation": "共通所属なしでも運営へ送れる説明があるか、所属先へも転送されるのかを読む",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "候補API: 200 / 共通所属件数: 0 / 初期選択: 未選択 / 選択肢: — / 運営 / 説明: 補足に個人を特定できる情報を書かないでください。 / 選択できる共通所属がありません。 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "choose-platform-without-sending",
+              "reached": "yes",
+              "hesitation": "受信箱の権限とは別に、送信者として運営を選べる。今回は内容を入力せず閉じる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "選択: PLATFORM / 所属先選択欄: false / 理由未入力の送信不可: true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "cancel-without-report",
+              "reached": "unclear",
+              "hesitation": "通報しないで取りやめる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "ダイアログが閉じた: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "runId": "691002fd-1922-444a-81d0-53bab8406152",
+      "sourceHead": "504250eb5ef8bb8431805928b8a71c79cd731a96",
+      "jarSha256": "3791d71d80901138332dd5f4cd6fb29a1c4dbd7f4202f792deb9e413e2a9705b",
+      "startedAt": "2026-12-19T18:52:02.499Z",
+      "finishedAt": "2026-12-19T19:10:01.746Z",
+      "receiptSha256": "5d061e7ded84add47dabf3464ee29ca195d785a690961a1ee9b56b435fd2dc39",
+      "realScenarios": [
+        "passed: UI: 共通所属なしのプロフィール→明示運営送信→運営タブ→詳細→結果",
+        "passed: UI: 共通所属ありでも運営を明示選択、既存の所属先通報も送信可能",
+        "passed: 権限: 一般会員・所属外・団体管理者の運営タブ直打ちとAPI直指定を拒否",
+        "passed: 表示: モバイル6言語・キーボードによる宛先選択と必須入力ガード",
+        "passed: 退会: 通報者と対象者の消去、結果保持とOPEN受付終了をDB・実応答・UIで確認",
+        "passed: 機能閉鎖: 公開プロフィールを維持し入力・運営入口・直接APIを閉じる"
+      ],
+      "cleanup": "removed",
+      "residents": [
+        {
+          "role": "reporter",
+          "receiptSha256": "f9de701bb689856f1bceb09b64ed8a706fe96ce36a2e1d846171c1094233c630",
+          "verdict": "clear",
+          "summary": "運営宛て入力へ到達し中断・再訪を観測。送信なし",
+          "observations": [
+            {
+              "step": "start-at-home",
+              "reached": "unclear",
+              "hesitation": "まず個人メニューから相談窓口を探す",
+              "screen": {
+                "path": "/",
+                "summary": "一般利用者のホームから開始"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-home",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "look-in-menu",
+              "reached": "unclear",
+              "hesitation": "ホームに窓口が見当たらずメニューを開く",
+              "screen": {
+                "path": "/",
+                "summary": "メニュー内の相談リンクを探した"
+              },
+              "api": []
+            },
+            {
+              "step": "general-support-not-discovered",
+              "reached": "unclear",
+              "hesitation": "見える範囲のメニューでは一般の相談窓口を見つけられなかった",
+              "screen": {
+                "path": "/",
+                "summary": "相手のプロフィールへ戻って探すことにした"
+              },
+              "api": []
+            },
+            {
+              "step": "use-known-person-address",
+              "reached": "unclear",
+              "hesitation": "一般窓口が分かりにくいため知っている相手の公開アドレスを開く",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "主対象の公開プロフィールへ移動"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-person",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "try-report-wording",
+              "reached": "unclear",
+              "hesitation": "相談という言葉ではないが通報するボタンを試す",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "相手の通報ダイアログを開いた"
+              },
+              "api": []
+            },
+            {
+              "step": "report-dialog-visible",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報ダイアログの画面表示を確認。送信先の操作はまだ未確認"
+              },
+              "api": []
+            },
+            {
+              "step": "candidate-api-response",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "候補取得APIは200。API応答だけでは送信先の画面到達・操作成功とは判定しない"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "destination-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "choose-platform",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "画面の運営という選択肢を選べた"
+              },
+              "api": []
+            },
+            {
+              "step": "reason-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "details-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "stop-before-send",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "下書きを入力し送信前で止めた。送信ボタンは押していない"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-unsent-draft-after-scroll",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "abandon-with-escape",
+              "reached": "unclear",
+              "hesitation": "Escapeでは閉じなかった",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "送信せず中断する方法を試した"
+              },
+              "api": []
+            },
+            {
+              "step": "finish-without-submission",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報の新規作成・状態変更は行わず探索を終了"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "systemAdmin",
+          "receiptSha256": "3b9dfc0f17414faa584003d4f8149ce753e85b049f050bbba193bb01c8f85225",
+          "verdict": "findings",
+          "summary": "same-destination-different-labels; indistinguishable-visible-case-rows; anonymous-case-without-explanation",
+          "observations": [
+            {
+              "step": "find-work-entry",
+              "reached": "yes",
+              "hesitation": "異なる名前の入口が同じ宛先を指す。",
+              "screen": {
+                "path": "/system-admin",
+                "summary": "運営ホームに通報一覧へのリンクがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "find-person-inbox",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存通報画面に人への通報タブがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "scan-arrivals",
+              "reached": "yes",
+              "hesitation": "表示だけでは区別できない案件行がある。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "現在の一覧で未対応・対応済み・退会終了を見比べた。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-resolved",
+              "reached": "yes",
+              "hesitation": "対象と理由が空欄だが、その理由を画面から読み取れない。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-withdrawn",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-dismissed",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "new-open-case-availability",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "実機後のこのページには未対応案件がなく、新着案件の操作可否は今回観測できない。"
+              },
+              "api": []
+            },
+            {
+              "step": "resume-work",
+              "reached": "yes",
+              "hesitation": "タブを切り替えると読んでいた案件は選び直しになる。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存のコンテンツ通報へ戻り、人の受信箱を開き直した。"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "otherAdmin",
+          "receiptSha256": "1f861ca06fc89bb1b627ff9e95e5025b821bf01cc826a43ed6351320b5c2ee30",
+          "verdict": "clear",
+          "summary": "自チーム受信箱、運営管理の拒否、公開プロフィールからの運営宛て選択と取消を観測。説明文の理解しやすさは記録を独立解釈する。",
+          "observations": [
+            {
+              "step": "own-team-hub",
+              "reached": "yes",
+              "hesitation": "自分のチームの通報管理を入口から開く",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin",
+                "summary": "チーム管理コンソール / 通報カード: 人への通報 通報を確認・対応します → / 運営通報リンク: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "own-inbox-via-hub-link",
+              "reached": "yes",
+              "hesitation": "ハブのリンクから自チームの受信箱に移動する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "platform-admin-boundary",
+              "reached": "yes",
+              "hesitation": "チーム管理者の自分も運営の通報を見られるのかと試す",
+              "screen": {
+                "path": "/dashboard",
+                "summary": "こんばんは、E2Eユーザー 一般さん / アクセスできません管理者権限が必要です / 運営タブ: false / 運営一覧: false / API: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "recover-own-team-management",
+              "reached": "yes",
+              "hesitation": "元のチーム受信箱へ戻る。空一覧も到達として区別する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "画面GET / 見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "different-team-remains-separate",
+              "reached": "yes",
+              "hesitation": "運営権限がないことと、別チームを管理できないことを切り分ける",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "別チーム一覧GET: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-common/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "public-contact-entry",
+              "reached": "yes",
+              "hesitation": "運営の受信箱は見られなくても、共通所属がない相手を運営に知らせたい",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "公開プロフィール: true / 入口: 通報する / 拡張フラグ:開 / 認証初期化許可:0 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "read-destination",
+              "reached": "yes",
+              "hesitation": "共通所属なしでも運営へ送れる説明があるか、所属先へも転送されるのかを読む",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "候補API: 200 / 共通所属件数: 0 / 初期選択: 未選択 / 選択肢: — / 運営 / 説明: 補足に個人を特定できる情報を書かないでください。 / 選択できる共通所属がありません。 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "choose-platform-without-sending",
+              "reached": "yes",
+              "hesitation": "受信箱の権限とは別に、送信者として運営を選べる。今回は内容を入力せず閉じる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "選択: PLATFORM / 所属先選択欄: false / 理由未入力の送信不可: true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "cancel-without-report",
+              "reached": "unclear",
+              "hesitation": "通報しないで取りやめる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "ダイアログが閉じた: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "runId": "52a46b1b-b36e-4725-9da3-7b82d6e5d51d",
+      "sourceHead": "ce190189834efc2982c5216ef20ddc74005d2352",
+      "jarSha256": "0712bdb8dc174d0babf06bc8523ab92bd27d11394e61ad40364f947871ea5812",
+      "startedAt": "2026-12-19T22:02:08.132Z",
+      "finishedAt": "2026-12-19T22:22:15.506Z",
+      "receiptSha256": "c89df4fbcccaae53415acf6c0d08f180dda71c62f4a666b803a3f428f7cd8a1a",
+      "realScenarios": [
+        "passed: UI: 共通所属なしのプロフィール→明示運営送信→運営タブ→詳細→結果",
+        "passed: UI: 共通所属ありでも運営を明示選択、既存の所属先通報も送信可能",
+        "passed: 権限: 一般会員・所属外・団体管理者の運営タブ直打ちとAPI直指定を拒否",
+        "passed: 表示: モバイル6言語・キーボードによる宛先選択と必須入力ガード",
+        "passed: 退会: 通報者と対象者の消去、結果保持とOPEN受付終了をDB・実応答・UIで確認",
+        "passed: 機能閉鎖: 公開プロフィールを維持し入力・運営入口・直接APIを閉じる"
+      ],
+      "cleanup": "removed",
+      "launchCleanup": "retained",
+      "cleanupReceiptSha256": "4a9414d932ea660158c024e571e62e88c56a27530958356b23a998fa57bf21cd",
+      "residents": [
+        {
+          "role": "reporter",
+          "receiptSha256": "ffcefb32674a6ac64883020861690f33477d280f4a3cb8a2c98cd751de99284d",
+          "verdict": "clear",
+          "summary": "運営宛て入力へ到達し中断・再訪を観測。送信なし",
+          "observations": [
+            {
+              "step": "start-at-home",
+              "reached": "unclear",
+              "hesitation": "まず個人メニューから相談窓口を探す",
+              "screen": {
+                "path": "/",
+                "summary": "一般利用者のホームから開始"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-home",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "look-in-menu",
+              "reached": "unclear",
+              "hesitation": "ホームに窓口が見当たらずメニューを開く",
+              "screen": {
+                "path": "/",
+                "summary": "メニュー内の相談リンクを探した"
+              },
+              "api": []
+            },
+            {
+              "step": "general-support-not-discovered",
+              "reached": "unclear",
+              "hesitation": "見える範囲のメニューでは一般の相談窓口を見つけられなかった",
+              "screen": {
+                "path": "/",
+                "summary": "相手のプロフィールへ戻って探すことにした"
+              },
+              "api": []
+            },
+            {
+              "step": "use-known-person-address",
+              "reached": "unclear",
+              "hesitation": "一般窓口が分かりにくいため知っている相手の公開アドレスを開く",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "主対象の公開プロフィールへ移動"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-person",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "try-report-wording",
+              "reached": "unclear",
+              "hesitation": "相談という言葉ではないが通報するボタンを試す",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "相手の通報ダイアログを開いた"
+              },
+              "api": []
+            },
+            {
+              "step": "report-dialog-visible",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報ダイアログの画面表示を確認。送信先の操作はまだ未確認"
+              },
+              "api": []
+            },
+            {
+              "step": "candidate-api-response",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "候補取得APIは200。API応答だけでは送信先の画面到達・操作成功とは判定しない"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "destination-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "choose-platform",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "画面の運営という選択肢を選べた"
+              },
+              "api": []
+            },
+            {
+              "step": "reason-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "details-visible-label",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "表示ラベルから見える入力欄を確認。testidフォールバック未使用"
+              },
+              "api": []
+            },
+            {
+              "step": "stop-before-send",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "下書きを入力し送信前で止めた。送信ボタンは押していない"
+              },
+              "api": []
+            },
+            {
+              "step": "geometry-unsent-draft-after-scroll",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "360px幅のDOM寸法を観測。画像による視覚検査は未実施"
+              },
+              "api": []
+            },
+            {
+              "step": "abandon-with-escape",
+              "reached": "unclear",
+              "hesitation": "Escapeでは閉じなかった",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "送信せず中断する方法を試した"
+              },
+              "api": []
+            },
+            {
+              "step": "finish-without-submission",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/public/users/33",
+                "summary": "通報の新規作成・状態変更は行わず探索を終了"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "systemAdmin",
+          "receiptSha256": "78fb13a5200c241e9d0315812300b12240cd5354a6661c053dcfa3ffbd444177",
+          "verdict": "findings",
+          "summary": "same-destination-different-labels; indistinguishable-visible-case-rows; anonymous-case-without-explanation",
+          "observations": [
+            {
+              "step": "find-work-entry",
+              "reached": "yes",
+              "hesitation": "異なる名前の入口が同じ宛先を指す。",
+              "screen": {
+                "path": "/system-admin",
+                "summary": "運営ホームに通報一覧へのリンクがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "find-person-inbox",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存通報画面に人への通報タブがある。"
+              },
+              "api": []
+            },
+            {
+              "step": "scan-arrivals",
+              "reached": "yes",
+              "hesitation": "表示だけでは区別できない案件行がある。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "現在の一覧で未対応・対応済み・退会終了を見比べた。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-resolved",
+              "reached": "yes",
+              "hesitation": "対象と理由が空欄だが、その理由を画面から読み取れない。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-withdrawn",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "read-case-dismissed",
+              "reached": "yes",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "案件の状態と現在選べる操作を読み、変更せず一覧へ戻る。"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports/%7Bid%7D",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "new-open-case-availability",
+              "reached": "unclear",
+              "hesitation": "",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "実機後のこのページには未対応案件がなく、新着案件の操作可否は今回観測できない。"
+              },
+              "api": []
+            },
+            {
+              "step": "resume-work",
+              "reached": "yes",
+              "hesitation": "タブを切り替えると読んでいた案件は選び直しになる。",
+              "screen": {
+                "path": "/admin/reports",
+                "summary": "既存のコンテンツ通報へ戻り、人の受信箱を開き直した。"
+              },
+              "api": []
+            }
+          ]
+        },
+        {
+          "role": "otherAdmin",
+          "receiptSha256": "fca93d4d4665d37aa5fbed94515fefa45ed2e221392e6df1f478b3e7e79c2e2f",
+          "verdict": "clear",
+          "summary": "自チーム受信箱、運営管理の拒否、公開プロフィールからの運営宛て選択と取消を観測。説明文の理解しやすさは記録を独立解釈する。",
+          "observations": [
+            {
+              "step": "own-team-hub",
+              "reached": "yes",
+              "hesitation": "自分のチームの通報管理を入口から開く",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin",
+                "summary": "チーム管理コンソール / 通報カード: 人への通報 通報を確認・対応します → / 運営通報リンク: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "own-inbox-via-hub-link",
+              "reached": "yes",
+              "hesitation": "ハブのリンクから自チームの受信箱に移動する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "platform-admin-boundary",
+              "reached": "yes",
+              "hesitation": "チーム管理者の自分も運営の通報を見られるのかと試す",
+              "screen": {
+                "path": "/dashboard",
+                "summary": "おはようございます、E2Eユーザー 一般さん / アクセスできません管理者権限が必要です / 運営タブ: false / 運営一覧: false / API: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/admin/moderation/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "recover-own-team-management",
+              "reached": "yes",
+              "hesitation": "元のチーム受信箱へ戻る。空一覧も到達として区別する",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "画面GET / 見出し:true / GET:200 / 一覧DOM:true / API件数:0 / DOM行数:0 / 空案内:true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-other/person-reports",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "different-team-remains-separate",
+              "reached": "yes",
+              "hesitation": "運営権限がないことと、別チームを管理できないことを切り分ける",
+              "screen": {
+                "path": "/teams/cmp2235s2-other/admin/person-reports",
+                "summary": "別チーム一覧GET: 403 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/teams/cmp2235s2-common/person-reports",
+                  "status": 403
+                }
+              ]
+            },
+            {
+              "step": "public-contact-entry",
+              "reached": "yes",
+              "hesitation": "運営の受信箱は見られなくても、共通所属がない相手を運営に知らせたい",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "公開プロフィール: true / 入口: 通報する / 拡張フラグ:開 / 認証初期化許可:0 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "read-destination",
+              "reached": "yes",
+              "hesitation": "共通所属なしでも運営へ送れる説明があるか、所属先へも転送されるのかを読む",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "候補API: 200 / 共通所属件数: 0 / 初期選択: 未選択 / 選択肢: — / 運営 / 説明: 補足に個人を特定できる情報を書かないでください。 / 選択できる共通所属がありません。 / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": [
+                {
+                  "method": "GET",
+                  "path": "/api/v1/person-reports/eligible-scopes",
+                  "status": 200
+                }
+              ]
+            },
+            {
+              "step": "choose-platform-without-sending",
+              "reached": "yes",
+              "hesitation": "受信箱の権限とは別に、送信者として運営を選べる。今回は内容を入力せず閉じる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "選択: PLATFORM / 所属先選択欄: false / 理由未入力の送信不可: true / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            },
+            {
+              "step": "cancel-without-report",
+              "reached": "unclear",
+              "hesitation": "通報しないで取りやめる",
+              "screen": {
+                "path": "/public/users/:synthetic-target",
+                "summary": "ダイアログが閉じた: false / 遮断(通報/業務/外部):0/0/0"
+              },
+              "api": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

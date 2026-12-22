@@ -173,7 +173,7 @@ class MfaEmailOutboxDeliveryIT extends MfaEmailOtpItSupport {
     void 設定用と本人確認用もSENTになる() throws Exception {
         CapturingTransport capture = captureTransport();
         long plain = plainUser();
-        String plainEmail = jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, plain);
+        String plainEmail = emailOf(plain);
         String setupCode = startSetupAndGetCode(plain);
         MfaUser u = totpUser();
         String reauthCode = sendReauthAndGetCode(u.userId());

@@ -53,7 +53,7 @@ class MfaEmailSetupIT extends MfaEmailOtpItSupport {
     @DisplayName("AC-25 設定開始で本人宛に設定用コードを送り応答はマスク済み・600秒・60秒")
     void 設定開始() throws Exception {
         long userId = plainUser();
-        String email = jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+        String email = emailOf(userId);
 
         MvcResult r = startEmailSetup(userId);
 
@@ -111,7 +111,7 @@ class MfaEmailSetupIT extends MfaEmailOtpItSupport {
     @DisplayName("AC-25 有効化後のログインは主手段EMAILでバックアップコードも使える")
     void 有効化後のログイン() throws Exception {
         long userId = plainUser();
-        String email = jdbcTemplate.queryForObject("SELECT email FROM users WHERE id = ?", String.class, userId);
+        String email = emailOf(userId);
         MvcResult en = enableEmail(userId, startSetupAndGetCode(userId));
         List<String> backup = texts(json(en).path("data").path("backupCodes"));
         assertThat(backup).as("前提: 有効化成功: %s", body(en)).hasSize(8);

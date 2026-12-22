@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.auth.repository.UserEmailRepositoryImpl;
 import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import java.util.List;
@@ -39,7 +40,7 @@ import org.springframework.test.context.MergedContextConfiguration;
 public final class ObservableBeanProxies {
 
     /** 委譲 proxy で包む型。 */
-    static final Set<Class<?>> TARGETS = Set.of(ShiftBudgetConsumptionService.class,
+    static final Set<Class<?>> TARGETS = Set.of(ShiftBudgetConsumptionService.class, UserEmailRepositoryImpl.class,
             // CMP-261218-1621: 公開コメントの作者照会の障害注入（PublicPostCommentAuthorIdContractIT の AC-9）。
             // {@code @Transactional} を持たず本番では proxy にならないため、委譲 proxy で包む。
             UserStatusLookupService.class);

@@ -78,14 +78,15 @@ class OrgMemberProfileCopyRollbackIT extends AbstractMySqlIntegrationTest {
         orgId = jdbc.queryForObject("SELECT id FROM organizations WHERE name = ?", Long.class, "AC27組織" + nonce);
 
         String email = "ac27-" + nonce + "@example.com";
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, 'AC27', 'テスト', 'AC27 テスト', 'ACTIVE', 1, 1, 1, "
-                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        adminId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "VALUES (?, ?, 'AC27', 'テスト', 'AC27 テスト', 'ACTIVE', 1, 1, 1, "
+                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", emailColumns.ciphertext(), emailColumns.lookup());
+        adminId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
 
         // ADMIN は user_roles、所属は memberships（別系統のため両方張る。MemberScopeContractIT:121 の地雷）。
         // 生 INSERT ではなく MembershipTestHelper を使う（UserRolesMembershipRoleInsertGuardTest 対応）。

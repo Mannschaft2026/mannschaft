@@ -9,6 +9,7 @@ import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
+import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.ScopeMemberCountService;
@@ -19,6 +20,7 @@ import com.mannschaft.app.billing.api.dto.BillingChangePreviewResponse;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,13 +56,15 @@ public class BillingPlanChangePreviewService {
     private final BillingContractRepository billingContractRepository;
     private final BillingChangePreviewRepository changePreviewRepository;
     private final BillingCurrentBandResolver currentBandResolver;
+    private final BillingPricePromotionService pricePromotionService;
     private final BillingAccessGuard billingAccessGuard;
     private final ScopeMemberCountService scopeMemberCountService;
     private final BillingPlanChangeGateway planChangeGateway;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // 契約を読んだ後に別要求が価格を昇格しても、見積りは昇格後のACTIVEを参照する。
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public BillingChangePreviewResponse preview(
             long actorId, UUID contractId, BillingChangePreviewRequest request, String requestBody) {
         BillingContractEntity contract = loadManageable(actorId, contractId);
@@ -158,7 +162,8 @@ public class BillingPlanChangePreviewService {
     /** AC-20a/b/c: target band が不在・非ACTIVE・Stripe Price ref 無しはいずれも 409。 */
     private BillingPriceBandVersionEntity resolveToBand(
             String toProductKey, BillingContractEntity contract, int memberCount, Instant now) {
-        BillingPriceBandVersionEntity band = currentBandResolver.resolveCurrentBand(
+        pricePromotionService.promoteDue(BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), now);
+        BillingPriceBandVersionEntity band = currentBandResolver.resolveActiveBand(
                         BillingProductKind.PLAN, toProductKey, contract.getScopeKind(), memberCount, now)
                 .orElseThrow(() -> conflict(Reason.CHANGE_CONFLICT, null));
         if (band.getStripePriceRef() == null || band.getStripePriceRef().isBlank()) {

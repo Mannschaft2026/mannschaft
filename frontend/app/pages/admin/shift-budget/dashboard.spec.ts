@@ -9,6 +9,7 @@ const scope = reactive({
   loadFromStorage: vi.fn(),
 })
 const canManageBudget = ref(true)
+const canViewBudget = ref(true)
 const getConsumptionSummary = vi.fn()
 const listAllocations = vi.fn()
 const ensureLoaded = vi.fn(async () => {})
@@ -20,7 +21,7 @@ mockNuxtImport('useShiftBudgetApi', () => () => ({
   listAllocations, getConsumptionSummary, executeMonthlyClose: vi.fn(), listClosePeriods: vi.fn(async () => ({ items: [] })),
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget, ensureLoaded }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget, ensureLoaded }),
 }))
 // 入口ガードは別の番人（useShiftBudgetViewGuard.spec.ts 等）で検査する。ここでは通した状態にする。
 vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
@@ -61,6 +62,7 @@ beforeEach(async () => {
   await useNuxtApp().$i18n.setLocale('ja')
   scope.current = { type: 'organization', id: '10' }
   canManageBudget.value = true
+  canViewBudget.value = true
   getConsumptionSummary.mockReset().mockResolvedValue(summary())
   listAllocations.mockReset().mockResolvedValue({
     items: [1, 2].map(id => ({
@@ -118,7 +120,7 @@ describe('記録時給別の消化内訳', () => {
     expect(user).not.toContain('JPY')
   })
 
-  it('内訳の通貨が混在するときは合計に通貨を付けない', async () => {
+  it('内訳の通貨が混在するときは通貨別の合計を表示する', async () => {
     getConsumptionSummary.mockResolvedValueOnce({
       ...summary(),
       by_user: [{
@@ -133,8 +135,8 @@ describe('記録時給別の消化内訳', () => {
     await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
     await flushPromises()
     const total = wrapper.get('[data-testid="consumption-summary-total-6"]').text()
-    expect(total).not.toContain('JPY')
-    expect(total).not.toContain('USD')
+    expect(total).toContain('1,200 JPY / 20 USD')
+    expect(total).not.toContain('1,220')
     const user = wrapper.get('[data-testid="consumption-summary-user-6"]').text()
     expect(user).toContain('1,200 JPY')
     expect(user).toContain('20 USD')
@@ -165,9 +167,9 @@ describe('記録時給別の消化内訳', () => {
     expect(wrapper.find('[data-testid="consumption-summary-user-6"]').exists()).toBe(false)
   })
 
-  it('人別内訳ボタンの文言を折り返さない（狭い列で1文字ずつ縦に並ばない）', async () => {
+  it('消化内訳ボタンの文言を折り返さない（狭い列で1文字ずつ縦に並ばない）', async () => {
     // 実機アリシゼーション（CMP-260910-1559、390/360/768px）で、操作列の幅 76px に 44px 幅のボタンが収まり
-    // 「人別内訳」が1文字ずつ4行に折り返して 44x114px になった。文言を1行に保つ指定を固定する。
+    // 「消化内訳」が1文字ずつ4行に折り返して 44x114px になるのを防ぐ指定を固定する。
     // mobile の共通 CSS（main.css）はボタン文言の折返しを許すため、列幅の下限で1行に収める。
     const wrapper = await mountPage()
     const cell = wrapper.get('[data-testid="consumption-summary-open-1"]').element.closest('td')
@@ -175,7 +177,37 @@ describe('記録時給別の消化内訳', () => {
     expect((cell as HTMLElement).style.minWidth).toBe('8rem')
   })
 
-  it('予算管理権限がない利用者へ内訳の操作を出さない', async () => {
+  it('予算閲覧担当が同じ2名の人別・勤務日別内訳を確認できる', async () => {
+    canManageBudget.value = false
+    getConsumptionSummary.mockResolvedValueOnce({
+      ...summary(),
+      by_user: [6, 7].map(userId => ({
+        user_id: userId, currency: 'JPY', amount: 3000, hours: 3,
+        work_date_breakdown: [{ work_date: '2026-06-15', currency: 'JPY', hours: 3, amount: 3000 }],
+      })),
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="closing-settings-link"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    for (const userId of [6, 7]) {
+      expect(wrapper.get(`[data-testid="consumption-summary-total-${userId}"]`).text()).toBe('合計 3,000 JPY / 3 時間')
+      expect(wrapper.find(`[data-testid="consumption-summary-rates-${userId}"]`).exists()).toBe(false)
+    }
+    await wrapper.get('[data-testid="consumption-summary-work-date-tab"]').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="consumption-summary-work-date-row"]')
+    expect(rows.map(row => row.findAll('td').map(cell => cell.text()))).toEqual([
+      ['6', '3', '3,000 JPY'],
+      ['7', '3', '3,000 JPY'],
+    ])
+    expect(rows.map(row => row.get('time').attributes('datetime'))).toEqual(['2026-06-15', '2026-06-15'])
+    expect(rows[0]!.get('time').text()).toBe('2026/06/15')
+    expect(getConsumptionSummary.mock.calls).toEqual([[10, 1]])
+  })
+
+  it('予算閲覧権限がない利用者へ内訳の操作を出さない', async () => {
+    canViewBudget.value = false
     canManageBudget.value = false
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="consumption-summary-open-1"]').exists()).toBe(false)
