@@ -16,6 +16,7 @@ import com.stripe.param.InvoiceAddLinesParams.Line.PriceData.TaxBehavior;
 import com.stripe.param.InvoiceCreateParams;
 import com.stripe.param.InvoiceFinalizeInvoiceParams;
 import com.stripe.param.InvoiceUpdateParams;
+import com.stripe.param.common.EmptyParam;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -34,13 +35,16 @@ public class CampaignStripeInvoice {
                         String paymentStatus, String hostedUrl, boolean liveMode, Instant periodEnd,
                         String subscription, String billingReason, long amountReceived, boolean paidOutOfBand) { }
 
-    public Terms resolve(String priceId, String taxRateId, boolean inclusive, int taxBps,
+    public Terms resolve(String priceId, long monthlyAmount, String taxRateId, boolean inclusive, int taxBps,
                          int discountBps, String revisionKey) {
         try {
             Price price = Price.retrieve(priceId);
             TaxRate rate = TaxRate.retrieve(taxRateId);
             if (!Boolean.TRUE.equals(price.getActive()) || !"jpy".equals(price.getCurrency())
-                    || price.getProduct() == null
+                    || price.getProduct() == null || !Objects.equals(monthlyAmount, price.getUnitAmount())
+                    || price.getRecurring() == null || !"month".equals(price.getRecurring().getInterval())
+                    || !Objects.equals(1L, price.getRecurring().getIntervalCount())
+                    || !"licensed".equals(price.getRecurring().getUsageType())
                     || !(inclusive ? "inclusive" : "exclusive").equals(price.getTaxBehavior())
                     || !Boolean.TRUE.equals(rate.getActive()) || !Objects.equals(rate.getInclusive(), inclusive)
                     || rate.getPercentage() == null
@@ -69,6 +73,8 @@ public class CampaignStripeInvoice {
                     .putMetadata("campaignOperation", operation);
             if (terms.coupon() != null) {
                 params.addDiscount(InvoiceCreateParams.Discount.builder().setCoupon(terms.coupon()).build());
+            } else {
+                params.setDiscounts(EmptyParam.EMPTY);
             }
             Invoice invoice = Invoice.create(params.build(), options(operation, "draft"));
             try {

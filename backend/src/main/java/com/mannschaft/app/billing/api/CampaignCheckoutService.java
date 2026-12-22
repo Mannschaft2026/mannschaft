@@ -89,11 +89,12 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final Environment environment;
     private final Clock clock;
 
-    record Snapshot(Terms terms, Amounts first, Amounts next, String customer, String taxName, int taxBps,
-                    boolean live, Instant renewal, Instant normalRenewal) { }
+    record Snapshot(Terms terms, Amounts first, Amounts next, Amounts initialRegular, Amounts nextRegular,
+                    String customer, String taxName, int taxBps, boolean live, Instant renewal, Instant normalRenewal) { }
 
     public record Result(UUID id, String state, BillingQuoteResponse.Money initialTotal,
-                         BillingQuoteResponse.Money nextMonthlyTotal, Instant expiresAt, String checkoutUrl) { }
+                         BillingQuoteResponse.Money nextMonthlyTotal, Instant expiresAt, String checkoutUrl,
+                         BillingQuoteResponse.CampaignDiscount campaignDiscount) { }
 
     BillingQuoteResponse quote(BillingQuoteSnapshot quote, String code) {
         requireEnabled();
@@ -111,14 +112,21 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         Facts first = invoices.draft(customer.stripeCustomerRef(), terms, base, operation);
         try {
             verify(first, terms, customer.stripeCustomerRef(), operation);
+            ensureMinimum(first.amounts().total());
             if (!"draft".equals(first.state()) || first.amounts().base() != base) throw unavailable();
             boolean repeating = "MONTHS".equals(revision.getDuration());
             Instant normal = normalRenewal(quote.prorationAt(), quote.periodEnd(),
                     repeating ? revision.getMonths() : 0);
-            Terms renewalTerms = normal.isAfter(quote.periodEnd()) ? terms
-                    : new Terms(terms.product(), terms.price(), terms.taxRate(), null, terms.inclusive());
-            Amounts next = previewRenewal(quote, renewalTerms, customer.stripeCustomerRef(), operation);
-            var snap = new Snapshot(terms, first.amounts(), next, customer.stripeCustomerRef(),
+            Terms regular = new Terms(terms.product(), terms.price(), terms.taxRate(), null, terms.inclusive());
+            long monthlyBase = inclusive ? quote.nextMonthlyTotal().amountIncludingTax()
+                    : quote.nextMonthlyTotal().amountExcludingTax();
+            String customerRef = customer.stripeCustomerRef();
+            Amounts firstRegular = preview(base, regular, customerRef, operation + ":initial-regular");
+            Amounts nextRegular = preview(monthlyBase, regular, customerRef, operation + ":renewal-regular");
+            Amounts next = normal.isAfter(quote.periodEnd())
+                    ? preview(monthlyBase, terms, customerRef, operation + ":renewal-discount") : nextRegular;
+            ensureMinimum(next.total());
+            var snap = new Snapshot(terms, first.amounts(), next, firstRegular, nextRegular, customerRef,
                     band.getTaxNameSnapshot(), bps, first.liveMode(), quote.periodEnd(), normal);
             BillingQuoteSnapshot saved = tx.execute(status -> {
                 var savedQuote = quotes.save(quote);
@@ -135,7 +143,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
             });
             return new BillingQuoteResponse(saved.quoteId(), quote.productKind(), quote.productKey(),
                     money(snap, snap.first()), money(snap, snap.next()), saved.expiresAt(), saved.periodStart(),
-                    saved.periodEnd(), new BillingQuoteResponse.CampaignDiscount(snap.first().discount(), next.discount()));
+                    saved.periodEnd(), discount(snap));
         } catch (RuntimeException failure) {
             try {
                 invoices.deleteDraft(first.id(), operation);
@@ -189,20 +197,19 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         String behavior = inclusive ? "inclusive" : "exclusive";
         String rateId = environment.getProperty("mannschaft.billing.campaign.tax-rates." + behavior + "." + bps);
         if (rateId == null || rateId.isBlank() || band.getStripePriceRef() == null) throw unavailable();
-        return invoices.resolve(band.getStripePriceRef(), rateId, inclusive, bps,
+        long monthlyAmount = inclusive ? band.getAmountIncludingTax() : band.getAmountExcludingTax();
+        return invoices.resolve(band.getStripePriceRef(), monthlyAmount, rateId, inclusive, bps,
                 revision.getDiscountBps(), revision.getId() + ":" + band.getId());
     }
 
-    private Amounts previewRenewal(BillingQuoteSnapshot quote, Terms terms, String customer, String operation) {
-        long base = terms.inclusive() ? quote.nextMonthlyTotal().amountIncludingTax()
-                : quote.nextMonthlyTotal().amountExcludingTax();
-        Facts preview = invoices.draft(customer, terms, base, operation + ":renewal-preview");
+    private Amounts preview(long base, Terms terms, String customer, String operation) {
+        Facts preview = invoices.draft(customer, terms, base, operation);
         try {
-            verify(preview, terms, customer, operation + ":renewal-preview");
+            verify(preview, terms, customer, operation);
             if (!"draft".equals(preview.state()) || preview.amounts().base() != base) throw unavailable();
             return preview.amounts();
         } finally {
-            invoices.deleteDraft(preview.id(), operation + ":renewal-preview");
+            invoices.deleteDraft(preview.id(), operation);
         }
     }
 
@@ -248,7 +255,6 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     }
 
     public Result status(long actor, UUID id, boolean consent) {
-        requireEnabled();
         var p = owned(actor, id);
         var snap = decode(p);
         if ("APPLIED".equals(p.getStatus()) || "REVIEW".equals(p.getStatus())) {
@@ -440,7 +446,8 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
                 || !clock.instant().isBefore(snap.renewal())) return review(p, snap);
         var terms = snap.terms();
         var schedule = stripe.createSchedule(new CampaignStripeSchedule.Schedule(snap.customer(), method,
-                terms.price(), terms.taxRate(), terms.coupon(), snap.renewal().getEpochSecond(),
+                terms.price(), terms.taxRate(), snap.normalRenewal().isAfter(snap.renewal()) ? terms.coupon() : null,
+                snap.renewal().getEpochSecond(),
                 snap.normalRenewal().getEpochSecond(), Map.of("campaignOperation", p.getOperationKey())),
                 external(p, "schedule"));
         if (!"not_started".equals(schedule.status()) || !Objects.equals(snap.live(), schedule.live())
@@ -533,7 +540,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
 
     private void verify(Facts facts, Terms terms, String customer, String operation) {
         if (!correlates(facts, terms, customer, operation) || facts.due() != facts.amounts().total()) throw unavailable();
-        ensureMinimum(facts.amounts().total());
+        if (terms.coupon() == null && facts.amounts().discount() != 0) throw unavailable();
     }
 
     static void ensureMinimum(long total) {
@@ -559,7 +566,12 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     }
 
     private Result result(CampaignPurchaseEntity p, Snapshot s, String state, String url) {
-        return new Result(p.getId(), state, money(s, s.first()), money(s, s.next()), p.getPayBefore(), url);
+        return new Result(p.getId(), state, money(s, s.first()), money(s, s.next()), p.getPayBefore(), url, discount(s));
+    }
+
+    private BillingQuoteResponse.CampaignDiscount discount(Snapshot snap) {
+        return new BillingQuoteResponse.CampaignDiscount(snap.first().discount(), snap.next().discount(),
+                money(snap, snap.initialRegular()), money(snap, snap.nextRegular()));
     }
 
     private BillingQuoteResponse.Money money(Snapshot s, Amounts m) {

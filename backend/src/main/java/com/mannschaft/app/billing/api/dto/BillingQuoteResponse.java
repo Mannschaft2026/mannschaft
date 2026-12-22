@@ -22,7 +22,8 @@ public record BillingQuoteResponse(
         this(quoteId, productKind, productKey, initialTotal, nextMonthlyTotal, expiresAt, periodStart, periodEnd, null);
     }
 
-    public record CampaignDiscount(long initialDiscountAmount, long nextDiscountAmount) { }
+    public record CampaignDiscount(long initialDiscountAmount, long nextDiscountAmount,
+                                   Money initialRegularTotal, Money nextRegularTotal) { }
 
     public record Money(String currency, long amountIncludingTax, long amountExcludingTax,
                         long taxAmount, String taxName, Integer taxRateBasisPoints) { }
