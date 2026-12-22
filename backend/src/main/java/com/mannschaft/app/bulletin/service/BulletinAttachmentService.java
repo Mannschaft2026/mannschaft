@@ -367,7 +367,7 @@ public class BulletinAttachmentService {
         } else {
             BulletinThreadEntity thread = resolveThread(attachment.getTargetType(), attachment.getTargetId(),
                     BulletinErrorCode.ATTACHMENT_NOT_FOUND);
-            checkDeleteAuthorization(thread, userId);
+            checkDeleteAuthorization(thread, attachment, userId);
             parent = ParentScope.of(thread);
         }
 
@@ -486,7 +486,8 @@ public class BulletinAttachmentService {
     }
 
     /**
-     * 作成者本人<b>以外</b>の削除認可。親が見えない者には添付の不在と同じ 404、見えて資格が無ければ 403。
+     * 削除認可。作成者本人は常に許可（親を引けない場合は呼び出し側が先に分岐する）。本人以外は、親が見えない者には
+     * 添付の不在と同じ 404、見えて資格が無ければ 403。引数の並びは番人 D-3T の凍結キーに含まれる。
      *
      * <ul>
      *   <li>TEAM / ORGANIZATION: スレッド・返信の削除と同じ（ADMIN か {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）</li>
@@ -495,7 +496,11 @@ public class BulletinAttachmentService {
      *   <li>PERSONAL: 掲示板の所有者（所有者でなければ見えないため 404）</li>
      * </ul>
      */
-    private void checkDeleteAuthorization(BulletinThreadEntity thread, Long userId) {
+    private void checkDeleteAuthorization(BulletinThreadEntity thread,
+                                          BulletinAttachmentEntity attachment, Long userId) {
+        if (userId != null && userId.equals(attachment.getCreatedBy())) {
+            return;
+        }
         switch (thread.getScopeType()) {
             case VILLAGE -> {
                 try {
