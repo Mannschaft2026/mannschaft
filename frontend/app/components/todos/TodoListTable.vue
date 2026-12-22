@@ -18,6 +18,7 @@ const todoApi = useTodoApi()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
 const { t } = useI18n()
+const { markIfDenied } = useScopeNotFound()
 const { userTimezone } = useDatetime()
 
 /** Wave 1 DTO刷新: ネスト構造 */
@@ -55,6 +56,8 @@ const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
 const selectedTodos = ref<Todo[]>([])
+/** 一覧の取得失敗（null は失敗なし）。denied は共通の「見つかりません」へ任せる 403/404 */
+const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 
 // ソート種別（RECENT=新着順 / PRIORITY=優先度順）
 const sortType = ref<'RECENT' | 'PRIORITY'>('RECENT')
@@ -80,6 +83,7 @@ const priorityOptions = [
 
 async function loadTodos() {
   loading.value = true
+  loadFailure.value = null
   try {
     const res = await todoApi.listTodos(props.scopeType, props.scopeId, {
       status: statusFilter.value || undefined,
@@ -91,7 +95,14 @@ async function loadTodos() {
     todos.value = res.data
     totalRecords.value = res.meta.total
   }
-  catch { todos.value = [] }
+  catch (error) {
+    // 古い行・件数・選択を残さない
+    todos.value = []
+    totalRecords.value = 0
+    selectedTodos.value = []
+    // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
+    loadFailure.value = { error, denied: markIfDenied(error) }
+  }
   finally { loading.value = false }
 }
 
@@ -218,13 +229,22 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
       </div>
     </div>
 
+    <!-- 取得失敗（空表示と区別する） -->
+    <DashboardErrorState
+      v-if="loadFailure && !loadFailure.denied"
+      :error="loadFailure.error"
+      @retry="loadTodos"
+    />
+
     <!-- テーブル -->
     <DataTable
+      v-else-if="!loadFailure"
       v-model:selection="selectedTodos"
       :value="todos"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"
@@ -286,7 +306,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-check-circle" message="TODOはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-check-circle" message="TODOはありません" />
       </template>
     </DataTable>
   </div>
