@@ -1,6 +1,6 @@
 # CMP-261111-0508 追撃①: テストコンテキストの BeanOverride 棚卸し（凍結スナップショット）。手で編集しない。
 # 再生成: docs/conventions/backend/31-ci-shard-weighting.md の「構成キーの棚卸しと認可 override の番人」節。
-# summary classes=10053 nonSpring=6687 zero=25 overrides=3341 failed=0 distinctKeys=344 authzOverrides=1123
+# summary classes=10097 nonSpring=6720 zero=25 overrides=3352 failed=0 distinctKeys=344 authzOverrides=1123
 !distinctKeysBaseline=344
 !authzOverrideBaseline=1123
 com.mannschaft.app.MannschaftApplicationTests	SPRING
@@ -516,6 +516,7 @@ com.mannschaft.app.circulation.CirculationWriteAclScopeContractIT$ScopeOutsideRe
 com.mannschaft.app.circulation.CirculationWriteAclScopeContractIT$UpdateDocument	SPRING
 com.mannschaft.app.circulation.visibility.CirculationCommentVisibilityResolverIntegrationTest	SPRING
 com.mannschaft.app.circulation.visibility.CirculationDocumentVisibilityResolverIntegrationTest	SPRING
+com.mannschaft.app.cms.BlogAuthorIdWithdrawnContractIT	SPRING
 com.mannschaft.app.cms.BlogPostAutoSavePublishRaceIT	SPRING
 com.mannschaft.app.cms.BlogPostAutoSavePublishedIT	SPRING
 com.mannschaft.app.cms.BlogPostAutoSavePublishedIT$AllowedStatuses	SPRING
@@ -628,6 +629,7 @@ com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$ScopedWrites	SPRING
 com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$SpiFailure	SPRING
 com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$StatusAndScope	SPRING
 com.mannschaft.app.cms.PersonalBlogFollowersOnlyIT$Transitions	SPRING
+com.mannschaft.app.cms.PersonalBlogWithdrawnOwnerContractIT	SPRING
 com.mannschaft.app.cms.publication.BlogAuthorSnapshotPurgeIT	SPRING
 com.mannschaft.app.cms.publication.BlogMediaQuotaCallerIT	SPRING
 com.mannschaft.app.cms.publication.BlogPublicationCascadeIT	SPRING
@@ -707,6 +709,7 @@ com.mannschaft.app.common.authzpatrol.AuthzMatrixPatrolShard0IT	SPRING
 com.mannschaft.app.common.authzpatrol.AuthzMatrixPatrolShard1IT	SPRING
 com.mannschaft.app.common.authzpatrol.AuthzMatrixPatrolShard2IT	SPRING
 com.mannschaft.app.common.authzpatrol.AuthzMatrixPatrolShard3IT	SPRING
+com.mannschaft.app.common.authzpatrol.PatrolSandboxIT	SPRING
 com.mannschaft.app.common.backgroundgate.ExtendedScopeBackgroundClosureIT	SPRING
 com.mannschaft.app.common.duplicatename.DuplicateNameCollationGuardRedIT	SPRING
 com.mannschaft.app.common.duplicatename.DuplicateNameConcurrentCreationRedIT	SPRING
@@ -739,11 +742,7 @@ com.mannschaft.app.common.pdf.verify.PdfSignatureVerifyControllerTest$VerifyEndp
 com.mannschaft.app.common.ranchsource.SourceRewardLinkProviderIT	SPRING
 com.mannschaft.app.common.schema.EntityDigitBoundaryColumnFlywaySchemaIT	SPRING
 com.mannschaft.app.common.security.OracleWave1HttpContractIT	SPRING
-com.mannschaft.app.common.security.OracleWave1HttpContractIT$BulletinArchive	SPRING
-com.mannschaft.app.common.security.OracleWave1HttpContractIT$CommitteeMinutes	SPRING
-com.mannschaft.app.common.security.OracleWave1HttpContractIT$PaymentReceipt	SPRING
 com.mannschaft.app.common.security.OracleWave1HttpContractIT$SelfCheckinLocation	SPRING
-com.mannschaft.app.common.security.OracleWave1HttpContractIT$Skill	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclReleaseRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageAclRepositoryIntegrationTest	SPRING
 com.mannschaft.app.common.storage.acl.StorageClaimedIdentityReaderIT	SPRING
@@ -1085,6 +1084,10 @@ com.mannschaft.app.filesharing.SharedFileListVisibilityContractIT	SPRING	mock:co
 com.mannschaft.app.filesharing.SharedFileLockOrderConcurrentIT	SPRING
 com.mannschaft.app.filesharing.SharedFileQuotaCallerIT	SPRING
 com.mannschaft.app.filesharing.SharedFileQuotaConcurrentIT	SPRING
+com.mannschaft.app.filesharing.SharedFileWriteAuthzIT	SPRING
+com.mannschaft.app.filesharing.SharedFileWriteAuthzIT$OrganizationScope	SPRING
+com.mannschaft.app.filesharing.SharedFileWriteAuthzIT$PersonalScope	SPRING
+com.mannschaft.app.filesharing.SharedFileWriteAuthzIT$TeamScope	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$CreateTeamFolder	SPRING
 com.mannschaft.app.filesharing.SharedFolderScopeContractIT$GetTeamFolder	SPRING
@@ -1729,7 +1732,9 @@ com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$EndVote	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$StartAllVotes	SPRING
 com.mannschaft.app.proxyvote.ProxyVoteMotionScopeContractIT$StartVote	SPRING
 com.mannschaft.app.publicview.NameDisclosureChangeLogPurgeIT	SPRING
+com.mannschaft.app.publicview.PublicPostCommentAuthorIdContractIT	SPRING
 com.mannschaft.app.publicview.PublicPostCommentAuthorSnapshotPurgeIT	SPRING
+com.mannschaft.app.publicview.PublicPostWithdrawnAuthorIT	SPRING
 com.mannschaft.app.publicview.PublicRoutesMembersOnlyTeamIT	SPRING
 com.mannschaft.app.publicview.controller.AdminPublicSettingsControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.publicview.controller.AdminSupporterNameDisclosureControllerTest	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
@@ -2600,6 +2605,16 @@ com.mannschaft.app.shiftbudget.ShiftBudgetThresholdAlertNotificationBoundaryIT	S
 com.mannschaft.app.shiftbudget.ShiftBudgetUnauthenticatedTransitionIT	SPRING
 com.mannschaft.app.shiftbudget.ShiftBudgetViewTransactionIT	SPRING
 com.mannschaft.app.shiftbudget.ShiftManualArchiveConsumptionCancelIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionAddIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionAuthorizationIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionConcurrentCommandIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionCoreIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionMultiMonthIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionReaderIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionReservedPathIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionThresholdEntryIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseCorrectionUnassignIT	SPRING
+com.mannschaft.app.shiftbudget.closecorrection.MonthlyCloseUncountedShiftIT	SPRING
 com.mannschaft.app.shiftbudget.closeperiod.ClosePeriodAuthorizationIT	SPRING
 com.mannschaft.app.shiftbudget.closeperiod.ClosePeriodBatchIT	SPRING
 com.mannschaft.app.shiftbudget.closeperiod.ClosePeriodCloseIT	SPRING
@@ -2951,6 +2966,7 @@ com.mannschaft.app.sync.controller.OfflineSyncControllerTest$PostSync	SPRING	moc
 com.mannschaft.app.sync.controller.OfflineSyncControllerTest$ResolveConflict	SPRING	mock:com.mannschaft.app.auth.service.AuthTokenService	mock:com.mannschaft.app.common.i18n.UserLocaleCache	mock:com.mannschaft.app.common.security.AccessGuard
 com.mannschaft.app.team.MembersOnlyTeamSupporterCleanupMigrationIT	SPRING
 com.mannschaft.app.team.MembersOnlyTeamSupporterInvariantIT	SPRING
+com.mannschaft.app.team.SlugCollisionContractIT	SPRING
 com.mannschaft.app.team.TeamCoreAuthzContractIT	SPRING
 com.mannschaft.app.team.TeamCoreAuthzContractIT$AdminOnly	SPRING
 com.mannschaft.app.team.TeamCoreAuthzContractIT$Lifecycle	SPRING
@@ -3345,11 +3361,6 @@ com.mannschaft.app.webhook.WebhookAuthzContractIT$WebhookDeliveryAuthz	SPRING
 com.mannschaft.app.webhook.WebhookAuthzContractIT$WebhookEndpointAuthz	SPRING
 com.mannschaft.app.websocket.ExtendedScopeStompClosureIT	SPRING
 com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest	SPRING
-com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest$ChannelEventsSubscription	SPRING
-com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest$ClientSendToBrokerDestination	SPRING
-com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest$ClientServerOnlyCommand	SPRING
-com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest$TypingMembership	SPRING
-com.mannschaft.app.websocket.StompClientSendAndWildcardSubscribeAuthzIntegrationTest$WildcardSubscription	SPRING
 com.mannschaft.app.websocket.WebSocketPrincipalWiringIntegrationTest	SPRING
 com.mannschaft.app.websocket.WebSocketStompRejectionIntegrationTest	SPRING
 com.mannschaft.app.websocket.access.TeamContentWebSocketRevocationIT	SPRING

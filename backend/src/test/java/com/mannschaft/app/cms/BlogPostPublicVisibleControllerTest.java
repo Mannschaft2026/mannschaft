@@ -82,6 +82,10 @@ class BlogPostPublicVisibleControllerTest {
     @MockitoBean
     private com.mannschaft.app.cms.service.BlogPostScopeSlugResolver scopeSlugResolver;
 
+    /** BlogPostController の依存（CMP-261218-1621 PR3: 版の履歴の退会者 ID 秘匿）。 */
+    @MockitoBean
+    private com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
+
     /** @WebMvcTest コンテキスト用: JwtAuthenticationFilter 依存解決 */
     @MockitoBean
     private AuthTokenService authTokenService;

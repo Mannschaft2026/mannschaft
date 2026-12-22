@@ -1,5 +1,8 @@
 package com.mannschaft.app.common;
 
+import com.mannschaft.app.common.visibility.VisibilityErrorCode;
+import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
+import com.mannschaft.app.organization.OrgErrorCode;
 import com.mannschaft.app.team.TeamErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -30,6 +33,9 @@ import java.util.Set;
  * <p>チームの公開範囲は team ドメインが持つが、判定材料（主キーと {@code visibility} の 1 列）の読み取りは
  * 共通の可視性基盤と同じく common に置く（{@code MembersOnlyTeamQueryService} と同じ理由。各入口のドメインから
  * team の Repository を直接参照させない）。書き込みはしない。</p>
+ *
+ * <p>サポーターの自己登録（CMP-261010-1127）は、0159 の判定に公開範囲・受け入れ・削除・アーカイブの判定を足した
+ * {@link #lockUsersThenAssertSelfRegistrationAllowed} を通る（チームと組織の両方。スコープ行の共有ロックは 1 本のまま）。</p>
  */
 @Component
 public class MembersOnlyTeamEntryGuard {
@@ -38,6 +44,8 @@ public class MembersOnlyTeamEntryGuard {
     private static final Set<String> SUPPORTER_OR_GUEST_ROLE_NAMES = Set.of("SUPPORTER", "GUEST");
 
     private static final String MEMBERS_ONLY = "MEMBERS_AND_ABOVE";
+
+    private static final String PUBLIC = "PUBLIC";
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -62,7 +70,7 @@ public class MembersOnlyTeamEntryGuard {
                 .unwrap(NativeQuery.class)
                 .addSynchronizedQuerySpace("teams")
                 .getResultList();
-        return !rows.isEmpty() && MEMBERS_ONLY.equals(String.valueOf(rows.get(0)));
+        return !rows.isEmpty() && isMembersOnlyVisibility(String.valueOf(rows.get(0)));
     }
 
     /**
@@ -92,6 +100,21 @@ public class MembersOnlyTeamEntryGuard {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockUsersThenAssertSupporterEntryAllowed(Long teamId, Long... userIds) {
+        lockUsersInIdOrder(userIds);
+        assertSupporterEntryAllowed(teamId);
+    }
+
+    /**
+     * 対象ユーザーの users 行を ID 昇順で {@code FOR UPDATE} ロックするだけ（判定はしない）。
+     *
+     * <p>サポーター申請の却下（{@code SupporterService#reject}）が申請行より先に申請者の users 行を取り、自己登録
+     * （users → スコープ行 → 申請・在籍）とロック順 users → 申請 をそろえて直列化するために使う（CMP-261010-1127 第3回検分）。
+     * 退会済み（論理削除）の行も含めて {@link #lockUsersThenAssertSupporterEntryAllowed} と同じ SQL でロックする。</p>
+     *
+     * @param userIds 対象ユーザー ID（null・重複は無視。空なら何もしない）
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUsersInIdOrder(Long... userIds) {
         List<Long> sorted = userIds == null ? List.of()
                 : java.util.Arrays.stream(userIds).filter(java.util.Objects::nonNull).distinct().sorted().toList();
         if (!sorted.isEmpty()) {
@@ -101,7 +124,95 @@ public class MembersOnlyTeamEntryGuard {
                     .addSynchronizedQuerySpace("users")
                     .getResultList();
         }
-        assertSupporterEntryAllowed(teamId);
+    }
+
+    /**
+     * サポーターの自己登録（{@code SupporterService#follow}）の関所（CMP-261010-1127・C1''）。0159 の
+     * {@link #lockUsersThenAssertSupporterEntryAllowed} を自己登録向けに置き換え、チームと組織の両方に当てる。
+     *
+     * <p>申請者の {@code users} 行を {@code FOR UPDATE} で取り、続けて対象スコープの行（{@code teams}／{@code organizations}）を
+     * {@code deleted_at IS NULL} 条件の {@code FOR SHARE} で読み、<b>ロックして読んだ値だけ</b>で判定する（先に読み込んだ
+     * Entity やキャッシュでは判定しない）。設定の変更（チーム・組織の {@code PATCH}）・論理削除・アーカイブはスコープ行を
+     * {@code FOR UPDATE} で取るため、変更のコミットより後に共有ロックを取った登録は変更後の値で拒否され、登録が先に共有ロックを
+     * 取っていれば変更は登録のコミットを待つ（登録は変更より前の事象として成り立つ）。</p>
+     *
+     * <p>判定（この順）:</p>
+     * <ol>
+     *   <li>行が無い（論理削除済み・不存在）: 404（チーム {@code TEAM_001}・組織 {@code ORG_001}。Controller の slug 解決と同じ）。
+     *       {@link #lockAndCheckMembersOnly} の「行が無ければ通す」は流用しない。</li>
+     *   <li>アーカイブ済み: 403 {@code VISIBILITY_001}（非所属者にアーカイブ済みは見せない閲覧規則と同じ）。</li>
+     *   <li>チームのメンバー限定（{@code MEMBERS_AND_ABOVE}）: 403 {@code TEAM_073}（0159 の既存の拒否）。</li>
+     *   <li>{@code PUBLIC} 以外: 403 {@code VISIBILITY_001}（限定公開への自己登録は CMP-261010-1128 の範囲。先取りしない）。</li>
+     *   <li>受け入れ OFF（{@code supporter_enabled = 0}）: 403 {@code MEMBERSHIP_SUPPORTER_DISABLED}。</li>
+     * </ol>
+     *
+     * <p>ロック順は 申請者の {@code users} → スコープ行 → 申請・在籍の書き込み（組織でも users を先に取る。
+     * {@code MembershipGrantService#grantRole} と同じ順）。設定側はスコープ行だけを取り users を取らないため循環しない。
+     * 申請・在籍の最初の書き込みより前に呼ぶこと。承認・一括承認・招待の承諾には当てない（既存の PENDING・招待は OFF・
+     * 限定公開でも処理できる。それらは従来どおり {@link #lockUsersThenAssertSupporterEntryAllowed} だけを通す）。</p>
+     *
+     * @param scopeType {@code TEAM} または {@code ORGANIZATION}
+     * @param scopeId   チーム ID または組織 ID
+     * @param userId    申請者のユーザー ID
+     * @throws BusinessException 拒否するとき（判定の順は上記）
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUsersThenAssertSelfRegistrationAllowed(String scopeType, Long scopeId, Long userId) {
+        boolean team = "TEAM".equals(scopeType);
+        if (!team && !"ORGANIZATION".equals(scopeType)) {
+            throw new IllegalArgumentException("未知のスコープ種別: " + scopeType);
+        }
+        entityManager.createNativeQuery("SELECT id FROM users WHERE id = :id FOR UPDATE")
+                .setParameter("id", userId)
+                .unwrap(NativeQuery.class)
+                .addSynchronizedQuerySpace("users")
+                .getResultList();
+
+        String table = team ? "teams" : "organizations";
+        List<?> rows = entityManager.createNativeQuery("SELECT visibility, supporter_enabled, archived_at FROM " + table
+                        + " WHERE id = :id AND deleted_at IS NULL FOR SHARE")
+                .setParameter("id", scopeId)
+                .unwrap(NativeQuery.class)
+                .addSynchronizedQuerySpace(table)
+                .getResultList();
+        if (rows.isEmpty()) {
+            throw new BusinessException(team ? TeamErrorCode.TEAM_001 : OrgErrorCode.ORG_001);
+        }
+        Object[] row = (Object[]) rows.get(0);
+        String visibility = row[0] == null ? null : String.valueOf(row[0]);
+        if (row[2] != null) {
+            throw new BusinessException(VisibilityErrorCode.VISIBILITY_001);
+        }
+        if (team && isMembersOnlyVisibility(visibility)) {
+            throw rejection();
+        }
+        if (!PUBLIC.equals(visibility)) {
+            throw new BusinessException(VisibilityErrorCode.VISIBILITY_001);
+        }
+        if (!isTrue(row[1])) {
+            throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_SUPPORTER_DISABLED);
+        }
+    }
+
+    private static boolean isTrue(Object value) {
+        if (value instanceof Boolean b) {
+            return b;
+        }
+        if (value instanceof Number n) {
+            return n.intValue() != 0;
+        }
+        return value != null && "true".equalsIgnoreCase(String.valueOf(value));
+    }
+
+    /**
+     * チームの公開範囲の値がメンバー限定（{@code MEMBERS_AND_ABOVE}）か。ロックして読んだ値の判定に使う
+     * （{@link #lockAndCheckMembersOnly} と自己登録の関所 {@link #lockUsersThenAssertSelfRegistrationAllowed} が共用する）。
+     *
+     * @param visibility {@code teams.visibility} の値
+     * @return メンバー限定なら true
+     */
+    public static boolean isMembersOnlyVisibility(String visibility) {
+        return MEMBERS_ONLY.equals(visibility);
     }
 
     /** 非公開チームへのサポーター・ゲストの追加の拒否（403 {@code TEAM_073}）。 */
