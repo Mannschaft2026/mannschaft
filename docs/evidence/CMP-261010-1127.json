@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261010-1127",
+  "scope": "app",
+  "implementation": {
+    "pr": 6144,
+    "sha": "f0aeb0bd8c5ab5f81109fb727f59a0c463d76ad2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1〜11,23,24",
+      "description": "BE: 組織の PATCH（公開範囲 PUBLIC/PRIVATE・supporterEnabled）とチームの supporterEnabled を、ADMIN と DEPUTY_ADMIN が version つきで更新できる。不正値は 400、古い version は 409 COMMON_003 で何も変わらない。応答の版が進み、続けて別の項目を更新できる。並行する同版の更新は片方だけ 200。同値・null・未指定・アーカイブ済み・削除済み・権限なし（MEMBER・SUPPORTER・GUEST・他スコープの ADMIN・SYSTEM_ADMIN 単独）の境界。SQL 本数は件数に比例しない",
+      "tests": [
+        {
+          "name": "OrganizationUpdateIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationUpdateIT.java"
+        },
+        {
+          "name": "TeamSupporterEnabledUpdateIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/TeamSupporterEnabledUpdateIT.java"
+        },
+        {
+          "name": "OrganizationServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationServiceTest.java"
+        },
+        {
+          "name": "TeamVisibilityTransitionIT（0159 の回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/TeamVisibilityTransitionIT.java"
+        },
+        {
+          "name": "TeamVisibilityTransitionFacadeTest（0159 の回帰）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/service/TeamVisibilityTransitionFacadeTest.java"
+        },
+        {
+          "name": "実機E2E（AC-38〜40）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12〜14",
+      "description": "BE: 組織を PRIVATE にすると部外者は 403 VISIBILITY_001（内部詳細）・404 PUBLIC_001（公開詳細）、検索から消える。メンバー・既存サポーター・GUEST は閲覧でき、在籍・PENDING・招待は変わらない。PUBLIC に戻すと元に戻る。部外者と SYSTEM_ADMIN 単独の応答が一致し、SYSTEM_ADMIN 単独のフォローは 403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
+      "tests": [
+        {
+          "name": "OrganizationUpdateIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationUpdateIT.java"
+        },
+        {
+          "name": "SupporterScopeFollowUpContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterScopeFollowUpContractIT.java"
+        },
+        {
+          "name": "実機E2E（AC-41〜43）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15,16,19,21",
+      "description": "BE: PUBLIC のスコープへのフォローは、受け入れ OFF なら 403 MEMBERSHIP_SUPPORTER_DISABLED、ON なら 201（自動承認で PENDING／APPROVED）。限定公開は ON・OFF とも部外者・在籍の無い GUEST が 403 VISIBILITY_001（メンバー限定のチームは TEAM_073）、在籍者は 409 SUPPORTER_002。承認・一括承認・招待の承諾には OFF と PUBLIC の検査を当てない。閉鎖中は設定の PATCH だけ 200 で、フォロー系は 403 FEATURE_GATE_001",
+      "tests": [
+        {
+          "name": "SupporterSelfRegistrationGuardIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationGuardIT.java"
+        },
+        {
+          "name": "SupporterScopeFollowUpContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterScopeFollowUpContractIT.java"
+        },
+        {
+          "name": "MembersOnlyTeamEntryChokePointTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MembersOnlyTeamEntryChokePointTest.java"
+        },
+        {
+          "name": "実機E2E（AC-44）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17,18,20",
+      "description": "BE: 受け入れ OFF・公開範囲の変更・論理削除・アーカイブと自己登録の競合を、ロック待ちの順を決めた IT で固定する（OFF が先なら登録は拒否、登録が先なら成立し、限定公開化で在籍・申請が規則どおりに終わる）。同一利用者の同時登録・却下との競合で 500 とデッドロックが起きない。OFF にしても既存のサポーター・PENDING・招待は変わらない",
+      "tests": [
+        {
+          "name": "SupporterSelfRegistrationRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationRaceIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationParallelIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationParallelIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationInviteRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationInviteRaceIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationRejectRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationRejectRaceIT.java"
+        },
+        {
+          "name": "SupporterServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/service/SupporterServiceTest.java"
+        },
+        {
+          "name": "実機E2E（AC-44）とアリシゼーション（並行）",
+          "evidence": "docs/evidence/CMP-261010-1127-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "BE: 申請一覧は status=PENDING で絞り込め、created_at DESC・id DESC の順でページングでき、同時刻の申請がページ境界をまたいでも重複・欠落が無い。不正な status は 400。申請者を一括取得する",
+      "tests": [
+        {
+          "name": "SupporterApplicationsStatusFilterIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterApplicationsStatusFilterIT.java"
+        },
+        {
+          "name": "PagingTieBreakerGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PagingTieBreakerGuardTest.java"
+        },
+        {
+          "name": "実機E2E（AC-39・31）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-25〜29,33,35",
+      "description": "FE: 組織の公開範囲 Select・確認ダイアログ・保存、チーム・組織の supporterEnabled スイッチ。保存後は詳細を GET で取り直し、結果（ok・denied・failed・stale）で分ける。取り直しに失敗したら編集を止め、再試行で戻る。ゲート閉鎖中・MEMBERS_AND_ABOVE・権限なしでは操作欄を出さない。6 言語の完全性",
+      "tests": [
+        {
+          "name": "OrgInfoTab.cmp1127",
+          "evidence": "frontend/app/components/organization/OrgInfoTab.cmp1127.spec.ts"
+        },
+        {
+          "name": "TeamDetailInfo.supporterToggle.cmp1127",
+          "evidence": "frontend/app/components/team/TeamDetailInfo.supporterToggle.cmp1127.spec.ts"
+        },
+        {
+          "name": "TeamDetailInfo.visibility（0159 の回帰）",
+          "evidence": "frontend/app/components/team/TeamDetailInfo.visibility.spec.ts"
+        },
+        {
+          "name": "useOrgDetail.cmp1127-reloadResult",
+          "evidence": "frontend/app/composables/useOrgDetail.cmp1127-reloadResult.spec.ts"
+        },
+        {
+          "name": "detailReloadLock",
+          "evidence": "frontend/app/utils/detailReloadLock.spec.ts"
+        },
+        {
+          "name": "cmp1127-locale-completeness",
+          "evidence": "frontend/tests/unit/i18n/cmp1127-locale-completeness.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-38・46）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-30,34,36",
+      "description": "FE: サポーター管理タブ・子ページ・直リンクは canManageScope（SYSTEM_ADMIN 単独は不可）。組織の supporters セグメントは ADMIN・DEPUTY_ADMIN。権限を失った後の保存は 403 で何も変わらず、権限を取り直して編集欄を消す。親シェル・子ルート・ヘッダの結合試験",
+      "tests": [
+        {
+          "name": "useAdminSegmentGuard.cmp1127",
+          "evidence": "frontend/tests/unit/composables/useAdminSegmentGuard.cmp1127.spec.ts"
+        },
+        {
+          "name": "useAdminSegmentGuard.systemAdmin1127",
+          "evidence": "frontend/tests/unit/composables/useAdminSegmentGuard.systemAdmin1127.spec.ts"
+        },
+        {
+          "name": "organizations/[slug].cmp1127-shell",
+          "evidence": "frontend/app/pages/organizations/[slug].cmp1127-shell.spec.ts"
+        },
+        {
+          "name": "organizations/[slug].cmp1127-integration",
+          "evidence": "frontend/app/pages/organizations/[slug].cmp1127-integration.spec.ts"
+        },
+        {
+          "name": "teams/[slug].cmp1127-shell",
+          "evidence": "frontend/app/pages/teams/[slug].cmp1127-shell.spec.ts"
+        },
+        {
+          "name": "teams/[slug].cmp1127-integration",
+          "evidence": "frontend/app/pages/teams/[slug].cmp1127-integration.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-40・44）とアリシゼーション（権限剥奪直後）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-31,32",
+      "description": "FE: 管理パネルは自動承認の設定に関係なく PENDING を status=PENDING で取得して「さらに表示」で追い、承認・却下できる。一括承認は 100 件まで（101 件は押せない）。承認・却下・一括承認が失敗したら一覧を取り直して選択を整理し、通知を重ねず自動再送しない。OFF の間は未登録者のヘッダに「フォローする」を出さず、APPROVED の解除・PENDING の取消は出す",
+      "tests": [
+        {
+          "name": "useSupporterManagement.cmp1127",
+          "evidence": "frontend/app/composables/useSupporterManagement.cmp1127.spec.ts"
+        },
+        {
+          "name": "useSupporterManagement.retry1127",
+          "evidence": "frontend/app/composables/useSupporterManagement.retry1127.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-31・39・44）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-37",
+      "description": "文書・型: F01.2 の API 設計・業務ロジック、F10.1.1 §4.1、early_release/README、OpenAPI と生成型を実装に合わせて更新した",
+      "tests": [
+        {
+          "name": "OpenAPI Drift Check（CI）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6144"
+        },
+        {
+          "name": "型定義自動生成チェック（CI）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6144"
+        },
+        {
+          "name": "F01.2 03_business_logic",
+          "evidence": "docs/features/F01.2_org_team_member_role/03_business_logic.md"
+        },
+        {
+          "name": "F01.2 02_api_design",
+          "evidence": "docs/features/F01.2_org_team_member_role/02_api_design.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-38〜44,46",
+      "description": "実機: 作成者・DEPUTY_ADMIN・MEMBER・サポーター・GUEST・他組織の ADMIN・SYSTEM_ADMIN・未ログインで、公開範囲とサポーター受け入れの変更と追従、権限、限定公開時の見え方、機能ゲートの開閉、en 表示を、画面と API の両方で確認した",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-45",
+      "description": "回帰: 0159 の実機 cmp0159-members-only.real.spec.ts 全 20 件 PASS（FE は本番ビルド。1・2 回目は dev サーバのメモリ上限で資源由来の失敗）",
+      "tests": [
+        {
+          "name": "cmp0159-members-only.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/team-access-gate/cmp0159-members-only.real.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-45）",
+          "evidence": "docs/evidence/CMP-261010-1127-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-38〜46（アリシゼーション）",
+      "description": "アリシゼーションでも本戦役起因の欠陥が残っていない（発見した中 1 件は本戦役で修正、他は別行に起票）",
+      "tests": [
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261010-1127-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51151275712,
+      "note": "PR #6144 head f0aeb0b: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 51151275719,
+      "note": "PR #6144 head f0aeb0b: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 51151276024,
+      "note": "PR #6144 head f0aeb0b: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 51151275637,
+      "note": "PR #6144 head f0aeb0b: PR 軽量検査 success"
+    },
+    {
+      "runId": 51151275654,
+      "note": "PR #6144 head f0aeb0b: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 51151275642,
+      "note": "PR #6144 head f0aeb0b: 型定義自動生成チェック success"
+    },
+    {
+      "runId": 51151275615,
+      "note": "PR #6144 head f0aeb0b: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 51151275720,
+      "note": "PR #6144 head f0aeb0b: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 51151275612,
+      "note": "PR #6144 head f0aeb0b: Lighthouse CI success"
+    },
+    {
+      "runId": 51151275749,
+      "note": "PR #6144 head f0aeb0b: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6144"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1127-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1127-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、チーム・組織の公開範囲（組織）とサポーター受け入れを作成後に画面から変えられず、組織の PATCH は版を照合せず、自己登録は受け入れ OFF・限定公開でも通った",
+      "test": "OrganizationUpdateIT / TeamSupporterEnabledUpdateIT / SupporterSelfRegistrationGuardIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6144",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationUpdateIT.java"
+    },
+    {
+      "description": "修正前は、他の管理者が先に処理した申請を承認・却下すると行が一覧に残り、一括承認も塞がった（アリシゼーションで発見）",
+      "test": "useSupporterManagement.retry1127",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6144",
+      "greenEvidence": "frontend/app/composables/useSupporterManagement.retry1127.spec.ts"
+    }
+  ]
+}
