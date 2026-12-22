@@ -223,7 +223,7 @@ class SharedFileQuotaCallerIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-44b 野球部では MEMBER の山田さんが野球部の fileId に版を追加すると 403 FILE_SHARING_015。版・current_version・容量は不変")
+    @DisplayName("AC-44b 野球部では MEMBER の山田さんが野球部の fileId に版を追加すると権限なしで拒否される（既存の契約どおり 400 FILE_SHARING_015）。版・current_version・容量は不変")
     void AC44b_他チームのファイルへの版の追加は拒否() throws Exception {
         long fileId = existingFile(baseballFolder, bucho, 40L);
         setLimit(baseballSub, 1_000_000L, 40L);
@@ -231,7 +231,8 @@ class SharedFileQuotaCallerIT extends AbstractMySqlIntegrationTest {
 
         MvcResult result = http(json(post("/api/v1/files/{id}/versions", fileId), versionBody(key, 50L)), yamada);
 
-        assertThat(outcome(result)).isEqualTo("403 FILE_SHARING_015");
+        // FILE_SHARING_015（権限なし）は従来から 400 で返す契約。既存のエラー契約は変えない。
+        assertThat(outcome(result)).isEqualTo("400 FILE_SHARING_015");
         assertThat(count("SELECT COUNT(*) FROM shared_file_versions WHERE file_id = ?", fileId)).isEqualTo(1);
         assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", fileId)).isEqualTo(1);
         assertUsage(baseballSub, 40L, 0, 0);
