@@ -11,6 +11,7 @@ import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.RolePermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
+import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,17 +20,17 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Billing Center PR6b-1 — G群 認可（AC-123/AC-124）の受け入れテスト（試練C・red）。
@@ -47,7 +48,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
  *
  * <p><b>AC-124（PR5実在欠陥の回帰防止）</b>: 認可判定より先に冪等台帳（
  * {@code BillingDurableIdempotencyService}）へ書き込んではならない。403/404応答時に
- * {@code verifyNoInteractions} で測る。</p>
+ * {@code BoundSqlCapture} で実際のテーブルアクセスを測る。</p>
  *
  * <p>現状これら3エンドポイントは未実装（404）であるため、多くのテストは
  * 「意図した403/404ではなく実装未着手による404」という<b>別理由の赤</b>になりうる。
@@ -61,9 +62,6 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
     private static final AtomicInteger SEQ = new AtomicInteger();
     private static final long TEAM_ID = 883_601L;
     private static final String TEAM_PERMISSION = "MANAGE_TEAM_BILLING";
-
-    @MockitoSpyBean
-    private com.mannschaft.app.billing.api.BillingDurableIdempotencyService idempotencyServiceSpy;
 
     /** 本クラスが memberships へ入れた利用者（固定 TEAM_ID の在籍数を後続 IT へ持ち越さないよう後始末する）。 */
     private final List<Long> joinedMemberIds = new ArrayList<>();
@@ -112,8 +110,11 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         @Test
         @DisplayName("AC-123: 陽性対照 — 正規ユーザーのchange-previewsは201になる")
         void ownerIsOk() throws Exception {
-            preview(userId, contractId, TO_PLAN_KEY, contractVersion(), newKey())
-                    .andExpect(MockMvcResultMatchers.status().isCreated());
+            try (var capture = BoundSqlCapture.open()) {
+                preview(userId, contractId, TO_PLAN_KEY, contractVersion(), newKey())
+                        .andExpect(MockMvcResultMatchers.status().isCreated());
+                assertThat(ledgerStatements(capture)).as("正規の見積りは冪等台帳へアクセスする").isNotEmpty();
+            }
         }
 
         @Test
@@ -121,8 +122,11 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         void memberRoleIs403() throws Exception {
             RoleFixture fx = teamContractWithRole("MEMBER");
 
-            preview(fx.actorId(), fx.contractId(), TO_PLAN_KEY, 0L, newKey())
-                    .andExpect(MockMvcResultMatchers.status().isForbidden());
+            try (var capture = BoundSqlCapture.open()) {
+                preview(fx.actorId(), fx.contractId(), TO_PLAN_KEY, 0L, newKey())
+                        .andExpect(MockMvcResultMatchers.status().isForbidden());
+                assertThat(ledgerStatements(capture)).isEmpty();
+            }
             cleanupScopeOf(fx.actorId());
             // PR6b-1 残務①②の番人拡張で billing_contracts.uk_bc_psp_subscription が test profile の
             // schema にも再現されるようになったため、teamContractWithRole が固定 TEAM_ID・固定
@@ -148,10 +152,11 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         void foreignScopeDoesNotTouchIdempotencyLedger() throws Exception {
             ForeignScope stranger = insertForeignScope("authz-preview-ledger");
 
-            preview(stranger.userId(), contractId, TO_PLAN_KEY, contractVersion(), newKey())
-                    .andExpect(MockMvcResultMatchers.status().isNotFound());
-
-            verifyNoInteractions(idempotencyServiceSpy);
+            try (var capture = BoundSqlCapture.open()) {
+                preview(stranger.userId(), contractId, TO_PLAN_KEY, contractVersion(), newKey())
+                        .andExpect(MockMvcResultMatchers.status().isNotFound());
+                assertThat(ledgerStatements(capture)).isEmpty();
+            }
         }
     }
 
@@ -188,8 +193,11 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         void ownerIsAccepted() throws Exception {
             UUID previewId = createPreviewId();
 
-            change(userId, contractId, previewId, contractVersion(), newKey())
-                    .andExpect(MockMvcResultMatchers.status().isAccepted());
+            try (var capture = BoundSqlCapture.open()) {
+                change(userId, contractId, previewId, contractVersion(), newKey())
+                        .andExpect(MockMvcResultMatchers.status().isAccepted());
+                assertThat(ledgerStatements(capture)).as("正規の変更は冪等台帳へアクセスする").isNotEmpty();
+            }
         }
 
         @Test
@@ -198,10 +206,11 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
             ForeignScope stranger = insertForeignScope("authz-changes-ledger");
             UUID previewId = createPreviewId();
 
-            change(stranger.userId(), contractId, previewId, contractVersion(), newKey())
-                    .andExpect(MockMvcResultMatchers.status().isNotFound());
-
-            verifyNoInteractions(idempotencyServiceSpy);
+            try (var capture = BoundSqlCapture.open()) {
+                change(stranger.userId(), contractId, previewId, contractVersion(), newKey())
+                        .andExpect(MockMvcResultMatchers.status().isNotFound());
+                assertThat(ledgerStatements(capture)).isEmpty();
+            }
         }
     }
 
@@ -240,12 +249,13 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
         void foreignScopeDoesNotTouchGatewayOrLedger() throws Exception {
             ForeignScope stranger = insertForeignScope("authz-payment-ledger");
 
-            mockMvc.perform(MockMvcRequestBuilders.get(
-                                    String.format(PAYMENT_ACTION_PATH, contractId, UUID.randomUUID()))
-                            .header("Authorization", authorization(stranger.userId())))
-                    .andExpect(MockMvcResultMatchers.status().isNotFound());
-
-            verifyNoInteractions(idempotencyServiceSpy);
+            try (var capture = BoundSqlCapture.open()) {
+                mockMvc.perform(MockMvcRequestBuilders.get(
+                                        String.format(PAYMENT_ACTION_PATH, contractId, UUID.randomUUID()))
+                                .header("Authorization", authorization(stranger.userId())))
+                        .andExpect(MockMvcResultMatchers.status().isNotFound());
+                assertThat(ledgerStatements(capture)).isEmpty();
+            }
             org.mockito.Mockito.verify(planChangeGateway, org.mockito.Mockito.never())
                     .retrievePaymentAction(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         }
@@ -254,6 +264,12 @@ class BillingPlanChangeAuthzRedIT extends AbstractBillingPlanChangeApiIT {
     // ================================================================
     // フィクスチャ
     // ================================================================
+
+    private static List<String> ledgerStatements(BoundSqlCapture.Window capture) {
+        return capture.statements().stream()
+                .filter(sql -> sql.toLowerCase(Locale.ROOT).contains("billing_api_idempotencies"))
+                .toList();
+    }
 
     /** TEAM スコープの upgrade 可能契約とロール割当をひとまとめにした検体。 */
     private record RoleFixture(Long actorId, UUID contractId) {}
