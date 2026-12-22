@@ -33,11 +33,11 @@ describe('ダッシュボードの実辞書', () => {
     for (const locale of locales) {
       i18n.global.locale.value = locale
       await nextTick()
-      expect(toggle.attributes('aria-label')).toBe(messages[locale].dashboard.widgetCollapse)
+      expect(toggle.attributes('aria-label')).toBe(i18n.global.t('dashboard.widgetCollapse'))
       expect(toggle.attributes('aria-expanded')).toBe('true')
       expect(content.attributes('aria-hidden')).toBe('false')
       await toggle.trigger('click')
-      expect(toggle.attributes('aria-label')).toBe(messages[locale].dashboard.widgetExpand)
+      expect(toggle.attributes('aria-label')).toBe(i18n.global.t('dashboard.widgetExpand'))
       expect(toggle.attributes('aria-expanded')).toBe('false')
       expect(content.attributes('aria-hidden')).toBe('true')
       expect(content.attributes()).toHaveProperty('inert')
