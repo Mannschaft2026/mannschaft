@@ -1,6 +1,7 @@
 # 委譲（DELEGATED）区分の契約（主体隊・AC-16）。生成元: docs/security/authz_matrix_patrol_stage2_contracts.md §1.2〜§1.4（PR #5970）。
 # 列: method / path / 判定 API の種類（A・B・MIXED）/ 権限名（;区切り）/ 権限なし DEPUTY_ADMIN の期待（DENY＝拒否・ROLE＝ロールだけで許可〔§1.2〕・DEFAULT＝本番 seed の DEPUTY is_default=1 で許可〔B 型の MANAGE_CONTENT・SEND_NOTIFICATION〕）/ 権限以外の許可経路（NONE・AUTHOR＝作成者本人）/ 根拠
 #method	path	type	permissions	plainDeputy	altPath	basis
+DELETE	/api/v1/bulletin/attachments/{id}	A	MANAGE_CONTENT	DENY	AUTHOR	bulletin/service/BulletinAccessGuard.java:212；common/ScopeContentAccessGate.java:350
 POST	/api/v1/bulletin/categories	A	MANAGE_CONTENT	DENY	NONE	bulletin/service/BulletinAccessGuard.java:191；bulletin/service/BulletinAccessGuard.java:65(定数)
 DELETE	/api/v1/bulletin/categories/{categoryId}	A	MANAGE_CONTENT	DENY	NONE	bulletin/service/BulletinAccessGuard.java:191；bulletin/service/BulletinAccessGuard.java:65(定数)
 PUT	/api/v1/bulletin/categories/{categoryId}	A	MANAGE_CONTENT	DENY	NONE	bulletin/service/BulletinAccessGuard.java:191；bulletin/service/BulletinAccessGuard.java:65(定数)
@@ -114,5 +115,5 @@ GET	/api/v1/teams/{teamSlug}/org-invites	A	MANAGE_ORG_AFFILIATION	DENY	NONE	team
 POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/accept	A	MANAGE_ORG_AFFILIATION	DENY	NONE	team/service/TeamAffiliationAccessGuard.java:44；team/service/TeamAffiliationAccessGuard.java:30(定数)
 POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/reject	A	MANAGE_ORG_AFFILIATION	DENY	NONE	team/service/TeamAffiliationAccessGuard.java:44；team/service/TeamAffiliationAccessGuard.java:30(定数)
 DELETE	/api/v1/teams/{teamSlug}/organizations/{orgSlug}	A	MANAGE_ORG_AFFILIATION	DENY	NONE	team/service/TeamAffiliationAccessGuard.java:44；team/service/TeamAffiliationAccessGuard.java:30(定数)
-POST	/api/v1/timeline/posts	A	MANAGE_POSTS	ROLE	NONE	timeline/service/TimelinePostService.java:496
-PATCH	/api/v1/timeline/posts/{id}	A	MANAGE_POSTS	ROLE	NONE	timeline/service/TimelinePostAccessGuard.java:68；timeline/service/TimelinePostAccessGuard.java:35(定数)
+DELETE	/api/v1/timeline/posts/{id}	B	MANAGE_POSTS	DENY	AUTHOR	timeline/service/TimelinePostAccessGuard.java:144；timeline/service/TimelinePostAccessGuard.java:49(定数)
+POST	/api/v1/timeline/posts/{id}/pin	B	MANAGE_POSTS	DENY	NONE	timeline/service/TimelinePostAccessGuard.java:144；timeline/service/TimelinePostAccessGuard.java:49(定数)

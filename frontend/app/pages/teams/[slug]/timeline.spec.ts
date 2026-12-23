@@ -9,8 +9,12 @@ import Page from './timeline.vue'
 const mocks = vi.hoisted(() => ({ api: vi.fn(), route: null as unknown, shell: null as unknown }))
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('useApi', () => () => mocks.api)
+mockNuxtImport('useNotification', () => () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useRoleAccess', () => () => ({
-  isAdmin: ref(false), isAdminOrDeputy: ref(false), loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+  roleName: ref('MEMBER'), roleResolved: ref(true), roleLoadFailed: ref(false),
+  isScopeAdmin: ref(false), canManageScope: ref(false), can: () => false,
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
 vi.mock('~/composables/useTeamShellContext', () => ({ useTeamShellContext: () => mocks.shell }))
 const Feed = defineComponent({

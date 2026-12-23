@@ -820,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "无法确认您的权限，因此暂不显示操作",
     "refresh": "刷新",
     "detail": {
       "back": "返回",
