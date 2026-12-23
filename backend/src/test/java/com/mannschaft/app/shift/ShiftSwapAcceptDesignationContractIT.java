@@ -365,6 +365,30 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
     }
 
     @ParameterizedTest(name = "{0}")
+    @EnumSource(value = Fixture.class, names = {"DRAFT", "ARCHIVED_UNPUBLISHED", "COLLECTING", "ADJUSTING"})
+    @DisplayName("承認時（PUBLISHED 以外）: 指名されていない人が承諾した ACCEPTED の APPROVE は、閲覧できる管理者に 409 SHIFT_012 ではなく 403 COMMON_002 を返し、DB を変えない（指名の確認が業務 tx の状態確認より先）")
+    void 未公開でも指名外の受諾の承認は403(Fixture fixture) throws Exception {
+        Long slotId = newSlot(fixture);
+        Long swapId = acceptedSwap(slotId, Designation.NOT_S1, id(Actor.MEMBER));
+        // 対照: 同じシフト表で指名された人が受諾した依頼は、従来どおり公開前の承認として 409 SHIFT_012 になる
+        Long designatedSwapId = acceptedSwap(newSlot(fixture), Designation.S1, id(Actor.MEMBER));
+        SoftAssertions softly = new SoftAssertions();
+        for (Actor admin : List.of(Actor.ADMIN, Actor.DEPUTY_WITH)) {
+            Map<String, String> before = approvalSnapshot(slotId);
+            MvcResult actual = perform(admin, resolve(swapId, "APPROVE"));
+            softly.assertThat(actual.getResponse().getStatus()).as(admin + " APPROVE: " + body(actual)).isEqualTo(403);
+            softly.assertThat(code(actual)).as(admin + " APPROVE code").isEqualTo("COMMON_002");
+            softly.assertThat(approvalSnapshot(slotId)).as(admin + " 依頼・担当・割当履歴は不変").isEqualTo(before);
+            softly.assertThat(reload(swapId).getStatus()).as(admin + " 状態は ACCEPTED のまま").isEqualTo(SwapRequestStatus.ACCEPTED);
+
+            MvcResult designated = perform(admin, resolve(designatedSwapId, "APPROVE"));
+            softly.assertThat(designated.getResponse().getStatus()).as(admin + " 対照 APPROVE: " + body(designated)).isEqualTo(409);
+            softly.assertThat(code(designated)).as(admin + " 対照 APPROVE code").isEqualTo("SHIFT_012");
+        }
+        softly.assertAll();
+    }
+
+    @ParameterizedTest(name = "{0}")
     @EnumSource(value = Designation.class, names = {"S1", "S2", "OC", "OC_LEGACY_FLAG_ONLY", "OC_MODE_ONLY"})
     @DisplayName("承認時（対照）: 指名された人・全体募集の受諾は従来どおり APPROVE 200 で担当が受諾者へ移る")
     void 指名された受諾と全体募集の受諾は承認できる(Designation designation) throws Exception {

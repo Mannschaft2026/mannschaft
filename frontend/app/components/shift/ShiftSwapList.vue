@@ -85,14 +85,31 @@ function slotLabel(swap: SwapRequestResponse): string {
 function canAccept(swap: SwapRequestResponse): boolean {
   const me = currentUserId.value
   if (me == null || swap.status !== 'PENDING' || swap.requesterId === me) return false
+  return isAddressedTo(swap, me)
+}
+
+/**
+ * 依頼がそのユーザーに宛てられているか（全体募集なら誰にでも、指名なら宛先に含まれる人だけ）。
+ * 承諾の資格（canAccept）と承認の可否（canApprove）で共用する。募集モードが分からない行は宛てられていない扱い。
+ */
+function isAddressedTo(swap: SwapRequestResponse, userId: number): boolean {
   if (swap.recipientMode === 'OPEN_CALL') return true
-  if (swap.recipientMode === 'SPECIFIC') return swap.targetUserIds?.includes(me) === true
+  if (swap.recipientMode === 'SPECIFIC') return swap.targetUserIds?.includes(userId) === true
   return false
 }
 
-/** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。 */
+/** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。却下ボタンはこの条件で出す。 */
 function canResolve(swap: SwapRequestResponse): boolean {
   return props.canManage === true && swap.status === 'ACCEPTED'
+}
+
+/**
+ * 承認ボタンを出す条件（CMP-261223-1753）。BE（`ShiftSwapService#resolveSwapRequest`）は承認のときにも指名を確かめ、
+ * 指名外の人が受諾した SPECIFIC の依頼（修正前に承諾されて残った依頼）の APPROVE を 403 COMMON_002 で拒む。
+ * 押しても必ず通らない承認ボタンは出さない（却下はできる）。受諾者が未確定の行にも出さない。
+ */
+function canApprove(swap: SwapRequestResponse): boolean {
+  return canResolve(swap) && swap.accepterId != null && isAddressedTo(swap, swap.accepterId)
 }
 
 /** 申請者本人は PENDING の自分の依頼を取り下げられる。 */
@@ -218,7 +235,7 @@ onMounted(load)
             @click="accept(swap.id)"
           />
           <Button
-            v-if="canResolve(swap)"
+            v-if="canApprove(swap)"
             :data-testid="`swap-approve-${swap.id}`"
             :label="t('shift.swap.approve')"
             icon="pi pi-verified"

@@ -67,10 +67,12 @@ import java.util.stream.Stream;
  * 一般メンバー・切替OFFの権限なしDEPUTY 200(未公開の枠を除く) 404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 申請者本人（同上の立場）        200(未公開の枠を除く) -                400 SWAP_SELF     403 COMMON_002    204(PENDING のみ)
  * 閲覧切替 ON の権限なし DEPUTY   200(全件)             409 SHIFT_012    200(承諾資格††)   403 COMMON_002    403 COMMON_002
- * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)            409 SHIFT_012    200(承諾資格††)   却下200/承認409   204(状態次第)
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)            409 SHIFT_012    200(承諾資格††)   却下200/承認409‡  204(状態次第)
  * SUPPORTER・user_roles のみの ADMIN 公開側と同じ（403。D-2127-1: 403/404 の差で公開状態を読ませない）
  * 越境・SYSTEM_ADMIN(チームロール無し) 公開側と同じ（全状態で不在と同一の 404）
  * </pre>
+ * <p>‡未公開でも、受諾者に承諾資格が無い（指名外の人が承諾した是正前のデータ）承認は 409 {@code SHIFT_012} より先に
+ * 403 {@code COMMON_002} になる（指名の確認は業務 tx へ入る前の Facade で行うため。DB 不変。CMP-261223-1753）。</p>
  * <p>作成の 404 は不在の枠と status・本文 JSON 全体・Content-Type まで同一（担当・担当外とも、業務 tx へ入らず DB 不変）。
  * 公開側（COLLECTING・ADJUSTING・公開済み ARCHIVED）の作成は従来どおり業務 tx で 409 SHIFT_012。
  * 申請者本人の経路は親の状態を読まない（本人は作成時に実在を知っているため新しいオラクルにならない）。</p>

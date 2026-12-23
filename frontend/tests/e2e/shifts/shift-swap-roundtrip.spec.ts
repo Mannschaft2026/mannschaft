@@ -257,9 +257,8 @@ test.describe('SWAP-001〜005: シフト交代募集の一往復（依頼→承�
     expect(listCalled).toBe(true)
   })
 
-  // CMP-261223-1753: 承諾ボタンの表示条件に「全体募集か、宛先に自分を含む指名」が加わった（BE も指名外を拒否する）。
-  // 注: 承諾ボタンの表示条件は「PENDING かつ申請者本人でないこと」であり、BE の
-  // ShiftSwapService#acceptSwapRequest の認可条件に揃えている（CMP-260908-2116）。
+  // 注: 承諾ボタンの表示条件は「PENDING かつ申請者本人でなく、全体募集か、宛先に自分を含む指名であること」であり、
+  // BE の ShiftSwapFacade#acceptSwapRequest の承諾資格に揃えている（CMP-260908-2116・CMP-261223-1753。BE も指名外を拒否する）。
   // 旧実装は「ログインユーザーが accepterId であること」を条件にしていたが、accepterId は
   // 承諾した瞬間に初めて確定するため、承諾前は常に null で誰にも押せなかった。
   test('SWAP-003: 承諾ボタンで accept API が飛び、再取得後に状態が進む', async ({ page }) => {

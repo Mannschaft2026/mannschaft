@@ -367,9 +367,12 @@ public class ShiftSwapService {
      * @param requesterId   申請者 ID（承諾・承認/却下・取消の Facade が操作者との同一性を見るために返す）
      * @param schedule      親シフト表の scope（未公開の秘匿に使う。CMP-260903-0701）。申請者本人の取消経路は親を
      *                      読まないので null
-     * @param openCall      全体募集（OPEN_CALL。{@code recipientMode} か旧行の {@code isOpenCall}）なら true
+     * @param openCall      全体募集（OPEN_CALL。{@code recipientMode} か旧行の {@code isOpenCall}）なら true。
+     *                      申請者本人の取消経路は宛先を使わないので false（{@code schedule} と同じく読まない）
      * @param targetUserIds 指名された相手（解析済み。null・空・壊れた値は空リスト＝誰も指名されていない）。
-     *                      CMP-261223-1753: 承諾・承認の Facade が指名を確かめるために返す（同じ実体から作るのでクエリは増えない）
+     *                      CMP-261223-1753: 承諾・承認の Facade が指名を確かめるために返す（同じ実体から作るのでクエリは増えない）。
+     *                      申請者本人の取消経路は宛先を使わないので空（解析しない。この経路の scope で
+     *                      {@link #isAcceptableBy} を使ってはならない）
      */
     public record SwapScope(Long teamId, Long requesterId, ShiftScheduleScope schedule,
                             boolean openCall, List<Long> targetUserIds) {
@@ -438,8 +441,8 @@ public class ShiftSwapService {
             // 本人の成功経路にも親チーム上限を AND するため、論理削除済みの親も含めてチームを解決する
             // （親が本当に存在しなければ null。従来どおり親の存在に依存せず取り消せる。AC-0159-94）。
             Long teamId = scheduleRepository.findTeamIdBySlotIdIncludingDeleted(entity.getSlotId()).orElse(null);
-            return new SwapScope(teamId, entity.getRequesterId(), null,
-                    isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()));
+            // 取消は宛先を使わないので解析しない（schedule と同じく、本人経路では読まない）。
+            return new SwapScope(teamId, entity.getRequesterId(), null, false, List.of());
         }
         return toSwapScope(entity);
     }
