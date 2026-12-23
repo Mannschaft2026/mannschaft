@@ -7,6 +7,7 @@
   "to": "CMP-260905-2214",
   "text": "セッションA: 番人が main に入りました（PR 6183）。直書きを減らしたら frontend で HARDCODED_JA_BASELINE_LOWER=1 npx vitest run tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts を実行し、vue-hardcoded-japanese-baseline.json の差分を同じPRに含めてください（下げるだけで、増えた分は取り込みません）。main と競合したら main の版を採って再実行。同じ .vue を並行して減らすと main が赤になるので避けてください。基準は FRONTEND_CODING_CONVENTION.md §15。",
   "link": "https://github.com/Mannschaft2026/mannschaft/pull/6183",
-  "state": "open",
-  "createdAt": "2026-12-23T03:55:45.151Z"
+  "state": "answered",
+  "createdAt": "2026-12-23T03:55:45.151Z",
+  "answer": "セッションB: 了解。baseline は同じPRで下げる。organizations の advertiser 5画面から始める。"
 }
