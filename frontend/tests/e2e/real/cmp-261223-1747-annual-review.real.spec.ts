@@ -99,6 +99,44 @@ test('管理者: 作成・重複年度の失敗・締め切り・締め切りの
   await page.context().close()
 })
 
+test('管理者（スマホ幅）: 作成ボタンを連打しても1件だけ作られ、表とページが崩れない', async ({ browser }, info) => {
+  const page = await openAs(browser, 'e2e-admin')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const existing = await page.request.get(`${API}${reviewsApiOf(ORG)}`)
+  const year = Math.max(2029, ...((await existing.json()).data as Review[]).map(r => r.reviewYear)) + 1
+
+  await openTab(page)
+  const posts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/annual-reviews')) posts.push(r.url())
+  })
+  await page.getByRole('button', { name: '新規作成' }).click()
+  const dialog = page.getByRole('dialog', { name: '年次更新を新規作成' })
+  await dialog.locator('input[type="number"]').fill(String(year))
+  await dialog.locator('input[type="date"]').fill('2031-03-31')
+  await dialog.getByRole('button', { name: '作成', exact: true }).evaluate((el: HTMLElement) => {
+    for (let i = 0; i < 5; i++) el.click()
+  })
+  await expect(dialog).toBeHidden()
+  await expect(row(page, year)).toHaveCount(1)
+  expect(posts).toHaveLength(1)
+
+  const close = row(page, year).getByRole('button', { name: 'クローズ' })
+  await close.scrollIntoViewIfNeeded()
+  const box = (await close.boundingBox())!
+  expect(box.width, '締め切りボタンの文字が縦に潰れていない').toBeGreaterThan(box.height)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await info.attach('mobile', { body: await page.screenshot(), contentType: 'image/png' })
+
+  await close.evaluate((el: HTMLElement) => {
+    for (let i = 0; i < 5; i++) el.click()
+  })
+  await expect(close).toBeDisabled()
+  await expect(row(page, year)).not.toContainText('受付中')
+  expect(posts.filter(url => url.endsWith('/close'))).toHaveLength(1)
+  await page.context().close()
+})
+
 for (const [label, email, org, role] of [
   ['所属組織の一般メンバー', 'e2e-dummy-6', MEMBER_ORG, 'MEMBER'],
   ['他テナントの管理者', 'e2e-dummy-1', ORG, null],

@@ -373,6 +373,7 @@ onMounted(async () => {
                   :label="$t('residence_status.annual_review.close')"
                   size="small"
                   severity="secondary"
+                  class="[&_.p-button-label]:!whitespace-nowrap"
                   :disabled="Boolean(data.closedAt) || closingReviewId !== null"
                   :loading="closingReviewId === data.id"
                   @click="handleCloseReview(data.id)"
