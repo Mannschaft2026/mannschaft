@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type Ref } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import InviteTokenList from './InviteTokenList.vue'
 import en from '~/locales/en/common.json'
@@ -16,7 +16,9 @@ import ja from '~/locales/ja/common.json'
  */
 const messages = { ja, en }
 const t = createI18n({ legacy: false, locale: 'en', messages: structuredClone({ ja, en }) }).global.t
-const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn(), confirmRequire: vi.fn(), gateOpen: { value: false } }))
+// gateOpen は ref にして、途中の閉鎖（開放→閉鎖）が useExtendedScopeOpen の computed を通って部品に伝わるようにする
+const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn(), confirmRequire: vi.fn(), gateOpen: null as unknown as Ref<boolean> }))
+mocks.gateOpen = ref(false)
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirmRequire }) }))
 vi.stubGlobal('useConfirm', () => ({ require: mocks.confirmRequire }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => mocks.api }))

@@ -439,7 +439,9 @@ for (const scope of ['organizations', 'teams'] as const) {
       expect(child.markIfDenied({ statusCode: 403 })).toBe(true)
       await settle()
 
-      expect(newShell.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      // CMP-261010-1128 AC-1128-30 (b): 組織の非シェル（timetable）の子の拒否は入口判定の部品（詳細を確かめる）。チームは従来どおり
+      if (scope === 'organizations') expectDeniedEntry(newShell, scope, 'other', true)
+      else expect(newShell.find('[data-testid="scope-not-found"]').exists()).toBe(true)
       expect(newShell.find('[data-testid="child-page"]').exists()).toBe(false)
       expect(mocks.error).not.toHaveBeenCalled()
       expect(mocks.notifyError).not.toHaveBeenCalled()

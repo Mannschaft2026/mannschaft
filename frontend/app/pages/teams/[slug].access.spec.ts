@@ -207,13 +207,14 @@ describe('シェル内遷移時の再判定（AC-0159-98）', () => {
     wrapper.unmount()
   })
 
-  it('非公開化後の遷移は 403 になり、「見つかりません」に切り替わり子ページは出ない（トーストなし）', async () => {
+  it('非公開化後の遷移は 403 になり、入口判定の部品（ScopeDeniedEntry。CMP-261010-1128）に切り替わり子ページは出ない（トーストなし）', async () => {
     const wrapper = mountShell()
     await settle()
     mocks.getTeam.mockRejectedValueOnce({ response: { status: 403 } })
     setRoute('/teams/a/schedule')
     await settle()
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
     expect(mocks.error).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -235,7 +236,8 @@ describe('シェル内遷移時の再判定（AC-0159-98）', () => {
     second.reject({ response: { status: 403 } })
     await settle()
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
