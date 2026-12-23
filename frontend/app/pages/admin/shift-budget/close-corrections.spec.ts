@@ -262,6 +262,13 @@ describe('未締め・取得失敗・0件', () => {
     expect(exists(w, 'correction-history-empty')).toBe(false)
   })
 
+  it('未締めの月を開いたら、どの月の話か分かるように締め期間の選択欄にその月を示す', async () => {
+    route.query = { allocationId: '1', month: '2026-07' }
+    const w = await mountPage()
+    expect(exists(w, 'close-corrections-not-closed')).toBe(true)
+    expect(w.findComponent(Select).props('modelValue')).toBe('2026-07')
+  })
+
   it('UI-11: 取得失敗は再試行つきのエラーで、再試行で表示できる', async () => {
     api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const w = await mountPage()

@@ -296,7 +296,10 @@ const addConflict = ref(false)
 let addConflictPending = false
 /** 一覧の取り直しで対象の中身が変わった。最新の値を確認するまで送れない。 */
 const addChanged = ref(false)
-/** 結果の分からない送信の後に別の訂正が入り、保留していた要求を捨てた。確認するまで送れない。 */
+/**
+ * 直前に送った追加が、登録された後に取り消されているかもしれない（結果不明のまま訂正番号が進んだ・閉じた後に成功が届いた）。
+ * 確認するまで送れない。
+ */
 const addLost = ref(false)
 /** 利用者が時給の欄を触った。触っていなければ、取り直した最新の時給に合わせる。 */
 const addRateTouched = ref(false)
@@ -429,6 +432,12 @@ function addCommandKey(item: UncountedShift) {
   return `${uncountedTarget.value?.id}:${uncountedMonth.value}:${item.slot_id}:${item.user_id}`
 }
 
+/** 開いている対象の確認待ちを置き場から読み直す。確認待ちでは「同じ内容でもう一度登録できます」を残さない。 */
+function syncAddLost(item: UncountedShift) {
+  addLost.value = addCommands.isLost(addCommandKey(item))
+  if (addLost.value) addError.value = ''
+}
+
 function openAdd(item: UncountedShift) {
   ++addOperation
   addSubmitting.value = false
@@ -437,12 +446,12 @@ function openAdd(item: UncountedShift) {
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
   addRateTouched.value = false
   addChanged.value = false
-  addLost.value = addCommands.isLost(addCommandKey(item))
   addRateChangedTo.value = null
   addReason.value = ''
   addConflict.value = false
   addConflictPending = false
   addError.value = ''
+  syncAddLost(item)
   addResultUnknown = false
   addVisible.value = true
 }
@@ -463,9 +472,12 @@ function syncAddTarget() {
     addResultUnknown = false
     addVisible.value = false
     addTarget.value = null
+    const goneKey = addCommands.mayBeRegistered(addCommandKey(target))
+      ? 'shiftBudget.uncounted.maybeRegistered'
+      : 'shiftBudget.uncounted.conflictGone'
     notification.warn(fresh
       ? t(`shiftBudget.uncounted.reason.${fresh.unavailable_reason ?? 'UNKNOWN'}`)
-      : t('shiftBudget.uncounted.conflictGone'))
+      : t(goneKey))
     // 別の操作や結果不明の送信で計上されていれば、割当の金額も変わっている
     void load()
     return
@@ -474,7 +486,7 @@ function syncAddTarget() {
     addConflictPending = false
     addConflict.value = true
   }
-  addLost.value = addCommands.isLost(addCommandKey(fresh))
+  syncAddLost(fresh)
   const changed = fresh.shift_id !== target.shift_id || fresh.work_date !== target.work_date
     || fresh.hours !== target.hours || fresh.hourly_rate !== target.hourly_rate
   if (!changed) return
@@ -546,7 +558,8 @@ async function confirmAdd() {
   // 照合で閉じた・中身が変わった・取得に失敗した・後の取得がまだ終わっていない場合は送らない
   const target = addTarget.value
   if (!addVisible.value || !target || addBlocked.value || !addReady.value) return
-  const command = addCommands.begin(addCommandKey(target))
+  const commandKey = addCommandKey(target)
+  const command = addCommands.begin(commandKey)
   addSubmitting.value = true
   addError.value = ''
   try {
@@ -573,6 +586,9 @@ async function confirmAdd() {
       // 送信元のダイアログはもう無い。今のダイアログは変えず、同じ組織なら追加の成功だけ伝えて一覧と金額を取り直す
       if (orgAtSend === organizationId.value) {
         notification.success(t('shiftBudget.uncounted.addSuccess'))
+        // 取り直した一覧に同じ勤務が残っていれば、登録の後に取り消されている。取り直しを待たずに確認待ちにする
+        addCommands.requireConfirmation(commandKey)
+        if (addTarget.value) syncAddLost(addTarget.value)
         await Promise.all([loadUncounted(), load()])
       }
       return
@@ -719,6 +735,7 @@ whenAdminGuardReady(ready, load)
       :value="allocations"
       striped-rows
       data-key="id"
+      size="small"
       :paginator="total > pageSize"
       :rows="pageSize"
       :total-records="total"
@@ -733,7 +750,8 @@ whenAdminGuardReady(ready, load)
       <Column field="id" :header="t('shiftBudget.allocation.id')">
         <template #body="{ data }: { data: AllocationResponse }">
           <!-- 375px でも横スクロールせずに押せるよう、締めに関する入口は先頭の列に文言つきで置く -->
-          <div class="flex flex-col items-start gap-1">
+          <!-- 列が潰れて文言が1文字ずつ折り返らないように、ボタンを並べる幅を確保する -->
+          <div class="flex min-w-48 flex-col items-start gap-1">
             <span>{{ data.id }}</span>
             <!-- 未計上の勤務の一覧は BUDGET_VIEW で読める（時給・時間の初期値と追加は BUDGET_ADMIN のみ） -->
             <Button
@@ -874,7 +892,7 @@ whenAdminGuardReady(ready, load)
       :style="{ width: '760px', maxWidth: '95vw' }"
       modal
     >
-      <p class="mb-3 text-sm text-surface-600" data-testid="uncounted-shifts-description">
+      <p class="mb-3 text-sm text-surface-600 dark:text-surface-300" data-testid="uncounted-shifts-description">
         {{ canManageBudget ? t('shiftBudget.uncounted.description') : t('shiftBudget.uncounted.descriptionViewOnly') }}
       </p>
       <label v-if="uncountedMonthOptions.length > 1" class="mb-3 flex flex-col gap-1 text-sm">
@@ -888,7 +906,7 @@ whenAdminGuardReady(ready, load)
           class="w-48"
           @update:model-value="onUncountedMonthChange"
         />
-        <span class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.monthHint') }}</span>
+        <span class="text-xs text-surface-500 dark:text-surface-400">{{ t('shiftBudget.uncounted.monthHint') }}</span>
       </label>
       <Message v-if="addBlocked" severity="error" :closable="false" class="mb-3" data-testid="uncounted-blocked">
         {{ addBlocked }}
@@ -903,12 +921,12 @@ whenAdminGuardReady(ready, load)
         testid="uncounted-load-error"
         @retry="loadUncountedDialog"
       />
-      <p v-else-if="uncountedItems.length === 0" class="py-6 text-center text-surface-500">
+      <p v-else-if="uncountedItems.length === 0" class="py-6 text-center text-surface-500 dark:text-surface-400">
         {{ t('shiftBudget.uncounted.empty') }}
       </p>
       <table v-else class="w-full text-sm">
         <thead class="max-md:hidden">
-          <tr class="text-left text-surface-500">
+          <tr class="text-left text-surface-500 dark:text-surface-400">
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.user') }}</th>
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.workDate') }}</th>
             <template v-if="canManageBudget">
@@ -929,10 +947,10 @@ whenAdminGuardReady(ready, load)
             <td class="py-2 pr-2">{{ item.work_date }}</td>
             <template v-if="canManageBudget">
               <td class="py-2 pr-2 text-right">
-                <span class="text-surface-500 md:hidden">{{ t('shiftBudget.uncounted.hours') }} </span>{{ item.hours ?? '-' }}
+                <span class="text-surface-500 dark:text-surface-400 md:hidden">{{ t('shiftBudget.uncounted.hours') }} </span>{{ item.hours ?? '-' }}
               </td>
               <td class="py-2 pr-2 text-right">
-                <span class="text-surface-500 md:hidden">{{ t('shiftBudget.uncounted.rate') }} </span>{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}
+                <span class="text-surface-500 dark:text-surface-400 md:hidden">{{ t('shiftBudget.uncounted.rate') }} </span>{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}
               </td>
               <td class="py-2 text-right">
                 <Button
@@ -994,7 +1012,7 @@ whenAdminGuardReady(ready, load)
             />
           </div>
         </Message>
-        <p class="text-sm text-surface-600">
+        <p class="text-sm text-surface-600 dark:text-surface-300">
           {{ t('shiftBudget.uncounted.addSummary', {
             id: addTarget.user_id, date: addTarget.work_date, hours: addTarget.hours,
           }) }}
@@ -1021,8 +1039,8 @@ whenAdminGuardReady(ready, load)
             :placeholder="t('shiftBudget.uncounted.reasonPlaceholder')"
           />
         </label>
-        <p class="text-xs text-surface-500" data-testid="uncounted-add-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
-        <p class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.addNote') }}</p>
+        <p class="text-xs text-surface-500 dark:text-surface-400" data-testid="uncounted-add-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
+        <p class="text-xs text-surface-500 dark:text-surface-400">{{ t('shiftBudget.uncounted.addNote') }}</p>
         <Message v-if="addError" severity="error" :closable="false" data-testid="uncounted-add-error">
           {{ addError }}
         </Message>

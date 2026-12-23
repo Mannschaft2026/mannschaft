@@ -277,6 +277,7 @@ export function createCorrectionCommandTracker(generateId: () => string): {
   prepare: <T extends object>(intent: T, revision: number) => T & { command_id: string; expected_revision: number }
   settle: (outcome: 'success' | 'rejected' | 'unknown') => void
   discardStale: (latestRevision: number) => boolean
+  isHeld: () => boolean
 } {
   let held: { key: string; request: { expected_revision: number } } | null = null
 
@@ -300,6 +301,10 @@ export function createCorrectionCommandTracker(generateId: () => string): {
       if (!held || held.request.expected_revision === latestRevision) return false
       held = null
       return true
+    },
+    /** 送ったが成功も拒否も確かめていない要求を持っている。 */
+    isHeld() {
+      return held !== null
     },
   }
 }
@@ -400,6 +405,18 @@ export function createCorrectionCommandStore(generateId: () => string) {
     },
     isLost(key: string) {
       return entries.get(key)?.lost ?? false
+    },
+    /** 直前の送信が登録されている可能性がある（結果を確かめていない要求がある・確認待ち）。 */
+    mayBeRegistered(key: string) {
+      const entry = entries.get(key)
+      return !!entry && (entry.lost || entry.tracker.isHeld())
+    },
+    /** 閉じたダイアログの送信が後から成功した。捨てた場合と同じく、利用者の確認が済むまで残す。 */
+    requireConfirmation(key: string) {
+      const entry = entries.get(key)
+      if (!entry) return
+      entry.lost = true
+      ++entry.sends
     },
     acknowledge(key: string) {
       const entry = entries.get(key)

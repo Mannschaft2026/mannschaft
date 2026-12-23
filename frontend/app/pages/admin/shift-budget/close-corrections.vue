@@ -251,6 +251,8 @@ async function load() {
       queryMonth.value,
     )
     if (selection.kind !== 'selected') {
+      // 未締めの案内がどの月の話か分かるように、指定された月を選択欄に示す
+      if (selection.kind === 'notClosed') periodKey.value = queryMonth.value ?? ''
       status.value = selection.kind
       return
     }
@@ -601,19 +603,19 @@ const dialogTitle = computed(() => {
           <SectionCard :title="t('shiftBudget.corrections.originalSection')">
             <dl class="flex flex-col gap-2 text-sm">
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.originalAmount') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.originalAmount') }}</dt>
                 <dd class="text-lg font-semibold" data-testid="close-summary-original-amount">{{ amount(data.close.original_amount) }}</dd>
               </div>
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.lineCount') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.lineCount') }}</dt>
                 <dd data-testid="close-summary-line-count">{{ data.close.original_line_count }}</dd>
               </div>
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.closedAt') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.closedAt') }}</dt>
                 <dd data-testid="close-summary-closed-at">{{ formatDateTime(data.close.closed_at) }}</dd>
               </div>
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.closeActor') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.closeActor') }}</dt>
                 <dd>
                   {{ t(`shiftBudget.corrections.closeActorKind.${data.close.close_actor_kind}`) }}
                   <span v-if="data.close.close_actor_user_id !== null">
@@ -626,23 +628,23 @@ const dialogTitle = computed(() => {
           <SectionCard :title="t('shiftBudget.corrections.afterSection')">
             <dl class="flex flex-col gap-2 text-sm">
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.correctionDeltaTotal') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.correctionDeltaTotal') }}</dt>
                 <dd class="text-lg font-semibold" data-testid="close-summary-correction-total">{{ amount(data.close.correction_delta_total) }}</dd>
               </div>
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.addedCount') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.addedCount') }}</dt>
                 <dd data-testid="close-summary-added-count">{{ data.close.added_count }}</dd>
               </div>
               <div>
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.addedAmount') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.addedAmount') }}</dt>
                 <dd data-testid="close-summary-added-amount">{{ amount(data.close.added_amount) }}</dd>
-                <dd class="text-xs text-surface-500">{{ t('shiftBudget.corrections.addedIsBreakdown') }}</dd>
+                <dd class="text-xs text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.addedIsBreakdown') }}</dd>
               </div>
             </dl>
           </SectionCard>
           <SectionCard :title="t('shiftBudget.corrections.totalSection')">
             <dl class="text-sm">
-              <dt class="text-surface-500">{{ t('shiftBudget.corrections.postedTotal') }}</dt>
+              <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.postedTotal') }}</dt>
               <dd class="text-lg font-semibold" data-testid="close-summary-posted-total">{{ amount(data.close.posted_total) }}</dd>
             </dl>
           </SectionCard>
@@ -679,7 +681,7 @@ const dialogTitle = computed(() => {
         <Message v-if="conflict" severity="warn" :closable="false" data-testid="close-corrections-conflict">
           {{ t('shiftBudget.corrections.conflictRetry') }}
         </Message>
-        <p v-if="dialogLine" class="text-sm text-surface-600">
+        <p v-if="dialogLine" class="text-sm text-surface-600 dark:text-surface-300">
           {{ t('shiftBudget.uncounted.userLabel', { id: dialogLine.userId }) }} / {{ dialogLine.workDate }}
         </p>
         <Message v-if="targetChanged && latestState && !submitting" severity="warn" :closable="false" data-testid="correction-latest">
@@ -730,7 +732,7 @@ const dialogTitle = computed(() => {
           <span>{{ t('shiftBudget.corrections.reason') }}</span>
           <Textarea v-model="formReason" data-testid="correction-reason" :disabled="submitting" rows="3" :maxlength="CORRECTION_REASON_MAX" />
         </label>
-        <p class="text-xs text-surface-500" data-testid="correction-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
+        <p class="text-xs text-surface-500 dark:text-surface-400" data-testid="correction-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
         <ul v-if="validation.errors.length > 0" class="text-xs text-orange-600">
           <li v-for="code in validation.errors" :key="code">{{ t(`shiftBudget.corrections.errors.${code}`) }}</li>
         </ul>

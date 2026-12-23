@@ -1086,7 +1086,8 @@ describe('締め後追加は送信の直前に最新の候補と照合する', (
     await confirm(w)
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
     expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(false)
-    expect(notifyWarn).toHaveBeenCalledWith(t('shiftBudget.uncounted.conflictGone'))
+    // 直前の送信で登録されていた可能性がある（登録されなかったと読める文は出さない）
+    expect(notifyWarn).toHaveBeenCalledWith('直前の送信で、この勤務はすでに登録されている可能性があります。締めと訂正の履歴で確かめてください。')
     expect(listAllocations).toHaveBeenCalledTimes(2)
   })
 
@@ -1162,8 +1163,10 @@ describe('締め後追加の確定後の入力と、結果不明の要求が捨�
     expect(isDisabled(w, 'uncounted-shift-add-confirm')).toBe(true)
     await confirm(w)
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(calls)
+    expect(find(w, 'uncounted-add-error').exists()).toBe(false)
     createMonthlyCloseCorrection.mockResolvedValue({ id: 'c2' })
     await click(w, 'uncounted-add-confirm-latest')
+    expect(find(w, 'uncounted-add-error').exists()).toBe(false)
     await confirm(w)
     expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(calls + 1)
     expect(sent(calls).expected_revision).toBe(revision)
@@ -1229,6 +1232,36 @@ describe('締め後追加の確定後の入力と、結果不明の要求が捨�
     await flushPromises()
     await expectConfirmationRequired(w, 1, 3)
   })
+
+  it.each(['終わった', '終わらない', '失敗した'])(
+    '送信中に閉じて開き直した後に成功応答が届いたら、一覧の取り直しが%sときも確認を押すまで送らない', async (reload) => {
+      const first = deferred<unknown>()
+      createMonthlyCloseCorrection.mockReturnValueOnce(first.promise)
+      const w = await start()
+      await confirm(w)
+      await click(w, 'uncounted-shift-add-cancel')
+      await openAdd(w)
+      // 登録の後に別の管理者が取り消し、勤務は候補に戻っている
+      const pending = deferred<unknown>()
+      if (reload === '終わった') listUncountedShifts.mockResolvedValue(list(3))
+      if (reload === '終わらない') listUncountedShifts.mockReturnValueOnce(pending.promise)
+      if (reload === '失敗した') listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      first.resolve({ id: 'c1' })
+      await flushPromises()
+      expect(lost(w).exists()).toBe(true)
+      expect(isDisabled(w, 'uncounted-shift-add-confirm')).toBe(true)
+      await confirm(w)
+      expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+
+      listUncountedShifts.mockResolvedValue(list(3))
+      if (reload === '終わらない') pending.resolve(list(3))
+      if (reload === '失敗した') await click(w, 'uncounted-add-reload')
+      await flushPromises()
+      // もう一度開き直しても確認待ちは残る
+      await click(w, 'uncounted-shift-add-cancel')
+      await openAdd(w)
+      await expectConfirmationRequired(w, 1, 3)
+    })
 
   it('候補が一覧から外れた案内は、確認できた事実だけを伝える', async () => {
     const w = await start()

@@ -22,7 +22,7 @@ const format = (value: number) => value.toLocaleString(locale.value)
 <template>
   <SectionCard :title="t('shiftBudget.corrections.linesTitle')">
     <div data-testid="correction-lines">
-      <p v-if="lines.length === 0" data-testid="correction-lines-empty" class="py-4 text-center text-surface-500">
+      <p v-if="lines.length === 0" data-testid="correction-lines-empty" class="py-4 text-center text-surface-500 dark:text-surface-400">
         {{ t('shiftBudget.corrections.linesEmpty') }}
       </p>
       <ul v-else class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
@@ -49,15 +49,15 @@ const format = (value: number) => value.toLocaleString(locale.value)
             </p>
             <dl class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
               <div class="flex gap-1">
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.hours') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.hours') }}</dt>
                 <dd :data-testid="`correction-line-${line.key}-hours`">{{ format(line.hours) }}</dd>
               </div>
               <div class="flex gap-1">
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.rate') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.rate') }}</dt>
                 <dd>{{ format(line.hourlyRate) }} {{ currency }}</dd>
               </div>
               <div class="flex gap-1">
-                <dt class="text-surface-500">{{ t('shiftBudget.corrections.amount') }}</dt>
+                <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.amount') }}</dt>
                 <dd :data-testid="`correction-line-${line.key}-amount`">{{ format(line.amount) }} {{ currency }}</dd>
               </div>
             </dl>

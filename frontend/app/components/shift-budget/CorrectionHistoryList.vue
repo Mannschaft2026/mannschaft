@@ -24,7 +24,7 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
 
 <template>
   <SectionCard :title="t('shiftBudget.corrections.historyTitle')">
-    <p v-if="rows.length === 0" data-testid="correction-history-empty" class="py-4 text-center text-surface-500">
+    <p v-if="rows.length === 0" data-testid="correction-history-empty" class="py-4 text-center text-surface-500 dark:text-surface-400">
       {{ t('shiftBudget.corrections.historyEmpty') }}
     </p>
     <ul v-else class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
@@ -32,7 +32,7 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
         <p class="flex flex-wrap items-center gap-2">
           <Tag severity="secondary" :value="t(`shiftBudget.corrections.kind.${row.kind}`)" />
           <span>{{ formatDateTime(row.created_at) }}</span>
-          <span class="text-surface-500">
+          <span class="text-surface-500 dark:text-surface-400">
             {{ t('shiftBudget.corrections.actor') }}: {{ t('shiftBudget.uncounted.userLabel', { id: row.actor_user_id }) }}
           </span>
         </p>
@@ -49,15 +49,15 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
         </p>
         <dl v-if="showValues" :data-testid="`history-values-${row.id}`" class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
           <div class="flex gap-1">
-            <dt class="text-surface-500">{{ t('shiftBudget.corrections.hours') }}</dt>
+            <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.hours') }}</dt>
             <dd>{{ format(row.before_hours) }} → {{ format(row.after_hours) }}</dd>
           </div>
           <div class="flex gap-1">
-            <dt class="text-surface-500">{{ t('shiftBudget.corrections.rate') }}</dt>
+            <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.rate') }}</dt>
             <dd>{{ format(row.before_hourly_rate) }} → {{ format(row.after_hourly_rate) }}</dd>
           </div>
           <div class="flex gap-1">
-            <dt class="text-surface-500">{{ t('shiftBudget.corrections.amount') }}</dt>
+            <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.corrections.amount') }}</dt>
             <dd>{{ format(row.before_amount) }} → {{ format(row.after_amount) }} {{ currency }}</dd>
           </div>
         </dl>
