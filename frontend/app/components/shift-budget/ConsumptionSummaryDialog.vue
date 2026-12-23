@@ -43,6 +43,28 @@ function userTotal(user: UserConsumption): string {
     : t('shiftBudget.consumption.totalHours', { hours })
 }
 
+/** 人別内訳を返されない閲覧者向けに出す、割当の合計（仕様 F08.7 AC-D05）。 */
+const hidden = computed(() => summary.value !== null
+  && (!summary.value.by_user || summary.value.flags.includes('BY_USER_HIDDEN')))
+const totals = computed(() => {
+  const value = summary.value
+  if (!value) return []
+  const money = (amount: number | null) => amount === null
+    ? '-'
+    : `${amount.toLocaleString(locale.value)} ${props.allocation?.currency ?? ''}`
+  return [
+    { label: t('shiftBudget.allocation.amount'), value: money(value.allocated_amount) },
+    { label: t('shiftBudget.consumption.consumed'), value: money(value.consumed_amount) },
+    { label: t('shiftBudget.consumption.confirmed'), value: money(value.confirmed_amount) },
+    { label: t('shiftBudget.consumption.planned'), value: money(value.planned_amount) },
+    { label: t('shiftBudget.consumption.remaining'), value: money(value.remaining_amount) },
+    {
+      label: t('shiftBudget.consumption.rate'),
+      value: value.consumption_rate?.toLocaleString(locale.value, { style: 'percent', maximumFractionDigits: 1 }) ?? '-',
+    },
+  ]
+})
+
 /** 締め後に追加した明細の件数・金額（合計の内訳。CMP-260909-2152）。 */
 function addedBreakdown(count: number, amount: number | undefined, currency: string): string {
   return t('shiftBudget.consumption.addedBreakdown', {
@@ -102,11 +124,19 @@ onBeforeUnmount(() => { generation++ })
       @retry="load"
     />
     <template v-else-if="summary">
-      <Message v-if="!summary.by_user || summary.flags.includes('BY_USER_HIDDEN')" severity="warn" :closable="false">
-        {{ t('shiftBudget.consumption.byUserHidden') }}
-      </Message>
+      <template v-if="hidden">
+        <dl data-testid="consumption-summary-totals" class="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          <template v-for="row in totals" :key="row.label">
+            <dt class="text-surface-500">{{ row.label }}</dt>
+            <dd class="text-right">{{ row.value }}</dd>
+          </template>
+        </dl>
+        <Message severity="warn" :closable="false">
+          {{ t('shiftBudget.consumption.byUserHidden') }}
+        </Message>
+      </template>
       <DashboardEmptyState
-        v-else-if="summary.by_user.length === 0"
+        v-else-if="!summary.by_user?.length"
         :message="t('shiftBudget.consumption.empty')"
       />
       <Tabs v-else v-model:value="activeTab" lazy>
