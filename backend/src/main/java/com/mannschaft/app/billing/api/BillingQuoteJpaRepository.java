@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing.api;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,6 +15,10 @@ import java.util.UUID;
 public interface BillingQuoteJpaRepository extends JpaRepository<BillingQuoteEntity, UUID> {
 
     Optional<BillingQuoteEntity> findByIdAndDeletedAtIsNull(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select q from BillingQuoteEntity q where q.id = :id and q.deletedAt is null")
+    Optional<BillingQuoteEntity> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * quote を「所有 actor・観測 version・未消費・未失効」すべて一致のときだけ一度消費する。

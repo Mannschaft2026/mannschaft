@@ -179,6 +179,10 @@ class BillingPlanChangeGuardExistenceRedIT extends AbstractMySqlIntegrationTest 
             "V305.20261221101622__allow_multiple_future_billing_price_reservations.sql",
             "V307.20261219152830__create_billing_plan_approval_attempts.sql",
             "V307.20261221112000__create_billing_handover_card_setups.sql",
+            "V309.20261223233434__billing_checkout_approval_attempt.sql",
+            "V309.20261223233435__bind_billing_quote_stripe_tax_rate.sql",
+            "V309.20261223233436__bind_billing_checkout_return_state.sql",
+            "V309.20261223233437__bind_billing_checkout_livemode.sql",
             "V9.027__create_promotion_billing_records_table.sql");
 
     @Test
