@@ -92,9 +92,29 @@ export function useShiftHourlyRateApi() {
     return res.data
   }
 
+  /**
+   * 基準日より後に適用が始まる時給を、在籍中メンバーごとに最も近い 1 件だけ取得する（CMP-261014-1426）。
+   *
+   * 現在有効な時給があるメンバーの行も返るため、使うのは {@link getTeamEffectiveRates} に
+   * 含まれないメンバーだけ。認可は {@link getTeamEffectiveRates} と同じ。
+   */
+  async function getTeamUpcomingRates(
+    teamId: number,
+    date: string,
+  ): Promise<ShiftHourlyRateResponse[]> {
+    const query = new URLSearchParams()
+    query.set('teamId', String(teamId))
+    query.set('date', date)
+    const res = await api<{ data: ShiftHourlyRateResponse[] }>(
+      `/api/v1/shifts/hourly-rates/upcoming?${query.toString()}`,
+    )
+    return res.data
+  }
+
   return {
     getHourlyRate,
     getTeamEffectiveRates,
+    getTeamUpcomingRates,
     setHourlyRate,
   }
 }

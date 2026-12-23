@@ -5,6 +5,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 void route.params.slug // organizationId はシミュレーターでは未使用（認証のみ）
 const advertiserApi = useAdvertiserApi()
+const { t } = useI18n()
 
 const form = ref({
   prefecture: '',
@@ -17,10 +18,10 @@ const form = ref({
 const result = ref<RateSimulatorResponse | null>(null)
 const loading = ref(false)
 
-const pricingOptions = [
-  { label: 'CPM（インプレッション課金）', value: 'CPM' },
-  { label: 'CPC（クリック課金）', value: 'CPC' },
-]
+const pricingOptions = computed(() => [
+  { label: t('advertising.teams_page.rate_simulator.pricing_model_cpm'), value: 'CPM' },
+  { label: t('advertising.teams_page.rate_simulator.pricing_model_cpc'), value: 'CPC' },
+])
 
 async function simulate() {
   loading.value = true
@@ -41,76 +42,76 @@ async function simulate() {
 
 <template>
   <div class="mx-auto max-w-3xl">
-    <PageHeader title="料金シミュレーター" />
+    <PageHeader :title="t('advertising.teams_page.rate_simulator.title')" />
 
     <SectionCard class="mb-6">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium">課金モデル</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.pricing_model_label') }}</label>
           <Select v-model="form.pricingModel" :options="pricingOptions" option-label="label" option-value="value" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">掲載日数</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.days_label') }}</label>
           <InputNumber v-model="form.days" :min="1" :max="365" class="w-full" />
         </div>
         <div v-if="form.pricingModel === 'CPM'">
-          <label class="mb-1 block text-sm font-medium">インプレッション数</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.impressions_label') }}</label>
           <InputNumber v-model="form.impressions" :min="1000" :step="10000" class="w-full" />
         </div>
         <div v-else>
-          <label class="mb-1 block text-sm font-medium">クリック数</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.clicks_label') }}</label>
           <InputNumber v-model="form.clicks" :min="100" :step="1000" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">都道府県（任意）</label>
-          <InputText v-model="form.prefecture" class="w-full" placeholder="例: 東京都" />
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.prefecture_label') }}</label>
+          <InputText v-model="form.prefecture" class="w-full" :placeholder="t('advertising.teams_page.rate_simulator.prefecture_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">テンプレート（任意）</label>
-          <InputText v-model="form.template" class="w-full" placeholder="例: SPORTS" />
+          <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.rate_simulator.template_label') }}</label>
+          <InputText v-model="form.template" class="w-full" :placeholder="t('advertising.teams_page.rate_simulator.template_placeholder')" />
         </div>
       </div>
-      <Button label="シミュレーション実行" icon="pi pi-calculator" :loading="loading" class="mt-4 w-full" @click="simulate" />
+      <Button :label="t('advertising.teams_page.rate_simulator.run_button')" icon="pi pi-calculator" :loading="loading" class="mt-4 w-full" @click="simulate" />
     </SectionCard>
 
     <!-- 結果 -->
     <div v-if="result" class="space-y-4">
-      <SectionCard title="見積もり結果">
+      <SectionCard :title="t('advertising.teams_page.rate_simulator.result_title')">
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <div>
-            <p class="text-sm text-surface-500">単価</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.unit_price_label') }}</p>
             <p class="text-lg font-bold">{{ result.rateCard.unitPrice }} {{ result.rateCard.unitLabel }}</p>
           </div>
           <div>
-            <p class="text-sm text-surface-500">税抜合計</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.total_cost_label') }}</p>
             <p class="text-lg font-bold">¥{{ result.estimate.totalCost.toLocaleString() }}</p>
           </div>
           <div>
-            <p class="text-sm text-surface-500">税込合計</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.total_with_tax_label') }}</p>
             <p class="text-2xl font-bold text-primary">¥{{ result.estimate.totalWithTax.toLocaleString() }}</p>
           </div>
           <div>
-            <p class="text-sm text-surface-500">消費税</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.tax_amount_label') }}</p>
             <p class="font-semibold">¥{{ result.estimate.taxAmount.toLocaleString() }}</p>
           </div>
           <div>
-            <p class="text-sm text-surface-500">日次費用</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.daily_cost_label') }}</p>
             <p class="font-semibold">¥{{ result.estimate.dailyCost.toLocaleString() }}</p>
           </div>
           <div>
-            <p class="text-sm text-surface-500">最低日予算</p>
+            <p class="text-sm text-surface-500">{{ t('advertising.teams_page.rate_simulator.min_daily_budget_label') }}</p>
             <p class="font-semibold">¥{{ result.rateCard.minDailyBudget.toLocaleString() }}</p>
           </div>
         </div>
       </SectionCard>
 
-      <SectionCard v-if="result.comparison.length > 0" title="他の料金との比較">
+      <SectionCard v-if="result.comparison.length > 0" :title="t('advertising.teams_page.rate_simulator.comparison_title')">
         <DataTable :value="result.comparison" striped-rows>
-          <Column field="label" header="条件" />
-          <Column field="unitPrice" header="単価">
+          <Column field="label" :header="t('advertising.teams_page.rate_simulator.comparison_column_label')" />
+          <Column field="unitPrice" :header="t('advertising.teams_page.rate_simulator.comparison_column_unit_price')">
             <template #body="{ data }">{{ data.unitPrice }}</template>
           </Column>
-          <Column field="totalCost" header="合計費用">
+          <Column field="totalCost" :header="t('advertising.teams_page.rate_simulator.comparison_column_total_cost')">
             <template #body="{ data }">¥{{ data.totalCost.toLocaleString() }}</template>
           </Column>
         </DataTable>

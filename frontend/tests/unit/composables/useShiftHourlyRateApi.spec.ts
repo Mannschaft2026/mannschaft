@@ -17,17 +17,30 @@ import { describe, it, expect, vi } from 'vitest'
  *   HR-UI-001: 時給入力欄がクランプ（:min）を持たない（0 が黙って ¥1 に化けない）
  *   HR-UI-002: 検証メッセージを画面に表示する経路がある（デッドコードでない）
  *   HR-UI-003: エラー解除を v-model の watch に頼らない（打鍵中に消えないため）
+ *   HR-API-001: 適用開始前の時給は upcoming の一括取得で引く（CMP-261014-1426）
  */
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+const mockFetch = vi.fn()
+
 vi.mock('~/composables/useApi', () => ({
-  useApi: () => vi.fn(),
+  useApi: () => mockFetch,
 }))
 
 // eslint-disable-next-line import/first
-import { isValidHourlyRate, validateHourlyRate } from '~/composables/shift/useShiftHourlyRateApi'
+import { isValidHourlyRate, useShiftHourlyRateApi, validateHourlyRate } from '~/composables/shift/useShiftHourlyRateApi'
+
+describe('getTeamUpcomingRates', () => {
+  it('HR-API-001: teamId と基準日を付けて upcoming を 1 回呼び、data を返す', async () => {
+    const data = [{ id: 1, userId: 7, teamId: 3, hourlyRate: '1300.00', effectiveFrom: '2027-01-15' }]
+    mockFetch.mockResolvedValueOnce({ data })
+
+    await expect(useShiftHourlyRateApi().getTeamUpcomingRates(3, '2026-12-22')).resolves.toEqual(data)
+    expect(mockFetch).toHaveBeenCalledExactlyOnceWith('/api/v1/shifts/hourly-rates/upcoming?teamId=3&date=2026-12-22')
+  })
+})
 
 describe('isValidHourlyRate', () => {
   it('HR-VAL-001: 0・負数・null・NaN は送信させない（BE は @Positive で必ず 400）', () => {
