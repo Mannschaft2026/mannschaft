@@ -164,4 +164,42 @@ class ShiftHourlyRateFacadeTest {
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(hourlyRateService);
     }
+
+    @Test
+    @DisplayName("CMP-261014-1426 AC-1: 適用開始前の時給は認可の後に在籍中メンバーの ID を解決して tx 本体へ渡す")
+    void 適用開始前は在籍者を渡す() {
+        givenManager(ADMIN_ID);
+        given(accessControlService.listActiveMemberIds(TEAM_ID, "TEAM")).willReturn(List.of(USER_ID));
+        List<HourlyRateResponse> rates = List.of(org.mockito.Mockito.mock(HourlyRateResponse.class));
+        given(hourlyRateService.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, List.of(USER_ID))).willReturn(rates);
+
+        assertThat(facade.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, ADMIN_ID)).isSameAs(rates);
+    }
+
+    @Test
+    @DisplayName("CMP-261014-1426 AC-2: 切替 ON の権限なし DEPUTY_ADMIN は適用開始前の時給を閲覧できる")
+    void 切替ONの副管理者は適用開始前を閲覧できる() {
+        givenDeputyWithoutManage(ADMIN_ID, true);
+        given(accessControlService.listActiveMemberIds(TEAM_ID, "TEAM")).willReturn(List.of(USER_ID));
+        List<HourlyRateResponse> rates = List.of(org.mockito.Mockito.mock(HourlyRateResponse.class));
+        given(hourlyRateService.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, List.of(USER_ID))).willReturn(rates);
+
+        assertThat(facade.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, ADMIN_ID)).isSameAs(rates);
+    }
+
+    @Test
+    @DisplayName("CMP-261014-1426 AC-2: 切替 OFF の副管理者・一般メンバーは適用開始前の時給も 403 で 1 件も読まない")
+    void 適用開始前は権限なしなら403() {
+        givenDeputyWithoutManage(ADMIN_ID, false);
+        given(accessControlService.isAdminOrAbove(MEMBER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+        for (Long actor : List.of(ADMIN_ID, MEMBER_ID)) {
+            assertThatThrownBy(() -> facade.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, actor))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(e -> assertThat(((BusinessException) e).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_002));
+        }
+        verify(accessControlService, org.mockito.Mockito.never()).listActiveMemberIds(TEAM_ID, "TEAM");
+        verifyNoInteractions(hourlyRateService);
+    }
 }

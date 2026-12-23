@@ -223,6 +223,86 @@ describe('CMP-261028-0513 委員会詳細の部分表示（pages/committees/[id]
     expect(wrapper.find('[data-testid="committee-detail-error-state"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('名前のみ公開委員会')
     expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
+    // CMP-261014-1426: 途中で見えなくなった場合も専用の案内にし、再試行もトーストも出さない
+    expect(wrapper.find('[data-testid="committee-detail-error-state"] .pi-search').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="committee-detail-error-state-retry"]').exists()).toBe(false)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['403', forbidden],
+    ['404', notFound],
+  ])('H3: members が404で詳細の再取得が%sなら、旧詳細を消して同じ案内にする（CMP-261014-1426）', async (_, rejectedRefresh) => {
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('CHAIR') })
+      .mockRejectedValueOnce(rejectedRefresh())
+    listMembers.mockRejectedValue(notFound())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(getCommittee).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).not.toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-error-state"] .pi-search').exists()).toBe(true)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it('H3: members が404でも詳細の再取得が myRole=null なら縮小表示を維持する（CMP-261014-1426）', async () => {
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('MEMBER') })
+      .mockResolvedValueOnce({ data: committeeData(null) })
+    listMembers.mockRejectedValue(notFound())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(getCommittee).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['403', '500', forbidden, () => Object.assign(new Error('500'), { statusCode: 500, status: 500 }), '.pi-exclamation-circle'],
+    ['404', '500', notFound, () => Object.assign(new Error('500'), { statusCode: 500, status: 500 }), '.pi-exclamation-circle'],
+    ['403', '通信断', forbidden, () => Object.assign(new Error('Failed to fetch'), { name: 'FetchError' }), '.pi-wifi'],
+    ['404', '通信断', notFound, () => Object.assign(new Error('Failed to fetch'), { name: 'FetchError' }), '.pi-wifi'],
+  ])('H3: members が%sで詳細の再取得が%sなら、全体エラーから再試行できる（CMP-261014-1426）', async (_, __, membersError, refreshError, icon) => {
+    const refreshErr = refreshError()
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('CHAIR') })
+      .mockRejectedValueOnce(refreshErr)
+      .mockResolvedValueOnce({ data: committeeData('MEMBER') })
+    listMembers.mockRejectedValueOnce(membersError()).mockResolvedValueOnce({ data: memberRows })
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(wrapper.find(`[data-testid="committee-detail-error-state"] ${icon}`).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('名前のみ公開委員会')
+    expect(wrapper.find('[data-testid="committee-detail-members"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="committee-edit-open"]').exists()).toBe(false)
+    expect(listInvitations).not.toHaveBeenCalled()
+    // 通知は再取得の失敗の 1 回だけ（元の 403/404 は通知処理へ流さない）
+    expect(handleApiError).toHaveBeenCalledExactlyOnceWith(refreshErr, 'loadCommittee')
+
+    await wrapper.get('[data-testid="committee-detail-error-state-retry"]').trigger('click')
+    await flushMicrotasks()
+
+    expect(wrapper.find('[data-testid="committee-detail-error-state"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="committee-detail-members"]').text()).toContain('山田太郎')
+  })
+
+  it('H3: members が403で詳細の再取得が機能の閉鎖なら閉鎖表示にする（CMP-261014-1426）', async () => {
+    const closed = Object.assign(new Error('403'), { statusCode: 403, status: 403, data: { error: { code: 'FEATURE_GATE_001' } } })
+    getCommittee
+      .mockResolvedValueOnce({ data: committeeData('CHAIR') })
+      .mockRejectedValueOnce(closed)
+    listMembers.mockRejectedValue(forbidden())
+    const wrapper = await mountSuspended(CommitteeDetailPage)
+    await flushMicrotasks()
+
+    expect(wrapper.find('[data-testid="committee-detail-error-state"] .pi-ban').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="committee-detail-error-state-retry"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('名前のみ公開委員会')
+    expect(handleApiError).toHaveBeenCalledExactlyOnceWith(closed, 'loadCommittee')
   })
 
   it('H3: members が500なら再試行ボタンがあり、再試行で成功すればメンバーを表示する', async () => {

@@ -33,6 +33,10 @@ class TeamPageSectionServiceTest {
     @Mock private TeamPageSectionRepository sectionRepository;
     @Mock private TeamPageService pageService;
     @Mock private MemberMapper memberMapper;
+    @org.mockito.Spy private MemberPageWriter pageWriter =
+            PassThroughMemberPageWriter.of(id -> java.util.Objects.requireNonNullElseGet(
+                    this.pageService.findPageOrThrow(id),
+                    () -> com.mannschaft.app.member.entity.TeamPageEntity.builder().teamId(1L).build()));
     @InjectMocks private TeamPageSectionService service;
 
     @Nested

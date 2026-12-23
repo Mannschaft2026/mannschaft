@@ -111,6 +111,10 @@
       "communication": "連絡・共有",
       "results_members": "成績・メンバー"
     },
+    "scope_blog_link": {
+      "team": "チームブログ",
+      "organization": "組織ブログ"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "解散通知リマインダー",
       "notices": "お知らせ",

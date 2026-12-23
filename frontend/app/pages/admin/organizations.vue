@@ -3,6 +3,7 @@ import type { OrganizationEntity } from '~/types/system-admin'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 
@@ -19,7 +20,7 @@ async function load() {
     organizations.value = data.content ?? (data as unknown as OrganizationEntity[])
     totalRecords.value = data.totalElements ?? organizations.value.length
   } catch {
-    showError('組織一覧の取得に失敗しました')
+    showError(t('admin_platform.organizations.load_failed'))
   } finally {
     loading.value = false
   }
@@ -28,37 +29,37 @@ async function load() {
 async function freeze(id: number) {
   try {
     await systemAdminApi.freezeOrganization(id)
-    success('組織を凍結しました')
+    success(t('admin_platform.organizations.frozen'))
     await load()
   } catch {
-    showError('凍結に失敗しました')
+    showError(t('admin_platform.organizations.freeze_failed'))
   }
 }
 
 async function unfreeze(id: number) {
   try {
     await systemAdminApi.unfreezeOrganization(id)
-    success('組織の凍結を解除しました')
+    success(t('admin_platform.organizations.unfrozen'))
     await load()
   } catch {
-    showError('凍結解除に失敗しました')
+    showError(t('admin_platform.organizations.unfreeze_failed'))
   }
 }
 
 function orgTypeName(type: string) {
   switch (type) {
     case 'SCHOOL':
-      return '学校'
+      return t('admin_platform.organizations.type_school')
     case 'COMPANY':
-      return '企業'
+      return t('admin_platform.organizations.type_company')
     case 'NPO':
       return 'NPO'
     case 'COMMUNITY':
-      return 'コミュニティ'
+      return t('admin_platform.organizations.type_community')
     case 'GOVERNMENT':
-      return '行政'
+      return t('admin_platform.organizations.type_government')
     case 'OTHER':
-      return 'その他'
+      return t('admin_platform.organizations.type_other')
     default:
       return type
   }
@@ -74,7 +75,7 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="組織管理" />
+    <PageHeader :title="$t('admin_platform.organizations.title')" />
 
     <DataTable
       :value="organizations"
@@ -89,52 +90,52 @@ onMounted(load)
       @page="onPage"
     >
       <template #empty>
-        <div class="py-8 text-center text-surface-500">組織がありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.organizations.empty') }}</div>
       </template>
-      <Column field="name" header="組織名" />
-      <Column header="種別" style="width: 100px">
+      <Column field="name" :header="$t('admin_platform.organizations.column_name')" />
+      <Column :header="$t('admin_platform.organizations.column_type')" style="width: 100px">
         <template #body="{ data }">
           {{ orgTypeName(data.orgType) }}
         </template>
       </Column>
-      <Column header="地域" style="width: 140px">
+      <Column :header="$t('admin_platform.organizations.column_region')" style="width: 140px">
         <template #body="{ data }">
           {{ data.prefecture }}{{ data.city ? ` ${data.city}` : '' }}
         </template>
       </Column>
-      <Column header="公開" style="width: 80px">
+      <Column :header="$t('admin_platform.organizations.column_visibility')" style="width: 80px">
         <template #body="{ data }">
           <Tag
-            :value="data.visibility === 'PUBLIC' ? '公開' : '非公開'"
+            :value="data.visibility === 'PUBLIC' ? $t('admin_platform.organizations.public') : $t('admin_platform.organizations.private')"
             :severity="data.visibility === 'PUBLIC' ? 'success' : 'secondary'"
           />
         </template>
       </Column>
-      <Column header="状態" style="width: 100px">
+      <Column :header="$t('admin_platform.organizations.column_state')" style="width: 100px">
         <template #body="{ data }">
-          <Tag v-if="data.archivedAt" value="凍結中" severity="danger" />
-          <Tag v-else-if="data.deletedAt" value="削除済" severity="secondary" />
-          <Tag v-else value="有効" severity="success" />
+          <Tag v-if="data.archivedAt" :value="$t('admin_platform.organizations.state_frozen')" severity="danger" />
+          <Tag v-else-if="data.deletedAt" :value="$t('admin_platform.organizations.state_deleted')" severity="secondary" />
+          <Tag v-else :value="$t('admin_platform.organizations.state_active')" severity="success" />
         </template>
       </Column>
-      <Column header="登録日" style="width: 140px">
+      <Column :header="$t('admin_platform.organizations.column_created_at')" style="width: 140px">
         <template #body="{ data }">
           <span class="text-sm">{{ data.createdAt?.substring(0, 10) }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 160px">
+      <Column :header="$t('label.actions')" style="width: 160px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
               v-if="!data.archivedAt"
-              label="凍結"
+              :label="$t('admin_platform.organizations.freeze')"
               size="small"
               severity="danger"
               @click="freeze(data.id)"
             />
             <Button
               v-else
-              label="凍結解除"
+              :label="$t('admin_platform.organizations.unfreeze')"
               size="small"
               severity="success"
               @click="unfreeze(data.id)"

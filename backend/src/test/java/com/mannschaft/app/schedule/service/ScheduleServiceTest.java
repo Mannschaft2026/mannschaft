@@ -413,7 +413,6 @@ class ScheduleServiceTest {
                     false, "PRACTICE",
                     null, null, null,
                     false, null, null, null, null, null, null, null, null, null, false, false);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             // when & then
@@ -480,7 +479,6 @@ class ScheduleServiceTest {
             // given
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             UpdateScheduleRequest req = new UpdateScheduleRequest(
@@ -543,7 +541,6 @@ class ScheduleServiceTest {
             // given
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             // when & then
@@ -601,7 +598,6 @@ class ScheduleServiceTest {
             // given
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
 
@@ -783,15 +779,21 @@ class ScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("checkScopeAdminAccess_SYSTEM_ADMINは短絡で許可")
-        void checkScopeAdminAccess_SYSTEM_ADMIN短絡() {
+        @DisplayName("Z-C1: checkScopeAdminAccess_SYSTEM_ADMINも短絡せず checkAdminOrAbove の判定を受ける（所属なし→COMMON_002）")
+        void checkScopeAdminAccess_SYSTEM_ADMIN短絡しない() {
+            // 戦役 Z-C1: 旧テストは isSystemAdmin=true で短絡して許可・checkAdminOrAbove を呼ばないとしていた。
+            // 運営アカウントも通常の管理者判定を受け、所属が無いので拒否される。
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+            org.mockito.BDDMockito.willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
 
-            scheduleService.checkScopeAdminAccess(SCHEDULE_ID, USER_ID);
-
-            verify(accessControlService, never()).checkAdminOrAbove(any(), any(), any());
+            assertThatThrownBy(() -> scheduleService.checkScopeAdminAccess(SCHEDULE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -821,15 +823,16 @@ class ScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("checkScopeViewAccess_SYSTEM_ADMINは従来どおり門を通さず許可（上限を課さない。F00 §20.2 規則6）")
-        void checkScopeViewAccess_SYSTEM_ADMINは従来どおり() {
+        @DisplayName("checkScopeViewAccess_SYSTEM_ADMINも門を通す（戦役 Z-C1 で改訂: 運営アカウントの素通しを除去。F00 §20.2 規則6 の「上限を課さない」も廃止）")
+        void checkScopeViewAccess_SYSTEM_ADMINも門を通す() {
             ScheduleEntity entity = createTeamScheduleEntity();
             given(scheduleRepository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
 
+            // SYSTEM_ADMIN かどうかは判定に使わない（isSystemAdmin を問い合わせず、門にそのまま渡す）
             scheduleService.checkScopeViewAccess(SCHEDULE_ID, USER_ID);
 
-            verify(scopeContentAccessGate, never()).checkScopeContentAccess(any(), any(), any());
+            verify(accessControlService, never()).isSystemAdmin(any());
+            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, entity.getTeamId(), "TEAM");
         }
 
         @Test

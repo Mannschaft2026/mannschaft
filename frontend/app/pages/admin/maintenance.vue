@@ -6,6 +6,7 @@ import type {
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
@@ -28,7 +29,7 @@ async function load() {
     const res = await systemAdminApi.getMaintenanceSchedules()
     items.value = res.data
   } catch {
-    showError('メンテナンス予定の取得に失敗しました')
+    showError(t('admin_platform.maintenance.load_failed'))
   } finally {
     loading.value = false
   }
@@ -56,45 +57,45 @@ async function save() {
   try {
     if (editingItem.value) {
       await systemAdminApi.updateMaintenanceSchedule(editingItem.value.id, form.value)
-      success('メンテナンス予定を更新しました')
+      success(t('admin_platform.maintenance.updated'))
     } else {
       await systemAdminApi.createMaintenanceSchedule(form.value)
-      success('メンテナンス予定を作成しました')
+      success(t('admin_platform.maintenance.created'))
     }
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_platform.maintenance.save_failed'))
   }
 }
 
 async function activate(id: number) {
   try {
     await systemAdminApi.activateMaintenanceSchedule(id)
-    success('メンテナンスを開始しました')
+    success(t('admin_platform.maintenance.started'))
     await load()
   } catch {
-    showError('開始に失敗しました')
+    showError(t('admin_platform.maintenance.start_failed'))
   }
 }
 
 async function complete(id: number) {
   try {
     await systemAdminApi.completeMaintenanceSchedule(id)
-    success('メンテナンスを完了しました')
+    success(t('admin_platform.maintenance.completed'))
     await load()
   } catch {
-    showError('完了に失敗しました')
+    showError(t('admin_platform.maintenance.complete_failed'))
   }
 }
 
 async function remove(id: number) {
   try {
     await systemAdminApi.deleteMaintenanceSchedule(id)
-    success('メンテナンス予定を削除しました')
+    success(t('admin_platform.maintenance.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_platform.maintenance.delete_failed'))
   }
 }
 
@@ -119,46 +120,46 @@ onMounted(load)
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="メンテナンス予定管理" />
-      <Button label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('admin_platform.maintenance.title')" />
+      <Button :label="$t('admin_platform.maintenance.create_new')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PageLoading v-if="loading" />
 
     <DataTable v-else :value="items" striped-rows data-key="id">
       <template #empty>
-        <div class="py-8 text-center text-surface-500">メンテナンス予定がありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.maintenance.empty') }}</div>
       </template>
-      <Column field="title" header="タイトル" />
-      <Column field="mode" header="モード" style="width: 100px" />
-      <Column header="ステータス" style="width: 120px">
+      <Column field="title" :header="$t('admin_platform.maintenance.field_title')" />
+      <Column field="mode" :header="$t('admin_platform.maintenance.field_mode')" style="width: 100px" />
+      <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="開始日時" style="width: 160px">
+      <Column :header="$t('admin_platform.maintenance.field_starts_at')" style="width: 160px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDateTime(data.startsAt) }}</span>
         </template>
       </Column>
-      <Column header="終了日時" style="width: 160px">
+      <Column :header="$t('admin_platform.maintenance.field_ends_at')" style="width: 160px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDateTime(data.endsAt) }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 280px">
+      <Column :header="$t('label.actions')" style="width: 280px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
               v-if="data.status === 'SCHEDULED'"
-              label="開始"
+              :label="$t('admin_platform.maintenance.start')"
               size="small"
               severity="warn"
               @click="activate(data.id)"
             />
             <Button
               v-if="data.status === 'ACTIVE'"
-              label="完了"
+              :label="$t('admin_platform.maintenance.complete')"
               size="small"
               severity="success"
               @click="complete(data.id)"
@@ -184,26 +185,26 @@ onMounted(load)
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingItem ? 'メンテナンス予定編集' : 'メンテナンス予定作成'"
+      :header="editingItem ? $t('admin_platform.maintenance.dialog_edit_title') : $t('admin_platform.maintenance.dialog_create_title')"
       :style="{ width: '600px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">タイトル</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_title') }}</label>
           <InputText v-model="form.title" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">メッセージ</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_message') }}</label>
           <Textarea v-model="form.message" rows="3" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">モード</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_mode') }}</label>
           <Select
             v-model="form.mode"
             :options="[
-              { label: '部分停止', value: 'PARTIAL' },
-              { label: '全面停止', value: 'FULL' },
+              { label: $t('admin_platform.maintenance.mode_partial'), value: 'PARTIAL' },
+              { label: $t('admin_platform.maintenance.mode_full'), value: 'FULL' },
             ]"
             option-label="label"
             option-value="value"
@@ -212,19 +213,19 @@ onMounted(load)
         </div>
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">開始日時</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_starts_at') }}</label>
             <InputText v-model="form.startsAt" type="datetime-local" class="w-full" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">終了日時</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_ends_at') }}</label>
             <InputText v-model="form.endsAt" type="datetime-local" class="w-full" />
           </div>
         </div>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" @click="showDialog = false" />
-          <Button :label="editingItem ? '更新' : '作成'" @click="save" />
+          <Button :label="$t('button.cancel')" severity="secondary" @click="showDialog = false" />
+          <Button :label="editingItem ? $t('button.update') : $t('button.create')" @click="save" />
         </div>
       </template>
     </Dialog>

@@ -102,7 +102,8 @@ class ReservationSlotServiceTest {
                 blockedTimeRepository, recurringBlockedTimeRepository, unavailabilityChecker, lineRepository,
                 FIXED_CLOCK,
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
-                viewAccessGuard, teamTimezoneResolver);
+                viewAccessGuard, teamTimezoneResolver,
+                org.mockito.Mockito.mock(com.mannschaft.app.reservation.service.ReservationStaffValidator.class));
     }
 
     private ReservationSlotEntity createSlotEntity() {
