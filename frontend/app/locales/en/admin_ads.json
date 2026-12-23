@@ -131,7 +131,7 @@
       "column_code": "Code",
       "column_usage": "Usage",
       "unlimited": "Unlimited",
-      "column_state": "State",
+      "column_state": "Status",
       "coupon_active": "Active",
       "coupon_inactive": "Inactive",
       "column_issued_at": "Issued on",

@@ -10,6 +10,9 @@
  *
  * 割引キャンペーンは BE に一覧 API が無く、取得失敗の通知と空の一覧が出るのが現状の挙動。ここでは文言だけを見る。
  *
+ * 前提: 検証環境で FEATURE_PROMOTION_ENABLED と FEATURE_EXTENDED_SCOPE_ENABLED が両方とも開いていること
+ *   （閉じていると、どのロールでも閉鎖表示になる）。
+ *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-admin-ads-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
@@ -25,6 +28,7 @@ test.setTimeout(600_000)
 
 const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
 const PASSWORD = 'TestPass2026!'
+const AFFILIATE_API = '/api/v1/system-admin/affiliate-configs'
 const OPERATOR = 'e2e-operator@test.mannschaft.local'
 const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 type Lang = (typeof LANGS)[number]
@@ -59,13 +63,21 @@ async function switchLanguage(page: Page, from: Lang, to: Lang): Promise<void> {
   await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${to}`), { timeout: 60_000 })
 }
 
-/** 画面の文言に未解決のキーが無く、ja 以外では日本語も無い（zh は漢字を使うため仮名だけを見る）。 */
+/** 一覧のうち、利用者が入力した値が入るセル（会社名・申請理由など）。操作ボタンの列と空の一覧の文言は含めない。 */
+const DATA_CELLS = 'tbody tr:not(.p-datatable-empty-message) td:not(:has(button))'
+
+/**
+ * 画面の文言に未解決のキーが無く、ja 以外では日本語も無い（zh は漢字を使うため仮名だけを見る）。
+ * DATA_CELLS の値は翻訳の対象ではないので除く。
+ */
 async function expectTranslated(page: Page, target: string | Locator, lang: Lang): Promise<void> {
   const region = typeof target === 'string' ? page.locator(target).first() : target
   const placeholders = await region
     .locator('input, textarea')
     .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('placeholder') ?? ''))
-  const lines = [...(await region.innerText()).split('\n'), ...placeholders].map((l) => l.trim()).filter(Boolean)
+  const toLines = (texts: string[]) => texts.flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
+  const data = new Set(toLines(await region.locator(DATA_CELLS).allInnerTexts()))
+  const lines = toLines([await region.innerText(), ...placeholders]).filter((l) => !data.has(l))
   expect(lines.filter((l) => /admin_ads\.|^(button|label)\.\w+$/.test(l))).toEqual([])
   if (lang !== 'ja') expect(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l))).toEqual([])
 }
@@ -79,6 +91,7 @@ async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
 test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る', async ({ page }, info) => {
   await loginViaApi(page, { email: OPERATOR, password: PASSWORD }, { apiBaseUrl: BE })
   let current: Lang = 'ja'
+  let createdId: number | null = null
   try {
     for (const lang of LANGS) {
       await switchLanguage(page, current, lang)
@@ -125,15 +138,21 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expectTranslated(page, '.p-dialog', lang)
       await dialog.getByPlaceholder(a.tag_id_placeholder!).fill(tag)
       await shot(page, info, `affiliate-dialog-${lang}`)
-      await dialog.getByRole('button', { name: b.create!, exact: true }).click()
+      const [createResponse] = await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith(AFFILIATE_API) && r.request().method() === 'POST'),
+        dialog.getByRole('button', { name: b.create!, exact: true }).click(),
+      ])
+      createdId = ((await createResponse.json()) as { data: { id: number } }).data.id
       await expect(page.getByText(a.created!, { exact: true })).toBeVisible({ timeout: 30_000 })
       const card = page.locator('main .rounded-lg', { hasText: tag }).last()
       await expect(card).toContainText(a.placement_dashboard_tile!)
       // 一覧には運用者が保存した説明文（日本語の初期データを含む）が並ぶため、自分が作ったカードだけを見る
       await expectTranslated(page, card, lang)
-      await card.getByRole('switch').click()
-      const toggled = [a.enabled!, a.disabled!].map((s) => s.replace('{tag}', tag))
-      await expect(page.getByText(toggled[0]!).or(page.getByText(toggled[1]!))).toBeVisible({ timeout: 30_000 })
+      // 作成直後は有効なので、1回目は無効化、2回目は有効化の通知になる
+      for (const message of [a.disabled!, a.enabled!]) {
+        await card.getByRole('switch').click()
+        await expect(page.getByText(message.replace('{tag}', tag), { exact: true })).toBeVisible({ timeout: 30_000 })
+      }
       await card.locator('button:has(.pi-eye)').click()
       await expect(page.getByRole('dialog', { name: a.preview_title! })).toContainText(a.no_image!)
       await expectTranslated(page, '.p-dialog', lang)
@@ -142,8 +161,14 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await card.locator('button:has(.pi-trash)').click()
       await expect(page.getByText(a.deleted!, { exact: true })).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText(tag, { exact: true })).toHaveCount(0)
+      createdId = null
     }
   } finally {
+    // 画面から消す前に失敗したときも、自分が作った設定を検証環境に残さない
+    if (createdId !== null) {
+      const removed = await page.request.delete(`${BE}${AFFILIATE_API}/${createdId}`)
+      expect(removed.status()).toBe(204)
+    }
     await switchLanguage(page, current, 'ja')
   }
 })

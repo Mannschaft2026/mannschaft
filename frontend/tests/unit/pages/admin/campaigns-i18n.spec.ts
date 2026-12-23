@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import CampaignsPage from '~/pages/admin/campaigns.vue'
@@ -11,6 +11,13 @@ const getCampaigns = vi.fn()
 vi.mock('~/composables/useCampaignApi', () => ({ useCampaignApi: () => ({ getCampaigns }) }))
 
 describe('pages/admin/campaigns.vue の表示言語', () => {
+  // 初回の切替は言語ファイル一式の読み込みを伴い、混んだ環境ではテスト1件の制限時間を超えるため、先に済ませる
+  beforeAll(async () => {
+    const { $i18n } = useNuxtApp()
+    await $i18n.setLocale('en')
+    await $i18n.setLocale('ja')
+  }, 60_000)
+
   beforeEach(() => {
     getCampaigns.mockResolvedValue({
       data: [

@@ -1,7 +1,7 @@
 {
   "admin_ads": {
     "advertiser_accounts": {
-      "title": "Verwaltung der Werbekundenkonten",
+      "title": "Verwaltung der Werbetreibendenkonten",
       "filter_all": "Alle",
       "status_pending": "Prüfung ausstehend",
       "status_active": "Aktiv",
@@ -35,7 +35,7 @@
       "approve_failed": "Genehmigung fehlgeschlagen",
       "rejected": "Antrag abgelehnt",
       "reject_failed": "Ablehnung fehlgeschlagen",
-      "column_advertiser": "Werbekunde",
+      "column_advertiser": "Werbetreibender",
       "column_current_limit": "Aktuelles Limit",
       "column_requested_limit": "Gewünschter Betrag",
       "column_reason": "Grund",
@@ -131,7 +131,7 @@
       "column_code": "Code",
       "column_usage": "Nutzung",
       "unlimited": "Unbegrenzt",
-      "column_state": "Zustand",
+      "column_state": "Status",
       "coupon_active": "Aktiv",
       "coupon_inactive": "Inaktiv",
       "column_issued_at": "Ausgestellt am",

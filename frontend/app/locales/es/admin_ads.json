@@ -52,7 +52,7 @@
       "provider_yahoo": "Yahoo! Shopping",
       "provider_other": "Otro",
       "placement_dashboard_tile": "Mosaico del panel",
-      "placement_in_feed": "En el feed de anuncios",
+      "placement_in_feed": "En el feed de avisos",
       "placement_sidebar_right": "Barra lateral derecha (espacio no implementado)",
       "placement_banner_footer": "Banner del pie de página (espacio no implementado)",
       "placement_banner_header": "Banner del encabezado (espacio no implementado)",
