@@ -51,7 +51,7 @@
       "staffPlaceholder": "Selecciona al personal",
       "staffIneligibleOption": "{name} (no se puede asignar: cambio necesario)",
       "staffIneligibleWarning": "El responsable actual ya no se puede asignar (cambio necesario). Elija otro responsable o quite el responsable antes de guardar.",
-      "noStaffCandidates": "No hay personal (administradores o administradores adjuntos activos) que se pueda asignar",
+      "noStaffCandidates": "No hay personal (administradores o administradores adjuntos activos, o miembros con el permiso de personal a cargo) que se pueda asignar",
       "visitDate": "Fecha de visita",
       "visitDateFixed": "No se puede cambiar la fecha de visita",
       "chiefComplaint": "Motivo y peticiones",
