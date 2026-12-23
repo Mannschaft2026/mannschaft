@@ -141,6 +141,14 @@ class SharedFileAuxAuthzIT extends AbstractMySqlIntegrationTest {
     private Long orgSupporter;
     /** 別の組織の ADMIN。 */
     private Long otherOrgAdmin;
+    /** サッカー部の ADMIN で、在籍行（memberships）を持たず user_roles だけにある管理者。 */
+    private Long teamRoleOnlyAdmin;
+    /** サッカー部の DEPUTY_ADMIN で、user_roles だけにある管理者。 */
+    private Long teamRoleOnlyDeputy;
+    /** 組織の ADMIN で、user_roles だけにある管理者。 */
+    private Long orgRoleOnlyAdmin;
+    /** 組織の DEPUTY_ADMIN で、user_roles だけにある管理者。 */
+    private Long orgRoleOnlyDeputy;
 
     private Long soccerFolder;
     private Long orgFolder;
@@ -236,6 +244,10 @@ class SharedFileAuxAuthzIT extends AbstractMySqlIntegrationTest {
             orgYamada = user();
             orgSupporter = user();
             otherOrgAdmin = user();
+            teamRoleOnlyAdmin = user();
+            teamRoleOnlyDeputy = user();
+            orgRoleOnlyAdmin = user();
+            orgRoleOnlyDeputy = user();
 
             scopeRole(bucho, ScopeType.TEAM, soccer, "ADMIN");
             scopeRole(fukubucho, ScopeType.TEAM, soccer, "DEPUTY_ADMIN");
@@ -253,6 +265,11 @@ class SharedFileAuxAuthzIT extends AbstractMySqlIntegrationTest {
             scopeRole(orgYamada, ScopeType.ORGANIZATION, org, "MEMBER");
             MembershipTestHelper.insertMembership(em, orgSupporter, ScopeType.ORGANIZATION, org, RoleKind.SUPPORTER);
             scopeRole(otherOrgAdmin, ScopeType.ORGANIZATION, otherOrg, "ADMIN");
+            // 在籍行を持たず user_roles だけに管理ロールがある管理者（docs/security/01_authorization_baseline.md §3.3.2）
+            MembershipTestHelper.insertUserRole(em, teamRoleOnlyAdmin, "ADMIN", soccer, null);
+            MembershipTestHelper.insertUserRole(em, teamRoleOnlyDeputy, "DEPUTY_ADMIN", soccer, null);
+            MembershipTestHelper.insertUserRole(em, orgRoleOnlyAdmin, "ADMIN", null, org);
+            MembershipTestHelper.insertUserRole(em, orgRoleOnlyDeputy, "DEPUTY_ADMIN", null, org);
         });
         soccerFolder = folder("TEAM", "team_id", soccer, bucho);
         orgFolder = folder("ORGANIZATION", "organization_id", org, orgAdmin);
@@ -962,6 +979,85 @@ class SharedFileAuxAuthzIT extends AbstractMySqlIntegrationTest {
         assertThat(outcome(http(delete("/api/v1/files/{id}/comments/{cid}", fileId, deleted), w.author()))).isEqualTo("204");
         assertSoftDeleted(deleted);
         assertThat(commentColumn(deleted, "body")).as("本文は残る").isEqualTo("消す前");
+    }
+
+    // ── Codex 検分の追補 ─────────────────────────────────────────────────
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
+    @DisplayName("AC-25 在籍行を持たず user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者は、タグ付与・削除、コメント削除、権限の一覧・付与・削除、"
+            + "スター付与・解除ができる（管理者の判定を在籍判定より先に行う。§3.3.2）")
+    void ac25_roleOnlyAdmins(Scope scope) throws Exception {
+        World w = world(scope);
+        Map<String, Long> roleOnly = scope == Scope.TEAM
+                ? personas("user_roles だけの ADMIN", teamRoleOnlyAdmin, "user_roles だけの DEPUTY_ADMIN", teamRoleOnlyDeputy)
+                : personas("user_roles だけの組織 ADMIN", orgRoleOnlyAdmin, "user_roles だけの組織 DEPUTY_ADMIN", orgRoleOnlyDeputy);
+        SoftAssertions soft = new SoftAssertions();
+        int i = 0;
+        for (Map.Entry<String, Long> e : roleOnly.entrySet()) {
+            String name = e.getKey();
+            Long actor = e.getValue();
+            long fileId = file(w);
+            long othersTag = tag(fileId, "他人のタグ " + i, w.author());
+            long othersComment = comment(fileId, w.author(), "他人のコメント " + i);
+            long filePermission = permission("FILE", fileId);
+            long folderPermission = permission("FOLDER", w.folderId());
+            i++;
+            soft.assertThat(outcomeQuietly(get("/api/v1/files/{id}/tags", fileId), actor)).as(name + " タグ一覧").isEqualTo("200");
+            soft.assertThat(outcomeQuietly(json(post("/api/v1/files/{id}/tags", fileId), tagBody("管理者のタグ")), actor))
+                    .as(name + " タグ付与").isEqualTo("201");
+            soft.assertThat(outcomeQuietly(delete("/api/v1/files/{id}/tags/{tagId}", fileId, othersTag), actor))
+                    .as(name + " 他人のタグ削除").isEqualTo("204");
+            soft.assertThat(outcomeQuietly(delete("/api/v1/files/{id}/comments/{cid}", fileId, othersComment), actor))
+                    .as(name + " 他人のコメント削除").isEqualTo("204");
+            soft.assertThat(outcomeQuietly(listPermissions("FILE", fileId), actor)).as(name + " 権限一覧 FILE").isEqualTo("200");
+            soft.assertThat(outcomeQuietly(listPermissions("FOLDER", w.folderId()), actor)).as(name + " 権限一覧 FOLDER")
+                    .isEqualTo("200");
+            soft.assertThat(outcomeQuietly(json(post("/api/v1/file-permissions"),
+                    permissionBody("FILE", fileId, "READ", "USER", sato)), actor)).as(name + " 権限付与 FILE").isEqualTo("201");
+            soft.assertThat(outcomeQuietly(json(post("/api/v1/file-permissions"),
+                    permissionBody("FOLDER", w.folderId(), "READ", "USER", sato)), actor)).as(name + " 権限付与 FOLDER")
+                    .isEqualTo("201");
+            soft.assertThat(outcomeQuietly(delete("/api/v1/file-permissions/{id}", filePermission), actor))
+                    .as(name + " 権限削除 FILE").isEqualTo("204");
+            soft.assertThat(outcomeQuietly(delete("/api/v1/file-permissions/{id}", folderPermission), actor))
+                    .as(name + " 権限削除 FOLDER").isEqualTo("204");
+            soft.assertThat(outcomeQuietly(post("/api/v1/files/{id}/stars", fileId), actor)).as(name + " スター付与")
+                    .isEqualTo("201");
+            soft.assertThat(outcomeQuietly(delete("/api/v1/files/{id}/stars", fileId), actor)).as(name + " スター解除")
+                    .isEqualTo("204");
+        }
+        soft.assertAll();
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @EnumSource(Scope.class)
+    @DisplayName("AC-26 変更前の API で保存された小文字の target_type（file／folder）の権限行は、大小文字を区別せず解決して認可する:"
+            + " 管理者は 204、権限の無い所属者は 400 FILE_SHARING_015、見られない者は不在と同一の 404 FILE_SHARING_004")
+    void ac26_legacyLowercaseTargetType(Scope scope) throws Exception {
+        World w = world(scope);
+        long fileId = file(w);
+        long lowerFile = permission("file", fileId);
+        long lowerFolder = permission("folder", w.folderId());
+        String before = snapshot();
+
+        SoftAssertions soft = new SoftAssertions();
+        String absent = fingerprintQuietly(delete("/api/v1/file-permissions/{id}", absentId()), w.manager());
+        soft.assertThat(absent).as("前提: 不在の権限 ID は 404 FILE_SHARING_004").startsWith(PERMISSION_NOT_FOUND);
+        for (long permissionId : List.of(lowerFile, lowerFolder)) {
+            w.concealed().forEach((name, actor) -> soft.assertThat(fingerprintQuietly(
+                    delete("/api/v1/file-permissions/{id}", permissionId), actor)).as(name).isEqualTo(absent));
+            w.viewOnly().forEach((name, actor) -> soft.assertThat(outcomeQuietly(
+                    delete("/api/v1/file-permissions/{id}", permissionId), actor)).as(name).isEqualTo(NO_PERMISSION));
+        }
+        soft.assertThat(snapshot()).as("拒否では file_permissions が消えない").isEqualTo(before);
+        for (long permissionId : List.of(lowerFile, lowerFolder)) {
+            soft.assertThat(outcomeQuietly(delete("/api/v1/file-permissions/{id}", permissionId), w.manager()))
+                    .as("管理者が小文字の行 %d を消す", permissionId).isEqualTo("204");
+        }
+        soft.assertThat(count("SELECT COUNT(*) FROM file_permissions WHERE id IN (?, ?)", lowerFile, lowerFolder))
+                .as("小文字の行は管理者の削除で消える").isZero();
+        soft.assertAll();
     }
 
     // ── 準備 ──────────────────────────────────────────────────────────────
