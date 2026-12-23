@@ -466,7 +466,7 @@ public class ShiftSwapService {
         ShiftScheduleScope schedule =
                 resolveScheduleScopeBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         return new SwapScope(schedule.teamId(), entity.getRequesterId(), schedule,
-                isOpenCall(entity), ShiftSwapTargetUserIds.parse(objectMapper, entity.getTargetUserIds()));
+                isOpenCall(entity), specificTargetUserIds(entity));
     }
 
     /**
@@ -516,14 +516,15 @@ public class ShiftSwapService {
 
     /** 交代依頼の実体から承諾資格を判定する（{@link #isAcceptableBy(boolean, List, Long)} へ委ねる）。 */
     private boolean isAcceptableBy(ShiftSwapRequestEntity entity, Long userId) {
-        return isAcceptableBy(isOpenCall(entity), ShiftSwapTargetUserIds.parse(objectMapper, entity.getTargetUserIds()), userId);
+        return isAcceptableBy(isOpenCall(entity), specificTargetUserIds(entity), userId);
     }
 
     /**
      * 承諾資格の宛先判定（CMP-261223-1753。承諾・承認・一覧の関係者判定の唯一の正本）。
      *
      * <p>全体募集（OPEN_CALL）なら誰でも、相手を指名した依頼（SPECIFIC）なら指名に含まれる人だけが真。
-     * 宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない（可視範囲・承諾を広げる方向に倒さない）。
+     * 宛先が null・空・壊れた値の SPECIFIC、募集モードが未知・null の依頼は誰も承諾できない
+     * （可視範囲・承諾を広げる方向に倒さない。宛先は {@link #specificTargetUserIds} で作る）。
      * 在籍・SUPPORTER・申請者本人かはここでは見ない。</p>
      *
      * @param openCall      全体募集か
@@ -533,6 +534,21 @@ public class ShiftSwapService {
      */
     private static boolean isAcceptableBy(boolean openCall, List<Long> targetUserIds, Long userId) {
         return openCall || (userId != null && targetUserIds.contains(userId));
+    }
+
+    /**
+     * 指名された相手を返す。募集モードが SPECIFIC の依頼だけが宛先を持つ。
+     *
+     * <p>{@code recipient_mode} は CHECK 制約のない文字列なので、未知・null の値は宛先を解析せず
+     * 空にする（FE の {@code isAddressedTo} と同じく、未知のモードは指名とみなさない）。</p>
+     *
+     * @param entity 交代リクエスト
+     * @return 指名された相手。SPECIFIC でなければ空
+     */
+    private List<Long> specificTargetUserIds(ShiftSwapRequestEntity entity) {
+        return "SPECIFIC".equals(entity.getRecipientMode())
+                ? ShiftSwapTargetUserIds.parse(objectMapper, entity.getTargetUserIds())
+                : List.of();
     }
 
     /**
