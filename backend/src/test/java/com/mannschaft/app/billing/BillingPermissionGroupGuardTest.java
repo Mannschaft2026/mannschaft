@@ -97,7 +97,7 @@ class BillingPermissionGroupGuardTest {
         billingGroup(30L, 2L);
 
         assertThatThrownBy(() -> guard.authorizeAssignment(
-                10L, 10L, 20L, "TEAM", List.of(), List.of(30L)))
+                10L, 10L, 20L, "TEAM", List.of(), List.of(2L)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -110,7 +110,7 @@ class BillingPermissionGroupGuardTest {
         given(accessControlService.getRoleName(11L, 20L, "TEAM")).willReturn("ADMIN");
 
         assertThatThrownBy(() -> guard.authorizeAssignment(
-                10L, 11L, 20L, "TEAM", List.of(), List.of(30L)))
+                10L, 11L, 20L, "TEAM", List.of(), List.of(2L)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -123,7 +123,7 @@ class BillingPermissionGroupGuardTest {
         given(accessControlService.getRoleName(11L, 20L, "TEAM")).willReturn("DEPUTY_ADMIN");
 
         assertThat(guard.authorizeAssignment(
-                10L, 11L, 20L, "TEAM", List.of(), List.of(30L))).isTrue();
+                10L, 11L, 20L, "TEAM", List.of(), List.of(2L))).isTrue();
         verify(auditLogService, never()).record(any(), anyLong(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -231,18 +231,6 @@ class BillingPermissionGroupGuardTest {
     }
 
     @Test
-    @DisplayName("Codex再検分3: 割当の課金判定もグループごとの単件取得をせず一括取得する")
-    void authorizeAssignment_usesBulkGroupPermissionLookup() {
-        var guard = guard();
-        given(groupPermissionRepository.findByGroupIdIn(anyCollection())).willReturn(List.of());
-
-        assertThat(guard.authorizeAssignment(10L, 11L, 20L, "TEAM", List.of(30L, 31L), List.of(32L, 33L)))
-                .isFalse();
-
-        verify(groupPermissionRepository, never()).findByGroupId(anyLong());
-    }
-
-    @Test
     @DisplayName("Codex再検分1: 入口で先に拒否された課金権限を含む作成も CREATE の拒否監査を残す")
     void createDeniedBeforeGuard_billingPermissionIsAudited() {
         var guard = guard();
@@ -287,14 +275,8 @@ class BillingPermissionGroupGuardTest {
                         permissionId, "MANAGE_TEAM_BILLING", PermissionEntity.Scope.TEAM)));
     }
 
+    /** 課金権限グループ（groupId は呼び出し側の読みやすさのため。ガードは権限 ID で判定するので権限名だけを返す）。 */
     private void billingGroup(Long groupId, Long permissionId) {
-        given(groupPermissionRepository.findByGroupIdIn(anyCollection())).willAnswer(invocation -> {
-            java.util.Collection<Long> ids = invocation.getArgument(0);
-            return ids.contains(groupId)
-                    ? List.of(PermissionGroupPermissionEntity.builder()
-                            .groupId(groupId).permissionId(permissionId).build())
-                    : List.of();
-        });
         billingPermission(permissionId);
     }
 

@@ -72,12 +72,12 @@ public class BlockService {
 
         // CMP-261211-1354（マスター裁定 2026-12-15）: ブロックは除名と同じ扱い。権限グループの割当を 1 件でも持つ対象の
         // ブロックはスコープの ADMIN 本人だけ（SYSTEM_ADMIN 不可。DEPUTY_ADMIN は 403）。副作用より前に判定する。
-        // 割当起因の拒否は ROLE_020（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）。
+        // 割当起因の拒否は ROLE_021（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）。
         // SYSTEM_ADMIN を見分ける分岐は置かない: 運営アカウントはチーム・組織に所属できない（docs/security/03 §3.6）ので、
         // 所属の無い SYSTEM_ADMIN は手前の checkAdminOrAbove で部外者と同じ COMMON_002 になり、ここへ届かない。
         if (rolePermissionCleanupService.hasAssignmentsInScope(req.getUserId(), scopeId, scopeType)
                 && !accessControlService.canActAsScopeAdminOnly(blockedBy, scopeId, scopeType)) {
-            throw new BusinessException(RoleErrorCode.ROLE_020);
+            throw new BusinessException(RoleErrorCode.ROLE_021);
         }
 
         BlockResponse response;

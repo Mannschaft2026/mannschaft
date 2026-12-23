@@ -1544,7 +1544,7 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 | `canGrantAdminOnlyPermissions` | Boolean | 権限グループの作成・更新・複製・削除・割当（付与・剥奪とも）ができるか（CMP-261211-1354 以降は権限名にかかわらず全操作。名前は互換のため維持）。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
 | `scopeAdminOrDeputy` | Boolean | 対象スコープの ADMIN または DEPUTY_ADMIN か（`AccessControlService.isAdminOrAbove` の結果。CMP-261124-0159 PR-R）。SYSTEM_ADMIN 単独（対象スコープの割当なし）は `false`、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は `true`、MEMBER 以下は `false`。FE の `useRoleAccess().canManageScope` が管理者 UI の出し分けに使う（旧 BE が返さない間は roleName が ADMIN/DEPUTY_ADMIN のときだけ true）|
 
-権限グループの作成・更新・複製・削除・割当（外す操作も）は、含む権限にかかわらず `canGrantAdminOnlyPermissions=true` の操作者（スコープの ADMIN 本人）だけができる（CMP-261211-1354）。権限グループの割当を 1 件でも持つメンバーのロール変更（降格・昇格）・除名・ブロックも同じ操作者だけができる（2026-12-15 マスター裁定。割当の権限の中身は問わない）。それ以外の操作者が試みたときは 403 `ROLE_020`（割当起因の拒否。所属の無い SYSTEM_ADMIN は手前の権限確認で部外者と同じ `COMMON_002`。ロール変更・除名で兼任時は `COMMON_002`、ブロックは `ROLE_020` に一本化。他の権限不足の `COMMON_002` と区別し、FE は `ROLE_020` のときだけ理由を出す）。割当の有無は、管理者向けのメンバー一覧の `permissionGroups` で分かる。旧 `containsAdminOnlyPermission`（権限グループ一覧）・`adminOnlyGrantable`（権限カタログ）は撤去した。
+権限グループの作成・更新・複製・削除・割当（外す操作も）は、含む権限にかかわらず `canGrantAdminOnlyPermissions=true` の操作者（スコープの ADMIN 本人）だけができる（CMP-261211-1354）。権限グループの割当を 1 件でも持つメンバーのロール変更（降格・昇格）・除名・ブロックも同じ操作者だけができる（2026-12-15 マスター裁定。割当の権限の中身は問わない）。それ以外の操作者が試みたときは 403 `ROLE_021`（割当起因の拒否。所属の無い SYSTEM_ADMIN は手前の権限確認で部外者と同じ `COMMON_002`。ロール変更・除名で兼任時は `COMMON_002`、ブロックは `ROLE_021` に一本化。他の権限不足の `COMMON_002` と区別し、FE は `ROLE_021` のときだけ理由を出す）。割当の有無は、管理者向けのメンバー一覧の `permissionGroups` で分かる。旧 `containsAdminOnlyPermission`（権限グループ一覧）・`adminOnlyGrantable`（権限カタログ）は撤去した。
 
 ---
 

@@ -30,9 +30,9 @@ describe('person report administration', () => {
       body: expect.objectContaining({ userId: item.targetUserId }),
     }))
   })
-  it('CMP-261211-1354: explains a block refused because the target holds permission-group assignments (ROLE_020)', async () => {
+  it('CMP-261211-1354: explains a block refused because the target holds permission-group assignments (ROLE_021)', async () => {
     api.mockResolvedValueOnce({ data: { content: [item], number: 0, totalPages: 1 } }).mockResolvedValueOnce({ data: item })
-      .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_020' } } }).mockResolvedValueOnce({ data: item })
+      .mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_021' } } }).mockResolvedValueOnce({ data: item })
     const wrapper = wrapperFor(); await flushPromises()
     await wrapper.get('[data-testid="person-report-list"] button').trigger('click'); await flushPromises()
     await wrapper.get('[data-testid="person-report-block"]').trigger('click')

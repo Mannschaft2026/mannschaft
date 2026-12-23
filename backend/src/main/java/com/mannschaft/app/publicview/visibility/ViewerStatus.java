@@ -12,7 +12,6 @@ package com.mannschaft.app.publicview.visibility;
  *   <li>{@link #SUPPORTER}: 対象スコープに {@code role_kind = 'SUPPORTER'} で所属する閲覧者</li>
  *   <li>{@link #MEMBER}: 対象スコープに {@code role_kind = 'MEMBER'} (ADMIN / DEPUTY_ADMIN を含む) で所属する閲覧者</li>
  *   <li>{@link #SELF}: 投稿の {@code author_id} と一致する本人閲覧者</li>
- *   <li>{@link #SYSTEM_ADMIN}: プラットフォーム管理者（システム横断ロール）</li>
  * </ul>
  *
  * <p>設計書: docs/features/F19.1_public_pages_identity_disclosure.md §3 / §4.6 / §7.1</p>
@@ -32,8 +31,5 @@ public enum ViewerStatus {
     MEMBER,
 
     /** 投稿の本人。 */
-    SELF,
-
-    /** システム管理者。 */
-    SYSTEM_ADMIN
+    SELF
 }

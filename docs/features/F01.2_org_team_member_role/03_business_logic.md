@@ -276,7 +276,7 @@
 - 受諾の判定点は手順5のfresh primary readとする。操作時間が休止と重なり、開いている親を検証済みなら受諾先行として成立しうる（在籍commitが親の休止commitより後になる場合を含む）。休止完了後に開始したjoinは拒否する。user/token lockを保持したjoinでは親共有lockを取らない。
 - 休止・削除はその親の`closure_generation`を同じ親TXで進める。AFTER_COMMITで捕捉済み世代をrole専属新TXへ渡し、scope一致・`scope_closure_generation < 捕捉世代 AND revoked_at IS NULL`だけを`UTC_TIMESTAMP()`で失効する。期限/使用上限/宛先で除外せず、既失効日時は維持する。解除・復元後に同世代で新規発行したtokenは対象外とする。
 - イベント未配送・失効失敗は日次03:40 JSTの`invite-token-closure-cleanup`が、親専属primary readとrole専属失効TXを分けて回復する。失敗scopeは記録して次回へ残し、他scopeの処理を継続する。親欠落時は利用を拒否し、不明な世代を推測して一括失効しない。
-- 解除・復元は世代を戻さず旧tokenを復元しない。組織休止では所属team自身の状態・世代・個人招待・既存在籍を変更しない。月次の非活動休止実装は別課題#3915で追跡し、本件で実装済みとはしない。
+- 解除・復元は世代を戻さず旧tokenを復元しない。組織休止では所属team自身の状態・世代・個人招待・既存在籍を変更しない。月次の非活動休止は CMP-261016-0959 の処理に従う。
 
 ### 再招待依頼の受け手側フロー（CMP-261107-1833 PR3）
 
@@ -1046,98 +1046,19 @@ WHERE tom.organization_id IN (SELECT id FROM org_subtree)
 
 ### 自動アーカイブバッチ（チーム）
 
-**スケジュール**: 毎月1日 03:00 JST（Spring `@Scheduled(cron = "0 0 3 1 * *")`）
+`scope-inactivity-archive-monthly` は毎月1日 03:00 JST に ShedLock を取得して実行する。実行時に固定した JST の現在日時から12暦月を引き、対象メンバーの最終ログインの最大値がその境界より**前**の場合に非活動とする。ちょうど境界の場合は休止しない。ログイン記録がない場合とメンバーがいない場合は1970年相当として扱う。SUPPORTER / GUEST を含む全ロールが判定対象となる。チーム・組織とも、初回管理者の招待承諾前（PROVISIONED）、削除済み、休止済みのスコープは対象外とする。
 
-**アーカイブ判定条件**: チームに所属する全メンバー（任意ロール・`user_roles.team_id = 対象チームID`）の最終ログイン日時（`users.last_login_at`）のうち最大値が 12ヶ月以上前である場合にアーカイブ対象とする。
-
-> - `users.last_login_at` は F02 スコープのカラム。本バッチは F02 テーブルをクロスフィーチャーで参照する
-> - `last_login_at` が NULL のユーザー（ログイン記録なし）は `COALESCE(last_login_at, '1970-01-01')` で処理し、未ログインユーザーを最も古い日時として扱う
-> - SUPPORTER / GUEST を含む全ロールのメンバーを対象とする（「アクティブな関係者」の基準を広く取る）
-
-**バッチ SQL**（概略）:
-```sql
-UPDATE teams t
-SET archived_at = NOW()
-WHERE t.archived_at IS NULL
-  AND t.deleted_at IS NULL
-  AND (
-    SELECT COALESCE(MAX(u.last_login_at), '1970-01-01')
-    FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    WHERE ur.team_id = t.id
-  ) < DATE_SUB(NOW(), INTERVAL 12 MONTH);
-```
-
-**バッチフロー**:
-```
-1. 上記 SQL で対象チームを一括 UPDATE（archived_at = NOW()）
-2. 対象team自身の閉鎖世代を親休止と同じTXで進め、commit後に「個人招待の閉鎖世代契約」のstrict旧世代失効を行う
-3. audit_logs に TEAM_ARCHIVED（reason: AUTO_INACTIVE）を件数分 INSERT
-4. バッチ実行ログにアーカイブ件数を記録
-```
-
-> バッチの排他制御は ShedLock 等の分散ロックライブラリで保証する（複数インスタンス構成での二重実行を防止）
-
----
+チームを先に有限ページで処理し、対象ごとに条件を再確認して既存の休止処理を呼ぶ。チームの処理に失敗した場合は同フェーズの残りを処理したうえで失敗を記録し、組織フェーズを見送る。休止に伴う招待世代の更新・旧招待整理は既存の休止契約に従う。
 
 ### 自動アーカイブバッチ（組織）
 
-**スケジュール**: チームバッチと同一（毎月1日 03:00 JST）。チームバッチの完了後に実行する。
+チームフェーズ後、以下をすべて満たす組織を同じ固定基準日時で判定する。
 
-**アーカイブ判定条件**: 以下の**すべて**を満たす組織をアーカイブ対象とする。
+- **C1**: 直属メンバーの最終ログイン最大値が12暦月を超えて古い。
+- **C2**: ACTIVE 加盟チームの全メンバーの最終ログイン最大値も同じ境界より古い。PENDING 加盟と子組織は対象に含めない。
+- **C3**: F04 の有効な支払いがない。PAID の無期限・有効期限内・猶予期間内の支払いは保護し、論理削除済みの支払項目は除く。照会失敗は支払いなしと扱わない。
 
-| # | 条件 |
-|---|------|
-| C1 | 組織に**直接所属する全メンバー**（`user_roles.organization_id = 対象組織ID`）の最終ログイン最大値が 12ヶ月以上前 |
-| C2 | 組織に **ACTIVE 所属する全チーム**（`team_org_memberships.status = 'ACTIVE'`）の**全メンバー**の最終ログイン最大値が 12ヶ月以上前 |
-| C3 | 当該組織に関連する**有効な支払い**（`member_payments.valid_until >= CURDATE()` または `valid_until IS NULL`）が存在しない（F04 クロスフィーチャー参照）|
-
-> - C1・C2 の `last_login_at` NULL 処理は `COALESCE(last_login_at, '1970-01-01')` で統一
-> - 子組織（`parent_organization_id` で連なる下位組織）はカスケード対象外。子組織は独自の条件でバッチ判定される
-> - `member_payments` は F04 スコープ。F04 設計完了まで C3 はバッチに組み込まず、C1・C2 のみで先行実装可
-
-**バッチ SQL**（概略）:
-```sql
--- Step 1: 対象組織 ID リストを取得
-SELECT o.id FROM organizations o
-WHERE o.archived_at IS NULL
-  AND o.deleted_at IS NULL
-  -- C1: 直接所属メンバー全員が 12ヶ月超ログインなし
-  AND NOT EXISTS (
-    SELECT 1 FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    WHERE ur.organization_id = o.id
-      AND COALESCE(u.last_login_at, '1970-01-01') >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
-  )
-  -- C2: ACTIVE 所属チームの全メンバーも 12ヶ月超ログインなし
-  AND NOT EXISTS (
-    SELECT 1 FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    JOIN team_org_memberships tom
-      ON tom.team_id = ur.team_id AND tom.status = 'ACTIVE'
-    WHERE tom.organization_id = o.id
-      AND COALESCE(u.last_login_at, '1970-01-01') >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
-  )
-  -- C3: 有効な支払いなし（F04 確定後に追加）
-  -- AND NOT EXISTS (
-  --   SELECT 1 FROM member_payments mp
-  --   JOIN payment_items pi ON pi.id = mp.payment_item_id
-  --   WHERE pi.organization_id = o.id
-  --     AND mp.status = 'PAID'
-  --     AND (mp.valid_until IS NULL OR mp.valid_until >= CURDATE())
-  -- )
-;
-```
-
-**バッチフロー**:
-```
-1. 上記 SQL で対象組織 ID リストを取得
-2. organizations.archived_at = NOW() を一括 UPDATE
-3. 対象組織自身の閉鎖世代を親休止と同じTXで進め、commit後に「個人招待の閉鎖世代契約」のstrict旧世代失効を行う
-4. 加盟チームの archived_at・個人招待・既存在籍は変更しない
-5. audit_logs に ORGANIZATION_ARCHIVED（reason: AUTO_INACTIVE）を件数分 INSERT
-6. バッチ実行ログに組織のアーカイブ件数を記録
-```
+組織の休止は加盟チームの状態・個人招待・既存在籍を変更しない。各フェーズの対象・成功・除外・失敗の件数はアプリケーションログで確認する。SYSTEM_ADMIN はバッチ管理画面で `scope-inactivity-archive-monthly` の実行状況と正常実行時の休止件数を確認できる。対象の変更・世代更新・監査の重複を避け、失敗した対象は次回再評価する。
 
 ---
 

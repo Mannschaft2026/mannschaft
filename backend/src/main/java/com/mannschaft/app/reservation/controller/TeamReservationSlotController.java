@@ -126,6 +126,11 @@ public class TeamReservationSlotController {
     @PostMapping
     @Operation(summary = "スロット作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422",
+            description = "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.mannschaft.app.common.ErrorResponse.class)))
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> createSlot(
             @PathVariable Long teamId,
@@ -140,6 +145,11 @@ public class TeamReservationSlotController {
     @PatchMapping("/{slotId}")
     @Operation(summary = "スロット更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422",
+            description = "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する）",
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            implementation = com.mannschaft.app.common.ErrorResponse.class)))
     @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> updateSlot(
             @PathVariable Long teamId,

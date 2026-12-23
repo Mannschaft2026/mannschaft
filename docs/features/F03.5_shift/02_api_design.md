@@ -48,6 +48,7 @@
 | GET | `/api/v1/shifts/hourly-rate` | 必要 | 自分の時給設定取得 |
 | POST | `/api/v1/shifts/hourly-rate` | 必要 | 管理者によるメンバーの時給登録・訂正（Service 側 upsert 動作） |
 | GET | `/api/v1/shifts/hourly-rates` | 必要 | チームメンバーの有効時給を一括取得（ADMIN/DEPUTY_ADMIN 用・CMP-260912-1525 で実装） |
+| GET | `/api/v1/shifts/hourly-rates/upcoming` | 必要 | チームメンバーの適用開始前の時給を一括取得（認可は `/hourly-rates` と同じ・CMP-261014-1426） |
 | PUT | `/api/v1/shifts/hourly-rates/{userId}` | 必要 | メンバーの時給設定（管理者用） **【v2 計画、現状未実装】** |
 | POST | `/api/v1/shifts/schedules/{id}/auto-assign` | 必要 | **【v2】自動割当を実行（PROPOSED 状態で shift_assignments にドラフト書き込み）** |
 | POST | `/api/v1/shifts/schedules/{id}/auto-assign/confirm` | 必要 | **【v2】自動割当の提案を確定（PROPOSED → CONFIRMED、shift_slots.assigned_user_ids を更新）** |
@@ -1616,6 +1617,37 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 | ステータス | 条件 |
 |-----------|------|
 | 403 | 当該チームの ADMIN でも `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN でもない（時給閲覧切替 ON の DEPUTY_ADMIN は閲覧のみ可） |
+
+---
+
+#### `GET /api/v1/shifts/hourly-rates/upcoming`（CMP-261014-1426 で実装）
+
+在籍中のメンバーごとに、**基準日より後（`effective_from > date`）で最も近い 1 行**を一括で取得する。
+時給設定画面が、現在の時給が無く未来の時給だけがある人を「未設定」ではなく「適用開始前」と表示するための経路。
+`/hourly-rates` の「含まれない＝基準日時点で有効な時給が無い」契約は変えない。
+
+**クエリパラメータ**
+| パラメータ | 型 | 必須 | 説明 |
+|-----------|---|------|------|
+| `teamId` | Long | 必須 | チーム ID |
+| `date` | LocalDate (ISO) | 必須 | 基準日。この日より後に適用が始まる時給を返す（当日は含まない） |
+
+**レスポンス（200 OK）** — `/hourly-rates` と同じ `HourlyRateResponse` の配列。
+未来の時給が複数ある人は、適用開始日が最も近い 1 行だけ。未来の時給が無い人は含まれない。在籍者が 0 人なら空配列。
+現在の時給と未来の時給の両方がある人も含まれる（どちらを表示するかは画面側が決める）。
+時給設定画面は、現在の時給が無い人だけに「適用開始前」と金額・開始日を出し、「編集」を開くとその金額と開始日が入る（保存すると同じ日の訂正になる）。
+
+**認可**は `/hourly-rates` と同じ（`ShiftHourlyRateFacade` が `ShiftManageAccessGate#requireHourlyRateViewOrDeny` で判定し、
+`AccessControlService#listActiveMemberIds` の在籍中メンバーに対象を限る。脱退した元メンバー・他チームの時給は返さない）。
+時給の取得は在籍者 ID の取得とは別の 1 クエリ（`ShiftHourlyRateRepository#findUpcomingRatesByTeam`）で、
+在籍者が 0 人なら実行しない。索引は `idx_shr_team_user_from` を使う（DB 変更なし）。
+
+**エラーレスポンス**
+| ステータス | 条件 |
+|-----------|------|
+| 400 | `teamId`・`date` の欠落、`date` の形式不正 |
+| 401 | 未認証 |
+| 403 | `/hourly-rates` と同じ（一般メンバー、時給閲覧切替 OFF の権限なし DEPUTY_ADMIN、他チームの ADMIN、脱退済みの管理者、チームロールの無い SYSTEM_ADMIN） |
 
 ---
 

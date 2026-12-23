@@ -52,6 +52,7 @@ public class BillingPermissionGroupGuard {
 
     private final AccessControlService accessControlService;
     private final PermissionRepository permissionRepository;
+    /** 拒否監査（{@link #recordAssignmentDenied}）でグループの権限をスコープで絞って一括取得する（CMP-261211-1354）。 */
     private final PermissionGroupPermissionRepository groupPermissionRepository;
     private final AuditLogService auditLogService;
 
@@ -96,6 +97,9 @@ public class BillingPermissionGroupGuard {
      * 現在値又は置換後の割当に課金権限グループがあれば、ADMIN から同一 scope の
      * DEPUTY_ADMIN への操作だけを許可する。
      *
+     * <p>引数は割当の変更前後の<b>権限 ID</b>（呼び出し側がグループの権限をまとめて取得済みのものを渡す。
+     * ここで改めてグループごとに検索しない。ロック保持中の N+1 を避けるため）。</p>
+     *
      * @return 課金権限を含む保護対象操作なら true
      */
     public boolean authorizeAssignment(
@@ -103,11 +107,10 @@ public class BillingPermissionGroupGuard {
             Long recipientUserId,
             Long scopeId,
             String scopeType,
-            Collection<Long> oldGroupIds,
-            Collection<Long> newGroupIds) {
-        List<Long> oldPermissionIds = permissionIdsOfGroups(oldGroupIds);
-        List<Long> newPermissionIds = permissionIdsOfGroups(newGroupIds);
-        List<Long> permissionIds = Stream.concat(oldPermissionIds.stream(), newPermissionIds.stream())
+            Collection<Long> oldPermissionIds,
+            Collection<Long> newPermissionIds) {
+        List<Long> permissionIds = Stream.concat(safe(oldPermissionIds).stream(), safe(newPermissionIds).stream())
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
         if (!containsBillingPermission(permissionIds)) {
@@ -244,18 +247,6 @@ public class BillingPermissionGroupGuard {
                 .toList();
     }
 
-    /** 複数グループの権限 ID を 1 クエリで引く（グループごとの単件取得をしない）。 */
-    private List<Long> permissionIdsOfGroups(Collection<Long> groupIds) {
-        Set<Long> ids = nonNullSet(groupIds);
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        return groupPermissionRepository.findByGroupIdIn(List.copyOf(ids)).stream()
-                .map(PermissionGroupPermissionEntity::getPermissionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-    }
 
     public void recordSuccess(
             Operation operation,

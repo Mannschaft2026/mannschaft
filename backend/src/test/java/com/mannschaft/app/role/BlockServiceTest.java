@@ -234,7 +234,7 @@ class BlockServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 権限グループの割当を持つ対象のブロックはスコープの ADMIN 本人だけ（ADMIN 本人でなければ 403 ROLE_020 で、ブロック行も削除も在籍終了も無い）")
+        @DisplayName("異常系: 権限グループの割当を持つ対象のブロックはスコープの ADMIN 本人だけ（ADMIN 本人でなければ 403 ROLE_021 で、ブロック行も削除も在籍終了も無い）")
         void blockUser_割当持ちはADMIN専用() {
             BlockRequest req = createBlockRequest();
             stubRoleHierarchy_blockerIsHigher("TEAM");
@@ -244,7 +244,7 @@ class BlockServiceTest {
             assertThatThrownBy(() -> blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ROLE_020"));
+                            .isEqualTo("ROLE_021"));
             verify(teamBlockRepository, never()).save(any());
             verify(userRoleRepository, never()).delete(any(UserRoleEntity.class));
             verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());
@@ -252,9 +252,9 @@ class BlockServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 割当持ち対象のブロックをスコープ ADMIN 本人でない者が試みたときは、SYSTEM_ADMIN かを見ずに ROLE_020 に一本化する"
+        @DisplayName("異常系: 割当持ち対象のブロックをスコープ ADMIN 本人でない者が試みたときは、SYSTEM_ADMIN かを見ずに ROLE_021 に一本化する"
                 + "（運営アカウントはチーム・組織に所属できず、所属の無い SYSTEM_ADMIN は手前の checkAdminOrAbove で COMMON_002）")
-        void blockUser_割当持ちの拒否はSYSTEM_ADMINかを見ずにROLE_020() {
+        void blockUser_割当持ちの拒否はSYSTEM_ADMINかを見ずにROLE_021() {
             BlockRequest req = createBlockRequest();
             stubRoleHierarchy_blockerIsHigher("TEAM");
             given(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -263,7 +263,7 @@ class BlockServiceTest {
             assertThatThrownBy(() -> blockService.blockUser(TEAM_ID, "TEAM", req, ADMIN_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ROLE_020"));
+                            .isEqualTo("ROLE_021"));
             verify(accessControlService, never()).isSystemAdmin(any());
             verify(teamBlockRepository, never()).save(any());
             verify(rolePermissionCleanupService, never()).removeMismatched(any(), any(), any(), any());

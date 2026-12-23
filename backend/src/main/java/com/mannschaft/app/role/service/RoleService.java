@@ -158,7 +158,7 @@ public class RoleService {
      * <p>AccessControlService は RoleService に依存するため、注入すると DI 循環になる。そのため {@code user_roles}＋{@code roles} を
      * 直接引くローカル私設ヘルパーとして持つ。</p>
      *
-     * @param deniedCode SYSTEM_ADMIN 以外を拒否するときのエラーコード（割当起因の拒否は ROLE_020）。SYSTEM_ADMIN（兼任を含む）は
+     * @param deniedCode SYSTEM_ADMIN 以外を拒否するときのエラーコード（割当起因の拒否は ROLE_021）。SYSTEM_ADMIN（兼任を含む）は
      *                   checkScopeAdminOnly と同じ COMMON_002 で拒否する（運用管理専用で、割当の有無が理由ではないため）
      */
     private void requireActorScopeAdminOnly(Long scopeId, String scopeType, Long actorUserId, ErrorCode deniedCode) {
@@ -226,8 +226,8 @@ public class RoleService {
     private void requireActorScopeAdminIfTargetHasAssignments(Long scopeId, String scopeType, Long targetUserId,
                                                               Long actorUserId) {
         if (rolePermissionCleanupService.hasAssignmentsInScope(targetUserId, scopeId, scopeType)) {
-            // 割当起因の拒否は ROLE_020（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）
-            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId, RoleErrorCode.ROLE_020);
+            // 割当起因の拒否は ROLE_021（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）
+            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId, RoleErrorCode.ROLE_021);
         }
     }
 

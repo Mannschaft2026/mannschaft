@@ -235,13 +235,13 @@ const hasAssignmentLockedRow = computed(() =>
 )
 
 function forbiddenReason(error: unknown): string | null {
-  // 割当起因の拒否（403 ROLE_020）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
+  // 割当起因の拒否（403 ROLE_021）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
   return isAssignedMemberAdminOnlyError(error)
     ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
     : null
 }
 /**
- * 表示後に別の管理者が割当を付けたため 403 ROLE_020 になったときは、一覧を取り直して割当を反映し、
+ * 表示後に別の管理者が割当を付けたため 403 ROLE_021 になったときは、一覧を取り直して割当を反映し、
  * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
  */
 async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {

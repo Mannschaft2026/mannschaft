@@ -76,4 +76,20 @@ public class ShiftHourlyRateFacade {
         List<Long> activeMemberIds = accessControlService.listActiveMemberIds(teamId, TEAM);
         return hourlyRateService.listEffectiveRatesForTeam(teamId, date, activeMemberIds);
     }
+
+    /**
+     * チーム全員ぶんの、基準日より後に適用が始まる直近の時給を取得する（CMP-261014-1426）。
+     *
+     * <p>認可と在籍中メンバーへの限定は {@link #listEffectiveRatesForTeam} と同じ。</p>
+     *
+     * @param teamId        チームID
+     * @param date          基準日（この日の行は含まない）
+     * @param currentUserId 操作ユーザーID
+     * @return ユーザーごとの直近の適用開始前の時給
+     */
+    public List<HourlyRateResponse> listUpcomingRatesForTeam(Long teamId, LocalDate date, Long currentUserId) {
+        manageGate.requireHourlyRateViewOrDeny(currentUserId, teamId);
+        List<Long> activeMemberIds = accessControlService.listActiveMemberIds(teamId, TEAM);
+        return hourlyRateService.listUpcomingRatesForTeam(teamId, date, activeMemberIds);
+    }
 }

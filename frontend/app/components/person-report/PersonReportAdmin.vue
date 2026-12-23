@@ -44,7 +44,7 @@ async function block() {
     await api(`${base.value}/blocks`, { method: 'POST', body: { userId: current.value.targetUserId } })
     blocked.value = true; confirmBlock.value = false
   } catch (blockError) {
-    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_020）ときは理由を出し、
+    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_021）ときは理由を出し、
     // 再試行しても通らないので確認ダイアログを閉じる
     const assignedAdminOnly = isAssignedMemberAdminOnlyError(blockError)
     error.value = t(assignedAdminOnly

@@ -5,6 +5,7 @@ const props = defineProps<{
   lastSeenAt?: string | null
 }>()
 
+const { t } = useI18n()
 const { formatDate } = useDatetime()
 
 // スコアに応じたリスクレベルを返す
@@ -15,9 +16,9 @@ const riskLevel = computed<'high' | 'mid' | 'low'>(() => {
 })
 
 const riskLabel = computed<string>(() => {
-  if (riskLevel.value === 'high') return '高リスク'
-  if (riskLevel.value === 'mid') return '中リスク'
-  return '低リスク'
+  if (riskLevel.value === 'high') return t('residence_status.risk.high')
+  if (riskLevel.value === 'mid') return t('residence_status.risk.mid')
+  return t('residence_status.risk.low')
 })
 
 const scoreColorClass = computed<string>(() => {
@@ -62,7 +63,7 @@ function formatLastSeen(iso: string | null | undefined): string {
     </div>
 
     <div v-if="lastSeenAt" class="text-xs text-gray-500 dark:text-gray-400">
-      最終活動: {{ formatLastSeen(lastSeenAt) }}
+      {{ $t('residence_status.score_card.last_seen', { date: formatLastSeen(lastSeenAt) }) }}
     </div>
   </div>
 </template>

@@ -398,4 +398,41 @@ class ShiftHourlyRateServiceTest {
                     .findEffectiveRatesByTeam(any(), any(), any());
         }
     }
+
+    // ========================================
+    // listUpcomingRatesForTeam（CMP-261014-1426: 適用開始前の時給の一括取得）
+    // ========================================
+
+    @Nested
+    @DisplayName("listUpcomingRatesForTeam（認可なしの tx 本体。認可は ShiftHourlyRateFacade）")
+    class ListUpcomingRatesForTeam {
+
+        private static final LocalDate BASE_DATE = LocalDate.of(2026, 9, 16);
+
+        @Test
+        @DisplayName("AC-1: 何人いても適用開始前の時給の取得は渡された在籍者に対する 1 クエリで済む")
+        void 一括取得は1クエリ() {
+            List<Long> activeMemberIds = List.of(USER_ID, USER_ID + 1, USER_ID + 2);
+            List<ShiftHourlyRateEntity> entities = List.of(createRateEntity(), createRateEntity());
+            given(hourlyRateRepository.findUpcomingRatesByTeam(TEAM_ID, BASE_DATE, activeMemberIds))
+                    .willReturn(entities);
+            given(shiftMapper.toHourlyRateResponseList(entities))
+                    .willReturn(List.of(createRateResponse(), createRateResponse()));
+
+            assertThat(shiftHourlyRateService.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, activeMemberIds))
+                    .hasSize(2);
+
+            verify(hourlyRateRepository, org.mockito.Mockito.times(1))
+                    .findUpcomingRatesByTeam(TEAM_ID, BASE_DATE, activeMemberIds);
+            org.mockito.Mockito.verifyNoMoreInteractions(hourlyRateRepository);
+        }
+
+        @Test
+        @DisplayName("AC-1: 在籍者が 0 名なら時給 Repository を呼ばず空を返す")
+        void 在籍者ゼロなら時給を読まない() {
+            assertThat(shiftHourlyRateService.listUpcomingRatesForTeam(TEAM_ID, BASE_DATE, List.of()))
+                    .isEmpty();
+            org.mockito.Mockito.verifyNoInteractions(hourlyRateRepository);
+        }
+    }
 }

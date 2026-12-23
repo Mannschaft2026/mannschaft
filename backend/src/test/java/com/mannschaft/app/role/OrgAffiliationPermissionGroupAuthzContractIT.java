@@ -573,10 +573,10 @@ class OrgAffiliationPermissionGroupAuthzContractIT extends AbstractMySqlIntegrat
                 .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
-    /** 割当を持つ対象の除名・ロール変更を ADMIN 本人以外が試みたときの 403（割当起因の ROLE_020。CMP-261211-1354）。 */
+    /** 割当を持つ対象の除名・ロール変更を ADMIN 本人以外が試みたときの 403（割当起因の ROLE_021。CMP-261211-1354）。 */
     private void assignedAdminOnly(ResultActions actions) throws Exception {
         actions.andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("ROLE_020"));
+                .andExpect(jsonPath("$.error.code").value("ROLE_021"));
     }
 
     private ResultActions myPermissions(Long userId) throws Exception {

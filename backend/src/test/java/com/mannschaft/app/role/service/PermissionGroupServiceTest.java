@@ -17,11 +17,13 @@ import com.mannschaft.app.role.repository.PermissionGroupPermissionRepository;
 import com.mannschaft.app.role.repository.PermissionGroupRepository;
 import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.UserPermissionGroupRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Answers;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -49,11 +51,38 @@ import static org.mockito.Mockito.*;
 @DisplayName("PermissionGroupService 単体テスト")
 class PermissionGroupServiceTest {
 
-    @Mock
-    private PermissionGroupRepository permissionGroupRepository;
+    /**
+     * 陣 A4-7 T3a: 割当系はスコープのグループ ID を射影（findIdsByTeamId/OrganizationId）で取る。
+     * 既存試験の findByTeamId/OrganizationId のスタブをそのまま使えるよう、射影は委譲の既定メソッドで実呼び出しする。
+     * {@code reset} 後も既定の Answer は残るので、拒否型試験（Z-A PR3 の固定対象）の本体と @BeforeEach を変えずに済む。
+     */
+    @Mock(answer = Answers.CALLS_REAL_METHODS)
+    private DelegatingPermissionGroupRepository permissionGroupRepository;
 
-    @Mock
-    private PermissionGroupPermissionRepository permissionGroupPermissionRepository;
+    /** 陣 A4-7 T3a: 割当系は権限の紐付けを findByGroupIdIn でまとめて取る。既存試験の findByGroupId のスタブへ委譲する（理由は上と同じ）。 */
+    @Mock(answer = Answers.CALLS_REAL_METHODS)
+    private DelegatingPermissionGroupPermissionRepository permissionGroupPermissionRepository;
+
+    /** 射影を Entity 取得のスタブへ委譲する試験用の型（抽象メソッドは CALLS_REAL_METHODS でも既定値を返す）。 */
+    interface DelegatingPermissionGroupRepository extends PermissionGroupRepository {
+        @Override
+        default List<Long> findIdsByTeamId(Long teamId) {
+            return findByTeamId(teamId).stream().map(PermissionGroupEntity::getId).toList();
+        }
+
+        @Override
+        default List<Long> findIdsByOrganizationId(Long organizationId) {
+            return findByOrganizationId(organizationId).stream().map(PermissionGroupEntity::getId).toList();
+        }
+    }
+
+    /** findByGroupIdIn を findByGroupId のスタブへ委譲する試験用の型。 */
+    interface DelegatingPermissionGroupPermissionRepository extends PermissionGroupPermissionRepository {
+        @Override
+        default List<PermissionGroupPermissionEntity> findByGroupIdIn(java.util.Collection<Long> groupIds) {
+            return groupIds.stream().flatMap(id -> findByGroupId(id).stream()).toList();
+        }
+    }
 
     @Mock
     private PermissionRepository permissionRepository;
@@ -73,6 +102,9 @@ class PermissionGroupServiceTest {
     @Mock
     private BillingPermissionGroupGuard billingPermissionGroupGuard;
 
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。本試験は開放状態を明示する（閉鎖中の振る舞いは S5 系の IT が扱う）。 */
+    @Mock
+    private ExtendedScopeView extendedScopeView;
 
     @InjectMocks
     private PermissionGroupService permissionGroupService;
@@ -278,9 +310,11 @@ class PermissionGroupServiceTest {
         void listResolvesPermissionsInBatch() {
             given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
                     createGroupEntity(10L, "加盟担当"), createGroupEntity(11L, "予定担当")));
-            given(permissionGroupPermissionRepository.findByGroupIdIn(List.of(10L, 11L))).willReturn(List.of(
+            // 委譲用の既定実装（findByGroupId への委譲）を通らないよう、doReturn 形式でスタブする。
+            doReturn(List.of(
                     PermissionGroupPermissionEntity.builder().groupId(10L).permissionId(PERM_ID_1).build(),
-                    PermissionGroupPermissionEntity.builder().groupId(11L).permissionId(PERM_ID_2).build()));
+                    PermissionGroupPermissionEntity.builder().groupId(11L).permissionId(PERM_ID_2).build()))
+                    .when(permissionGroupPermissionRepository).findByGroupIdIn(List.of(10L, 11L));
             given(permissionRepository.findByIdIn(List.of(PERM_ID_1, PERM_ID_2))).willReturn(List.of(
                     scoped(PERM_ID_1, "MANAGE_ORG_AFFILIATION", PermissionEntity.Scope.TEAM),
                     scoped(PERM_ID_2, "MANAGE_SCHEDULES", PermissionEntity.Scope.TEAM)));
@@ -525,7 +559,7 @@ class PermissionGroupServiceTest {
             // Then
             InOrder lockOrder = inOrder(userRowLockService, permissionGroupRepository);
             lockOrder.verify(userRowLockService).lockAll(CREATED_BY, USER_ID);
-            lockOrder.verify(permissionGroupRepository).findByTeamId(SCOPE_ID);
+            lockOrder.verify(permissionGroupRepository).findIdsByTeamId(SCOPE_ID);
             verify(permissionGroupRepository)
                     .findByIdInForUpdateOrderByIdAsc(List.of(GROUP_ID));
             verify(userPermissionGroupRepository).deleteByUserIdAndGroupIdIn(USER_ID, List.of(GROUP_ID));
@@ -564,6 +598,67 @@ class PermissionGroupServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ROLE_006"));
+        }
+
+        @Test
+        @DisplayName("A4-7: 対象ユーザーが不在で空配列のときも、成功で終える前に表示版を照合する（単件解除の不在と同じ順）")
+        void assignUserPermissionGroups_absentUserEmpty_requiresMatch() {
+            given(userRowLockService.lockAll(CREATED_BY, USER_ID))
+                    .willReturn(Map.of(CREATED_BY, UserRowLockService.UserState.ACTIVE));
+
+            permissionGroupService.assignUserPermissionGroups(
+                    USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of()), CREATED_BY);
+
+            InOrder order = inOrder(accessControlService, extendedScopeView);
+            // CMP-261211-1354: 割当はスコープ ADMIN 本人だけ（checkScopeAdminOnly）。照合はその後。
+            order.verify(accessControlService).checkScopeAdminOnly(CREATED_BY, SCOPE_ID, "TEAM");
+            order.verify(extendedScopeView).requireMatch();
+            verify(userPermissionGroupRepository, never()).deleteByUserIdAndGroupIdIn(anyLong(), anyList());
+            verify(cacheGenerationService, never()).incrementGeneration(anyString(), anyLong());
+        }
+
+        @Test
+        @DisplayName("A4-7: 対象ユーザーが不在で空配列のとき、版の不一致は照合の例外がそのまま出る")
+        void assignUserPermissionGroups_absentUserEmpty_mismatchPropagates() {
+            given(userRowLockService.lockAll(CREATED_BY, USER_ID))
+                    .willReturn(Map.of(CREATED_BY, UserRowLockService.UserState.ACTIVE));
+            doThrow(new BusinessException(com.mannschaft.app.common.featuregate.FeatureGateErrorCode.FEATURE_GATE_002))
+                    .when(extendedScopeView).requireMatch();
+
+            assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
+                    USER_ID, SCOPE_ID, "TEAM", new UserPermissionGroupAssignRequest(List.of()), CREATED_BY))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("FEATURE_GATE_002"));
+        }
+
+        @Test
+        @DisplayName("A4-7: 割当（全件・単件追加・単件解除）は権限の紐付けを 1 回の findByGroupIdIn で取り、課金権限ガードにも取得済みの権限 ID を渡す")
+        void assignmentsLoadGroupPermissionsInOneQuery() {
+            Long otherGroupId = GROUP_ID + 1;
+            given(permissionGroupRepository.findByTeamId(SCOPE_ID)).willReturn(List.of(
+                    createGroupEntity(GROUP_ID, "A"), createGroupEntity(otherGroupId, "B")));
+            given(userPermissionGroupRepository.findByUserId(USER_ID)).willReturn(List.of(
+                    UserPermissionGroupEntity.builder().userId(USER_ID).groupId(GROUP_ID).build()));
+            // 委譲の既定メソッドを実呼び出ししないよう doReturn で上書きする。
+            doReturn(List.of(
+                    PermissionGroupPermissionEntity.builder().groupId(GROUP_ID).permissionId(PERM_ID_1).build(),
+                    PermissionGroupPermissionEntity.builder().groupId(otherGroupId).permissionId(PERM_ID_2).build()))
+                    .when(permissionGroupPermissionRepository).findByGroupIdIn(anyCollection());
+
+            permissionGroupService.assignUserPermissionGroups(USER_ID, SCOPE_ID, "TEAM",
+                    new UserPermissionGroupAssignRequest(List.of(GROUP_ID, otherGroupId)), CREATED_BY);
+            permissionGroupService.addUserPermissionGroup(otherGroupId, USER_ID, SCOPE_ID, "TEAM", CREATED_BY);
+            permissionGroupService.removeUserPermissionGroup(GROUP_ID, USER_ID, SCOPE_ID, "TEAM", CREATED_BY);
+
+            verify(permissionGroupPermissionRepository, times(3)).findByGroupIdIn(anyCollection());
+            verify(permissionGroupPermissionRepository, never()).findByGroupId(anyLong());
+            // 課金権限ガードには取得済みの権限 ID を渡し、ガード側で再検索させない（引数が権限 ID であることを確かめる）。
+            // 全件割当と単件追加はいずれも {A} → {A, B}。
+            verify(billingPermissionGroupGuard, times(2)).authorizeAssignment(CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
+                    List.of(PERM_ID_1), List.of(PERM_ID_1, PERM_ID_2));
+            verify(billingPermissionGroupGuard).authorizeAssignment(CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
+                    List.of(PERM_ID_1), List.of());
         }
     }
 
@@ -888,7 +983,7 @@ class PermissionGroupServiceTest {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .when(billingPermissionGroupGuard).authorizeAssignment(
                         CREATED_BY, USER_ID, SCOPE_ID, "TEAM",
-                        List.of(GROUP_ID), List.of());
+                        List.of(PERM_ID_1), List.of());
 
         assertThatThrownBy(() -> permissionGroupService.assignUserPermissionGroups(
                 USER_ID, SCOPE_ID, "TEAM",
@@ -1073,6 +1168,9 @@ class PermissionGroupServiceFrozenDenyTypeTest {
     @Mock
     private BillingPermissionGroupGuard billingPermissionGroupGuard;
 
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。未スタブは開放状態（isClosed=false）。 */
+    @Mock
+    private ExtendedScopeView extendedScopeView;
 
     @InjectMocks
     private PermissionGroupService permissionGroupService;

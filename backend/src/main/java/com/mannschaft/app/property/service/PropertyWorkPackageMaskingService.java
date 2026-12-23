@@ -128,9 +128,6 @@ public class PropertyWorkPackageMaskingService {
         if (entity == null || snapshot == null) {
             return false;
         }
-        if (snapshot.isSystemAdmin()) {
-            return true;
-        }
         ScopeKey scope = scopeOf(entity);
         String role = scope != null ? snapshot.roleByScope().get(scope) : null;
         WorkPackageVisibility v = entity.getVisibility();
@@ -160,7 +157,7 @@ public class PropertyWorkPackageMaskingService {
     /**
      * 金額閲覧可否を判定する。設計書 §5.5 マトリクス完全準拠。
      *
-     * <p>SystemAdmin / ADMIN は常に閲覧可。DEPUTY_ADMIN は権限グループ経由で
+     * <p>ADMIN は常に閲覧可（Z-C1: 運営アカウントの素通しは除去）。DEPUTY_ADMIN は権限グループ経由で
      * {@code PROPERTY_HISTORY_MANAGE} を保有する場合のみ全表示、保有しない（VIEW 相当）場合は
      * 金額マスク（Phase 2-α-3 で {@link PermissionGroupService#hasPermission} により厳密判定）。
      * MEMBER は visibility=MEMBERS_ONLY 時のみ全表示、それ以外はマスク。
@@ -168,9 +165,6 @@ public class PropertyWorkPackageMaskingService {
      */
     private boolean canViewAmount(WorkPackageVisibility visibility, String scopeType, Long scopeId,
                                   Long userId, UserScopeRoleSnapshot snapshot) {
-        if (snapshot.isSystemAdmin()) {
-            return true;
-        }
         ScopeKey scope = (scopeType != null && scopeId != null) ? new ScopeKey(scopeType, scopeId) : null;
         String role = scope != null ? snapshot.roleByScope().get(scope) : null;
         if (role == null || visibility == null) {

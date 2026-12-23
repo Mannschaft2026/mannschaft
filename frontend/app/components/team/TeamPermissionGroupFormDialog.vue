@@ -19,7 +19,7 @@ const props = defineProps<{
   /** 対象スコープの数値 ID（権限カタログの問い合わせ用）。 */
   teamId: number | null
   /** 編集対象。null なら新規作成。 */
-  group: { id: number, name: string, targetRole?: string, permissions: string[] } | null
+  group: { id: number, name: string, targetRole?: string, permissions: string[], retainedByExtendedScope?: string[] } | null
   /** ADMIN 専用権限を含む権限グループを作成・更新できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
 }>()
@@ -115,7 +115,22 @@ const lockedByAdminOnly = computed(() => !props.canGrantAdminOnly)
  */
 const isItemDisabled = (item: PermissionCatalogItem) =>
   lockedByAdminOnly.value
+  || isRetainedByExtendedScope(item)
   || (!selected.value.has(item.id) && !roleAllows(item))
+
+/**
+ * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限（BE の retainedByExtendedScope）。
+ * 閉鎖中は外す保存を BE が 409 ROLE_020 で拒否するため、チェックを外せないようにして理由を出す（開放中は空）。
+ */
+const retainedNames = computed(() => new Set(props.group?.retainedByExtendedScope ?? []))
+const isRetainedByExtendedScope = (item: PermissionCatalogItem) =>
+  retainedNames.value.has(item.name) && selected.value.has(item.id)
+const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedScope))
+/**
+ * 保持対象があるグループは対象ロールを変えられない（BE は閉鎖中のロール変更を 403 にする）。
+ * 変えられると下の watch が保持対象を選択から外し、保存が 409 ROLE_020 になるため、Select ごと止めて理由を出す。
+ */
+const roleLockedByRetained = computed(() => retainedNames.value.size > 0)
 
 /** 選択中の対象ロールに付与できない権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
 const roleAllows = (item: PermissionCatalogItem) =>
@@ -127,7 +142,10 @@ const roleConflict = computed(() => conflictItems.value.length > 0)
 watch(targetRole, () => {
   if (!roleConflict.value) return
   const next = new Set(selected.value)
-  for (const item of conflictItems.value) next.delete(item.id)
+  // 閉鎖中に保持される範囲外の権限は外さない（外すと保存が 409 ROLE_020 になる）。
+  for (const item of conflictItems.value) {
+    if (!retainedNames.value.has(item.name)) next.delete(item.id)
+  }
   selected.value = next
 })
 
@@ -242,10 +260,15 @@ async function save() {
             option-label="label"
             option-value="value"
             class="w-full"
-            :disabled="lockedByAdminOnly"
+            :disabled="lockedByAdminOnly || roleLockedByRetained"
             data-testid="pf-target-role"
           />
           <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
+          <span
+            v-if="roleLockedByRetained"
+            class="block text-xs text-amber-600"
+            data-testid="pf-retained-role-reason"
+          >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
         </label>
 
         <fieldset class="space-y-2">
@@ -267,9 +290,18 @@ async function save() {
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pf-role-reason-${item.id}`"
               >{{ t('teamAffiliations.group_form.role_reason') }}</span>
+              <span
+                v-if="isRetainedByExtendedScope(item)"
+                class="ml-2 text-xs text-amber-600"
+                :data-testid="`pf-retained-reason-${item.id}`"
+              >{{ t('teamAffiliations.group_form.retained_reason') }}</span>
             </span>
           </label>
         </fieldset>
+
+        <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
+          {{ t('teamAffiliations.group_form.retained_notice') }}
+        </Message>
 
         <Message v-if="roleConflict" severity="warn" data-testid="pf-role-conflict">
           {{ t('teamAffiliations.group_form.role_conflict') }}

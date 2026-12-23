@@ -393,12 +393,12 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
     }
 
     /**
-     * 割当を持つ対象の除名・ロール変更・ブロックを ADMIN 以外が試みたときの応答（403 ROLE_020）。
-     * FE は ROLE_020 のときだけ「割当を持つメンバーは管理者だけが操作できる」と理由を出し、他の 403 と区別する。
+     * 割当を持つ対象の除名・ロール変更・ブロックを ADMIN 以外が試みたときの応答（403 ROLE_021）。
+     * FE は ROLE_021 のときだけ「割当を持つメンバーは管理者だけが操作できる」と理由を出し、他の 403 と区別する。
      */
     private void assertAssignedAdminOnly(MvcResult result, String label) throws Exception {
         assertThat(status(result)).as(label + " status").isEqualTo(403);
-        assertThat(errorCode(result)).as(label + " code").isEqualTo("ROLE_020");
+        assertThat(errorCode(result)).as(label + " code").isEqualTo("ROLE_021");
     }
 
     /** 操作に使う権限の組（委譲権限 1 件ずつ・委譲権限を含まない DEPUTY_ADMIN 既定権限）。 */
@@ -841,7 +841,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("Codex 3 回目 1: 在籍だけ（user_roles 行なし）で割当を持つメンバーへの DEPUTY_ADMIN による assignRole は ROLE_020 で、ロール・割当は変わらない")
+        @DisplayName("Codex 3 回目 1: 在籍だけ（user_roles 行なし）で割当を持つメンバーへの DEPUTY_ADMIN による assignRole は ROLE_021 で、ロール・割当は変わらない")
         void 在籍だけの割当持ちメンバーへのassignRoleはADMIN専用(Scope scope) {
             Fx f = fx.get(scope);
             assertThat(userRoleName(f, f.groupedMember())).as("前提: user_roles 行が無い").isNull();
@@ -852,7 +852,7 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
                         .as(role)
                         .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
                         .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode().getCode())
-                        .isEqualTo("ROLE_020");
+                        .isEqualTo("ROLE_021");
             }
             em.flush();
             assertThat(userRoleName(f, f.groupedMember())).isNull();
@@ -882,12 +882,12 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("割当と無関係の 403（DEPUTY_ADMIN による割当なしメンバーの ADMIN 昇格）は ROLE_020 にしない")
-        void 割当と無関係の403はROLE_020にしない(Scope scope) throws Exception {
+        @DisplayName("割当と無関係の 403（DEPUTY_ADMIN による割当なしメンバーの ADMIN 昇格）は ROLE_021 にしない")
+        void 割当と無関係の403はROLE_021にしない(Scope scope) throws Exception {
             Fx f = fx.get(scope);
             MvcResult r = changeRole(f, f.deputy(), f.member2(), "ADMIN");
             assertThat(status(r)).isEqualTo(403);
-            assertThat(errorCode(r)).isNotEqualTo("ROLE_020");
+            assertThat(errorCode(r)).isNotEqualTo("ROLE_021");
             assertThat(userRoleName(f, f.member2())).isNull();
         }
     }

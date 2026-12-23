@@ -179,10 +179,10 @@ describe('MemberTable — 権限グループ', () => {
     expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(false)
   })
 
-  it('MTP-06: 除名・ロール変更が 403 ROLE_020（割当起因）で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
+  it('MTP-06: 除名・ロール変更が 403 ROLE_021（割当起因）で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
     const w = await mountTable({ canManageAssignedMembers: true })
     apiMock.mockReset()
-    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_020' } } })
+    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_021' } } })
     apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
     vi.stubGlobal('confirm', vi.fn(() => true))
     await w.get('[data-testid="member-remove-12"]').trigger('click')
@@ -193,7 +193,7 @@ describe('MemberTable — 権限グループ', () => {
     vi.unstubAllGlobals()
   })
 
-  it('MTP-07: 割当と無関係の 403（ROLE_020 以外。例: COMMON_002）では割当の理由を出さず汎用の失敗文言を出す', async () => {
+  it('MTP-07: 割当と無関係の 403（ROLE_021 以外。例: COMMON_002）では割当の理由を出さず汎用の失敗文言を出す', async () => {
     const w = await mountTable({ canManageAssignedMembers: true })
     apiMock.mockReset()
     apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } })
@@ -212,12 +212,12 @@ describe('MemberTable — 権限グループ', () => {
   function staleThenAssigned(method: 'DELETE' | 'PATCH') {
     apiMock.mockReset()
     apiMock.mockImplementation(async (_url: string, options?: { method?: string }) => {
-      if (options?.method === method) throw { statusCode: 403, data: { error: { code: 'ROLE_020' } } }
+      if (options?.method === method) throw { statusCode: 403, data: { error: { code: 'ROLE_021' } } }
       return { data: membersAfterAssign, meta: { page: 0, size: 20, total: 2, totalPages: 1 } }
     })
   }
 
-  it('MTP-08: DEPUTY の除名が 403 ROLE_020（表示後に割当が付いた）なら一覧を取り直し、その行の除名・ロール変更を消して理由を出す', async () => {
+  it('MTP-08: DEPUTY の除名が 403 ROLE_021（表示後に割当が付いた）なら一覧を取り直し、その行の除名・ロール変更を消して理由を出す', async () => {
     const w = await mountTable({ canManageAssignedMembers: false })
     expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(true)
     staleThenAssigned('DELETE')
@@ -231,7 +231,7 @@ describe('MemberTable — 権限グループ', () => {
     vi.unstubAllGlobals()
   })
 
-  it('MTP-09: DEPUTY のロール変更が 403 ROLE_020 なら一覧を取り直し、その行の操作を消す', async () => {
+  it('MTP-09: DEPUTY のロール変更が 403 ROLE_021 なら一覧を取り直し、その行の操作を消す', async () => {
     const w = await mountTable({ canManageAssignedMembers: false })
     expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(true)
     staleThenAssigned('PATCH')

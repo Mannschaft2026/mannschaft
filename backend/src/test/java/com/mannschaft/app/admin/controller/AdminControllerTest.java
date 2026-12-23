@@ -39,8 +39,11 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -629,27 +632,29 @@ public class AdminControllerTest {
         }
 
         @Test
-        @DisplayName("PATCH /permission-groups/{id}/assign/{userId} — 正常系: 200 を返却する")
+        @DisplayName("PATCH /permission-groups/{id}/assign/{userId} — 正常系: 200。単件の差分操作（全件置換を呼ばない。A4-7 T3a・AC-18）")
         void assignMember_success_returns200() throws Exception {
-            doNothing().when(permissionGroupService).assignUserPermissionGroups(
-                    anyLong(), anyLong(), anyString(), any(), anyLong());
-
             mockMvc.perform(patch("/api/v1/admin/permission-groups/1/assign/5")
                             .param("scopeType", "TEAM")
                             .param("scopeId", "10"))
                     .andExpect(status().isOk());
+
+            verify(permissionGroupService).addUserPermissionGroup(eq(1L), eq(5L), eq(10L), eq("TEAM"), anyLong());
+            verify(permissionGroupService, never()).assignUserPermissionGroups(
+                    anyLong(), anyLong(), anyString(), any(), anyLong());
         }
 
         @Test
-        @DisplayName("PATCH /permission-groups/{id}/unassign/{userId} — 正常系: 200 を返却する")
+        @DisplayName("PATCH /permission-groups/{id}/unassign/{userId} — 正常系: 200。指定したグループだけを外す（A4-7 T3a・AC-18）")
         void unassignMember_success_returns200() throws Exception {
-            doNothing().when(permissionGroupService).assignUserPermissionGroups(
-                    anyLong(), anyLong(), anyString(), any(), anyLong());
-
             mockMvc.perform(patch("/api/v1/admin/permission-groups/1/unassign/5")
                             .param("scopeType", "TEAM")
                             .param("scopeId", "10"))
                     .andExpect(status().isOk());
+
+            verify(permissionGroupService).removeUserPermissionGroup(eq(1L), eq(5L), eq(10L), eq("TEAM"), anyLong());
+            verify(permissionGroupService, never()).assignUserPermissionGroups(
+                    anyLong(), anyLong(), anyString(), any(), anyLong());
         }
 
         @Test

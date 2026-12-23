@@ -215,6 +215,73 @@ describe('TeamPermissionGroupFormDialog', () => {
     })
   })
 
+  it('PF-15（A4-7 T3a）: 閉鎖中に保持される範囲外の権限（retainedByExtendedScope）はチェックを外せず、理由が出て、保存に含めて送る', async () => {
+    updatePermissionGroup.mockResolvedValue({})
+    const group = {
+      id: 9, name: '予定+シフト', targetRole: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'], retainedByExtendedScope: ['MANAGE_SHIFTS'],
+    }
+    const w = await mountDialog({ group })
+    const box = (id: number) => w.find(`[data-testid="pf-perm-${id}"]`)
+    expect((box(4).element as HTMLInputElement).checked).toBe(true)
+    expect((box(4).element as HTMLInputElement).disabled).toBe(true)
+    expect((box(2).element as HTMLInputElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pf-retained-reason-4"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pf-retained-notice"]').exists()).toBe(true)
+    await w.find('[data-testid="pf-name"]').setValue('予定+シフト改')
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(updatePermissionGroup).toHaveBeenCalledWith('team-1', 9, {
+      name: '予定+シフト改',
+      targetRole: 'DEPUTY_ADMIN',
+      permissionIds: [2, 4],
+    })
+  })
+
+  it('PF-17（A4-7 T3a）: 保持される範囲外の権限があるグループは対象ロールを変えられず理由が出る。保持対象は自動で外れない', async () => {
+    updatePermissionGroup.mockResolvedValue({})
+    const group = {
+      id: 9, name: '課金', targetRole: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING'], retainedByExtendedScope: ['MANAGE_TEAM_BILLING'],
+    }
+    const w = await mountDialog({ group })
+    const role = w.find('[data-testid="pf-target-role"]')
+    expect((role.element as HTMLSelectElement).disabled).toBe(true)
+    expect(w.find('[data-testid="pf-retained-role-reason"]').exists()).toBe(true)
+    // 無効化を迂回して値が変わっても、保持対象（課金 id=3）の選択と理由は残る
+    await role.setValue('MEMBER')
+    await flushPromises()
+    expect((w.find('[data-testid="pf-perm-3"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.find('[data-testid="pf-retained-reason-3"]').exists()).toBe(true)
+  })
+
+  it('PF-18（A4-7 T3a）: 保持対象が無ければ対象ロールは従来どおり変えられる', async () => {
+    const group = { id: 9, name: '予定', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_SCHEDULES'], retainedByExtendedScope: [] }
+    const w = await mountDialog({ group })
+    expect((w.find('[data-testid="pf-target-role"]').element as HTMLSelectElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pf-retained-role-reason"]').exists()).toBe(false)
+  })
+
+  it('PF-16（A4-7 T3a）: retainedByExtendedScope が空（開放中）なら範囲外の権限も従来どおり外せる', async () => {
+    updatePermissionGroup.mockResolvedValue({})
+    const group = {
+      id: 9, name: '予定+シフト', targetRole: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_SCHEDULES', 'MANAGE_SHIFTS'], retainedByExtendedScope: [],
+    }
+    const w = await mountDialog({ group })
+    const box = (id: number) => w.find(`[data-testid="pf-perm-${id}"]`)
+    expect((box(4).element as HTMLInputElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pf-retained-notice"]').exists()).toBe(false)
+    await box(4).setValue(false)
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await flushPromises()
+    expect(updatePermissionGroup).toHaveBeenCalledWith('team-1', 9, {
+      name: '予定+シフト',
+      targetRole: 'DEPUTY_ADMIN',
+      permissionIds: [2],
+    })
+  })
+
   it('PF-07: 保存後に「メンバー一覧で割り当てる」案内が出る', async () => {
     createPermissionGroup.mockResolvedValue({})
     const w = await mountDialog()
