@@ -173,14 +173,16 @@ public class SharedFileAuxAuthorizer {
         FilePermissionEntity permission = permissionRepository.findById(permissionId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.PERMISSION_NOT_FOUND));
         FileSharingErrorCode conceal = FileSharingErrorCode.PERMISSION_NOT_FOUND;
-        if (PermissionTarget.FILE.name().equals(permission.getTargetType())) {
+        // 新規入力は大文字だけを受けるが、厳格化より前の API は小文字（file／folder）も保存していた。保存済みの行は大小文字を
+        // 区別せずに対象種別を解決してから認可する（CMP-261222-1602 検分 P2。移行 SQL は作らない）
+        if (PermissionTarget.FILE.name().equalsIgnoreCase(permission.getTargetType())) {
             FileAndFolder target = resolveFile(permission.getTargetId(), conceal);
             if (target.tournament()) {
                 folderScopeAccessGuard.checkFolderPostByFileId(permission.getTargetId(), userId);
                 return;
             }
             requireFileManager(target, userId, conceal);
-        } else if (PermissionTarget.FOLDER.name().equals(permission.getTargetType())) {
+        } else if (PermissionTarget.FOLDER.name().equalsIgnoreCase(permission.getTargetType())) {
             SharedFolderEntity folder = resolveFolder(permission.getTargetId(), conceal);
             if (SharedFolderAccessGuard.isTournamentScope(folder)) {
                 folderScopeAccessGuard.checkFolderPostByFolderId(permission.getTargetId(), userId);
@@ -188,7 +190,7 @@ public class SharedFileAuxAuthorizer {
             }
             requireFolderManager(folder, userId, conceal);
         } else {
-            // 厳格化（CMP-261222-1602）より前に作られた不正な対象種別の行は、対象を解決できないため不在と同一に扱う
+            // 厳格化（CMP-261222-1602）より前に作られた FILE／FOLDER 以外の対象種別の行は、対象を解決できないため不在と同一に扱う
             throw new BusinessException(conceal);
         }
     }

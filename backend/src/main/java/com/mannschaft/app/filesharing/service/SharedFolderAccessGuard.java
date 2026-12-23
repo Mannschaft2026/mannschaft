@@ -230,8 +230,15 @@ public class SharedFolderAccessGuard {
                 }
             }
             case TEAM, ORGANIZATION -> {
-                if (!scopeContentAccessGate.canAccessScopeContent(userId, writeScopeId(folder),
-                        folder.getScopeType().name())) {
+                Long scopeId = writeScopeId(folder);
+                String scopeType = folder.getScopeType().name();
+                // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、管理者（ADMIN・DEPUTY_ADMIN）を在籍判定より先に見る。
+                // 在籍行を持たず user_roles だけに管理ロールがある管理者を、越境と誤判定して秘匿しないため（CMP-261222-1602 検分 P1）。
+                // 最低可視ロールの検査は呼び出し側が続けて当てる。
+                if (userId != null && accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                    return;
+                }
+                if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
                     throw new BusinessException(concealCode);
                 }
             }
