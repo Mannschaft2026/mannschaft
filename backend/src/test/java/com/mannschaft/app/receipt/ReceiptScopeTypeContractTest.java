@@ -115,6 +115,19 @@ class ReceiptScopeTypeContractTest {
     // ───────────────────────── 管理 API（/api/v1/admin/receipts） ─────────────────────────
 
     @Test
+    @DisplayName("一覧処理の予期しない失敗は空一覧でなく500")
+    void adminList_unexpectedFailure_internalServerError() throws Exception {
+        Mockito.when(readFacade.listReceipts(Mockito.eq(ReceiptScopeType.TEAM), Mockito.eq(1L),
+                Mockito.eq(0), Mockito.eq(20), Mockito.eq(USER_ID), Mockito.eq("合成名"),
+                Mockito.isNull(), Mockito.isNull(), Mockito.isNull(), Mockito.isNull(), Mockito.isNull()))
+                .thenThrow(new IllegalStateException("合成データ取得失敗"));
+        adminMvc.perform(get("/api/v1/admin/receipts")
+                        .param("scopeType", "TEAM").param("scopeId", "1").param("recipient_name", "合成名"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error.code").value("COMMON_999"));
+    }
+
+    @Test
     @DisplayName("領収書一覧: 未知の scopeType は 400（COMMON_001）— 500 にならない")
     void adminList_unknownScopeType_badRequest() throws Exception {
         adminMvc.perform(get("/api/v1/admin/receipts")

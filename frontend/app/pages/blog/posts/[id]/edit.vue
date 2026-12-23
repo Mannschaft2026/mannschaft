@@ -8,7 +8,7 @@ const postId = Number(route.params.id)
 // 著者本人かの判定（CMP-261202-1046）に現在のユーザー ID を使う。管理者レビュー欄は戦役 Z-C1 で撤去済み
 const authStore = useAuthStore()
 
-const { getEditablePost, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
+const { getEditablePost, getMyPostIdentity, updateMyPost, publishMyPost, selfReviewPost, autoSave, patchPublicVisible } = useBlogApi()
 const { success, info, error: showError } = useNotification()
 const { buildOffsetDateTimeStr } = useDatetime()
 // 複製（CMP-261206-2114）: 状態を問わず出す。保存済みの内容を新しい下書きへ複製し、その編集画面へ移る
@@ -33,6 +33,9 @@ const publicVisible = ref(true)
 const scopeType = ref<string | null>(route.query.scopeType ? String(route.query.scopeType) : null)
 const scopeId = ref<string | null>(route.query.scopeId ? String(route.query.scopeId) : null)
 const rejectionReason = ref<string | null>(null)
+// 公開範囲（CMP-261008-1704）。個人ブログの記事だけ選べる。identity は作者専用 API（edit-source）が返す名義。
+// 画面で変えた（または匿名の FOLLOWERS_ONLY を PRIVATE に倒した）ときだけ保存で送る。未送信は BE が「変更なし」と解釈する
+const visibilityDraft = useBlogVisibilityDraft()
 /**
  * 記事の投稿者本人か（load() で記事の scope.authorId と現在のユーザーを比べる）。
  * セルフレビュー（投稿者本人による最終確認）は個人記事の作者だけの操作（CMP-261202-1046。チーム・組織の記事は
@@ -44,6 +47,8 @@ const loadError = ref(false)
 const saving = ref(false)
 const publishing = ref(false)
 const selfReviewing = ref(false)
+/** 保存・公開・申請の処理中は公開範囲を変えさせない（処理中の変更が取りこぼされないように） */
+const visibilityBusy = computed(() => saving.value || publishing.value || selfReviewing.value)
 
 // 自動保存
 const AUTO_SAVE_STORAGE_KEY = 'blog-autosave-enabled'
@@ -79,10 +84,12 @@ let autoSaveTimer: ReturnType<typeof setInterval> | null = null
  * invalid は 4xx（本文の字数超過など入力内容を BE が受け付けない）。それ以外（5xx・通信失敗）は時間をおいて保存し直せば
  * 済む可能性があるので、文言を分ける。どちらも入力中の内容は画面に残っている。
  */
-const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean } | null>(null)
+const saveFailure = ref<{ kind: 'save' | 'autoSave', invalid: boolean, code?: string } | null>(null)
 const saveFailureMessageKey = computed(() => {
   const failure = saveFailure.value
   if (!failure) return null
+  // BE の 400 CMS_035（FOLLOWERS_ONLY は実名の個人ブログだけ）は専用の文言で示す
+  if (failure.code === 'CMS_035') return 'blog.visibility.followersOnlyNotAllowed'
   if (failure.kind === 'autoSave') return failure.invalid ? 'blog.autoSave.failedInvalid' : 'blog.autoSave.failed'
   return failure.invalid ? 'blog.post.saveInvalid' : 'blog.post.saveFailed'
 })
@@ -95,7 +102,7 @@ const saveFailureMessageKey = computed(() => {
 function reportSaveFailure(kind: 'save' | 'autoSave') {
   const httpStatus = editVersion.lastErrorStatus.value
   const invalid = httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500
-  saveFailure.value = { kind, invalid }
+  saveFailure.value = { kind, invalid, code: editVersion.lastErrorCode.value }
   const serverError = httpStatus !== undefined && httpStatus >= 500
   if (kind === 'save' && !serverError && saveFailureMessageKey.value) showError($t(saveFailureMessageKey.value))
 }
@@ -192,6 +199,22 @@ async function load() {
     const authorId = post.scope?.authorId
     const currentUserId = authStore.currentUser?.id
     isAuthor.value = typeof authorId === 'number' && authorId > 0 && authorId === currentUserId
+    // 匿名の FOLLOWERS_ONLY は PRIVATE に倒し、保存で書き込む（AC-47）
+    // 名義は edit-source に含まれない。個人記事は作者向け API から取る。取れなければ不明（null）= FOLLOWERS_ONLY を出さない安全側
+    let postIdentity: string | null = null
+    if (!isTeamOrOrgScope.value) {
+      try {
+        postIdentity = (await getMyPostIdentity(postId)).data?.identity ?? null
+      }
+      catch (e) {
+        console.error('[blog] 記事の名義の取得に失敗しました:', e)
+      }
+    }
+    visibilityDraft.load({
+      isPersonal: !isTeamOrOrgScope.value,
+      identity: postIdentity,
+      visibility: post.meta?.visibility ?? 'PRIVATE',
+    })
     rejectionReason.value = (post as unknown as Record<string, unknown>).rejectionReason as string | null ?? null
     editVersion.adopt(res)
     editVersion.clearConflict()
@@ -219,18 +242,38 @@ async function reloadLatest() {
   await load()
 }
 
+/**
+ * 公開・公開申請の前の保存。未保存の公開範囲が残らなくなるまで保存し直す（合流した保存の成功では確定しないため）。
+ * 保存に失敗したら false（呼び出し元は公開・申請しない）。
+ */
+async function saveAll(): Promise<boolean> {
+  for (let i = 0; i < 3; i++) {
+    if (!(await save())) return false
+    if (!visibilityDraft.dirty.value) return true
+  }
+  return !visibilityDraft.dirty.value
+}
+
 async function save(): Promise<boolean> {
   if (loading.value || loadError.value) return false
   if (!title.value.trim()) return false
   saving.value = true
   try {
-    const result = await editVersion.save(postId, {
-      title: title.value,
-      body: body.value || '.',
-      excerpt: excerpt.value,
-      coverImageUrl: coverImageUrl.value,
+    // 公開範囲は「実際に送信する時点」の値を送り、その版までしか保存済みにしない。
+    // 待機中の保存に合流した場合は自分のボディは送られない（sent は undefined）ので、未保存のまま残して saveAll が送り直す
+    let sent: ReturnType<typeof visibilityDraft.beginSave> | undefined
+    const result = await editVersion.save(postId, () => {
+      sent = visibilityDraft.beginSave()
+      return {
+        title: title.value,
+        body: body.value || '.',
+        excerpt: excerpt.value,
+        coverImageUrl: coverImageUrl.value,
+        ...sent.body,
+      }
     })
     if (result === 'ok') {
+      if (sent) visibilityDraft.commit(sent)
       saveFailure.value = null
       success('保存しました')
     } else if (result === 'error') {
@@ -244,11 +287,13 @@ async function save(): Promise<boolean> {
 
 // 今すぐ公開 / 予約公開
 async function publish() {
+  if (publishing.value) return
   if (blockedByConflict()) return
   // 競合・保存失敗のまま公開すると、保存されていない内容で公開してしまう
-  if (!(await save())) return
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   publishing.value = true
   try {
+    if (!(await saveAll())) return
     // status は BE 側 @NotBlank。ボディ無しで呼ぶと 400 になる。
     // 予約公開は BE 未実装のため即時公開のみ（UI からも導線を外している）。
     await editVersion.patch(() => publishMyPost(postId, buildBlogPublishBody(null, (d) => buildOffsetDateTimeStr(d))))
@@ -280,10 +325,12 @@ async function publish() {
 // 公開日時は BE が元の値を保つ（予約再公開は不可なので publishedAt は送らない）。お知らせは再登録しない
 // （元の登録が公開状態に連動して再び出る）。
 async function republish() {
+  if (publishing.value) return
   if (blockedByConflict()) return
-  if (!(await save())) return
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   publishing.value = true
   try {
+    if (!(await saveAll())) return
     await editVersion.patch(() => publishMyPost(postId, { status: 'PUBLISHED' }))
     status.value = 'PUBLISHED'
     success($t('blog.post.republishSuccess'))
@@ -297,9 +344,13 @@ async function republish() {
 
 // セルフレビュー: 公開申請
 async function selfReviewPublish() {
+  if (selfReviewing.value) return
   if (blockedByConflict()) return
+  // 未保存の公開範囲の変更を取りこぼさない: 公開申請の前に保存し、失敗したら申請しない
+  // 押下の最初から全工程（事前保存を含む）の間は処理中にし、連打で二重に送らない
   selfReviewing.value = true
   try {
+    if (!(await saveAll())) return
     await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
     status.value = 'PENDING_REVIEW'
     success('公開申請しました')
@@ -434,6 +485,7 @@ onUnmounted(() => {
           icon="pi pi-send"
           size="small"
           :loading="publishing"
+          :disabled="publishing"
           data-testid="blog-publish-now-button"
           @click="publish"
         />
@@ -444,6 +496,7 @@ onUnmounted(() => {
           icon="pi pi-replay"
           size="small"
           :loading="publishing"
+          :disabled="publishing"
           data-testid="blog-republish-button"
           @click="republish"
         />
@@ -519,6 +572,7 @@ onUnmounted(() => {
             size="small"
             severity="success"
             :loading="selfReviewing"
+            :disabled="selfReviewing"
             @click="selfReviewPublish"
           />
           <Button
@@ -599,6 +653,16 @@ onUnmounted(() => {
 
       <!-- プレビュー用リンク（下書きのときだけ。外部レビュワーに下書きを見せる） -->
       <BlogPreviewLinkPanel :post-id="postId" :status="status" />
+
+      <!-- 公開範囲（個人ブログのみ。FOLLOWERS_ONLY は実名のときだけ。CMP-261008-1704） -->
+      <BlogVisibilitySelect
+        :model-value="visibilityDraft.visibility.value"
+        :is-personal="!isTeamOrOrgScope"
+        :identity="visibilityDraft.identity.value"
+        :downgraded="visibilityDraft.downgraded.value"
+        :busy="visibilityBusy"
+        @update:model-value="visibilityDraft.change"
+      />
 
       <div class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
         <p class="mb-2 text-sm font-medium">

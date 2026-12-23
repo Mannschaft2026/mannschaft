@@ -67,8 +67,9 @@ class MeControllerRealRoleDisplayTest {
         teamOrg = mock(TeamOrgMembershipQueryService.class);
         orgQuery = mock(OrganizationQueryService.class);
         batch = mock(MembershipBatchQueryService.class);
+        // main #5921（CMP-261124-0159 PR-ALIC-BE）で構築子に足された親チーム上限の門。既定のモックは上限越えなし（空集合）を返す。
         controller = new MeController(userRoles, mock(RoleRepository.class), teamQuery, teamOrg, orgQuery,
-                access, batch);
+                access, batch, mock(com.mannschaft.app.common.ScopeContentAccessGate.class));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(String.valueOf(USER_ID), "", List.of()));
         when(userRoles.findByUserIdAndTeamIdIsNotNull(USER_ID)).thenReturn(List.of());

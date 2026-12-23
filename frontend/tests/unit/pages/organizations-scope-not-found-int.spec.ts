@@ -18,6 +18,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 mockNuxtImport('useOrgShellContext', () => () => ({
   isAdmin: ref(true),
+  // CMP-261010-1127: サポーター管理ページの表示条件は canManageScope（ADMIN/DEPUTY_ADMIN）
+  canManageScope: ref(true),
   roleName: ref('ADMIN'),
   org: ref({ visibility: { supporterEnabled: true } }),
 }))

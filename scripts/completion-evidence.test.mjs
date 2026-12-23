@@ -1118,3 +1118,98 @@ test('同一PR・head・suiteの後続の正式な台帳チェック成功だけ
   assert.throws(() => summarize(overlaps, overlap), /実行中/);
   assert.deepEqual(await verify(checks, { ...run, updated_at: '2026-12-13T05:00:01Z' }), superseded);
 });
+
+
+// ---- CMP-261218-1101: DB だけの変更の区分 scope=db-only（2026-12-18 マスター裁可「案1で」） ----
+const MIGRATION = 'backend/src/main/resources/db/migration/V262.20261201000000__add_archive_columns.sql';
+const naDbOnly = { status: 'not-applicable', reason: '画面・API に触れない DB だけの変更', scope: 'db-only' };
+const realDb = { status: 'passed', evidence: 'scripts/check.mjs' };
+const dbOnlyEvidence = { ...evidence, scope: 'db-only', stages: { review: passed, real: realDb, exploratory: naDbOnly } };
+
+test('db-only AC1: migration SQL と backend/src/test・docs だけなら db-only', () => {
+  assert.equal(infer([MIGRATION]), 'db-only');
+  assert.equal(infer([MIGRATION, 'backend/src/test/java/com/mannschaft/app/ArchiveColumnsTest.java']), 'db-only');
+  assert.equal(infer([MIGRATION, 'docs/architecture/er/moderation.md', 'docs/features/x.md']), 'db-only');
+  assert.equal(infer([MIGRATION, 'backend/src/test/java/A.java', 'docs/architecture/er/README.md']), 'db-only');
+  assert.equal(infer([{ filename: MIGRATION, status: 'added' }]), 'db-only');
+  assert.equal(infer(['backend/src/main/resources/db/migration/rollback/R262__x.sql']), 'db-only');
+});
+
+test('db-only AC1: Java main・FE・設定・openapi.json・その他の tooling が1件でも混じれば app', () => {
+  assert.equal(infer([MIGRATION, 'backend/src/main/java/com/mannschaft/app/A.java']), 'app');
+  assert.equal(infer([MIGRATION, 'frontend/app/pages/index.vue']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/src/main/resources/application.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/src/main/resources/application-local.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'docs/openapi.json']), 'app');
+  assert.equal(infer([MIGRATION, 'frontend/tests/unit/a.spec.ts']), 'app');
+  assert.equal(infer([MIGRATION, 'scripts/check.mjs']), 'app');
+  assert.equal(infer([MIGRATION, '.github/workflows/x.yml']), 'app');
+  assert.equal(infer([MIGRATION, 'backend/build.gradle']), 'app');
+});
+
+test('db-only AC1: migration が無ければ db-only にならず、migration に見えて違うものは app', () => {
+  assert.equal(infer(['backend/src/test/java/A.java', 'docs/a.md']), 'test-only');
+  assert.equal(infer(['docs/architecture/er/README.md']), 'tooling');
+  assert.equal(infer(['backend/src/main/resources/db/migration/README.md']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/seed/x.sql']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/migrationx/V1__a.sql']), 'app');
+  assert.equal(infer(['backend/src/main/resources/db/migration/../application.sql']), 'app');
+  assert.equal(infer([{ filename: MIGRATION, previous_filename: 'backend/src/main/resources/application.yml', status: 'renamed' }]), 'app');
+});
+
+test('db-only AC6 空: 変更ファイル0件は scope を推定せず拒否', () => {
+  assert.throws(() => infer([]), /変更ファイル/);
+  assert.throws(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([])), /変更ファイル/);
+});
+
+test('db-only AC2/AC3: real passed・exploratory 理由付き n/a で通り、exploratory passed も通る', () => {
+  assert.doesNotThrow(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/test/java/A.java'])));
+  assert.doesNotThrow(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'docs/a.md'])));
+  const allPassed = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: passed } };
+  assert.doesNotThrow(() => validateEvidence(allPassed, 'CMP-260101-0101', withFiles([MIGRATION])));
+});
+
+test('db-only AC2 不正: real を not-applicable にすると拒否', () => {
+  const bad = { ...dbOnlyEvidence, stages: { review: passed, real: naDbOnly, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /real/);
+  const badScope = { ...dbOnlyEvidence, stages: { review: passed, real: { ...naDbOnly, scope: 'tooling' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(badScope, 'CMP-260101-0101', withFiles([MIGRATION])), /real|not-applicable/);
+});
+
+test('db-only AC3 不正: exploratory の not-applicable で理由が空・stage.scope 不一致なら拒否', () => {
+  for (const reason of ['', '   ', undefined]) {
+    const bad = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: { ...naDbOnly, reason } } };
+    assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /reason/);
+  }
+  const mismatch = { ...dbOnlyEvidence, stages: { review: passed, real: realDb, exploratory: { ...naDbOnly, scope: 'tooling' } } };
+  assert.throws(() => validateEvidence(mismatch, 'CMP-260101-0101', withFiles([MIGRATION])), /not-applicable/);
+});
+
+test('db-only AC4: review は app と同じく passed 必須', () => {
+  const bad = { ...dbOnlyEvidence, stages: { review: naDbOnly, real: realDb, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(bad, 'CMP-260101-0101', withFiles([MIGRATION])), /review/);
+});
+
+test('db-only: 申告 scope は推定と一致するか app のみ。app の PR を db-only と申告すれば拒否', () => {
+  assert.throws(() => validateEvidence(dbOnlyEvidence, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/main/java/A.java'])), /scope/);
+  assert.throws(() => validateEvidence({ ...evidence, scope: 'tooling' }, 'CMP-260101-0101', withFiles([MIGRATION])), /scope/);
+  const testOnlyDeclared = { ...testOnlyEvidence };
+  assert.throws(() => validateEvidence(testOnlyDeclared, 'CMP-260101-0101', withFiles([MIGRATION, 'backend/src/test/java/A.java'])), /scope/);
+  // tooling / test-only では db-only の n/a を使えない
+  const crossNa = { ...evidence, scope: 'tooling', stages: { review: passed, real: n_a, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(crossNa, 'CMP-260101-0101', validationOptions), /not-applicable/);
+});
+
+test('db-only AC5: 既存の app 申告（migration だけの PR を app で締めた記録）は従来どおり通り、app で n/a は従来どおり拒否', () => {
+  const appPassed = { ...evidence, scope: 'app', stages: { review: passed, real: passed, exploratory: passed } };
+  assert.doesNotThrow(() => validateEvidence(appPassed, 'CMP-260101-0101', withFiles([MIGRATION])));
+  const appNa = { ...appPassed, stages: { review: passed, real: passed, exploratory: { ...naDbOnly, scope: 'app' } } };
+  assert.throws(() => validateEvidence(appNa, 'CMP-260101-0101', withFiles([MIGRATION])));
+});
+
+test('db-only AC2 不正: real の証跡が GitHub URL だけ（適用記録ファイルが無い）なら拒否、存在しないファイルも拒否', () => {
+  const withUrl = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'https://github.com/owner/repo/pull/1' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(withUrl, 'CMP-260101-0101', withFiles([MIGRATION])), /db-onlyのrealの証跡/);
+  const missing = { ...dbOnlyEvidence, stages: { review: passed, real: { status: 'passed', evidence: 'docs/evidence/CMP-260101-0101/none.md' }, exploratory: naDbOnly } };
+  assert.throws(() => validateEvidence(missing, 'CMP-260101-0101', withFiles([MIGRATION])), /存在しません/);
+});

@@ -604,26 +604,24 @@ class RepairPlanAuthorizationMatrixTest extends AbstractRepairPlanPhase5Integrat
     private Long insertUser(String email) {
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, '認可テスト ユーザー', 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, '認可テスト ユーザー', 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email).ciphertext())
+                .setParameter("emailLookup", com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email).lookup())
                 .setParameter("ln", encryptForTest("認可テスト"))
                 .setParameter("fn", encryptForTest("ユーザー"))
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private void insertOrganization(Long id, String name) {

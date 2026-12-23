@@ -39,7 +39,8 @@ public class BlogScopeSettingsController {
     @Operation(summary = "チームのブログ設定取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<BlogScopeSettingsResponse>> getTeamBlogSettings(@PathVariable Long teamId) {
-        accessGuard.requireScopeManager(true, teamId, SecurityUtils.getCurrentUserId());
+        // CMP-261124-0159 PR-ALIC-BE: 読み取りは親チーム上限を AND（ロールだけ残った元管理者は部外者と同じ 404）
+        accessGuard.requireScopeManagerForRead(true, teamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(settingsService.get(true, teamId)));
     }
 

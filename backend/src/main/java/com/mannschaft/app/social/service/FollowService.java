@@ -2,6 +2,9 @@ package com.mannschaft.app.social.service;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.user.service.UserBlockQueryService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.paging.PageRequests;
 import com.mannschaft.app.social.FollowListVisibility;
@@ -19,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
@@ -35,11 +39,29 @@ public class FollowService {
     private final FollowRepository followRepository;
     private final SocialMapper socialMapper;
     private final UserRepository userRepository;
+    private final UserRowLockService userRowLockService;
+    private final UserBlockQueryService userBlockQueryService;
 
     /**
      * フォローする。
      *
-     * @param followedType フォロー対象種別
+     * <p>USER 宛て（CMP-261008-1704 軍議案 §2.3・マスター御裁可（最終）2）は、両端の users 行を
+     * {@link UserRowLockService#lockAll} で ID 昇順にロックしてから判定する（ブロック・退会申請・取消・物理削除と
+     * 同じ users 行のロックで直列化する）。両端の有効性はロックの結果だけで判定し、照会し直さない。</p>
+     * <ul>
+     *   <li>フォローする側が有効でない → 403</li>
+     *   <li>相手が有効でない（不在・退会申請中・FROZEN・ARCHIVED など）、または相手にブロックされている →
+     *       存在しない ID と同じ 404（本文も同一）</li>
+     *   <li>自分が相手をブロックしている → 403</li>
+     *   <li>既にフォローしている → 409</li>
+     * </ul>
+     *
+     * <p>越境の理由（{@code domain_db_design_principles.md} 原則 5 の例外。監査済み例外として D-3T に登録）:
+     * 「ブロック関係とフォロー関係が併存しない」不変条件を、users 行のロックの下でブロックの有無を確かめてから
+     * フォロー行を作ることで保証する。auth（users 行のロック）・user（ブロックの照会）へは各ドメインの公開 Service
+     * 経由でだけ触れ、書き込みは自ドメインの follows に限る。</p>
+     *
+     * @param followedType フォロー対象種別（USER / TEAM。それ以外は 400）
      * @param followedId   フォロー対象ID
      * @param userId       フォローするユーザーID
      * @return 作成されたフォロー
@@ -49,11 +71,29 @@ public class FollowService {
         // 運営アカウント（SYSTEM_ADMIN）は個人としてのフォローもできない（戦役 Z-A PR2。マスター決定 2026-11-26）。
         // 判定は FollowController が取引の外で済ませる（social の取引を role へ越境させない。D-3T）。
         PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
-        FollowerType targetType = FollowerType.valueOf(followedType);
+        FollowerType targetType = parseFollowTargetType(followedType);
 
-        // 自分自身のフォロー防止
-        if (targetType == FollowerType.USER && followedId.equals(userId)) {
-            throw new BusinessException(SocialErrorCode.CANNOT_FOLLOW_SELF);
+        if (targetType == FollowerType.USER) {
+            // 自分自身のフォロー防止
+            if (followedId.equals(userId)) {
+                throw new BusinessException(SocialErrorCode.CANNOT_FOLLOW_SELF);
+            }
+            // 両端の users 行をロックしてから、ロックの結果とブロックの有無で判定する（私的補助メソッドに分けない:
+            // クラス宣言の @Transactional では補助メソッドも D-3T の入口として数えられ、監査済み例外の鍵から外れるため）
+            Map<Long, UserRowLockService.UserState> states = userRowLockService.lockAll(userId, followedId);
+            if (states.get(userId) != UserRowLockService.UserState.ACTIVE) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            if (states.get(followedId) != UserRowLockService.UserState.ACTIVE) {
+                throw new BusinessException(SocialErrorCode.FOLLOW_USER_NOT_FOUND);
+            }
+            if (userBlockQueryService.isBlocking(userId, followedId)) {
+                throw new BusinessException(SocialErrorCode.FOLLOW_BLOCKED_BY_SELF);
+            }
+            if (userBlockQueryService.isBlocking(followedId, userId)) {
+                // 相手にブロックされていることを推測させない。存在しない ID と同じ 404（マスター御裁可（最終）2）
+                throw new BusinessException(SocialErrorCode.FOLLOW_USER_NOT_FOUND);
+            }
         }
 
         if (followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
@@ -71,6 +111,20 @@ public class FollowService {
 
         log.info("フォロー: followedType={}, followedId={}, userId={}", followedType, followedId, userId);
         return socialMapper.toFollowResponse(follow);
+    }
+
+    /**
+     * POST /social/follows で受け付けるフォロー対象種別を解釈する。USER と TEAM だけを受け付け、
+     * それ以外（ORGANIZATION・SOCIAL_PROFILE・未知の値）は 400 にする（AC-45。500 にしない）。
+     */
+    static FollowerType parseFollowTargetType(String followedType) {
+        if (FollowerType.USER.name().equals(followedType)) {
+            return FollowerType.USER;
+        }
+        if (FollowerType.TEAM.name().equals(followedType)) {
+            return FollowerType.TEAM;
+        }
+        throw new BusinessException(SocialErrorCode.UNSUPPORTED_FOLLOW_TYPE);
     }
 
     /**
@@ -92,6 +146,21 @@ public class FollowService {
         followRepository.delete(follow);
 
         log.info("アンフォロー: followedType={}, followedId={}, userId={}", followedType, followedId, userId);
+    }
+
+    /**
+     * {@code a} と {@code b} の間の USER→USER フォローを両方向とも削除する（CMP-261008-1704 軍議案 §2.3）。
+     *
+     * <p>ブロック成立と同じ取引で {@code UserBlockService#block} から呼ばれる（呼出元が両端の users 行をロック済み）。
+     * TEAM・ORGANIZATION が絡むフォローには触れない。ブロックを解除してもフォローは戻らない。</p>
+     *
+     * @param a 一方のユーザーID
+     * @param b 他方のユーザーID
+     */
+    @Transactional
+    public void removeUserFollowsBetween(Long a, Long b) {
+        int deleted = followRepository.deleteUserFollowsBetween(a, b);
+        log.info("ブロック成立によるフォロー解除: a={}, b={}, deleted={}", a, b, deleted);
     }
 
     /**

@@ -178,7 +178,9 @@
         "0": {
           "title": "Equipos deportivos",
           "desc": "Gestión de entrenamientos y partidos, coordinación de turnos, asistencia y clasificaciones.",
+          "desc_closed": "Gestión de entrenamientos y partidos y asistencia. La coordinación de turnos y las clasificaciones están en construcción.",
           "detail": "Desde la gestión de horarios de entrenamiento y partidos hasta la confirmación de asistencia y la recaudación de cuotas. Todo lo que necesita un equipo deportivo.",
+          "detail_closed": "Desde la gestión de horarios de entrenamiento y partidos hasta la confirmación de asistencia. La recaudación de cuotas está en construcción.",
           "benefits": [
             "Fácil compartición de horarios de entrenamiento y partidos",
             "Reducción del esfuerzo de comunicación con recordatorios de asistencia",
@@ -194,6 +196,7 @@
         "1": {
           "title": "Comunidades locales",
           "desc": "Centraliza anuncios de eventos, boletines y gestión de cuotas en línea. También perfecto para reuniones de exalumnos, asociaciones vecinales y grupos de voluntarios.",
+          "desc_closed": "Centraliza anuncios de eventos y boletines en línea. También perfecto para reuniones de exalumnos, asociaciones vecinales y grupos de voluntarios. La gestión de cuotas está en construcción.",
           "detail": "Apoyo digital para conexiones locales como asociaciones de vecinos, grupos cívicos y organizaciones de voluntarios. Desde anuncios hasta registros de actividades.",
           "benefits": [
             "Difusión centralizada de anuncios y comunicaciones",
@@ -210,7 +213,9 @@
         "2": {
           "title": "Empresas y oficinas",
           "desc": "Gestión de proyectos interdepartamentales, flujos de aprobación y comunicación interna. También perfecto para pequeños negocios como salones de belleza y clínicas.",
+          "desc_closed": "Intercambio de información entre departamentos y comunicación interna. Los flujos de aprobación están en construcción.",
           "detail": "Desde el intercambio de información entre departamentos hasta la gestión de turnos. Una herramienta de gestión organizacional flexible para empresas de todos los tamaños.",
+          "detail_closed": "Intercambio de información por departamento y proyecto. Una herramienta de gestión organizacional flexible para empresas de todos los tamaños. La gestión de turnos está en construcción.",
           "benefits": [
             "Intercambio de información entre departamentos y equipos",
             "Digitalización de la gestión de turnos y asistencia",
@@ -246,11 +251,13 @@
       "items": {
         "0": {
           "q": "¿Es gratis?",
-          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes."
+          "a": "Las funciones básicas son gratuitas. También ofrecemos planes de pago para equipos más grandes.",
+          "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en construcción."
         },
         "1": {
           "q": "¿Cuántos miembros puedo invitar?",
-          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados."
+          "a": "Incluso en el plan gratuito puedes invitar a varios miembros. Para equipos grandes, considera nuestros planes dedicados.",
+          "a_closed": "Actualmente las funciones básicas son gratuitas y puedes invitar a varios miembros. Los planes de pago están en construcción."
         },
         "2": {
           "q": "¿Puedo usarlo en mi smartphone?",
@@ -569,7 +576,9 @@
       "title": "Mannschaft - Plataforma de gestión de equipos todo en uno",
       "description": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat, pagos y más.",
       "og_title": "Mannschaft - Maximiza el potencial de tu equipo",
-      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos."
+      "og_description": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda, chat y pagos.",
+      "description_closed": "Mannschaft es una plataforma de gestión todo en uno para equipos deportivos, comunidades y empresas: gestión de miembros, agenda, chat y más.",
+      "og_description_closed": "Todo para la gestión de equipos en un solo lugar. Miembros, agenda y chat."
     },
     "era_themes": {
       "switcher": {
@@ -597,6 +606,10 @@
         "made_with": "♦ Made with Notepad ♦",
         "welcome_message": "★ ¡Bienvenido a Mannschaft! La plataforma para maximizar el poder de tu equipo ★"
       }
+    },
+    "under_construction": {
+      "badge": "En construcción",
+      "note": "Las funciones marcadas como «En construcción» se publicarán en cuanto estén listas."
     },
     "v2": {
       "seo_title": "Mannschaft — ¿Cuál es tu entrada?",
@@ -809,6 +822,10 @@
         "pricing_note_segments": [
           "Las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad — elegir muchos puede requerir un plan de pago."
         ],
+        "pricing_note_closed_segments": [
+          "Actualmente ofrecemos las funciones básicas de forma gratuita. ",
+          "Los planes de pago están en construcción."
+        ],
         "growing_title": "Mannschaft sigue creciendo.",
         "growing_note_segments": [
           "Las funciones siguen aumentando, moldeadas por la voz de quienes la usan."
@@ -843,7 +860,8 @@
         "faq": {
           "0": {
             "q": "¿Se puede usar gratis?",
-            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago."
+            "a": "Las cuentas personales y las funciones básicas son gratis. Los módulos adicionales se eligen según necesidad; elegir muchos puede requerir un plan de pago.",
+            "a_closed": "Actualmente ofrecemos las funciones básicas de forma gratuita. Los planes de pago están en construcción."
           },
           "1": {
             "q": "¿Puedo usarlo en el móvil?",
@@ -876,12 +894,14 @@
           "8": {
             "q": "¿Pueden usarlo los menores de 18 años?",
             "a": "Los menores de 18 años solo pueden usar el servicio tras vincularse con la cuenta de un progenitor (representante legal) y recibir la aprobación de su consentimiento. No es posible usar el servicio hasta completar la vinculación. En particular, los niños de primaria o menores (antes de entrar en secundaria) están cubiertos por el «modo de supervisión», en el que un progenitor puede ver sus horarios, asistencia, pertenencias y avisos para supervisarlos y pagar las cuotas en su nombre (esto finaliza automáticamente al entrar en secundaria).",
+            "a_closed": "Los menores de 18 años solo pueden usar el servicio tras vincularse con la cuenta de un progenitor (representante legal) y recibir la aprobación de su consentimiento. No es posible usar el servicio hasta completar la vinculación. En particular, los niños de primaria o menores (antes de entrar en secundaria) están cubiertos por el «modo de supervisión», en el que un progenitor puede ver sus horarios, asistencia, pertenencias y avisos para supervisarlos (esto finaliza automáticamente al entrar en secundaria). El pago de cuotas en su nombre está actualmente en construcción.",
             "a_terms_note": "Consulta {link} para más detalles.",
             "a_terms_link": "el artículo 4 de los Términos del servicio"
           },
           "9": {
             "q": "¿Puedo cuidar de un familiar mayor?",
-            "a": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor», y su familia recibe avisos automáticos de la asistencia, la llegada y la salida en los eventos, así como una alerta de ausencia cuando alguien que se espera que asista no puede confirmarse como presente. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia."
+            "a": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor», y su familia recibe avisos automáticos de la asistencia, la llegada y la salida en los eventos, así como una alerta de ausencia cuando alguien que se espera que asista no puede confirmarse como presente. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia.",
+            "a_closed": "Sí. Con el consentimiento de la persona o de su familia, puedes registrar a un «supervisor». Los avisos automáticos de llegada y salida en los eventos, y las alertas de ausencia cuando alguien que se espera que asista no puede confirmarse como presente, están actualmente en construcción. No hay registro automático por edad; siempre se configura con el consentimiento de la persona y de su familia."
           }
         },
         "retro_hint": "🎮 A veces la pantalla se vuelve retro… ¿tal vez?",

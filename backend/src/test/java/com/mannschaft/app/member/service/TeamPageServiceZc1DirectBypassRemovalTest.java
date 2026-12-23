@@ -72,6 +72,10 @@ class TeamPageServiceZc1DirectBypassRemovalTest {
         given(accessControlService.isSystemAdmin(ORG_ADMIN)).willReturn(false);
         given(accessControlService.isAdminOrAbove(any(), anyLong(), anyString()))
                 .willAnswer(inv -> ORG_ADMIN.equals(inv.getArgument(0)));
+        // main #6028（CMP-260926-0030）: 組織の年度下書きを含む全件は ADMIN（isAdmin）か MANAGE_CONTENT 付き副管理者だけ。
+        // ORG_ADMIN は組織の ADMIN なので isAdmin も true。
+        given(accessControlService.isAdmin(any(), anyLong(), anyString()))
+                .willAnswer(inv -> ORG_ADMIN.equals(inv.getArgument(0)));
         given(accessControlService.hasRoleOrAbove(any(), anyLong(), anyString(), anyString()))
                 .willAnswer(inv -> ORG_ADMIN.equals(inv.getArgument(0)));
         given(accessControlService.isMember(any(), anyLong(), anyString()))

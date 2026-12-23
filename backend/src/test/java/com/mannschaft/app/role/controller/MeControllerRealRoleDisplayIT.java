@@ -103,10 +103,14 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
     }
 
     private TeamEntity saveTeam(String name) {
+        return saveTeam(name, TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+    }
+
+    private TeamEntity saveTeam(String name, TeamEntity.Visibility visibility) {
         return teamRepository.save(TeamEntity.builder()
                 .slug("zapr5-team-" + SLUG_SEQ.incrementAndGet())
                 .name(name)
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
+                .visibility(visibility)
                 .supporterEnabled(true)
                 .build());
     }
@@ -130,6 +134,15 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
     private void saveTeamUserRole(Long userId, Long teamId, Long roleId) {
         MembershipTestHelper.insertActiveUser(em, userId);
         userRoleRepository.save(UserRoleEntity.builder().userId(userId).roleId(roleId).teamId(teamId).build());
+    }
+
+    /**
+     * 所属のあるチームの役職者（ロールの割当と在籍の両方。実際のロール付与と同じ形）。ロールだけの者は非公開チームでは
+     * 部外者と同一に扱われ /me/teams に出ない（F00 §20.2 規則 9。main #5921 CMP-261124-0159 PR-ALIC-BE）。
+     */
+    private void saveSeatedTeamUserRole(Long userId, Long teamId, Long roleId) {
+        saveTeamUserRole(userId, teamId, roleId);
+        saveMembership(userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
     }
 
     private void saveOrgUserRole(Long userId, Long orgId, Long roleId) {
@@ -165,7 +178,7 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
     void 兼任データでも実ロールを返す() throws Exception {
         TeamEntity team = saveTeam("兼任チーム");
         OrganizationEntity org = saveOrg("兼任組織");
-        saveTeamUserRole(5602L, team.getId(), adminRoleId);
+        saveSeatedTeamUserRole(5602L, team.getId(), adminRoleId);
         saveOrgUserRole(5602L, org.getId(), deputyRoleId);
         grantSystemAdmin(5602L);
         em.flush();
@@ -184,7 +197,8 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
     @WithMockUser(username = "5603")
     @DisplayName("兼任データ: memberships 由来の MEMBER/SUPPORTER は実ロールのまま")
     void 兼任データのmembership由来も実ロール() throws Exception {
-        TeamEntity team = saveTeam("兼任サポーターチーム");
+        // 非公開（メンバー限定）チームにはサポーターが在籍できない（CMP-261124-0159 の不変条件）ため、サポーターを置けるチームで見る
+        TeamEntity team = saveTeam("兼任サポーターチーム", TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
         OrganizationEntity org = saveOrg("兼任メンバー組織");
         saveMembership(5603L, ScopeType.TEAM, team.getId(), RoleKind.SUPPORTER);
         saveMembership(5603L, ScopeType.ORGANIZATION, org.getId(), RoleKind.MEMBER);
@@ -201,11 +215,14 @@ class MeControllerRealRoleDisplayIT extends AbstractMySqlIntegrationTest {
     @ValueSource(strings = {"ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER"})
     @WithMockUser(username = "5604")
     void 一般利用者は従来どおり(String role) throws Exception {
-        TeamEntity team = saveTeam("一般チーム");
+        // SUPPORTER はサポーターを置けるチームで見る（非公開チームには在籍できない。CMP-261124-0159 の不変条件）
+        TeamEntity team = "SUPPORTER".equals(role)
+                ? saveTeam("一般チーム", TeamEntity.Visibility.SUPPORTERS_AND_ABOVE)
+                : saveTeam("一般チーム");
         OrganizationEntity org = saveOrg("一般組織");
         if ("ADMIN".equals(role) || "DEPUTY_ADMIN".equals(role)) {
             Long roleId = "ADMIN".equals(role) ? adminRoleId : deputyRoleId;
-            saveTeamUserRole(5604L, team.getId(), roleId);
+            saveSeatedTeamUserRole(5604L, team.getId(), roleId);
             saveOrgUserRole(5604L, org.getId(), roleId);
         } else {
             RoleKind kind = RoleKind.valueOf(role);

@@ -1,11 +1,13 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.BillingContractOperationSagaService.PreparedCustomerLink;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -154,7 +156,7 @@ public class BillingContractService {
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
-        return writeTransaction().execute(status -> {
+        return saleTransaction().execute(status -> {
             billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
             return createContractInternal(scopeKind, scopeId, organizationId,
                     contractKind, planKey, featureKey, operatorUserId, true, pricing);
@@ -167,7 +169,7 @@ public class BillingContractService {
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId) {
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.GRANT_BAND) : null;
-        return writeTransaction().execute(status -> createContractInternal(scopeKind, scopeId, organizationId,
+        return saleTransaction().execute(status -> createContractInternal(scopeKind, scopeId, organizationId,
                 contractKind, planKey, featureKey, operatorUserId, false, pricing));
     }
 
@@ -175,6 +177,7 @@ public class BillingContractService {
             EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
             ContractKind contractKind, String planKey, String featureKey, Long operatorUserId, boolean requireFree,
             PlanPricing pricing) {
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
         LocalDateTime now = LocalDateTime.now(clock);
         List<String> grantedKeys;
         String slotAddonKey;
@@ -264,15 +267,44 @@ public class BillingContractService {
 
     /**
      * 契約を解約する（設計書 02 §3.2・AC-20）。当該契約由来の entitlements を同一トランザクションで全 revoke する。
+     * 既存の呼び出し元 tx には参加し、通常の入口では顧客準備の前後で tx を分ける。
      *
      * @return revoke した feature_key 集合を含む結果
      */
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public ContractResult cancelContract(
             EntitlementScopeKind scopeKind, Long scopeId, UUID contractId, Long operatorUserId) {
 
+        CancellationAttempt attempt = writeTransaction().execute(tx -> {
+            BillingContractEntity contract = requireCancellableContract(scopeKind, scopeId, contractId, operatorUserId);
+            if (isPaidContract(contract) && contract.getBillingCustomerId() == null) {
+                // 認可と対象確認を済ませた読み取りを閉じ、顧客の準備に同じ接続を持ち越さない。
+                return new CancellationAttempt(null,
+                        billingContractOperationSagaService.captureCustomerLink(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
+                                contract.getOrganizationId(), contract.getPspCustomerRef()));
+            }
+            return new CancellationAttempt(applyCancellation(contract, operatorUserId, null), null);
+        });
+        if (attempt.result() != null) {
+            return attempt.result();
+        }
+
+        // 上位が接続を保持したまま独立 tx を開くことはできない。
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        PreparedCustomerLink prepared = billingContractOperationSagaService.prepareCustomerLink(attempt.customerLink());
+        return writeTransaction().execute(tx -> applyCancellation(
+                requireCancellableContract(scopeKind, scopeId, contractId, operatorUserId),
+                operatorUserId, prepared));
+    }
+
+    private record CancellationAttempt(ContractResult result, PreparedCustomerLink customerLink) {
+    }
+
+    private BillingContractEntity requireCancellableContract(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID contractId, Long operatorUserId) {
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
-        LocalDateTime now = LocalDateTime.now(clock);
         BillingContractEntity contract = loadContractInScope(scopeKind, scopeId, contractId);
         // ★PR6a AC-20: 旧経路も operation pointer を尊重する。進行中（検疫を含む）の Saga の
         //   脇から契約を書き換えられると排他が成立しないため 409（ENTITLEMENT_021）で拒否する。
@@ -285,12 +317,21 @@ public class BillingContractService {
         if (contract.getCancelledAt() != null) {
             throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
         }
+        return contract;
+    }
 
-        // D-3: 有償契約（price_jpy_snapshot 非 NULL＋PSP 紐付あり）は期末解約（cancel_at_period_end）。
-        // 無償契約は従来どおり即時失効。
-        boolean paid = contract.getPriceJpySnapshot() != null && contract.getPspSubscriptionRef() != null;
-        if (paid) {
-            return cancelPaidAtPeriodEnd(scopeKind, scopeId, contract, operatorUserId, now);
+    private static boolean isPaidContract(BillingContractEntity contract) {
+        return contract.getPriceJpySnapshot() != null && contract.getPspSubscriptionRef() != null;
+    }
+
+    private ContractResult applyCancellation(
+            BillingContractEntity contract, Long operatorUserId,
+            PreparedCustomerLink prepared) {
+        EntitlementScopeKind scopeKind = contract.getScopeKind();
+        Long scopeId = contract.getScopeId();
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (isPaidContract(contract)) {
+            return cancelPaidAtPeriodEnd(scopeKind, scopeId, contract, operatorUserId, now, prepared);
         }
 
         contract.setStatus(ContractStatus.CANCELLED);
@@ -333,7 +374,7 @@ public class BillingContractService {
                 checkChangePlanPreconditions(scopeKind, scopeId, contractId, newPlanKey, operatorUserId));
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = preparePlanPricing(newPlanKey, scopeKind, scopeId, PricingMode.PRICE);
-        return writeTransaction().execute(status ->
+        return saleTransaction().execute(status ->
                 changePlanInTransaction(scopeKind, scopeId, contractId, newPlanKey, operatorUserId, pricing));
     }
 
@@ -370,6 +411,7 @@ public class BillingContractService {
         LocalDateTime now = LocalDateTime.now(clock);
         BillingContractEntity oldContract = checkChangePlanPreconditions(
                 scopeKind, scopeId, contractId, newPlanKey, operatorUserId);
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
 
         // ★AC-44（検分差し戻し・御裁可済み簡潔案A）: changePlan は決済レールを持たないため、有償が絡む変更は
         // 二重ガードで 409 拒否し「解約→新規契約」へ誘導する。
@@ -455,7 +497,7 @@ public class BillingContractService {
         // 価格解決は書き込み TX の外で先に済ませる（接続 2 本同時保持の回避）。失敗は TX 内の元の位置で再送出する。
         PlanPricing pricing = contractKind == ContractKind.PLAN
                 ? preparePlanPricing(planKey, scopeKind, scopeId, PricingMode.PRICE) : null;
-        return writeTransaction().execute(status -> createPendingPaidContractInTransaction(
+        return saleTransaction().execute(status -> createPendingPaidContractInTransaction(
                 scopeKind, scopeId, organizationId, contractKind, planKey, featureKey, priceJpy, operatorUserId,
                 pricing));
     }
@@ -466,6 +508,7 @@ public class BillingContractService {
             PlanPricing pricing) {
 
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
+        BillingContractPriceHoldGuard.requireScopeSaleAllowed(billingContractRepository, scopeKind, scopeId);
         LocalDateTime now = LocalDateTime.now(clock);
         String slotAddonKey;
         BillingPriceResolver.ResolvedPlanPrice resolvedPrice = null;
@@ -855,26 +898,27 @@ public class BillingContractService {
      */
     private ContractResult cancelPaidAtPeriodEnd(
             EntitlementScopeKind scopeKind, Long scopeId, BillingContractEntity contract,
-            Long operatorUserId, LocalDateTime now) {
+            Long operatorUserId, LocalDateTime now,
+            PreparedCustomerLink prepared) {
 
         // ★PR6a（AC-15 陽性対照・第6隊）: 旧経路の有償期末解約も operation Saga に載せる。
         //   「Stripe を伴う契約変更は必ず billing_contract_operations に痕跡が残る」という不変条件を
         //   旧経路だけ免除すると、pointer 排他（AC-3/AC-14）も停止窓の回収（D8）も旧経路からは
         //   素通りされてしまう。version CAS は旧 API が version を受け取らないため行わない（null）。
         //   Stripe 呼び出しは既存呼び出し元の挙動を変えない 1 引数版のまま（AC-39）。
-        //   なお本メソッドは cancelContract の @Transactional 内にあるため tx1/tx2 は呼び出し元の
+        //   なお本メソッドは cancelContract の更新 tx 内にあるため tx1/tx2 は呼び出し元の
         //   トランザクションへ参加する（D1 の分割が実際に効くのは PR6a の新エンドポイント経路である）。
         BillingContractOperationSagaService.OperationReservation reservation =
                 billingContractOperationSagaService.reserve(
                         new BillingContractOperationSagaService.ReserveCommand(
                                 contract.getId(), BillingOperationKind.CANCEL, null,
-                                BillingOperationActorKind.USER, operatorUserId, null));
+                                BillingOperationActorKind.USER, operatorUserId, null), prepared);
         billingContractOperationSagaService.markCallingStripe(reservation.operationId());
 
-        // 【設計注記（検分5番・判断済み）】gateway 呼び出しは cancelContract の @Transactional 内で行う。
+        // 【設計注記（検分5番・判断済み）】gateway 呼び出しは cancelContract の更新 tx 内で行う。
         // 「Stripe 呼び出し→tx 更新」への再構成は、無償/有償が共有する cancelContract 経路（IDOR 検証→
         // ガード→分岐）の分解を要し P1 経路の回帰リスクが高いため現状維持とする。整合性は以下で担保される:
-        //  - Stripe 失敗 → 例外で tx ロールバック（DB 無変更・再実行可能・不整合なし）。
+        //  - Stripe 失敗 → 例外で更新 tx をロールバックし、契約・operation・pointer の変更は残さない。
         //  - Stripe 成功後に tx ロールバック → DB は解約予約なしのままだが、Stripe の cancel_at_period_end は
         //    有効なため期末に customer.subscription.deleted webhook が届き、expireSubscriptionContract が
         //    EXPIRED＋pointer DELETE＋残 revoke で自己修復する（webhook 自己修復）。
@@ -1038,6 +1082,13 @@ public class BillingContractService {
             entitlementRepository.saveAll(rows);
         }
         return revokedKeys;
+    }
+
+    /** 不在holdのgap lockで別scopeの初回販売を待ち合わせない。販売予約だけに適用する。 */
+    private TransactionTemplate saleTransaction() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return transaction;
     }
 
     private TransactionTemplate writeTransaction() {

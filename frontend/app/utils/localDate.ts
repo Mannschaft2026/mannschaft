@@ -309,3 +309,63 @@ export function formatNumericLocalDateRange(
   const sep = TIME_RANGE_SEP[locale.split('-')[0]!.toLowerCase()] ?? ' – '
   return `${s}${sep}${e}`
 }
+
+/** 暦日の月をロケールに応じて表示する。 */
+export function formatCalendarMonth(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の曜日を表示する。 */
+export function formatCalendarWeekday(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { weekday: 'short', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の月日。日本語は一覧の従来表記（M/D）を保つ。 */
+export function formatShortCalendarDate(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  if (isJa(locale)) return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d)
+}
+
+/** 予定一覧の月日と曜日。 */
+export function formatShortCalendarDay(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  if (isJa(locale)) return `${formatShortCalendarDate(ymd, locale)} (${formatCalendarWeekday(ymd, locale)})`
+  return formatCalendarDay(ymd, locale)
+}
+
+/** シフトの選択日。日本語は従来の半角括弧を保つ。 */
+export function formatShiftCalendarDay(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  if (isJa(locale)) return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日 (${formatCalendarWeekday(ymd, locale)})`
+  return formatCalendarDay(ymd, locale)
+}
+
+/** 一覧向けの時刻範囲。日本語の区切り前後の空白を保つ。 */
+export function formatSpacedTimeRange(start: string | null | undefined, end: string | null | undefined, locale: string): string {
+  const result = formatTimeRange(start, end, locale)
+  return isJa(locale) ? result.replace('〜', ' 〜 ') : result
+}
+
+/** 一覧の曜日。日本語は従来どおり半角括弧で囲む。 */
+export function formatShortCalendarWeekday(ymd: string | null | undefined, locale: string): string {
+  const weekday = formatCalendarWeekday(ymd, locale)
+  return weekday && isJa(locale) ? `(${weekday})` : weekday
+}
+
+/** 週の期間。年をまたぐ場合は年付きで表示する。 */
+export function formatShiftWeekRange(start: string, end: string, locale: string): string {
+  const s = ymdToUtcDate(start)
+  const e = ymdToUtcDate(end)
+  if (!s || !e) return ''
+  if (s.getUTCFullYear() !== e.getUTCFullYear()) return formatNumericLocalDateRange(start, end, locale)
+  if (isJa(locale)) return `${formatShortCalendarDate(start, locale)} 〜 ${formatShortCalendarDate(end, locale)}`
+  return formatCalendarDayRange(start, end, locale)
+}

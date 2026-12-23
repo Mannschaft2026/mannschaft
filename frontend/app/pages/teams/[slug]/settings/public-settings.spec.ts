@@ -75,6 +75,7 @@ async function mountPage(scope: 'team' | 'organization') {
         ],
         stubs: {
           SlugRenameField: true,
+          BackButton: true,
           PageLoading: true,
           Button: {
             props: ['label', 'type'],
@@ -133,6 +134,11 @@ for (const scope of ['team', 'organization'] as const) {
         (wrapper.get('[data-testid="toggle-timeline-posts-public"]').element as HTMLInputElement)
           .checked,
       ).toBe(true)
+    })
+    it('設定ハブへ戻る導線がある（ハブから入った画面を行き止まりにしない）', async () => {
+      const wrapper = await mountPage(scope)
+      const prefix = scope === 'team' ? '/teams' : '/organizations'
+      expect(wrapper.find('back-button-stub').attributes('to')).toBe(`${prefix}/private-scope/admin/settings`)
     })
     it('旧応答 roleName=SYSTEM_ADMIN 単独は本物の useRoleAccess で管理者扱いにならず、管理GETも設定フォームも使えない（運営はテナント設定に触れない）', async () => {
       state.realRole = 'SYSTEM_ADMIN'

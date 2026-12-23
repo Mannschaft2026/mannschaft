@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
@@ -32,8 +35,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -96,6 +101,7 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     @Autowired private SharedFolderRepository folderRepository;
     @Autowired private SharedFileRepository fileRepository;
     @Autowired private SharedFileVersionRepository versionRepository;
+    @Autowired private StorageAclService storageAclService;
     @PersistenceContext private EntityManager em;
 
     private TournamentContactOracleFixture f;
@@ -625,8 +631,87 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     // ========================================================================
+    // CMP-261217-0206 AC-44d: 大会・ディビジョンのフォルダの容量は主催 ORGANIZATION の契約だけに計上される
+    // ========================================================================
+
+    @Test
+    @DisplayName("CMP-261217-0206 AC-44d: 参加チーム代表が大会／ディビジョンのフォルダにファイルを作ると、主催組織の契約だけに計上され、チーム・個人の契約は変わらない")
+    void ac44d_大会フォルダの容量は主催組織の契約だけに計上() throws Exception {
+        List<Long> plans = new ArrayList<>();
+        List<Long> subs = new ArrayList<>();
+        try {
+            Long orgSub = quotaSubscription("ORGANIZATION", f.organizerOrgId, 0L, plans, subs);
+            Long teamSub = quotaSubscription("TEAM", f.participantTeamId, 0L, plans, subs);
+            Long personalSub = quotaSubscription("PERSONAL", f.pAdminId, 0L, plans, subs);
+
+            String tKey = tournamentPending(f.pAdminId, StorageAclScope.tournament(f.t1), folderT1);
+            MvcResult t = http(createFileRequest(folderT1, tKey, 70L), f.pAdminId);
+            assertThat(t.getResponse().getStatus()).as(body(t)).isEqualTo(201);
+
+            String dKey = tournamentPending(f.pAdminId, StorageAclScope.tournamentDivision(f.d1), folderD1);
+            MvcResult d = http(createFileRequest(folderD1, dKey, 30L), f.pAdminId);
+            assertThat(d.getResponse().getStatus()).as(body(d)).isEqualTo(201);
+
+            assertThat(usedBytes(orgSub)).as("主催組織の契約").isEqualTo(100L);
+            assertThat(usedBytes(teamSub)).as("参加チームの契約").isZero();
+            assertThat(usedBytes(personalSub)).as("参加チーム代表の個人契約").isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM storage_subscriptions WHERE (scope_type = 'ORGANIZATION' "
+                    + "AND scope_id = ?) OR (scope_type = 'TEAM' AND scope_id = ?) OR (scope_type = 'PERSONAL' AND scope_id = ?)",
+                    Integer.class, f.organizerOrgId, f.participantTeamId, f.pAdminId))
+                    .as("契約の自動作成が起きていない").isEqualTo(3);
+        } finally {
+            String subIds = idList(subs);
+            jdbc.update("DELETE FROM storage_usage_logs WHERE subscription_id IN (" + subIds + ")");
+            jdbc.update("DELETE FROM storage_subscriptions WHERE id IN (" + subIds + ")");
+            jdbc.update("DELETE FROM storage_plans WHERE id IN (" + idList(plans) + ")");
+        }
+    }
+
+    // ========================================================================
     // HTTP・seed
     // ========================================================================
+
+    private Long quotaSubscription(String scopeType, Long scopeId, long used, List<Long> plans, List<Long> subs) {
+        Long planId = insertReturningId("INSERT INTO storage_plans (name, scope_level, included_bytes, max_bytes, "
+                + "price_monthly, price_per_extra_gb, is_default, sort_order, created_at, updated_at) VALUES ('0206 AC-44d', '"
+                + scopeType + "', 1000000, NULL, 0, NULL, FALSE, 99, NOW(), NOW())");
+        plans.add(planId);
+        Long id = insertReturningId("INSERT INTO storage_subscriptions (scope_type, scope_id, plan_id, used_bytes, "
+                + "file_count, created_at, updated_at) VALUES ('" + scopeType + "', " + scopeId + ", " + planId + ", "
+                + used + ", 0, NOW(), NOW())");
+        subs.add(id);
+        return id;
+    }
+
+    private Long insertReturningId(String sql) {
+        org.springframework.jdbc.support.KeyHolder holder = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(c -> c.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS), holder);
+        return holder.getKey().longValue();
+    }
+
+    private long usedBytes(Long subscriptionId) {
+        Long used = jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions WHERE id = ?", Long.class,
+                subscriptionId);
+        return used == null ? 0L : used;
+    }
+
+    private String tournamentPending(Long ownerId, StorageAclScope scope, Long folderId) {
+        String key = "files/TOURNAMENT/0206/" + UUID.randomUUID() + ".txt";
+        new TransactionTemplate(txManager).executeWithoutResult(s -> storageAclService.registerPending(key, ownerId,
+                scope, "text/plain", Duration.ofMinutes(15),
+                new StorageAclContentReference("SHARED_FOLDER", folderId.toString())));
+        return key;
+    }
+
+    private MockHttpServletRequestBuilder createFileRequest(Long folderId, String key, long size) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("folderId", folderId);
+        body.put("name", "0206 大会資料 " + UUID.randomUUID() + ".txt");
+        body.put("fileKey", key);
+        body.put("fileSize", size);
+        body.put("contentType", "text/plain");
+        return post("/api/v1/files").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body));
+    }
 
     private MvcResult http(MockHttpServletRequestBuilder request, Long actor) throws Exception {
         if (actor != null) {

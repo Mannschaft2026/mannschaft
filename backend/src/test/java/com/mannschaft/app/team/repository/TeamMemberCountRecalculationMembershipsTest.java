@@ -65,11 +65,15 @@ class TeamMemberCountRecalculationMembershipsTest extends AbstractMySqlIntegrati
     }
 
     private TeamEntity persistTeam() {
+        return persistTeam(TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+    }
+
+    private TeamEntity persistTeam(TeamEntity.Visibility visibility) {
         int n = nextSeq();
         TeamEntity team = TeamEntity.builder()
                 .slug("i2786-team-" + n)
                 .name("2786テストチーム" + n)
-                .visibility(TeamEntity.Visibility.MEMBERS_AND_ABOVE)
+                .visibility(visibility)
                 .supporterEnabled(true)
                 .memberCount(0L)
                 .build();
@@ -220,7 +224,9 @@ class TeamMemberCountRecalculationMembershipsTest extends AbstractMySqlIntegrati
     @Test
     @DisplayName("AC-18【陽性対照】: user_roles専属のADMIN役職者は従来どおり数えられ一般メンバーと合算される")
     void ac18_陽性対照_userRoles専属の役職者も合算される() {
-        TeamEntity team = persistTeam();
+        // 在籍の無いロールだけの人を数えるのは公開側のチームだけ（非公開チームでは部外者と同一。F00 §20.2 規則 9・
+        // CMP-261124-0159 PR-ALIC-BE。非公開側は下の ac18_非公開チームでは在籍の無い役職者を数えない で固定する）
+        TeamEntity team = persistTeam(TeamEntity.Visibility.SUPPORTERS_AND_ABOVE);
         Long teamId = team.getId();
 
         // user_roles に ADMIN 行のみを持つ役職者 2 名（V60.010 後もこの姿で残る）
@@ -235,6 +241,35 @@ class TeamMemberCountRecalculationMembershipsTest extends AbstractMySqlIntegrati
         assertThat(recalculateAndReadMemberCount(teamId))
                 .as("役職者 2 名と memberships 専属の一般メンバー 4 名の合計 6 名が member_count となるべきである")
                 .isEqualTo(6L);
+    }
+
+    /**
+     * CMP-261124-0159 PR-ALIC-BE: 非公開（メンバー限定）チームでは、在籍（memberships）の無い {@code user_roles} だけの
+     * 役職者（在籍を失った元管理者）を数えない（規則 9 により部外者と同一。メンバー一覧・詳細の人数と同じ定義）。
+     */
+    @Test
+    @DisplayName("PR-ALIC-BE: 非公開チームでは在籍の無い user_roles だけの役職者を数えない（在籍のある役職者は数える）")
+    void ac18_非公開チームでは在籍の無い役職者を数えない() {
+        TeamEntity team = persistTeam(TeamEntity.Visibility.MEMBERS_AND_ABOVE);
+        Long teamId = team.getId();
+
+        // 在籍を失って user_roles だけが残った役職者 2 名
+        grantTeamRole(persistActiveUser(), teamId, "ADMIN", 2);
+        grantTeamRole(persistActiveUser(), teamId, "DEPUTY_ADMIN", 3);
+        // 在籍のある役職者 1 名（ロールと在籍の両方）
+        Long seated = persistActiveUser();
+        grantTeamRole(seated, teamId, "ADMIN", 2);
+        addTeamMembership(seated, teamId, RoleKind.MEMBER, null);
+        // memberships にのみ在籍する一般メンバー 4 名
+        for (int i = 0; i < 4; i++) {
+            addTeamMembership(persistActiveUser(), teamId, RoleKind.MEMBER, null);
+        }
+        flushClear();
+
+        assertThat(countLiveTeamMemberships(teamId)).as("在籍実勢は 5 名（在籍のある役職者 1・一般 4）").isEqualTo(5L);
+        assertThat(recalculateAndReadMemberCount(teamId))
+                .as("非公開チームの member_count は在籍実勢の 5 名（ロールだけの 2 名を含めない）")
+                .isEqualTo(5L);
     }
 
     /**

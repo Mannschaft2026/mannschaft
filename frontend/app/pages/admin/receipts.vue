@@ -9,11 +9,14 @@
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import type { MemberResponse } from '~/types/member'
 import type { ReceiptSummary } from '~/types/receipt'
-import type { ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
+import type { ReceiptListParams, ReceiptPreviewResponse, ReceiptScopeType } from '~/composables/useReceiptApi'
 import { downloadBlob } from '~/utils/downloadBlob'
+import { parseApiError } from '~/utils/apiError'
 import { formatLocalDateOnly } from '~/utils/localDate'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 
-definePageMeta({ middleware: 'auth' })
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const { t, locale } = useI18n()
 const {
@@ -60,6 +63,31 @@ const loading = ref(false)
 const totalRecords = ref(0)
 const page = ref(0)
 const rows = ref(20)
+const emptyFilters = () => ({ recipient_name: '', issued_from: '', issued_to: '', amount_min: '', amount_max: '', is_voided: '' })
+const filterForm = ref(emptyFilters())
+const appliedFilters = ref<ReceiptListParams>({})
+const candidateLimitExceeded = ref(false)
+
+function applyFilters() {
+  const form = filterForm.value
+  appliedFilters.value = {
+    ...(form.recipient_name.trim() && { recipient_name: form.recipient_name.trim() }),
+    ...(form.issued_from && { issued_from: form.issued_from }),
+    ...(form.issued_to && { issued_to: form.issued_to }),
+    ...(form.amount_min !== '' && { amount_min: Number(form.amount_min) }),
+    ...(form.amount_max !== '' && { amount_max: Number(form.amount_max) }),
+    ...(form.is_voided !== '' && { is_voided: form.is_voided === 'true' }),
+  }
+  page.value = 0
+  void load()
+}
+
+function clearFilters() {
+  filterForm.value = emptyFilters()
+  appliedFilters.value = {}
+  page.value = 0
+  void load()
+}
 const loadedScopeKey = ref<string | null>(null)
 // 一覧取得の失敗。空一覧（該当なし）と区別して DashboardErrorState（再試行付き）を出す（FRONTEND_CODING_CONVENTION
 // 「取得失敗を空状態へフォールバックさせてはならない」）。旧ページの行は出さないので、その行の操作もできない。
@@ -222,6 +250,7 @@ async function load() {
   const requestScopeKey = scopeKey.value
   loadedScopeKey.value = null
   loadFailure.value = null
+  candidateLimitExceeded.value = false
   receipts.value = []
   totalRecords.value = 0
   if (!requestScopeKey || !canManage.value) {
@@ -229,18 +258,20 @@ async function load() {
     return
   }
   loading.value = true
+  const params = { page: page.value, size: rows.value, ...appliedFilters.value }
   try {
     // BE は 0 起点の `page` と `size` を受ける（1 起点の page / per_page ではない）。
-    const res = await getReceipts(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), {
-      page: page.value,
-      size: rows.value,
-    })
+    const res = await getReceipts(scopeType.value, await resolveScopeNumericId(scopeType.value, scopeId.value), params)
     if (requestSequence !== loadRequestSequence || requestScopeKey !== scopeKey.value) return
     receipts.value = res.data
     totalRecords.value = res.meta?.total ?? res.data.length
     loadedScopeKey.value = requestScopeKey
   } catch (err) {
     if (requestSequence !== loadRequestSequence || requestScopeKey !== scopeKey.value) return
+    if (parseApiError(err).code === 'RECEIPT_035') {
+      candidateLimitExceeded.value = true
+      return
+    }
     // 握りつぶさない: 原因はコンソールへ、利用者にはサーバーが返した理由・エラーコードを見せる。
     console.error('[receipts] 領収書一覧の取得に失敗しました', err)
     handleApiError(err, 'receipts.load')
@@ -260,6 +291,9 @@ watch(
     reissuePreview.value = null
     showReissuePreview.value = false
     page.value = 0
+    filterForm.value = emptyFilters()
+    appliedFilters.value = {}
+    candidateLimitExceeded.value = false
     showVoidDialog.value = false
     voidTargetId.value = null
     voidScopeKey.value = null
@@ -592,6 +626,26 @@ function statusLabel(row: ReceiptSummary): string {
       {{ t('receipt.list.notice.checkingPermission') }}
     </div>
 
+    <template v-else>
+      <form class="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="receipt-search" @submit.prevent="applyFilters">
+        <label v-for="field in (['recipient_name', 'issued_from', 'issued_to', 'amount_min', 'amount_max'] as const)" :key="field" class="flex flex-col gap-1">
+          <span>{{ t(`receipt.list.search.${field}`) }}</span>
+          <input v-model="filterForm[field]" :name="field" :type="field.startsWith('issued_') ? 'date' : field.startsWith('amount_') ? 'number' : 'text'" :min="field.startsWith('amount_') ? 0 : undefined" :step="field.startsWith('amount_') ? 1 : undefined" class="rounded border border-surface-300 p-2 dark:border-surface-600 dark:bg-surface-900">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span>{{ t('receipt.list.search.is_voided') }}</span>
+          <select v-model="filterForm.is_voided" name="is_voided" class="rounded border border-surface-300 p-2 dark:border-surface-600 dark:bg-surface-900">
+            <option value="">{{ t('receipt.list.search.all') }}</option>
+            <option value="false">{{ t('receipt.list.search.active') }}</option>
+            <option value="true">{{ t('receipt.list.search.voided') }}</option>
+          </select>
+        </label>
+        <div class="flex gap-2 sm:col-span-2 lg:col-span-3">
+          <Button type="submit" :label="t('receipt.list.search.submit')" />
+          <Button type="button" :label="t('receipt.list.search.clear')" severity="secondary" @click="clearFilters" />
+        </div>
+      </form>
+      <p v-if="candidateLimitExceeded" role="alert" class="mb-4 text-red-600" data-testid="receipt-search-limit">{{ t('receipt.list.search.limit') }}</p>
     <DashboardErrorState
       v-else-if="loadFailure"
       :error="loadFailure.error"
@@ -615,7 +669,7 @@ function statusLabel(row: ReceiptSummary): string {
       @page="onPage"
     >
       <template #empty>
-        <DashboardEmptyState icon="pi pi-file" :message="t('receipt.list.empty')" />
+        <DashboardEmptyState icon="pi pi-file" :message="t(Object.keys(appliedFilters).length ? 'receipt.list.search.empty' : 'receipt.list.empty')" />
       </template>
 
       <Column :header="t('receipt.list.column.issuedAt')" style="width: 140px">
@@ -699,6 +753,7 @@ function statusLabel(row: ReceiptSummary): string {
         </template>
       </Column>
     </DataTable>
+    </template>
 
     <!-- 新規発行ダイアログ -->
     <Dialog

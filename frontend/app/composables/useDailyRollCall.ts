@@ -29,6 +29,9 @@ export function useDailyRollCall(teamId: Ref<string>) {
     const isLatest = latestRequest.next()
     const requestedTeamId = teamId.value
     loading.value = true
+    // 前の日付・失敗の状態を持ち越さない（取得失敗と成功0件を区別するため）。
+    loadFailed.value = false
+    records.value = []
     try {
       const res = await api.getDailyAttendance(requestedTeamId, date)
       if (!isLatest() || requestedTeamId !== teamId.value) return
@@ -40,6 +43,7 @@ export function useDailyRollCall(teamId: Ref<string>) {
         forbidden.value = true
         return
       }
+      loadFailed.value = true
       handleApiError(e, 'school.attendance.dailyRollCall.load')
     } finally {
       if (isLatest()) loading.value = false

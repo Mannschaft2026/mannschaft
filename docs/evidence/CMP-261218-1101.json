@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261218-1101",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5994,
+    "sha": "8cf247350794ed417f0b327b237bee540f59da15"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "migration SQL を1件以上含み、他は backend/src/test/・docs/ だけの PR は scope=db-only と推定され、Java main・FE・設定・openapi.json が混じれば app になる",
+      "tests": [
+        {
+          "name": "scripts/completion-evidence.test.mjs の db-only 分類と境界（AC1・AC6）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "実装（scope 分類）",
+          "evidence": "scripts/completion-evidence.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "db-only の real は passed 必須で、証跡はリポジトリ内ファイルのみ（GitHub URL だけは拒否）",
+      "tests": [
+        {
+          "name": "scripts/completion-evidence.test.mjs の db-only real 規則（AC2）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "db-only の exploratory は理由付き not-applicable か passed、他 stage は app と同じ、既存の完了記録に遡及しない",
+      "tests": [
+        {
+          "name": "scripts/completion-evidence.test.mjs の exploratory・他 stage・遡及なし（AC3〜AC5）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "規約文書 completion-evidence.md の scope 節を4値に同期する",
+      "tests": [
+        {
+          "name": "規約文書の同期",
+          "evidence": "docs/development/completion-evidence.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50219974660
+    },
+    {
+      "runId": 50219974657
+    },
+    {
+      "runId": 50219974652
+    },
+    {
+      "runId": 50219974643
+    },
+    {
+      "runId": 50219974651
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5994"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CIゲートのスクリプトと規約文書だけの変更で画面・APIを変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CIゲートのスクリプトと規約文書だけの変更で画面・導線を変えない"
+    }
+  },
+  "regressions": []
+}

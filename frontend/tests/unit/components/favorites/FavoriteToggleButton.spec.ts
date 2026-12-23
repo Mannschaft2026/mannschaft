@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { setActivePinia, createPinia } from 'pinia'
 import { ref } from 'vue'
 
@@ -78,6 +78,9 @@ vi.mock('~/composables/useNotification', () => ({
     warn: vi.fn(),
   }),
 }))
+
+// お気に入りは範囲外（A4-5 T3）。本ファイルは開放中の挙動を検証するため、開放状態を明示する（閉鎖中は FavoriteToggleButton.closure.spec.ts）。
+mockNuxtImport('useExtendedScopeOpen', () => () => ref(true))
 
 const FavoriteToggleButton = (
   await import('~/components/favorites/FavoriteToggleButton.vue')

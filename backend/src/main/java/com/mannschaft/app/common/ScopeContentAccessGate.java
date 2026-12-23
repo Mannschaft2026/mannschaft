@@ -192,6 +192,23 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 1 組織の複数ユーザーのうち、組織に在籍する（{@link #canAccessScopeContentWithoutExemption} が真になる）ユーザー ID を
+     * 一括で返す（ユーザー複数版。一覧の候補ごとに問い合わせを増やさないため。照会は人数に依らず 1 本）。
+     *
+     * <p>本人以外（対象者）の資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし）。ORGANIZATION スコープには親チーム上限が
+     * 無いので、単体版の判定は在籍（{@link AccessControlService#isMember}）だけで、その集合版
+     * {@link AccessControlService#listActiveMemberIds} と同じ判定源（{@code memberships} の {@code left_at IS NULL}）を使う。</p>
+     */
+    public Set<Long> filterOrganizationMembersWithoutExemption(Long organizationId, Collection<Long> userIds) {
+        if (organizationId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> members = new java.util.HashSet<>(accessControlService.listActiveMemberIds(organizationId, "ORGANIZATION"));
+        return userIds.stream().filter(Objects::nonNull).filter(members::contains)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
      * 1 チームの複数ユーザーのうち、そのチームの中身を読めるユーザー ID を一括で返す（{@link #canAccessScopeContentWithoutExemption}
      * のユーザー複数版。宛先検証などでユーザー数に比例して問い合わせを増やさないため）。
      *
@@ -512,6 +529,27 @@ public class ScopeContentAccessGate {
         }
         // 条件は一括判定の 1 か所に置く（CMP-261207-0105。候補一覧 listActiveTeamStaffIds と定義がずれないように）
         return teamRecipientAccessQuery.findActiveTeamStaff(teamId, List.of(userId)).contains(userId);
+    }
+
+    /**
+     * 利用者 ID のうち、チームで {@link #isActiveTeamStaff} が真になる人の集合（CMP-261216-1048。施術記録の一括作成の担当者検証用）。
+     *
+     * <p>{@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定。native クエリ 1 本）へ 1 回で委譲し、
+     * {@link #isActiveTeamStaff} と定義を共有する（件数に依らず照会は一定で、N+1 にしない）。null の利用者 ID は無視する。</p>
+     *
+     * @param teamId  チーム ID（null なら照会せず空）
+     * @param userIds 判定する利用者 ID（null・空なら照会せず空）
+     * @return 担当者になれる利用者 ID
+     */
+    public Set<Long> filterActiveTeamStaff(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null) {
+            return Set.of();
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveTeamStaff(teamId, ids);
     }
 
     /**

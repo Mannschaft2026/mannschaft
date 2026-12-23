@@ -90,6 +90,7 @@ const {
 const {
   oauthProviders,
   lineStatus,
+  lineLoadState,
   loadLinkedAccounts,
   handleUnlinkOAuth,
   handleUnlinkLine,
@@ -248,6 +249,7 @@ onMounted(async () => {
       <SettingsLinkedAccountsSection
         :oauth-providers="oauthProviders"
         :line-status="lineStatus"
+        :line-load-state="lineLoadState"
         @unlink-o-auth="handleUnlinkOAuth"
         @unlink-line="handleUnlinkLine"
         @link-o-auth="handleLinkOAuth"

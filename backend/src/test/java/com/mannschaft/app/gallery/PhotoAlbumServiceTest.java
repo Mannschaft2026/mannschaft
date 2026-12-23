@@ -163,9 +163,18 @@ class PhotoAlbumServiceTest {
                     .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);
         }
 
+        @Test
+        @DisplayName("異常系: teamId と organizationId の両方指定も COMMON_001（暗黙に teamId を優先しない）")
+        void 一覧_スコープ両方指定は入力不備() {
+            assertThatThrownBy(() -> service.listAlbums(1L, 2L, null, null, null, null, PageRequest.of(0, 20)))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001);
+        }
+
         /**
          * AC-5/AC-8: 可視レベル解決 → 逆写像 → SQL の visibility IN 述語、という新しい経路が
-         * 呼ばれることを検証する。旧来の findByTeamIdOrderByEventDateDesc（無条件取得）が
+         * 呼ばれることを検証する。旧来の findByTeamIdOrderByEventDateDescIdDesc（無条件取得）が
          * 呼ばれなくなったことも合わせて確認する（メモリフィルタの完全撤去）。
          */
         @Test
@@ -192,7 +201,7 @@ class PhotoAlbumServiceTest {
                 Pageable pageable = PageRequest.of(0, 20);
                 Page<PhotoAlbumEntity> page = new PageImpl<>(List.of(album1), pageable, 1);
 
-                given(albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDesc(
+                given(albumRepository.findByTeamIdAndVisibilityInOrderByEventDateDescIdDesc(
                         eq(TEAM_ID), eq(Set.of(AlbumVisibility.ALL_MEMBERS)), eq(pageable)))
                         .willReturn(page);
                 given(contentVisibilityChecker.filterAccessible(
@@ -209,7 +218,7 @@ class PhotoAlbumServiceTest {
                 assertThat(result.getContent()).hasSize(1);
                 assertThat(result.getContent().get(0).getTitle()).isEqualTo("アルバム1");
                 Mockito.verify(albumRepository, Mockito.never())
-                        .findByTeamIdOrderByEventDateDesc(any(), any());
+                        .findByTeamIdOrderByEventDateDescIdDesc(any(), any());
             }
         }
 

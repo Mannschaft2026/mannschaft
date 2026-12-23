@@ -285,13 +285,13 @@ class RecruitmentPenaltyManualLiftNotificationTransactionIT extends AbstractMySq
     private Long createUser() {
         String email = "cmp019-wave17-" + System.nanoTime() + "@example.test";
         jdbcTemplate.update("""
-                INSERT INTO users (email, last_name, first_name, display_name, status,
+                INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status,
                     is_searchable, handle_searchable, contact_approval_required, online_visibility,
                     dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted,
                     follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at)
-                VALUES (?, 'CMP019', 'Wave17', 'CMP019 Wave17', 'ACTIVE',
+                VALUES (?, ?, 'CMP019', 'Wave17', 'CMP019 Wave17', 'ACTIVE',
                     1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
-                """, email);
-        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                """, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).ciphertext(), com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).lookup());
+        return jdbcTemplate.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbcTemplate, email).lookup());
     }
 }

@@ -1,13 +1,44 @@
 # 認可の機械巡回試験の例外台帳（戦役 CMP-261216-0851）。実測の違反集合と完全一致で緑にする（AC-11）。説明と更新手順: docs/security/authz_matrix_patrol.md
 # 列（タブ区切り）: method	path	subject	invariant	reason
+DELETE	/api/v1/bulletin/categories/{categoryId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/bulletin/categories/{categoryId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/bulletin/replies/{replyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/bulletin/replies/{replyId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/bulletin/threads/{threadId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/bulletin/threads/{threadId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/organizations/{slug}/projects/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/organizations/{slug}/projects/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/schedules/{scheduleId}/comments/{commentId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/schedules/{scheduleId}/comments/{commentId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/team/members/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/team/members/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/timeline/posts/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/timeline/posts/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+DELETE	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/activities/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 ACTIVITY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/activities/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 ACTIVITY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/admin/business-alerts/summary	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
+GET	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/reactions/summary	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/reactions/summary	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions/summary	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/reactions/summary	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/reactions/summary	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
+GET	/api/v1/bulletin/replies/{replyId}/attachments	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 BULLETIN_002 / 不在の子=404 BULLETIN_025（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/replies/{replyId}/attachments	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 BULLETIN_002 / 不在の子=404 BULLETIN_025（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/threads/{threadId}/readers	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/threads/{threadId}/readers	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/threads/{threadId}/replies	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/bulletin/threads/{threadId}/replies	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/organization/{orgPublicId}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/organization/{orgPublicId}/action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/organization/{orgSlug}/admin-action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -18,13 +49,19 @@ GET	/api/v1/dashboard/team/{teamPublicId}/action-required	CROSS_TENANT_ADMIN	EXI
 GET	/api/v1/dashboard/team/{teamSlug}/admin-action-required	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/team/{teamSlug}/admin-business-alert	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/dashboard/team/{teamSlug}/admin-member-stats	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/gallery/albums	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/gallery/albums	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/me/schedules/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SCHEDULE_022 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/me/schedules/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SCHEDULE_022 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedule-keeps	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_KEEP_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activities	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/attendances/team-breakdown/export	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/ancestors	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/children	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/custom-fields	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/invite-reissue-requests	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/invite-tokens	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/member-subtab-visibility	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/member-subtab-visibility	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -33,27 +70,116 @@ GET	/api/v1/organizations/{slug}/member-subtab-visibility	OUTSIDER	OUTSIDER_2XX	
 GET	/api/v1/organizations/{slug}/members	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/members/all	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/modules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/officers	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/permission-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/profile	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects/{id}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 TODO_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/projects/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 TODO_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-affiliation-restrictions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/team-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/organizations/{slug}/team-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/teams	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 ORG_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/schedules/{scheduleId}/delegations	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/schedules/{scheduleId}/delegations	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/schedules/{scheduleId}/stats	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/schedules/{scheduleId}/stats	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/responses/me	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=200 / 不在の子=200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/responses/me	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=200 / 不在の子=200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/results	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_010 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/results	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_010 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/results/team-breakdown	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/surveys/{surveyId}/results/team-breakdown	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/team/members/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/team/members/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/team/members/{id}/photo	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/team/members/{id}/photo	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 MEMBER_001 / 不在の子=404 MEMBER_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/custom-fields	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/invite-reissue-requests	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/invite-tokens	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/members	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/members/all	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/modules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/officers	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/organizations	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/permission-groups	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/profile	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 VISIBILITY_001 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{slug}/shift-settings	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/transfer-ownership-offers/pending	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{slug}/visibility-change-preview	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamId}/effort-records	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamId}/effort-records/definitions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamId}/effort-records/{shareId}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 EFFORT_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamId}/members/{memberId}/action-memos	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=403 ACTION_MEMO_024（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedule-keeps	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_KEEP_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CONFUSION_ORG_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=200 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/teams/{teamPublicId}/schedules	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=404 SCHEDULE_001 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activities	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-affiliation-restrictions	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-applications	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/teams/{teamSlug}/org-invites	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	初回実測: 実在=403 COMMON_002 / 不在=404 COMMON_005（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/users/{userId}/blog/posts	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	第2段・統合隊の実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	CROSS_TENANT_ADMIN	EXISTENCE_HIDING	第2段・統合隊の実測: 実在=403 COMMON_002 / 不在=404 TEAM_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	CROSS_TENANT_ADMIN	CHILD_CROSS_TENANT	第2段・統合隊の実測: 自テナントの親に他テナントの子=403 SURVEY_013 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_013 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+GET	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/respondents	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_013 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/lock	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/lock	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/pin	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/pin	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/priority	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/bulletin/threads/{threadId}/priority	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/schedules/{scheduleId}/comments/{commentId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/schedules/{scheduleId}/comments/{commentId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 SCHEDULE_COMMENT_002 / 不在の子=404 SCHEDULE_COMMENT_003（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/timeline/posts/{id}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/timeline/posts/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PATCH	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/activities/{id}/publish	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 ACTIVITY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/activities/{id}/publish	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 ACTIVITY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/bulletin/threads/{threadId}/archive	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/bulletin/threads/{threadId}/archive	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/bulletin/threads/{threadId}/read	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/bulletin/threads/{threadId}/read	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcement-templates	ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/organizations/{orgId}/announcement-templates	DEPUTY_ADMIN_DELEGATED	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	CONFUSION_TEAM_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activity-sync-preview	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/organizations/{orgPublicId}/schedules/{scheduleId}/activity-sync-preview	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/schedules/{scheduleId}/remind	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/schedules/{scheduleId}/remind	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/surveys/{surveyId}/remind	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_014 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/surveys/{surveyId}/remind	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_014 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/team/members/{id}/photo	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/teams/{teamId}/announcement-templates	ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/teams/{teamId}/announcement-templates	DEPUTY_ADMIN	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
+POST	/api/v1/teams/{teamId}/announcement-templates	DEPUTY_ADMIN_DELEGATED	SERVER_5XX	第2段・主体隊の実測（委譲の正常対照）: 空の本文 {} で 500 COMMON_999（ADMIN・権限なし DEPUTY・委譲 DEPUTY とも。入力不備が 400 にならず 500。原因は未特定、要確認）
 POST	/api/v1/teams/{teamId}/announcements/read-all	CONFUSION_ORG_ADMIN	TYPE_CONFUSION_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/teams/{teamId}/announcements/read-all	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 POST	/api/v1/teams/{teamId}/announcements/read-all	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activity-sync-preview	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 VISIBILITY_001 / 不在の子=404 SCHEDULE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/timeline/posts	SUPPORTER	CONTRACT_DENY_2XX	第2段・主体隊の実測（個別契約 T6）: SUPPORTER の TEAM・ORG 新規投稿がどちらも 201（契約は 403）。既知の P1 CMP-261216-0922（未着手）
+POST	/api/v1/timeline/posts	SUPPORTER	WRITE_STATE_CHANGED	第2段・修正隊の実測（3回目の指摘1: 拒否を期待する個別契約 T6 の状態変更を検出に含めて初めて出た）: 201 と timeline_posts: INSERT 1（契約は 403）。同じ要求の CONTRACT_DENY_2XX と同根で、既知の P1 CMP-261216-0922（未着手）
+POST	/api/v1/timeline/posts/{id}/pin	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/timeline/posts/{id}/pin	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 TIMELINE_002 / 不在の子=404 TIMELINE_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/close	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/close	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+POST	/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}/questions	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 SURVEY_022 / 不在の子=404 SURVEY_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PUT	/api/v1/bulletin/categories/{categoryId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）
+PUT	/api/v1/bulletin/categories/{categoryId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・修正隊の実測（指摘1: 正常対照の有効な本文で比べて初めて認可に届いた）: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）

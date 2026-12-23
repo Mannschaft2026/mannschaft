@@ -98,6 +98,21 @@
       },
       "forbidden": {
         "title": "권한이 없습니다"
+      },
+      "search": {
+        "recipient_name": "수취인",
+        "issued_from": "발행일 시작",
+        "issued_to": "발행일 종료",
+        "amount_min": "최소 금액",
+        "amount_max": "최대 금액",
+        "is_voided": "무효 상태",
+        "all": "전체",
+        "active": "유효",
+        "voided": "무효",
+        "submit": "검색",
+        "clear": "조건 지우기",
+        "empty": "조건에 맞는 영수증이 없습니다.",
+        "limit": "후보가 너무 많습니다. 날짜나 금액으로 범위를 좁혀 다시 검색하세요."
       }
     },
     "settings": {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
+import { formatShortCalendarDate, formatShortCalendarDay, formatShortCalendarWeekday, formatShiftWeekRange, formatShiftCalendarDay, formatSpacedTimeRange, formatCalendarMonth, formatCalendarWeekday, toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -165,5 +165,40 @@ describe('formatNumericLocalDateRange（暦日の範囲を年付きの数値日�
   it('どちらかが空・不正なら空文字', () => {
     expect(formatNumericLocalDateRange('2026-02-30', '2026-03-01', 'ja')).toBe('')
     expect(formatNumericLocalDateRange(null, '2026-03-01', 'ja')).toBe('')
+  })
+})
+
+
+describe('シフトの暦日表示', () => {
+  it('端末TZに依らず年末の月と曜日を表示する', () => {
+    expect(formatCalendarMonth('2026-12-31', 'ja')).toBe('2026年12月')
+    expect(formatCalendarMonth('2026-12-31', 'en')).toBe('December 2026')
+    expect(formatCalendarWeekday('2026-12-31', 'ja')).toBe('木')
+    expect(formatCalendarWeekday('2026-12-31', 'en')).toBe('Thu')
+  })
+  it('不正な暦日は空文字を返す', () => {
+    expect(formatCalendarMonth('2026-02-30', 'ja')).toBe('')
+    expect(formatCalendarWeekday('', 'en')).toBe('')
+  })
+})
+
+
+describe('予定とシフトの一覧書式', () => {
+  it.each(['Pacific/Kiritimati', 'America/Los_Angeles'])('端末TZ %s でも従来の日本語書式を保つ', (tz) => {
+    withTz(tz, () => {
+      expect(formatShortCalendarDate('2026-08-20', 'ja')).toBe('8/20')
+      expect(formatShortCalendarDay('2026-08-20', 'ja')).toBe('8/20 (木)')
+      expect(formatShortCalendarWeekday('2026-08-20', 'ja')).toBe('(木)')
+      expect(formatShiftWeekRange('2026-08-17', '2026-08-23', 'ja')).toBe('8/17 〜 8/23')
+      expect(formatShiftWeekRange('2026-12-28', '2027-01-03', 'ja')).toBe('2026/12/28〜2027/01/03')
+      expect(formatShiftCalendarDay('2026-08-20', 'ja')).toBe('8月20日 (木)')
+      expect(formatSpacedTimeRange('09:00', '10:30', 'ja')).toBe('09:00 〜 10:30')
+    })
+  })
+  it('他言語と不正値を扱う', () => {
+    expect(formatShortCalendarDay('2026-08-20', 'en')).toContain('Aug 20')
+    expect(formatSpacedTimeRange('09:00', '10:30', 'en')).toBe('09:00 – 10:30')
+    expect(formatShortCalendarDay('2026-02-30', 'ja')).toBe('')
+    expect(formatSpacedTimeRange('09:00', 'bad', 'ja')).toBe('')
   })
 })

@@ -2,7 +2,6 @@ package com.mannschaft.app.supporter.repository;
 
 import com.mannschaft.app.supporter.SupporterApplicationStatus;
 import com.mannschaft.app.supporter.entity.SupporterApplicationEntity;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -10,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -17,9 +17,26 @@ import java.util.Optional;
  */
 public interface SupporterApplicationRepository extends JpaRepository<SupporterApplicationEntity, Long> {
 
-    /** スコープの全申請をページング取得（全ステータス） */
-    Page<SupporterApplicationEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
-            String scopeType, Long scopeId, Pageable pageable);
+    /**
+     * スコープの全申請の 1 ページ分（全ステータス。created_at DESC, id DESC の安定した並び。CMP-261010-1127 AC-22）。
+     * 件数は {@link #countByScopeTypeAndScopeId} で別に数える（ページの埋まり具合で COUNT の有無が変わらないよう、
+     * 一覧の問い合わせ本数を常に一定にする）。
+     */
+    @Query("SELECT a FROM SupporterApplicationEntity a WHERE a.scopeType = :scopeType AND a.scopeId = :scopeId "
+            + "ORDER BY a.createdAt DESC, a.id DESC")
+    List<SupporterApplicationEntity> findPageByScope(@Param("scopeType") String scopeType,
+                                                     @Param("scopeId") Long scopeId, Pageable pageable);
+
+    /** スコープの指定状態の申請の 1 ページ分（created_at DESC, id DESC の安定した並び。CMP-261010-1127 AC-22）。 */
+    @Query("SELECT a FROM SupporterApplicationEntity a WHERE a.scopeType = :scopeType AND a.scopeId = :scopeId "
+            + "AND a.status = :status ORDER BY a.createdAt DESC, a.id DESC")
+    List<SupporterApplicationEntity> findPageByScopeAndStatus(@Param("scopeType") String scopeType,
+                                                              @Param("scopeId") Long scopeId,
+                                                              @Param("status") SupporterApplicationStatus status,
+                                                              Pageable pageable);
+
+    /** スコープの全申請の件数（全ステータス）。 */
+    long countByScopeTypeAndScopeId(String scopeType, Long scopeId);
 
     /** ユーザーのPEND申請を取得 */
     Optional<SupporterApplicationEntity> findByScopeTypeAndScopeIdAndUserIdAndStatus(
@@ -36,6 +53,12 @@ public interface SupporterApplicationRepository extends JpaRepository<SupporterA
     /** 申請ID群をスコープ種別・スコープIDで絞って取得 */
     java.util.List<SupporterApplicationEntity> findAllByIdInAndScopeTypeAndScopeId(
             java.util.Collection<Long> ids, String scopeType, Long scopeId);
+
+    /**
+     * スコープとユーザーの申請行がステータスを問わず存在するか（一意制約 {@code uq_supporter_app (scope_type, scope_id, user_id)}
+     * と同じ単位。自己登録が申請を INSERT してよいかの判定に使う）。
+     */
+    boolean existsByScopeTypeAndScopeIdAndUserId(String scopeType, Long scopeId, Long userId);
 
     /** ユーザーがPEND申請中かどうか確認 */
     boolean existsByScopeTypeAndScopeIdAndUserIdAndStatus(

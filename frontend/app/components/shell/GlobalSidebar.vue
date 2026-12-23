@@ -60,7 +60,7 @@ function isItemActive(path: string): boolean {
 
 <template>
   <nav
-    aria-label="グローバルナビゲーション"
+    :aria-label="$t('global_nav.ariaLabel')"
     data-testid="global-sidebar"
     class="flex flex-shrink-0 flex-col overflow-visible border-r border-surface-200 bg-surface-0 transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] dark:border-surface-700 dark:bg-surface-900 motion-reduce:transition-none"
     :class="[

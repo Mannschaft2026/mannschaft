@@ -753,6 +753,27 @@ public class RoleService {
     }
 
     /**
+     * 指定組織の「ADMIN、または指定権限を持つ DEPUTY_ADMIN」のユーザー ID 一覧を返す
+     * （CMP-261207-0834。{@link #getAdminAndPermittedDeputyUserIdsByTeamId} の組織版）。
+     *
+     * <p>ブログの掲載申請の管理者宛通知（ADMIN ＋ {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）の受信者解決用。
+     * {@link #getAdminUserIdsByOrganizationId} は名前に反して ADMIN と DEPUTY_ADMIN を権限で絞らずに返すため使えない。
+     * 所属中の ADMIN と、権限を持つ所属中の DEPUTY_ADMIN（判定は認可の門の組織経路と同一）を合わせる。
+     * 宛先は引数の組織の管理者だけで、配下チーム・他組織の管理者は含まれない。宛先の人数に依らず 2 クエリ。</p>
+     *
+     * @param organizationId 対象組織 ID
+     * @param permissionName 副管理者に要求する権限名（例: {@code "MANAGE_CONTENT"}）
+     * @return 重複のない受信者のユーザー ID 一覧
+     */
+    public List<Long> getAdminAndPermittedDeputyUserIdsByOrganizationId(Long organizationId, String permissionName) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(
+                userRoleRepository.findActiveAdminUserIdsByOrganizationId(organizationId));
+        ids.addAll(userRoleRepository.findDeputyAdminUserIdsByOrganizationIdAndPermission(organizationId,
+                permissionName));
+        return new ArrayList<>(ids);
+    }
+
+    /**
      * 指定チームで指定ロールを持つユーザー ID 一覧を返す。
      *
      * <p>Issue #2834 / CMP-056 第1群ロットB で追加。{@code social} ドメインの通知配送リスナー

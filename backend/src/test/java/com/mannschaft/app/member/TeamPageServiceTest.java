@@ -59,6 +59,79 @@ class TeamPageServiceTest {
     private static final Long ACTOR_ID = 999L;
 
     @Nested
+    @DisplayName("CMP-260926-0030: 組織の下書き閲覧")
+    class OrganizationDraftAuthorization {
+        private final Pageable pageable = PageRequest.of(0, 10);
+
+        private void 副管理者(boolean authorized) {
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(true);
+            given(accessControlService.hasPermission(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT"))
+                    .willReturn(authorized);
+        }
+
+        @Test
+        @DisplayName("権限なし副管理者の一覧には公開済みだけが含まれる")
+        void 副管理者_権限なし_一覧から下書き除外() {
+            副管理者(false);
+            given(pageRepository.findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            service.listPages(ACTOR_ID, null, ORG_ID, pageable);
+
+            verify(pageRepository).findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable);
+            verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
+        }
+
+        @Test
+        @DisplayName("権限あり副管理者は下書きも一覧できる")
+        void 副管理者_権限あり_一覧に下書き() {
+            副管理者(true);
+            given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of()));
+
+            service.listPages(ACTOR_ID, null, ORG_ID, pageable);
+
+            verify(pageRepository).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
+        }
+
+        @Test
+        @DisplayName("権限なし副管理者の下書き詳細は不在と同じ応答")
+        void 副管理者_権限なし_詳細404() {
+            副管理者(false);
+            TeamPageEntity entity = TeamPageEntity.builder().organizationId(ORG_ID)
+                    .title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
+            given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
+            verify(sectionRepository, never()).findByTeamPageIdOrderBySortOrder(anyLong());
+            verify(profileRepository, never()).findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(anyLong());
+        }
+
+        @Test
+        @DisplayName("権限あり副管理者は下書き詳細を閲覧できる")
+        void 副管理者_権限あり_詳細閲覧可() {
+            副管理者(true);
+            TeamPageEntity entity = TeamPageEntity.builder().organizationId(ORG_ID)
+                    .title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
+            given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
+            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
+            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
+            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
+            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
+            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
+                    new TeamPageResponse(1L, null, ORG_ID, "下書き", "draft-page", "YEARLY", null,
+                            null, null, "MEMBERS_ONLY", "DRAFT", false, 0, null, null, null, null, null));
+
+            assertThat(service.getPage(ACTOR_ID, 1L).getSlug()).isEqualTo("draft-page");
+        }
+    }
+
+    @Nested
     @DisplayName("createPage")
     class CreatePage {
 
@@ -165,6 +238,7 @@ class TeamPageServiceTest {
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
             given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
             given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
@@ -342,8 +416,7 @@ class TeamPageServiceTest {
             // assertViewable の SYSTEM_ADMIN バイパスと揃えて下書きを閲覧可としていたが、新方針では
             // 運営アカウントも通常の判定（管理者か・会員か）を受け、所属が無いので不在と同じ 404 になる。
             TeamPageEntity entity = TeamPageEntity.builder()
-                    .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY)
-                    .build(); // status デフォルト DRAFT
+                    .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
@@ -432,6 +505,7 @@ class TeamPageServiceTest {
         void 組織_管理者_下書き含む全件() {
             Pageable pageable = PageRequest.of(0, 10);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.isAdmin(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
             Page<TeamPageEntity> emptyPage = new PageImpl<>(List.of());
             given(pageRepository.findByOrganizationIdOrderBySortOrder(ORG_ID, pageable)).willReturn(emptyPage);
 
@@ -462,6 +536,7 @@ class TeamPageServiceTest {
             verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(anyLong(), any());
             verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
+
     }
 
     @Nested

@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.i18n;
 
+import org.springframework.modulith.NamedInterface;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.cache.BoundedTtlCache;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +24,7 @@ import java.util.Set;
  * 参照時の期限切れ回収）に置き換えてある。上限は {@code mannschaft.cache.user-locale.max-entries} で変更できる。</p>
  */
 @Service
+@NamedInterface("user-locale")
 public class UserLocaleCache {
 
     private final UserRepository userRepository;

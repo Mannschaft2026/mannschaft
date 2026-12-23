@@ -172,6 +172,8 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         assertThat(accessControlService.hasRoleOrAbove(supId, orgAId, "ORGANIZATION", "MEMBER")).isFalse();
         assertThat(accessControlService.hasRoleOrAbove(memId, orgAId, "ORGANIZATION", "MEMBER")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(depId, orgAId, "ORGANIZATION")).isTrue();
+        // この fixture は権限グループを割り当てていない。副管理者の実効権限はグループから解決される。
+        assertThat(accessControlService.hasPermission(depId, orgAId, "ORGANIZATION", "MANAGE_CONTENT")).isFalse();
         assertThat(accessControlService.isAdminOrAbove(admId, orgAId, "ORGANIZATION")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(admId, orgBId, "ORGANIZATION")).isFalse();
     }
@@ -458,26 +460,26 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10 DEP V1 DRAFT: 200")
-        void AC10_DEP_V1_200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V1 年度下書き: 404")
+        void AC10_DEP_V1_権限なし404() throws Exception {
             setAuth(depId);
-            getPage(drAId).andExpect(status().isOk());
+            getPage(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V3 DRAFT: 200・非表示込みの全件（2件）")
-        void AC10_DEP_V3_全件() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V3 年度下書き: 404")
+        void AC10_DEP_V3_権限なし404() throws Exception {
             setAuth(depId);
-            listProfiles(drAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+            listProfiles(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V4 DRAFT: 非表示も 200")
-        void AC10_DEP_V4_非表示200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V4 年度下書き: 404")
+        void AC10_DEP_V4_権限なし404() throws Exception {
             setAuth(depId);
-            getProfile(hidDrId).andExpect(status().isOk());
+            getProfile(hidDrId).andExpect(status().isNotFound());
         }
+
     }
 
     @Nested
@@ -830,25 +832,25 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'ORGV', 'テスト', 'ORGV テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'ORGV', 'テスト', 'ORGV テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {

@@ -1,14 +1,11 @@
 package com.mannschaft.app.shiftbudget.listener;
 
-import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
-import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
-import com.mannschaft.app.shift.event.ShiftUnarchivedEvent;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
@@ -18,6 +15,7 @@ import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetLockSetChangedException;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublicationAllocationResolver;
 import com.mannschaft.app.shiftbudget.service.ShiftRecordOutcome;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetFailedEventService;
 import com.mannschaft.app.shiftbudget.event.ShiftBudgetHourlyRateMissingEvent;
@@ -25,10 +23,7 @@ import com.mannschaft.app.shiftbudget.service.ThresholdAlertEvaluationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -41,9 +36,7 @@ import java.util.TreeSet;
 /**
  * F08.7 シフト公開→消化記録 hook（Phase 9-β / 設計書 §11.1）。
  *
- * <p>{@link ShiftPublishedEvent} を {@code AFTER_COMMIT} で購読し、
- * 当該シフトの全 (slot × assigned_user_ids) 組み合わせに対して
- * {@code shift_budget_consumptions} を PLANNED で記録する。</p>
+ * <p>従来の同期計上。公開とアーカイブ解除の確実配信は {@link ShiftBudgetPublicationListener} が受け取る。</p>
  *
  * <p><strong>方針</strong>:</p>
  * <ul>
@@ -81,42 +74,6 @@ public class ShiftBudgetConsumptionRecordListener {
      * （CMP-056 / Issue #2990 の正規形。配送 Runner を業務側から直接呼ばない）。</p>
      */
     private final ApplicationEventPublisher eventPublisher;
-
-    /**
-     * CMP-261203-1211 PR-2: アーカイブ解除（ARCHIVED → PUBLISHED）で、公開時と同じ計上をやり直す。
-     *
-     * <p>アーカイブで取り消された消化（{@code ShiftBudgetConsumptionCancelListener}）を、解除で進めた新しい公開世代で
-     * 計上し直す。公開時の非同期入口 {@link #handleShiftPublished} と同じく、同期本体 {@link #onShiftPublished}
-     * （同じ解決・同じ時給の扱い・同じ失敗の記録・締め中の遅延／締め済みのスキップ）へ、解除のイベントから同じ 4 つの値
-     * （シフト表・チーム・操作者・公開世代）を渡して委譲する。締め期間に当たる分の扱いは公開時と同一で、
-     * 締め処理中なら遅延（DEFERRED。遅延再実行が同じ世代で同期本体を呼び直す）、締め済みなら記録しない正常スキップとなる。
-     * 本体の集計結果（{@link ShiftRecordOutcome}）は公開時の非同期入口と同じく使わない。</p>
-     *
-     * <p>二重計上にならないのは、{@code recordSingleConsumption} が「同じ (slot, user) に同じ世代の PLANNED があれば
-     * 記録しない」冪等で、親行ロックの下で現在の公開世代・PUBLISHED かを確かめるため（イベントが重複しても、解除の後に
-     * 再アーカイブされても計上しない）。{@code publishedAt} は本体が使わない（通知の冪等キー用）ので null を渡す。
-     * 本メソッドは {@code ShiftPublishedEvent} を発行しない（公開通知は出さない）。</p>
-     */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "殿の裁定: 記録と取消は対であり、片方だけ止まれば予算残高が壊れる。対になっているものを別々に扱ってはならず、いずれも常時実行とする")
-    @Async("event-pool")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onShiftUnarchived(ShiftUnarchivedEvent event) {
-        onShiftPublished(new ShiftPublishedEvent(event.getScheduleId(), event.getTeamId(),
-                event.getUnarchivedByUserId(), null, event.getPublicationGeneration()));
-    }
-
-    /**
-     * 通常の非同期入口（公開イベントの AFTER_COMMIT）。同期本体 {@link #onShiftPublished} を呼ぶだけ
-     * （CMP-260909-2152: 遅延再実行が同じ記録を同期で実行できるよう、非同期の注釈と本体を分けた）。
-     */
-    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "殿の裁定: 記録と取消は対であり、片方だけ止まれば予算残高が壊れる。対になっているものを別々に扱ってはならず、いずれも常時実行とする")
-    @Async("event-pool")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handleShiftPublished(ShiftPublishedEvent event) {
-        onShiftPublished(event);
-    }
 
     /**
      * 同期本体。各 (slot, user) の結果を {@link ShiftRecordOutcome} に集計して返す（遅延再実行が REPLAYED／REDEFERRED／失敗を決める）。
@@ -548,35 +505,8 @@ public class ShiftBudgetConsumptionRecordListener {
         }
     }
 
-    /**
-     * スロット日付に該当する allocation を、計上先の組織から解決する（F01.2.1 §9.2 #14）。
-     *
-     * <ol>
-     *   <li>チーム個別の割当（{@code team_id = T}）を持ち、T が ACTIVE 加盟している組織。作成時に
-     *       重なる期間は 1 組織に限られるので通常 1 件。複数なら決められないのでスキップ</li>
-     *   <li>無ければ、T が ACTIVE 加盟している組織のうち、組織全体割当（{@code team_id IS NULL}）を持つ組織。
-     *       ちょうど 1 件のときだけ採用する。複数の親が組織全体割当を持つ場合は計上先を決められないため、
-     *       任意の 1 件に計上せずスキップする</li>
-     * </ol>
-     */
     private Optional<ShiftBudgetAllocationEntity> resolveAllocationForSlot(Long teamId, java.time.LocalDate slotDate) {
-        List<Long> teamScopeOrgIds = allocationRepository
-                .findOrganizationIdsWithTeamAllocationContaining(teamId, slotDate);
-        if (teamScopeOrgIds.size() > 1) {
-            log.error("F08.7 hook: 同じチーム・日付に複数の組織が割当を持つ（重複禁止の破れ）。計上しない: "
-                    + "teamId={}, slotDate={}, organizationIds={}", teamId, slotDate, teamScopeOrgIds);
-            return Optional.empty();
-        }
-        if (teamScopeOrgIds.size() == 1) {
-            return allocationRepository.findContainingPeriod(
-                    teamScopeOrgIds.get(0), teamId, slotDate);
-        }
-        List<Long> orgWideOrgIds = allocationRepository
-                .findOrganizationIdsWithOrgWideAllocationContaining(teamId, slotDate);
-        if (orgWideOrgIds.size() == 1) {
-            return allocationRepository.findContainingPeriod(orgWideOrgIds.get(0), null, slotDate);
-        }
-        return Optional.empty();
+        return ShiftBudgetPublicationAllocationResolver.resolve(allocationRepository, teamId, slotDate);
     }
 
     /**

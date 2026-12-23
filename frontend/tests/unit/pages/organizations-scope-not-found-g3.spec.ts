@@ -12,7 +12,7 @@ import { useScopeNotFound } from '~/composables/useScopeNotFound'
  *
  *   SNF-G3-1 主 API が 403 → notFound を立て、エラートーストを出さない
  *   SNF-G3-2 主 API が 404 → 同上
- *   SNF-G3-3 主 API が 500 → 従来どおりエラートーストを出し、notFound は立てない
+ *   SNF-G3-3 主 API が 500 → 従来どおりエラー通知（トースト or useApi 一元通知）で、notFound は立てない
  */
 
 const mocks = vi.hoisted(() => ({
@@ -37,7 +37,12 @@ mockNuxtImport('useTournamentApi', () => () => ({ getTournaments: mocks.getTourn
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: ref(false),
   isAdminOrDeputy: ref(false),
-  loadPermissions: vi.fn(),
+  canCreateVoteSession: ref(false),
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+}))
+// 投票一覧は VotingSessionList/useVotingSessions 経由。主 API（getSessions）の前に組織の numericId を引く
+mockNuxtImport('useOrganizationApi', () => () => ({
+  getOrganization: vi.fn().mockResolvedValue({ data: { numericId: 1 } }),
 }))
 mockNuxtImport('useNotification', () => () => ({
   success: vi.fn(),
@@ -56,18 +61,20 @@ async function flush() {
 }
 
 const CASES = [
-  { label: 'analytics', page: AnalyticsPage, api: () => mocks.getAnalytics },
-  { label: 'audit-logs', page: AuditLogsPage, api: () => mocks.listByOrg },
-  { label: 'voting', page: VotingPage, api: () => mocks.getSessions },
-  { label: 'annual-plan', page: AnnualPlanPage, api: () => mocks.getAnnualView },
-  { label: 'tournaments/index', page: TournamentsPage, api: () => mocks.getTournaments },
+  { label: 'analytics', page: AnalyticsPage, api: () => mocks.getAnalytics, toastOn5xx: 1 },
+  { label: 'audit-logs', page: AuditLogsPage, api: () => mocks.listByOrg, toastOn5xx: 1 },
+  // 投票は useVotingSessions の handleApiError 経由。5xx のトーストは useApi の onResponseError が一元的に出す
+  // （CMP-261125-1951）ため、画面側からは出さずエラー表示（DashboardErrorState）にする
+  { label: 'voting', page: VotingPage, api: () => mocks.getSessions, toastOn5xx: 0 },
+  { label: 'annual-plan', page: AnnualPlanPage, api: () => mocks.getAnnualView, toastOn5xx: 1 },
+  { label: 'tournaments/index', page: TournamentsPage, api: () => mocks.getTournaments, toastOn5xx: 1 },
 ] as const
 
 beforeEach(() => {
   for (const fn of Object.values(mocks)) fn.mockReset()
 })
 
-for (const { label, page, api } of CASES) {
+for (const { label, page, api, toastOn5xx } of CASES) {
   describe(`pages/organizations/[slug]/${label}.vue — 非所属・権限なし（CMP-261125-1108）`, () => {
     for (const status of [403, 404] as const) {
       it(`SNF-G3-${status === 403 ? 1 : 2}: 主 API が ${status} なら notFound を立て、エラートーストを出さない`, async () => {
@@ -88,7 +95,7 @@ for (const { label, page, api } of CASES) {
       const wrapper = await mountSuspended(page, { global: { stubs: { ClientOnly: true } } })
       await flush()
 
-      expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+      expect(mocks.notifyError).toHaveBeenCalledTimes(toastOn5xx)
       expect(useScopeNotFound().notFound.value).toBe(false)
       wrapper.unmount()
     })

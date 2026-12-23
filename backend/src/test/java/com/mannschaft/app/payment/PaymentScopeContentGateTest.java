@@ -231,12 +231,12 @@ class PaymentScopeContentGateTest {
         }
 
         @Test
-        @DisplayName("R-payment-9 支払い明細 CSV: 項目の存在・帰属の確認の後に上限を判定し、越えるなら CSV を生成しない")
+        @DisplayName("R-payment-9 支払い明細 CSV: 上限を項目を探すより前に判定し、越えるなら項目を探さず CSV も生成しない（実在を推測させない）")
         void exportCsv() {
             capDenies();
             assertThatThrownBy(() -> exportController.exportPaymentsCsv(TEAM_ID, ITEM_ID))
                     .isInstanceOf(BusinessException.class);
-            verify(paymentItemService).findByIdAndTeamIdOrThrow(ITEM_ID, TEAM_ID);
+            verify(paymentItemService, Mockito.never()).findByIdAndTeamIdOrThrow(ITEM_ID, TEAM_ID);
             verifyNoInteractions(paymentCsvExportService);
         }
 
@@ -248,7 +248,6 @@ class PaymentScopeContentGateTest {
             assertThatThrownBy(() -> exportController.exportPaymentsCsv(TEAM_ID, ITEM_ID))
                     .isInstanceOf(BusinessException.class);
             verifyNoInteractions(paymentCsvExportService);
-            verifyNoInteractions(teamContentCapGuard);
         }
 
         @Test

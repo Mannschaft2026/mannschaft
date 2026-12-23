@@ -21,12 +21,20 @@ import java.util.UUID;
 @Repository
 public interface ShiftBudgetMonthlyCloseEventRepository extends JpaRepository<ShiftBudgetMonthlyCloseEventEntity, UUID> {
 
+    /** 割当の、指定の状態・由来の締めイベントの件数（同じ割当に印の無い旧締めが複数あるかの判定。Codex r7 P1）。 */
+    long countByAllocationIdAndStateAndOrigin(Long allocationId, ShiftBudgetCloseEventState state,
+                                              com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin origin);
+
     /** 割当×期間キーの有効イベント（ABORTED 以外）を {@code FOR UPDATE} で取る（Prepare・ensureCloseEvent 用）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM ShiftBudgetMonthlyCloseEventEntity e WHERE e.allocationId = :allocationId "
             + "AND e.targetMonth = :targetMonth AND e.state <> com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState.ABORTED")
     Optional<ShiftBudgetMonthlyCloseEventEntity> findActiveForUpdate(@Param("allocationId") Long allocationId,
                                                                     @Param("targetMonth") String targetMonth);
+
+    /** 割当×期間キーの指定状態のイベント（ロックなし。月次締め後の訂正が CLOSED の締めを引く。CMP-260909-2152 β）。 */
+    Optional<ShiftBudgetMonthlyCloseEventEntity> findByAllocationIdAndTargetMonthAndState(Long allocationId, String targetMonth,
+                                                                                    ShiftBudgetCloseEventState state);
 
     /** イベントを {@code FOR UPDATE} で取る（Commit・Abort 用）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

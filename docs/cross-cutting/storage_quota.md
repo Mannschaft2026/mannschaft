@@ -280,9 +280,9 @@ organizations / teams / users (1) ──── (0..1) storage_subscriptions [sco
 4. アップロード許可の場合:
    a. R2 S3 互換 API で Presigned URL を発行 / ファイル受信を続行
    b. アップロード完了後（動画の場合は HeadObject で R2 上の実在を確認してから）:
-      - storage_subscriptions.used_bytes をアトミック更新（+file_size）
-      - storage_subscriptions.file_count をアトミック更新（+1）
-      - storage_usage_logs に INSERT（action = UPLOAD）
+      - 契約行をロック（SELECT … FOR UPDATE ＋ ロック付きの読み直し）し、**ロック後の値で 3 の判定をもう一度行ってから**
+        used_bytes（+file_size）・file_count（+1）を更新し、storage_usage_logs に INSERT（action = UPLOAD）
+        （判定と加算を 1 回で行う。下記「確定時の上限判定」）
 5. 通知チェック（アップロード後に非同期実行）:
    a. 使用率 = used_bytes / included_bytes × 100 を計算
    b. 閾値判定（80% / 90% / 100%）:
@@ -295,6 +295,38 @@ organizations / teams / users (1) ──── (0..1) storage_subscriptions [sco
    c. 使用率が閾値を下回った場合（ファイル削除後）:
       - last_notified_threshold をリセット（次回超過時に再通知可能に）
 ```
+
+### 確定時の上限判定とロック順序（CMP-261217-0206）
+
+- **presign 前の `checkQuota` は目安**。ロックを取らない読み取りなので、並行するアップロードの加算を見落とし得る。上限の判定は、
+  確定時に `recordUploadWithinQuota`（単発・Long ID）／`recordUuidUploadWithinQuota`（UUID）／`recordUploadsWithinQuota`
+  （同じ取引・同じスコープの複数件を 1 回で）が、契約行のロック後の最新値で行う。超過は `StorageQuotaExceededException`
+  （`STORAGE_QUOTA_001`・409）で、取引ごと巻き戻る。呼び出し元ごとの応答は次のとおり。
+  - ブログの画像・動画: `CMS_023`（409）／ブログ複製: `STORAGE_QUOTA_001`（409）のまま
+  - スケジュールの画像・動画、タイムラインの添付: 409（既存の文言）
+  - 共有ファイルの作成・版の追加: `FILE_SHARING_016`（409）
+- **ロック中に外部（R2）を呼ばない**。画像の確定は R2 の HeadObject・サイズ確認の後でロックを取る。動画は multipart の開始の後で
+  ロックを取り、超過で巻き戻ったときは multipart の補償（abort、失敗したら補償台帳 `multipart_abort_cleanups`）が働く。
+  ブログ複製は「行を全件保存 → 一括の within-quota を 1 回 → R2 の複製」の順で、超過なら R2 に触れない。
+- **ロック順序は「親コンテンツの行 → 契約行」**。共有ファイルは次の順で取る（フォルダ削除と作成、ファイル削除と版の追加が
+  循環待ちにならない）。
+  - ファイル作成: フォルダ行 FOR SHARE（削除済みなら `FOLDER_NOT_FOUND`）→ ファイル・版の INSERT → ACL claim → 契約行
+  - 版の追加: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE（削除済みなら `FILE_NOT_FOUND`）→ 版の INSERT → 契約行
+  - ファイル削除: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE → 全版をロック付きで読んで ACL を解放 → 論理削除 → 契約行
+  - フォルダ削除: 部分木の全フォルダ行を id 昇順で FOR UPDATE → 配下のファイルをロック付きで読む（待つ間にコミットされた
+    ファイルも消して減算する。各ファイルの全版もロック付きで読んで ACL を解放する）→ 契約行 → フォルダの論理削除
+  - 削除の版の一覧は、素の SELECT ではなくロックを掛けた読み取りで取る。REPEATABLE READ の素の SELECT はロック待ちの前の
+    スナップショットを読むので、待つ間にコミットされた版の ACL が CLAIMED のまま残る。
+  - 版の追加・ファイル削除は、ロック後に読み直したファイルがロックしたフォルダにまだ属しているかを確かめる。待つ間に
+    フォルダの移動がコミットされていたら、409 `COMMON_003`（楽観ロックの競合と同じ応答）で中止する。移動元のフォルダで
+    ACL・容量を扱わない。照合は移動元のフォルダでの書き込みの認可の**後**に行う（移動元を閲覧できない人には、移動と
+    競合しても存在しない ID と同じ 404 を返し、ファイルの存在を明かさない）。
+- **契約の自動作成の競合**: 契約が無いスコープに同時に初回の加算が来ても、`INSERT … ON DUPLICATE KEY UPDATE id = id` の後に
+  ロック付きで読み直すので、一意制約違反を呼び出し元に漏らさず、両方の加算が 1 行に入る。
+- **桁あふれ**: 使用量・加算の合計が long を超える場合は計上せず拒否する（`Math.addExact`）。
+- **確定時に上限を判定しない経路（別件）**: 写真（ギャラリー）・掲示板の添付・チャットの添付・時間割メモの添付は、確定時は
+  ロック後の値で加算する（加算は失われない）が、上限の判定は presign 前の目安だけで、確定時には判定しない（CMP-261218-1631）。
+  これらの経路は、番人 `StorageQuotaUncheckedUploadCallerArchTest` の許可リストに載っている。新しい経路は within-quota を呼ぶこと。
 
 ### 各機能からの呼び出しパターン
 
@@ -314,6 +346,14 @@ public class StorageQuotaService {
     public void recordUpload(ScopeType scopeType, Long scopeId,
                              long fileSizeBytes, FeatureType featureType,
                              String referenceType, Long referenceId, Long actorId);
+
+    /**
+     * 契約行をロックしてから判定し、複数ファイルの使用量をまとめて加算する（CMP-261207-0834。ブログ掲載申請の画像複製）。
+     * 判定と加算が同じ行ロックの中にあるので、並行する加算と合わせて上限を超えない。契約の取得とロックはファイル数に
+     * よらず 1 回、使用量ログだけファイルごとに 1 行。上限の判定は checkQuota と同じ。
+     */
+    public void recordUploadsWithinQuota(ScopeType scopeType, Long scopeId, List<UploadUsage> uploads,
+                                         FeatureType featureType, String referenceType, Long actorId);
 
     /**
      * ファイル削除後の使用量減算。

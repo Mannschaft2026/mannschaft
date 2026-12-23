@@ -1,29 +1,20 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
-import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
-import com.mannschaft.app.shiftbudget.ShiftBudgetFeatureService;
 import com.mannschaft.app.shiftbudget.UuidBytes;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetRecordDeferralEntity;
-import com.mannschaft.app.shiftbudget.listener.ShiftBudgetConsumptionRecordListener;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
-import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetMonthlyCloseEventRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRateQueryRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetRecordDeferralRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublishedDeferralExecutionService.ClaimedDeferral;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
-import java.time.Clock;
-import java.time.LocalDateTime;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -49,39 +40,30 @@ public class ShiftBudgetRecordDeferralService {
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
     private final ShiftBudgetConsumptionService consumptionService;
     private final ShiftBudgetLockStepHooks hooks;
-    private final ObjectProvider<ShiftBudgetConsumptionRecordListener> recordListenerProvider;
+    private final ShiftBudgetPublishedDeferralExecutionService publishedReplay;
     private final ShiftBudgetFailedEventService failedEventService;
     private final ShiftBudgetMonthlyCloseEventRepository eventRepository;
     private final ShiftBudgetAllocationRepository allocationRepository;
-    private final ShiftBudgetConsumptionRepository consumptionRepository;
-    private final ShiftBudgetFeatureService featureService;
     private final ShiftBudgetCancellationAuditService cancellationAuditService;
-    private final Clock wallClock;
 
     public ShiftBudgetRecordDeferralService(ShiftBudgetRecordDeferralRepository deferralRepository,
                                             ShiftBudgetRateQueryRepository rateQueryRepository,
                                             ShiftBudgetConsumptionService consumptionService,
                                             ShiftBudgetLockStepHooks hooks,
-                                            ObjectProvider<ShiftBudgetConsumptionRecordListener> recordListenerProvider,
+                                            ShiftBudgetPublishedDeferralExecutionService publishedReplay,
                                             ShiftBudgetFailedEventService failedEventService,
                                             ShiftBudgetMonthlyCloseEventRepository eventRepository,
                                             ShiftBudgetAllocationRepository allocationRepository,
-                                            ShiftBudgetConsumptionRepository consumptionRepository,
-                                            ShiftBudgetFeatureService featureService,
-                                            ShiftBudgetCancellationAuditService cancellationAuditService,
-                                            @Qualifier("wallClock") Clock wallClock) {
+                                            ShiftBudgetCancellationAuditService cancellationAuditService) {
         this.deferralRepository = deferralRepository;
         this.rateQueryRepository = rateQueryRepository;
         this.consumptionService = consumptionService;
         this.hooks = hooks;
-        this.recordListenerProvider = recordListenerProvider;
+        this.publishedReplay = publishedReplay;
         this.failedEventService = failedEventService;
         this.eventRepository = eventRepository;
         this.allocationRepository = allocationRepository;
-        this.consumptionRepository = consumptionRepository;
-        this.featureService = featureService;
         this.cancellationAuditService = cancellationAuditService;
-        this.wallClock = wallClock;
     }
 
     /** 確保 → 再実行 → 確定。確保できなければ {@link ReplayOutcome#NOT_CLAIMED}、確定が0行なら {@link ReplayOutcome#DISCARDED}。 */
@@ -107,42 +89,21 @@ public class ShiftBudgetRecordDeferralService {
             // 読んだ後に再公開されても、新世代の行には触れず（取消）、古い世代の記録は不受理になる（記録）ので安全側に倒れる
             long generation = basics.isEmpty() || basics.get(0)[3] == null ? 0L : ((Number) basics.get(0)[3]).longValue();
             Long teamId = basics.isEmpty() || basics.get(0)[0] == null ? null : ((Number) basics.get(0)[0]).longValue();
-            int deferred = 0;
-            boolean failed = false;
-            String failureText = null;
+            var claimed = new ClaimedDeferral(deferralId, shiftId, deferral.getCreatedAt());
             if (published) {
-                // 整合取消は再公開の掃除と同じく機能有効組織の行に限る（CMP-260909-2152 r13 P1）。機能 OFF 組織の旧世代 PLANNED を
-                // 取り消すと、後続の公開リスナーは OFF 組織に再計上しないため残高だけが減る
-                Set<Long> enabledOrganizations = enabledOrganizationsOf(shiftId);
-                if (!enabledOrganizations.isEmpty()) {
-                    ShiftBudgetConsumptionService.CancelOutcome reconciled =
-                            consumptionService.cancelForShiftInOrganizations(shiftId, generation, enabledOrganizations);
-                    deferred += reconciled.deferred();
-                    auditCancellation(deferralId, shiftId, teamId, reconciled);
-                }
-                if (!extendLease(deferralId, owner)) {
-                    return ReplayOutcome.DISCARDED;
-                }
-                ShiftRecordOutcome outcome = recordListenerProvider.getObject()
-                        .onShiftPublished(new ShiftPublishedEvent(shiftId, teamId, null, LocalDateTime.now(wallClock), generation));
-                deferred += outcome.deferred();
-                if (outcome.failed() > 0) {
-                    failed = true;
-                    failureText = "記録の再実行で失敗: " + outcome.failures();
-                }
-            } else {
-                hooks.beforeReplayCancelTx(deferralId, shiftId);
-                ShiftBudgetConsumptionService.CancelOutcome cancelled = consumptionService.cancelForShift(shiftId, generation);
-                deferred += cancelled.deferred();
-                auditCancellation(deferralId, shiftId, teamId, cancelled);
+                return publishedReplay.replayClaimed(claimed, owner);
             }
-
-            if (failed) {
-                deferralRepository.releaseWithError(id, owner, truncate(failureText));
-                recordReplayFailure(deferral, failureText);
-                return ReplayOutcome.FAILED;
+            if (!publishedReplay.settleNonPublishedBinding(claimed, owner, teamId) || !extendLease(deferralId, owner)) {
+                return ReplayOutcome.DISCARDED;
             }
-            ShiftBudgetDeferralState state = deferred > 0 ? ShiftBudgetDeferralState.REDEFERRED : ShiftBudgetDeferralState.REPLAYED;
+            hooks.beforeReplayCancelTx(deferralId, shiftId);
+            ShiftBudgetConsumptionService.CancelOutcome cancelled = consumptionService.cancelForShift(shiftId, generation);
+            auditCancellation(deferralId, shiftId, teamId, cancelled);
+            if (!extendLease(deferralId, owner)) {
+                return ReplayOutcome.DISCARDED;
+            }
+            ShiftBudgetDeferralState state = cancelled.deferred() > 0
+                    ? ShiftBudgetDeferralState.REDEFERRED : ShiftBudgetDeferralState.REPLAYED;
             if (deferralRepository.resolve(id, owner, state.name()) != 1) {
                 log.warn("F08.7 遅延記録: 確定が0行（所有喪失）のため結果を破棄: id={}, owner={}", deferralId, owner);
                 return ReplayOutcome.DISCARDED;
@@ -152,26 +113,15 @@ public class ShiftBudgetRecordDeferralService {
             String text = e.getClass().getSimpleName() + ": " + e.getMessage();
             log.error("F08.7 遅延記録: 再実行に失敗（PENDING のまま残し回収バッチに任せる）: id={}", deferralId, e);
             try {
-                deferralRepository.releaseWithError(id, owner, truncate(text));
+                if (deferralRepository.releaseWithError(id, owner, truncate(text)) != 1) {
+                    return ReplayOutcome.DISCARDED;
+                }
                 deferralRepository.findById(deferralId).ifPresent(d -> recordReplayFailure(d, text));
             } catch (Exception releaseEx) {
                 log.error("F08.7 遅延記録: 失敗の記録・所有解除に失敗: id={}", deferralId, releaseEx);
             }
             return ReplayOutcome.FAILED;
         }
-    }
-
-    /** シフトの生存消化（PLANNED／CONFIRMED）の計上先組織のうち、機能フラグが有効な組織。 */
-    private Set<Long> enabledOrganizationsOf(Long shiftId) {
-        Set<Long> enabled = new LinkedHashSet<>();
-        Set<Long> seen = new LinkedHashSet<>();
-        for (ShiftBudgetConsumptionRepository.PlannedAllocationRow row : consumptionRepository.findLiveAllocationRowsByShiftId(shiftId)) {
-            Long organizationId = row.getOrganizationId();
-            if (organizationId != null && seen.add(organizationId) && featureService.isEnabled(organizationId)) {
-                enabled.add(organizationId);
-            }
-        }
-        return enabled;
     }
 
     /**

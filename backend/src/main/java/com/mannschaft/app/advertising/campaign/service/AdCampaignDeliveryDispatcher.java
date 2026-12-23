@@ -5,7 +5,8 @@ import com.mannschaft.app.advertising.campaign.entity.AdMessagingCampaignChannel
 import com.mannschaft.app.advertising.campaign.entity.UserAdPreference;
 import com.mannschaft.app.advertising.campaign.enums.AdChannelType;
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignChannelRepository;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
+import com.mannschaft.app.common.i18n.UserLocaleCache;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,8 @@ import java.util.Map;
  *
  * <p>ユーザー 1 人ごとに以下を実行する:</p>
  * <ol>
+ *   <li>{@link AdAgeEligibilityService#isEligible} で18歳以上と確定できない利用者をスキップ
+ *       （FreqCap・claim は消費しない。CMP-261216-1823）</li>
  *   <li>{@link UserAdPreferenceService#getOrCreateEntityForUser} で受信設定を取得</li>
  *   <li>{@code blocked_advertiser_account_ids} 判定（命中ならスキップ）</li>
  *   <li>{@link AdFrequencyCapService#tryConsume} でフリークエンシーキャップ判定
@@ -56,18 +59,22 @@ public class AdCampaignDeliveryDispatcher {
     private final AdFrequencyCapService frequencyCapService;
     private final AdCampaignDeliveryClaimService claimService;
     private final AdMessagingCampaignChannelRepository channelRepository;
-    private final UserRepository userRepository;
+    private final UserLocaleCache userLocaleCache;
     private final AdAnnouncementChannelService announcementChannelService;
     private final AdEmailChannelService emailChannelService;
     private final AdPushChannelService pushChannelService;
     private final AdBannerChannelService bannerChannelService;
+    private final AdAgeEligibilityService adAgeEligibilityService;
 
     /**
      * 1 ユーザーへの配信処理を実行する。
      *
-     * <p>REQUIRES_NEW なので呼び出し元のトランザクションから独立。
-     * 例外はキャッチして {@link AdDeliveryOutcome#SKIPPED} を返し、
-     * 上位ワーカーが次ユーザーに進めるようにする。</p>
+     * <p>REQUIRES_NEW なので呼び出し元のトランザクションから独立。</p>
+     *
+     * <p>年齢判定（{@link AdAgeEligibilityService#isEligible}）は例外を捕捉しない。生年月日を復号できない
+     * 利用者は例外にならず年齢不明として {@link AdDeliveryOutcome#SKIPPED} になるが、DB 例外などは
+     * 呼び出し元へ伝播する。この時点では受信設定・FreqCap・claim のいずれにも触れていないので、
+     * 中途半端なデータは残らない。受信設定の取得と FreqCap 判定の例外は捕捉して非配信を返す。</p>
      *
      * <p>DB claim（{@link AdCampaignDeliveryClaimService#tryClaim}）確保後は、その claim 行が
      * 別の {@code REQUIRES_NEW} トランザクションで既にコミットされているため、この
@@ -86,6 +93,13 @@ public class AdCampaignDeliveryDispatcher {
     public AdDeliveryOutcome deliverForUser(AdMessagingCampaign campaign, Long userId) {
         if (campaign == null || userId == null) {
             log.warn("AD_DELIVERY_INVALID_ARGS campaign={} userId={}", campaign, userId);
+            return AdDeliveryOutcome.SKIPPED;
+        }
+
+        // 0) 18歳未満・年齢不明には配信しない（受信設定・FreqCap・claim に触れる前に判定する）
+        if (!adAgeEligibilityService.isEligible(userId)) {
+            log.debug("AD_DELIVERY_SKIPPED reason=AGE_INELIGIBLE userId={} campaignId={}",
+                    userId, campaign.getId());
             return AdDeliveryOutcome.SKIPPED;
         }
 
@@ -279,9 +293,8 @@ public class AdCampaignDeliveryDispatcher {
      */
     private String resolveUserLocale(Long userId) {
         try {
-            return userRepository.findLocaleById(userId)
-                    .filter(s -> !s.isBlank())
-                    .orElse("ja");
+            String locale = userLocaleCache.getLocale(userId);
+            return locale.isBlank() ? "ja" : locale;
         } catch (RuntimeException ex) {
             log.debug("locale 取得失敗 userId={} fallback=ja", userId, ex);
             return "ja";

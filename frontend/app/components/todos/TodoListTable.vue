@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { createLatestGuard } from '~/utils/latestRequest'
 import dayjs from 'dayjs'
 
 const props = defineProps<{
@@ -18,6 +19,7 @@ const todoApi = useTodoApi()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
 const { t } = useI18n()
+const { markIfDenied } = useScopeNotFound()
 const { userTimezone } = useDatetime()
 
 /** Wave 1 DTO刷新: ネスト構造 */
@@ -55,6 +57,8 @@ const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
 const selectedTodos = ref<Todo[]>([])
+/** 一覧の取得失敗（null は失敗なし）。denied は共通の「見つかりません」へ任せる 403/404 */
+const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 
 // ソート種別（RECENT=新着順 / PRIORITY=優先度順）
 const sortType = ref<'RECENT' | 'PRIORITY'>('RECENT')
@@ -78,8 +82,14 @@ const priorityOptions = [
   { label: '緊急', value: 'URGENT' },
 ]
 
-async function loadTodos() {
+/** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
+const loadGuard = createLatestGuard()
+
+/** 戻り値は「今回の取得の一覧を画面へ反映したか」。失敗、または古くなって捨てた場合は false */
+async function loadTodos(): Promise<boolean> {
+  const isLatest = loadGuard.next()
   loading.value = true
+  loadFailure.value = null
   try {
     const res = await todoApi.listTodos(props.scopeType, props.scopeId, {
       status: statusFilter.value || undefined,
@@ -88,11 +98,24 @@ async function loadTodos() {
       size: rows.value,
       sort: sortType.value,
     })
+    if (!isLatest()) return false
     todos.value = res.data
     totalRecords.value = res.meta.total
+    return true
   }
-  catch { todos.value = [] }
-  finally { loading.value = false }
+  catch (error) {
+    if (!isLatest()) return false
+    // 古い行・件数・選択を残さない
+    todos.value = []
+    totalRecords.value = 0
+    selectedTodos.value = []
+    // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
+    loadFailure.value = { error, denied: markIfDenied(error) }
+    return false
+  }
+  finally {
+    if (isLatest()) loading.value = false
+  }
 }
 
 async function onStatusChange(
@@ -124,9 +147,14 @@ async function onBulkStatusChange(status: string) {
     else {
       notification.success(t('todo.list.bulkStatusSuccess', { count: changedCount }))
     }
-    await loadTodos()
+    // 選択の絞り込みは再取得の成否に依存させない（変更済みの行を次の一括操作の対象に残さない）
     const skippedIds = new Set(result.skippedLockedIds)
-    selectedTodos.value = todos.value.filter(todo => skippedIds.has(todo.id))
+    selectedTodos.value = selectedTodos.value.filter(todo => skippedIds.has(todo.id))
+    // 反映できたら、選択中の ID（再取得中に選び直した分も含む）を新しい行へ差し替える
+    if (await loadTodos()) {
+      const selectedIds = new Set(selectedTodos.value.map(todo => todo.id))
+      selectedTodos.value = todos.value.filter(todo => selectedIds.has(todo.id))
+    }
   }
   catch { notification.error('一括変更に失敗しました') }
 }
@@ -218,13 +246,22 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
       </div>
     </div>
 
+    <!-- 取得失敗（空表示と区別する） -->
+    <DashboardErrorState
+      v-if="loadFailure && !loadFailure.denied"
+      :error="loadFailure.error"
+      @retry="loadTodos"
+    />
+
     <!-- テーブル -->
     <DataTable
+      v-else-if="!loadFailure"
       v-model:selection="selectedTodos"
       :value="todos"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"
@@ -286,7 +323,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-check-circle" message="TODOはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-check-circle" message="TODOはありません" />
       </template>
     </DataTable>
   </div>

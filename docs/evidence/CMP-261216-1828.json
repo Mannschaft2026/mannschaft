@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1828",
+  "scope": "test-only",
+  "implementation": { "pr": 5884, "sha": "67325273505425264f3bc0501e59edc414b8882a" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "(1) regen-shard-weights.sh は重み表と対応表の両方の生成が成功してから置換し、途中の失敗・中断（シグナルを含む）では既存の両表を保つ",
+      "tests": [{ "name": "RegenWeightsShellTest（成功・対応表の失敗・重み表置換の失敗・置換中の SIGTERM・置換直後の SIGTERM）", "evidence": "backend/scripts/test_regen_shard_context_groups.py" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "(2) 複数の構成キーを持つクラスの load を対応表に載せない",
+      "tests": [{ "name": "ParseAndBuildTest.test_multi_key_class_load_is_not_listed", "evidence": "backend/scripts/test_regen_shard_context_groups.py" }]
+    },
+    {
+      "id": "AC-3",
+      "description": "(3) 対応表のログを重み表と同じ run・attempt のジョブから取り、部分再実行の attempt と不正な来歴行を拒否し、run・head・attempt まで照合する",
+      "tests": [{ "name": "FetchAttemptTest・WeightsAndGroupsSameRunTest・test_cli_rejects_duplicate_runs", "evidence": "backend/scripts/test_regen_shard_context_groups.py" }]
+    }
+  ],
+  "ci": [
+    { "runId": 49764382453, "note": "PR #5884: Backend — CI (PR Check) success（Python unittest・verifyShardCoverage・build-logic を含む）" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5884" },
+    "real": { "status": "not-applicable", "scope": "test-only", "reason": "CI の shard 再生成スクリプトとテスト用リソースだけの変更で、画面・API の挙動を変えない" },
+    "exploratory": { "status": "not-applicable", "scope": "test-only", "reason": "CI の shard 再生成スクリプトとテスト用リソースだけの変更で、利用者の導線を変えない" }
+  },
+  "regressions": []
+}
