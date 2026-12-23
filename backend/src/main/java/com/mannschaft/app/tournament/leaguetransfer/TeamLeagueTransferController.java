@@ -41,9 +41,9 @@ public class TeamLeagueTransferController {
             @PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         // ロール（hasRoleOrAbove）だけで通る在籍を失った MEMBER 以上にも、非公開チーム（MEMBERS_AND_ABOVE）の上限を AND する。
-        // 拒否は従来の閲覧拒否（部外者と同一応答）。SYSTEM_ADMIN は従来どおり（結果を変えない）。
-        if (!scopeContentAccessGate.isSystemAdmin(userId)
-                && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+        // 拒否は従来の閲覧拒否（部外者と同一応答）。
+        // Z-C1: main #5590 の SYSTEM_ADMIN の上限免除は撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用。非所属なら部外者と同一）。
+        if (scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
             throw new BusinessException(TournamentErrorCode.LEAGUE_TRANSFER_VIEW_FORBIDDEN);
         }
         return ResponseEntity.ok(ApiResponse.of(

@@ -560,6 +560,8 @@
       "description": "Hinterlegen Sie den Stundensatz für jedes Mitglied. Schichten von Mitgliedern ohne Stundensatz werden im verbrauchten Schichtbudget nicht berücksichtigt.",
       "missingWarning": "{count} Mitglied(er) haben keinen Stundensatz. Ihre Schichten werden bei Veröffentlichung des Schichtplans nicht im verbrauchten Budget berücksichtigt.",
       "unset": "Nicht festgelegt",
+      "upcoming": "Noch nicht gültig",
+      "upcomingNotice": "Bei {count} Mitglied(ern) gilt der Stundensatz noch nicht. Ein budgetgebundener Schichtplan vor dem Startdatum kann ohne einen am Arbeitstag gültigen Stundensatz nicht veröffentlicht werden.",
       "setButton": "Festlegen",
       "perHour": "{amount} JPY/Std.",
       "saved": "Stundensatz gespeichert",

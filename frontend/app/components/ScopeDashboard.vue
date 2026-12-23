@@ -116,6 +116,12 @@ const visibleWidgets = computed(() => allVisibleWidgets.value.filter(widget =>
   featureVisibility.isVisible(featureForWidget(widget.key)) && !closedLinkWidgetKeys.value.has(widget.key),
 ))
 const ready = computed(() => widgetsReady.value && featureVisibility.ready.value)
+const scopeBlogLink = computed(() => {
+  if (!basePath.value || !ready.value) return undefined
+  if (!visibleWidgets.value.some(widget => widget.key === 'blog')) return undefined
+  return linkTo('blog')
+})
+
 function reorder(from: number, to: number) {
   const source = sortedWidgets.value[from]
   const target = sortedWidgets.value[to]
@@ -322,13 +328,35 @@ function onDragEnd() {
       {{ $t('activity.accessGuideLink') }}
     </GuardedLink>
 
-    <!-- ウィジェット設定ボタン -->
-    <div class="flex justify-end">
+    <div class="flex flex-wrap items-center gap-3">
+      <GuardedLink
+        v-if="scopeBlogLink"
+        :to="scopeBlogLink"
+        class="group block w-full rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:w-64"
+        data-testid="scope-blog-shortcut"
+      >
+        <DashboardWidgetCard :scrollable="false">
+          <div class="flex items-center gap-3">
+            <span
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/20"
+            >
+              <i class="pi pi-book text-xl" aria-hidden="true" />
+            </span>
+            <h3
+              class="min-w-0 flex-1 text-[20px] font-semibold text-surface-700 transition-colors group-hover:text-primary dark:text-surface-200"
+            >
+              {{ $t(scopeType === 'team' ? 'dashboard.scope_blog_link.team' : 'dashboard.scope_blog_link.organization') }}
+            </h3>
+            <i class="pi pi-chevron-right shrink-0 text-xs text-surface-400" aria-hidden="true" />
+          </div>
+        </DashboardWidgetCard>
+      </GuardedLink>
       <Button
         :label="$t('dashboard.widget_settings.config_button')"
         icon="pi pi-cog"
         text
         size="small"
+        class="ms-auto"
         @click="showConfig = true"
       />
     </div>

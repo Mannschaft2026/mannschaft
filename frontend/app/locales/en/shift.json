@@ -560,6 +560,8 @@
       "description": "Set an hourly rate for each member. Shifts of members without an hourly rate are not reflected in the shift budget consumption.",
       "missingWarning": "{count} member(s) have no hourly rate. Their shifts will not be reflected in the budget consumption when the shift is published.",
       "unset": "Not set",
+      "upcoming": "Not yet in effect",
+      "upcomingNotice": "{count} member(s) have an hourly rate that is not in effect yet. A budget-linked shift before the start date cannot be published without an hourly rate valid on the work date.",
       "setButton": "Set",
       "perHour": "{amount} JPY/h",
       "saved": "Hourly rate saved",

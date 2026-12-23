@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "No data available",
+      "committee_id": "Committee ID",
+      "committee_id_placeholder": "Enter committee ID",
+      "resident_registry_id": "Resident registry ID",
+      "visited_at": "Visited at",
+      "next_visit": "Recommended next visit",
+      "contact_result": "Contact result",
+      "total_residents": "Total residents"
+    },
+    "contact_results": {
+      "MET": "Met in person",
+      "NO_RESPONSE": "No response",
+      "MAILBOX_ABNORMAL": "Mailbox issue",
+      "METER_ABNORMAL": "Utility meter issue",
+      "NEIGHBOR_INFO": "Information from neighbors",
+      "REFUSED": "Refused",
+      "OTHER": "Other"
+    },
+    "risk": {
+      "high": "High risk",
+      "mid": "Medium risk",
+      "low": "Low risk"
+    },
+    "score_card": {
+      "last_seen": "Last activity: {date}"
+    },
+    "dashboard": {
+      "title": "Residence status management",
+      "tab_dashboard": "Dashboard",
+      "tab_annual_review": "Annual review",
+      "tab_visits": "Visit records",
+      "unresponsive": "No reply",
+      "open_annual_reviews": "Open annual reviews",
+      "generated_at": "Data generated at"
+    },
+    "annual_review": {
+      "create": "Create new",
+      "dialog_title": "Create an annual review",
+      "target_year": "Target year",
+      "target_year_placeholder": "e.g. 2026",
+      "name": "Title",
+      "name_placeholder": "e.g. 2026 residence status survey",
+      "deadline": "Deadline",
+      "response_count": "Responses",
+      "status": "Status",
+      "status_open": "Open",
+      "status_closed": "Closed",
+      "closed_at": "Closed at",
+      "close": "Close"
+    },
+    "visits": {
+      "empty": "No data (enter a committee ID and search)",
+      "result": "Result",
+      "memo": "Notes"
+    },
+    "safety_check": {
+      "trigger": "Start organization-wide safety check",
+      "description": "This starts a safety check for the entire organization. Enter the reason.",
+      "reason": "Reason",
+      "reason_placeholder": "e.g. Safety check for an approaching typhoon",
+      "submit": "Start"
+    },
+    "committee": {
+      "title": "Resident watch committee management",
+      "risk_summary": "Risk distribution summary",
+      "high_risk_residents": "High-risk residents",
+      "mid_risk_residents": "Medium-risk residents",
+      "low_risk_residents": "Low-risk residents",
+      "score_example": "Risk score examples",
+      "sample_name_1": "Sample Resident A",
+      "sample_name_2": "Sample Resident B",
+      "sample_name_3": "Sample Resident C",
+      "operations": "Committee actions",
+      "view_visits": "View visit history",
+      "view_visits_help": "Enter a committee ID to view its visit history",
+      "create_visit": "Create a visit record",
+      "create_visit_help": "Register a new record of a visit made by a resident watch committee member"
+    },
+    "visit_form": {
+      "title": "Register a visit record",
+      "memo": "Special considerations",
+      "memo_hint": "(optional, up to 2000 characters)",
+      "memo_placeholder": "Describe the situation during the visit and anything that concerned you",
+      "optional": "(optional)",
+      "resident_registry_id_placeholder": "e.g. 1001",
+      "dwelling_unit_id": "Dwelling unit ID",
+      "dwelling_unit_id_placeholder": "e.g. 201",
+      "committee_id_placeholder": "e.g. 5",
+      "submit": "Register"
+    },
+    "visits_review": {
+      "title": "Visit history review (administrator)",
+      "search_mode": "Search by:",
+      "mode_resident": "Resident ID",
+      "resident_registry_id_placeholder": "Enter resident registry ID",
+      "no_match": "No matching visit records",
+      "prompt": "Enter a search condition and press \"Search\"",
+      "memo": "Notes (first 20 characters)"
+    }
+  }
+}

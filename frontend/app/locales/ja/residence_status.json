@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "データがありません",
+      "committee_id": "委員会ID",
+      "committee_id_placeholder": "委員会IDを入力",
+      "resident_registry_id": "居住者台帳ID",
+      "visited_at": "訪問日時",
+      "next_visit": "次回推奨訪問日",
+      "contact_result": "接触結果",
+      "total_residents": "総住民数"
+    },
+    "contact_results": {
+      "MET": "対面確認",
+      "NO_RESPONSE": "応答なし",
+      "MAILBOX_ABNORMAL": "ポスト異常",
+      "METER_ABNORMAL": "メーター異常",
+      "NEIGHBOR_INFO": "近隣情報",
+      "REFUSED": "拒否",
+      "OTHER": "その他"
+    },
+    "risk": {
+      "high": "高リスク",
+      "mid": "中リスク",
+      "low": "低リスク"
+    },
+    "score_card": {
+      "last_seen": "最終活動: {date}"
+    },
+    "dashboard": {
+      "title": "居住実態管理",
+      "tab_dashboard": "ダッシュボード",
+      "tab_annual_review": "年次更新",
+      "tab_visits": "訪問記録",
+      "unresponsive": "未応答",
+      "open_annual_reviews": "オープン中の年次更新",
+      "generated_at": "データ生成日時"
+    },
+    "annual_review": {
+      "create": "新規作成",
+      "dialog_title": "年次更新を新規作成",
+      "target_year": "対象年度",
+      "target_year_placeholder": "例: 2026",
+      "name": "タイトル",
+      "name_placeholder": "例: 2026年度 居住実態調査",
+      "deadline": "締切日",
+      "response_count": "回答数",
+      "status": "状態",
+      "status_open": "受付中",
+      "status_closed": "クローズ",
+      "closed_at": "クローズ日時",
+      "close": "クローズ"
+    },
+    "visits": {
+      "empty": "データがありません（委員会IDを入力して検索してください）",
+      "result": "結果",
+      "memo": "メモ"
+    },
+    "safety_check": {
+      "trigger": "横展開安否確認を発動",
+      "description": "組織全体に対して安否確認を発動します。発動理由を入力してください。",
+      "reason": "発動理由",
+      "reason_placeholder": "例: 台風接近に伴う安否確認",
+      "submit": "発動する"
+    },
+    "committee": {
+      "title": "見守り委員会管理",
+      "risk_summary": "リスク分布サマリ",
+      "high_risk_residents": "高リスク住民数",
+      "mid_risk_residents": "中リスク住民数",
+      "low_risk_residents": "低リスク住民数",
+      "score_example": "リスクスコア表示例",
+      "sample_name_1": "見本 太郎",
+      "sample_name_2": "見本 花子",
+      "sample_name_3": "見本 三郎",
+      "operations": "委員会操作",
+      "view_visits": "訪問履歴を見る",
+      "view_visits_help": "委員会IDを入力して訪問履歴を確認できます",
+      "create_visit": "新規訪問記録を作成",
+      "create_visit_help": "見守り委員が実施した訪問の記録を新たに登録します"
+    },
+    "visit_form": {
+      "title": "訪問記録の新規登録",
+      "memo": "考慮メモ",
+      "memo_hint": "（任意・最大2000文字）",
+      "memo_placeholder": "訪問時の状況や気になった点を記入してください",
+      "optional": "（任意）",
+      "resident_registry_id_placeholder": "例: 1001",
+      "dwelling_unit_id": "住戸ユニットID",
+      "dwelling_unit_id_placeholder": "例: 201",
+      "committee_id_placeholder": "例: 5",
+      "submit": "登録する"
+    },
+    "visits_review": {
+      "title": "訪問履歴レビュー（管理者）",
+      "search_mode": "検索モード:",
+      "mode_resident": "居住者ID",
+      "resident_registry_id_placeholder": "居住者台帳IDを入力",
+      "no_match": "該当する訪問記録がありません",
+      "prompt": "検索条件を入力して「検索」ボタンを押してください",
+      "memo": "メモ（先頭20文字）"
+    }
+  }
+}
