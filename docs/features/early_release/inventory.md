@@ -20,7 +20,7 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | `advertising` | 31 | 31 | 0 | 10 | 10 | 3 | 4 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_PROMOTION_ENABLED` → `promotion` |
 | `analytics` | 6 | 6 | 0 | 5 | 5 | 1 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
-| `billing` | 18 | 18 | 0 | 4 | 4 | 9 | 5 | `FEATURE_BILLING_PAYMENT_ENABLED` → `billing-payment`<br>`FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
+| `billing` | 19 | 19 | 0 | 4 | 4 | 9 | 5 | `FEATURE_BILLING_PAYMENT_ENABLED` → `billing-payment`<br>`FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `budget` | 13 | 13 | 0 | 0 | 0 | 3 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `chart` | 7 | 7 | 0 | 1 | 1 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `committee` | 4 | 4 | 0 | 0 | 0 | 1 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
@@ -85,7 +85,7 @@
 | `village` | 29 | 29 | 0 | 9 | 9 | 4 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope` |
 | `webhook` | 4 | 4 | 0 | 0 | 0 | 0 | 1 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WEBHOOK_SYNC_ENABLED` → `webhook-sync` |
 | `workflow` | 6 | 6 | 0 | 0 | 0 | 0 | 0 | `FEATURE_EXTENDED_SCOPE_ENABLED` → `extended-scope`<br>`FEATURE_WORKFLOW_FORMS_ENABLED` → `workflow-forms` |
-| **合計（67 パッケージ）** | **503** | **503** | **0** | **93** | **93** | **156** | **33** | |
+| **合計（67 パッケージ）** | **504** | **504** | **0** | **93** | **93** | **156** | **33** | |
 
 ## (d) SecurityConfig.java の permitAll に載る範囲外パス
 
@@ -311,7 +311,7 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 | 項目 | 件数 | 内訳・備考 |
 |---|---:|---|
 | 範囲外パッケージ数 | 67 | 補正後の範囲内（実在 55）を除く全 top-level パッケージ |
-| (a) 範囲外 `@RestController` ファイル数 | 503 | クラス単位 `@RequireFeature` 済 503、メソッド単位のみ 0、未付与 0 |
+| (a) 範囲外 `@RestController` ファイル数 | 504 | クラス単位 `@RequireFeature` 済 504、メソッド単位のみ 0、未付与 0 |
 | (b) 範囲外 `@Scheduled` メソッド数 | 93 | `@BackgroundFeaturePolicy` 済 93（未付与 0）。(b'') 閉鎖キー入り SKIP 62、keep-running 31（ALWAYS。[一覧](background-keep-running.txt)） |
 | (c) 範囲外 EventListener 数 | 156 | |
 | (d) permitAll の範囲外パス | 33 | 重複を除いた数。範囲内と判定したパス 54 は除く。手動判定 4、照合不能 0 |
@@ -321,6 +321,6 @@ Controller を持たない permitAll パスの手動判定（陣 A3-6 で確定�
 ### 注意事項
 
 - (b') が全件 policy 済みかどうかは注釈ブロックの検出結果。閉鎖（A2）の前に実ファイルで `DROP_WHEN_DISABLED` の動作を確認すること。
-- (a') の 503 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 503 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
+- (a') の 504 件はクラス単位の付与がある。うち閉鎖キー `FEATURE_EXTENDED_SCOPE_ENABLED` を含むもの 504 件（A1 の完了条件は (a) と同数。番人 `EarlyReleaseClosureGuardTest`）。
 - `matching` は都道府県マスタ API のみ範囲内。残りの `matching` Controller と `matching` ページ（`pages/matching/`）は範囲外として数える。
 - Controller を持たない permitAll パス（Swagger・OpenAPI 文書・STOMP 端点）は (d) 節の手動判定表で範囲を確定した（陣 A3-6）。新しい permitAll パスが照合不能のまま増えると `test_extract_inventory.py` が赤にする。

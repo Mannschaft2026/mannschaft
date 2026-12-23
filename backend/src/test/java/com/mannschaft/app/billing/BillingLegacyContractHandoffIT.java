@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.billing.api.BillingContractApplicationService;
@@ -228,11 +229,19 @@ class BillingLegacyContractHandoffIT extends AbstractMySqlIntegrationTest {
             time(BOUNDARY);
         });
 
-        assertError(() -> application.create(EntitlementScopeKind.USER, actor, actor,
-                new CreateContractRequest("PLAN", planKey, null), UUID.randomUUID().toString()),
-                EntitlementErrorCode.PRICE_NOT_SELLABLE);
+        assertThatThrownBy(() -> application.create(EntitlementScopeKind.USER, actor, actor,
+                new CreateContractRequest("PLAN", planKey, null), UUID.randomUUID().toString()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(error -> ((BusinessException) error).getErrorCode())
+                .isEqualTo(PaymentApprovalErrorCode.REQUIRED);
 
         assertThat(observed.get()).isEqualTo(A_PRICE);
+        assertNoContractSideEffects();
+        ResolverReturnHook.CURRENT.remove();
+
+        assertError(() -> checkout.startPaidContract(EntitlementScopeKind.USER, actor, null,
+                ContractKind.PLAN, planKey, null, (Integer) observed.get(), actor),
+                EntitlementErrorCode.PRICE_NOT_SELLABLE);
         assertNoContractSideEffects();
     }
 
