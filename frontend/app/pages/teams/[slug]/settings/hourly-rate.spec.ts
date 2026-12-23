@@ -528,6 +528,24 @@ describe('CMP-261223-1612 時給の上限 100,000 円', () => {
     expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, { userId: 7, hourlyRate: 100000, effectiveFrom: '2027-01-15' })
   })
 
+  it.each([
+    ['案内が無い状態', false],
+    ['上限の案内が出ている状態', true],
+  ])('%sから負数を逐次打鍵しても負号が消えず、保存しない', async (_, withError) => {
+    await openDialog([row(7, { hourlyRate: '1150', effectiveFrom: '2026-11-01' }, null)])
+    if (withError) {
+      await type('100001')
+      await leave()
+      expectLimitError()
+    }
+    await type('-1200')
+    await leave()
+    expect(amountText()).toContain('-')
+    await submit()
+    expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+  })
+
   it('AC-13: 保存に失敗してもダイアログと入力値が残り、もう一度保存できる', async () => {
     await openDialog()
     mocks.setHourlyRate.mockReset()

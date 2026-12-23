@@ -249,6 +249,34 @@ test('AC-7: 100001 は Tab・欄外クリックで離れると案内が出て値
   }
 })
 
+test('AC-7: 負数を 1 文字ずつ打っても負号が消えず、正の金額に化けて保存されない', async ({ browser }) => {
+  const page = await sessionOf(browser, W.admin)
+  const posts = countPosts(page)
+  const outside = page.getByRole('dialog').locator('.p-dialog-title')
+  for (const [label, withError] of [['plain', false], ['after-limit-error', true]] as const) {
+    await test.step(label, async () => {
+      seedRate(1150)
+      await openDialog(page)
+      await amountOf(page).click()
+      if (withError) {
+        await typeKeys(page, '100001')
+        await outside.click()
+        await expectLimitError(page)
+        await amountOf(page).click()
+      }
+      await typeKeys(page, '-1200')
+      await outside.click()
+      await expect(amountOf(page), label).toHaveValue(/^-[¥￥]1,200$/)
+      await shot(page, `ac7-negative-${label}`)
+      await page.getByTestId('hourly-rate-save-btn').click()
+      await expect(errorOf(page)).toContainText('1円以上')
+      await page.waitForTimeout(1_000)
+      expect(posts.count(), `${label}: POST は 0 件`).toBe(0)
+      expect(dbRates().map((r) => r.rate)).toEqual(['1150.00'])
+    })
+  }
+})
+
 test('AC-8: 打ち直すと案内が消え、再び超過して離れると再表示され、上限ちょうどは保存できる', async ({ browser }) => {
   const page = await sessionOf(browser, W.admin)
   seedRate(null)

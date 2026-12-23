@@ -78,4 +78,19 @@ describe('HourlyRateAmountInput', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[100001]])
     expect((input.element as HTMLInputElement).value).toContain('100,001')
   })
+
+  it('HR-NEG-001: 全選択して「-」から 1 文字ずつ打つと、負号を失わず -1200 を確定値として渡す', async () => {
+    const wrapper = mount(HourlyRateAmountInput, {
+      props: { modelValue: 1150, errorMessage: null, errorId: ERROR_ID },
+      global: globalMountOptions,
+    })
+    const input = wrapper.get('input')
+    const element = input.element as HTMLInputElement
+    await input.trigger('focus')
+    element.setSelectionRange(0, element.value.length)
+    for (const key of '-1200') await input.trigger('keypress', { key })
+    await input.trigger('blur')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[-1200]])
+    expect(element.value).toContain('-')
+  })
 })
