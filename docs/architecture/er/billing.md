@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 29
+- テーブル数: 30
 - ビュー数: 0
 
 ## ER 図
@@ -41,6 +41,17 @@ erDiagram
         bigint organization_id "ID参照"
         binary from_price_band_version_id FK
         binary to_price_band_version_id FK
+    }
+    billing_checkout_approval_attempts {
+        binary id PK
+        binary quote_id UK
+        binary approval_id UK
+        binary contract_id UK
+        varchar stripe_session_ref UK
+        varchar stripe_initial_intent_ref UK
+        varchar stripe_initial_invoice_ref UK
+        varchar stripe_schedule_ref UK
+        varchar stripe_subscription_ref UK
     }
     billing_checkout_reconciliations {
         binary id PK
@@ -270,6 +281,11 @@ erDiagram
 | `billing_api_idempotencies` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_change_previews` | `actor_id` | 参照先テーブルを特定できない |
 | `billing_change_previews` | `scope_id` | 参照先テーブルを特定できない |
+| `billing_checkout_approval_attempts` | `actor_id` | 参照先テーブルを特定できない |
+| `billing_checkout_approval_attempts` | `approval_id` | 参照先テーブルを特定できない |
+| `billing_checkout_approval_attempts` | `contract_id` | 参照先テーブルを特定できない |
+| `billing_checkout_approval_attempts` | `quote_id` | 参照先テーブルを特定できない |
+| `billing_checkout_approval_attempts` | `return_signing_key_id` | 参照先テーブルを特定できない |
 | `billing_checkout_reconciliations` | `idempotency_id` | 参照先テーブルを特定できない |
 | `billing_contract_operations` | `target_change_id` | 参照先テーブルを特定できない |
 | `billing_contracts` | `handover_request_id` | 参照先テーブルを特定できない |
@@ -417,6 +433,42 @@ erDiagram
 | `version` | `bigint` | NO | `0` |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+
+### `billing_checkout_approval_attempts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `quote_id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `binary(16)` | NO | （なし） |  |
+| `contract_id` | `binary(16)` | NO | （なし） |  |
+| `actor_id` | `bigint unsigned` | NO | （なし） |  |
+| `session_hash` | `char(64)` | NO | （なし） |  |
+| `quote_snapshot` | `json` | NO | （なし） |  |
+| `stripe_customer_ref` | `varchar(255)` | NO | （なし） |  |
+| `stripe_price_ref` | `varchar(255)` | NO | （なし） |  |
+| `initial_amount` | `bigint` | NO | （なし） |  |
+| `monthly_amount` | `bigint` | NO | （なし） |  |
+| `currency` | `char(3)` | NO | （なし） |  |
+| `next_start_at` | `datetime(6)` | NO | （なし） |  |
+| `stripe_session_ref` | `varchar(255)` | YES | NULL |  |
+| `stripe_initial_intent_ref` | `varchar(255)` | YES | NULL |  |
+| `stripe_initial_invoice_ref` | `varchar(255)` | YES | NULL |  |
+| `stripe_payment_method_ref` | `varchar(255)` | YES | NULL |  |
+| `stripe_schedule_ref` | `varchar(255)` | YES | NULL |  |
+| `stripe_subscription_ref` | `varchar(255)` | YES | NULL |  |
+| `verified_checkout_event_ref` | `varchar(255)` | YES | NULL |  |
+| `status` | `varchar(32)` | NO | （なし） |  |
+| `created_at` | `datetime(6)` | NO | （なし） |  |
+| `updated_at` | `datetime(6)` | NO | （なし） |  |
+| `version` | `bigint` | NO | `0` |  |
+| `return_success_nonce` | `varchar(36)` | YES | NULL |  |
+| `return_cancel_nonce` | `varchar(36)` | YES | NULL |  |
+| `return_signing_key_id` | `varchar(128)` | YES | NULL |  |
+| `return_base_url` | `varchar(1024)` | YES | NULL |  |
+| `return_issued_at` | `timestamp(6)` | YES | NULL |  |
+| `return_expires_at` | `timestamp(6)` | YES | NULL |  |
+| `stripe_livemode` | `tinyint(1)` | YES | NULL |  |
 
 ### `billing_checkout_reconciliations`
 
@@ -799,6 +851,7 @@ erDiagram
 | `version` | `bigint` | NO | `0` |  |
 | `created_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
+| `stripe_tax_rate_ref` | `varchar(255)` | YES | NULL |  |
 
 ### `billing_return_state_nonces`
 
