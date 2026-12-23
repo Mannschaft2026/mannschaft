@@ -3,6 +3,7 @@ package com.mannschaft.app.filesharing;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
@@ -34,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -54,6 +56,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -81,7 +86,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code SharedFileQuotaCallerIT#AC24i_版の追加の超過は409で版もcurrent_versionも変わらない} を回帰に指定する。</p>
  *
  * <p>AC-10・AC-11d は Hibernate の {@link Statistics}（SessionFactory 全体で共有）を測るため {@link Isolated} とする。
- * {@code @MockitoBean} は足さない。準備は別の取引でコミットし、{@link #cleanUp()} で作った行だけを消す。</p>
+ * 準備は別の取引でコミットし、{@link #cleanUp()} で作った行だけを消す。</p>
+ *
+ * <p>{@code @MockitoBean} は外部ストレージ（{@link R2StorageService}）の 1 つだけにし、認可・在籍・ロール解決は実物を通す。
+ * DL URL（詳細・一覧・{@code download-url}）は {@code StorageAccessService} → {@code R2StorageService#generateDownloadUrl}
+ * → {@code S3Presigner} で署名する。test プロファイルでは {@code mannschaft.storage.access-key} / {@code secret-key} が空で、
+ * {@code R2Config} は AWS SDK の既定資格情報チェーンに落ちる。CI には資格情報が無いので presign が
+ * {@code SdkClientException: Unable to load credentials from any of the providers in the chain} → 500 STORAGE_004 になる
+ * （開発機に {@code AWS_ACCESS_KEY_ID} があると通ってしまい、この前提の欠落が隠れる）。金型は同じドメインの
+ * {@code PublicFileLinkContractIT}（{@code @MockitoBean R2StorageService} だけの既存の構成キーにそろえ、構成キーを増やさない）。</p>
  */
 @Isolated
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -102,6 +115,9 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager em;
     @Autowired private PlatformTransactionManager transactionManager;
+
+    /** 外部ストレージの presign だけを差し替える（理由はクラス Javadoc）。 */
+    @MockitoBean private R2StorageService r2StorageService;
 
     private final List<Long> users = new ArrayList<>();
     private final List<Long> teams = new ArrayList<>();
@@ -211,6 +227,8 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void prepare() {
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
+                .willAnswer(invocation -> "https://storage.test.invalid/download/" + invocation.getArgument(0));
         permissionIdFloor = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM file_permissions", Long.class);
         new TransactionTemplate(transactionManager).executeWithoutResult(s -> {
             for (String role : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST")) {
