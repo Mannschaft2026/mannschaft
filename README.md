@@ -9,6 +9,7 @@
 シフト予算の閲覧担当は、組織のシフト予算ダッシュボードで対象割当の「消化内訳」を開き、人別の時間・消化額と「勤務日別明細」を確認できます。記録時給別の内訳には予算管理権限が必要です。集計と表示の詳細は[シフト予算の消化内訳仕様](docs/features/F08.7_shift_budget_team_owned.md#67-不変の規則)を参照してください。
 
 確実配信イベントの隔離一覧と理由付き1件再開は SYSTEM_ADMIN 向けAPIで扱う。専用再開監査の保持・匿名化方針と未完了の実装、操作手順、既存通知での遅延・隔離・実復旧の確認と検証境界は[モジュールイベント運用](docs/operations/module-event-operations.md)を参照する。
+シフト予算の月次締め後の誤り・漏れは、締めた原仕訳と元の消化行を書き換えず、追記専用の訂正履歴と差額仕訳で直す（訂正・追加・取消・履歴・「締め後に未計上の勤務」の1操作追加。認可は組織の予算担当で、SYSTEM_ADMIN 単独は不可。[仕様](docs/features/F08.7_shift_budget_team_owned.md#68-月次締め後の訂正追加cmp-260909-2152)）。割当の金額は訂正後の値で表示する。
 
 お気に入りのチーム・組織名称編集は、正準URLの詳細取得時versionを使用します。固定source8afdでformal作成2件＋残12件の分割実機と、その後の新独立3住民探索を範囲採用済みです。探索は部分達成・未実証の気づき2件を含みます。PR #3644の正準URL提供を含む支援成果を検証用に統合し、最終CI・main採用は待機中です（[検証範囲と残務](docs/evidence/CMP-261028-2304-l1r-normalizer.md)、[仕様と制約](docs/features/F02.9_favorites_widget.md#53-クイック編集ダイアログfavoritequickeditdialogvue)）。
 
@@ -753,6 +754,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **将来: ターゲティング広告プラットフォーム**
   - 広告クリエイティブ（画像・タイトル・リンク先）をSYSTEM_ADMINが審査・登録
   - **リンク先**: プラットフォーム内の組織/チームページ（内部リンク）または外部URL（外部HP等）を選択可能
+  - **未成年の保護**: 18歳未満と年齢を確定できない利用者には、ターゲティング広告を配信しない
   - **ターゲティング**: 組織カテゴリ（スポーツ/整骨院/学校等）・地域・ユーザーロールに応じた広告の絞り込み配信
   - **インプレッション・クリック計測**: 表示回数・クリック数を記録し、広告効果測定と将来の課金計算（CPM/CPC）に活用
   - 広告主は組織アカウントを持つ運営者が申請し、SYSTEM_ADMINが審査・承認後に掲載
@@ -1179,6 +1181,8 @@ docker compose up -d
 docker ps  # mannschaft-mysql と mannschaft-valkey が Running であれば OK
 ```
 
+トリガーを含む migration（V13.045・V13.046・V307 など）のため、MySQL は `log_bin_trust_function_creators=1` が必要（binlog 有効でアプリ用ユーザーに SUPER が無い環境で、これが無いと CREATE TRIGGER が失敗する）。本番（RDS）はパラメータグループで設定する（2026-12-18 マスター裁可・案A）。 `docker-compose.yml` の MySQL は起動引数で設定済み。この設定より前に作ったコンテナは、作り直すか、root で `SET PERSIST log_bin_trust_function_creators = 1;` を実行する。
+
 ### 本番FEコンテナのヘルスチェック
 
 本番FEコンテナは `HOST=0.0.0.0` / `PORT=3000` で待ち受け、healthは `http://127.0.0.1:3000/` をGETする。`localhost` がIPv6を先に解決する環境でもIPv4待受と一致させるためである。main push限定のFrontend CIは公開HTTPを60秒、続いてDocker `healthy` を180秒の期限で待ち、成功時にも公開HTTPを再確認する。状態不正・health欠損・期限超過は失敗とし、コンテナ状態とログを出力して専有コンテナを撤去する。開発用ブラウザURLは下記の `localhost` を使う。
@@ -1333,6 +1337,8 @@ Phase 9 以降で実装される機能（**広告表示 #27・コルクボード
 ---
 
 ## Git運用ルール
+
+並行セッションの担当と依頼は、[セッション連絡板](docs/development/session-board.md)（`scripts/session-board.mjs`）で共有する。現在は CMP-260905-2214 での試行中で、他の戦役は従来どおり Issue で宣言する。
 
 境界返済戦役を複数セッションで進める場合は、[複数大名の領地調整手順](docs/development/boundary-coordination.md)を参照する。最新mainの同じ指令から各大名が自領を排他取得し、既存担当・依存条件・共有資産の予約と引継ぎを保持する。
 

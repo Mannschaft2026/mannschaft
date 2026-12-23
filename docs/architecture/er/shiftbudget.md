@@ -230,6 +230,7 @@ erDiagram
 | `publication_generation` | `bigint` | NO | `0` |  |
 | `active_status` | `varchar(20)` | YES | NULL |  |
 | `close_event_id` | `binary(16)` | YES | NULL |  |
+| `confirmed_close_key` | `varchar(32)` | NO | （なし） |  |
 
 ### `shift_budget_failed_events`
 

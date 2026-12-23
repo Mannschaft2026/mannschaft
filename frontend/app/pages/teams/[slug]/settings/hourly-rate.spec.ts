@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
+import DataTable from 'primevue/datatable'
 import DatePicker from 'primevue/datepicker'
 import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import Page from './hourly-rate.vue'
@@ -55,6 +56,8 @@ async function mountPage(showDialog = false) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // clearAllMocks は Once の予約を消さないので、一覧の取得は作り直す
+  mocks.loadAll.mockReset()
   mocks.markIfDenied.mockReturnValue(false)
   perm.canViewHourlyRate.value = true
   perm.canManageShift.value = true
@@ -154,6 +157,267 @@ describe('CMP-260910-1557 時給の適用開始日', () => {
         hourlyRate: 1200,
         effectiveFrom: '2026-12-30',
       })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+// テスト環境の表示言語は en
+type Rate = { hourlyRate: string, effectiveFrom: string }
+function row(userId: number, rate: Rate | null, upcoming: Rate | null) {
+  return { member: { userId, displayName: `メンバー${userId}` }, rate, upcoming }
+}
+function list(rows: ReturnType<typeof row>[]) {
+  return { rows, totalElements: rows.length }
+}
+const current: Rate = { hourlyRate: '1200', effectiveFrom: '2026-11-01' }
+const future: Rate = { hourlyRate: '1300', effectiveFrom: '2027-01-15' }
+const LOAD_ERROR = '[data-testid="hourly-rate-load-error"]'
+const httpError = (statusCode: number) => Object.assign(new Error(String(statusCode)), { statusCode })
+
+describe('CMP-261014-1426 適用開始前の時給の表示', () => {
+  it('現在の時給が無く未来の時給がある人は「未設定」ではなく適用開始前・金額・開始日を出す', async () => {
+    mocks.loadAll.mockResolvedValue(list([row(1, null, future)]))
+    const wrapper = await mountPage()
+    const cell = wrapper.get('[data-testid="hourly-rate-upcoming"]')
+    expect(cell.text()).toContain('Not yet in effect')
+    expect(cell.text()).toContain('1,300 JPY/h')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+    expect(wrapper.find('[data-testid="hourly-rate-unset"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+  })
+
+  it('未設定の警告は適用開始前の人を数えず、現在の時給がある人・未来も無い人の表示は従来どおり', async () => {
+    mocks.loadAll.mockResolvedValue(list([row(1, current, null), row(2, null, future), row(3, null, null), row(4, null, null)]))
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('2 member(s)')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+    expect(wrapper.findAll('[data-testid="hourly-rate-value"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="hourly-rate-unset"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="hourly-rate-upcoming"]')).toHaveLength(1)
+  })
+
+  it('適用開始前の人が 0 名なら案内を出さない', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="hourly-rate-upcoming-banner"]').exists()).toBe(false)
+  })
+
+  it('101 人以上でも人数は全体で数え、ページ送りで取り直さない', async () => {
+    mocks.loadAll.mockResolvedValue(list(Array.from({ length: 101 }, (_, i) => row(i + 1, null, i === 100 ? future : null))))
+    const wrapper = await mountPage()
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+    expect(wrapper.get('[data-testid="hourly-rate-missing-banner"]').text()).toContain('100 member(s)')
+    expect(wrapper.find('[data-testid="hourly-rate-upcoming"]').exists()).toBe(false)
+    wrapper.getComponent(DataTable).vm.$emit('page', { page: 1 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="hourly-rate-upcoming"]').exists()).toBe(true)
+    expect(mocks.loadAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('未来の時給を登録・同日訂正した直後に金額・開始日・人数が更新される', async () => {
+    applyDatePickerManualInputFix(DatePicker)
+    mocks.setHourlyRate.mockResolvedValue({})
+    mocks.loadAll
+      .mockResolvedValueOnce(list([row(7, null, null)]))
+      .mockResolvedValueOnce(list([row(7, null, future)]))
+      .mockResolvedValueOnce(list([row(7, null, { hourlyRate: '1400', effectiveFrom: '2027-01-15' })]))
+    const wrapper = await mountPage(true)
+    const save = async (amount: number) => {
+      await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+      wrapper.getComponent({ name: 'HourlyRateAmountInput' }).vm.$emit('update:modelValue', amount)
+      await wrapper.getComponent(DatePicker).get('input').setValue('2027-01-15')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+    }
+    try {
+      await save(1300)
+      expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(1, 10, { userId: 7, hourlyRate: 1300, effectiveFrom: '2027-01-15' })
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300 JPY/h')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+      expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
+
+      await save(1400)
+      expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(2, 10, { userId: 7, hourlyRate: 1400, effectiveFrom: '2027-01-15' })
+      expect(mocks.setHourlyRate).toHaveBeenCalledTimes(2)
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400 JPY/h')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('CMP-261014-1426 一覧の取得失敗', () => {
+  it('5xx なら一覧・人数を出さず、再試行で取り直せる', async () => {
+    mocks.loadAll.mockRejectedValueOnce(httpError(500)).mockResolvedValueOnce(list([row(1, null, future)]))
+    const wrapper = await mountPage()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="hourly-rate-table"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="hourly-rate-load-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="hourly-rate-upcoming"]').exists()).toBe(true)
+  })
+
+  it('保存後の取り直しに失敗したら、古い行・人数・警告を残さない', async () => {
+    mocks.setHourlyRate.mockResolvedValue({})
+    mocks.loadAll
+      .mockResolvedValueOnce(list([row(7, null, null), row(8, null, future)]))
+      .mockRejectedValueOnce(httpError(500))
+    const wrapper = await mountPage(true)
+    await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+    wrapper.getComponent({ name: 'HourlyRateAmountInput' }).vm.$emit('update:modelValue', 1300)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('メンバー7')
+    expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="hourly-rate-upcoming-banner"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('5xx は共通クライアントがトーストを出すので、画面側では出さない', async () => {
+    mocks.loadAll.mockRejectedValue(httpError(500))
+    const wrapper = await mountPage()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+
+  it('通信断は画面側で 1 回だけトーストを出し、取得失敗の表示も出す', async () => {
+    mocks.loadAll.mockRejectedValue(Object.assign(new Error('Failed to fetch'), { name: 'FetchError' }))
+    const wrapper = await mountPage()
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([403, 404])('%s は共通の「見つかりません」へ渡し、取得失敗の表示もトーストも出さない', async (status) => {
+    const error = httpError(status)
+    mocks.loadAll.mockRejectedValue(error)
+    mocks.markIfDenied.mockReturnValue(true)
+    const wrapper = await mountPage()
+    expect(mocks.markIfDenied).toHaveBeenCalledWith(error)
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+  })
+})
+
+describe('CMP-261014-1426 基準日はチームのタイムゾーン', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // 2026-12-31T12:00Z は +14 では 1/1、-11 では 12/31。端末の TZ がどこでも両方には一致しない。
+  it.each([
+    ['Pacific/Kiritimati', '2026-12-31T12:00:00Z', '2027-01-01'],
+    ['Pacific/Pago_Pago', '2026-12-31T12:00:00Z', '2026-12-31'],
+    [undefined, '2026-12-31T20:00:00Z', '2027-01-01'],
+  ])('チーム TZ %s の %s では基準日 %s で 1 回だけ取得する', async (timezone, instant, expected) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(instant))
+    mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone } })
+    await mountPage()
+    expect(mocks.loadAll).toHaveBeenCalledExactlyOnceWith('team-a', 10, expected)
+  })
+
+  // 端末の TZ がどこでも、+14 と -11 の両方の「今日」には一致しない。
+  it.each([
+    ['Pacific/Kiritimati', '2027-01-01'],
+    ['Pacific/Pago_Pago', '2026-12-31'],
+  ])('登録ダイアログの適用開始日の初期値はチーム TZ %s の今日（%s）', async (timezone, expected) => {
+    applyDatePickerManualInputFix(DatePicker)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+    mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone } })
+    mocks.setHourlyRate.mockResolvedValue({})
+    const wrapper = await mountPage(true)
+    try {
+      await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+      const input = wrapper.getComponent(DatePicker).get('input').element as HTMLInputElement
+      expect(input.value).toBe(expected)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+        userId: 7,
+        hourlyRate: 1200,
+        effectiveFrom: expected,
+      })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('CMP-261014-1426 AC-9 適用開始前の時給の編集', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function open(wrapper: Awaited<ReturnType<typeof mountPage>>, userId: number) {
+    await wrapper.get(`[data-testid="hourly-rate-edit-${userId}"]`).trigger('click')
+    return {
+      amount: wrapper.getComponent({ name: 'HourlyRateAmountInput' }),
+      date: wrapper.getComponent(DatePicker).get('input'),
+    }
+  }
+  const dateValue = (input: { element: Element }) => (input.element as HTMLInputElement).value
+
+  // (a)(c): 端末の TZ がどこでも、チーム TZ の「今日」が前後しても、予定の開始日はそのまま。
+  it.each(['Asia/Tokyo', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])(
+    '適用開始前の行は「編集」で、開くと予定の金額と開始日が入り、金額だけ直すと同じ日の訂正になる（チーム TZ %s）',
+    async (timezone) => {
+      applyDatePickerManualInputFix(DatePicker)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+      mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone } })
+      mocks.setHourlyRate.mockResolvedValue({})
+      mocks.loadAll.mockResolvedValue(list([row(7, null, future)]))
+      const wrapper = await mountPage(true)
+      try {
+        const button = wrapper.get('[data-testid="hourly-rate-edit-7"]')
+        expect(button.text()).toBe('Edit')
+        expect(button.find('.pi-pencil').exists()).toBe(true)
+
+        const dialog = await open(wrapper, 7)
+        expect(dialog.amount.props('modelValue')).toBe(1300)
+        expect(dateValue(dialog.date)).toBe('2027-01-15')
+
+        dialog.amount.vm.$emit('update:modelValue', 1400)
+        await wrapper.get('form').trigger('submit')
+        await flushPromises()
+        expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, {
+          userId: 7,
+          hourlyRate: 1400,
+          effectiveFrom: '2027-01-15',
+        })
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
+
+  // (b)
+  it.each([
+    ['現在の時給がある行', current, 'Edit', '.pi-pencil', 1200],
+    ['未設定の行', null, 'Set', '.pi-plus', null],
+  ])('%sのボタンと初期値（チームの今日）は従来どおり', async (_, rate, label, icon, amount) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-31T12:00:00Z'))
+    mocks.getTeam.mockResolvedValue({ data: { numericId: 10, timezone: 'Pacific/Kiritimati' } })
+    mocks.loadAll.mockResolvedValue(list([row(7, rate, null)]))
+    const wrapper = await mountPage(true)
+    try {
+      const button = wrapper.get('[data-testid="hourly-rate-edit-7"]')
+      expect(button.text()).toBe(label)
+      expect(button.find(icon).exists()).toBe(true)
+
+      const dialog = await open(wrapper, 7)
+      expect(dialog.amount.props('modelValue')).toBe(amount)
+      expect(dateValue(dialog.date)).toBe('2027-01-01')
     } finally {
       wrapper.unmount()
     }

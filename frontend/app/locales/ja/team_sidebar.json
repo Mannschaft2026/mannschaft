@@ -65,5 +65,22 @@
       "signage": "デジタルサイネージ",
       "blogSettings": "ブログ設定"
     }
+  },
+  "teamDetail": {
+    "name": "チーム名",
+    "nameKana": "チーム名（カナ）",
+    "nickname1": "ニックネーム1",
+    "nickname2": "ニックネーム2",
+    "genre": "ジャンル",
+    "location": "所在地",
+    "unset": "未設定",
+    "visibility": "公開設定",
+    "memberCount": "メンバー数",
+    "supporterFeature": "サポーター機能",
+    "enabled": "有効",
+    "disabled": "無効",
+    "description": "説明",
+    "peopleCount": "{count}人 | {count}人 | {count}人",
+    "teamsCount": "{count}チーム | {count}チーム | {count}チーム"
   }
 }

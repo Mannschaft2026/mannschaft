@@ -66,6 +66,10 @@ class PersonalBlogControllerTest {
     @Mock
     private BlogPostScopeSlugResolver scopeSlugResolver;
 
+    /** 個人ブログの持ち主の実在確認（CMP-261218-1621）。実在判定自体は PersonalBlogWithdrawnOwnerContractIT で検査する。 */
+    @Mock
+    private com.mannschaft.app.cms.service.BlogScopeAccessGuard scopeAccessGuard;
+
     @InjectMocks
     private PersonalBlogController controller;
 

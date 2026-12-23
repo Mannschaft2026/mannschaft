@@ -127,7 +127,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
   "settings/faq-settings.vue": { ui: ["faq-settings-editor-stub"] },
-  "settings/hourly-rate.vue": { api: ["/teams/a/me/permissions","/teams/a/members/all","/shifts/hourly-rates"], ui: ["hourly-rate-table"] },
+  "settings/hourly-rate.vue": { api: ["/teams/a/me/permissions","/teams/a/members/all","/shifts/hourly-rates","/shifts/hourly-rates/upcoming"], ui: ["hourly-rate-table"] },
   "settings/loyalty.vue": { api: ["/teams/a/me/permissions","/teams/42/loyalty/settings"] },
   "settings/member-info.vue": { api: ["/teams/a/me/permissions","/teams/a/member-info/fields"] },
   "settings/public-settings.vue": { api: ["/teams/a/me/permissions","/admin/teams/a/public-settings"] },
@@ -270,6 +270,10 @@ beforeEach(() => {
       return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }
     }
     if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/requirements/at-risk')) {
+      return { data: [] }
+    }
+    // 時給設定は取得に失敗すると一覧を出さないので、一覧の3本は空の結果を返す（CMP-261014-1426）。
+    if (typeof url === 'string' && /\/(members\/all|shifts\/hourly-rates(\/upcoming)?)$/.test(url.split('?')[0]!)) {
       return { data: [] }
     }
     // 所属解決（useActivityScopeId・useMatchOrgContext 等）は slug a・数値 ID 42 の所属を返し、画面固有の取得まで進ませる。

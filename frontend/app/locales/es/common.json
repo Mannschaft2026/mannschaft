@@ -925,6 +925,7 @@
       "tags": "Etiquetas",
       "relatedPosts": "Artículos relacionados",
       "noPost": "Sin artículos",
+      "blogNotFound": "No se encontró este blog",
       "createFirst": "Escribe tu primer artículo",
       "settings": "Configuración del blog",
       "selfReview": "Autorevisión",
@@ -1086,7 +1087,14 @@
       "restoreFailed": "No se pudo deshacer",
       "bulkStatusSuccess": "Se cambió el estado de {count} tareas",
       "bulkStatusPartial": "Se cambiaron {changedCount}; se omitieron {skippedCount} tareas bloqueadas. Los elementos omitidos siguen seleccionados",
-      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas"
+      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas",
+      "selectedCount": "Seleccionadas: {count}",
+      "selectedCountWithHidden": "Seleccionadas: {count} ({hidden} no visibles)",
+      "bulkComplete": "Marcar como completadas",
+      "clearSelection": "Quitar selección",
+      "bulkLimit": "Los cambios en lote admiten hasta {max} elementos",
+      "bulkConfirmHeader": "Completar en lote",
+      "bulkConfirmMessage": "¿Marcar como completada la selección? Seleccionadas: {count} ({hidden} no visibles)."
     },
     "field": {
       "status": "Estado",
@@ -3976,5 +3984,43 @@
     "publishAccepted": "Envío aceptado. Comprueba su estado",
     "createRejected": "Se rechazó la creación. Revisa los datos",
     "checkList": "Cerrar y revisar la lista"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Visibilidad",
+      "save": "Cambiar la visibilidad",
+      "saved": "Visibilidad actualizada",
+      "confirmToPrivate": {
+        "title": "¿Restringir esta organización?",
+        "body": "Si se restringe, quienes no pertenezcan dejarán de ver los detalles de la organización y de encontrarla en la búsqueda. Los miembros, los simpatizantes actuales y los invitados seguirán pudiendo verla. Las membresías y las solicitudes pendientes no cambian."
+      },
+      "confirmToPublic": {
+        "title": "¿Hacerla pública?",
+        "body": "Si es pública, cualquiera podrá ver los detalles de la organización y encontrarla en la búsqueda."
+      }
+    },
+    "supporter": {
+      "label": "Función de simpatizantes",
+      "enabled": "Activada",
+      "disabled": "Desactivada",
+      "saved": "Ajuste de simpatizantes actualizado",
+      "disableConfirm": {
+        "title": "Dejar de aceptar simpatizantes",
+        "body": "Se detendrán los nuevos registros de simpatizantes. Los simpatizantes actuales y las solicitudes pendientes se conservan."
+      }
+    },
+    "conflictReload": "Alguien más lo actualizó antes. Cargando el estado más reciente.",
+    "savedButReloadFailed": "Guardado, pero no se pudo actualizar la pantalla.",
+    "reloadFailedAfterConflict": "No se pudo cargar el estado más reciente.",
+    "reloadRetry": "Recargar",
+    "permissionLost": "Ya no tienes permiso para hacer este cambio.",
+    "versionMissing": "Falta la versión necesaria para esta actualización. Recarga e inténtalo de nuevo.",
+    "memberCount": "{count} miembro | {count} miembros",
+    "supporterCount": "{count} simpatizante | {count} simpatizantes",
+    "applications": {
+      "loadMore": "Mostrar más",
+      "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
+      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada."
+    }
   }
 }

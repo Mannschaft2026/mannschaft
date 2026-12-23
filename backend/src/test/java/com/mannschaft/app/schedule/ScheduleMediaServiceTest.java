@@ -1155,7 +1155,8 @@ class ScheduleMediaServiceTest {
                     eq(new com.mannschaft.app.common.storage.acl.StorageAclContentReference("SCHEDULE", "100")),
                     eq(new com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding(
                             "SCHEDULE_MEDIA_UPLOAD", String.valueOf(MEDIA_ID))));
-            then(storageQuotaService).should().recordUuidUpload(
+            // CMP-261217-0206: 確定はロック後の値で判定して加算する UUID の within-quota
+            then(storageQuotaService).should().recordUuidUploadWithinQuota(
                     StorageScopeType.TEAM, 50L, 1024L, StorageFeatureType.SCHEDULE_MEDIA,
                     "schedule_media_uploads", MEDIA_ID, UPLOADER_ID);
         }
@@ -1286,11 +1287,11 @@ class ScheduleMediaServiceTest {
             // when
             scheduleMediaService.generateUploadUrl(SCHEDULE_ID, UPLOADER_ID, req);
 
-            // then: ORGANIZATION スコープで checkQuota / recordUpload が呼ばれる
+            // then: ORGANIZATION スコープで checkQuota（目安）/ within-quota（CMP-261217-0206）が呼ばれる
             then(storageQuotaService).should()
                     .checkQuota(StorageScopeType.ORGANIZATION, 60L, 200L * 1024 * 1024);
             then(storageQuotaService).should()
-                    .recordUuidUpload(eq(StorageScopeType.ORGANIZATION), eq(60L), eq(200L * 1024 * 1024),
+                    .recordUuidUploadWithinQuota(eq(StorageScopeType.ORGANIZATION), eq(60L), eq(200L * 1024 * 1024),
                             eq(StorageFeatureType.SCHEDULE_MEDIA),
                             eq("schedule_media_uploads"), eq(MEDIA_ID), eq(UPLOADER_ID));
         }
@@ -1370,6 +1371,118 @@ class ScheduleMediaServiceTest {
                     scheduleMediaService.resolveScope(schedule, UPLOADER_ID);
             assertThat(scope.scopeType()).isEqualTo(StorageScopeType.PERSONAL);
             assertThat(scope.scopeId()).isEqualTo(UPLOADER_ID);
+        }
+    }
+
+    // ==================== CMP-261217-0206 呼び出し元の付け替え（A4・A5） ====================
+
+    @Nested
+    @DisplayName("CMP-261217-0206 確定時は UUID の within-quota を使う")
+    class WithinQuota0206 {
+
+        private ScheduleMediaUploadEntity uploadingImage() {
+            return ScheduleMediaUploadEntity.builder().id(MEDIA_ID).scheduleId(SCHEDULE_ID)
+                    .uploaderId(UPLOADER_ID).mediaType("IMAGE")
+                    .r2Key("schedules/TEAM/50/100/image.jpg").fileName("image.jpg")
+                    .fileSize(1024L).contentType("image/jpeg").processingStatus("UPLOADING").build();
+        }
+
+        private ScheduleMediaUploadEntity givenConfirmable() {
+            ScheduleMediaUploadEntity media = uploadingImage();
+            given(scheduleMediaUploadRepository.findByIdForUploadCompletion(MEDIA_ID)).willReturn(Optional.of(media));
+            given(scheduleRepository.findById(SCHEDULE_ID))
+                    .willReturn(Optional.of(ScheduleEntity.builder().id(SCHEDULE_ID).teamId(50L).build()));
+            given(r2StorageService.objectExists(media.getR2Key())).willReturn(true);
+            given(r2StorageService.getObjectSize(media.getR2Key())).willReturn(1024L);
+            return media;
+        }
+
+        private void givenVideoStartable() {
+            given(scheduleRepository.findById(SCHEDULE_ID))
+                    .willReturn(Optional.of(ScheduleEntity.builder().id(SCHEDULE_ID).organizationId(60L).build()));
+            given(scheduleMediaUploadRepository.countByScheduleIdAndMediaType(SCHEDULE_ID, "VIDEO")).willReturn(0);
+            given(multipartUploadService.startContentUpload(eq(UPLOADER_ID), any(StartMultipartUploadRequest.class),
+                    anyString())).willReturn(new StartMultipartUploadResponse("test-upload-id", "schedules/100/uuid.mp4",
+                    1, 10L * 1024 * 1024));
+            given(scheduleMediaUploadRepository.save(any(ScheduleMediaUploadEntity.class))).willAnswer(inv ->
+                    ((ScheduleMediaUploadEntity) inv.getArgument(0)).toBuilder().id(MEDIA_ID).build());
+        }
+
+        @Test
+        @DisplayName("AC-18u 画像の確定は UUID の within-quota を 1 回だけ呼び、checkQuota と recordUuidUpload は呼ばない")
+        void AC18u_画像の確定はUUIDのwithinQuotaを1回() {
+            givenConfirmable();
+
+            scheduleMediaService.confirmImageUpload(SCHEDULE_ID, MEDIA_ID, UPLOADER_ID);
+
+            then(storageQuotaService).should(org.mockito.Mockito.times(1)).recordUuidUploadWithinQuota(
+                    StorageScopeType.TEAM, 50L, 1024L, StorageFeatureType.SCHEDULE_MEDIA, "schedule_media_uploads",
+                    MEDIA_ID, UPLOADER_ID);
+            then(storageQuotaService).shouldHaveNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-18u 画像の確定で容量超過なら 409 にし、媒体は UPLOADING のまま")
+        void AC18u_画像の確定の容量超過は409() {
+            ScheduleMediaUploadEntity media = givenConfirmable();
+            willThrow(new StorageQuotaExceededException(StorageScopeType.TEAM, 50L, 1024L, 100L, 120L))
+                    .given(storageQuotaService).recordUuidUploadWithinQuota(any(), anyLong(), anyLong(), any(),
+                            anyString(), any(UUID.class), anyLong());
+
+            assertThatThrownBy(() -> scheduleMediaService.confirmImageUpload(SCHEDULE_ID, MEDIA_ID, UPLOADER_ID))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                            .isEqualTo(HttpStatus.CONFLICT));
+            assertThat(media.getProcessingStatus()).isEqualTo("UPLOADING");
+            then(scheduleMediaUploadRepository).should(never()).save(any());
+        }
+
+        @Test
+        @DisplayName("AC-33 画像の確定では R2 の呼び出し（objectExists / getObjectSize）がすべて within-quota より前にある")
+        void AC33_R2の呼び出しはwithinQuotaより前() {
+            givenConfirmable();
+
+            scheduleMediaService.confirmImageUpload(SCHEDULE_ID, MEDIA_ID, UPLOADER_ID);
+
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(r2StorageService, storageQuotaService);
+            inOrder.verify(r2StorageService).objectExists("schedules/TEAM/50/100/image.jpg");
+            inOrder.verify(r2StorageService).getObjectSize("schedules/TEAM/50/100/image.jpg");
+            inOrder.verify(storageQuotaService).recordUuidUploadWithinQuota(any(), anyLong(), anyLong(), any(),
+                    anyString(), any(UUID.class), anyLong());
+            inOrder.verifyNoMoreInteractions();
+        }
+
+        @Test
+        @DisplayName("AC-19u 動画は multipart の開始の後に UUID の within-quota で記録し、recordUuidUpload は呼ばない")
+        void AC19u_動画はmultipart開始の後にUUIDのwithinQuota() {
+            givenVideoStartable();
+
+            scheduleMediaService.generateUploadUrl(SCHEDULE_ID, UPLOADER_ID,
+                    buildRequest("VIDEO", "video/mp4", 200L * 1024 * 1024, "movie.mp4"));
+
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(multipartUploadService, storageQuotaService);
+            inOrder.verify(multipartUploadService).startContentUpload(eq(UPLOADER_ID),
+                    any(StartMultipartUploadRequest.class), anyString());
+            inOrder.verify(storageQuotaService).recordUuidUploadWithinQuota(StorageScopeType.ORGANIZATION, 60L,
+                    200L * 1024 * 1024, StorageFeatureType.SCHEDULE_MEDIA, "schedule_media_uploads", MEDIA_ID,
+                    UPLOADER_ID);
+            then(storageQuotaService).should(never()).recordUuidUpload(any(), anyLong(), anyLong(), any(), anyString(),
+                    any(UUID.class), anyLong());
+        }
+
+        @Test
+        @DisplayName("AC-19u 動画の記録で容量超過なら 409")
+        void AC19u_動画の容量超過は409() {
+            givenVideoStartable();
+            willThrow(new StorageQuotaExceededException(StorageScopeType.ORGANIZATION, 60L, 1L, 100L, 120L))
+                    .given(storageQuotaService).recordUuidUploadWithinQuota(any(), anyLong(), anyLong(), any(),
+                            anyString(), any(UUID.class), anyLong());
+
+            assertThatThrownBy(() -> scheduleMediaService.generateUploadUrl(SCHEDULE_ID, UPLOADER_ID,
+                    buildRequest("VIDEO", "video/mp4", 200L * 1024 * 1024, "movie.mp4")))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                            .isEqualTo(HttpStatus.CONFLICT));
         }
     }
 }

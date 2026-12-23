@@ -8,10 +8,10 @@ import com.mannschaft.app.advertising.campaign.enums.EstimatedReachRange;
 import com.mannschaft.app.advertising.campaign.repository.AdAudienceSegmentRepository;
 import com.mannschaft.app.advertising.campaign.service.evaluator.AdSegmentEvaluator;
 import com.mannschaft.app.advertising.campaign.service.evaluator.UnsupportedSegmentException;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -44,6 +44,13 @@ import java.util.stream.Stream;
  *       （対処療法回避：明示的なターゲティング無しの配信はビジネス上禁止）</li>
  * </ul>
  *
+ * <h2>未成年・年齢不明の除外（CMP-261216-1823）</h2>
+ * <p>セグメント条件にかかわらず、最終集合を {@link AdAgeEligibilityService} で絞る。
+ * 対象者・件数・推定リーチはすべて除外後の値になる。</p>
+ *
+ * <p>年齢判定は他ドメイン（auth）を読むため、本クラスには {@code @Transactional} を付けない
+ * （BACKEND_CODING_CONVENTION の Service の TX 規約。読み取りだけで書き込みは無い）。</p>
+ *
  * <h2>PII 漏洩防止</h2>
  * <ul>
  *   <li>{@link #estimateReach(UUID)} は {@link EstimatedReachRangeResponse} のみを返し、
@@ -56,11 +63,11 @@ import java.util.stream.Stream;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class AdAudienceResolver {
 
     private final AdAudienceSegmentRepository segmentRepository;
     private final List<AdSegmentEvaluator> evaluators;
+    private final AdAgeEligibilityService adAgeEligibilityService;
 
     /**
      * 推定リーチを PII 安全なレンジで返す。
@@ -95,20 +102,10 @@ public class AdAudienceResolver {
     /**
      * 配信ターゲット数を返す。{@link #estimateReach(UUID)} の内部利用 + バッチでの効率取得用。
      *
-     * <p>セグメントが INCLUDE 1件のみ・EXCLUDE 0件の場合に限り、{@link AdSegmentEvaluator#countUserIds}
-     * の COUNT クエリ結果をそのまま返し、user_id 集合のメモリ展開（{@link #resolve(UUID)}）を回避する。
-     * それ以外（複数セグメントの積集合・差集合が必要な場合）は従来どおり {@link #resolve(UUID)} の
-     * size() を返す（振る舞いは完全に維持する）。</p>
+     * <p>年齢の確定には対象者の user_id が要るため、COUNT クエリだけでは数えられない。
+     * 常に {@link #resolve(UUID)}（年齢除外後の集合）の size() を返す。</p>
      */
     public long countCandidates(UUID campaignId) {
-        List<AdAudienceSegment> segments = segmentRepository.findByCampaignId(campaignId);
-        if (segments.size() == 1 && segments.get(0).getInclusionMode() == AdSegmentInclusionMode.INCLUDE) {
-            AdAudienceSegment onlySegment = segments.get(0);
-            long count = countUserIds(onlySegment);
-            log.info("countCandidates 高速経路（INCLUDE 1件のみ）: campaignId={}, segmentType={}, count={}",
-                    campaignId, onlySegment.getSegmentType(), count);
-            return count;
-        }
         return resolve(campaignId).size();
     }
 
@@ -169,8 +166,11 @@ public class AdAudienceResolver {
         if (!excludeUnion.isEmpty()) {
             result.removeAll(excludeUnion);
         }
-        log.info("resolve 最終結果: campaignId={}, resultCount={}", campaignId, result.size());
-        return result;
+        // 18歳未満・年齢不明はセグメント条件によらず外す（CMP-261216-1823）
+        Set<Long> eligible = adAgeEligibilityService.filterEligible(result);
+        log.info("resolve 最終結果: campaignId={}, matchedCount={}, resultCount={}",
+                campaignId, result.size(), eligible.size());
+        return eligible;
     }
 
     /**
@@ -188,19 +188,6 @@ public class AdAudienceResolver {
             if (evaluator.supports(segment.getSegmentType())) {
                 Set<Long> matched = evaluator.resolveUserIds(segment);
                 return matched != null ? matched : Set.of();
-            }
-        }
-        throw new UnsupportedSegmentException(segment.getSegmentType());
-    }
-
-    /**
-     * 単一セグメントの該当件数のみを評価する（{@link #evaluate(AdAudienceSegment)} の件数版）。
-     * {@link #countCandidates(UUID)} の高速経路（INCLUDE 1件のみ）専用。
-     */
-    private long countUserIds(AdAudienceSegment segment) {
-        for (AdSegmentEvaluator evaluator : evaluators) {
-            if (evaluator.supports(segment.getSegmentType())) {
-                return evaluator.countUserIds(segment);
             }
         }
         throw new UnsupportedSegmentException(segment.getSegmentType());
