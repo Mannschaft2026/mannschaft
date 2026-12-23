@@ -82,6 +82,8 @@ const templates = ref<SlotTemplateResponse[]>([])
 const lines = ref<ReservationLineResponse[]>([])
 const loading = ref(true)
 const saving = ref(false)
+/** 担当者を外す PATCH の進行中（保存と排他。CMP-261216-1048 PR-3） */
+const clearingStaff = ref(false)
 const showDialog = ref(false)
 const editingTemplate = ref<SlotTemplateResponse | null>(null)
 /** 保存直後に表示する自動反映の補足ガイド（§11 regenerate_guide 改訂値）。 */
@@ -134,6 +136,8 @@ const timeRangeValid = computed(() =>
 
 const saveDisabled = computed(() =>
   saving.value
+  // 担当者を外している途中は保存させない（同じテンプレへ PATCH を並行させない。後勝ちで解除・定員の変更が消えないように）
+  || clearingStaff.value
   || selectedDays.value.length === 0
   || !timeRangeValid.value
   || form.value.capacity < 1
@@ -224,19 +228,21 @@ function hasStaffWarning(template: SlotTemplateResponse | null | undefined): boo
   return template?.staffUserId != null && template.staffAssignable === false
 }
 
-const clearingStaff = ref(false)
-
 /**
  * 編集中のテンプレから担当者を外す（`clearStaffUserId=true` だけを送る。担当者を選ぶ UI は作らない＝F03.4.5 §391）。
  * 成功したら一覧を読み直し、編集中のテンプレからも担当者を消して警告を閉じる。失敗は共通のエラー処理へ渡す。
+ * 更新は保存後の同期生成が失敗しても 200（`generation.failed=true`）を返すので、通常の保存と同じく生成の結果を見て警告する。
+ * 保存の途中・外す途中は始めない（同じテンプレへの PATCH を並行させない）。
  */
 async function clearTemplateStaff() {
   const target = editingTemplate.value
-  if (!target?.id || clearingStaff.value) return
+  if (!target?.id || clearingStaff.value || saving.value) return
   clearingStaff.value = true
   try {
-    await reservationApi.updateSlotTemplate(props.teamId, target.id, { clearStaffUserId: true })
+    const res = await reservationApi.updateSlotTemplate(props.teamId, target.id, { clearStaffUserId: true })
     notification.success(t('reservation.template.staff_warning.cleared'))
+    const generation = res.data.generation
+    if (generation?.failed) reportGenerationOutcome([generation])
     if (editingTemplate.value?.id === target.id) {
       editingTemplate.value = { ...target, staffUserId: undefined, staffName: undefined, staffAssignable: undefined }
     }
@@ -297,7 +303,7 @@ function reportGenerationOutcome(generations: SlotGenerationResultDto[]) {
 }
 
 async function save() {
-  if (saveDisabled.value || selectedDays.value.length === 0) return
+  if (saveDisabled.value || clearingStaff.value || selectedDays.value.length === 0) return
   saving.value = true
   // dayOfWeek は必ず3文字大文字（'MON'..'SUN'）。時刻は既存 SlotFormDialog と同じ HH:mm:00。
   const base = {
@@ -986,6 +992,7 @@ defineExpose({
                 severity="warn"
                 outlined
                 :loading="clearingStaff"
+                :disabled="saving || clearingStaff"
                 data-testid="template-staff-clear"
                 @click="clearTemplateStaff"
               />
