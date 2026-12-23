@@ -227,6 +227,52 @@ describe('WeeklyScheduleManager.vue — テンプレの担当者の警告（CMP-
     expect(findByTestId('template-staff-warning-message')).toBeNull()
   })
 
+  it('STAFF-9: 外した後の同期生成が失敗（200・generation.failed=true）なら、通常の保存と同じ警告を出す（Codex 検分 P2）', async () => {
+    mockUpdateSlotTemplate.mockResolvedValue(saveResponse({ failed: true, generatedCount: 0 }))
+    const wrapper = await mountWith([template()])
+    await openEditOf(wrapper)
+    findByTestId<HTMLButtonElement>('template-staff-clear')!.click()
+    await flush()
+
+    expect(mockUpdateSlotTemplate).toHaveBeenCalledWith('team-slug', 'tpl-1', { clearStaffUserId: true })
+    expect(mockNotifyWarn).toHaveBeenCalledWith(
+      expect.any(String),
+      'Slot creation failed for 1 of 1 days (the saved days are still active)',
+    )
+  })
+
+  it('STAFF-10: 「担当者を外す」の途中は保存を始められない（同じテンプレへの PATCH を並行させない。Codex 検分 P2）', async () => {
+    let resolveClear: (v: unknown) => void = () => {}
+    mockUpdateSlotTemplate.mockImplementationOnce(() => new Promise((r) => { resolveClear = r }))
+    const wrapper = await mountWith([template()])
+    await openEditOf(wrapper)
+    findByTestId<HTMLButtonElement>('template-staff-clear')!.click()
+    await flush()
+    const saveBtn = findByTestId<HTMLButtonElement>('template-save')!
+    expect(saveBtn.disabled).toBe(true)
+    saveBtn.click()
+    await flush()
+    expect(mockUpdateSlotTemplate).toHaveBeenCalledTimes(1)
+    resolveClear(saveResponse())
+    await flush()
+  })
+
+  it('STAFF-11: 保存の途中は「担当者を外す」を始められない（同じテンプレへの PATCH を並行させない。Codex 検分 P2）', async () => {
+    let resolveSave: (v: unknown) => void = () => {}
+    mockUpdateSlotTemplate.mockImplementationOnce(() => new Promise((r) => { resolveSave = r }))
+    const wrapper = await mountWith([template()])
+    await openEditOf(wrapper)
+    findByTestId<HTMLButtonElement>('template-save')!.click()
+    await flush()
+    const clearBtn = findByTestId<HTMLButtonElement>('template-staff-clear')!
+    expect(clearBtn.disabled).toBe(true)
+    clearBtn.click()
+    await flush()
+    expect(mockUpdateSlotTemplate).toHaveBeenCalledTimes(1)
+    resolveSave(saveResponse())
+    await flush()
+  })
+
   it('STAFF-5: 外すのに失敗したら handleApiError に渡し、成功の通知は出さない', async () => {
     const error = { data: { error: { code: 'RESERVATION_036' } } }
     mockUpdateSlotTemplate.mockRejectedValue(error)
