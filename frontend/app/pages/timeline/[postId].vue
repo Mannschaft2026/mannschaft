@@ -163,11 +163,14 @@ async function onBookmark(targetId: number) {
 }
 
 async function onPin(targetId: number) {
-  const wasPinned = post.value?.content?.isPinned
+  const target = targetId === postId ? post.value : replies.value.find((r) => r.id === targetId)
+  if (!target) return
+  const nextPinned = !target.content?.isPinned
   try {
-    await pinPost(targetId)
-    showSuccess(t(wasPinned ? 'timelineDashboard.unpinned' : 'timelineDashboard.pinned'))
-    await loadPost()
+    const res = await pinPost(targetId, nextPinned)
+    const isPinned = res.data.content?.isPinned ?? nextPinned
+    if (target.content) target.content.isPinned = isPinned
+    showSuccess(t(isPinned ? 'timelineDashboard.pinned' : 'timelineDashboard.unpinned'))
   } catch {
     showError(t('timelineDashboard.pinError'))
     void recheckPermissions()

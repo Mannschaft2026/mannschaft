@@ -230,9 +230,15 @@ async function onBookmark(postId: number) {
 async function onPin(postId: number) {
   const post = [...pinnedPosts.value, ...posts.value].find((p) => p.id === postId)
   if (!post) return
+  const nextPinned = !post.content?.isPinned
   try {
-    await pinPost(postId)
-    showSuccess(t(post.content?.isPinned ? 'timelineDashboard.unpinned' : 'timelineDashboard.pinned'))
+    const res = await pinPost(postId, nextPinned)
+    const isPinned = res.data.content?.isPinned ?? nextPinned
+    for (const p of [...pinnedPosts.value, ...posts.value]) {
+      if (p.id === postId && p.content) p.content.isPinned = isPinned
+    }
+    showSuccess(t(isPinned ? 'timelineDashboard.pinned' : 'timelineDashboard.unpinned'))
+    // ピン留め欄と通常欄の並びは BE のフィードが決めるので取り直す。
     refresh()
   } catch {
     showError(t('timelineDashboard.pinError'))
