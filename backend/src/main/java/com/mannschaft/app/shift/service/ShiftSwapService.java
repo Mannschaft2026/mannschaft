@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
@@ -225,6 +226,11 @@ public class ShiftSwapService {
     /**
      * 交代リクエストを承諾する（交代相手）。
      *
+     * <p>CMP-261223-1753: 申請者以外は、読み直した依頼で承諾資格（全体募集、または指名に自分が含まれる）を再判定し、
+     * 無ければ不在と同じ 404 {@code SHIFT_005} にする。状態の 409 より前に判定し、指名外の人に状態の差で実在を読ませない。
+     * Facade も同じ判定（閲覧できる人には 403）を済ませているので、ここで落ちるのは判定の重複による防御だけである。
+     * 申請者本人は従来どおり（状態の 409 が先、PENDING なら自己承諾の 400）。</p>
+     *
      * @param swapId     交代リクエストID
      * @param accepterId 承諾者ID
      * @return 更新された交代リクエスト
@@ -234,6 +240,9 @@ public class ShiftSwapService {
         ShiftSwapRequestEntity entity = findSwapOrThrow(swapId);
         // 認可は Facade 済み。認可の後に親（枠・スケジュール）が消えた競合を 404 にするため読み直す。
         resolveTeamIdBySwap(entity);
+        if (!accepterId.equals(entity.getRequesterId()) && !isAcceptableBy(entity, accepterId)) {
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        }
         validatePendingStatus(entity);
 
         if (entity.getRequesterId().equals(accepterId)) {
@@ -303,6 +312,11 @@ public class ShiftSwapService {
                 if (!entity.getAccepterId().equals(expectedAccepterId)) {
                     throw new BusinessException(ShiftErrorCode.OPTIMISTIC_LOCK_CONFLICT);
                 }
+                // CMP-261223-1753（マスター裁可 2026-12-23）: 指名外の人が承諾した ACCEPTED（是正前の既存データ）は承認しない。
+                // Facade も同じ判定を済ませている。宛先は作成後に変わらないので、ここで落ちるのは防御の重複だけ。
+                if (!isAcceptableBy(entity, entity.getAccepterId())) {
+                    throw new BusinessException(CommonErrorCode.COMMON_002);
+                }
                 if (approvalSchedule.getStatus() != ShiftScheduleStatus.PUBLISHED) {
                     throw new BusinessException(ShiftErrorCode.INVALID_SCHEDULE_STATUS);
                 }
@@ -347,14 +361,34 @@ public class ShiftSwapService {
     // ═════════════════════════════════════════════════════════════════════
 
     /**
-     * 交代リクエストの scope（所属チーム ID・申請者 ID・親シフト表の公開状態）。
+     * 交代リクエストの scope（所属チーム ID・申請者 ID・親シフト表の公開状態・募集モードと宛先）。
      *
-     * @param teamId      所属チーム ID（申請者本人の取消経路など、scope が不要なときは null）
-     * @param requesterId 申請者 ID（承諾・承認/却下・取消の Facade が操作者との同一性を見るために返す）
-     * @param schedule    親シフト表の scope（未公開の秘匿に使う。CMP-260903-0701）。申請者本人の取消経路は親を
-     *                    読まないので null
+     * @param teamId        所属チーム ID（申請者本人の取消経路など、scope が不要なときは null）
+     * @param requesterId   申請者 ID（承諾・承認/却下・取消の Facade が操作者との同一性を見るために返す）
+     * @param schedule      親シフト表の scope（未公開の秘匿に使う。CMP-260903-0701）。申請者本人の取消経路は親を
+     *                      読まないので null
+     * @param openCall      全体募集（OPEN_CALL。{@code recipientMode} か旧行の {@code isOpenCall}）なら true
+     * @param targetUserIds 指名された相手（解析済み。null・空・壊れた値は空リスト＝誰も指名されていない）。
+     *                      CMP-261223-1753: 承諾・承認の Facade が指名を確かめるために返す（同じ実体から作るのでクエリは増えない）
      */
-    public record SwapScope(Long teamId, Long requesterId, ShiftScheduleScope schedule) { }
+    public record SwapScope(Long teamId, Long requesterId, ShiftScheduleScope schedule,
+                            boolean openCall, List<Long> targetUserIds) {
+
+        public SwapScope {
+            targetUserIds = targetUserIds == null ? List.of() : List.copyOf(targetUserIds);
+        }
+
+        /**
+         * 当該ユーザーが承諾資格（全体募集、または指名に含まれる）を持つか。在籍・SUPPORTER・申請者本人かは見ない
+         * （それらは Facade のゲートと自己承諾の判定が受け持つ）。
+         *
+         * @param userId 承諾者（承認時は受諾者）
+         * @return 承諾資格があれば true
+         */
+        public boolean isAcceptableBy(Long userId) {
+            return ShiftSwapService.isAcceptableBy(openCall, targetUserIds, userId);
+        }
+    }
 
     /** 認可後に承認対象の受諾者を返す。資格確認は非TXのFacadeで行う。 */
     public Long resolveApprovalAccepterId(Long swapId) {
@@ -404,7 +438,8 @@ public class ShiftSwapService {
             // 本人の成功経路にも親チーム上限を AND するため、論理削除済みの親も含めてチームを解決する
             // （親が本当に存在しなければ null。従来どおり親の存在に依存せず取り消せる。AC-0159-94）。
             Long teamId = scheduleRepository.findTeamIdBySlotIdIncludingDeleted(entity.getSlotId()).orElse(null);
-            return new SwapScope(teamId, entity.getRequesterId(), null);
+            return new SwapScope(teamId, entity.getRequesterId(), null,
+                    isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()));
         }
         return toSwapScope(entity);
     }
@@ -427,7 +462,8 @@ public class ShiftSwapService {
     private SwapScope toSwapScope(ShiftSwapRequestEntity entity) {
         ShiftScheduleScope schedule =
                 resolveScheduleScopeBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
-        return new SwapScope(schedule.teamId(), entity.getRequesterId(), schedule);
+        return new SwapScope(schedule.teamId(), entity.getRequesterId(), schedule,
+                isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()));
     }
 
     /**
@@ -471,10 +507,29 @@ public class ShiftSwapService {
         if (userId.equals(entity.getRequesterId()) || userId.equals(entity.getAccepterId())) {
             return true;
         }
-        if (isOpenCall(entity)) {
-            return true;
-        }
-        return parseTargetUserIds(entity.getTargetUserIds()).contains(userId);
+        // 承諾資格と同じ宛先判定を使う（CMP-261223-1753: 一覧に見える PENDING＝承諾できる依頼、を構造で揃える）。
+        return isAcceptableBy(entity, userId);
+    }
+
+    /** 交代依頼の実体から承諾資格を判定する（{@link #isAcceptableBy(boolean, List, Long)} へ委ねる）。 */
+    private boolean isAcceptableBy(ShiftSwapRequestEntity entity, Long userId) {
+        return isAcceptableBy(isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()), userId);
+    }
+
+    /**
+     * 承諾資格の宛先判定（CMP-261223-1753。承諾・承認・一覧の関係者判定の唯一の正本）。
+     *
+     * <p>全体募集（OPEN_CALL）なら誰でも、相手を指名した依頼（SPECIFIC）なら指名に含まれる人だけが真。
+     * 宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない（可視範囲・承諾を広げる方向に倒さない）。
+     * 在籍・SUPPORTER・申請者本人かはここでは見ない。</p>
+     *
+     * @param openCall      全体募集か
+     * @param targetUserIds 解析済みの宛先
+     * @param userId        判定するユーザー
+     * @return 承諾資格があれば true
+     */
+    private static boolean isAcceptableBy(boolean openCall, List<Long> targetUserIds, Long userId) {
+        return openCall || (userId != null && targetUserIds.contains(userId));
     }
 
     /**
@@ -505,7 +560,9 @@ public class ShiftSwapService {
             return List.of();
         }
         try {
-            return objectMapper.readValue(json, new TypeReference<List<Long>>() { });
+            List<Long> parsed = objectMapper.readValue(json, new TypeReference<List<Long>>() { });
+            // JSON の null・配列内の null は「指名なし」と同じく誰も指名されていない側へ倒す。
+            return parsed == null ? List.of() : parsed.stream().filter(Objects::nonNull).toList();
         } catch (JsonProcessingException e) {
             log.warn("targetUserIds の JSON 解析に失敗しました: {}", e.getMessage());
             return List.of();

@@ -74,15 +74,20 @@ function slotLabel(swap: SwapRequestResponse): string {
 }
 
 /**
- * 承諾ボタンを出す条件。
+ * 承諾ボタンを出す条件（BE の承諾資格に揃える。CMP-261223-1753）。
  *
- * BE（`ShiftSwapService#acceptSwapRequest`）の認可は「当該チームのメンバー（SUPPORTER 不可）で
- * PENDING かつ申請者本人でないこと」であり、`accepterId` は<b>承諾した瞬間に初めて確定する</b>。
- * かつて `accepterId === 自分` を条件にしていたため、承諾前は常に null で誰にも押せなかった。
- * 一覧は BE 側で「自分に関係する依頼」だけに絞られて返るため、ここでは BE の認可条件に揃える。
+ * BE（`ShiftSwapFacade#acceptSwapRequest`）は「当該チームのメンバー（SUPPORTER 不可）で、PENDING かつ申請者本人でなく、
+ * 全体募集（OPEN_CALL）か、相手を指名した依頼（SPECIFIC）なら指名に自分が含まれる」ときだけ承諾を受け付ける
+ * （指名外は管理者でも拒否される）。`accepterId` は承諾した瞬間に初めて確定するので条件に使わない。
+ * 募集モードは BE が正規化して返す（isOpenCall だけが立つ旧行も OPEN_CALL）。募集モードが分からない行と、
+ * ログインユーザーが未確定のときはボタンを出さない（押しても通らないボタンを見せない）。
  */
 function canAccept(swap: SwapRequestResponse): boolean {
-  return swap.status === 'PENDING' && swap.requesterId !== currentUserId.value
+  const me = currentUserId.value
+  if (me == null || swap.status !== 'PENDING' || swap.requesterId === me) return false
+  if (swap.recipientMode === 'OPEN_CALL') return true
+  if (swap.recipientMode === 'SPECIFIC') return swap.targetUserIds?.includes(me) === true
+  return false
 }
 
 /** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。 */

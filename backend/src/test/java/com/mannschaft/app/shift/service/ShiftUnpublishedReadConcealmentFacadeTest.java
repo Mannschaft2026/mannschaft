@@ -402,7 +402,8 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
         }
 
         private ShiftSwapService.SwapScope swapScope(ShiftScheduleScope schedule) {
-            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule);
+            // 全体募集（承諾資格は誰にでもある）。未公開の秘匿・SUPPORTER の判定を、指名の有無と切り離して見る。
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, true, java.util.List.of());
         }
 
         @ParameterizedTest
@@ -452,14 +453,10 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
             verifyNoMoreInteractions(swapService);
         }
 
-        /**
-         * CMP-261223-1753: 指名されていない SPECIFIC の依頼の scope。
-         *
-         * <p><b>実装者へ:</b> SwapScope に募集モード・宛先（・受諾者）を足したら、ここを「SPECIFIC で宛先に USER_ID を含まない」形
-         * （例: 宛先 [REQUESTER_ID + 1]）で組み直すこと。試練の時点では SwapScope に宛先が無く、既存の 3 引数の形でしか作れない。</p>
-         */
+        /** CMP-261223-1753: 指名されていない SPECIFIC の依頼の scope（宛先に USER_ID を含まない）。 */
         private ShiftSwapService.SwapScope notDesignatedSwapScope(ShiftScheduleScope schedule) {
-            return swapScope(schedule);
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, false,
+                    java.util.List.of(REQUESTER_ID + 1));
         }
 
         @ParameterizedTest
@@ -476,7 +473,7 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
         @DisplayName("未公開の枠の依頼でも、申請者本人の承諾は秘匿せず従来の判定へ進む（本人の経路は親の状態を読まない）")
         void 申請者本人の承諾は秘匿しない() {
             given(swapService.resolveSwapScope(SWAP_ID)).willReturn(new ShiftSwapService.SwapScope(TEAM_ID, USER_ID,
-                    scope(ShiftScheduleStatus.DRAFT, false)));
+                    scope(ShiftScheduleStatus.DRAFT, false), false, java.util.List.of()));
             givenMember();
             facade().acceptSwapRequest(SWAP_ID, USER_ID);
             verify(swapService).acceptSwapRequest(SWAP_ID, USER_ID);

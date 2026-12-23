@@ -108,7 +108,8 @@ public abstract class ShiftMapper {
                 .resolvedBy(entity.getResolvedBy())
                 .resolvedAt(entity.getResolvedAt())
                 .createdAt(entity.getCreatedAt())
-                .recipientMode(entity.getRecipientMode())
+                // CMP-261223-1753: isOpenCall だけが立つ旧行も全体募集として返す（FE は募集モードで承諾ボタンを判定する）。
+                .recipientMode(Boolean.TRUE.equals(entity.getIsOpenCall()) ? "OPEN_CALL" : entity.getRecipientMode())
                 .targetUserIds(parseTargetUserIds(entity.getTargetUserIds()))
                 .claimedBy(entity.getClaimedBy())
                 .claimedAt(entity.getClaimedAt())
