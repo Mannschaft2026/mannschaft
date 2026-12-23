@@ -198,7 +198,7 @@ class AdminAppealListContractIT extends AbstractMySqlIntegrationTest {
         expected.sort(Collections.reverseOrder());
 
         for (String filter : new String[]{"", "PENDING"}) {
-            // 画面の既定と同じく size は送らず、BE の既定 20 件に任せる
+            // size は省き、BE の既定 20 件（画面が送る size=20 と同じ件数）で区切る
             JsonNode first = list(get(LIST_PATH).param("status", filter).param("page", "0"));
             JsonNode second = list(get(LIST_PATH).param("status", filter).param("page", "1"));
 

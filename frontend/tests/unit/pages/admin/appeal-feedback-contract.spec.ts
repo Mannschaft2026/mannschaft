@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import DataTable from 'primevue/datatable'
 import Select from 'primevue/select'
 import AppealsPage from '~/pages/admin/appeals.vue'
 import FeedbacksPage from '~/pages/admin/feedbacks.vue'
@@ -11,9 +12,9 @@ import type { ModerationAppeal } from '~/types/moderation'
  * 異議申立て・フィードバック画面と BE の契約の回帰テスト。
  * composable は差し替えず HTTP 層（useApi）だけを差し替え、URL・body と画面の表示を BE の応答の形で確かめる。
  */
-const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+const { apiMock, errorMock } = vi.hoisted(() => ({ apiMock: vi.fn(), errorMock: vi.fn() }))
 mockNuxtImport('useApi', () => () => apiMock)
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: errorMock, info: vi.fn(), warn: vi.fn() }))
 mockNuxtImport('useAdminScopeGuard', () => () => ({ ready: ref(true) }))
 
 type Options = { method?: string; body?: Record<string, unknown> }
@@ -69,6 +70,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   apiMock.mockReset().mockResolvedValue(paged([]))
+  errorMock.mockReset()
   document.body.innerHTML = ''
   useScopeStore().setTeamScope(1, 'チーム')
 })
@@ -220,6 +222,39 @@ describe('フィードバック（/admin/feedbacks）', () => {
     await click(dialog(), '変更する')
     expect(listQueries(FEEDBACKS).at(-1)!.page).toBe('0')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('フィードバック（/admin/feedbacks）の応答順', () => {
+  it('絞り込みを素早く変えても、後から届いた古い応答で上書きしない', async () => {
+    const pending: ((v: unknown) => void)[] = []
+    apiMock.mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
+    const wrapper = await mount(FeedbacksPage)
+    await filterBy(wrapper, 'OPEN')
+    pending[1]!(paged([feedback({ title: '新しい応答' })]))
+    await flushPromises()
+    pending[0]!(paged([feedback({ title: '古い応答' })]))
+    await flushPromises()
+    expect(wrapper.find('tbody').text()).toContain('新しい応答')
+    expect(wrapper.find('tbody').text()).not.toContain('古い応答')
+    wrapper.unmount()
+  })
+})
+
+describe.each([
+  { name: '異議申立て', page: AppealsPage, row: () => appeal(), status: 'PENDING', message: '異議申立て一覧の取得に失敗しました' },
+  { name: 'フィードバック', page: FeedbacksPage, row: () => feedback(), status: 'OPEN', message: 'フィードバック一覧の取得に失敗しました' },
+])('$name の読み込み失敗', ({ page, row, status, message }) => {
+  it('前の一覧と件数を残さず、エラーを通知する', async () => {
+    apiMock.mockResolvedValue(paged([row()], 0, 45))
+    const wrapper = await mount(page)
+    expect(wrapper.findComponent(DataTable).props('totalRecords')).toBe(45)
+    apiMock.mockRejectedValue(new Error('500'))
+    await filterBy(wrapper, status)
+    expect(wrapper.findComponent(DataTable).props('value')).toEqual([])
+    expect(wrapper.findComponent(DataTable).props('totalRecords')).toBe(0)
+    expect(errorMock).toHaveBeenCalledWith(message)
     wrapper.unmount()
   })
 })
