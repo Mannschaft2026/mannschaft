@@ -171,11 +171,13 @@ async function loadHistory(row: MemberRateRow) {
 }
 
 /**
- * 欄を離れた時点で知らせるのは上限超過だけ（CMP-261223-1612）。
- * 0・未入力の案内は従来どおり保存時に出す。
+ * 欄を離れた時点で新たに知らせるのは上限超過だけ（CMP-261223-1612）。
+ * 0・未入力の案内は従来どおり保存時に出し、確定値が同じ問題のままなら残す。
+ * IME 入力は clear-error が上がらないので、解消した案内はここで消す。
  */
 function onRateCommit(rate: number | null) {
-  if (validateHourlyRate(rate) === 'rateMax') formRateError.value = 'rateMax'
+  const key = validateHourlyRate(rate)
+  formRateError.value = key === 'rateMax' || key === formRateError.value ? key : null
 }
 
 async function submit() {
