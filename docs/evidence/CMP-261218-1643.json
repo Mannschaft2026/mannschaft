@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261218-1643",
+  "scope": "app",
+  "implementation": {
+    "pr": 6206,
+    "sha": "9d28641e85ecf99e3d554fd2b3134ba2534185bb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム一覧で作者が退会受付中・パージ済み・ID 0 なら authorId が null（閲覧者: 別テナント非所属・MEMBER・ADMIN・非所属 SYSTEM_ADMIN）。有効・凍結は保持、取消後は復元、LOCKED も同じ。JSON はキー欠落と明示 null を区別する",
+      "tests": [
+        {
+          "name": "AnnouncementFeedWithdrawnAuthorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedWithdrawnAuthorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "組織一覧・/api/v1/announcements/me: (a) /me 所属0件は空・未読0・照会0回 (b) 複数所属で所属外を含めず SUPPORTER の範囲を維持 (c) include_read の両値で既読除外・未読数・固定ページメタを維持 (d) 宛先内・宛先外・組織所属・委任閲覧を分け返却行だけ匿名化 (e) 他人・他組織の継続トークンは既存どおり 400 で照会なし",
+      "tests": [
+        {
+          "name": "AnnouncementOrgPersonalFeedWithdrawnAuthorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementOrgPersonalFeedWithdrawnAuthorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ピン留め・作成: (a) ピン ON/OFF の照会失敗は 500・旧 ID 非返却・ピン状態不変 (b) 作成の照会失敗は 500・新規行0件 (c) 権限なし等は照会せず既存の結果を維持 (d) 退会者の投稿を有効な管理者がお知らせ化すると authorId は管理者 (e) 退会者が登録したお知らせを別管理者が操作すると authorId は null",
+      "tests": [
+        {
+          "name": "AnnouncementWriteWithdrawnAuthorBoundaryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementWriteWithdrawnAuthorBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "公開範囲テンプレート6経路: 作成者が退会者なら createdBy が null。照会失敗は 500 で対象行と既存デフォルト指定は不変。更新で作成者を更新者に置換しない。ANNOUNCE_008・ANNOUNCE_010 を維持",
+      "tests": [
+        {
+          "name": "AnnouncementRangeTemplateWithdrawnCreatorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementRangeTemplateWithdrawnCreatorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "掲示板本文プレビュー（通常・委任）で退会者の bulletinThread.author.id が null。有効・凍結は保持、取消後は復元。LOCKED/HIDDEN は従来どおり",
+      "tests": [
+        {
+          "name": "BulletinPreviewWithdrawnAuthorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/BulletinPreviewWithdrawnAuthorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "退会判定の照会は返却ページ当たり最大1回。0件・全件 null/0 は0回。テンプレート一覧も1回",
+      "tests": [
+        {
+          "name": "AnnouncementWithdrawnAuthorQueryCountIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementWithdrawnAuthorQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "既存の認可の門・並び順・カーソル・未読数が不変で、既存 IT が緑",
+      "tests": [
+        {
+          "name": "AnnouncementFeedScopeGateIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedScopeGateIT.java"
+        },
+        {
+          "name": "AnnouncementViewerRoleFreshnessIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementViewerRoleFreshnessIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "OpenAPI の authorId・createdBy・bulletin author.id を nullable にし、openapi.json・生成型・手動型・F02.6・F02.8・退会設計書 §13.14 を整合させる",
+      "tests": [
+        {
+          "name": "AnnouncementFeedItemDtoTargetAudienceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/dto/AnnouncementFeedItemDtoTargetAudienceTest.java"
+        },
+        {
+          "name": "OpenAPI 定義",
+          "evidence": "docs/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "FE の×ボタン真偽表: 非管理者は本人の項目だけ表示（他人・作者 null は非表示）、管理者は作者 null でも表示",
+      "tests": [
+        {
+          "name": "announcementPermissions.spec.ts",
+          "evidence": "frontend/tests/unit/utils/announcementPermissions.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "実機E2E とアリシゼーション（退会受付・取消・パージの各段階の画面と API 応答、別テナント利用者の公開チーム一覧）",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261218-1643-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261218-1643-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51295863687
+    },
+    {
+      "runId": 51295863750
+    },
+    {
+      "runId": 51295863906
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6206"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261218-1643-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261218-1643-exploratory.md"
+    }
+  },
+  "regressions": []
+}

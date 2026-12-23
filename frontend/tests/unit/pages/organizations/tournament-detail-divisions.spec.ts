@@ -24,7 +24,9 @@ const updateTournament = vi.fn()
 const notifyError = vi.fn()
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-000009', tId: '12' } }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', () => () => ({
+  t: (key: string, params?: { count?: number }) => (params?.count === undefined ? key : `${key}:${params.count}`),
+}))
 mockNuxtImport('useTournamentApi', () => () => ({
   getTournament,
   getDivisions,
@@ -104,7 +106,7 @@ describe('organizations/[slug]/tournaments/[tId]/index.vue 部門タブ', () => 
 
     expect(getEntrySummary).toHaveBeenCalledWith('org-000009', 12, 5)
     expect(wrapper.text()).toContain('レッドFC')
-    expect(wrapper.text()).toContain('7名')
+    expect(wrapper.text()).toContain('tournament.detail.entryCountValue:7')
   })
 
   it('DIV-003:部門が 0 件なら「部門が登録されていません」を出す', async () => {
