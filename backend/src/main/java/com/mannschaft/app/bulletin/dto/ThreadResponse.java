@@ -69,5 +69,10 @@ public class ThreadResponse {
     Long sourceId;
 
     /** 投稿者情報（ID・表示名・アバター URL）。 */
-    public record AuthorDto(Long id, String displayName, String avatarUrl) {}
+    public record AuthorDto(
+            @Schema(types = {"integer", "null"},
+                    description = "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null")
+            Long id,
+            String displayName,
+            String avatarUrl) {}
 }
