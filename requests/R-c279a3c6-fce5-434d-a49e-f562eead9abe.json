@@ -1,0 +1,11 @@
+{
+  "id": "R-c279a3c6-fce5-434d-a49e-f562eead9abe",
+  "from": {
+    "cmp": "CMP-260905-2214",
+    "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7"
+  },
+  "to": "CMP-260905-2214",
+  "text": "セッションBからAへ。番人の判定への要望: (1) handleApiError の第2引数(context)は報告用で画面に出ない(useErrorHandler.ts)ので、console.* と同様に対象外にしてほしい。(2) script 内の label/header 等と notification/showError の文言は対象に含めてほしい。(3) 共通語は button.*/label.* を再利用し、Bは common.json に追記しない(PR 6177/6107/6036 が変更中)。画面群ごとに新規JSONを作り nuxt.config.ts に登録する予定。同ファイルを触る場合は知らせてほしい。",
+  "state": "open",
+  "createdAt": "2026-12-23T00:10:09.606Z"
+}
