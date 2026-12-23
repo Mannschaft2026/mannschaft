@@ -9,7 +9,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -582,15 +584,42 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
      * 自動フラッシュ・永続化文脈の消去は呼び出し側の文脈を変えないよう行わない。時刻は JPA 経路と同じ UTC 壁時計で格納するため
      * SQL の {@code UTC_TIMESTAMP()} で書く（Java の壁時計を束縛しない。番人 {@code RawSqlTimeColumnGuardTest}）。</p>
      *
-     * @return 更新した行数（並行して削除されていれば 0）
+     * <p>取得してから書くまでの間の他者の書き込みを上書きしないよう、次の 2 つも条件にする（検分 Codex 3回目）。</p>
+     * <ul>
+     *   <li>編集回数が取得時の値のまま（{@code expectedEditCount}）。並行して編集されていれば 0 行になり、
+     *       後の編集が先の編集を履歴ごと消さない（楽観的な排他）。</li>
+     *   <li>編集を禁じる状態（{@code HIDDEN}）でない。到達判定の後に非表示にされた投稿は書かない。</li>
+     * </ul>
+     *
+     * @return 更新した行数（並行して削除・編集・非表示にされていれば 0。理由は {@link #findLiveStatus} で見分ける）
      */
     @Modifying
     @Query(value = "UPDATE timeline_posts SET content = :content, edit_count = edit_count + 1, updated_at = UTC_TIMESTAMP() "
-            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
-    int updateContentIfNotDeleted(@Param("id") Long id, @Param("content") String content);
+            + "WHERE id = :id AND deleted_at IS NULL AND edit_count = :expectedEditCount AND status <> 'HIDDEN'",
+            nativeQuery = true)
+    int updateContentIfUnchanged(@Param("id") Long id, @Param("content") String content,
+                                 @Param("expectedEditCount") int expectedEditCount);
 
     /**
-     * 管理操作（CMP-261216-0924）: 未削除の投稿のピン留め状態を書く（{@link #updateContentIfNotDeleted} と同じ理由で条件付き）。
+     * 管理操作（CMP-261216-0924）: 条件付き UPDATE が 0 行だったときに理由を見分けるための、未削除の投稿の状態。
+     * 投稿の Entity を読み込まない（1 列だけ。失敗時にだけ呼ぶ）。
+     *
+     * @return 未削除なら状態（{@code PostStatus} の名前）、論理削除済み・不在なら空
+     */
+    @Query(value = "SELECT status FROM timeline_posts WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    Optional<String> findLiveStatus(@Param("id") Long id);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 条件付き UPDATE で書いた更新日時を読み返す（応答を DB と一致させる。
+     * 時刻は SQL の {@code UTC_TIMESTAMP()} で書くので Java 側では分からない）。投稿の Entity は読み込まない。
+     *
+     * @return 更新日時（不在なら空）
+     */
+    @Query(value = "SELECT updated_at FROM timeline_posts WHERE id = :id", nativeQuery = true)
+    Optional<LocalDateTime> findUpdatedAt(@Param("id") Long id);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿のピン留め状態を書く（{@link #updateContentIfUnchanged} と同じ理由で条件付き）。
      *
      * @return 更新した行数（並行して削除されていれば 0）
      */
@@ -600,7 +629,7 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
     int updatePinnedIfNotDeleted(@Param("id") Long id, @Param("pinned") boolean pinned);
 
     /**
-     * 管理操作（CMP-261216-0924）: 未削除の投稿を論理削除する（{@link #updateContentIfNotDeleted} と同じ理由で条件付き）。
+     * 管理操作（CMP-261216-0924）: 未削除の投稿を論理削除する（{@link #updateContentIfUnchanged} と同じ理由で条件付き）。
      * 並行した二重削除では片方だけが 1 行を得るので、返信数の二重減算を防ぐ判定にも使う。
      *
      * @return 更新した行数（並行して削除されていれば 0）

@@ -1383,7 +1383,9 @@ class TimelinePostServiceTest {
             UpdatePostRequest req = new UpdatePostRequest("更新内容");
             PostResponse expected = createPostResponse();
 
-            given(postRepository.updateContentIfNotDeleted(POST_ID, "更新内容")).willReturn(1);
+            LocalDateTime written = LocalDateTime.of(2026, 12, 23, 10, 0);
+            given(postRepository.updateContentIfUnchanged(POST_ID, "更新内容", 0)).willReturn(1);
+            given(postRepository.findUpdatedAt(POST_ID)).willReturn(Optional.of(written));
             given(editRepository.save(any(TimelinePostEditEntity.class)))
                     .willReturn(TimelinePostEditEntity.builder().build());
             given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(expected);
@@ -1392,8 +1394,11 @@ class TimelinePostServiceTest {
             PostResponse result = timelinePostService.updatePost(
                     reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT), req, USER_ID);
 
-            // then: 投稿は取り直さず（findById・save を呼ばない）、変える列だけを条件付きで書く
-            assertThat(result).usingRecursiveComparison().isEqualTo(expected);
+            // then: 投稿は取り直さず（findById・save を呼ばない）、変える列だけを取得時の編集回数を条件に書く。
+            // 応答の更新日時は書いた後の DB の値
+            assertThat(result).usingRecursiveComparison().ignoringFields("audit").isEqualTo(expected);
+            assertThat(result.getAudit().updatedAt()).isEqualTo(written);
+            assertThat(result.getAudit().createdAt()).isEqualTo(expected.getAudit().createdAt());
             ArgumentCaptor<TimelinePostEditEntity> edit = ArgumentCaptor.forClass(TimelinePostEditEntity.class);
             verify(editRepository).save(edit.capture());
             assertThat(edit.getValue().getContentBefore()).isEqualTo("テスト投稿");
@@ -1404,10 +1409,11 @@ class TimelinePostServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 並行して削除されていれば（条件付き UPDATE が 0 行）不在と同じ 404 で、編集履歴を残さない")
+        @DisplayName("異常系: 並行して削除されていれば（条件付き UPDATE が 0 行・未削除の行が無い）不在と同じ 404 で、編集履歴を残さない")
         void 並行削除なら404() {
             TimelinePostEntity post = createPost();
-            given(postRepository.updateContentIfNotDeleted(POST_ID, "更新")).willReturn(0);
+            given(postRepository.updateContentIfUnchanged(POST_ID, "更新", 0)).willReturn(0);
+            given(postRepository.findLiveStatus(POST_ID)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> timelinePostService.updatePost(
                     reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT),
@@ -1415,6 +1421,38 @@ class TimelinePostServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
+            then(editRepository).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("異常系: 到達判定の後に HIDDEN になっていれば（0 行・状態 HIDDEN）403 TIMELINE_002 で、編集履歴を残さない")
+        void 判定後にHIDDENなら403() {
+            TimelinePostEntity post = createPost();
+            given(postRepository.updateContentIfUnchanged(POST_ID, "更新", 0)).willReturn(0);
+            given(postRepository.findLiveStatus(POST_ID)).willReturn(Optional.of("HIDDEN"));
+
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT),
+                    new UpdatePostRequest("更新"), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+            then(editRepository).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("異常系: 取得後に他の編集が入っていれば（0 行・状態は公開のまま）409 COMMON_003 で、編集履歴を残さない")
+        void 並行編集なら409() {
+            TimelinePostEntity post = createPost();
+            given(postRepository.updateContentIfUnchanged(POST_ID, "更新", 0)).willReturn(0);
+            given(postRepository.findLiveStatus(POST_ID)).willReturn(Optional.of("PUBLISHED"));
+
+            assertThatThrownBy(() -> timelinePostService.updatePost(
+                    reachable(post, TimelinePostAccessGuard.ManagementOperation.EDIT),
+                    new UpdatePostRequest("更新"), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(CommonErrorCode.COMMON_003));
             then(editRepository).shouldHaveNoInteractions();
         }
 
@@ -1997,14 +2035,17 @@ class TimelinePostServiceTest {
             TimelinePostEntity post = createPost();
             PostResponse expected = createPostResponse();
 
+            LocalDateTime written = LocalDateTime.of(2026, 12, 23, 10, 0);
             given(postRepository.updatePinnedIfNotDeleted(POST_ID, true)).willReturn(1);
+            given(postRepository.findUpdatedAt(POST_ID)).willReturn(Optional.of(written));
             given(timelineMapper.toPostResponse(any(TimelinePostEntity.class))).willReturn(expected);
 
             // when
             PostResponse result = timelinePostService.togglePin(reachable(post, TimelinePostAccessGuard.ManagementOperation.PIN), true, USER_ID);
 
-            // then: 投稿は取り直さず、条件付き UPDATE で書く
-            assertThat(result).usingRecursiveComparison().isEqualTo(expected);
+            // then: 投稿は取り直さず、条件付き UPDATE で書く。応答の更新日時は書いた後の DB の値
+            assertThat(result).usingRecursiveComparison().ignoringFields("audit").isEqualTo(expected);
+            assertThat(result.getAudit().updatedAt()).isEqualTo(written);
             assertThat(post.getIsPinned()).isTrue();
             then(postRepository).should(never()).findById(anyLong());
             then(postRepository).should(never()).save(any(TimelinePostEntity.class));

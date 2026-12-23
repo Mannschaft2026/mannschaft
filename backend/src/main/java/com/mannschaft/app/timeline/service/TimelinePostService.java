@@ -56,6 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -780,19 +781,54 @@ public class TimelinePostService {
         }
 
         String contentBefore = post.getContent();
-        if (postRepository.updateContentIfNotDeleted(postId, req.getContent()) == 0) {
-            throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+        // 取得時の編集回数を条件に書く（並行編集で先の編集を履歴ごと消さない）。HIDDEN になっていれば書かない
+        if (postRepository.updateContentIfUnchanged(postId, req.getContent(), post.getEditCount()) == 0) {
+            throw editConflict(postId);
         }
-        // 編集履歴の記録
+        // 編集履歴の記録（本文を書けたときだけ。書いた編集と 1 対 1 になる）
         editRepository.save(TimelinePostEditEntity.builder()
                 .timelinePostId(postId)
                 .contentBefore(contentBefore)
                 .build());
-        // 応答用に、書いた値を手元の投稿へ反映する（UPDATE の後に行う。先に変えると自動フラッシュで二重に書かれる）
+        // 応答用に、書いた値を手元の投稿へ反映する（UPDATE の後に行う。先に変えると自動フラッシュで二重に書かれる）。
+        // 編集回数は条件どおり取得時の値 + 1 で DB と一致する。更新日時は SQL で書いたので読み返す
         post.updateContent(req.getContent());
 
         log.info("タイムライン投稿更新: id={}, editCount={}", postId, post.getEditCount());
-        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
+        return withWrittenUpdatedAt(post, userId);
+    }
+
+    /**
+     * 本文の条件付き UPDATE が 0 行だった理由を、存在秘匿の判定順と矛盾しない形で例外にする
+     * （投稿の Entity は読み込まず、未削除の状態だけを読む）。
+     * <ol>
+     *   <li>論理削除済み・不在 → 不在と同じ 404（{@code TIMELINE_001}）</li>
+     *   <li>HIDDEN になった → 在籍する本人が HIDDEN を編集したときと同じ 403（{@code TIMELINE_002}。
+     *       到達判定を通った本人には見えていた投稿なので、存在は既に知られている）</li>
+     *   <li>それ以外（取得後に他の編集が入った）→ 409（{@code COMMON_003}。楽観ロック競合と同じ）</li>
+     * </ol>
+     */
+    private BusinessException editConflict(Long postId) {
+        String status = postRepository.findLiveStatus(postId)
+                .orElseThrow(() -> new BusinessException(TimelineErrorCode.POST_NOT_FOUND));
+        if (PostStatus.HIDDEN.name().equals(status)) {
+            return new BusinessException(TimelineErrorCode.NOT_POST_OWNER);
+        }
+        return new BusinessException(CommonErrorCode.COMMON_003);
+    }
+
+    /**
+     * 条件付き UPDATE で書いた投稿の応答を作る。更新日時は SQL（{@code UTC_TIMESTAMP()}）で書いたため、
+     * 手元の投稿の値は更新前のまま。DB の値を読み返して応答に入れ、応答を DB と一致させる。
+     */
+    private PostResponse withWrittenUpdatedAt(TimelinePostEntity post, Long userId) {
+        LocalDateTime updatedAt = postRepository.findUpdatedAt(post.getId())
+                .orElseThrow(() -> new BusinessException(TimelineErrorCode.POST_NOT_FOUND));
+        PostResponse response = timelineMapper.toPostResponse(post);
+        response = response.toBuilder()
+                .audit(new PostResponse.PostAuditDto(response.getAudit().createdAt(), updatedAt))
+                .build();
+        return attachMitayo(List.of(response), userId).get(0);
     }
 
     /**
@@ -1615,7 +1651,7 @@ public class TimelinePostService {
         post.setPinned(pinned);
 
         log.info("タイムライン投稿ピン留め切替: id={}, pinned={}", postId, pinned);
-        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
+        return withWrittenUpdatedAt(post, userId);
     }
 
     /**
