@@ -546,6 +546,46 @@ describe('CMP-261223-1612 時給の上限 100,000 円', () => {
     expect(wrapper.find(ERROR).text()).toContain('1 or more')
   })
 
+  /** IME 変換で欄の全体を置き換える。PrimeVue はこの経路で input を emit しない。 */
+  async function imeReplace(text: string) {
+    await amount().trigger('focus')
+    await amount().trigger('compositionstart')
+    await amount().trigger('keydown', { key: 'Process', keyCode: 229, isComposing: true })
+    ;(amount().element as HTMLInputElement).value = text
+    await amount().trigger('input', { isComposing: true })
+    await amount().trigger('compositionend', { data: text })
+  }
+
+  it('AC-8: 上限の案内が出たあと IME で正常な金額に置き換えて離れると、案内と aria-describedby が消える', async () => {
+    await openDialog()
+    await type('100001')
+    await leave()
+    expectLimitError()
+
+    await imeReplace('1200')
+    await leave()
+    expect(amountText()).toContain('1,200')
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(amount().attributes('aria-describedby')).toBeUndefined()
+  })
+
+  it('保存時に出た案内は、値が同じ問題のまま欄を離れても残り、直して離れると消える', async () => {
+    await openDialog()
+    await type('0')
+    await leave()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    await submit()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+
+    await amount().trigger('focus')
+    await leave()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+
+    await imeReplace('1200')
+    await leave()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+  })
+
   it('AC-13: 保存に失敗してもダイアログと入力値が残り、もう一度保存できる', async () => {
     await openDialog()
     mocks.setHourlyRate.mockReset()
