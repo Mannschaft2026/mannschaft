@@ -7,6 +7,7 @@ import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.payment.PaymentItemType;
 import com.mannschaft.app.payment.PaymentMethod;
 import com.mannschaft.app.payment.PaymentStatus;
+import com.mannschaft.app.payment.api.OrganizationArchivePaymentCheck;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -15,23 +16,43 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** C3: 組織に属する有効な PAID の有無を、指定された JST 日付で判定する。 */
-@Transactional
+@Transactional(isolation = Isolation.REPEATABLE_READ)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class MemberPaymentOrganizationArchiveEligibilityIT extends AbstractMySqlIntegrationTest {
     private static final LocalDate JST_DATE = LocalDate.of(2026, 10, 16);
     @Autowired private MemberPaymentRepository payments;
+    @Autowired private OrganizationArchivePaymentCheck eligibility;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private PaymentItemRepository items;
     @Autowired private EntityManager em;
+
+    @BeforeAll
+    void installBaselinePaymentIndexesInHibernateSchema() {
+        jdbc.execute("CREATE INDEX idx_pi_organization_id ON payment_items (organization_id)");
+        jdbc.execute("CREATE INDEX idx_mp_payment_item ON member_payments (payment_item_id)");
+    }
+
+    @AfterAll
+    void removeFixtureIndexes() {
+        jdbc.execute("DROP INDEX idx_mp_payment_item ON member_payments");
+        jdbc.execute("DROP INDEX idx_pi_organization_id ON payment_items");
+    }
 
     static Stream<Arguments> boundaries() {
         return Stream.of(
@@ -57,7 +78,7 @@ class MemberPaymentOrganizationArchiveEligibilityIT extends AbstractMySqlIntegra
         if (deleted) item.softDelete();
         em.flush();
         em.clear();
-        assertThat(payments.existsValidPaidForOrganization(organizationId, JST_DATE)).as(label).isEqualTo(expected);
+        assertThat(eligibility.hasValidPayment(organizationId, JST_DATE)).as(label).isEqualTo(expected);
     }
 
     @Test
@@ -70,12 +91,12 @@ class MemberPaymentOrganizationArchiveEligibilityIT extends AbstractMySqlIntegra
         payment(userId, item(other, (short) 0), PaymentStatus.PAID, JST_DATE);
         em.flush();
         em.clear();
-        assertThat(payments.existsValidPaidForOrganization(target, JST_DATE)).isFalse();
-        assertThat(payments.existsValidPaidForOrganization(other, JST_DATE)).isTrue();
+        assertThat(eligibility.hasValidPayment(target, JST_DATE)).isFalse();
+        assertThat(eligibility.hasValidPayment(other, JST_DATE)).isTrue();
         payment(userId, item(target, (short) 0), PaymentStatus.PAID, JST_DATE);
         em.flush();
         em.clear();
-        assertThat(payments.existsValidPaidForOrganization(target, JST_DATE)).isTrue();
+        assertThat(eligibility.hasValidPayment(target, JST_DATE)).isTrue();
     }
 
     private Long organization() {

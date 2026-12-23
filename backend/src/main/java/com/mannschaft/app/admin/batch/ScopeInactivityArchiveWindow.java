@@ -30,7 +30,6 @@ public final class ScopeInactivityArchiveWindow {
 
     public boolean isInactive(LocalDateTime latestLogin) {
         LocalDateTime effectiveLogin = latestLogin == null ? NO_LOGIN : latestLogin;
-        // 試練用の未配線骨格。等号の扱いは red の対象。
-        return !effectiveLogin.isAfter(cutoff());
+        return effectiveLogin.isBefore(cutoff());
     }
 }

@@ -20,11 +20,6 @@ import java.util.UUID;
  */
 public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEntity, Long> {
 
-    /** 組織自動アーカイブの有効支払い判定。SQL 実装前の未接続の仮境界。 */
-    default boolean existsValidPaidForOrganization(Long organizationId, java.time.LocalDate referenceDate) {
-        return false;
-    }
-
     /**
      * 支払い項目ごとの支払い記録をページング取得する。
      */
