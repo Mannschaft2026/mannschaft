@@ -40877,7 +40877,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 割当と重なる締め期間の一覧 */
+        /** 割当と重なる締め期間の一覧（この割当で締め済みかを含む） */
         get: operations["listByAllocation"];
         put?: never;
         post?: never;
@@ -84213,6 +84213,7 @@ export interface components {
         };
         ConfirmedConsumptionItem: {
             amount?: number;
+            close_period_key?: string;
             /** Format: date-time */
             confirmed_at?: string;
             currency?: string;
@@ -84228,6 +84229,8 @@ export interface components {
             slot_id?: number;
             /** Format: int64 */
             user_id?: number;
+            /** Format: date */
+            work_date?: string;
         };
         ConfirmedConsumptionListResponse: {
             /** Format: int64 */
@@ -84238,6 +84241,23 @@ export interface components {
             items?: components["schemas"]["ConfirmedConsumptionItem"][];
             posted_amount?: number;
             releasable?: boolean;
+        };
+        AllocationClosePeriodItem: {
+            closed?: boolean;
+            /** Format: int32 */
+            closing_day?: number;
+            ended?: boolean;
+            /** Format: date */
+            period_end?: string;
+            period_key?: string;
+            /** Format: date */
+            period_start?: string;
+        };
+        AllocationClosePeriodListResponse: {
+            items?: components["schemas"]["AllocationClosePeriodItem"][];
+        };
+        ApiResponseAllocationClosePeriodListResponse: {
+            data?: components["schemas"]["AllocationClosePeriodListResponse"];
         };
         ApiResponseShiftBudgetCorrectionHistoryView: {
             data?: components["schemas"]["ShiftBudgetCorrectionHistoryView"];
@@ -171613,7 +171633,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
+                    "*/*": components["schemas"]["ApiResponseAllocationClosePeriodListResponse"];
                 };
             };
         };
