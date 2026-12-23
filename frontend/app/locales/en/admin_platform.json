@@ -23,8 +23,8 @@
       "complete": "Complete",
       "dialog_edit_title": "Edit maintenance schedule",
       "dialog_create_title": "Create maintenance schedule",
-      "mode_partial": "Partial outage",
-      "mode_full": "Full outage"
+      "mode_read_only": "Read-only",
+      "mode_maintenance": "Full maintenance"
     },
     "modules": {
       "load_failed": "Failed to load modules",

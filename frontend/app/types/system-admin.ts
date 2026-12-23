@@ -45,11 +45,14 @@ export interface FeatureFlagResponse {
 }
 
 // ===== Maintenance Schedules =====
+/** BE の MaintenanceMode と同じ値。READ_ONLY = 読み取り専用、MAINTENANCE = 完全メンテナンス。 */
+export type MaintenanceMode = 'READ_ONLY' | 'MAINTENANCE'
+
 export interface MaintenanceScheduleResponse {
   id: number
   title: string
   message: string
-  mode: string
+  mode: MaintenanceMode
   startsAt: string
   endsAt: string
   status: string
@@ -61,7 +64,7 @@ export interface MaintenanceScheduleResponse {
 export interface CreateMaintenanceScheduleRequest {
   title?: string
   message?: string
-  mode?: string
+  mode?: MaintenanceMode
   startsAt: string
   endsAt: string
 }
@@ -69,7 +72,7 @@ export interface CreateMaintenanceScheduleRequest {
 export interface UpdateMaintenanceScheduleRequest {
   title?: string
   message?: string
-  mode?: string
+  mode?: MaintenanceMode
   startsAt?: string
   endsAt?: string
 }

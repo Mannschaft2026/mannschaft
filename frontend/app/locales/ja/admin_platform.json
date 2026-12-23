@@ -23,8 +23,8 @@
       "complete": "完了",
       "dialog_edit_title": "メンテナンス予定編集",
       "dialog_create_title": "メンテナンス予定作成",
-      "mode_partial": "部分停止",
-      "mode_full": "全面停止"
+      "mode_read_only": "読み取り専用",
+      "mode_maintenance": "完全メンテナンス"
     },
     "modules": {
       "load_failed": "モジュール一覧の取得に失敗しました",

@@ -23,8 +23,8 @@
       "complete": "완료",
       "dialog_edit_title": "유지보수 일정 편집",
       "dialog_create_title": "유지보수 일정 만들기",
-      "mode_partial": "부분 중단",
-      "mode_full": "전체 중단"
+      "mode_read_only": "읽기 전용",
+      "mode_maintenance": "전체 유지보수"
     },
     "modules": {
       "load_failed": "모듈 목록을 불러오지 못했습니다",

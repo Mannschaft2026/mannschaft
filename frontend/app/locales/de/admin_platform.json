@@ -23,8 +23,8 @@
       "complete": "Abschließen",
       "dialog_edit_title": "Wartungstermin bearbeiten",
       "dialog_create_title": "Wartungstermin erstellen",
-      "mode_partial": "Teilweise Abschaltung",
-      "mode_full": "Vollständige Abschaltung"
+      "mode_read_only": "Nur Lesezugriff",
+      "mode_maintenance": "Vollständige Wartung"
     },
     "modules": {
       "load_failed": "Module konnten nicht geladen werden",

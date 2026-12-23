@@ -2,6 +2,7 @@
 import type {
   MaintenanceScheduleResponse,
   CreateMaintenanceScheduleRequest,
+  MaintenanceMode,
 } from '~/types/system-admin'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
@@ -11,6 +12,8 @@ const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
+const MAINTENANCE_MODES: MaintenanceMode[] = ['READ_ONLY', 'MAINTENANCE']
+
 const items = ref<MaintenanceScheduleResponse[]>([])
 const loading = ref(true)
 const showDialog = ref(false)
@@ -18,7 +21,7 @@ const editingItem = ref<MaintenanceScheduleResponse | null>(null)
 const form = ref<CreateMaintenanceScheduleRequest>({
   title: '',
   message: '',
-  mode: 'PARTIAL',
+  mode: 'READ_ONLY',
   startsAt: '',
   endsAt: '',
 })
@@ -37,7 +40,7 @@ async function load() {
 
 function openCreate() {
   editingItem.value = null
-  form.value = { title: '', message: '', mode: 'PARTIAL', startsAt: '', endsAt: '' }
+  form.value = { title: '', message: '', mode: 'READ_ONLY', startsAt: '', endsAt: '' }
   showDialog.value = true
 }
 
@@ -114,6 +117,21 @@ function statusSeverity(status: string) {
   }
 }
 
+function modeLabel(mode: string) {
+  switch (mode) {
+    case 'READ_ONLY':
+      return t('admin_platform.maintenance.mode_read_only')
+    case 'MAINTENANCE':
+      return t('admin_platform.maintenance.mode_maintenance')
+    default:
+      return mode
+  }
+}
+
+const modeOptions = computed(() =>
+  MAINTENANCE_MODES.map((mode) => ({ label: modeLabel(mode), value: mode })),
+)
+
 onMounted(load)
 </script>
 
@@ -131,7 +149,9 @@ onMounted(load)
         <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.maintenance.empty') }}</div>
       </template>
       <Column field="title" :header="$t('admin_platform.maintenance.field_title')" />
-      <Column field="mode" :header="$t('admin_platform.maintenance.field_mode')" style="width: 100px" />
+      <Column field="mode" :header="$t('admin_platform.maintenance.field_mode')" style="width: 170px">
+        <template #body="{ data }">{{ modeLabel(data.mode) }}</template>
+      </Column>
       <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
@@ -202,10 +222,7 @@ onMounted(load)
           <label class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_mode') }}</label>
           <Select
             v-model="form.mode"
-            :options="[
-              { label: $t('admin_platform.maintenance.mode_partial'), value: 'PARTIAL' },
-              { label: $t('admin_platform.maintenance.mode_full'), value: 'FULL' },
-            ]"
+            :options="modeOptions"
             option-label="label"
             option-value="value"
             class="w-full"

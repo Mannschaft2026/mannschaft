@@ -23,8 +23,8 @@
       "complete": "完成",
       "dialog_edit_title": "编辑维护计划",
       "dialog_create_title": "创建维护计划",
-      "mode_partial": "部分停机",
-      "mode_full": "全面停机"
+      "mode_read_only": "只读",
+      "mode_maintenance": "全面维护"
     },
     "modules": {
       "load_failed": "获取模块列表失败",
