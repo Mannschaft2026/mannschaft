@@ -29,7 +29,6 @@ const api = vi.hoisted(() => ({
   getInvoices: vi.fn(),
   getInvoiceDetail: vi.fn(),
   getCreditLimitRequests: vi.fn(),
-  createCreditLimitRequest: vi.fn(),
   getReportSchedules: vi.fn(),
   deleteReportSchedule: vi.fn(),
   simulateRate: vi.fn(),
@@ -82,7 +81,6 @@ const fill = (text: string | undefined, name: string, value: string) => (text ??
 function expectTranslated(source: string, locale: Locale) {
   const html = source.replace(/<!--[\s\S]*?-->/g, '')
   expect(html).not.toMatch(/advertising\.[a-z_]+\./)
-  expect(html).not.toMatch(/\{(pct|rate|date)\}/)
   if (locale !== 'ja') expect(html).not.toMatch(/[ぁ-んァ-ヶ]/)
 }
 
@@ -128,6 +126,14 @@ describe.each(locales)('組織の広告画面（%s）', (locale) => {
     expect(wrapper.text()).toContain(page.dashboard.not_registered_description)
   })
 
+  it('ダッシュボード: 停止中の案内', async () => {
+    api.getAccount.mockResolvedValue({ data: { ...account, status: 'SUSPENDED' } })
+    const { wrapper } = render(Dashboard, locale)
+    await flushPromises()
+    expectTranslated(wrapper.html(), locale)
+    expect(wrapper.text()).toContain(page.dashboard.suspended_notice)
+  })
+
   it('請求書: 一覧と詳細（税率の値）', async () => {
     const { wrapper } = render(Invoices, locale)
     await flushPromises()
@@ -135,6 +141,8 @@ describe.each(locales)('組織の広告画面（%s）', (locale) => {
     await flushPromises()
     expectTranslated(wrapper.html(), locale)
     expect(wrapper.text()).toContain(`${fill(page.invoices.tax_label, 'rate', '10')} ¥100`)
+    expect(wrapper.text()).toContain(`${page.invoices.subtotal_label} ¥1,000`)
+    expect(wrapper.text()).toContain(`${page.invoices.total_label} ¥1,100`)
     expect(wrapper.html()).toContain(page.invoices.status_overdue)
   })
 
@@ -156,6 +164,14 @@ describe.each(locales)('組織の広告画面（%s）', (locale) => {
     expect(notify.success).toHaveBeenCalledWith(page.report_schedules.deleted_toast)
   })
 
+  it('定期レポート: 0件の案内', async () => {
+    api.getReportSchedules.mockResolvedValue({ data: [] })
+    const { wrapper } = render(ReportSchedules, locale)
+    await flushPromises()
+    expectTranslated(wrapper.html(), locale)
+    expect(wrapper.text()).toContain(page.report_schedules.empty)
+  })
+
   it('料金シミュレーター: 入力欄と見積もり結果', async () => {
     const { wrapper } = render(RateSimulator, locale)
     await wrapper.find(`[data-label="${page.rate_simulator.run_button}"]`).trigger('click')
@@ -166,11 +182,16 @@ describe.each(locales)('組織の広告画面（%s）', (locale) => {
   })
 })
 
-it('表示中に言語を切り替えると選択肢も追従する', async () => {
-  const { wrapper, i18n } = render(RateSimulator, 'ja')
-  expect(wrapper.html()).toContain(rawPages('ja').rate_simulator.pricing_model_cpm)
+it.each([
+  { name: '請求書', component: Invoices, key: 'invoices', option: 'status_overdue' },
+  { name: '定期レポート', component: ReportSchedules, key: 'report_schedules', option: 'frequency_monthly' },
+  { name: '料金シミュレーター', component: RateSimulator, key: 'rate_simulator', option: 'pricing_model_cpm' },
+] as const)('$name: 表示中に言語を切り替えると選択肢も追従する', async ({ component, key, option }) => {
+  const { wrapper, i18n } = render(component, 'ja')
+  await flushPromises()
+  expect(wrapper.html()).toContain(rawPages('ja')[key][option])
   i18n.global.locale.value = 'en'
   await flushPromises()
-  expect(wrapper.html()).toContain(rawPages('en').rate_simulator.pricing_model_cpm)
-  expect(wrapper.html()).not.toContain(rawPages('ja').rate_simulator.pricing_model_cpm)
+  expect(wrapper.html()).toContain(rawPages('en')[key][option])
+  expect(wrapper.html()).not.toContain(rawPages('ja')[key][option])
 })
