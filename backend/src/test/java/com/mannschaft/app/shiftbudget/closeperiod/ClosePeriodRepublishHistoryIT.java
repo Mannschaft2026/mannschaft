@@ -43,7 +43,7 @@ class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("1000円×4h → 2000円×2h → 1000円×4h → 1500円×8h と再公開し、最後に公開取消しても失敗せず、全取消履歴を残す")
+    @DisplayName("1000円×4h → 2000円×2h → 1000円×4h → 1500円×8h と再公開し、最後に公開取消しても失敗せず、全取消履歴を残す（CMP-261021-0654 AC-3 AC-5）")
     void 内容の変わる再公開を繰り返しても取消が失敗せず履歴を残す() {
         Long allocationId = allocation(d("2026-10-01"), d("2026-10-31"));
         long[] ids = shift(teamId, d("2026-10-10"), java.time.LocalTime.of(9, 0), java.time.LocalTime.of(13, 0), workerId);
@@ -86,7 +86,24 @@ class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
         assertThat(all).extracting(r -> ((BigDecimal) r.get("hours")).stripTrailingZeros().toPlainString())
                 .containsExactly("4", "2", "4", "8");
         assertThat(all).extracting(r -> String.valueOf(r.get("cancel_reason")))
-                .containsExactly("RE_PUBLISHED", "RE_PUBLISHED", "RE_PUBLISHED", "SHIFT_DELETED");
+                .containsExactly("RE_PUBLISHED", "RE_PUBLISHED", "RE_PUBLISHED", "SHIFT_UNPUBLISHED");
         assertThat(all).as("取消履歴は論理削除で退避されず、全行が生存のまま").allSatisfy(r -> assertThat(r.get("deleted_at")).isNull());
+    }
+
+    @Test
+    @DisplayName("CMP-261021-0654 AC-9 アーカイブ→解除→公開取消で、解除前の行はアーカイブのまま、解除後の行だけ公開取消になる")
+    void アーカイブ解除後の公開取消は解除前の理由を書き換えない() {
+        allocation(d("2026-10-01"), d("2026-10-31"));
+        long[] ids = shift(teamId, d("2026-10-10"), java.time.LocalTime.of(9, 0), java.time.LocalTime.of(13, 0), workerId);
+        publish(ids[0]);
+
+        archive(ids[0]);
+        assertThat(rows(ids[1])).extracting(r -> r.get("cancel_reason")).containsExactly("SHIFT_ARCHIVED");
+
+        publish(ids[0]);
+        unpublish(ids[0]);
+
+        assertThat(rows(ids[1])).extracting(r -> r.get("cancel_reason"))
+                .containsExactly("SHIFT_ARCHIVED", "SHIFT_UNPUBLISHED");
     }
 }

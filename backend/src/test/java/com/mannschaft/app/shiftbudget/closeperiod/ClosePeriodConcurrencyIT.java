@@ -345,16 +345,23 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("試練131c AC56 印後の取消 → Abort（年度 CLOSED）後は取消が適用され減算される")
+    @DisplayName("試練131c AC56 印後の取消 → Abort（年度 CLOSED）後は取消が適用され減算される（CMP-261021-0654 AC-6 AC-7 遅延回収はアーカイブ）")
     void 試練131c_印後の取消はAbort後に適用() throws Exception {
         aprilMay();
         long[] s1 = worked(d("2026-04-10"), workerId);
 
         PausedClose p = new PausedClose().start("2026-04");
         archive(s1[0]);
+        assertThat(cancelReason(s1[1], workerId)).as("PREPARED 中は理由を確定しない").isNull();
         setFiscalYearStatus(fiscalYearId, "CLOSED");
         p.finish();
 
+        assertThat(cancelReason(s1[1], workerId)).isEqualTo("SHIFT_ARCHIVED");
+        org.awaitility.Awaitility.await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(jdbc.queryForList("SELECT metadata FROM audit_logs "
+                        + "WHERE event_type = 'SHIFT_BUDGET_CONSUMPTION_CANCELLED' AND organization_id = ?",
+                        String.class, orgId)).singleElement().asString()
+                        .contains("DEFERRAL_REPLAY", "\"SHIFT_ARCHIVED\": 1"));
         assertThat(closeEvents(allocationId)).extracting(e -> e.get("state")).containsExactly("ABORTED");
         assertThat(liveStatus(s1[1], workerId)).isNull();
         assertThat(consumedAmount(allocationId)).isEqualByComparingTo("0");
@@ -796,7 +803,7 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
     // ───────────────────────── 試練145 AC72 ─────────────────────────
 
     @Test
-    @DisplayName("試練145a AC72 Prepare → 公開取消（延期）→ Abort で、回収が cancelAllForShift を呼び、印の外れた PLANNED を取消・減算し REPLAYED")
+    @DisplayName("試練145a AC72 Prepare → 公開取消（延期）→ Abort で、回収が cancelAllForShift を呼び、印の外れた PLANNED を取消・減算し REPLAYED（CMP-261021-0654 AC-7）")
     void 試練145a_公開取消延期_Abort() throws Exception {
         aprilMay();
         long[] s1 = worked(d("2026-04-10"), workerId);
@@ -806,6 +813,7 @@ class ClosePeriodConcurrencyIT extends ClosePeriodTestBase {
         setFiscalYearStatus(fiscalYearId, "CLOSED");
         p.finish();
 
+        assertThat(cancelReason(s1[1], workerId)).isEqualTo("SHIFT_UNPUBLISHED");
         assertThat(liveStatus(s1[1], workerId)).isNull();
         assertThat(consumedAmount(allocationId)).isEqualByComparingTo("0");
         assertThat(deferrals(s1[0])).extracting(r -> r.get("state")).containsExactly("REPLAYED");

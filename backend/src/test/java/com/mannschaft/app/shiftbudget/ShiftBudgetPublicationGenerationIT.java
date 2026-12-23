@@ -888,6 +888,25 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         assertThat(deliveryFailure.get()).isNull();
     }
 
+    @Test
+    @Timeout(120)
+    @DisplayName("CMP-261021-0654 AC-14 公開取消のイベントを処理する前に論理削除されたら、取消理由は SHIFT_DELETED")
+    void 公開取消の処理前に削除されたら削除の理由() throws Exception {
+        publishAndAwait();
+        holdNextClose.set(true);
+        historicalClose();
+        ShiftScheduleClosedEvent held = required(enteredCloses, "公開取消の実listener入口");
+        scheduleService.deleteSchedule(scheduleId, firstUserId);
+        releaseClose.countDown();
+        assertThat(required(completedCloses, "保留した公開取消の完了")).isNotNull();
+        awaitEventsFinished();
+
+        assertThat(deliveryFailure.get()).isNull();
+        assertThat(held.getScheduleId()).isEqualTo(scheduleId);
+        assertThat(jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE shift_id = ?",
+                String.class, scheduleId)).containsExactly("SHIFT_DELETED");
+    }
+
     private ShiftBudgetPublicationRequestedEvent legacyPublicationAndAwait() throws InterruptedException {
         // V257以前からある公開を世代0として実listenerへ配送する。
         transactionTemplate.executeWithoutResult(tx -> {
