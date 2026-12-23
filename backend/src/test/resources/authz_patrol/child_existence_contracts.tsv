@@ -454,6 +454,4 @@ GET	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	�
 PUT	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	秘匿済み
 DELETE	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
 PUT	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	ADMIN	id	コンテンツ翻訳（組織）	要	未確認
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	SCOPE_MEMBER	id	コンテンツ翻訳（組織）	要	未確認
 DELETE	/api/v1/visibility-templates/{id}	SELF	id	公開範囲テンプレート（本人）	要	秘匿済み
