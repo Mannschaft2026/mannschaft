@@ -60,9 +60,9 @@ vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
 }))
 
 const InlineDialog = defineComponent({
-  props: { visible: Boolean },
+  props: { visible: Boolean, header: { type: String, default: '' } },
   emits: ['update:visible'],
-  template: '<div v-if="visible"><slot /><slot name="footer" /></div>',
+  template: '<div v-if="visible"><h2 data-testid="dialog-header">{{ header }}</h2><slot /><slot name="footer" /></div>',
 })
 
 type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
@@ -1039,5 +1039,135 @@ describe('送信中の入力と、登録後に取り消された明細', () => {
 
     expect(exists(w, 'correction-latest')).toBe(true)
     expect(disabled(w, 'correction-submit')).toBe(true)
+  })
+})
+
+describe('操作ごとの言葉・何が起きるか・金額の見通し（アリシゼーションの指摘）', () => {
+  /** 金額の行（桁区切りと空白の揺れを除く）。 */
+  const preview = (w: Wrapper) => plain(w, 'correction-amount-preview')
+  const change = (current: string, next: string) =>
+    t('shiftBudget.corrections.amountChange', { current: `${current} JPY`, next: next === '-' ? '-' : `${next} JPY` })
+
+  const OPENERS = {
+    MODIFY: 'correction-line-modify-original-60',
+    CANCEL: 'correction-line-cancel-original-60',
+    REVERSE: 'history-reverse-corr-1',
+  } as const
+
+  it('明細の行は「計上を取り消す」、履歴は「この訂正を取り消す」', async () => {
+    history([row({ consumption_id: 61 })])
+    const w = await mountPage()
+    expect(find(w, 'correction-line-cancel-original-60').text()).toBe('計上を取り消す')
+    expect(find(w, 'history-reverse-corr-1').text()).toBe('この訂正を取り消す')
+  })
+
+  it.each([
+    ['MODIFY', '勤務の訂正', '訂正を登録する', '訂正を登録しました'],
+    ['CANCEL', '計上の取消', '計上を取り消す', '計上を取り消しました'],
+    ['REVERSE', '訂正の取消', 'この訂正を取り消す', '訂正を取り消しました'],
+  ] as const)('%s: ダイアログの題・説明・確定ボタン・成功の案内が操作に対応し、閉じるボタンは「閉じる」', async (mode, title, submit, done) => {
+    history([row({ consumption_id: 61 })])
+    const w = await mountPage()
+    await click(w, OPENERS[mode])
+    expect(find(w, 'dialog-header').text()).toBe(title)
+    expect(find(w, 'correction-effect').text()).toBe(t(`shiftBudget.corrections.effect.${mode}`))
+    expect(find(w, 'correction-submit').text()).toBe(submit)
+    expect(find(w, 'correction-dialog-cancel').text()).toBe('閉じる')
+    if (mode === 'MODIFY') await fill(w, 'correction-hours', '3')
+    await fill(w, 'correction-reason', '理由')
+    history([row({ id: mode === 'REVERSE' ? 'rev' : 'new', revision: 6, consumption_id: mode === 'REVERSE' ? 61 : 60 }), row({ consumption_id: 61 })],
+      { close: { revision: 6 } })
+    await click(w, 'correction-submit')
+    expect(notifySuccess.mock.calls).toEqual([[done]])
+  })
+
+  it('訂正は入力した時間×時給を登録後の金額にし、入力が不正な間は出さない', async () => {
+    const w = await mountPage()
+    await click(w, 'correction-line-modify-original-60')
+    await fill(w, 'correction-hours', '3')
+    // 理由を書く前でも分かる
+    expect(preview(w)).toBe(change('6000', '9000'))
+    await fill(w, 'correction-hours', '2.75')
+    await fill(w, 'correction-rate', '1234.56')
+    expect(preview(w)).toBe(change('6000', '3395.04'))
+    await fill(w, 'correction-hours', '0')
+    expect(preview(w)).toBe(change('6000', '-'))
+    await fill(w, 'correction-hours', '999.99')
+    await fill(w, 'correction-rate', '99999999.99')
+    expect(preview(w)).toBe(change('6000', '-'))
+  })
+
+  it('計上の取消の登録後は 0', async () => {
+    const w = await mountPage()
+    await click(w, 'correction-line-cancel-original-60')
+    expect(preview(w)).toBe(change('6000', '0'))
+  })
+
+  it('訂正の取消は、訂正前の金額があればその値を登録後に出す', async () => {
+    history([row()])
+    const w = await mountPage()
+    await click(w, 'history-reverse-corr-1')
+    expect(preview(w)).toBe(change('9000', '6000'))
+  })
+
+  it('追加の取り消しを取り消す（明細に並ばない）ときは、0 から元の金額へ戻る', async () => {
+    history([addRow(), reverseAddRow()])
+    const w = await mountPage()
+    await click(w, 'history-reverse-corr-rev-1')
+    expect(preview(w)).toBe(change('0', '12000'))
+  })
+
+  it('訂正の取消で訂正前の金額が無ければ、金額は出さず説明だけにする', async () => {
+    history([row({ before_amount: null })])
+    const w = await mountPage()
+    await click(w, 'history-reverse-corr-1')
+    expect(exists(w, 'correction-effect')).toBe(true)
+    expect(exists(w, 'correction-amount-preview')).toBe(false)
+  })
+
+  it('送信中は送った時点の見通しのまま。競合で最新が変われば最新の値を基に出し直す', async () => {
+    const pending = deferred<unknown>()
+    api.createMonthlyCloseCorrection.mockReturnValueOnce(pending.promise)
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(preview(w)).toBe(change('6000', '9000'))
+    history([row({ id: 'other', revision: 6, after_hours: 4, after_amount: 12000 })], { close: { revision: 6 } })
+    pending.reject(apiError(409, 'BUDGET_026'))
+    await flushPromises()
+    expect(preview(w)).toBe(change('12000', '9000'))
+  })
+
+  it('理由を打っても注意文の場所が残る（確定ボタンが動かない）', async () => {
+    const w = await mountPage()
+    await click(w, 'correction-line-cancel-original-60')
+    const slot = () => find(w, 'correction-reason-error')
+    expect(slot().classes()).not.toContain('invisible')
+    await fill(w, 'correction-reason', '理由')
+    expect(slot().exists()).toBe(true)
+    expect(slot().classes()).toContain('invisible')
+  })
+
+  it('訂正では「時間か時給を変更してください」の場所も残る', async () => {
+    const w = await mountPage()
+    await click(w, 'correction-line-modify-original-60')
+    const slot = () => find(w, 'correction-value-error')
+    expect(slot().classes()).not.toContain('invisible')
+    await fill(w, 'correction-hours', '3')
+    expect(slot().exists()).toBe(true)
+    expect(slot().classes()).toContain('invisible')
+  })
+
+  it('締め期間の選択欄は 44px 以上', async () => {
+    const w = await mountPage()
+    expect(w.findComponent(Select).classes()).toContain('min-h-11')
+  })
+
+  it('BUDGET_VIEW のみには金額の見通しもダイアログも出ない', async () => {
+    canManageBudget.value = false
+    history([masked(row())])
+    const w = await mountPage()
+    expect(exists(w, 'correction-amount-preview')).toBe(false)
+    expect(exists(w, 'correction-submit')).toBe(false)
   })
 })

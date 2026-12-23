@@ -384,7 +384,7 @@
       "cancelledBadge": "已取消",
       "periodUnknown": "无法确定该明细所属的结账期间，因此不能操作。",
       "modify": "更正",
-      "cancelLine": "取消明细",
+      "cancelLine": "取消计入",
       "reverse": "撤销此更正",
       "historyTitle": "更正记录",
       "historyEmpty": "结账后没有更正",
@@ -402,8 +402,28 @@
       "reason": "理由",
       "content": "摘要",
       "visibilityNote": "您输入的理由，预算查看者也能看到。",
-      "submit": "提交",
-      "success": "已登记结账后更正",
+      "dialogTitle": {
+        "MODIFY": "更正此出勤",
+        "CANCEL": "取消计入",
+        "REVERSE": "撤销更正"
+      },
+      "submitLabel": {
+        "MODIFY": "登记更正",
+        "CANCEL": "取消计入",
+        "REVERSE": "撤销此更正"
+      },
+      "effect": {
+        "MODIFY": "修改此出勤的时间和时薪，并反映到本月预算的计入金额。",
+        "CANCEL": "将此出勤从本月预算的计入中移除。如需撤销最近一次更正，请使用更正历史中的“撤销此更正”。",
+        "REVERSE": "撤销此更正，恢复到更正前的状态。"
+      },
+      "amountChange": "此明细金额：当前 {current} → 登记后 {next}",
+      "close": "关闭",
+      "done": {
+        "MODIFY": "已登记更正",
+        "CANCEL": "已取消计入",
+        "REVERSE": "已撤销更正"
+      },
       "submitError": "更正登记失败",
       "unknownResult": "无法确认是否已登记。可以用相同内容再次提交（不会重复登记）。",
       "conflictRetry": "该结账期间已被其他操作变更，已重新读取最新内容。请确认后再次操作。",

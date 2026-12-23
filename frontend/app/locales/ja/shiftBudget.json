@@ -384,7 +384,7 @@
       "cancelledBadge": "取消済み",
       "periodUnknown": "どの締め期間の明細か特定できないため、操作できません。",
       "modify": "訂正",
-      "cancelLine": "取消",
+      "cancelLine": "計上を取り消す",
       "reverse": "この訂正を取り消す",
       "historyTitle": "訂正の履歴",
       "historyEmpty": "締め後の訂正はありません",
@@ -402,8 +402,28 @@
       "reason": "理由",
       "content": "摘要",
       "visibilityNote": "入力した理由は、予算の閲覧者にも表示されます。",
-      "submit": "登録する",
-      "success": "締め後の訂正を登録しました",
+      "dialogTitle": {
+        "MODIFY": "勤務の訂正",
+        "CANCEL": "計上の取消",
+        "REVERSE": "訂正の取消"
+      },
+      "submitLabel": {
+        "MODIFY": "訂正を登録する",
+        "CANCEL": "計上を取り消す",
+        "REVERSE": "この訂正を取り消す"
+      },
+      "effect": {
+        "MODIFY": "この勤務の時間・時給を直し、この月の予算の計上額に反映します。",
+        "CANCEL": "この勤務をこの月の予算の計上から外します。直前の訂正を元に戻すときは、訂正の履歴の「この訂正を取り消す」を使ってください。",
+        "REVERSE": "この訂正を取り消し、訂正する前の状態に戻します。"
+      },
+      "amountChange": "この明細の金額: 今 {current} → 登録後 {next}",
+      "close": "閉じる",
+      "done": {
+        "MODIFY": "訂正を登録しました",
+        "CANCEL": "計上を取り消しました",
+        "REVERSE": "訂正を取り消しました"
+      },
       "submitError": "訂正の登録に失敗しました",
       "unknownResult": "登録できたか確認できませんでした。同じ内容のまま、もう一度登録できます（二重には登録されません）。",
       "conflictRetry": "他の操作でこの締め期間が変わったため、最新の内容を読み直しました。確認して、もう一度操作してください。",

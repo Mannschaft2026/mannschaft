@@ -384,7 +384,7 @@
       "cancelledBadge": "Storniert",
       "periodUnknown": "Nicht änderbar, da sich der Abschlusszeitraum nicht bestimmen lässt.",
       "modify": "Korrigieren",
-      "cancelLine": "Position stornieren",
+      "cancelLine": "Aus Budget entfernen",
       "reverse": "Diese Korrektur zurücknehmen",
       "historyTitle": "Korrekturverlauf",
       "historyEmpty": "Keine Korrekturen seit dem Abschluss",
@@ -402,8 +402,28 @@
       "reason": "Begründung",
       "content": "Buchungstext",
       "visibilityNote": "Die eingegebene Begründung ist auch für Budgetbetrachter sichtbar.",
-      "submit": "Speichern",
-      "success": "Die Korrektur wurde erfasst",
+      "dialogTitle": {
+        "MODIFY": "Schicht korrigieren",
+        "CANCEL": "Aus Budget entfernen",
+        "REVERSE": "Korrektur zurücknehmen"
+      },
+      "submitLabel": {
+        "MODIFY": "Korrektur speichern",
+        "CANCEL": "Aus Budget entfernen",
+        "REVERSE": "Diese Korrektur zurücknehmen"
+      },
+      "effect": {
+        "MODIFY": "Korrigiert Stunden und Stundensatz dieser Schicht und aktualisiert den im Monatsbudget erfassten Betrag.",
+        "CANCEL": "Entfernt diese Schicht aus dem Budget dieses Monats. Um die letzte Korrektur rückgängig zu machen, verwenden Sie im Korrekturverlauf „Diese Korrektur zurücknehmen“.",
+        "REVERSE": "Nimmt diese Korrektur zurück und stellt den Stand davor wieder her."
+      },
+      "amountChange": "Betrag dieser Position: jetzt {current} → danach {next}",
+      "close": "Schließen",
+      "done": {
+        "MODIFY": "Die Korrektur wurde gespeichert",
+        "CANCEL": "Die Schicht wurde aus dem Budget entfernt",
+        "REVERSE": "Die Korrektur wurde zurückgenommen"
+      },
       "submitError": "Die Korrektur konnte nicht erfasst werden",
       "unknownResult": "Es ließ sich nicht bestätigen, ob gespeichert wurde. Sie können denselben Inhalt erneut senden; er wird nicht doppelt erfasst.",
       "conflictRetry": "Dieser Abschlusszeitraum wurde anderweitig geändert; die aktuellen Daten wurden neu geladen. Bitte prüfen und erneut versuchen.",

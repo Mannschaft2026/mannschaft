@@ -384,7 +384,7 @@
       "cancelledBadge": "Anulada",
       "periodUnknown": "No se puede modificar porque no es posible determinar su periodo de cierre.",
       "modify": "Corregir",
-      "cancelLine": "Anular línea",
+      "cancelLine": "Quitar del presupuesto",
       "reverse": "Revertir esta corrección",
       "historyTitle": "Historial de correcciones",
       "historyEmpty": "No hay correcciones desde el cierre",
@@ -402,8 +402,28 @@
       "reason": "Motivo",
       "content": "Concepto",
       "visibilityNote": "El motivo que escriba también lo verán quienes consultan el presupuesto.",
-      "submit": "Guardar",
-      "success": "Se ha registrado la corrección",
+      "dialogTitle": {
+        "MODIFY": "Corregir turno",
+        "CANCEL": "Quitar del presupuesto",
+        "REVERSE": "Revertir corrección"
+      },
+      "submitLabel": {
+        "MODIFY": "Registrar corrección",
+        "CANCEL": "Quitar del presupuesto",
+        "REVERSE": "Revertir esta corrección"
+      },
+      "effect": {
+        "MODIFY": "Corrige las horas y la tarifa de este turno y actualiza el importe imputado al presupuesto de este mes.",
+        "CANCEL": "Quita este turno del presupuesto de este mes. Para deshacer la última corrección, use «Revertir esta corrección» en el historial de correcciones.",
+        "REVERSE": "Revierte esta corrección y restaura el estado anterior a ella."
+      },
+      "amountChange": "Importe de esta línea: ahora {current} → después {next}",
+      "close": "Cerrar",
+      "done": {
+        "MODIFY": "Se registró la corrección",
+        "CANCEL": "El turno se quitó del presupuesto",
+        "REVERSE": "Se revirtió la corrección"
+      },
       "submitError": "No se pudo registrar la corrección",
       "unknownResult": "No se pudo confirmar si se guardó. Puede volver a enviar el mismo contenido; no se registrará dos veces.",
       "conflictRetry": "Otra operación modificó este periodo de cierre y se han recargado los datos. Revíselos e inténtelo de nuevo.",

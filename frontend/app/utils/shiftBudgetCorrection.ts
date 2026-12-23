@@ -217,9 +217,18 @@ const MAX_LINE_AMOUNT_CENTS = 999_999_999_999
  * 時間×時給が BE の明細金額の上限を超えるか。引数は小数2桁に丸めた後の値。BE と同じく積を小数2桁へ HALF_UP する。
  * 小数の誤差を避けて整数で計算する（積は 1/10000 単位で最大約 1e15 なので、安全な整数の範囲に収まる）。
  */
-function exceedsLineAmount(hours: number, hourlyRate: number): boolean {
+function lineAmountCents(hours: number, hourlyRate: number): number {
   const product = Math.round(hours * 100) * Math.round(hourlyRate * 100)
-  return Math.floor((product + 50) / 100) > MAX_LINE_AMOUNT_CENTS
+  return Math.floor((product + 50) / 100)
+}
+
+/** 入力中の時間・時給から登録後の明細金額を出す（丸め・上限は送信時の判定と同じ）。不正な入力は null。 */
+export function previewLineAmount(hoursRaw: string, hourlyRateRaw: string): number | null {
+  const hours = roundDecimal2(hoursRaw)
+  const hourlyRate = roundDecimal2(hourlyRateRaw)
+  if (hours === null || hours <= 0 || hours > MAX_HOURS || hourlyRate === null || hourlyRate > MAX_HOURLY_RATE) return null
+  const cents = lineAmountCents(hours, hourlyRate)
+  return cents > MAX_LINE_AMOUNT_CENTS ? null : cents / 100
 }
 
 export function validateCorrectionInput(
@@ -231,7 +240,7 @@ export function validateCorrectionInput(
   if (hours === null || hours <= 0 || hours > MAX_HOURS) errors.push('HOURS_INVALID')
   const hourlyRate = roundDecimal2(input.hourlyRate)
   if (hourlyRate === null || hourlyRate > MAX_HOURLY_RATE) errors.push('RATE_INVALID')
-  if (errors.length === 0 && exceedsLineAmount(hours!, hourlyRate!)) errors.push('AMOUNT_TOO_LARGE')
+  if (errors.length === 0 && lineAmountCents(hours!, hourlyRate!) > MAX_LINE_AMOUNT_CENTS) errors.push('AMOUNT_TOO_LARGE')
   const reason = input.reason.trim()
   if (!reason) errors.push('REASON_REQUIRED')
   else if (reason.length > CORRECTION_REASON_MAX) errors.push('REASON_TOO_LONG')

@@ -903,7 +903,7 @@ whenAdminGuardReady(ready, load)
           :options="uncountedMonthOptions"
           option-label="label"
           option-value="value"
-          class="w-48"
+          class="min-h-11 w-48 items-center"
           @update:model-value="onUncountedMonthChange"
         />
         <span class="text-xs text-surface-500 dark:text-surface-400">{{ t('shiftBudget.uncounted.monthHint') }}</span>

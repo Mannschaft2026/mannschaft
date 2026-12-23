@@ -384,7 +384,7 @@
       "cancelledBadge": "Cancelled",
       "periodUnknown": "This line cannot be changed because its closing period cannot be determined.",
       "modify": "Correct",
-      "cancelLine": "Cancel line",
+      "cancelLine": "Remove from budget",
       "reverse": "Reverse this correction",
       "historyTitle": "Correction history",
       "historyEmpty": "No corrections since closing",
@@ -402,8 +402,28 @@
       "reason": "Reason",
       "content": "Description",
       "visibilityNote": "The reason you enter is also visible to budget viewers.",
-      "submit": "Save",
-      "success": "The correction has been recorded",
+      "dialogTitle": {
+        "MODIFY": "Correct this shift",
+        "CANCEL": "Remove from budget",
+        "REVERSE": "Reverse correction"
+      },
+      "submitLabel": {
+        "MODIFY": "Save correction",
+        "CANCEL": "Remove from budget",
+        "REVERSE": "Reverse this correction"
+      },
+      "effect": {
+        "MODIFY": "Fixes the hours and hourly rate of this shift and updates the amount counted in this month's budget.",
+        "CANCEL": "Removes this shift from this month's budget. To undo your latest correction instead, use \"Reverse this correction\" in the correction history.",
+        "REVERSE": "Reverses this correction and restores the state before it."
+      },
+      "amountChange": "Amount of this line: now {current} → after saving {next}",
+      "close": "Close",
+      "done": {
+        "MODIFY": "The correction was saved",
+        "CANCEL": "The shift was removed from the budget",
+        "REVERSE": "The correction was reversed"
+      },
       "submitError": "Could not record the correction",
       "unknownResult": "We could not confirm whether it was saved. You can submit the same content again; it will not be recorded twice.",
       "conflictRetry": "This closing period was changed by another operation, so the latest data has been reloaded. Please check it and try again.",

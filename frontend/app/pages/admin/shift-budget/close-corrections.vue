@@ -13,6 +13,7 @@ import {
   fetchAllCorrections,
   isSameLineState,
   latestCorrectionByLine,
+  previewLineAmount,
   selectClosePeriod,
   validateCorrectionInput,
 } from '~/utils/shiftBudgetCorrection'
@@ -89,7 +90,7 @@ let conflictPending = false
 /** 開いていたダイアログの対象が、他の操作で操作できなくなって閉じた。 */
 const targetGone = ref(false)
 /** 成功応答を受けたが、履歴との照合がまだの訂正。notified は「登録済み・最新は未確認」を伝え終えた印。 */
-const unverified: { lineKey: string; correctionId: string; notified: boolean }[] = []
+const unverified: { mode: DialogMode; lineKey: string; correctionId: string; notified: boolean }[] = []
 /** 取得の世代。後から始めた取得の応答だけを反映する。 */
 let generation = 0
 
@@ -133,11 +134,11 @@ function closeDialogState() {
 /** 読めた履歴と照合して知らせる。後続の訂正が入っていればその旨を、無ければ登録の成功を（未通知なら）伝える。 */
 function announceRegistered(items: CorrectionRow[]) {
   const latest = latestCorrectionByLine(items)
-  for (const { lineKey, correctionId, notified } of unverified.splice(0)) {
+  for (const { mode, lineKey, correctionId, notified } of unverified.splice(0)) {
     if (latest.get(lineKey)?.id !== correctionId) {
       notification.warn(t('shiftBudget.corrections.registeredButSuperseded'))
     }
-    else if (!notified) notification.success(t('shiftBudget.corrections.success'))
+    else if (!notified) notification.success(t(`shiftBudget.corrections.done.${mode}`))
   }
 }
 
@@ -152,8 +153,8 @@ function announceUnverified() {
 
 /** 対象（組織・割当・締め期間）を切り替える。照合はもうできないので、登録済みだけ知らせて捨てる。 */
 function discardUnverified() {
-  for (const { notified } of unverified.splice(0)) {
-    if (!notified) notification.success(t('shiftBudget.corrections.success'))
+  for (const { mode, notified } of unverified.splice(0)) {
+    if (!notified) notification.success(t(`shiftBudget.corrections.done.${mode}`))
   }
 }
 
@@ -379,6 +380,35 @@ const validation = computed<{ errors: CorrectionInputError[]; value: { hours: nu
 const canSubmit = computed(() => validation.value.value !== null && !submitting.value && !operationsDisabled.value
   && operable.value && !targetChanged.value)
 
+/** この明細の金額の「今」と「登録後」。登録後が分からない訂正の入力中は next が null。 */
+const liveAmounts = computed<{ current: number; next: number | null } | null>(() => {
+  const target = dialog.value
+  if (!target || !data.value) return null
+  const current = dialogLine.value?.amount ?? latestCorrectionByLine(data.value.items).get(target.lineKey)?.after_amount
+  if (current == null) return null
+  if (target.mode === 'CANCEL') return { current, next: 0 }
+  if (target.mode === 'MODIFY') return { current, next: previewLineAmount(formHours.value, formRate.value) }
+  // 訂正の取消は訂正前の値へ戻る。値が無ければ金額は出さない
+  const before = data.value.items.find(row => row.id === target.correctionId)?.before_amount
+  return before == null ? null : { current, next: before }
+})
+/** 送った時点の表示。送信中に取り直しが走っても、送った値の見通しを変えない。 */
+const sentAmounts = shallowRef<{ current: number; next: number | null } | null>(null)
+
+const amountPreview = computed(() => {
+  const amounts = submitting.value ? sentAmounts.value : liveAmounts.value
+  if (!amounts) return ''
+  return t('shiftBudget.corrections.amountChange', {
+    current: amount(amounts.current),
+    next: amounts.next === null ? '-' : amount(amounts.next),
+  })
+})
+
+// 入力を進めても確定ボタンが動かないよう、消えた注意文は場所だけ残す
+const isReasonError = (code: CorrectionInputError) => code === 'REASON_REQUIRED' || code === 'REASON_TOO_LONG'
+const reasonError = computed(() => validation.value.errors.find(isReasonError))
+const valueErrors = computed(() => validation.value.errors.filter(code => !isReasonError(code)))
+
 function openDialog(target: DialogTarget, line: CorrectionLine | null) {
   closeDialogState()
   conflict.value = false
@@ -463,6 +493,7 @@ async function submit() {
     ? { line_kind: 'ADDED' as const, added_line_id: line.addedLineId }
     : { line_kind: 'ORIGINAL' as const, consumption_id: line?.consumptionId }
 
+  sentAmounts.value = liveAmounts.value
   submitting.value = true
   dialogError.value = ''
   try {
@@ -483,7 +514,7 @@ async function submit() {
     conflict.value = false
     if (sentOperation === operation) closeDialogState()
     // 再送では BE が保存済みの結果を返すので、取り直した履歴と照合してから知らせる
-    unverified.push({ lineKey: target.lineKey, correctionId: response.id, notified: false })
+    unverified.push({ mode: target.mode, lineKey: target.lineKey, correctionId: response.id, notified: false })
     await refresh()
   }
   catch (error) {
@@ -519,12 +550,6 @@ async function submit() {
     if (sentOperation === operation) submitting.value = false
   }
 }
-
-const dialogTitle = computed(() => {
-  if (dialog.value?.mode === 'CANCEL') return t('shiftBudget.corrections.cancelLine')
-  if (dialog.value?.mode === 'REVERSE') return t('shiftBudget.corrections.reverse')
-  return t('shiftBudget.corrections.modify')
-})
 </script>
 
 <template>
@@ -545,7 +570,7 @@ const dialogTitle = computed(() => {
           option-label="label"
           option-value="value"
           :disabled="operationsDisabled"
-          class="w-full md:w-96"
+          class="min-h-11 w-full items-center md:w-96"
           @update:model-value="selectPeriod"
         />
       </label>
@@ -672,7 +697,7 @@ const dialogTitle = computed(() => {
 
     <Dialog
       :visible="dialog !== null"
-      :header="dialogTitle"
+      :header="dialog ? t(`shiftBudget.corrections.dialogTitle.${dialog.mode}`) : ''"
       :style="{ width: '440px', maxWidth: '95vw' }"
       modal
       @update:visible="(value: boolean) => { if (!value) userCloseDialog() }"
@@ -684,6 +709,7 @@ const dialogTitle = computed(() => {
         <p v-if="dialogLine" class="text-sm text-surface-600 dark:text-surface-300">
           {{ t('shiftBudget.uncounted.userLabel', { id: dialogLine.userId }) }} / {{ dialogLine.workDate }}
         </p>
+        <p class="text-sm" data-testid="correction-effect">{{ t(`shiftBudget.corrections.effect.${dialog.mode}`) }}</p>
         <Message v-if="targetChanged && latestState && !submitting" severity="warn" :closable="false" data-testid="correction-latest">
           <div class="flex flex-col items-start gap-2">
             <span>{{ t('shiftBudget.corrections.latestChanged') }}</span>
@@ -728,13 +754,29 @@ const dialogTitle = computed(() => {
             />
           </label>
         </template>
+        <p v-if="amountPreview" class="text-sm font-semibold [overflow-wrap:anywhere]" data-testid="correction-amount-preview">
+          {{ amountPreview }}
+        </p>
         <label class="flex flex-col gap-1 text-sm">
           <span>{{ t('shiftBudget.corrections.reason') }}</span>
           <Textarea v-model="formReason" data-testid="correction-reason" :disabled="submitting" rows="3" :maxlength="CORRECTION_REASON_MAX" />
         </label>
         <p class="text-xs text-surface-500 dark:text-surface-400" data-testid="correction-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
-        <ul v-if="validation.errors.length > 0" class="text-xs text-orange-600">
-          <li v-for="code in validation.errors" :key="code">{{ t(`shiftBudget.corrections.errors.${code}`) }}</li>
+        <ul class="text-xs text-orange-600">
+          <li v-for="code in valueErrors" :key="code" data-testid="correction-value-error">
+            {{ t(`shiftBudget.corrections.errors.${code}`) }}
+          </li>
+          <li
+            v-if="dialog.mode === 'MODIFY' && valueErrors.length === 0"
+            data-testid="correction-value-error"
+            class="invisible"
+            aria-hidden="true"
+          >
+            {{ t('shiftBudget.corrections.errors.UNCHANGED') }}
+          </li>
+          <li data-testid="correction-reason-error" :class="{ invisible: !reasonError }" :aria-hidden="!reasonError">
+            {{ t(`shiftBudget.corrections.errors.${reasonError ?? 'REASON_REQUIRED'}`) }}
+          </li>
         </ul>
         <Message v-if="dialogError" severity="error" :closable="false" data-testid="correction-dialog-error">
           {{ dialogError }}
@@ -757,16 +799,16 @@ const dialogTitle = computed(() => {
         </Message>
       </div>
       <template #footer>
-        <div class="flex justify-end gap-2">
+        <div class="flex flex-wrap justify-end gap-2">
           <Button
             data-testid="correction-dialog-cancel"
-            :label="t('shiftBudget.allocation.form.cancel')"
+            :label="t('shiftBudget.corrections.close')"
             severity="secondary"
             @click="userCloseDialog"
           />
           <Button
             data-testid="correction-submit"
-            :label="t('shiftBudget.corrections.submit')"
+            :label="dialog ? t(`shiftBudget.corrections.submitLabel.${dialog.mode}`) : ''"
             :loading="submitting"
             :disabled="!canSubmit"
             @click="submit"

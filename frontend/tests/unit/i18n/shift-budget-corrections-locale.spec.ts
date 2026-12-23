@@ -13,7 +13,9 @@ const REQUIRED_KEYS = [
     'addedCount', 'addedAmount', 'addedIsBreakdown', 'correctionDeltaTotal', 'postedTotal',
     'linesTitle', 'linesEmpty', 'addedBadge', 'cancelledBadge', 'periodUnknown', 'modify', 'cancelLine', 'reverse',
     'historyTitle', 'historyEmpty', 'kind.ADD', 'kind.MODIFY', 'kind.CANCEL', 'kind.REVERSAL',
-    'hours', 'rate', 'reason', 'content', 'visibilityNote', 'submit', 'success', 'submitError', 'unknownResult',
+    'hours', 'rate', 'reason', 'content', 'visibilityNote', 'submitError', 'unknownResult',
+    'close', 'amountChange',
+    ...['dialogTitle', 'submitLabel', 'effect', 'done'].flatMap(g => ['MODIFY', 'CANCEL', 'REVERSE'].map(m => `${g}.${m}`)),
     'conflictRetry', 'unstable', 'reloadFailed', 'reload',
     'closeActorKind.MANUAL', 'closeActorKind.BATCH', 'closeActorKind.UNKNOWN', 'actor', 'delta', 'amount',
     'registeredButSuperseded', 'targetGone', 'latestChanged', 'latestValues', 'confirmLatest',
@@ -54,6 +56,11 @@ describe.each(LOCALES)('訂正画面の言語キー (%s)', (locale) => {
   it('UI-17: ja の訂正画面のキーがすべてそろう', () => {
     const jaKeys = Object.keys(load('ja')).filter(k => k.startsWith('shiftBudget.corrections.'))
     expect(jaKeys.filter(k => !flat[k]?.trim())).toEqual([])
+  })
+
+  it('UI-17: 金額の見通しの補間変数がある', () => {
+    expect(flat['shiftBudget.corrections.amountChange']).toContain('{current}')
+    expect(flat['shiftBudget.corrections.amountChange']).toContain('{next}')
   })
 
   if (locale !== 'ja') {

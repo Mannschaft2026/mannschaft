@@ -384,7 +384,7 @@
       "cancelledBadge": "취소됨",
       "periodUnknown": "어느 마감 기간의 명세인지 특정할 수 없어 조작할 수 없습니다.",
       "modify": "정정",
-      "cancelLine": "명세 취소",
+      "cancelLine": "계상 취소",
       "reverse": "이 정정 취소",
       "historyTitle": "정정 이력",
       "historyEmpty": "마감 후 정정이 없습니다",
@@ -402,8 +402,28 @@
       "reason": "사유",
       "content": "적요",
       "visibilityNote": "입력한 사유는 예산 조회자에게도 표시됩니다.",
-      "submit": "등록",
-      "success": "마감 후 정정을 등록했습니다",
+      "dialogTitle": {
+        "MODIFY": "근무 정정",
+        "CANCEL": "계상 취소",
+        "REVERSE": "정정 취소"
+      },
+      "submitLabel": {
+        "MODIFY": "정정 등록",
+        "CANCEL": "계상 취소하기",
+        "REVERSE": "이 정정 취소"
+      },
+      "effect": {
+        "MODIFY": "이 근무의 시간·시급을 고쳐 이 달 예산의 계상 금액에 반영합니다.",
+        "CANCEL": "이 근무를 이 달 예산 계상에서 제외합니다. 직전 정정을 되돌리려면 정정 이력의 \"이 정정 취소\"를 사용해 주세요.",
+        "REVERSE": "이 정정을 취소하고 정정하기 전 상태로 되돌립니다."
+      },
+      "amountChange": "이 명세의 금액: 현재 {current} → 등록 후 {next}",
+      "close": "닫기",
+      "done": {
+        "MODIFY": "정정을 등록했습니다",
+        "CANCEL": "계상을 취소했습니다",
+        "REVERSE": "정정을 취소했습니다"
+      },
       "submitError": "정정 등록에 실패했습니다",
       "unknownResult": "등록되었는지 확인할 수 없습니다. 같은 내용으로 다시 등록할 수 있습니다(중복 등록되지 않습니다).",
       "conflictRetry": "다른 작업으로 이 마감 기간이 변경되어 최신 내용을 다시 읽었습니다. 확인한 후 다시 조작해 주세요.",

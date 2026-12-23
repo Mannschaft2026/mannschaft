@@ -172,6 +172,8 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
 
     const select = wrapper.findComponent(Select)
     expect(select.exists()).toBe(true)
+    // 指で押せる高さ（44px）
+    expect(select.classes()).toContain('min-h-11')
     expect((select.props('options') as { value: string }[]).map(o => o.value))
       .toEqual(['2026-04', '2026-05', '2026-06'])
     select.vm.$emit('update:modelValue', '2026-06')
