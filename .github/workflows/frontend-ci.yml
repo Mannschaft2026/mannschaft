@@ -109,11 +109,11 @@ jobs:
         run: npm run lint
 
       - name: Type check
-        # nuxt typecheck (vue-tsc) はプロジェクト成長で node 既定ヒープ(約4GB)を超過し
-        # CI ランナーで OOM(exit 134) する。ubuntu-latest は 16GB RAM のためヒープを 8GB に引き上げる。
+        # 8GB ではヒープ不足。11GB で全型検査が完走し、ピーク RSS は約 9GB。
+        # 公開 ubuntu-latest の 16GB RAM 内に収める。
         run: npm run typecheck
         env:
-          NODE_OPTIONS: --max-old-space-size=8192
+          NODE_OPTIONS: --max-old-space-size=11264
 
       # ユニットテスト（Issue #2609 後続）。ワーカー過剰供給是正のため
       # vitest.config.ts の maxWorkers はコア数8未満（本ランナーは2〜4コア）
