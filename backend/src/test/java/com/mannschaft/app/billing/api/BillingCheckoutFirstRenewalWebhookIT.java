@@ -33,7 +33,9 @@ import org.mockito.MockedStatic;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** 本物の署名検証と MySQL で、翌月請求の先着・結び付け・再送を検証する。 */
@@ -102,7 +104,11 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
              MockedStatic<Subscription> subscriptionApi = mockStatic(Subscription.class);
              MockedStatic<SubscriptionSchedule> scheduleApi = mockStatic(SubscriptionSchedule.class);
              MockedStatic<PaymentMethod> paymentMethodApi = mockStatic(PaymentMethod.class)) {
-            invoiceApi.when(() -> Invoice.retrieve(INVOICE)).thenReturn(readStripeFixture(paid, Invoice.class));
+            Invoice official = readStripeFixture(paid, Invoice.class);
+            var officialLines = spy(official.getLines());
+            doReturn(officialLines.getData()).when(officialLines).autoPagingIterable();
+            official.setLines(officialLines);
+            invoiceApi.when(() -> Invoice.retrieve(INVOICE)).thenReturn(official);
 
             assertThat(postSigned(paid)).isBetween(500, 599);
             assertThat(events.findByEventId(PAID_EVENT)).isEmpty();
@@ -126,7 +132,8 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(invoices.findByPspInvoiceRef(INVOICE).orElseThrow().getStatus()).isEqualTo("OPEN");
 
             var failed = ((ObjectNode) finalized.deepCopy());
-            failed.put("id", "evt_approved_renewal_failed_it").put("type", "invoice.payment_failed");
+            failed.put("id", "evt_approved_renewal_failed_it").put("type", "invoice.payment_failed")
+                    .put("created", finalized.path("created").asLong() + 1);
             assertThat(postSigned(mapper.writeValueAsString(failed))).isEqualTo(200);
             assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
                     .isEqualTo(ContractStatus.PAST_DUE);
