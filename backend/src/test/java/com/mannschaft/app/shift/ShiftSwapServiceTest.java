@@ -466,6 +466,27 @@ class ShiftSwapServiceTest {
                     .containsExactly(REASON_OPEN_CALL);
         }
 
+        @ParameterizedTest(name = "recipientMode={0}")
+        @NullSource
+        @ValueSource(strings = {"TEMPLATE", ""})
+        @DisplayName("CMP-261223-1753: 未知の募集モードは宛先に含まれるだけでは一覧に出ず、申請者・受諾者には引き続き見える")
+        void 未知の募集モードは関係者だけに見える(String recipientMode) {
+            givenTeamMemberForList(ACCEPTER_ID);
+            ShiftSwapRequestEntity addressed =
+                    swapWith(REQUESTER_ID, REASON_SPECIFIC_TO_ME, recipientMode, "[" + ACCEPTER_ID + "]");
+            ShiftSwapRequestEntity accepted = swapWith(REQUESTER_ID, REASON_OTHERS, recipientMode, null);
+            accepted.accept(ACCEPTER_ID);
+            ShiftSwapRequestEntity mine = swapWith(ACCEPTER_ID, REASON_MINE, recipientMode, null);
+            given(swapRepository.findNotHiddenByTeamIdOrderByCreatedAtAsc(TEAM_ID))
+                    .willReturn(List.of(addressed, accepted, mine));
+            givenMapperEchoesReasons();
+
+            List<SwapRequestResponse> result = swapFacade.listSwapRequests(TEAM_ID, null, ACCEPTER_ID);
+
+            assertThat(result).extracting(SwapRequestResponse::getReason)
+                    .containsExactly(REASON_OTHERS, REASON_MINE);
+        }
+
         @Test
         @DisplayName("交代リクエスト一覧_当該チームのメンバーでない_BusinessException")
         void 交代リクエスト一覧_当該チームのメンバーでない_BusinessException() {
@@ -728,6 +749,23 @@ class ShiftSwapServiceTest {
             assertThat(entity.getAccepterId()).isEqualTo(ACCEPTER_ID);
         }
 
+        @ParameterizedTest(name = "recipientMode={0}")
+        @NullSource
+        @ValueSource(strings = {"TEMPLATE", ""})
+        @DisplayName("CMP-261223-1753: 未知の募集モードは宛先に本人が含まれても承諾できない（404）")
+        void 未知の募集モードは誰も承諾できない(String recipientMode) {
+            ShiftSwapRequestEntity entity =
+                    createPendingSwapTo(recipientMode, false, "[" + ACCEPTER_ID + "]");
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+            org.mockito.Mockito.lenient().when(swapRepository.save(entity)).thenReturn(entity);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
+        }
+
         @Test
         @DisplayName("CMP-261223-1753: 閲覧できる指名外（当該チームの ADMIN）の承諾は 403 COMMON_002 で、書き込みをしない")
         void 指名外の管理者は403() {
@@ -902,6 +940,31 @@ class ShiftSwapServiceTest {
                     CommonErrorCode.COMMON_002);
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
             assertThat(entity.getResolvedBy()).isNull();
+            verify(slotService, never()).replaceAssignmentForSwap(any(), any(), any(), any());
+        }
+
+        @ParameterizedTest(name = "recipientMode={0}")
+        @NullSource
+        @ValueSource(strings = {"TEMPLATE", ""})
+        @DisplayName("CMP-261223-1753: 未知の募集モードの ACCEPTED は受諾者が宛先に含まれても承認できない（403）")
+        void 未知の募集モードは承認できない(String recipientMode) {
+            ShiftSwapRequestEntity entity =
+                    createPendingSwapTo(recipientMode, false, "[" + ACCEPTER_ID + "]");
+            entity.accept(ACCEPTER_ID);
+            ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("APPROVE", "承認します");
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamAdmin(ADMIN_ID);
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM"))
+                    .thenReturn(true);
+            org.mockito.Mockito.lenient().when(userStatusLookupService.isActive(ACCEPTER_ID)).thenReturn(true);
+            org.mockito.Mockito.lenient().when(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).thenReturn(Optional.of(
+                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
+            org.mockito.Mockito.lenient().when(swapRepository.save(entity)).thenReturn(entity);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ADMIN_ID)),
+                    CommonErrorCode.COMMON_002);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
             verify(slotService, never()).replaceAssignmentForSwap(any(), any(), any(), any());
         }
 
