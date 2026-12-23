@@ -4031,8 +4031,8 @@
       "loadMore": "Show more",
       "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
       "loadFailed": "Could not load the application list. The list shown may be out of date.",
-      "approveBlocked": "This user is blocked, so the request cannot be approved. The list has been refreshed.",
-      "approveAlreadyMember": "The applicant has already joined, so the request cannot be approved. The list has been refreshed.",
+      "approveBlocked": "This user is blocked, so the request cannot be approved.",
+      "approveAlreadyMember": "The applicant has already joined, so the request cannot be approved.",
       "autoApproveRestricted": "Restricted pages always require approval."
     }
   }

@@ -173,3 +173,31 @@ describe.each(['team', 'organization'] as const)('AC-1128-35 承認失敗の理�
     expect(open.find(q('supporter-auto-approve-restricted-note')).exists()).toBe(false)
   })
 })
+
+describe('AC-1128-35・39 一覧の取り直しが失敗したときは「更新した」と言わない（6 言語）', () => {
+  const REFRESHED: Record<string, string> = { ja: '更新しました', en: 'refreshed', zh: '刷新', ko: '새로 고쳤', es: 'actualizó', de: 'aktualisiert' }
+
+  for (const [locale, claim] of Object.entries(REFRESHED)) {
+    for (const [status, code] of [[403, 'TEAM_004'], [409, 'MEMBERSHIP_ACTIVE_EXISTS']] as const) {
+      it(`${locale}: ${code} の理由に一覧の更新成功を含めない`, async () => {
+        const wrapper = mount(SupporterManagementPanel, {
+          props: { scopeType: 'team', scopeId: 's' },
+          global: {
+            plugins: [createI18n({ legacy: false, locale, messages: { [locale]: load(locale) } as never })],
+            stubs: { ToggleSwitch: true, SupporterListGrid: true, SupporterApplicationList: ListStub, Button: true },
+          },
+        })
+        await flushPromises()
+        mocks.approve.mockRejectedValueOnce(apiError(status, code))
+        mocks.getApps.mockRejectedValue(apiError(500, 'INTERNAL'))
+
+        await wrapper.find(q('approve-1')).trigger('click')
+        await flushPromises()
+
+        const text = wrapper.find(q('supporter-approve-error')).text()
+        expect(text).not.toBe('')
+        expect(text).not.toContain(claim)
+      })
+    }
+  }
+})

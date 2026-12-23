@@ -18,6 +18,7 @@ const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } =
 const { t, locale } = useI18n()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 const { getFiscalYears, getSummary, createFiscalYear } = useBudgetApi()
 const { userTimezone } = useDatetime()
 const fiscalYears = ref<FiscalYearResponse[]>([])
@@ -110,6 +111,8 @@ async function load() {
     if (response.data[0]) await selectFy(response.data[0])
   } catch (error) {
     loadError.value = error
+    // 非所属・権限なし（403/404）はシェルが共通の「見つかりません」に置き換える。トーストは出さない
+    if (markIfDenied(error)) return
     handleApiError(error, '会計年度の取得')
   } finally {
     loading.value = false

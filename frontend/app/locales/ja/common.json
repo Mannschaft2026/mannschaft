@@ -4031,8 +4031,8 @@
       "loadMore": "さらに表示",
       "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
       "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。",
-      "approveBlocked": "ブロックしている利用者のため承認できません。申請一覧を更新しました。",
-      "approveAlreadyMember": "申請者は既にこのスコープに参加しているため承認できません。申請一覧を更新しました。",
+      "approveBlocked": "ブロックしている利用者のため承認できません。",
+      "approveAlreadyMember": "申請者は既にこのスコープに参加しているため承認できません。",
       "autoApproveRestricted": "限定公開では常に承認が必要です"
     }
   }

@@ -431,6 +431,17 @@ async function loadShellData() {
     await fetchMemberSubtabVisibility()
 }
 
+/**
+ * サポーターの承認後（非シェル）: 子の拒否を下ろし、対象ルートの閲覧資格を判定し直す（CMP-261010-1128 AC-1128-33）。
+ * ミドルウェア（org-role-guard 等）の拒否は reset では消えないので、同じルートへ強制遷移して判定させる
+ * （無条件には解除しない）。資格が無ければ拒否のまま、入口判定の部品が詳細を取り直して「見つかりません」になる。
+ */
+async function reevaluateChildAfterApproval() {
+  resetChildNotFound()
+  if (!isRouteDenied(route.path)) return
+  await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
+}
+
 /** サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。 */
 function reloadShellAfterApproval() {
   detailDenied.value = false
@@ -712,7 +723,7 @@ provideOrgShellContext({
       scope-type="ORGANIZATION"
       :slug="orgSlug"
       verify-detail
-      @approved="resetChildNotFound"
+      @approved="reevaluateChildAfterApproval"
     />
     <NuxtPage v-else-if="!isShellRoute" />
 

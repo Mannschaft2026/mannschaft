@@ -28,17 +28,24 @@ const { view, name, followStatus, submitting, messageKey, errorKey, load, apply,
   verifyDetail: props.verifyDetail,
 })
 
-function onApproved() {
+let unmounted = false
+onBeforeUnmount(() => { unmounted = true })
+
+async function onApproved() {
   emit('approved')
   if (reloadGate) void reloadGate()
+  if (!props.verifyDetail) return
+  // 親の処理後もこの部品が残る（対象ルートがまだ拒否されている）なら、詳細を判定し直す
+  await nextTick()
+  if (!unmounted) await load()
 }
 
 async function onApply() {
-  if (await apply()) onApproved()
+  if (await apply()) await onApproved()
 }
 
 async function onRefresh() {
-  if (await refresh()) onApproved()
+  if (await refresh()) await onApproved()
 }
 </script>
 

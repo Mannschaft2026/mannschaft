@@ -4031,8 +4031,8 @@
       "loadMore": "Mostrar más",
       "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
       "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada.",
-      "approveBlocked": "No se puede aprobar porque este usuario está bloqueado. Se actualizó la lista de solicitudes.",
-      "approveAlreadyMember": "No se puede aprobar porque el solicitante ya participa. Se actualizó la lista de solicitudes.",
+      "approveBlocked": "No se puede aprobar porque este usuario está bloqueado.",
+      "approveAlreadyMember": "No se puede aprobar porque el solicitante ya participa.",
       "autoApproveRestricted": "En las páginas restringidas siempre se requiere aprobación."
     }
   }

@@ -4031,8 +4031,8 @@
       "loadMore": "Mehr anzeigen",
       "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max}).",
       "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet.",
-      "approveBlocked": "Genehmigung nicht möglich, weil diese Person blockiert ist. Die Antragsliste wurde aktualisiert.",
-      "approveAlreadyMember": "Genehmigung nicht möglich, weil die Person bereits dabei ist. Die Antragsliste wurde aktualisiert.",
+      "approveBlocked": "Genehmigung nicht möglich, weil diese Person blockiert ist.",
+      "approveAlreadyMember": "Genehmigung nicht möglich, weil die Person bereits dabei ist.",
       "autoApproveRestricted": "Bei eingeschränkter Sichtbarkeit ist immer eine Genehmigung erforderlich."
     }
   }
