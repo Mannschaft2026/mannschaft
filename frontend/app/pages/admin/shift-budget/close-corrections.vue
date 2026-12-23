@@ -88,8 +88,8 @@ const conflict = ref(false)
 let conflictPending = false
 /** 開いていたダイアログの対象が、他の操作で操作できなくなって閉じた。 */
 const targetGone = ref(false)
-/** 成功応答を受けたが、履歴との照合がまだの訂正。 */
-const unverified: { lineKey: string; correctionId: string }[] = []
+/** 成功応答を受けたが、履歴との照合がまだの訂正。notified は「登録済み・最新は未確認」を伝え終えた印。 */
+const unverified: { lineKey: string; correctionId: string; notified: boolean }[] = []
 /** 取得の世代。後から始めた取得の応答だけを反映する。 */
 let generation = 0
 
@@ -130,19 +130,35 @@ function closeDialogState() {
   baseline.value = null
 }
 
-/** 登録できた訂正を知らせる。履歴を読めていて、後続の訂正が入っていればその旨を案内する。 */
-function announceRegistered(items: CorrectionRow[] | null) {
-  const latest = items ? latestCorrectionByLine(items) : null
-  for (const { lineKey, correctionId } of unverified.splice(0)) {
-    if (latest && latest.get(lineKey)?.id !== correctionId) {
+/** 読めた履歴と照合して知らせる。後続の訂正が入っていればその旨を、無ければ登録の成功を（未通知なら）伝える。 */
+function announceRegistered(items: CorrectionRow[]) {
+  const latest = latestCorrectionByLine(items)
+  for (const { lineKey, correctionId, notified } of unverified.splice(0)) {
+    if (latest.get(lineKey)?.id !== correctionId) {
       notification.warn(t('shiftBudget.corrections.registeredButSuperseded'))
     }
-    else notification.success(t('shiftBudget.corrections.success'))
+    else if (!notified) notification.success(t('shiftBudget.corrections.success'))
+  }
+}
+
+/** 履歴を読めなかった。登録済みと最新が未確認であることを伝え、照合の対象は次の再読込まで持ち越す。 */
+function announceUnverified() {
+  for (const entry of unverified) {
+    if (entry.notified) continue
+    entry.notified = true
+    notification.warn(t('shiftBudget.corrections.registeredButUnverified'))
+  }
+}
+
+/** 対象（組織・割当・締め期間）を切り替える。照合はもうできないので、登録済みだけ知らせて捨てる。 */
+function discardUnverified() {
+  for (const { notified } of unverified.splice(0)) {
+    if (!notified) notification.success(t('shiftBudget.corrections.success'))
   }
 }
 
 function resetPeriodState() {
-  announceRegistered(null)
+  discardUnverified()
   ++generation
   closeDialogState()
   commands.clear()
@@ -268,7 +284,7 @@ async function refresh() {
   }
   catch (error) {
     if (request !== generation) return
-    announceRegistered(null)
+    announceUnverified()
     const info = classifyCorrectionError(error)
     if (info.action === 'block' || (info.action === 'notClosed' && dialog.value)) {
       // 開いているダイアログの入力は残し、理由を示して送れなくする
@@ -465,7 +481,7 @@ async function submit() {
     conflict.value = false
     if (sentOperation === operation) closeDialogState()
     // 再送では BE が保存済みの結果を返すので、取り直した履歴と照合してから知らせる
-    unverified.push({ lineKey: target.lineKey, correctionId: response.id })
+    unverified.push({ lineKey: target.lineKey, correctionId: response.id, notified: false })
     await refresh()
   }
   catch (error) {
@@ -481,6 +497,8 @@ async function submit() {
       dialogError.value = t('shiftBudget.corrections.unknownResult')
     }
     else if (info.action === 'refetch') {
+      // 前回の「読み直しました」は消し、今回の取り直しに成功してから出し直す
+      conflict.value = false
       conflictPending = true
       await refresh()
     }

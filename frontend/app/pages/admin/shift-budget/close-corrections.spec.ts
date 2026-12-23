@@ -498,7 +498,9 @@ describe('二重送信・再送・競合', () => {
     api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await click(w, 'correction-submit')
 
-    expect(notifySuccess).toHaveBeenCalledTimes(1)
+    // 登録は済んでいるが、最新の状態は確認できていない
+    expect(notifyWarn).toHaveBeenCalledWith(t('shiftBudget.corrections.registeredButUnverified'))
+    expect(notifySuccess).not.toHaveBeenCalled()
     expect(notifyError).not.toHaveBeenCalledWith(t('shiftBudget.corrections.submitError'))
     expect(exists(w, 'correction-submit')).toBe(false)
     expect(exists(w, 'close-corrections-reload-failed')).toBe(true)
@@ -506,6 +508,9 @@ describe('二重送信・再送・競合', () => {
     await click(w, 'close-corrections-reload')
     expect(exists(w, 'history-row-new')).toBe(true)
     expect(api.createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    // 後続の訂正が無ければ、通知を重ねて出さない
+    expect(notifySuccess).not.toHaveBeenCalled()
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
   })
 
   it('UI-7: 5xx も結果不明として、初回の要求をそのまま再送する', async () => {
@@ -951,5 +956,47 @@ describe('金額の上限', () => {
     await fill(w, 'correction-rate', '99999999.99')
     expect(w.text()).toContain(t('shiftBudget.corrections.errors.AMOUNT_TOO_LARGE'))
     expect(disabled(w, 'correction-submit')).toBe(true)
+  })
+})
+
+describe('登録直後の履歴取得の失敗と後続の訂正', () => {
+  it('再読込に成功した時点で後続の訂正があれば案内する', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ id: 'c1', kind: 'MODIFY' })
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'correction-submit')
+    expect(notifyWarn).toHaveBeenCalledWith(t('shiftBudget.corrections.registeredButUnverified'))
+
+    // 2回目の再読込の失敗では同じ案内を重ねない
+    api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'close-corrections-reload')
+    expect(notifyWarn).toHaveBeenCalledTimes(1)
+
+    history([row({ id: 'c1', revision: 6 }), row({ id: 'c2', revision: 7, kind: 'REVERSAL', after_hours: 2 })],
+      { close: { revision: 7 } })
+    await click(w, 'close-corrections-reload')
+    expect(notifyWarn).toHaveBeenLastCalledWith(t('shiftBudget.corrections.registeredButSuperseded'))
+    expect(notifySuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('再競合で取り直しに失敗', () => {
+  it('前回の「読み直しました」を残さない', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(apiError(409, 'BUDGET_026'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(exists(w, 'close-corrections-conflict')).toBe(true)
+
+    api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'correction-submit')
+    expect(exists(w, 'correction-dialog-reload-failed')).toBe(true)
+    expect(exists(w, 'close-corrections-conflict')).toBe(false)
+
+    await click(w, 'correction-dialog-reload')
+    expect(exists(w, 'close-corrections-conflict')).toBe(true)
   })
 })

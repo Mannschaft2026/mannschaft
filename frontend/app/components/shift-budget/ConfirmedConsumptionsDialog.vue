@@ -23,6 +23,8 @@ const visible = defineModel<boolean>('visible', { required: true })
 
 const emit = defineEmits<{
   released: []
+  /** 開いた時点で取り直した割当詳細。 */
+  refreshed: [allocation: AllocationResponse]
 }>()
 
 const { t } = useI18n()
@@ -31,6 +33,8 @@ const api = useShiftBudgetApi()
 const { formatDateTime } = useDatetime()
 
 const detail = ref<ConfirmedConsumptionListResponse | null>(null)
+/** 明細と同じ時点の割当詳細。訂正累計・訂正後の額は、一覧表示時点の props ではなくこちらを出す。 */
+const latest = ref<AllocationResponse | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const reason = ref('')
@@ -53,15 +57,21 @@ async function load() {
   const organizationId = props.organizationId
   const allocation = props.allocation
   detail.value = null
+  latest.value = null
   loadError.value = ''
   releaseError.value = ''
   reason.value = ''
   if (!organizationId || !allocation) return
   loading.value = true
   try {
-    const res = await api.listConfirmedConsumptions(organizationId, allocation.id)
+    const [res, current] = await Promise.all([
+      api.listConfirmedConsumptions(organizationId, allocation.id),
+      api.getAllocation(organizationId, allocation.id),
+    ])
     if (request !== loadRequest) return
     detail.value = res
+    latest.value = current
+    emit('refreshed', current)
   }
   catch (error) {
     if (request !== loadRequest) return
@@ -138,11 +148,11 @@ watch(
         </div>
         <div>
           <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.correctionTotal') }}</dt>
-          <dd class="font-medium" data-testid="confirmed-consumptions-correction-total">{{ formatAmount(allocation?.correction_delta_total) }} {{ allocation?.currency }}</dd>
+          <dd class="font-medium" data-testid="confirmed-consumptions-correction-total">{{ formatAmount(latest?.correction_delta_total) }} {{ allocation?.currency }}</dd>
         </div>
         <div>
           <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.correctedAmount') }}</dt>
-          <dd class="font-medium" data-testid="confirmed-consumptions-corrected-amount">{{ formatAmount(allocation?.confirmed_amount) }} {{ allocation?.currency }}</dd>
+          <dd class="font-medium" data-testid="confirmed-consumptions-corrected-amount">{{ formatAmount(latest?.confirmed_amount) }} {{ allocation?.currency }}</dd>
         </div>
       </dl>
 

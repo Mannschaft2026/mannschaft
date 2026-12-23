@@ -312,6 +312,8 @@
       "conflictRetry": "Otro administrador corrigió este período de cierre, así que se volvieron a cargar la lista y el número de corrección. Revise los datos y vuelva a añadir.",
       "rateChanged": "La tarifa por hora predeterminada de este día de trabajo cambió a {rate} yenes. Compruebe si la tarifa que introdujo sigue siendo correcta antes de añadir.",
       "conflictGone": "Este turno ya se contabilizó mediante otra operación, por lo que no se añadió.",
+      "latestChanged": "Otra operación ha cambiado este turno. Revise los datos más recientes.",
+      "latestValues": "Valores actuales: fecha {date} / horas {hours} / tarifa por hora {rate}",
       "monthLabel": "Mes cerrado",
       "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado.",
       "descriptionViewOnly": "Turnos de esta asignación que no se registraron tras el cierre mensual (incluidos los omitidos al volver a publicar). Solo tiene permiso de lectura; los registra un administrador de presupuesto."
@@ -415,6 +417,7 @@
         "AMOUNT_TOO_LARGE": "El importe de horas × tarifa por hora no puede superar 9.999.999.999,99 yenes"
       },
       "registeredButSuperseded": "La corrección se registró, pero después se ha hecho otra corrección",
+      "registeredButUnverified": "La corrección se ha registrado, pero no se ha podido comprobar el estado más reciente",
       "targetGone": "El elemento abierto cambió por otra operación y ya no se puede modificar, por lo que se cerró el cuadro de diálogo.",
       "latestChanged": "Otra operación modificó esta línea. Revise los valores más recientes.",
       "latestValues": "Valores actuales: horas {hours} / tarifa por hora {rate} / estado {status}",

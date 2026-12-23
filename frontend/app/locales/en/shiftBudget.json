@@ -312,6 +312,8 @@
       "conflictRetry": "Another administrator corrected this closing period, so the list and correction number were reloaded. Review the details and add again.",
       "rateChanged": "The default hourly rate for this work date changed to {rate} yen. Check whether the rate you entered is still correct before adding.",
       "conflictGone": "This shift was already counted by another operation, so it was not added.",
+      "latestChanged": "Another operation changed this shift. Please check the latest details.",
+      "latestValues": "Latest values: work date {date} / hours {hours} / hourly rate {rate}",
       "monthLabel": "Closed month",
       "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed.",
       "descriptionViewOnly": "Shifts for this allocation that were not recorded after the monthly close (including ones skipped on republishing). You have view-only access, so a budget administrator records them."
@@ -415,6 +417,7 @@
         "AMOUNT_TOO_LARGE": "Hours × hourly rate must not exceed 9,999,999,999.99 yen"
       },
       "registeredButSuperseded": "Your correction was registered, but another correction has been made since then",
+      "registeredButUnverified": "The correction has been recorded, but the latest state could not be checked",
       "targetGone": "The item you had open was changed by another action and can no longer be edited, so the dialog was closed.",
       "latestChanged": "Another action changed this line. Please check the latest values.",
       "latestValues": "Latest: hours {hours} / hourly rate {rate} / status {status}",

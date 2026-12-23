@@ -12,6 +12,7 @@ import type { AllocationResponse, ConfirmedConsumptionListResponse } from '~/typ
  * BE の拒否理由は握りつぶさず表示する。
  */
 const api = vi.hoisted(() => ({
+  getAllocation: vi.fn(),
   listConfirmedConsumptions: vi.fn(),
   releaseConfirmedConsumptions: vi.fn(),
 }))
@@ -124,6 +125,7 @@ function mountDialog(renderTable = false) {
 describe('確定済み消化ダイアログ', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.getAllocation.mockResolvedValue(allocation)
   })
 
   it('会計未計上なら、理由を入れるまで解除できず、入れると解除して released を出す', async () => {

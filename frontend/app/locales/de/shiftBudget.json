@@ -312,6 +312,8 @@
       "conflictRetry": "Ein anderer Administrator hat diesen Abschlusszeitraum korrigiert, daher wurden Liste und Korrekturnummer neu geladen. Prüfen Sie die Angaben und fügen Sie erneut hinzu.",
       "rateChanged": "Der Standard-Stundensatz für diesen Arbeitstag hat sich auf {rate} Yen geändert. Prüfen Sie vor dem Hinzufügen, ob Ihr eingegebener Satz noch stimmt.",
       "conflictGone": "Diese Schicht wurde bereits durch einen anderen Vorgang erfasst und daher nicht hinzugefügt.",
+      "latestChanged": "Diese Schicht wurde durch einen anderen Vorgang geändert. Bitte prüfen Sie die aktuellen Angaben.",
+      "latestValues": "Aktuelle Werte: Arbeitstag {date} / Stunden {hours} / Stundenlohn {rate}",
       "monthLabel": "Abschlussmonat",
       "monthHint": "Eine Zuweisung über mehrere Monate wird monatsweise abgeschlossen. Wählen Sie einen bereits abgeschlossenen Monat.",
       "descriptionViewOnly": "Schichten dieser Zuweisung, die nach dem Monatsabschluss nicht erfasst sind (auch beim erneuten Veröffentlichen übersprungene). Sie haben nur Lesezugriff; die Erfassung übernimmt die Budgetverwaltung."
@@ -415,6 +417,7 @@
         "AMOUNT_TOO_LARGE": "Stunden × Stundensatz darf 9.999.999.999,99 Yen nicht überschreiten"
       },
       "registeredButSuperseded": "Die Korrektur wurde erfasst, danach wurde jedoch eine weitere Korrektur vorgenommen",
+      "registeredButUnverified": "Die Korrektur wurde erfasst, der aktuelle Stand konnte aber nicht geprüft werden",
       "targetGone": "Der geöffnete Eintrag wurde durch einen anderen Vorgang geändert und kann nicht mehr bearbeitet werden, daher wurde der Dialog geschlossen.",
       "latestChanged": "Ein anderer Vorgang hat diese Position geändert. Bitte prüfen Sie die aktuellen Werte.",
       "latestValues": "Aktuelle Werte: Stunden {hours} / Stundensatz {rate} / Status {status}",
