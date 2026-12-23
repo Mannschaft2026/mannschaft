@@ -258,6 +258,8 @@
     "supporterCount": "Supporters",
     "following": "Following",
     "followers": "Followers",
+    "followTargetUnavailable": "Unavailable account",
+    "followRemoved": "Unfollowed successfully",
     "followListVisibility": "Follow List Visibility",
     "visibilityPublic": "Public",
     "visibilityFriendsOnly": "Friends Only",

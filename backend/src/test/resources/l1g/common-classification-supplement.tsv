@@ -59,3 +59,4 @@ com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowCon
 com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
 # CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
 com.mannschaft.app.common.util.SlugAllocator	kernel
+com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却

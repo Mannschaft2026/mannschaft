@@ -243,6 +243,8 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_016", HttpStatus.NOT_FOUND),
             Map.entry("ROLE_017", HttpStatus.CONFLICT),
             Map.entry("ROLE_018", HttpStatus.CONFLICT),
+            // 陣 A4-7 T3a: 閉鎖中に保存済みの範囲外の権限を権限グループから外そうとした（DB 不変）→ 409
+            Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
@@ -1370,6 +1372,8 @@ public class GlobalExceptionHandler {
             Map.entry("RESERVATION_053", HttpStatus.TOO_MANY_REQUESTS),      // RESERVATION_CREATE_RATE_LIMITED
             // CMP-261104-0334 臨時休業通知の冪等性（同じキーで内容が異なる再送は 409。056=キー形式不正は既定 400）
             Map.entry("RESERVATION_055", HttpStatus.CONFLICT),               // CLOSURE_IDEMPOTENCY_KEY_REUSED
+            // CMP-261216-1048 予約の担当スタッフに担当者になれない人を指定（カルテ CHART_022・施術記録 SERVICE_RECORD_023 と同じ 422）
+            Map.entry("RESERVATION_057", HttpStatus.UNPROCESSABLE_ENTITY),   // STAFF_NOT_ASSIGNABLE
             // F06.5 アクティブリコール学習（IDOR 対策で 404、上限/範囲外は 400、楽観排他/マスク中編集/再輸出は 409）
             Map.entry("REFLECTION_001", HttpStatus.NOT_FOUND),              // NOT_FOUND（他人所有も IDOR 対策で 404）
             Map.entry("REFLECTION_002", HttpStatus.BAD_REQUEST),           // THEME_LIMIT_EXCEEDED

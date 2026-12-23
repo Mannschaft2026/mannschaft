@@ -258,6 +258,8 @@
     "supporterCount": "サポーター数",
     "following": "フォロー中",
     "followers": "フォロワー",
+    "followTargetUnavailable": "利用できないフォロー対象",
+    "followRemoved": "フォローを解除しました",
     "followListVisibility": "フォロー一覧の公開設定",
     "visibilityPublic": "全員に公開",
     "visibilityFriendsOnly": "相互フォローのみ",

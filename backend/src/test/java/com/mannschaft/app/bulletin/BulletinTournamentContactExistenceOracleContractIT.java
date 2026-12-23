@@ -293,9 +293,12 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
         }
     }
 
-    /** 閲覧権のない者（T1 / D1 の非公開スペースに対して）。 */
+    /**
+     * 閲覧権のない者（T1 / D1 の非公開スペースに対して）。
+     * 戦役 Z-C1: 運営アカウント（SYSTEM_ADMIN・所属なし）の素通しを除去したので、部外者と同じく閲覧権なしに含める。
+     */
     private List<Long> nonViewers() {
-        return List.of(outsider, orgMember, foreignAdmin, wMember, xAdmin);
+        return List.of(outsider, orgMember, foreignAdmin, wMember, xAdmin, sysAdmin);
     }
 
     // ========================================================================
@@ -392,9 +395,10 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
     }
 
     @Test
-    @DisplayName("AC-4a: 閲覧可（参加チーム一般会員・主催ADMIN・SYSTEM_ADMIN）はスレッド詳細・返信一覧・既読者 200、既読 201")
+    @DisplayName("AC-4a: 閲覧可（参加チーム一般会員・主催ADMIN）はスレッド詳細・返信一覧・既読者 200、既読 201"
+            + "（Z-C1: SYSTEM_ADMIN は閲覧権なしとして nonViewers 側＝404 BULLETIN_002）")
     void ac4a_閲覧可はスレッドID閲覧系が成功する() throws Exception {
-        for (Long actor : List.of(pMember, orgAdmin, sysAdmin)) {
+        for (Long actor : List.of(pMember, orgAdmin)) {
             assertStatus(http(get(API + "/threads/" + thA), actor), 200);
             assertStatus(http(get(API + "/threads/" + thA + "/replies"), actor), 200);
             assertStatus(http(get(API + "/threads/" + thA + "/readers"), actor), 200);
@@ -551,9 +555,10 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
     // ========================================================================
 
     @Test
-    @DisplayName("AC-12: 主催ADMIN・参加チーム代表/副代表・SYSTEM_ADMIN は大会/ディビジョンへスレッド作成 201・一覧 200")
+    @DisplayName("AC-12: 主催ADMIN・参加チーム代表/副代表は大会/ディビジョンへスレッド作成 201・一覧 200"
+            + "（Z-C1: SYSTEM_ADMIN は除外。閲覧権なしとして 404）")
     void ac12_正当な投稿者は作成と一覧ができる() throws Exception {
-        for (Long actor : List.of(orgAdmin, pAdmin, pDeputy, sysAdmin)) {
+        for (Long actor : List.of(orgAdmin, pAdmin, pDeputy)) {
             String title = "CMP0726 正当投稿 " + names.get(actor);
             assertStatus(http(createThread("TOURNAMENT", t1, title), actor), 201);
             assertStatus(http(createThread("TOURNAMENT_DIVISION", d1, title + " D"), actor), 201);
@@ -563,7 +568,7 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
             assertStatus(http(listCategories("TOURNAMENT", t1), actor), 200);
             assertStatus(http(readAll("TOURNAMENT", t1), actor), 200);
         }
-        assertThat(countThreadsTitledLike("CMP0726 正当投稿 %")).isEqualTo(8);
+        assertThat(countThreadsTitledLike("CMP0726 正当投稿 %")).isEqualTo(6);
     }
 
     @Test
