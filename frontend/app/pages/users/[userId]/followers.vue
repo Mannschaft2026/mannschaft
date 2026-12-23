@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { followListTarget } from '~/utils/followListTarget'
 import type { FollowRecord } from '~/types/social-profile'
 
 definePageMeta({ middleware: 'auth' })
@@ -13,13 +14,14 @@ const nextCursor = ref<string | null>(null)
 const loading = ref(true)
 const loadingMore = ref(false)
 const isPrivate = ref(false)
+const loadError = shallowRef<unknown>(null)
 
 async function loadData(cursor?: string) {
   if (cursor) {
     loadingMore.value = true
   } else {
     loading.value = true
-    records.value = []
+    loadError.value = null
   }
   isPrivate.value = false
   try {
@@ -35,6 +37,7 @@ async function loadData(cursor?: string) {
     if (status === 403) {
       isPrivate.value = true
     } else {
+      if (!cursor) loadError.value = e
       handleError(e)
     }
   } finally {
@@ -61,11 +64,13 @@ onMounted(() => loadData())
       <p>{{ $t('label.followListPrivate') }}</p>
     </div>
 
+    <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="loadData()" />
+
     <template v-else>
       <div v-if="records.length > 0" class="space-y-3">
         <div
           v-for="record in records"
-          :key="`${record.followedType}-${record.followedId}`"
+          :key="record.id"
           class="flex items-center gap-3 rounded-xl border border-surface-200 bg-surface-0 px-4 py-3 dark:border-surface-700 dark:bg-surface-900"
         >
           <div class="flex-shrink-0">
@@ -83,7 +88,10 @@ onMounted(() => loadData())
             </div>
           </div>
           <div class="min-w-0 flex-1">
-            <p class="truncate font-medium">{{ record.displayName }}</p>
+            <GuardedLink v-if="followListTarget(record, false)" :to="followListTarget(record, false)!" class="inline-flex min-h-11 items-center truncate font-medium">
+              {{ record.displayName }}
+            </GuardedLink>
+            <p v-else class="truncate font-medium">{{ record.displayName ?? $t('label.followTargetUnavailable') }}</p>
             <p v-if="record.handle" class="truncate text-sm text-surface-500">@{{ record.handle }}</p>
           </div>
         </div>
