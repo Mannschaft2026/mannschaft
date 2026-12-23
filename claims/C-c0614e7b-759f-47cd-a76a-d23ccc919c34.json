@@ -1,0 +1,15 @@
+{
+  "id": "C-c0614e7b-759f-47cd-a76a-d23ccc919c34",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/pages/organizations/[slug]/advertiser/index.vue",
+    "frontend/app/pages/organizations/[slug]/advertiser/invoices.vue",
+    "frontend/app/pages/organizations/[slug]/advertiser/credit-limit-requests.vue",
+    "frontend/app/pages/organizations/[slug]/advertiser/report-schedules.vue",
+    "frontend/app/pages/organizations/[slug]/advertiser/rate-simulator.vue"
+  ],
+  "summary": "組織の広告5画面の直書きを解消（advertising.teams_page のキーを再利用。ロケールの変更なし）",
+  "claimedAt": "2026-12-23T04:13:01.640Z",
+  "reviewAt": "2026-12-24T04:13:01.640Z"
+}
