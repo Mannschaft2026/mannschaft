@@ -746,7 +746,7 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("openScopes")
     @DisplayName("AC-10 フォルダ詳細で今回足す管理者判定の照会回数は件数に比例しない: サブフォルダ・ファイル 1 件→10 件の SQL 増分が、"
-            + "ロールだけの管理者と在籍ありの同ロールで同じ（既存の countByFolderId の N+1 は別 CMP）")
+            + "ロールだけの管理者と在籍ありの同ロールで同じで、どちらも既存の countByFolderId の N+1 の分（9 本）以下")
     void ac10_queryCount(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
         long one = folder(w, null, false);
@@ -765,7 +765,20 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
                 - measure(get("/api/v1/files/folders/{id}", one), w.roleOnly());
         assertThat(roleOnlyGrowth).as("1→10 件の SQL 増分（ロールだけの管理者）は在籍ありの同ロールと同じ（在籍ありの増分=%d）",
                 memberGrowth).isEqualTo(memberGrowth);
+        // 両者に共通して管理者判定・親チーム上限判定が件数分走る回帰（子ごとの isScopeAdminForView 等）は、一致だけでは見えない。
+        // 増分の上限は既存の N+1 の分だけ: SharedFolderQueryService#getFolderDetail のサブフォルダごとの countByFolderId が
+        // 1→10 件で 9 本増える（ファイルの表示名は一括解決で件数に比例しない）。これを超える増分は今回足した判定が件数に比例している。
+        assertThat(memberGrowth).as("在籍ありの管理者の SQL 増分は既存の N+1（%d 本）以下", EXISTING_N_PLUS_ONE_GROWTH)
+                .isLessThanOrEqualTo(EXISTING_N_PLUS_ONE_GROWTH);
+        assertThat(roleOnlyGrowth).as("ロールだけの管理者の SQL 増分は既存の N+1（%d 本）以下", EXISTING_N_PLUS_ONE_GROWTH)
+                .isLessThanOrEqualTo(EXISTING_N_PLUS_ONE_GROWTH);
     }
+
+    /**
+     * AC-10 の増分の上限: フォルダ詳細の既存 N+1（サブフォルダごとの {@code countByFolderId}。別 CMP で解消予定）が
+     * サブフォルダ 1→10 件で増やす SQL の本数（10 − 1 = 9）。N+1 を解消したらこの値を下げる。
+     */
+    private static final long EXISTING_N_PLUS_ONE_GROWTH = 9L;
 
     // ── AC-11 SharedFileScopedAccess#viewInScope ───────────────────────────
 
