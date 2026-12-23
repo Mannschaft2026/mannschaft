@@ -1087,7 +1087,14 @@
       "restoreFailed": "无法撤销",
       "bulkStatusSuccess": "已更改 {count} 项待办的状态",
       "bulkStatusPartial": "已更改 {changedCount} 项；跳过了 {skippedCount} 项锁定的待办。跳过的项目仍处于选中状态",
-      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态"
+      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态",
+      "selectedCount": "已选择 {count} 项",
+      "selectedCountWithHidden": "已选择 {count} 项（其中 {hidden} 项未显示）",
+      "bulkComplete": "标记为完成",
+      "clearSelection": "取消选择",
+      "bulkLimit": "批量更改最多 {max} 项",
+      "bulkConfirmHeader": "批量完成",
+      "bulkConfirmMessage": "将完成 {count} 项待办（其中 {hidden} 项未显示）。确定吗？"
     },
     "field": {
       "status": "状态",

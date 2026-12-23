@@ -1087,7 +1087,14 @@
       "restoreFailed": "Rückgängig nicht möglich",
       "bulkStatusSuccess": "Status von {count} Aufgaben geändert",
       "bulkStatusPartial": "{changedCount} geändert; {skippedCount} gesperrte Aufgaben übersprungen. Übersprungene Aufgaben bleiben ausgewählt",
-      "bulkStatusAllLocked": "Keine Änderungen: Alle {count} Aufgaben sind gesperrt. Sie bleiben ausgewählt"
+      "bulkStatusAllLocked": "Keine Änderungen: Alle {count} Aufgaben sind gesperrt. Sie bleiben ausgewählt",
+      "selectedCount": "{count} ausgewählt",
+      "selectedCountWithHidden": "{count} ausgewählt (davon {hidden} nicht angezeigt)",
+      "bulkComplete": "Als erledigt markieren",
+      "clearSelection": "Auswahl aufheben",
+      "bulkLimit": "Sammeländerungen sind auf {max} Einträge begrenzt",
+      "bulkConfirmHeader": "Gesammelt erledigen",
+      "bulkConfirmMessage": "{count} Aufgaben als erledigt markieren, davon {hidden} nicht angezeigt?"
     },
     "field": {
       "status": "Status",

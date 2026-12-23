@@ -1087,7 +1087,14 @@
       "restoreFailed": "Could not undo",
       "bulkStatusSuccess": "Changed the status of {count} TODOs",
       "bulkStatusPartial": "Changed {changedCount}; skipped {skippedCount} locked TODOs. Skipped items remain selected",
-      "bulkStatusAllLocked": "No changes made: all {count} TODOs are locked. They remain selected"
+      "bulkStatusAllLocked": "No changes made: all {count} TODOs are locked. They remain selected",
+      "selectedCount": "{count} selected",
+      "selectedCountWithHidden": "{count} selected ({hidden} not shown)",
+      "bulkComplete": "Mark as completed",
+      "clearSelection": "Clear selection",
+      "bulkLimit": "Bulk changes are limited to {max} items",
+      "bulkConfirmHeader": "Complete selected TODOs",
+      "bulkConfirmMessage": "Mark {count} TODOs as completed, including {hidden} not shown in the list?"
     },
     "field": {
       "status": "Status",

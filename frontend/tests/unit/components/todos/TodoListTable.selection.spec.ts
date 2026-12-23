@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { nextTick } from 'vue'
+import { useNuxtApp } from '#imports'
 import TodoListTable from '~/components/todos/TodoListTable.vue'
 
 /**
@@ -52,6 +53,7 @@ async function flush() {
 }
 
 async function mountTable(scopeType: 'team' | 'organization') {
+  await useNuxtApp().$i18n.setLocale('ja')
   const wrapper = await mountSuspended(TodoListTable, {
     props: { scopeType, scopeId: 'scope-a', canEdit: true, canDelete: true },
     global: { stubs: { TodoStatusLabelBadge: true, TodoPriorityBadge: true } },
@@ -224,10 +226,14 @@ describe.each(['team', 'organization'] as const)('TodoListTable の選択の保�
     const w = await mountTable(scopeType)
     await toggle(w, 1)
     await toggle(w, 2)
-    api.listTodos.mockReturnValueOnce(new Promise(() => {}))
+    let resolveReload!: (value: ReturnType<typeof success>) => void
+    api.listTodos.mockReturnValueOnce(new Promise((resolve) => (resolveReload = resolve)))
 
     await click(w, '[data-testid="team-todo-delete-1"]')
+    // 再取得の応答待ちの時点で外れている
     expect(selectedIds(w)).toEqual([2])
+    resolveReload(success([row(2)]))
+    await flush()
 
     await (showUndoToast.mock.calls[0]![0] as { onUndo: () => Promise<void> }).onUndo()
     await flush()
