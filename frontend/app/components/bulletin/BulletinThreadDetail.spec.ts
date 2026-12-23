@@ -13,7 +13,7 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
 const mocks = vi.hoisted(() => ({
   getThread: vi.fn(), getReplies: vi.fn(), listThreadAttachments: vi.fn(), markRead: vi.fn(),
   getThreads: vi.fn(), getCategories: vi.fn(), getArchiveThreads: vi.fn(), getArchiveFolderTree: vi.fn(),
-  showError: vi.fn(), createReply: vi.fn(),
+  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(),
 }))
 vi.mock('~/composables/useBulletinApi', () => ({ useBulletinApi: () => mocks }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: vi.fn() }) }))
@@ -334,5 +334,36 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
     expect(labels(view).includes('削除')).toBe(del)
     expect(labels(view).includes('ピン留め')).toBe(pinLock)
     expect(labels(view).includes('ロック')).toBe(pinLock)
+  })
+})
+
+/** スレッドの削除は取り消せないので確認を通す（CMP-261216-0922。本人にも削除ボタンを出すようにしたため）。 */
+describe('掲示板詳細のスレッド削除の確認', () => {
+  it.each(['TEAM', 'ORGANIZATION'] as const)('%s: キャンセルでは削除を送らず、承認で送る', async (scopeType) => {
+    const confirmRequire = vi.fn()
+    vi.stubGlobal('useConfirm', () => ({ require: confirmRequire }))
+    mocks.deleteThread.mockResolvedValue({})
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null } } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { stubs } })
+    await flushPromises()
+    const deleteButton = () => view.findAll('button').find(button => button.text() === '削除')!
+
+    await deleteButton().trigger('click')
+    await flushPromises()
+    expect(confirmRequire).toHaveBeenCalledTimes(1)
+    expect(mocks.deleteThread).not.toHaveBeenCalled()
+    const first = confirmRequire.mock.calls[0]![0] as { header: string, message: string, reject?: () => void, accept: () => Promise<void> | void }
+    expect(first.header).toBe('bulletin.thread.deleteConfirmHeader')
+    expect(first.message).toBe('bulletin.thread.deleteConfirmMessage')
+    first.reject?.()
+    await flushPromises()
+    expect(mocks.deleteThread).not.toHaveBeenCalled()
+
+    await deleteButton().trigger('click')
+    await flushPromises()
+    await (confirmRequire.mock.calls[1]![0] as { accept: () => Promise<void> | void }).accept()
+    await flushPromises()
+    expect(mocks.deleteThread).toHaveBeenCalledWith(163)
+    expect(view.emitted('back')).toHaveLength(1)
   })
 })
