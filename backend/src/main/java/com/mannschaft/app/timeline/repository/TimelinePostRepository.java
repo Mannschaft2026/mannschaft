@@ -604,9 +604,15 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
      * 管理操作（CMP-261216-0924）: 条件付き UPDATE が 0 行だったときに理由を見分けるための、未削除の投稿の状態。
      * 投稿の Entity を読み込まない（1 列だけ。失敗時にだけ呼ぶ）。
      *
+     * <p><b>ロック読み取り（{@code FOR UPDATE}）で最新のコミット済みの行を読む</b>（Codex 4回目の検分）。InnoDB の
+     * REPEATABLE READ では、取引の最初の整合読み取りでスナップショットが決まる。その後に別の取引が HIDDEN 化・論理削除を
+     * コミットすると、条件付き UPDATE（最新の行を読む）は 0 行になるのに、普通の SELECT は古いスナップショットの
+     * PUBLISHED を返し、403・404 のはずが 409 になる。ロック読み取りは UPDATE と同じく最新の行を読むので、
+     * 0 行の理由と食い違わない。ロックは失敗を返す取引の終わりまでの短いもので、失敗時にしか取らない。</p>
+     *
      * @return 未削除なら状態（{@code PostStatus} の名前）、論理削除済み・不在なら空
      */
-    @Query(value = "SELECT status FROM timeline_posts WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    @Query(value = "SELECT status FROM timeline_posts WHERE id = :id AND deleted_at IS NULL FOR UPDATE", nativeQuery = true)
     Optional<String> findLiveStatus(@Param("id") Long id);
 
     /**
