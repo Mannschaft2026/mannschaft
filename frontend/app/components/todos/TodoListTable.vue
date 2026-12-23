@@ -153,6 +153,8 @@ function onSelectAllChange({ checked }: { checked: boolean }) {
 /** 確認画面は app.vue に常駐するので、この一覧が破棄されたら自分が開いたものだけを閉じる */
 let confirmOpen = false
 let unmounted = false
+/** 一括変更の送信中（連打で同じ変更を重ねて送らない） */
+const bulkSubmitting = ref(false)
 onBeforeUnmount(() => {
   unmounted = true
   if (confirmOpen) confirm.close()
@@ -160,7 +162,7 @@ onBeforeUnmount(() => {
 
 function onBulkComplete() {
   // 応答待ちの間は表示外の件数が古い一覧のままなので、確認を飛ばさないよう受け付けない
-  if (loading.value || selectedTodos.value.length > MAX_BULK_SIZE) return
+  if (bulkSubmitting.value || loading.value || selectedTodos.value.length > MAX_BULK_SIZE) return
   // 確認を開いた時点の対象に固定する
   const ids = selectedTodos.value.map(todo => todo.id)
   const hidden = hiddenSelectedCount.value
@@ -168,7 +170,12 @@ function onBulkComplete() {
     onBulkStatusChange(ids, 'COMPLETED')
     return
   }
-  const closed = () => { confirmOpen = false }
+  // 閉じる動きの間もボタンは押せるので、承諾は確認画面ごとに1回だけ受け付ける
+  let settled = false
+  const closed = () => {
+    settled = true
+    confirmOpen = false
+  }
   confirmOpen = true
   confirm.require({
     header: t('todo.list.bulkConfirmHeader'),
@@ -176,8 +183,9 @@ function onBulkComplete() {
     acceptProps: { label: t('todo.list.bulkComplete') },
     rejectProps: { label: t('button.cancel'), severity: 'secondary', outlined: true },
     accept: () => {
+      if (settled || unmounted) return
       closed()
-      if (!unmounted) onBulkStatusChange(ids, 'COMPLETED')
+      onBulkStatusChange(ids, 'COMPLETED')
     },
     reject: closed,
     onHide: closed,
@@ -185,7 +193,8 @@ function onBulkComplete() {
 }
 
 async function onBulkStatusChange(ids: number[], status: string) {
-  if (ids.length === 0) return
+  if (bulkSubmitting.value || ids.length === 0) return
+  bulkSubmitting.value = true
   try {
     const result = await todoApi.bulkChangeTodoStatus(props.scopeType, props.scopeId, ids, status)
     const changedCount = result.data.length
@@ -203,9 +212,11 @@ async function onBulkStatusChange(ids: number[], status: string) {
     const skippedIds = new Set(result.skippedLockedIds)
     const changedIds = new Set(ids.filter(id => !skippedIds.has(id)))
     selectedTodos.value = selectedTodos.value.filter(todo => !changedIds.has(todo.id))
-    await loadTodos()
+    // 一覧の取り直し中は loading が止めるので、送信中の扱いはここで終える
+    loadTodos()
   }
   catch { notification.error('一括変更に失敗しました') }
+  finally { bulkSubmitting.value = false }
 }
 
 // ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
@@ -300,7 +311,8 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
           :label="$t('todo.list.bulkComplete')"
           size="small"
           severity="success"
-          :disabled="loading || selectedTodos.length > MAX_BULK_SIZE"
+          :loading="bulkSubmitting"
+          :disabled="bulkSubmitting || loading || selectedTodos.length > MAX_BULK_SIZE"
           data-testid="todo-bulk-complete"
           @click="onBulkComplete"
         />

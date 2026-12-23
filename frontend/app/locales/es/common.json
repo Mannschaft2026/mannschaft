@@ -1094,7 +1094,7 @@
       "clearSelection": "Quitar selección",
       "bulkLimit": "Los cambios en lote admiten hasta {max} elementos",
       "bulkConfirmHeader": "Completar en lote",
-      "bulkConfirmMessage": "Se marcarán como completadas {count} tareas, incluidas {hidden} no visibles. ¿Continuar?"
+      "bulkConfirmMessage": "¿Marcar como completada la selección? Seleccionadas: {count} ({hidden} no visibles)."
     },
     "field": {
       "status": "Estado",

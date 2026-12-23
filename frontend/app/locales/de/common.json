@@ -1094,7 +1094,7 @@
       "clearSelection": "Auswahl aufheben",
       "bulkLimit": "Sammeländerungen sind auf {max} Einträge begrenzt",
       "bulkConfirmHeader": "Gesammelt erledigen",
-      "bulkConfirmMessage": "{count} Aufgaben als erledigt markieren, davon {hidden} nicht angezeigt?"
+      "bulkConfirmMessage": "Auswahl als erledigt markieren? {count} ausgewählt (davon {hidden} nicht angezeigt)."
     },
     "field": {
       "status": "Status",

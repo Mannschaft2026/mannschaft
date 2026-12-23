@@ -1094,7 +1094,7 @@
       "clearSelection": "取消选择",
       "bulkLimit": "批量更改最多 {max} 项",
       "bulkConfirmHeader": "批量完成",
-      "bulkConfirmMessage": "将完成 {count} 项待办（其中 {hidden} 项未显示）。确定吗？"
+      "bulkConfirmMessage": "将完成已选择的 {count} 项（其中 {hidden} 项未显示）。确定吗？"
     },
     "field": {
       "status": "状态",

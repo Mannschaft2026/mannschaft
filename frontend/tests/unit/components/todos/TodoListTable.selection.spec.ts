@@ -184,7 +184,7 @@ describe.each(['team', 'organization'] as const)('TodoListTable の選択の保�
     const options = confirmOptions()
     expect(options.group).toBeUndefined()
     expect(options.header).toBe('まとめて完了にする')
-    expect(options.message).toBe('表示外の1件を含む2件を完了にします。よろしいですか？')
+    expect(options.message).toBe('選択中の2件を完了にします（うち1件は表示外）。よろしいですか？')
     expect(options.acceptProps.label).toBe('完了にする')
     expect(options.acceptProps.severity).not.toBe('danger')
     expect(options.rejectProps.label).toBe('キャンセル')
@@ -275,8 +275,74 @@ describe.each(['team', 'organization'] as const)('TodoListTable の選択の保�
 
     expect(w.get(COMPLETE).attributes('disabled')).toBeUndefined()
     await click(w, COMPLETE)
-    expect(confirmOptions().message).toBe('表示外の2件を含む2件を完了にします。よろしいですか？')
+    expect(confirmOptions().message).toBe('選択中の2件を完了にします（うち2件は表示外）。よろしいですか？')
     expect(api.bulkChangeTodoStatus).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('AC-4: 承諾は1回だけ有効で、続けて呼んでも API は1回', async () => {
+    api.bulkChangeTodoStatus.mockRejectedValue(new Error('failed'))
+    const w = await mountTable(scopeType)
+    await selectThenLeave(w)
+    await click(w, COMPLETE)
+
+    confirmOptions().accept()
+    confirmOptions().accept()
+    await flush()
+    // 送信が終わったあと（閉じる動きの間）の承諾も無効
+    confirmOptions().accept()
+    await flush()
+
+    expect(api.bulkChangeTodoStatus).toHaveBeenCalledTimes(1)
+    expect(notification.error).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it('AC-4: 閉じたあとの承諾は無効', async () => {
+    const w = await mountTable(scopeType)
+    await selectThenLeave(w)
+    await click(w, COMPLETE)
+
+    confirmOptions().onHide?.()
+    confirmOptions().accept()
+    await flush()
+
+    expect(api.bulkChangeTodoStatus).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('AC-4: 送信中は完了を無効にして二重に送らず、選択の操作はできる', async () => {
+    let resolveBulk!: (value: { data: never[]; skippedLockedIds: number[] }) => void
+    api.bulkChangeTodoStatus.mockReturnValue(new Promise((resolve) => (resolveBulk = resolve)))
+    const w = await mountTable(scopeType)
+    await toggle(w, 1)
+
+    const button = w.get(COMPLETE)
+    button.element.dispatchEvent(new MouseEvent('click'))
+    button.element.dispatchEvent(new MouseEvent('click'))
+    await flush()
+
+    expect(api.bulkChangeTodoStatus).toHaveBeenCalledTimes(1)
+    expect(w.get(COMPLETE).attributes('disabled')).toBeDefined()
+    expect(w.get(CLEAR).attributes('disabled')).toBeUndefined()
+    await toggle(w, 2)
+    expect(selectedIds(w)).toEqual([1, 2])
+
+    resolveBulk({ data: [], skippedLockedIds: [1] })
+    await flush()
+    expect(w.get(COMPLETE).attributes('disabled')).toBeUndefined()
+    w.unmount()
+  })
+
+  it('AC-4: 失敗したあとはもう一度送れる', async () => {
+    api.bulkChangeTodoStatus.mockRejectedValueOnce(new Error('failed'))
+    const w = await mountTable(scopeType)
+    await toggle(w, 1)
+
+    await click(w, COMPLETE)
+    await click(w, COMPLETE)
+
+    expect(api.bulkChangeTodoStatus).toHaveBeenCalledTimes(2)
     w.unmount()
   })
 

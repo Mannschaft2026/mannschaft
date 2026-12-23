@@ -1094,7 +1094,7 @@
       "clearSelection": "Clear selection",
       "bulkLimit": "Bulk changes are limited to {max} items",
       "bulkConfirmHeader": "Complete selected TODOs",
-      "bulkConfirmMessage": "Mark {count} TODOs as completed, including {hidden} not shown in the list?"
+      "bulkConfirmMessage": "Mark the selection as completed? {count} selected ({hidden} not shown)."
     },
     "field": {
       "status": "Status",

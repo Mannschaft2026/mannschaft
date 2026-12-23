@@ -1094,7 +1094,7 @@
       "clearSelection": "選択を解除",
       "bulkLimit": "一括変更は{max}件までです",
       "bulkConfirmHeader": "まとめて完了にする",
-      "bulkConfirmMessage": "表示外の{hidden}件を含む{count}件を完了にします。よろしいですか？"
+      "bulkConfirmMessage": "選択中の{count}件を完了にします（うち{hidden}件は表示外）。よろしいですか？"
     },
     "field": {
       "status": "ステータス",
