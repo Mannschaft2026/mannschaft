@@ -59,6 +59,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 不適格は 422 SERVICE_RECORD_023 で行が変わらない（作成・複製は行が増えず、更新は担当者も本文も変わらない）。
  * 一括作成の BEST_EFFORT では不適格の行だけが FAILED になり、適格の行は作られる。null・省略は担当者なしとして常に通る。</p>
  *
+ * <p>担当スタッフの権限（SERVE_AS_STAFF）をチームの MEMBER 向け権限グループで持つ在籍中の MEMBER も担当者になれる。
+ * 権限まわりの役割（真 1・偽 7）を総当たりに加える。権限カタログは {@code ddl-auto=create} で空なので、権限の行はテストで投入する。
+ * 担当スタッフの権限だけを持つ MEMBER は施術記録を管理できない（管理の経路は 403）ので、複製（省略）のセルは数えず、
+ * 管理の経路の 403 は別のテストで確かめる。</p>
+ *
  * <p>複製で担当者を省いたときは操作者が担当者になる（設計書 F07.1）。この自動で入る値も同じく検証し、
  * 操作者が担当者になれない人なら 422 SERVICE_RECORD_023 にする。</p>
  */
@@ -71,6 +76,7 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
     private static final Long MISSING_USER_ID = 999_999_999L;
     private static final String TITLE = "SVCSTAFF 施術";
     private static final String STAFF_NOT_IN_TEAM = "SERVICE_RECORD_023";
+    private static final String SERVE_AS_STAFF = "SERVE_AS_STAFF";
 
     /** 担当者候補の役割。 */
     enum Role {
@@ -99,7 +105,26 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
         /** チーム B の ADMIN */
         TEAM_B_ADMIN(true, false),
         /** 他テナント T のチームの ADMIN */
-        TENANT_T_ADMIN(true, false);
+        TENANT_T_ADMIN(true, false),
+        /** チーム A の MEMBER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含む。担当者になれるが管理はできない） */
+        MEMBER_WITH_STAFF_GROUP(true, true),
+        /** チーム A の MEMBER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含まない） */
+        MEMBER_WITH_GROUP_WITHOUT_STAFF(true, false),
+        /** チーム A の MEMBER＋A の DEPUTY_ADMIN 向けグループ（SERVE_AS_STAFF を含む。降格後に残った割当） */
+        MEMBER_WITH_DEPUTY_TARGET_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋論理削除済みの A の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        MEMBER_WITH_DELETED_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋チーム B の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        MEMBER_WITH_TEAM_B_STAFF_GROUP(true, false),
+        /** チーム A の MEMBER＋組織 O の MEMBER 向けグループ（SERVE_AS_STAFF を含む。組織のグループは数えない） */
+        MEMBER_WITH_ORG_STAFF_GROUP(true, false),
+        /** チーム A の SUPPORTER＋A の MEMBER 向けグループ（SERVE_AS_STAFF を含む） */
+        SUPPORTER_WITH_STAFF_GROUP(true, false);
+
+        /** 施術記録の管理の門を通らない（複製（省略）で操作者になれない）担当者になれる役割。 */
+        boolean staffWithoutManagement() {
+            return this == MEMBER_WITH_STAFF_GROUP;
+        }
 
         final boolean hasMembership;
         final boolean eligibleRole;
@@ -185,7 +210,7 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
         Long subject = createSubject(role, state,
                 "svcstaff-" + role.name().toLowerCase() + "-" + state.name().toLowerCase());
         boolean expected = role.eligibleRole && state == State.ACTIVE;
-        assertCell(role + " × " + state, subject, expected, true);
+        assertCell(role + " × " + state, subject, expected, !role.staffWithoutManagement());
     }
 
     @Test
@@ -255,6 +280,30 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
         TransactionStatus status = transactionManager.getTransaction(new DefaultTransactionDefinition());
         assertThat(status.isRollbackOnly()).as("一括作成のトランザクションがロールバック指定になる").isTrue();
         transactionManager.rollback(status);
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 AC1-6: 担当スタッフの権限だけを持つ MEMBER は、施術記録の作成・一括作成・更新・複製が 403 で行が変わらない（担当者にはなれる）")
+    void serveAsStaffMemberCannotManageServiceRecords() throws Exception {
+        Long staffMember = createSubject(Role.MEMBER_WITH_STAFF_GROUP, State.ACTIVE, "svcstaff-op-staff-member");
+        Long source = persistRecord(operator);
+        em.flush();
+        em.clear();
+        setAuth(staffMember);
+        long before = recordCount();
+        List<MvcResult> results = List.of(
+                mockMvc.perform(create(staffMember)).andReturn(),
+                mockMvc.perform(bulk("ALL_OR_NOTHING", staffMember, staffMember)).andReturn(),
+                mockMvc.perform(update(source, staffMember, true)).andReturn(),
+                mockMvc.perform(duplicate(source, staffMember, true)).andReturn(),
+                mockMvc.perform(duplicate(source, null, false)).andReturn());
+        List<String> paths = List.of("作成", "一括作成", "更新", "複製（指定あり）", "複製（省略）");
+        for (int i = 0; i < results.size(); i++) {
+            assertThat(results.get(i).getResponse().getStatus()).as("%s: %s", paths.get(i), body(results.get(i)))
+                    .isEqualTo(403);
+        }
+        assertThat(recordCount()).as("行が増えない").isEqualTo(before);
+        assertUnchanged(source, operator, "更新");
     }
 
     private MockHttpServletRequestBuilder bulkWithNullElement(String mode) throws Exception {
@@ -446,6 +495,36 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
                 MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamT, RoleKind.MEMBER);
                 MembershipTestHelper.insertUserRole(em, id, "ADMIN", teamT, null);
                 membershipScopeId = teamT;
+            }
+            case MEMBER_WITH_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_GROUP_WITHOUT_STAFF -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", "MANAGE_FILES");
+            }
+            case MEMBER_WITH_DEPUTY_TARGET_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "DEPUTY_ADMIN", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_DELETED_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                Long groupId = MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
+                em.createNativeQuery("UPDATE permission_groups SET deleted_at = NOW() WHERE id = :gid")
+                        .setParameter("gid", groupId).executeUpdate();
+            }
+            case MEMBER_WITH_TEAM_B_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamB, null, "MEMBER", SERVE_AS_STAFF);
+            }
+            case MEMBER_WITH_ORG_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+                MembershipTestHelper.assignPermissionGroup(em, id, null, orgO, "MEMBER", SERVE_AS_STAFF);
+            }
+            case SUPPORTER_WITH_STAFF_GROUP -> {
+                MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamA, RoleKind.SUPPORTER);
+                MembershipTestHelper.assignPermissionGroup(em, id, teamA, null, "MEMBER", SERVE_AS_STAFF);
             }
             default -> throw new IllegalStateException(role.name());
         }
