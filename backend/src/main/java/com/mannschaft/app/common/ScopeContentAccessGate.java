@@ -344,6 +344,8 @@ public class ScopeContentAccessGate {
      * <b>権限グループで明示的に付与された権限だけ</b>を持つ（F01.2）。掲示板のスレッド・返信の削除
      * （{@code BulletinAccessGuard#requireManageContent}）と同じ判定を、{@code @Transactional} な入口から role の
      * Repository へ越境せずに行うための照会（CMP-261216-0925・マスター裁定 D4）。</p>
+     *
+     * <p>親チーム上限は SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap}（区分 (b)）で AND する。</p>
      */
     public boolean hasScopeAdminOrEffectivePermission(Long userId, Long scopeId, String scopeType,
                                                       String permissionName) {
@@ -352,8 +354,10 @@ public class ScopeContentAccessGate {
         }
         boolean granted = accessControlService.isAdmin(userId, scopeId, scopeType)
                 || accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
-        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない
-        return granted && !isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない。新しい経路で、しかも書き込み（削除）の
+        // 資格判定なので、SYSTEM_ADMIN を免除しない区分 (b) の上限を使う（docs/security/03 §3.6。免除付きの
+        // isBeyondTeamContentCapUnlessSystemAdmin も書き込みの要求では免除しないので、挙動は同じ）
+        return granted && !isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**

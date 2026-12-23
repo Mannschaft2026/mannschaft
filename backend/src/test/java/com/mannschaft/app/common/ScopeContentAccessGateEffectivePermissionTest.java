@@ -63,14 +63,15 @@ class ScopeContentAccessGateEffectivePermissionTest {
     }
 
     @Test
-    @DisplayName("非公開チームで正式メンバー以上でない（ロールだけ残った元管理者）は偽")
+    @DisplayName("非公開チームで正式メンバー以上でない（ロールだけ残った元管理者）は偽。SYSTEM_ADMIN の免除は照会しない")
     void 親チーム上限を越えれば偽() {
         when(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).thenReturn(Set.of(TEAM));
         when(accessControlService.isAdmin(USER, TEAM, "TEAM")).thenReturn(true);
         when(accessControlService.isRegularMemberOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
-        when(accessControlService.isSystemAdmin(USER)).thenReturn(false);
 
         assertThat(gate().hasScopeAdminOrEffectivePermission(USER, TEAM, "TEAM", PERMISSION)).isFalse();
+        // 新しい書き込みの経路なので SYSTEM_ADMIN を免除しない（docs/security/03 §3.6）。免除の照会をしない
+        verify(accessControlService, never()).isSystemAdmin(any());
     }
 
     @Test
