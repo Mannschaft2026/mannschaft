@@ -100,8 +100,9 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
 
       await setupAuth(page, ADMIN_USER)
       await setupLayoutMocks(page, ADMIN_USER)
+      await setupResidenceStatusMocks(page, ORG_ID)
 
-      // ダッシュボード API のみ個別に上書き登録してコール確認する
+      // ダッシュボード API のみ個別に上書き登録してコール確認する（後から登録した route が優先される）
       await page.route(
         `**/api/v1/organizations/${ORG_ID}/residence-status/dashboard**`,
         async (route) => {
@@ -112,7 +113,6 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
           })
         },
       )
-      await setupResidenceStatusMocks(page, ORG_ID)
 
       await page.goto(`/organizations/${ORG_ID}/residence-status/dashboard`)
       await waitForHydration(page)
