@@ -818,6 +818,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "No se pudieron comprobar tus permisos, por lo que las acciones no se muestran",
     "refresh": "Actualizar",
     "detail": {
       "back": "Volver",

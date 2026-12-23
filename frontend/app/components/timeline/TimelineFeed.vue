@@ -7,7 +7,7 @@ import type {
 } from '~/types/timeline'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   /**
    * スコープ種別。myFeed=true（個人集約タイムライン）の場合は不要。
    * 単一スコープ表示時は必須（TEAM/ORGANIZATION/PUBLIC/VILLAGE）。
@@ -22,15 +22,27 @@ const props = defineProps<{
   myFeed?: boolean
   canPin?: boolean
   canDeleteOthers?: boolean
+  /** 返信の入力欄を出すか（TEAM・ORG の画面が役割で決める。既定 true） */
+  canReply?: boolean
+  /** リアクションのボタンを出すか（同上） */
+  canReact?: boolean
   /**
    * ダッシュボードのウィジェット内など、狭い枠で先頭 N 件だけ表示したい場合の上限。
    * 指定時は追加ロードを無効化し、一覧ページ側へ委譲する。
    */
   limit?: number
-}>()
+}>(), {
+  scopeType: undefined,
+  scopeId: undefined,
+  limit: undefined,
+  canReply: true,
+  canReact: true,
+})
 
 const emit = defineEmits<{
   'read-access': [allowed: boolean, scopeType: TimelineScopeType | undefined, scopeId: string | number | undefined]
+  /** 手動更新や操作の失敗。画面は権限を取り直し、外された権限の入口を消す。 */
+  'permission-recheck': []
 }>()
 
 // 投稿カード本体クリックは各カード内の返信アコーディオン開閉に統一済み。
@@ -224,6 +236,7 @@ async function onPin(postId: number) {
     refresh()
   } catch {
     showError(t('timelineDashboard.pinError'))
+    emit('permission-recheck')
   }
 }
 
@@ -235,6 +248,7 @@ async function onDelete(postId: number) {
     showSuccess(t('timelineDashboard.deleted'))
   } catch {
     showError(t('timelineDashboard.deleteError'))
+    emit('permission-recheck')
   }
 }
 
@@ -327,6 +341,7 @@ function openMutedList() {
 /** 手動更新だけを抑止し、投稿後など既存の内部更新要求は維持する。 */
 function refreshManually() {
   if (loading.value) return
+  emit('permission-recheck')
   refresh()
 }
 
@@ -385,7 +400,10 @@ defineExpose({ refresh })
       :post="post"
       :can-pin="canPin"
       :can-delete-others="canDeleteOthers"
+      :can-reply="canReply"
+      :can-react="canReact"
       :can-mute="myFeed"
+      @action-failed="emit('permission-recheck')"
       @mitayo-toggled="onMitayoToggled"
       @reply-added="onReplyAdded"
       @bookmark="onBookmark"
@@ -403,7 +421,10 @@ defineExpose({ refresh })
       :post="post"
       :can-pin="canPin"
       :can-delete-others="canDeleteOthers"
+      :can-reply="canReply"
+      :can-react="canReact"
       :can-mute="myFeed"
+      @action-failed="emit('permission-recheck')"
       @mitayo-toggled="onMitayoToggled"
       @reply-added="onReplyAdded"
       @bookmark="onBookmark"

@@ -279,3 +279,34 @@ describe('返信可否（canReply）とロック表示', () => {
     expect(lockNoticeShown(view)).toBe(true)
   })
 })
+
+describe('添付の削除ボタンは本人性と管理権限を分けて判定する（CMP-261216-0922 AC-24）', () => {
+  const files = [1, 2].map(createdBy => ({
+    id: createdBy, targetType: 'THREAD', targetId: 163, originalFilename: `file-${createdBy}`, fileSize: 1, createdBy,
+  }))
+  async function deleteButtons(props: { canManage: boolean, canDeleteOthersAttachments?: boolean }, scopeType: string) {
+    mocks.getThread.mockResolvedValue({ data: { ...thread(), scopeType } })
+    mocks.listThreadAttachments.mockResolvedValue(files)
+    const view = mount(BulletinThreadDetail, {
+      props: { threadId: 163, ...props },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+    return view.findAll('button').filter(button => button.text() === 'bulletin.attachment.delete').length
+  }
+
+  it.each(['TEAM', 'ORGANIZATION'])('%s: 他人の添付は canDeleteOthersAttachments のときだけ、本人の添付は常に出す', async (scopeType) => {
+    expect(await deleteButtons({ canManage: true, canDeleteOthersAttachments: false }, scopeType)).toBe(1)
+    expect(await deleteButtons({ canManage: true, canDeleteOthersAttachments: true }, scopeType)).toBe(2)
+    expect(await deleteButtons({ canManage: false }, scopeType)).toBe(1)
+  })
+
+  it('TEAM で専用の指定が無ければ、管理者表示でも他人の添付の削除は出さない', async () => {
+    expect(await deleteButtons({ canManage: true }, 'TEAM')).toBe(1)
+  })
+
+  it.each(['VILLAGE', 'TOURNAMENT', 'TOURNAMENT_DIVISION', 'PERSONAL'])('%s は従来どおり canManage で出す', async (scopeType) => {
+    expect(await deleteButtons({ canManage: true }, scopeType)).toBe(2)
+    expect(await deleteButtons({ canManage: false }, scopeType)).toBe(1)
+  })
+})

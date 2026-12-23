@@ -7,7 +7,10 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { isAdminOrDeputy, isMember, loadPermissions, roleLoadFailed } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, isScopeAdmin, canManageScope, can, isMember, loadPermissions, roleLoadFailed } = useRoleAccess('team', teamSlug)
+/** 他人の添付の削除は ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE と同じ資格）。 */
+const canDeleteOthersAttachments = computed(() =>
+  isScopeAdmin.value || (canManageScope.value && can('MANAGE_CONTENT')))
 
 const selectedThread = ref<BulletinThreadResponse | null>(null)
 const showCreateDialog = ref(false)
@@ -94,6 +97,7 @@ onMounted(() => { void loadPermissionsAndThread() })
       <BulletinThreadDetail
         :thread-id="selectedThread.id"
         :can-manage="isAdminOrDeputy"
+        :can-delete-others-attachments="canDeleteOthersAttachments"
         @back="selectedThread = null"
       />
     </div>

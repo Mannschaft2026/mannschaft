@@ -818,6 +818,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Could not check your permissions, so actions are hidden",
     "refresh": "Refresh",
     "detail": {
       "back": "Back",

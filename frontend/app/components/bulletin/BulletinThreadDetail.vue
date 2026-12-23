@@ -6,8 +6,14 @@ const props = withDefaults(defineProps<{
   canManage?: boolean
   /** 返信欄を出すか（参加者画面の VIEW 利用者は false。既定 true） */
   canReply?: boolean
+  /**
+   * 他人の添付を削除できるか。TEAM・ORG は ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN だけなので、
+   * canManage（ピン・ロック・スレッド削除の表示）とは分けて渡す。村・大会・個人は未指定なら canManage に従う。
+   */
+  canDeleteOthersAttachments?: boolean
 }>(), {
   canReply: true,
+  canDeleteOthersAttachments: undefined,
 })
 
 const emit = defineEmits<{
@@ -53,9 +59,11 @@ const deletingId = ref<number | null>(null)
 /** 現在のユーザー ID */
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
-/** 本人 or モデレーター判定（削除ボタン表示に使用） */
+/** 本人はいつでも自分の添付を削除できる。他人の添付は管理の資格がある者だけ。 */
 function canDeleteAttachment(attachment: BulletinAttachment): boolean {
-  return props.canManage === true || attachment.createdBy === currentUserId.value
+  if (currentUserId.value !== null && attachment.createdBy === currentUserId.value) return true
+  const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
+  return (props.canDeleteOthersAttachments ?? (!scoped && props.canManage)) === true
 }
 
 async function loadThread() {
