@@ -67,7 +67,7 @@ async function loginUI(page: Page, email: string, password: string): Promise<voi
   await pwInput.click()
   await pwInput.pressSequentially(password, { delay: 10 })
 
-  await page.getByRole('button', { name: 'ログイン' }).click()
+  await page.getByRole('button', { name: 'ログイン', exact: true }).click()
 
   await page.waitForURL((url) => !url.pathname.includes('/login'), {
     timeout: 30_000,

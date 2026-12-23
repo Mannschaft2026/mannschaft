@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), events: vi.fn() }))
 mockNuxtImport('useApi', () => () => mocks.api)
 mockNuxtImport('useEventDelegationApi', () => () => ({ fetchDelegations: mocks.events }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (s: string) => s, formatDateTime: (s: string) => s }))
+// 試合は範囲外（A4-5 T6）。閉鎖判定の取得（公開フラグ API）を起こさず、閉鎖中の扱いに固定する
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: false }))
+mockNuxtImport('useRouteAvailability', () => () => ({ isRouteAvailable: () => false }))
 mockNuxtImport('useMatchOrgContext', () => () => ({ resolveContext: vi.fn().mockResolvedValue(null) }))
 mockNuxtImport('useMatchApi', () => () => ({ resolveMatchBySchedule: vi.fn(), createMatch: vi.fn() }))
 mockNuxtImport('useScheduleApi', () => () => ({ getSchedule: vi.fn().mockResolvedValue({ data: {} }) }))
@@ -77,10 +80,17 @@ describe('予定詳細の代理出席件数（CMP-261017-1629）', () => {
     expect(wrapper.find('[data-testid="schedule-delegation-error"]').exists()).toBe(false)
   })
 
-  it.each(['ADMIN', 'DEPUTY_ADMIN', 'SYSTEM_ADMIN'])('%sは既存管理者判定どおり取得できる', async (role) => {
+  it.each(['ADMIN', 'DEPUTY_ADMIN'])('%sは既存管理者判定どおり取得できる', async (role) => {
     mocks.api.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions') ? perms(role) : summary(3)))
     const wrapper = await panel()
     expect(wrapper.get('[data-testid="schedule-delegation-count"]').text()).toContain('3')
+  })
+
+  it('旧応答 roleName=SYSTEM_ADMIN は管理者扱いにせず委任件数を取得しない（戦役Z-A PR5）', async () => {
+    mocks.api.mockImplementation((url: string) => Promise.resolve(url.endsWith('/me/permissions') ? perms('SYSTEM_ADMIN') : summary(3)))
+    const wrapper = await panel()
+    expect(wrapper.find('[data-testid="schedule-delegation-count"]').exists()).toBe(false)
+    expect(mocks.api).toHaveBeenCalledTimes(1)
   })
 
   it('成功0件と失敗を区別し、再試行では権限取得から一度だけ実行する', async () => {

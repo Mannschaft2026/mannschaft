@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * F08.7 Phase 10-β: 失敗イベントリポジトリ。
@@ -79,6 +80,23 @@ public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBud
             @Param("orgId") Long organizationId,
             @Param("status") ShiftBudgetFailedEventStatus status,
             Pageable pageable);
+
+    /** 公開勤務枠の時給不備を、管理 API での対応状態にかかわらず実行単位で読む。 */
+    @Query(value = """
+            SELECT f.* FROM shift_budget_failed_events f
+             WHERE f.organization_id IN (:organizationIds)
+               AND f.event_type = 'CONSUMPTION_RECORD'
+               AND f.source_id = :scheduleId
+               AND JSON_CONTAINS(f.payload, JSON_OBJECT(
+                       'schema_version', :schemaVersion, 'execution_id', :executionId,
+                       'shift_schedule_id', :scheduleId, 'publication_generation', :generation))
+               AND JSON_UNQUOTE(JSON_EXTRACT(f.payload, '$.reason')) IN ('MISSING', 'NON_POSITIVE')
+             ORDER BY f.id
+            """, nativeQuery = true)
+    List<ShiftBudgetFailedEventEntity> findPublicationRateFailures(
+            @Param("executionId") String executionId, @Param("scheduleId") long scheduleId,
+            @Param("generation") long generation, @Param("schemaVersion") int schemaVersion,
+            @Param("organizationIds") Set<Long> organizationIds);
 
     /**
      * CMP-260909-2152: 締めの試行の失敗（年度 CLOSED／削除済み・仕訳衝突・件数不一致・例外）が記録された割当×期間キーと種別。列は {@code source_id（割当ID）, period_key, operation, 最後の失敗イベントID}。

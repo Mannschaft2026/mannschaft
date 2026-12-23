@@ -51,6 +51,18 @@ public interface BudgetThresholdAlertRepository
     Optional<BudgetThresholdAlertEntity> findByAllocationIdAndThresholdPercent(
             Long allocationId, Integer thresholdPercent);
 
+    /** 公開処理が発火時に固定した宛先をID順で読む。 */
+    @Query(value = """
+            SELECT DISTINCT recipient.user_id
+              FROM budget_threshold_alerts alert
+              JOIN JSON_TABLE(alert.notified_user_ids, '$[*]' COLUMNS (user_id BIGINT PATH '$')) recipient
+             WHERE alert.id = :alertId AND alert.publication_owned = TRUE AND recipient.user_id > :cursor
+             ORDER BY recipient.user_id
+             LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> findPublicationRecipients(@Param("alertId") long alertId, @Param("cursor") long cursor,
+                                         @Param("limit") int limit);
+
     /**
      * 組織スコープで未承認警告（{@code acknowledged_at IS NULL}）を取得する。
      *

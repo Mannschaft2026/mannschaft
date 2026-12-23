@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.budget.BudgetErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState;
+import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
@@ -57,13 +58,19 @@ public class ShiftBudgetUncountedShiftService {
      * @param scheduleId シフトスケジュール ID
      * @param hours      勤務枠の時間（深夜跨ぎは翌日終了として計算。消化記録と同じ式）
      * @param hourlyRate 勤務日に有効な時給（勤務枠のチームの時給。未設定・0 以下は null）
+     * @param confirmedConsumptionIds この勤務枠×人の締め済みの原明細（生存 CONFIRMED の消化行 ID）。空でなければ、
+     *                                すべてが最新の訂正で取り消されているときだけ未計上（呼出側が budget の訂正行で判定する）
      */
     public record UncountedShift(Long slotId, Long userId, LocalDate workDate, Long scheduleId, BigDecimal hours,
-                                 BigDecimal hourlyRate) {
+                                 BigDecimal hourlyRate, List<Long> confirmedConsumptionIds) {
+
+        public UncountedShift {
+            confirmedConsumptionIds = confirmedConsumptionIds == null ? List.of() : List.copyOf(confirmedConsumptionIds);
+        }
 
         /** 初期値（時間・時給）を伏せた写し（BUDGET_VIEW のみの閲覧者向け）。 */
         public UncountedShift withoutInitialValues() {
-            return new UncountedShift(slotId, userId, workDate, scheduleId, null, null);
+            return new UncountedShift(slotId, userId, workDate, scheduleId, null, null, confirmedConsumptionIds);
         }
     }
 
@@ -98,10 +105,19 @@ public class ShiftBudgetUncountedShiftService {
                 ? rateQueryRepository.findPublishedSlotsForTeam(allocation.getOrganizationId(), allocation.getTeamId(), from, to)
                 : rateQueryRepository.findPublishedSlotsForOrganization(allocation.getOrganizationId(), from, to);
         List<Long> slotIds = slots.stream().map(r -> ((Number) r[0]).longValue()).toList();
+        // 予定（PLANNED）のある勤務枠×人は計上済み。締め済みの原明細（CONFIRMED）だけの勤務枠×人は、原明細の消化行 ID を
+        // 添えて候補に残し、最新の訂正で全部取り消されているかは budget の訂正行で呼出側が判定する（ADD の重複検査と同じ規則。
+        // 取消した勤務枠×人が一覧から永久に消えないように。Codex r6 P1）
         Set<String> counted = new HashSet<>();
+        Map<String, List<Long>> confirmedBySlotUser = new HashMap<>();
         if (!slotIds.isEmpty()) {
             for (ShiftBudgetConsumptionRepository.SlotUserRow row : consumptionRepository.findLiveSlotUsers(slotIds)) {
-                counted.add(row.getSlotId() + ":" + row.getUserId());
+                String key = row.getSlotId() + ":" + row.getUserId();
+                if (row.getStatus() == ShiftBudgetConsumptionStatus.CONFIRMED) {
+                    confirmedBySlotUser.computeIfAbsent(key, k -> new ArrayList<>()).add(row.getConsumptionId());
+                } else {
+                    counted.add(key);
+                }
             }
         }
         // 候補の (勤務枠, 人) を先に集め、時給はチーム×人でまとめ引きする（ループ内でクエリを投げない）
@@ -138,7 +154,8 @@ public class ShiftBudgetUncountedShiftService {
                     ? ShiftBudgetConsumptionService.calculateHours(toLocalTime(r[4]), toLocalTime(r[5])) : null;
             BigDecimal rate = r.length > 6 && r[6] != null
                     ? effectiveRate(ratesByTeamUser.get(((Number) r[6]).longValue() + ":" + userId), workDate) : null;
-            items.add(new UncountedShift(slotId, userId, workDate, scheduleId, hours, rate));
+            items.add(new UncountedShift(slotId, userId, workDate, scheduleId, hours, rate,
+                    confirmedBySlotUser.getOrDefault(slotId + ":" + userId, List.of())));
         }
         items.sort(Comparator.comparing(UncountedShift::workDate).thenComparing(UncountedShift::slotId)
                 .thenComparing(UncountedShift::userId));

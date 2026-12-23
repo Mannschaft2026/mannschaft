@@ -75,13 +75,47 @@ public class ShiftBudgetRetryExecutor {
         } catch (Exception e) {
             log.error("F08.7 リトライ失敗: id={}, eventType={}, attempt={}",
                     claim.failedEventId(), claim.eventType(), claim.attempt(), e);
-            failedEventService.recordResult(claim.failedEventId(), claim.attempt(), false, formatError(e));
+            String remaining = claim.eventType() == ShiftBudgetFailedEventType.NOTIFICATION_SEND
+                    && e instanceof ShiftBudgetNotificationResendService.FailedRecipientsException partialFailure
+                    ? payloadForFailedRecipients(claim, partialFailure) : null;
+            failedEventService.recordResult(claim.failedEventId(), claim.attempt(), false, formatError(e), remaining);
             return false;
         }
-        boolean recorded = failedEventService.recordResult(claim.failedEventId(), claim.attempt(), true, null);
+        boolean recorded = failedEventService.recordResult(claim.failedEventId(), claim.attempt(), true, null, null);
         log.info("F08.7 リトライ成功: id={}, eventType={}, attempt={}, recorded={}",
                 claim.failedEventId(), claim.eventType(), claim.attempt(), recorded);
         return recorded;
+    }
+
+    /**
+     * 通知の部分失敗では、次回の再試行が未送信者だけに届くよう payload の {@code user_ids} を絞る。
+     *
+     * @return 差し替える payload。進捗を作れない場合は null（元 payload を保ち、失敗理由へ併記する）
+     */
+    private String payloadForFailedRecipients(ShiftBudgetRetryClaim claim,
+                                              ShiftBudgetNotificationResendService.FailedRecipientsException failure) {
+        try {
+            Map<String, Object> payload = parsePayload(claim.payload());
+            Object rawUserIds = payload.get("user_ids");
+            if (!(rawUserIds instanceof List<?> currentUserIds) || currentUserIds.isEmpty()) {
+                throw new IllegalStateException("NOTIFICATION_SEND payload has no valid user_ids list");
+            }
+            List<Long> currentIds = currentUserIds.stream()
+                    .map(this::toLong)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (currentIds.isEmpty() || currentIds.size() != currentUserIds.size()
+                    || !currentIds.containsAll(failure.failedUserIds())) {
+                throw new IllegalStateException("Failed recipient IDs are not present in payload user_ids");
+            }
+            payload.put("user_ids", failure.failedUserIds());
+            return objectMapper.writeValueAsString(payload);
+        } catch (Exception payloadFailure) {
+            // 進捗を書けない場合は元payloadを保ち、次回に未送信者を失わないよう失敗理由へ併記する。
+            failure.addSuppressed(payloadFailure);
+            log.error("F08.7 通知再送の受信者進捗をpayloadへ保存できない: id={}", claim.failedEventId(), payloadFailure);
+            return null;
+        }
     }
 
     /** 上限到達・非対応の自動候補を、同じ世代の行が残っている場合に限り退避する。 */
@@ -155,12 +189,9 @@ public class ShiftBudgetRetryExecutor {
      * <p>再送そのものは {@link ShiftBudgetNotificationResendService}（監査済み例外・
      * {@code NOT_SUPPORTED}）へ委譲する。是正前はここで
      * {@code notificationHelper.notifyAll(...)} を直接呼んでおり、その下流の
-     * {@code createNotification}（{@code REQUIRED}）が {@link #execute} のトランザクションへ
-     * 参加していたため、通知の DB 例外が rollback-only を立てて
-     * <b>着手マーク（{@code retry_count++}）も FAILED 化も commit 時に消えていた</b>
-     * （＝リトライ回数が積み上がらず、バッチが同じイベントを無限に拾い続ける）。
-     * 委譲先の {@code NOT_SUPPORTED} が本メソッドのトランザクションを中断するため、
-     * いまは失敗しても {@link #execute} の catch が記録した結果が確実にコミットされる。</p>
+     * {@code createNotification}（{@code REQUIRED}）が再試行のトランザクションへ参加していたため、通知の DB 例外が
+     * 着手マーク（{@code retry_count++}）と FAILED 化まで巻き戻し、バッチが同じイベントを無限に拾い続けた。
+     * いまは着手と結果記録が別々の TX で確定し、再送はどの TX にも属さない。</p>
      */
     private void retryNotificationSend(ShiftBudgetRetryClaim claim) {
         Map<String, Object> payload = parsePayload(claim.payload());
@@ -237,6 +268,12 @@ public class ShiftBudgetRetryExecutor {
 
     private String formatError(Throwable t) {
         String msg = t.getClass().getSimpleName() + ": " + t.getMessage();
+        if (t instanceof ShiftBudgetNotificationResendService.FailedRecipientsException) {
+            for (Throwable suppressed : t.getSuppressed()) {
+                msg += " (payload progress update failed: " + suppressed.getClass().getSimpleName()
+                        + ": " + suppressed.getMessage() + ")";
+            }
+        }
         return msg.length() > 4000 ? msg.substring(0, 4000) : msg;
     }
 

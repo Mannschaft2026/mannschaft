@@ -7,7 +7,6 @@ import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificatio
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationStatus;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRepository;
 import com.mannschaft.app.notification.confirmable.support.ConfirmableFanoutFixture;
-import com.mannschaft.app.support.perf.CountingDataSource;
 import com.mannschaft.app.support.perf.SqlStatementCounter;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
@@ -18,13 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.beans.factory.config.BeanPostProcessor;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import javax.sql.DataSource;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * データソース層の計測が必須（{@link SqlStatementCounter} の javadoc参照）。</p>
  */
 @DisplayName("ConfirmableFanoutChunkSink 1チャンクあたりのSQL文数（表ごと実測・AC-34・試練B）")
-@Import(ConfirmableFanoutChunkSinkInsertCountTest.CountingDsConfig.class)
+@Import(ConfirmableCountingDsConfig.class)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ConfirmableFanoutChunkSinkInsertCountTest extends AbstractMySqlIntegrationTest {
 
@@ -128,38 +123,5 @@ class ConfirmableFanoutChunkSinkInsertCountTest extends AbstractMySqlIntegration
                 .as("AC-34: email_outbox へのINSERT文数は受信者数(500)に比例しない")
                 .isPositive()
                 .isLessThan(10L);
-    }
-
-    /** {@link NotificationFanoutJobRedIT} と同じ BeanPostProcessor 方式で DataSource を計測用にラップする。 */
-    @TestConfiguration
-    static class CountingDsConfig {
-        static final SqlStatementCounter COUNTER = new SqlStatementCounter();
-
-        static {
-            COUNTER.register(RECIPIENT_INSERT, sql -> sql.contains("insert")
-                    && sql.contains("confirmable_notification_recipients"));
-            COUNTER.register(NOTIFICATION_INSERT, sql -> sql.contains("insert")
-                    && sql.contains("into notifications"));
-            COUNTER.register(OUTBOX_INSERT, sql -> sql.contains("insert")
-                    && sql.contains("email_outbox"));
-        }
-
-        @Bean
-        SqlStatementCounter sqlStatementCounter() {
-            return COUNTER;
-        }
-
-        @Bean
-        static BeanPostProcessor confirmableFanoutCountingDataSourceWrapper() {
-            return new BeanPostProcessor() {
-                @Override
-                public Object postProcessAfterInitialization(Object bean, String beanName) {
-                    if (bean instanceof DataSource ds && !(bean instanceof CountingDataSource)) {
-                        return new CountingDataSource(ds, COUNTER);
-                    }
-                    return bean;
-                }
-            };
-        }
     }
 }

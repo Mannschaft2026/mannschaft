@@ -28,6 +28,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
 import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
+import com.mannschaft.app.seal.spi.OwnedSeal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 押印サービス。回覧文書への押印・スキップ・拒否を担当する。
@@ -92,13 +95,21 @@ public class CirculationStampService {
     /**
      * 押印する。
      *
+     * <p>先行リリース 陣 A4-5 T9（CMP-261201-2347）: 押印に使う印鑑は、押印される受信者行の所有者の有効な印鑑に限る。
+     * 照会は入口（{@link CirculationStampFacade}）が印鑑ドメインの SPI で書き込みトランザクションの外で行い、
+     * 本メソッドは既存の文書・受信者 ACL と状態・順序の検査を<b>すべて通した後に</b>照合する（照合の結果で
+     * 文書や受信者の存在が漏れないように）。他人の印鑑・存在しない ID・論理削除済みは区別せず
+     * {@link CirculationErrorCode#INVALID_SEAL}（400）。バリアントはクライアントの値を使わず印鑑の DB の値を残す。
+     * 代理確認でも照合の相手は受信者本人で、代理対象者の印鑑は受理しない。照合に失敗したら代理記録も作らない。</p>
+     *
      * @param documentId 文書ID
      * @param userId     ユーザーID
      * @param request    押印リクエスト
+     * @param ownedSeal  {@code request.sealId} を {@code userId} の印鑑として照会した結果（本人の有効な印鑑でなければ空）
      * @return 受信者レスポンス
      */
     @Transactional
-    public RecipientResponse stamp(Long documentId, Long userId, StampRequest request) {
+    public RecipientResponse stamp(Long documentId, Long userId, StampRequest request, Optional<OwnedSeal> ownedSeal) {
         CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
@@ -114,7 +125,8 @@ public class CirculationStampService {
 
         validateSequentialOrder(document, recipient);
 
-        recipient.stamp(request.getSealId(), request.getSealVariant(),
+        OwnedSeal seal = requireRecipientOwnedSeal(request, recipient, ownedSeal);
+        recipient.stamp(seal.sealId(), seal.variant(),
                 request.getTiltAngle(), request.getIsFlipped());
         CirculationRecipientEntity savedRecipient = recipientRepository.save(recipient);
 
@@ -394,6 +406,20 @@ public class CirculationStampService {
         response.setSkipReason(saved.getSkipReason());
         response.setSkippedBy(saved.getSkippedBy());
         return response;
+    }
+
+    /**
+     * 押印に使う印鑑が、押印される受信者行の所有者の有効な印鑑であることを確かめる（A4-5 T9）。
+     *
+     * <p>照会結果が空（他人・不在・論理削除済み）、照会結果の印鑑 ID が要求と違う、所有者が受信者行の所有者と違う、
+     * のいずれも同じ {@link CirculationErrorCode#INVALID_SEAL} で拒否する。</p>
+     */
+    private OwnedSeal requireRecipientOwnedSeal(StampRequest request, CirculationRecipientEntity recipient,
+                                                Optional<OwnedSeal> ownedSeal) {
+        return ownedSeal
+                .filter(seal -> Objects.equals(seal.sealId(), request.getSealId()))
+                .filter(seal -> Objects.equals(seal.ownerUserId(), recipient.getUserId()))
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.INVALID_SEAL));
     }
 
     private boolean completeIfNoPending(CirculationDocumentEntity document, Long documentId) {

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260926-0030",
+  "scope": "app",
+  "implementation": {
+    "pr": 6028,
+    "sha": "2405314b4db1fa3d769c3abc7481dc73118fc1e8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "対象組織の管理者と実効MANAGE_CONTENTを持つ副管理者だけが年度下書きを一覧・詳細・関連読取りから閲覧できる。",
+      "tests": [
+        {"name": "クラウド実機の組織別・権限別閲覧", "evidence": "frontend/tests/e2e/real/cmp-260926-0030-draft-visibility.real.spec.ts"},
+        {"name": "OrgMemberProfileViewContractIT", "evidence": "backend/src/test/java/com/mannschaft/app/member/OrgMemberProfileViewContractIT.java"}
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "権限を取り消すと下書きだけが閲覧できなくなり、一覧の総件数とページ境界は閲覧可能な行に一致する。",
+      "tests": [
+        {"name": "クラウド実機での権限解除とページング", "evidence": "frontend/tests/e2e/real/cmp-260926-0030-draft-visibility.real.spec.ts"},
+        {"name": "PagingTieBreakerGuardTest", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/PagingTieBreakerGuardTest.java"}
+      ]
+    }
+  ],
+  "ci": [{"runId": 50547760009}, {"runId": 50547760056}, {"runId": 50547760046}],
+  "stages": {
+    "review": {"status": "passed", "evidence": "docs/evidence/CMP-260926-0030-verification.md"},
+    "real": {"status": "passed", "evidence": "docs/evidence/CMP-260926-0030-verification.md"},
+    "exploratory": {"status": "passed", "evidence": "docs/evidence/CMP-260926-0030-verification.md"}
+  },
+  "regressions": []
+}

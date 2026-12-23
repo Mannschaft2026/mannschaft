@@ -87,6 +87,28 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
         assertNumber(row, "added_amount", "3000");
     }
 
+    // ───────────── 試練65（Codex r4 P2）元の確定明細の勤務日を訂正履歴に引き継ぐ ─────────────
+
+    @Test
+    @DisplayName("試練65 元の確定明細の MODIFY・CANCEL とその取消（REVERSAL）の履歴に、元の消化行の勤務日が残る")
+    void 試練65_元の明細の訂正履歴に勤務日が残る() throws Exception {
+        Long allocationId = allocation("50000");
+        Long line = planned(allocationId, workerId, "1200", "4", LocalDate.of(2026, 6, 12));
+        closeJune();
+
+        postCorrection(adminId, allocationId, modify(line, "5", "1200", 0, "時間の訂正")).andExpect(status().isCreated());
+        JsonNode cancelled = data(postCorrection(adminId, allocationId, cancel(line, 1, "取消"))
+                .andExpect(status().isCreated()));
+        postReversal(adminId, allocationId, cancelled.path("id").asText(), 2, "取消の取消")
+                .andExpect(status().isCreated());
+
+        JsonNode items = data(history(adminId, allocationId).andExpect(status().isOk())).path("items");
+        assertThat(items).hasSize(3);
+        for (JsonNode item : items) {
+            assertThat(item.path("work_date").asText()).as("元の消化行の勤務日: %s", item).isEqualTo("2026-06-12");
+        }
+    }
+
     // ───────────── 試練26（AC17） ─────────────
 
     @Test
@@ -261,6 +283,36 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
                 "正しい追加")).andExpect(status().isCreated());
     }
 
+    // ───────────── 試練73（Codex r7 P2 訂正後の月合計の桁） ─────────────
+
+    @Test
+    @DisplayName("試練73 訂正後の月合計が保存できる桁（丸め前 DECIMAL(14,2)・円 DECIMAL(12,0)）を超える訂正は400（BUDGET_035）で、"
+            + "仕訳・訂正・締め記録は変わらない")
+    void 試練73_訂正後の月合計の桁あふれは400() throws Exception {
+        Long allocationId = closedTenThousand();
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "1", "1000", 0, "最初の追加"))
+                .andExpect(status().isCreated());
+        // 訂正を重ねて月合計が上限の直前まで来た状態（明細ごとの上限内でも積み上がる）
+        jdbc.update("UPDATE budget_monthly_close_records SET exact_total = ?, posted_total = ? WHERE allocation_id = ?",
+                new BigDecimal("999999999999.00"), new BigDecimal("999999999999"), allocationId);
+        int journalsBefore = journals(allocationId, SOURCE_CORRECTION).size();
+
+        // 丸め前は収まるが、円に丸めると 1兆円（13桁）になる
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "0.5", "1", 1, "丸めで桁あふれ"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_035"));
+        // 丸め前の合計が DECIMAL(14,2) を超える
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "1", "1", 1, "合計の桁あふれ"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_035"));
+
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).hasSize(journalsBefore);
+        assertThat(jdbc.queryForObject("SELECT revision FROM budget_monthly_close_records WHERE allocation_id = ?",
+                Long.class, allocationId)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT exact_total FROM budget_monthly_close_records WHERE allocation_id = ?",
+                BigDecimal.class, allocationId)).isEqualByComparingTo("999999999999.00");
+    }
+
     // ───────────── 試練36（r4-2 復活の重複） ─────────────
 
     @Test
@@ -300,5 +352,66 @@ class MonthlyCloseCorrectionAddIT extends MonthlyCloseCorrectionTestBase {
         postCorrection(adminId, allocationId, modifyAdded(lineA, "3", "1200", 3, "取消済み A の修正"))
                 .andExpect(status().isConflict());
         assertAllocationAmounts(adminId, allocationId, "5200", "5200", "5200");
+    }
+    // ───────────── Codex 検分（β）P2-5〜P2-7 の回帰 ─────────────
+
+    @Test
+    @DisplayName("試練51 登録後に勤務枠が移動しても、同じ command の再送は勤務枠・締め期間の再検証より先に保存済みの結果（1回目と同じ応答）を返す")
+    void 試練51_再送は変わりうる業務条件より先に判定する() throws Exception {
+        Long allocationId = allocation("50000");
+        long[] slot = publishedSlot(teamId, LocalDate.of(2026, 6, 12), LocalTime.of(9, 0), LocalTime.of(13, 0), workerId);
+        closeJune();
+        Map<String, Object> body = add(workerId, LocalDate.of(2026, 6, 12), slot[1], slot[0], "4", "1200", 0,
+                "締め後に判明した勤務");
+        JsonNode first = data(postCorrection(adminId, allocationId, body).andExpect(status().isCreated()));
+
+        // 勤務枠が別の日（締め期間外の 7/2）へ移動した後の再送
+        jdbc.update("UPDATE shift_slots SET slot_date = ? WHERE id = ?", LocalDate.of(2026, 7, 2), slot[1]);
+        JsonNode again = data(postCorrection(adminId, allocationId, body).andExpect(status().isCreated()));
+
+        assertThat(again).isEqualTo(first);
+        assertThat(correctionJournalCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("試練52 時間・時給は保存精度（小数2桁）に丸めた値で 0 より大きいこと、時給・金額は列幅に収まることを登録前に検証する（400・変更0）")
+    void 試練52_保存精度と列幅で検証する() throws Exception {
+        Long allocationId = allocation("50000");
+        planned(allocationId, workerId, "1200", "4");
+        closeJune();
+        Long line = consumptionIdOf(allocationId, "1200");
+        int journalsBefore = correctionJournalCount();
+
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "0.001", "1200", 0, "丸めると0時間"))
+                .andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "2", "0.001", 0, "丸めると0円"))
+                .andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, add(workerId, JUNE_15, null, null, "2", "100000000", 0, "時給の列幅超過"))
+                .andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, modify(line, "0.004", "1200", 0, "丸めると0時間"))
+                .andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, modify(line, "999.99", "99999999.99", 0, "金額の列幅超過"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(correctionJournalCount()).isEqualTo(journalsBefore);
+        history(adminId, allocationId).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("試練53 内容（content）と理由（reason）の境目をずらした同じ command_id の再送は内容違いとして409（BUDGET_032）")
+    void 試練53_冪等ハッシュは項目の境目を区別する() throws Exception {
+        Long allocationId = allocation("50000");
+        closeJune();
+        Map<String, Object> body = add(workerId, JUNE_15, null, null, "2", "1200", 0, "c");
+        body.put("content", "a|b");
+        postCorrection(adminId, allocationId, body).andExpect(status().isCreated());
+
+        Map<String, Object> shifted = new java.util.LinkedHashMap<>(body);
+        shifted.put("content", "a");
+        shifted.put("reason", "b|c");
+        postCorrection(adminId, allocationId, shifted)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("BUDGET_032"));
+        assertThat(correctionJournalCount()).isEqualTo(1);
     }
 }

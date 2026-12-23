@@ -153,6 +153,7 @@
 /settings/password                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/profile                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/profile-visibility                                     # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
+/settings/seals                                                  # rule: A4-5 Q1 裁可: 印鑑の一覧・再生成のみ範囲内。既定・押印履歴は画面内で閉鎖中に隠す
 /settings/security                                               # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/social-profiles                                        # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる
 /settings/storage                                                # rule: 個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる

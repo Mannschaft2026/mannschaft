@@ -25,6 +25,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -268,16 +269,28 @@ public class SharedFolderQueryService {
         authorizeDelete(root, userId);
 
         List<SharedFolderEntity> subtree = collectSubtree(root);
+        // CMP-261217-0206 S-6（B7）: 部分木の全フォルダ行を id 昇順で FOR UPDATE（ファイル作成の FOR SHARE と同じ親行で
+        // 直列化し、複数フォルダのロックで循環しないよう順序を固定する）。待機中に根が消えていれば何もしない。
+        List<Long> subtreeIds = subtree.stream().map(SharedFolderEntity::getId).sorted().toList();
+        List<SharedFolderEntity> locked = folderRepository.findAllByIdInForUpdateOrderByIdAsc(subtreeIds);
+        Map<Long, SharedFolderEntity> lockedById = new LinkedHashMap<>();
+        locked.forEach(folder -> lockedById.put(folder.getId(), folder));
+        if (!lockedById.containsKey(root.getId())) {
+            throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
+        }
+        // 配下のファイルはロックを掛けた読み取りで取り直す（素の SELECT だと、フォルダのロックを待つ間にコミットされた
+        // 新しいファイルがスナップショットに見えず、生きたファイルが削除済みフォルダに残って減算も漏れる）。
         int deletedFiles = 0;
-        for (SharedFolderEntity folder : subtree) {
-            // 各フォルダ配下のファイルを soft-delete し、フォルダ自身のスコープで容量を戻す。
-            for (SharedFileEntity file : fileRepository.findByFolderIdOrderByNameAsc(folder.getId())) {
-                releaseAllVersions(file);
-                file.softDelete();
-                fileRepository.save(file);
-                sharedFileQuotaService.recordFileDeletion(folder, file.getId(), file.getFileSize(), userId);
-                deletedFiles++;
-            }
+        for (SharedFileEntity file : fileRepository.findByFolderIdInForUpdate(lockedById.keySet())) {
+            SharedFolderEntity folder = lockedById.get(file.getFolderId());
+            releaseAllVersions(file);
+            file.softDelete();
+            fileRepository.save(file);
+            // フォルダ自身のスコープで容量を戻す
+            sharedFileQuotaService.recordFileDeletion(folder, file.getId(), file.getFileSize(), userId);
+            deletedFiles++;
+        }
+        for (SharedFolderEntity folder : locked) {
             folder.softDelete();
             folderRepository.save(folder);
         }
@@ -314,7 +327,8 @@ public class SharedFolderQueryService {
     }
 
     private void releaseAllVersions(SharedFileEntity file) {
-        versionRepository.findByFileIdOrderByVersionNumberDesc(file.getId()).forEach(version ->
+        // CMP-261217-0206 AC-48: ロック待ちの間にコミットされた版も含めて解放する（ロックを掛けた読み取りで最新を取る）
+        versionRepository.findByFileIdForShareOrderByVersionNumberDesc(file.getId()).forEach(version ->
                 storageAclService.releaseClaimed(version.getFileKey(),
                         new StorageAclAttachmentBinding("SHARED_FILE_VERSION", version.getId().toString())));
     }

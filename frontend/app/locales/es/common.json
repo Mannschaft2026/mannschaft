@@ -267,7 +267,9 @@
     "noFollowers": "Aún no tienes seguidores",
     "loadMore": "Cargar más",
     "unfollow": "Dejar de seguir",
-    "advanced_settings": "Ajustes avanzados"
+    "advanced_settings": "Ajustes avanzados",
+    "follow": "Seguir",
+    "followFailed": "No se pudo completar la acción de seguir. Inténtalo de nuevo más tarde."
   },
   "dialog": {
     "confirm_delete": "¿Está seguro de que desea eliminar esto? Esta acción no se puede deshacer.",
@@ -503,6 +505,14 @@
     "load_error": "Error al cargar el plan anual de eventos",
     "copy_error": "Error al copiar eventos",
     "copy_success": "Se han copiado los eventos del año anterior"
+  },
+  "dashboardPersonal": {
+    "greetingNamed": "{greeting}, {name}",
+    "defaultUserName": "Usuario"
+  },
+  "teamChat": {
+    "pageTitle": "Chat",
+    "selectChannel": "Selecciona un canal"
   },
   "greeting": {
     "earlyMorning": "Buenos días",
@@ -915,6 +925,7 @@
       "tags": "Etiquetas",
       "relatedPosts": "Artículos relacionados",
       "noPost": "Sin artículos",
+      "blogNotFound": "No se encontró este blog",
       "createFirst": "Escribe tu primer artículo",
       "settings": "Configuración del blog",
       "selfReview": "Autorevisión",
@@ -1034,6 +1045,20 @@
       "confirm": "¿Duplicar esta entrada como un nuevo borrador? (Se copiará el contenido guardado.)",
       "success": "Entrada duplicada. Abriendo el nuevo borrador.",
       "failed": "No se pudo duplicar la entrada"
+    },
+    "visibility": {
+      "label": "Visibilidad",
+      "option": {
+        "PUBLIC": "Público",
+        "FOLLOWERS_ONLY": "Solo seguidores",
+        "PRIVATE": "Solo yo (privado)",
+        "MEMBERS_ONLY": "Solo miembros",
+        "OTHER": "Otro (mantener la configuración actual)"
+      },
+      "downgradedNotice": "Esta entrada usa una identidad anónima, por lo que no puede ser solo para seguidores. La visibilidad se cambió a \"Solo yo (privado)\". Guarda para aplicar el cambio.",
+      "followersOnlyRealNameOnly": "\"Solo seguidores\" solo está disponible para entradas de blog personal escritas con tu nombre real.",
+      "followersOnlyNotAllowed": "\"Solo seguidores\" solo está disponible para entradas de blog personal con nombre real. Cambia la visibilidad.",
+      "lockedWhileBusy": "La visibilidad no se puede cambiar hasta que termine el guardado o la publicación."
     }
   },
   "todo": {
@@ -1062,7 +1087,14 @@
       "restoreFailed": "No se pudo deshacer",
       "bulkStatusSuccess": "Se cambió el estado de {count} tareas",
       "bulkStatusPartial": "Se cambiaron {changedCount}; se omitieron {skippedCount} tareas bloqueadas. Los elementos omitidos siguen seleccionados",
-      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas"
+      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas",
+      "selectedCount": "Seleccionadas: {count}",
+      "selectedCountWithHidden": "Seleccionadas: {count} ({hidden} no visibles)",
+      "bulkComplete": "Marcar como completadas",
+      "clearSelection": "Quitar selección",
+      "bulkLimit": "Los cambios en lote admiten hasta {max} elementos",
+      "bulkConfirmHeader": "Completar en lote",
+      "bulkConfirmMessage": "¿Marcar como completada la selección? Seleccionadas: {count} ({hidden} no visibles)."
     },
     "field": {
       "status": "Estado",
@@ -2497,6 +2529,7 @@
       "noParticipants": "No hay participantes registrados",
       "attachments": "Archivos adjuntos",
       "attachment": "Archivo adjunto {id}",
+      "attachmentUnavailable": "Archivo adjunto no disponible",
       "sourceSchedule": "Evento original",
       "openSchedule": "Abrir evento",
       "scheduleUnavailable": "No se puede ver el evento original",
@@ -3118,6 +3151,7 @@
     "roleChangeFailed": "No se pudo cambiar el rol",
     "removed": "Miembro eliminado",
     "removeFailed": "No se pudo eliminar el miembro",
+    "removeAria": "Quitar a {name} de los miembros",
     "remove": {
       "confirmTitle": "Eliminar miembro",
       "confirmMessage": "¿Eliminar a {name} de los miembros?"
@@ -3411,6 +3445,7 @@
       "CLUB": "Club o círculo",
       "CLINIC": "Clínica",
       "CLASS": "Clase",
+      "SCHOOL": "Escuela",
       "COMMUNITY": "Comunidad",
       "COMPANY": "Empresa",
       "FAMILY": "Familia",
@@ -3906,5 +3941,86 @@
     "load_more": "Ver más",
     "reissue_context": "reinvitar",
     "decline_context": "rechazar la solicitud de nueva invitación"
+  },
+  "promotions": {
+    "heading": "Promociones",
+    "team": "Equipo",
+    "organization": "Organización",
+    "scopeType": "Tipo de ámbito",
+    "scopeId": "ID del ámbito",
+    "load": "Cargar",
+    "create": "Crear",
+    "empty": "No hay promociones",
+    "title": "Título",
+    "status": "Estado",
+    "target": "Destinatarios",
+    "start": "Inicio",
+    "end": "Fin",
+    "actions": "Acciones",
+    "cancel": "Cancelar",
+    "delete": "Eliminar",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "pageSize": "Tamaño de página",
+    "body": "Descripción",
+    "invalidScope": "Introduce un ID de ámbito válido",
+    "loadFailed": "No se pudieron cargar las promociones",
+    "actionSuccess": "Acción completada",
+    "actionFailed": "La acción falló. Comprueba el estado actual",
+    "created": "Promoción creada",
+    "createUnknown": "No se pudo confirmar la creación. Revisa la lista antes de reintentar",
+    "statuses": {
+      "DRAFT": "Borrador",
+      "PENDING_APPROVAL": "Pendiente",
+      "APPROVED": "Aprobada",
+      "SCHEDULED": "Programada",
+      "PUBLISHING": "Publicando",
+      "PUBLISHED": "Publicada",
+      "FAILED": "Fallida",
+      "CANCELLED": "Cancelada"
+    },
+    "retry": "Reintentar",
+    "publish": "Publicar",
+    "publishAccepted": "Envío aceptado. Comprueba su estado",
+    "createRejected": "Se rechazó la creación. Revisa los datos",
+    "checkList": "Cerrar y revisar la lista"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Visibilidad",
+      "save": "Cambiar la visibilidad",
+      "saved": "Visibilidad actualizada",
+      "confirmToPrivate": {
+        "title": "¿Restringir esta organización?",
+        "body": "Si se restringe, quienes no pertenezcan dejarán de ver los detalles de la organización y de encontrarla en la búsqueda. Los miembros, los simpatizantes actuales y los invitados seguirán pudiendo verla. Las membresías y las solicitudes pendientes no cambian."
+      },
+      "confirmToPublic": {
+        "title": "¿Hacerla pública?",
+        "body": "Si es pública, cualquiera podrá ver los detalles de la organización y encontrarla en la búsqueda."
+      }
+    },
+    "supporter": {
+      "label": "Función de simpatizantes",
+      "enabled": "Activada",
+      "disabled": "Desactivada",
+      "saved": "Ajuste de simpatizantes actualizado",
+      "disableConfirm": {
+        "title": "Dejar de aceptar simpatizantes",
+        "body": "Se detendrán los nuevos registros de simpatizantes. Los simpatizantes actuales y las solicitudes pendientes se conservan."
+      }
+    },
+    "conflictReload": "Alguien más lo actualizó antes. Cargando el estado más reciente.",
+    "savedButReloadFailed": "Guardado, pero no se pudo actualizar la pantalla.",
+    "reloadFailedAfterConflict": "No se pudo cargar el estado más reciente.",
+    "reloadRetry": "Recargar",
+    "permissionLost": "Ya no tienes permiso para hacer este cambio.",
+    "versionMissing": "Falta la versión necesaria para esta actualización. Recarga e inténtalo de nuevo.",
+    "memberCount": "{count} miembro | {count} miembros",
+    "supporterCount": "{count} simpatizante | {count} simpatizantes",
+    "applications": {
+      "loadMore": "Mostrar más",
+      "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
+      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada."
+    }
   }
 }

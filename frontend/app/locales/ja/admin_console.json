@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "アクセスできません",
-      "accessDeniedBody": "管理者権限が必要です"
+      "accessDeniedBody": "管理者権限が必要です",
+      "scopeSwitchFailedTitle": "スコープを切り替えられませんでした",
+      "scopeSwitchFailedBody": "所属情報を取得できなかったため、画面と入力中の内容はそのままにしています。時間をおいてもう一度お試しください"
     },
     "error": {
       "fetchFailedTitle": "権限情報を取得できませんでした",
@@ -128,9 +130,35 @@
       }
     },
     "settingsHub": {
-      "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。"
+      "readOnly": "閲覧のみ。ラベルを編集できるのは管理者です。",
+      "empty": "表示できる管理メニューはありません。",
+      "groups": {
+        "operations": "運営・設定",
+        "communication": "連絡・公開",
+        "members": "メンバー",
+        "money": "お金",
+        "facility": "施設"
+      },
+      "scopeIdUnresolved": {
+        "title": "管理メニューの一部を表示できません",
+        "message": "所属情報の識別番号を確認できなかったため、管理画面へのリンクを表示できません。時間をおいて再試行してください。"
+      },
+      "modulesLoadError": {
+        "title": "管理メニューの一部を表示できません",
+        "message": "機能の有効状態を取得できなかったため、機能に依存する設定へのリンクを表示できません。再試行してください。"
+      }
     },
     "personReports": {
+    "destination": "送信先",
+    "platform": "運営",
+    "loading": "読み込み中",
+    "retry": "再試行",
+    "rateLimited": "送信上限に達しました。しばらくしてから再試行してください。",
+    "rateLimitedSeconds": "送信上限に達しました。約 {seconds} 秒後に再試行してください。",
+    "conflict": "他の担当者が更新しました。再読み込みしてください。",
+    "contentTab": "コンテンツへの通報",
+    "personTab": "人への通報",
+
       "title": "人への通報",
       "description": "通報を確認・対応します",
       "report": "通報する",
@@ -172,6 +200,12 @@
         "RESOLVED": "対応済み",
         "DISMISSED": "却下",
         "WITHDRAWN": "退会により終了"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "管理メニューの一部を表示できません",
+        "message": "所属情報を取得できなかったため、管理画面へのリンクを表示できません。再試行してください。"
       }
     }
   },

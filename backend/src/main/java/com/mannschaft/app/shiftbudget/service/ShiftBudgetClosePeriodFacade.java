@@ -34,6 +34,7 @@ public class ShiftBudgetClosePeriodFacade {
     private final ShiftBudgetClosePeriodResolver periodResolver;
     private final ShiftBudgetUncountedShiftService uncountedShiftService;
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
+    private final ShiftBudgetCorrectionSnapshotService snapshotService;
 
     /** 組織の締め期間一覧（期間キー [from, to]）。from&gt;to または範囲が36か月超は 400。 */
     public List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> listByOrganization(Long organizationId, YearMonth from,
@@ -73,11 +74,27 @@ public class ShiftBudgetClosePeriodFacade {
         boolean budgetAdmin = policy.isBudgetAdmin(userId, organizationId);
         List<ShiftBudgetUncountedShiftService.UncountedShift> shifts =
                 uncountedShiftService.list(organizationId, allocationId, periodKey);
-        ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString());
+        // 訂正の登録・履歴と同じ判定で、訂正できない締め（導入前に汎用取消された月次締め仕訳・明細集合を特定できない旧締め）は
+        // 候補を出さず 409 BUDGET_033 にする（追加できない候補を並べない。Codex r9 P1）
+        ShiftBudgetCorrectionSnapshotService.Facts facts = snapshotService.closeFactsForUncounted(organizationId, allocationId, periodKey);
+        correctionQueryService.requireCorrectable(allocationId, facts.journalDate(), facts.snapshot());
+        // 追加済みの判定は割当をまたいで勤務枠×人で見る（別の割当の締めで追加した勤務枠が移ってきても候補に出さない。Codex r3 P1-B）
+        ShiftBudgetAddedSlotUsers added = correctionQueryService.addedSlotUsers(allocationId, periodKey.toString(),
+                shifts.stream().map(ShiftBudgetUncountedShiftService.UncountedShift::slotId).distinct().toList());
         Set<ShiftBudgetAddedSlotUsers.SlotUser> addedSet = new HashSet<>(added.slotUsers());
+        // 締め済みの原明細がある勤務枠×人は、原明細がすべて最新の訂正で取り消されているときだけ候補に残す
+        // （ADD の重複検査と同じ規則。budget の訂正行で一括判定する。Codex r6 P1）
+        Set<Long> cancelled = correctionQueryService.cancelledOriginals(shifts.stream()
+                .flatMap(s -> s.confirmedConsumptionIds().stream()).distinct().toList());
         List<ShiftBudgetUncountedShiftService.UncountedShift> remaining = shifts.stream()
                 .filter(s -> !addedSet.contains(new ShiftBudgetAddedSlotUsers.SlotUser(s.slotId(), s.userId())))
+                .filter(s -> cancelled.containsAll(s.confirmedConsumptionIds()))
                 .toList();
-        return UncountedShiftListResponse.from(remaining, added.revision(), budgetAdmin);
+        // 組織を離脱した勤務者は追加できない（登録時の所属検査と同じ条件を一括で見て、追加不可の理由を返す。Codex r4 P2）
+        Set<Long> addableWorkers = budgetAdmin
+                ? policy.filterAddableWorkers(organizationId,
+                        remaining.stream().map(ShiftBudgetUncountedShiftService.UncountedShift::userId).distinct().toList())
+                : Set.of();
+        return UncountedShiftListResponse.from(remaining, added.revision(), budgetAdmin, addableWorkers);
     }
 }

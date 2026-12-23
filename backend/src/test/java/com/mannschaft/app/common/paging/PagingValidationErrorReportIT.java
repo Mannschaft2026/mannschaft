@@ -3,6 +3,7 @@ package com.mannschaft.app.common.paging;
 import com.mannschaft.app.errorreport.ErrorReportSeverity;
 import com.mannschaft.app.errorreport.service.ErrorReportService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -60,15 +61,18 @@ class PagingValidationErrorReportIT extends AbstractMySqlIntegrationTest {
     void setUp() {
         nonce = UUID.randomUUID().toString().substring(0, 8);
         String email = "paging-errorreport-" + nonce + "@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbcTemplate, email);
         jdbcTemplate.update("INSERT INTO users ("
-                + "email, last_name, first_name, display_name, status, "
+                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, '試練', 'ページング', 'ページング 試練', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
-                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        userId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "VALUES (?, ?, '試練', 'ページング', 'ページング 試練', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
+                emailColumns.ciphertext(), emailColumns.lookup());
+        userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
         controlPageUrl = "/paging-guard-control/" + nonce;
     }
 

@@ -189,8 +189,8 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         expireLease(eventId);
         ShiftBudgetRetryClaim b = failedEventService.claim(eventId);
 
-        boolean appliedB = failedEventService.recordResult(eventId, b.attempt(), true, null);
-        boolean appliedA = failedEventService.recordResult(eventId, a.attempt(), false, "CMP2152 旧実行の失敗");
+        boolean appliedB = failedEventService.recordResult(eventId, b.attempt(), true, null, null);
+        boolean appliedA = failedEventService.recordResult(eventId, a.attempt(), false, "CMP2152 旧実行の失敗", null);
 
         assertThat(appliedB).isTrue();
         assertThat(appliedA).as("試行番号が古い結果は条件付き UPDATE で 0 行になり捨てられる").isFalse();
@@ -209,8 +209,8 @@ class ShiftBudgetRetryClaimConcurrencyIT extends ShiftBudgetCmp2152RealDbTestBas
         ShiftBudgetRetryClaim running = failedEventService.claim(eventId);
         int resolveStatus = manualResolve(eventId);
 
-        boolean appliedFailure = failedEventService.recordResult(eventId, running.attempt(), false, "CMP2152 実行側の失敗");
-        boolean appliedSuccess = failedEventService.recordResult(eventId, running.attempt(), true, null);
+        boolean appliedFailure = failedEventService.recordResult(eventId, running.attempt(), false, "CMP2152 実行側の失敗", null);
+        boolean appliedSuccess = failedEventService.recordResult(eventId, running.attempt(), true, null, null);
 
         assertThat(resolveStatus).isEqualTo(200);
         assertThat(appliedFailure).as("手動解決後に実行側の失敗で PENDING へ戻すとバッチが再び拾ってしまう").isFalse();

@@ -8,6 +8,7 @@ import {
   type Actor, type Scope,
 } from './helpers/n1p1-world'
 import { OWN_LEDGER, WORLD_FILE } from './helpers/cmp0722-global-teardown'
+import { activateRegisteredFixture, assertUnusedFixtureName } from './helpers/registered-fixture'
 
 /**
  * 戦役 CMP-261116-0722「全体検索 F04.6 の作り直し」実機E2E（PR-1〜8 マージ後の main）。
@@ -81,6 +82,7 @@ async function createSearchActor(K: string, label: string, side: 'sidea' | 'side
   const run = K.replace('e2e0722zq', '')
   const email = 'e2e-0722-' + label + '-' + run + '@test.mannschaft.local'
   const nickname = K + side + label
+  assertUnusedFixtureName(sql, nickname)
   valkeyDel('mannschaft:auth:register_attempt:127.0.0.1')
   const res = await fetchRetry(API + '/api/v1/auth/register', {
     method: 'POST',
@@ -91,9 +93,8 @@ async function createSearchActor(K: string, label: string, side: 'sidea' | 'side
     }),
   })
   if (res.status !== 201) throw new Error('利用者登録失敗 ' + label + ': ' + res.status + ' ' + (await res.text()))
-  // メール認証トークンは平文を復元できないため、有効化だけは n1p1-world と同じく直更新（本 run のメール・表示名に限定）
-  sql("UPDATE users SET status='ACTIVE' WHERE email='" + email + "' AND display_name='" + nickname + "' AND status='PENDING_VERIFICATION';")
-  const id = Number(sql("SELECT id FROM users WHERE email='" + email + "';"))
+  // 有効化はこの run の表示名で特定した登録直後の行に限る。
+  const id = activateRegisteredFixture(sql, nickname)
   appendFileSync(path.join(path.dirname(OWN_LEDGER), 'cmp0722-users.txt'), id + '\t' + email + '\n')
   return { label, email, password: PASSWORD, id, nickname }
 }

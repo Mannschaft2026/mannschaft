@@ -21,6 +21,7 @@ import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -30,8 +31,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -75,11 +79,20 @@ public class ShiftBudgetCorrectionCommandService {
     /** 追加する勤務は1日まで。既存の明細の訂正は消化行の hours の列幅（5,2）の上限まで。 */
     private static final BigDecimal MAX_ADD_HOURS = new BigDecimal("24");
     private static final BigDecimal MAX_LINE_HOURS = new BigDecimal("999.99");
+    /** 時給の列幅（DECIMAL(10,2)）の上限。 */
+    public static final BigDecimal MAX_HOURLY_RATE = new BigDecimal("99999999.99");
+    /** 明細金額の列幅（DECIMAL(12,2)）の上限。 */
+    public static final BigDecimal MAX_LINE_AMOUNT = new BigDecimal("9999999999.99");
+    /** 訂正後の月合計（丸め前）の上限（{@code exact_total}・{@code exact_month_total_after} の DECIMAL(14,2)）。 */
+    static final BigDecimal MAX_EXACT_TOTAL = new BigDecimal("999999999999.99");
+    /** 訂正後の月合計（円に丸めた値）の上限（{@code posted_total} の DECIMAL(12,0)）。 */
+    static final BigDecimal MAX_POSTED_TOTAL = new BigDecimal("999999999999");
 
     private final BudgetTransactionRepository transactionRepository;
     private final BudgetFiscalYearRepository fiscalYearRepository;
     private final BudgetMonthlyCloseRecordRepository recordRepository;
     private final BudgetMonthlyCloseCorrectionRepository correctionRepository;
+    /** 訂正行の勤務枠を別 TX で読む（勤務枠 → 訂正行のロック順のため。Codex r5 P1）。 */
 
     /** 明細1行の現在値。 */
     private record LineState(String lineKind, Long consumptionId, UUID addedLineId, Long userId, Long slotId,
@@ -98,9 +111,14 @@ public class ShiftBudgetCorrectionCommandService {
     /**
      * 訂正を1件登録する。
      *
+     * <p>分離レベルは READ COMMITTED（Codex r8 P2）。REPEATABLE READ のままだと、欠番の command_id・まだ無い締め記録
+     * （初回の訂正）へのロック付き読み取りがギャップロックを取り、別の年度の訂正どうしがデッドロックする。READ COMMITTED の
+     * ロック付き読み取りはギャップをロックしない。同じ締め記録への書込みは年度行・原仕訳・締め記録の行ロックで直列化され、
+     * 待った後の読み取りは最新のコミット済み行を読む。</p>
+     *
      * @return 登録した訂正行。同 command の再送では保存済みの結果（{@code replayed=true}）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShiftBudgetCorrectionOutcome record(ShiftBudgetCorrectionCommand cmd) {
         validate(cmd);
         String hash = requestHash(cmd);
@@ -125,10 +143,17 @@ public class ShiftBudgetCorrectionCommandService {
         BudgetTransactionEntity journal = requireSingle(transactionRepository
                 .findBySourceForUpdate(ShiftBudgetJournalSources.MONTHLY, cmd.allocationId(),
                         cmd.originalTransactionDate()));
+        // 3b 汎用取消の禁止（BUDGET_023）より前に反転された月次締め仕訳は、反転仕訳が生きている限り収支が 0 で、訂正後の
+        // 月合計と食い違う（訂正の差額仕訳を重ねると実際の収支とずれる）。整合性を回復するまで訂正させない（Codex r9 P1）
+        if (transactionRepository.existsByReversalOfId(journal.getId())) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_033);
+        }
 
-        // 4 ロック待ちの間に同 command が確定していないか（通常の SELECT は REPEATABLE READ のスナップショットを
-        // 読むため、ロック付き読み取りで最新のコミット済み行を読む）
-        prior = correctionRepository.findByCommandIdForUpdate(cmd.commandId());
+        // 4 ロック待ちの間に同 command が確定していないか。この TX は READ COMMITTED なので、ロックを取らない通常の読み取りで
+        // 最新のコミット済み行を読める。以前は REPEATABLE READ のスナップショットを避けるため欠番の command_id を FOR UPDATE で
+        // 読んでおり、存在しない一意キーへのロックがギャップロックになって、年度行で直列化されない別の年度の訂正どうしが同じ
+        // ギャップへの INSERT で互いに待ち合いデッドロックした（Codex r8 P2）
+        prior = correctionRepository.findByCommandId(cmd.commandId());
         if (prior.isPresent()) {
             return replay(prior.get(), hash);
         }
@@ -148,6 +173,12 @@ public class ShiftBudgetCorrectionCommandService {
         BigDecimal exactDelta = t.after().effective().subtract(t.before().effective()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal newExact = record.getExactTotal().add(exactDelta).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         BigDecimal newPosted = newExact.setScale(0, RoundingMode.HALF_UP);
+        // 訂正後の月合計が保存できる桁に収まるか（丸め前の exact_total・exact_month_total_after は DECIMAL(14,2)、
+        // 円に丸めた posted_total は DECIMAL(12,0)）。明細ごとの上限内でも訂正を重ねれば超えうる。DB の保存時の例外
+        // （500）にせず、仕訳を作る前に入力エラー（400）で拒否する（Codex r7 P2）
+        if (newExact.compareTo(MAX_EXACT_TOTAL) > 0 || newPosted.compareTo(MAX_POSTED_TOTAL) > 0) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_035);
+        }
         BigDecimal postedDelta = newPosted.subtract(record.getPostedTotal());
 
         Long journalId = null;
@@ -155,7 +186,9 @@ public class ShiftBudgetCorrectionCommandService {
             journalId = transactionRepository.save(correctionJournal(cmd, journal, postedDelta, record.getRevision() + 1))
                     .getId();
         }
-        BudgetMonthlyCloseCorrectionEntity saved = correctionRepository.save(BudgetMonthlyCloseCorrectionEntity.builder()
+        // command_id の一意制約違反をこの TX の中で確定させる（保存時に flush。別の割当に同じ command_id を送った後着は、
+        // 段取り役が保存済みの結果を読んで内容の違い（BUDGET_032）を返す）
+        BudgetMonthlyCloseCorrectionEntity saved = correctionRepository.saveAndFlush(BudgetMonthlyCloseCorrectionEntity.builder()
                 // ADD 行は自身の ID が追加明細ID。以後の訂正はこの ID で明細を特定する。
                 .id(KIND_ADD.equals(t.kind()) ? t.after().addedLineId() : null)
                 .closeRecordId(record.getId())
@@ -198,6 +231,44 @@ public class ShiftBudgetCorrectionCommandService {
                 newPosted.subtract(record.getOriginalAmount()));
     }
 
+    /**
+     * 取り消す訂正（REVERSAL）・訂正する追加明細（ADDED の MODIFY／CANCEL）の勤務枠を読み、コマンドに入れる
+     * （Codex r7 P2）。段取り役が書込み TX（{@link #record}）の<b>前</b>に呼ぶ。以前は書込み TX の中から別の読取 TX
+     * （REQUIRES_NEW）で読んでいたため、年度行などのロックを持ったまま別の接続を取り、並行要求が接続プールを埋めると
+     * 「年度行を待つ要求」と「別の接続を待つ先頭の要求」で詰まった。訂正行は追記のみで勤務枠は変わらないので、ここで読んだ
+     * 値を書込み TX が勤務枠のロックに使い、ロック付きで読んだ訂正行の勤務枠と一致するかを再検証する。
+     */
+    @Transactional(readOnly = true)
+    public ShiftBudgetCorrectionCommand withTargetSlot(ShiftBudgetCorrectionCommand cmd) {
+        UUID target = KIND_REVERSAL.equals(cmd.kind()) ? cmd.reversesCorrectionId()
+                : LINE_ADDED.equals(cmd.lineKind()) && !KIND_ADD.equals(cmd.kind()) ? cmd.addedLineId() : null;
+        if (target == null) {
+            return cmd;
+        }
+        return cmd.withTargetSlotId(correctionRepository.findById(target)
+                .map(BudgetMonthlyCloseCorrectionEntity::getSlotId).orElse(null));
+    }
+
+    /** 書込み TX の前に読んだ勤務枠（ロック済み）と、ロック付きで読んだ訂正行の勤務枠が一致するか（Codex r7 P2）。 */
+    private static void requireTargetSlot(ShiftBudgetCorrectionCommand cmd, Long lockedSlotId) {
+        if (!Objects.equals(cmd.targetSlotId(), lockedSlotId)) {
+            throw new BusinessException(BudgetErrorCode.BUDGET_026);
+        }
+    }
+
+    /**
+     * 同じ command の保存済みの結果（再送の判定）。段取り役が、勤務者の所属・勤務枠の日付など<b>後から変わりうる
+     * 業務条件を検査する前</b>に呼ぶ（登録後に勤務者が退会・勤務枠が移動しても、同じ要求の再送は1回目と同じ結果を返す）。
+     * 内容が違えば 409（BUDGET_032）。未登録なら空。
+     */
+    @Transactional(readOnly = true)
+    public Optional<ShiftBudgetCorrectionOutcome> findRecorded(ShiftBudgetCorrectionCommand cmd) {
+        if (cmd.commandId() == null) {
+            return Optional.empty();
+        }
+        return correctionRepository.findByCommandId(cmd.commandId()).map(prior -> replay(prior, requestHash(cmd)));
+    }
+
     // ─────────────────────────── 訂正前後の明細 ───────────────────────────
 
     private record Transition(String kind, UUID reverses, LineState before, LineState after) {
@@ -213,11 +284,17 @@ public class ShiftBudgetCorrectionCommandService {
                 BigDecimal rate = scale2(cmd.hourlyRate());
                 LineState after = new LineState(LINE_ADDED, null, lineId, cmd.userId(), cmd.slotId(), cmd.shiftId(),
                         cmd.workDate(), hours, rate, amountOf(rate, hours), STATUS_CONFIRMED);
-                requireNoLiveDuplicate(record, cmd, cmd.slotId(), cmd.userId(), null, lineId);
+                requireNoLiveDuplicate(cmd.slotId(), cmd.userId(), null, lineId, cmd.workDate());
                 return new Transition(KIND_ADD, null, before, after);
             }
             case KIND_MODIFY -> {
+                // 勤務枠 → 訂正行の順に取る（取消済みの明細の訂正＝復活では、続く重複検査が勤務枠を取る。訂正行を先に取ると、
+                // 勤務枠 → 訂正行の順に取る公開・再公開の予定記録とデッドロックする。Codex r5 P1）
+                lockSlot(slotOfLine(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId()));
                 LineState cur = currentState(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId());
+                if (LINE_ADDED.equals(cmd.lineKind())) {
+                    requireTargetSlot(cmd, cur.slotId());
+                }
                 BigDecimal hours = scale2(cmd.hours());
                 BigDecimal rate = scale2(cmd.hourlyRate());
                 if (cur.live() && cur.hours().compareTo(hours) == 0
@@ -225,13 +302,18 @@ public class ShiftBudgetCorrectionCommandService {
                     throw new BusinessException(BudgetErrorCode.BUDGET_034);
                 }
                 if (!cur.live()) {
-                    requireNoLiveDuplicate(record, cmd, cur.slotId(), cur.userId(), cur.consumptionId(), cur.addedLineId());
+                    requireNoLiveDuplicate(cur.slotId(), cur.userId(), cur.consumptionId(), cur.addedLineId(), null);
                 }
                 LineState after = withValues(cur, hours, rate, amountOf(rate, hours), STATUS_CONFIRMED);
                 return new Transition(KIND_MODIFY, null, cur, after);
             }
             case KIND_CANCEL -> {
+                // 取消は勤務枠×人の計上を増やさないが、全経路で「勤務枠 → 訂正行」の順にそろえる（Codex r5 P1）
+                lockSlot(slotOfLine(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId()));
                 LineState cur = currentState(record, cmd, cmd.lineKind(), cmd.consumptionId(), cmd.addedLineId());
+                if (LINE_ADDED.equals(cmd.lineKind())) {
+                    requireTargetSlot(cmd, cur.slotId());
+                }
                 if (!cur.live()) {
                     throw new BusinessException(BudgetErrorCode.BUDGET_034);
                 }
@@ -240,9 +322,14 @@ public class ShiftBudgetCorrectionCommandService {
                 return new Transition(KIND_CANCEL, null, cur, after);
             }
             case KIND_REVERSAL -> {
+                // 復活対象の勤務枠を先に特定してロックし、その後で訂正行をロックして最新状態を再検証する（Codex r5 P1）。
+                // 対象の訂正行の勤務枠は作成後に変わらない（訂正行は追記のみ）ので、書込み TX の前に段取り役が読んだ値
+                // （{@link #withTargetSlot}）でロックし、ロック付きで読んだ訂正行の勤務枠と一致するかを再検証する（Codex r7 P2）。
+                lockSlot(cmd.targetSlotId());
                 BudgetMonthlyCloseCorrectionEntity target = correctionRepository
-                        .findByIdAndCloseRecordId(cmd.reversesCorrectionId(), record.getId())
+                        .findByIdAndCloseRecordIdForUpdate(cmd.reversesCorrectionId(), record.getId())
                         .orElseThrow(() -> new BusinessException(BudgetErrorCode.BUDGET_028));
+                requireTargetSlot(cmd, target.getSlotId());
                 BudgetMonthlyCloseCorrectionEntity latest = latestOf(record, target.getLineKind(),
                         target.getConsumptionId(), target.getAddedLineId());
                 if (latest == null || !latest.getId().equals(target.getId())) {
@@ -254,13 +341,43 @@ public class ShiftBudgetCorrectionCommandService {
                         target.getBeforeHours(), target.getBeforeHourlyRate(), target.getBeforeAmount(),
                         target.getBeforeLineStatus());
                 if (!cur.live() && after.live()) {
-                    requireNoLiveDuplicate(record, cmd, after.slotId(), after.userId(), after.consumptionId(),
-                            after.addedLineId());
+                    requireNoLiveDuplicate(after.slotId(), after.userId(), after.consumptionId(), after.addedLineId(),
+                            null);
                 }
                 return new Transition(KIND_REVERSAL, target.getId(), cur, after);
             }
             default -> throw new BusinessException(BudgetErrorCode.BUDGET_035);
         }
+    }
+
+    /** 勤務枠の行ロック（勤務枠の無い明細は何もしない）。同じ TX での再取得は待たない。 */
+    private void lockSlot(Long slotId) {
+        if (slotId != null) {
+            correctionRepository.lockShiftSlot(slotId);
+        }
+    }
+
+    /**
+     * 明細の勤務枠（行ロックを取らない読取。勤務枠は明細の作成後に変わらない: 元の明細は締めた時点の消化行の勤務枠、
+     * 追加明細は ADD 行の勤務枠を以後の訂正行も引き継ぐ）。訂正行をロックする前に勤務枠をロックするために使う。
+     * 特定できなければ null（続く現在値の取得が 404 にする）。
+     */
+    private Long slotOfLine(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd, String lineKind,
+                            Long consumptionId, UUID addedLineId) {
+        if (LINE_ORIGINAL.equals(lineKind) && consumptionId != null) {
+            return cmd.snapshot().lines().stream()
+                    .filter(l -> Objects.equals(l.consumptionId(), consumptionId))
+                    .map(ClosedLine::slotId)
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (LINE_ADDED.equals(lineKind) && addedLineId != null) {
+            // ADD 行の ID が追加明細ID。書込み TX の前に段取り役が読んだ勤務枠（{@link #withTargetSlot}。この TX の
+            // スナップショットではロック待ちの間に確定した ADD が見えないため）。ロック後に訂正行の勤務枠と照合する（Codex r7 P2）
+            return cmd.targetSlotId();
+        }
+        return null;
     }
 
     private static LineState withValues(LineState base, BigDecimal hours, BigDecimal rate, BigDecimal amount,
@@ -293,64 +410,136 @@ public class ShiftBudgetCorrectionCommandService {
     }
 
     private static LineState fromClosedLine(ClosedLine l) {
-        return new LineState(LINE_ORIGINAL, l.consumptionId(), null, l.userId(), l.slotId(), l.shiftId(), null,
+        // 勤務日は元の消化行の勤務日を引き継ぐ（勤務枠が後から移動しても、履歴に締めた時点の勤務日を残す。Codex r4 P2）
+        return new LineState(LINE_ORIGINAL, l.consumptionId(), null, l.userId(), l.slotId(), l.shiftId(), l.workDate(),
                 scale2(l.hours()), scale2(l.hourlyRate()), l.amount().setScale(2, RoundingMode.HALF_UP),
                 STATUS_CONFIRMED);
     }
 
+    /**
+     * 明細の最新の訂正行。ロック付き読み取り（最新のコミット済み行）で読む（Codex r4 P1）: この TX のスナップショットは
+     * 年度行・締め記録の行ロックより前の通常 SELECT で決まるため、通常 SELECT ではロック待ちの間に確定した先行の訂正を
+     * 見落とし、古い明細を基準に差額を作ってしまう。
+     */
     private BudgetMonthlyCloseCorrectionEntity latestOf(BudgetMonthlyCloseRecordEntity record, String lineKind,
                                                         Long consumptionId, UUID addedLineId) {
+        List<BudgetMonthlyCloseCorrectionEntity> rows;
         if (LINE_ORIGINAL.equals(lineKind) && consumptionId != null) {
-            return correctionRepository.findFirstByCloseRecordIdAndConsumptionIdOrderByRevisionDesc(
-                    record.getId(), consumptionId).orElse(null);
+            rows = correctionRepository.findAllOfOriginalLineForUpdate(record.getId(), consumptionId);
+        } else if (LINE_ADDED.equals(lineKind) && addedLineId != null) {
+            rows = correctionRepository.findAllOfAddedLineForUpdate(record.getId(), addedLineId);
+        } else {
+            return null;
         }
-        if (LINE_ADDED.equals(lineKind) && addedLineId != null) {
-            return correctionRepository.findFirstByCloseRecordIdAndAddedLineIdOrderByRevisionDesc(
-                    record.getId(), addedLineId).orElse(null);
-        }
-        return null;
+        return rows.stream().max(java.util.Comparator.comparingLong(BudgetMonthlyCloseCorrectionEntity::getRevision))
+                .orElse(null);
     }
 
     /**
      * 非生存→生存になる操作（ADD・取消の取消・取消済み明細の訂正）の重複検査。
-     * 同じ勤務枠・同じ人の実質生存明細（元の明細の訂正後値と追加明細）と、予定（PLANNED）の消化が無いこと。
-     * 勤務枠の無い追加は検査しない。
+     * 同じ勤務枠・同じ人の実質生存明細と、予定（PLANNED）の消化が無いこと。<b>割当・締め期間を問わず</b>勤務枠×人で見る
+     * （勤務枠の日付が別の締め期間・別の割当の期間へ移った後に、同じ枠×人を別の締めへ追加して二重計上しないため。
+     * Codex r3 P1-B）。元の確定明細の生死は最新の訂正行で判定する。勤務枠の無い追加は検査しない。
+     *
+     * <p>最初に勤務枠の行ロックを取る（Codex r3 P1-C）。公開・再公開の予定記録（shiftbudget の記録 TX）も自分の検査より前に
+     * 同じ行を取るので、両経路の「勤務枠×人の計上」はここで直列化される。以降の読取はすべてロック付き読み取りで、
+     * この TX の REPEATABLE READ のスナップショット（年度行ロックより前の通常 SELECT で決まる）ではなく、ロック待ちの間に
+     * 確定した予定・追加・復活まで含む最新のコミット済み行を読む。明細数・締め記録数に依らず4クエリ。</p>
      */
-    private void requireNoLiveDuplicate(BudgetMonthlyCloseRecordEntity record, ShiftBudgetCorrectionCommand cmd,
-                                        Long slotId, Long userId, Long selfConsumptionId, UUID selfAddedLineId) {
+    /** shiftbudget の消化行の「予定」状態（{@code shift_budget_consumptions.status}。重複検査のロック付き読取で使う）。 */
+    private static final String CONSUMPTION_PLANNED = "PLANNED";
+
+    private void requireNoLiveDuplicate(Long slotId, Long userId, Long selfConsumptionId, UUID selfAddedLineId,
+                                        LocalDate newAddWorkDate) {
         if (slotId == null || userId == null) {
             return;
         }
-        if (cmd.snapshot().plannedSlotUsers().contains(slotId + ":" + userId)) {
-            throw new BusinessException(BudgetErrorCode.BUDGET_031);
+        List<Object[]> slot = correctionRepository.lockShiftSlot(slotId);
+        if (newAddWorkDate != null) {
+            // 新規の締め後追加は、勤務枠のロック後の値で勤務日・削除状態を再検証する（書込み TX より前の検証の後に勤務枠が
+            // 別の日付へ移動・削除されていたら、古い勤務日で追加を確定させない。Codex r4 P2）。シフトのチーム（計上先の
+            // 判定の元）は変わらないため、勤務日が同じなら計上先も同じ。不一致は競合として 409（一覧を取り直して再操作）。
+            if (slot.isEmpty() || isTruthy(slot.get(0)[2])
+                    || !newAddWorkDate.toString().equals(String.valueOf(slot.get(0)[1]))) {
+                throw new BusinessException(BudgetErrorCode.BUDGET_026);
+            }
         }
-        for (ClosedLine line : cmd.snapshot().lines()) {
-            if (Objects.equals(line.slotId(), slotId) && Objects.equals(line.userId(), userId)
-                    && !Objects.equals(line.consumptionId(), selfConsumptionId)
-                    && currentState(record, cmd, LINE_ORIGINAL, line.consumptionId(), null).live()) {
+        List<Long> confirmedIds = new ArrayList<>();
+        for (Object[] row : correctionRepository.findLiveConsumptionsOfSlotUserForShare(slotId, userId)) {
+            Long consumptionId = ((Number) row[0]).longValue();
+            if (CONSUMPTION_PLANNED.equals(String.valueOf(row[1]))) {
+                throw new BusinessException(BudgetErrorCode.BUDGET_031);
+            }
+            if (!consumptionId.equals(selfConsumptionId)) {
+                confirmedIds.add(consumptionId);
+            }
+        }
+        if (!confirmedIds.isEmpty()) {
+            Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginal =
+                    latestOriginals(correctionRepository.findAllByConsumptionIdsForUpdate(confirmedIds));
+            for (Long consumptionId : confirmedIds) {
+                if (originalLive(latestOriginal.get(consumptionId))) {
+                    throw new BusinessException(BudgetErrorCode.BUDGET_030);
+                }
+            }
+        }
+        for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(correctionRepository.findAddedBySlotIdForUpdate(slotId))) {
+            if (c.isAfterLive() && Objects.equals(c.getUserId(), userId)
+                    && !Objects.equals(c.getAddedLineId(), selfAddedLineId)) {
                 throw new BusinessException(BudgetErrorCode.BUDGET_030);
             }
         }
-        List<BudgetMonthlyCloseCorrectionEntity> adds = correctionRepository
-                .findByCloseRecordIdAndKindAndSlotIdAndUserId(record.getId(), KIND_ADD, slotId, userId);
-        for (BudgetMonthlyCloseCorrectionEntity add : adds) {
-            if (Objects.equals(add.getAddedLineId(), selfAddedLineId)) {
-                continue;
-            }
-            BudgetMonthlyCloseCorrectionEntity latest = latestOf(record, LINE_ADDED, null, add.getAddedLineId());
-            if (latest != null && latest.isAfterLive()) {
-                throw new BusinessException(BudgetErrorCode.BUDGET_030);
+    }
+
+    private static boolean isTruthy(Object v) {
+        if (v instanceof Boolean b) {
+            return b;
+        }
+        if (v instanceof Number n) {
+            return n.intValue() != 0;
+        }
+        return v != null && "1".equals(String.valueOf(v));
+    }
+
+    /** 各明細（締め記録×元の消化行ID／追加明細ID）の最新 revision の訂正行。 */
+    static List<BudgetMonthlyCloseCorrectionEntity> latestPerLine(List<BudgetMonthlyCloseCorrectionEntity> rows) {
+        Map<String, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : rows) {
+            String line = c.getCloseRecordId() + ":" + (c.getConsumptionId() != null ? "O" + c.getConsumptionId()
+                    : "A" + c.getAddedLineId());
+            latest.merge(line, c, (a, b) -> a.getRevision() >= b.getRevision() ? a : b);
+        }
+        return List.copyOf(latest.values());
+    }
+
+    /**
+     * 元の確定明細（消化行ID）ごとの最新の訂正行。ADD の重複検査・未計上一覧・公開の予定記録が同じ関数で選ぶ
+     * （Codex r6 P1・r7 P1。3か所の規則をそろえる）。
+     */
+    static Map<Long, BudgetMonthlyCloseCorrectionEntity> latestOriginals(List<BudgetMonthlyCloseCorrectionEntity> rows) {
+        Map<Long, BudgetMonthlyCloseCorrectionEntity> latest = new HashMap<>();
+        for (BudgetMonthlyCloseCorrectionEntity c : latestPerLine(rows)) {
+            if (c.getConsumptionId() != null) {
+                latest.merge(c.getConsumptionId(), c, (a, b) -> a.getRevision() >= b.getRevision() ? a : b);
             }
         }
+        return latest;
+    }
+
+    /**
+     * 元の確定明細が生存か（訂正が無ければ締めた時点のまま生存、あれば最新の訂正後の状態）。未計上勤務の一覧
+     * （{@link ShiftBudgetCorrectionQueryService#cancelledOriginals}）も同じ規則で判定する（一覧と ADD の重複検査を一致させる。Codex r6 P1）。
+     */
+    static boolean originalLive(BudgetMonthlyCloseCorrectionEntity latest) {
+        return latest == null || latest.isAfterLive();
     }
 
     // ─────────────────────────── 締め記録・仕訳 ───────────────────────────
 
     private BudgetMonthlyCloseRecordEntity createRecord(ShiftBudgetCorrectionCommand cmd,
                                                         BudgetTransactionEntity journal) {
-        BigDecimal exact = cmd.snapshot().lines().stream().map(ClosedLine::amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
-        if (exact.setScale(0, RoundingMode.HALF_UP).compareTo(journal.getAmount()) != 0) {
+        BigDecimal exact = cmd.snapshot().exactTotal();
+        if (!cmd.snapshot().matchesJournal(journal.getAmount())) {
             // 複数月を締めた割当など、確定明細の合計が原仕訳と合わないものは月を特定できない。誤った訂正を作らない。
             log.warn("締め後訂正: 確定明細の合計が原仕訳と一致しない: allocId={}, month={}, lines={}, journal={}",
                     cmd.allocationId(), cmd.targetMonth(), exact, journal.getAmount());
@@ -424,8 +613,10 @@ public class ShiftBudgetCorrectionCommandService {
         if (!prior.getRequestHash().equals(hash)) {
             throw new BusinessException(BudgetErrorCode.BUDGET_032);
         }
+        // 1回目の応答と同じ値（その訂正の直後の月合計を円に丸めた値 − 締めた元額）を返す。締め記録の現在値は後続の訂正で
+        // 動くうえ、この TX のスナップショットでは古いことがあるため使わない（元額は締め記録の作成後に変わらない）。
         BigDecimal delta = recordRepository.findById(prior.getCloseRecordId())
-                .map(r -> r.getPostedTotal().subtract(r.getOriginalAmount()))
+                .map(r -> prior.getExactMonthTotalAfter().setScale(0, RoundingMode.HALF_UP).subtract(r.getOriginalAmount()))
                 .orElse(BigDecimal.ZERO);
         return new ShiftBudgetCorrectionOutcome(ShiftBudgetCorrectionView.from(prior), true, delta);
     }
@@ -437,10 +628,15 @@ public class ShiftBudgetCorrectionCommandService {
                 || cmd.actorUserId() == null || cmd.snapshot() == null || cmd.originalTransactionDate() == null
                 || cmd.expectedRevision() < 0;
         if (!bad && (KIND_MODIFY.equals(cmd.kind()) || KIND_ADD.equals(cmd.kind()))) {
-            bad = cmd.hours() == null || cmd.hours().signum() <= 0
-                    || cmd.hours().compareTo(KIND_ADD.equals(cmd.kind()) ? MAX_ADD_HOURS : MAX_LINE_HOURS) > 0
-                    || cmd.hourlyRate() == null || cmd.hourlyRate().signum() < 0
-                    || (KIND_ADD.equals(cmd.kind()) && (cmd.hourlyRate().signum() <= 0 || cmd.userId() == null
+            // 保存精度（小数2桁）に丸めた値で検証する（0.001 は丸めると 0 で、0 時間・0 円の明細を確定させてしまう）。
+            // 時給・金額は列幅（DECIMAL(10,2)・DECIMAL(12,2)）に収まること。
+            BigDecimal hours = scale2(cmd.hours());
+            BigDecimal rate = scale2(cmd.hourlyRate());
+            bad = hours == null || hours.signum() <= 0
+                    || hours.compareTo(KIND_ADD.equals(cmd.kind()) ? MAX_ADD_HOURS : MAX_LINE_HOURS) > 0
+                    || rate == null || rate.signum() < 0 || rate.compareTo(MAX_HOURLY_RATE) > 0
+                    || amountOf(rate, hours).compareTo(MAX_LINE_AMOUNT) > 0
+                    || (KIND_ADD.equals(cmd.kind()) && (rate.signum() <= 0 || cmd.userId() == null
                     || cmd.workDate() == null));
         }
         if (!bad && (KIND_MODIFY.equals(cmd.kind()) || KIND_CANCEL.equals(cmd.kind()))) {
@@ -455,23 +651,32 @@ public class ShiftBudgetCorrectionCommandService {
         }
     }
 
-    private static String requestHash(ShiftBudgetCorrectionCommand c) {
-        String canonical = String.join("|", String.valueOf(c.allocationId()), c.targetMonth(),
-                String.valueOf(c.expectedRevision()), c.kind(), String.valueOf(c.lineKind()),
-                String.valueOf(c.consumptionId()), String.valueOf(c.addedLineId()),
-                String.valueOf(c.reversesCorrectionId()), String.valueOf(c.userId()), String.valueOf(c.workDate()),
-                String.valueOf(c.slotId()), String.valueOf(c.shiftId()), plain(c.hours()), plain(c.hourlyRate()),
-                String.valueOf(c.content()), c.reason(), String.valueOf(c.actorUserId()));
+    /**
+     * 要求の内容のハッシュ（同じ command_id の内容違いを 409 にするため）。各項目を「null は N、値は S＋文字数＋:＋値」で
+     * 連結する（区切り文字を含む任意の文字列でも、項目の境目と null／文字列 "null" の区別が一意に復元できる）。
+     */
+    static String requestHash(ShiftBudgetCorrectionCommand c) {
+        StringBuilder canonical = new StringBuilder();
+        for (Object v : new Object[] {c.allocationId(), c.targetMonth(), c.expectedRevision(), c.kind(), c.lineKind(),
+                c.consumptionId(), c.addedLineId(), c.reversesCorrectionId(), c.userId(), c.workDate(), c.slotId(),
+                c.shiftId(), plain(c.hours()), plain(c.hourlyRate()), c.content(), c.reason(), c.actorUserId()}) {
+            if (v == null) {
+                canonical.append('N');
+            } else {
+                String s = v.toString();
+                canonical.append('S').append(s.length()).append(':').append(s);
+            }
+        }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 が使えない", e);
         }
     }
 
     private static String plain(BigDecimal v) {
-        return v == null ? "null" : v.stripTrailingZeros().toPlainString();
+        return v == null ? null : v.stripTrailingZeros().toPlainString();
     }
 
     private static BigDecimal scale2(BigDecimal v) {

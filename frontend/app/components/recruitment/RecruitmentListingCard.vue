@@ -8,6 +8,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const { t } = useI18n()
+const { formatDateTime } = useDatetime()
 
 const remaining = computed(() => Math.max(0, props.listing.capacity - props.listing.confirmedCount))
 
@@ -41,7 +42,7 @@ const statusSeverity = computed(() => {
     </div>
     <div class="text-sm text-gray-600">
       <i class="pi pi-calendar mr-1" />
-      {{ listing.startAt }} 〜 {{ listing.endAt }}
+      {{ formatDateTime(listing.startAt) || '—' }} {{ t('emergency_closure.label.range_separator') }} {{ formatDateTime(listing.endAt) || '—' }}
     </div>
     <div v-if="listing.location" class="text-sm text-gray-600">
       <i class="pi pi-map-marker mr-1" />

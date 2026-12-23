@@ -1,6 +1,7 @@
 package com.mannschaft.app.budget.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -40,8 +41,8 @@ public record ShiftBudgetCorrectionOverlay(
     public record Line(boolean live, BigDecimal hours, BigDecimal hourlyRate, BigDecimal amount) {
     }
 
-    /** 締め後に追加した明細の現在値。 */
+    /** 締め後に追加した明細の現在値。勤務日は人別の勤務日別内訳（CMP-260909-2148）に重ねるために持つ。 */
     public record AddedLine(UUID id, Long userId, Long slotId, boolean live, BigDecimal hours, BigDecimal hourlyRate,
-                            BigDecimal amount) {
+                            BigDecimal amount, LocalDate workDate) {
     }
 }

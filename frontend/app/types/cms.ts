@@ -37,7 +37,12 @@ export interface BlogPostAudit {
 export interface BlogPostScope2 {
   teamId: number | null
   organizationId: number | null
+  /**
+   * 個人記事の持ち主のユーザー ID。個人記事以外、または持ち主が退会者（users 行なし・論理削除済み・ID 0）のときは null
+   * （CMP-261218-1621。DB には孤児 ID が残るが API は返さない）。
+   */
   userId: number | null
+  /** 投稿者のユーザー ID。投稿者が退会者のときは null（CMP-261218-1621）。null を前提に表示・導線を作ること。 */
   authorId?: number | null
   /**
    * チーム記事のチーム slug（BE が記事応答に常に含める。チーム記事以外・論理削除済みチームは null）。
@@ -57,6 +62,8 @@ export interface BlogPostStats {
 
 export interface BlogPostResponse {
   id: number
+  /** 記事の名義（REAL_NAME / SOCIAL_PROFILE）。作者専用 API（edit-source・マイ記事取得）だけが返す（CMP-261008-1704）。 */
+  identity?: string | null
   content?: BlogPostContent
   meta?: BlogPostMeta
   audit?: BlogPostAudit

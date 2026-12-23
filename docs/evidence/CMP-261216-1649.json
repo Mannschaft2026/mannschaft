@@ -1,0 +1,463 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1649",
+  "scope": "app",
+  "implementation": {
+    "pr": 5973,
+    "sha": "e0619ba2ce0dc2d3ffbd27760abfb7bcc2136fad",
+    "note": "sha は実装 PR #5973 の head。2026-12-17T21:06:09Z に merge queue 経由でマージ、main 上の merge commit は 6a415b91f9。head の PR CI はすべて success（skipped 2 件: Docker ビルド検証（main push のみ）・Sidebar module reachability）"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-60a",
+      "description": "山田さんが自分の個人記事 ID で旧 POST /api/v1/users/me/blog/posts/{id}/share（teamId=サッカー部）を送ると 404 COMMON_005、旧 DELETE …/shares/1 も 404 COMMON_005 で、405・500 にならない",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$Removed（AC-60a）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-2",
+      "description": "旧 POST・旧 DELETE を部長・副部長A・副部長B・山田さん・部外者・運営 × 山田さんの個人記事・佐藤さんの下書き・サッカー部の直接記事・協会の直接記事・写し・存在しない ID（shareId は 1・999999999）で叩くと、どの組も同じメソッドの存在しない経路と同じ応答（ステータス・error.code・message・fieldErrors）",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$AcrossRoles（AC-60a-2）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-3",
+      "description": "未ログインで旧 2 経路を叩くと 401 で、同じメソッドの存在しない経路と同じ応答（経路の有無を未ログインに漏らさない）",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$Anonymous（AC-60a-3）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-4",
+      "description": "PersonalBlogController に残る 11 経路は山田さんの要求でどれも 404 COMMON_005・405 COMMON_004 にならず、掲載申請 POST …/publication-requests は 201。期待値の中身は既存テストが変えずに green",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$Remaining（AC-60a-4）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        },
+        {
+          "name": "PersonalBlogControllerTest（共有以外のケース）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogControllerTest.java"
+        },
+        {
+          "name": "CmsAuthzScopeContractIT（共有以外の入れ子）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsAuthzScopeContractIT.java"
+        },
+        {
+          "name": "CmsBlogPostWriteScopeContractIT（共有以外の入れ子）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsBlogPostWriteScopeContractIT.java"
+        },
+        {
+          "name": "BlogPostListScopeVisibilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostListScopeVisibilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-5",
+      "description": "旧 POST に {}・両方 null・両方指定・組織だけ・本文なし・JSON でない本文を送っても 404 COMMON_005 で存在しない経路と同じ。旧 DTO の 400 COMMON_001・fieldErrors の shareTargetExactlyOne は返らない",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$Bodies（AC-60a-5）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-6",
+      "description": "他テナント（野球部）の部長が、サッカー部・協会の直接記事・山田さんの個人記事・存在しない ID で旧 POST（所属外の teamId・organizationId）・旧 DELETE を叩いても、同じメソッドの存在しない経路と同じ応答",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$OtherTenant（AC-60a-6）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60a-7",
+      "description": "記事 ID・shareId に 0・-1・Long の最大・最大＋1・abc を入れても 404 COMMON_005 で存在しない経路と同じ。旧ハンドラーの型変換に由来する 400 は返らない",
+      "tests": [
+        {
+          "name": "BlogShareRemovalIT$Boundaries（AC-60a-7）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogShareRemovalIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60b",
+      "description": "新しい MySQL 8.0 に全 migration を流すと blog_post_shares も fk_bps_post・uq_bps_post_team・uq_bps_post_org・idx_bps_team・idx_bps_org・idx_bps_shared_by・chk_blog_share_scope も無く、__drop_blog_post_shares.sql の migration はちょうど 1 本で適用済み・版は \\d+\\.\\d{14}、再 migrate は 0 件",
+      "tests": [
+        {
+          "name": "FlywayFromScratchMigrationTest#cmp1649_共有の表のDROP後に表も制約も索引も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        },
+        {
+          "name": "FlywayBlogPostSharesDropMigrationTest（AC-60b: DROP の migration はちょうど 1 本で版の形を守る）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/migration/FlywayBlogPostSharesDropMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60c",
+      "description": "DROP の直前に山田さんの個人記事 2 件とそれを共有した 3 行があっても migrate は成功して表が無くなり、blog_posts の行数と status・updated_at・deleted_at・version は変わらない。共有 0 行でも成功する",
+      "tests": [
+        {
+          "name": "FlywayFromScratchMigrationTest#cmp1649_共有の行があってもDROPが通り親の記事を巻き込まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        },
+        {
+          "name": "FlywayFromScratchMigrationTest#cmp1649_共有が0行でもDROPが通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60c-2",
+      "description": "DROP の直前まで流して blog_post_shares だけを手で消してから migrate すると失敗し、flyway_schema_history で DROP の migration が成功扱いにならず、blog_posts は変わらない（IF EXISTS を付けた実装はここで落ちる）",
+      "tests": [
+        {
+          "name": "FlywayFromScratchMigrationTest#cmp1649_共有の表が欠けているとDROPのmigrateが失敗する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60d",
+      "description": "ER 図を再生成した docs/architecture/er/ の全ファイルに blog_post_shares が無く（git grep -c が 0）、CI の ER Diagram Drift Check が green（run 50123486366）",
+      "tests": [
+        {
+          "name": "ER Diagram Drift Check（PR #5973 head、run 50123486366）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50123486366"
+        },
+        {
+          "name": "ER 図 cms（blog_post_shares が無い）",
+          "evidence": "docs/architecture/er/cms.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-60e-1",
+      "description": "BE 本体（backend/src/main。適用済み migration と baseline を除く）で、陣立て書 AC-60e-1 の git grep の式（blog_post_shares・BlogPostShareEntity・SharePostRequest・sharePost・revokeShare・DUPLICATE_SHARE・\"CMS_013/019/026\"・旧経路・「CRUD・共有」等）が 0 件（main 6a415b91f9 で確認）",
+      "tests": [
+        {
+          "name": "git grep（AC-60e-1 の式）0 件。PR #5973 本文の受け入れ条件表",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5973"
+        },
+        {
+          "name": "PersonalBlogController（旧 2 経路と共有の文言を撤去）",
+          "evidence": "backend/src/main/java/com/mannschaft/app/cms/controller/PersonalBlogController.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60e-2",
+      "description": "BE の既存テスト・番人（backend/src/test。Flyway 履歴の台帳・割り当て表 2 つ・撤去を確かめる 3 本を除く）で、陣立て書 AC-60e-2 の git grep の式が 0 件。BlogPostServiceDelegatedWriteTxArchTest の Javadoc の sharePost も消えた",
+      "tests": [
+        {
+          "name": "git grep（AC-60e-2 の式）0 件。PR #5973 本文の受け入れ条件表",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5973"
+        },
+        {
+          "name": "BlogPostServiceDelegatedWriteTxArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/architecture/BlogPostServiceDelegatedWriteTxArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60f",
+      "description": "FE・openapi・生成型（frontend/app・frontend/tests・docs/openapi.json）で陣立て書 AC-60f の git grep の式が 0 件。タグ「個人ブログ」の description は「F06.1 個人ブログ記事CRUD・セルフレビュー設定」。OpenAPI Drift Check（run 50123486356）・generate:types 差分チェック（run 50123486481）・Frontend CI（run 50123486402。typecheck・lint・vitest）が green",
+      "tests": [
+        {
+          "name": "OpenAPI Drift Check（run 50123486356）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50123486356"
+        },
+        {
+          "name": "型定義自動生成チェック generate:types 差分チェック（run 50123486481）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50123486481"
+        },
+        {
+          "name": "Frontend — CI (PR Check) Install（run 50123486402）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50123486402"
+        },
+        {
+          "name": "docs/openapi.json（2 経路と 3 スキーマを撤去）",
+          "evidence": "docs/openapi.json"
+        }
+      ]
+    },
+    {
+      "id": "AC-60g-1",
+      "description": "CmsErrorCode.values() の getCode() に CMS_013・CMS_019・CMS_026 が含まれず、CMS_012・CMS_024・CMS_025・CMS_031〜CMS_034 は残っている",
+      "tests": [
+        {
+          "name": "CmsErrorCodeRetiredShareCodesTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsErrorCodeRetiredShareCodesTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60g-2",
+      "description": "GlobalExceptionHandler の写像に \"CMS_013\"・\"CMS_019\"・\"CMS_026\" のキーが無く（AC-60e-1 の grep）、CmsErrorCode に欠番のコメントが 1 か所（3 番号・再利用しない）。ErrorCodeHttpStatusDeclarationGuardTest が green",
+      "tests": [
+        {
+          "name": "ErrorCodeHttpStatusDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ErrorCodeHttpStatusDeclarationGuardTest.java"
+        },
+        {
+          "name": "CmsErrorCode（欠番のコメント）",
+          "evidence": "backend/src/main/java/com/mannschaft/app/cms/CmsErrorCode.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-60h",
+      "description": "F06.1 に欠番の表（旧の意味・旧 HTTP・CMP-261216-1649）があり、1099 行の共有の文が消えてプレビューの 409 CMS_029 は残り、「撤去予定」「採番前」「廃止予定」が 0 件、§7 の版名は実在の V6.007。F06.5 は掲載申請の記述",
+      "tests": [
+        {
+          "name": "F06.1（git grep -E '撤去予定|採番前|廃止予定' が 0 件）",
+          "evidence": "docs/features/F06.1_cms_blog.md"
+        },
+        {
+          "name": "F06.5",
+          "evidence": "docs/features/F06.5_reflection_active_recall.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-61a",
+      "description": "プレビュートークンの発行・無効化が撤去後も変わらない（BlogPreviewTokenIT 17 件と BlogPostShareServiceTest に残したプレビューの 5 件が期待値を変えずに green）",
+      "tests": [
+        {
+          "name": "BlogPreviewTokenIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "BlogPostShareServiceTest（IssuePreviewToken 4 件・RevokePreviewToken 1 件）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostShareServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61b",
+      "description": "CMP-261207-0832 の書込の門・遷移表の IT が、共有の行・入れ子を消したほかは期待値を変えずに green",
+      "tests": [
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectStatusTransitionTableTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostDirectStatusTransitionTableTest.java"
+        },
+        {
+          "name": "BlogPostWriteAccessGateTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostWriteAccessGateTest.java"
+        },
+        {
+          "name": "BlogPostWriteOracleIT（共有の行を除いた残り）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostWriteOracleIT.java"
+        },
+        {
+          "name": "BlogPostOptimisticLockIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostOptimisticLockIT.java"
+        },
+        {
+          "name": "BlogPostAutoSavePublishedIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostAutoSavePublishedIT.java"
+        },
+        {
+          "name": "BlogPostEditSourceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostEditSourceIT.java"
+        },
+        {
+          "name": "BlogPostDuplicateIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDuplicateIT.java"
+        },
+        {
+          "name": "BlogPostUnpublishedStatusIT（共有の 1 件を除いた残り）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostUnpublishedStatusIT.java"
+        },
+        {
+          "name": "CmsBlogPostWriteScopeContractIT（共有の入れ子を除いた残り）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsBlogPostWriteScopeContractIT.java"
+        },
+        {
+          "name": "CmsAuthzScopeContractIT（共有の入れ子を除いた残り）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/CmsAuthzScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61c",
+      "description": "CMP-261207-0834 の申請先の門の IT（cms.publication.* の全 IT）が期待値を変えずに green",
+      "tests": [
+        {
+          "name": "BlogPublicationRequestApplyIT（AC-4・5・6・65）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationRequestApplyIT.java"
+        },
+        {
+          "name": "BlogPublicationScopeParamIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationScopeParamIT.java"
+        },
+        {
+          "name": "BlogPublicationConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationConcurrencyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61d",
+      "description": "運営（SYSTEM_ADMIN。サッカー部・協会に未所属）が自分の個人記事をサッカー部へ申請すると 404 CMS_024、協会へは 404 CMS_025 で、申請の行は作られない（旧 BlogShareTargetScopeIT の SYSTEM_ADMIN の 1 件を移植）",
+      "tests": [
+        {
+          "name": "BlogPublicationRequestApplyIT#ac61d_システム管理者でも未所属の掲載先は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationRequestApplyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61e",
+      "description": "BlogPublicationTargetGuard#assertPublishable にチームと組織を同時に渡すと、チームが不適格ならチームの拒否（CMS_024）、チームが適格で組織が不適格なら組織の拒否（CMS_025）、両方が適格なら通る（旧 BlogShareTargetGuardTest の 3 件を本体に向けて移植）",
+      "tests": [
+        {
+          "name": "BlogPublicationTargetGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPublicationTargetGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61f-1",
+      "description": "フルの archUnitTest と archUnitFreezeStoreIntegrityTest が green。D-3T の store から共有の 8 行、D-2b の store から BlogPostShareEntity の 1 行だけが減り、ほかの行と上限の定数は変わらない（差分は PR #5973 本文）",
+      "tests": [
+        {
+          "name": "ArchUnitFreezeStoreIntegrityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegrityTest.java"
+        },
+        {
+          "name": "Backend — CI の ArchUnit tests (separate JVM)（run 50123486316）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/50123486316"
+        }
+      ]
+    },
+    {
+      "id": "AC-61f-2",
+      "description": "DateTimeAndZoneGuardTest が green。freeze の BlogPostShareEntity の 2 行が消え、EXPECTED_FROZEN_LOCAL_DATE_TIME_FIELD は 2650、EXPECTED_FROZEN_NO_ARG_NOW は 1626",
+      "tests": [
+        {
+          "name": "DateTimeAndZoneGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/DateTimeAndZoneGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61f-3",
+      "description": "ApiGateDeclarationGuardTest が green。HTTP の総数が 3850→3848 で内訳コメントに CMP-261216-1649 の 2 本、freeze の PersonalBlogController が 13|13→11|11",
+      "tests": [
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61f-4",
+      "description": "規約 31 の手順で census を再生成し ContextOverrideCensusGuardTest が green。差分は共有専用の 9 行の削除・BlogShareRemovalIT とその入れ子の追加・要約の行だけで、認可型 override は増えない",
+      "tests": [
+        {
+          "name": "ContextOverrideCensusGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/testing/ContextOverrideCensusGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61g",
+      "description": "同じ PR に CMP-261208-0146 を「取り下げ（撤去の課題 ID と 0834 の AC-11 の根拠つき）」にする update 申告が入り、TaskListCmpIdDuplicateGuardTest と Task-List PR Gate が green。1649 の着手は先行の台帳 PR で main 入り済み、完了は本申告",
+      "tests": [
+        {
+          "name": "CMP-261208-0146 の取り下げの申告",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/e0619ba2ce0dc2d3ffbd27760abfb7bcc2136fad/docs/task-list/changes/CMP-261208-0146--20261217T094622Z--811599.md"
+        },
+        {
+          "name": "TaskListCmpIdDuplicateGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/TaskListCmpIdDuplicateGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-61h",
+      "description": "実機（V302 まで適用した BE）: 撤去前のビルドで作った実在の shareId で旧 DELETE を叩くと 404 COMMON_005 で存在しない shareId と同じ。旧 2 経路の URL 直打ちのロール横断（部長・副部長A・副部長B・山田さん・部外者・野球部の部長・未ログイン）175 組がすべて存在しない経路と同じ。プレビューの発行・閲覧・無効化・無効化後 404、掲載申請 201・承認 200・写しの表示が従来どおり。DB に blog_post_shares が無い",
+      "tests": [
+        {
+          "name": "実機E2E 記録（①〜④ すべて合格）",
+          "evidence": "docs/evidence/CMP-261216-1649-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-61i",
+      "description": "アリシゼーション: 山田さん・部長・部外者の個人ブログ・チームのブログ・掲載申請の導線で、旧共有の操作・文言や /share・/shares/ への要求が残っておらず、掲載申請とプレビューの導線が切れていない。範囲外の既存課題 2 件（CMP-261217-2138・CMP-261217-2139）を起票",
+      "tests": [
+        {
+          "name": "アリシゼーション記録（20 件すべて合格）",
+          "evidence": "docs/evidence/CMP-261216-1649-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50123486316,
+      "note": "PR #5973: Backend — CI (PR Check) success（Compile & Test・ArchUnit・Non-JST timezone contract・Test shard 0〜7）"
+    },
+    {
+      "runId": 50123486366,
+      "note": "PR #5973: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 50123486356,
+      "note": "PR #5973: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 50123486481,
+      "note": "PR #5973: 型定義自動生成チェック（generate:types 差分チェック）success"
+    },
+    {
+      "runId": 50123486402,
+      "note": "PR #5973: Frontend — CI (PR Check) success（Install: npm audit・Lint・Type check・Unit test）"
+    },
+    {
+      "runId": 50123486391,
+      "note": "PR #5973: Frontend — E2E (PR Check) success（Smoke E2E）"
+    },
+    {
+      "runId": 50123486505,
+      "note": "PR #5973: PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5973"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1649-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1649-exploratory.md"
+    }
+  },
+  "regressions": []
+}

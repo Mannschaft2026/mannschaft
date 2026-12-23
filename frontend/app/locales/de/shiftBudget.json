@@ -73,9 +73,13 @@
       "deleteBlocked": "Es sind noch {count} bestätigte Verbräuche vorhanden, daher kann die Zuteilung so nicht gelöscht werden. Heben Sie sie zuerst über „Bestätigte Verbräuche anzeigen“ auf."
     },
     "consumption": {
-      "openByUser": "Aufschlüsselung je Mitglied",
+      "openSummary": "Verbrauchsübersicht",
+      "byWorkDate": "Nach Arbeitstag",
+      "workDate": "Arbeitstag",
+      "workDateEmpty": "Keine Verbrauchsdaten nach Arbeitstag",
+      "totalHours": "Gesamt {hours} Stunden",
       "user": "Benutzer-ID: {id}",
-      "total": "Gesamt {amount} {currency} / {hours} Stunden",
+      "total": "Gesamt {amount} / {hours} Stunden",
       "recordedRate": "Stundensatz bei der Erfassung",
       "hours": "Stunden",
       "zeroHistory": "Mit Nullbetrag erfasster Verlauf (Stundensatz prüfen)",
@@ -242,6 +246,9 @@
         "UNKNOWN": "Die Verarbeitung ist fehlgeschlagen. Nennen Sie bei Rückfragen die ID."
       }
     },
+    "correctionContent": {
+      "UNCOUNTED_SHIFT_ADD": "Nachtrag einer nach dem Abschluss nicht erfassten Schicht"
+    },
     "uncounted": {
       "open": "Nach Abschluss nicht erfasste Schichten",
       "title": "Nach Abschluss nicht erfasste Schichten",
@@ -256,6 +263,7 @@
       "close": "Schließen",
       "reason": {
         "HOURLY_RATE_MISSING": "Hinzufügen nicht möglich: Es ist kein Stundensatz hinterlegt. Bitte in den Teameinstellungen eintragen.",
+        "USER_NOT_MEMBER": "Hinzufügen nicht möglich: Die Arbeitskraft hat die Organisation verlassen.",
         "PLANNED_EXISTS": "Hinzufügen nicht möglich: Es besteht noch ein geplanter Verbrauch.",
         "UNKNOWN": "Hinzufügen nicht möglich."
       },
@@ -266,10 +274,13 @@
       "reasonPlaceholder": "z. B. beim erneuten Veröffentlichen übersprungene Schicht",
       "addNote": "Der Nachtrag wird im Verlauf als Ergänzung eines bereits abgeschlossenen Monats geführt. Der ursprüngliche Abschluss bleibt unverändert.",
       "addConfirm": "Hinzufügen",
-      "content": "Nachtrag einer nach dem Abschluss nicht erfassten Schicht",
       "addSuccess": "Als Nachtrag nach dem Abschluss erfasst",
       "addError": "Hinzufügen fehlgeschlagen. Bitte die Liste neu laden und erneut versuchen.",
       "loadError": "Nach Abschluss nicht erfasste Schichten konnten nicht geladen werden",
+      "notClosed": "Dieser Monat ist noch nicht abgeschlossen. Nicht erfasste Schichten können nach dem Monatsabschluss geprüft werden.",
+      "conflictRetry": "Ein anderer Administrator hat diesen Abschlusszeitraum korrigiert, daher wurden Liste und Korrekturnummer neu geladen. Prüfen Sie die Angaben und fügen Sie erneut hinzu.",
+      "rateChanged": "Der Standard-Stundensatz für diesen Arbeitstag hat sich auf {rate} Yen geändert. Prüfen Sie vor dem Hinzufügen, ob Ihr eingegebener Satz noch stimmt.",
+      "conflictGone": "Diese Schicht wurde bereits durch einen anderen Vorgang erfasst und daher nicht hinzugefügt.",
       "monthLabel": "Abschlussmonat",
       "monthHint": "Eine Zuweisung über mehrere Monate wird monatsweise abgeschlossen. Wählen Sie einen bereits abgeschlossenen Monat."
     },

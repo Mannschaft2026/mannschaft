@@ -73,9 +73,13 @@
       "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'."
     },
     "consumption": {
-      "openByUser": "Member breakdown",
+      "openSummary": "Consumption breakdown",
+      "byWorkDate": "By work date",
+      "workDate": "Work date",
+      "workDateEmpty": "No consumption details by work date",
+      "totalHours": "Total {hours} hours",
       "user": "User ID: {id}",
-      "total": "Total {amount} {currency} / {hours} hours",
+      "total": "Total {amount} / {hours} hours",
       "recordedRate": "Hourly rate when recorded",
       "hours": "Hours",
       "zeroHistory": "Recorded at zero (hourly rate needs review)",
@@ -242,6 +246,9 @@
         "UNKNOWN": "Processing failed. Please quote the ID when contacting us."
       }
     },
+    "correctionContent": {
+      "UNCOUNTED_SHIFT_ADD": "Addition of a shift that was not counted after closing"
+    },
     "uncounted": {
       "open": "Shifts not counted after closing",
       "title": "Shifts not counted after closing",
@@ -256,6 +263,7 @@
       "close": "Close",
       "reason": {
         "HOURLY_RATE_MISSING": "Cannot add: no hourly rate is set. Register the rate in the team settings.",
+        "USER_NOT_MEMBER": "Cannot add: the worker has left the organization.",
         "PLANNED_EXISTS": "Cannot add: a planned consumption still exists.",
         "UNKNOWN": "Cannot add."
       },
@@ -266,10 +274,13 @@
       "reasonPlaceholder": "e.g. Shift skipped when the schedule was republished",
       "addNote": "It is recorded in the history as an addition to a month that was already closed. The original close is not changed.",
       "addConfirm": "Add",
-      "content": "Addition of a shift that was not counted after closing",
       "addSuccess": "Counted as a post-close addition",
       "addError": "Failed to add. Reload the list and try again.",
       "loadError": "Failed to load shifts not counted after closing",
+      "notClosed": "This month has not been closed yet. Uncounted shifts can be checked after the monthly close.",
+      "conflictRetry": "Another administrator corrected this closing period, so the list and correction number were reloaded. Review the details and add again.",
+      "rateChanged": "The default hourly rate for this work date changed to {rate} yen. Check whether the rate you entered is still correct before adding.",
+      "conflictGone": "This shift was already counted by another operation, so it was not added.",
       "monthLabel": "Closed month",
       "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed."
     },

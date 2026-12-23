@@ -3,9 +3,9 @@ plugins {
     jacoco
     id("org.springframework.boot") version "3.5.13"
     id("io.spring.dependency-management") version "1.1.7"
-    id("org.springdoc.openapi-gradle-plugin") version "1.9.0"
+    id("org.springdoc.openapi-gradle-plugin") version "2.1.0"
     // OWASP Dependency-Check: 依存ライブラリの既知 CVE をスキャンする（週次 CI で使用）
-    id("org.owasp.dependencycheck") version "12.1.3"
+    id("org.owasp.dependencycheck") version "13.1.0"
     id("mannschaft.backend-conventions")
 }
 
@@ -133,6 +133,13 @@ tasks.register<JavaExec>("importPostalCodes") {
     dependsOn("compileJava")
 }
 
+tasks.register<JavaExec>("rotateUserEmailLookup") {
+    group = "application"
+    description = "専用管理接続でメール照合鍵の保守操作を一つ実行する"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.mannschaft.app.auth.service.UserEmailRotationCli")
+}
+
 // =============================================================================
 // OWASP Dependency-Check 設定
 // =============================================================================
@@ -166,8 +173,12 @@ dependencyCheck {
     // analyzers: 不要なアナライザを無効化してスキャン高速化
     analyzers {
         // Node.js の npm は frontend/ ディレクトリで別管理なので無効
-        nodeEnabled = false
-        nodeAuditEnabled = false
+        nodePackage {
+            enabled = false
+        }
+        nodeAudit {
+            enabled = false
+        }
         // Nuget は使っていないので無効
         nuspecEnabled = false
         nugetconfEnabled = false

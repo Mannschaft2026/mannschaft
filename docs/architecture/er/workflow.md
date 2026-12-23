@@ -77,6 +77,7 @@ erDiagram
 | [forms](forms.md) | `form_submissions` | `workflow_request_id` | ID参照 | `workflow_requests` |
 | [forms](forms.md) | `form_templates` | `workflow_template_id` | ID参照 | `workflow_templates` |
 | [incident](incident.md) | `incidents` | `workflow_request_id` | ID参照 | `workflow_requests` |
+| [shiftbudget](shiftbudget.md) | `budget_threshold_alerts` | `publication_workflow_template_id` | ID参照 | `workflow_templates` |
 | [shiftbudget](shiftbudget.md) | `budget_threshold_alerts` | `workflow_request_id` | ID参照 | `workflow_requests` |
 
 ## 多態参照（線を引かない）

@@ -227,7 +227,7 @@ class ShiftBudgetFailedEventServiceTest {
         ShiftBudgetFailedEventEntity entity = sample(ShiftBudgetFailedEventStatus.RETRYING).toBuilder().retryCount(1).build();
         given(repository.findByIdForUpdate(EVENT_ID)).willReturn(Optional.of(entity));
 
-        assertThat(service.recordResult(EVENT_ID, 1, false, "IllegalStateException: 今回の失敗")).isTrue();
+        assertThat(service.recordResult(EVENT_ID, 1, false, "IllegalStateException: 今回の失敗", null)).isTrue();
 
         assertThat(entity.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.PENDING);
         assertThat(entity.getErrorMessage()).isEqualTo("Test error");
@@ -239,12 +239,12 @@ class ShiftBudgetFailedEventServiceTest {
     void recordResult_不一致は破棄() {
         ShiftBudgetFailedEventEntity newer = sample(ShiftBudgetFailedEventStatus.RETRYING).toBuilder().retryCount(2).build();
         given(repository.findByIdForUpdate(EVENT_ID)).willReturn(Optional.of(newer));
-        assertThat(service.recordResult(EVENT_ID, 1, true, null)).isFalse();
+        assertThat(service.recordResult(EVENT_ID, 1, true, null, null)).isFalse();
         assertThat(newer.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.RETRYING);
 
         ShiftBudgetFailedEventEntity resolved = sample(ShiftBudgetFailedEventStatus.MANUAL_RESOLVED).toBuilder().retryCount(1).build();
         given(repository.findByIdForUpdate(EVENT_ID)).willReturn(Optional.of(resolved));
-        assertThat(service.recordResult(EVENT_ID, 1, false, "x")).isFalse();
+        assertThat(service.recordResult(EVENT_ID, 1, false, "x", null)).isFalse();
         assertThat(resolved.getStatus()).isEqualTo(ShiftBudgetFailedEventStatus.MANUAL_RESOLVED);
         verify(repository, never()).save(any());
     }

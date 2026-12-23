@@ -2,6 +2,7 @@
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import { parseApiError } from '~/utils/apiError'
+import { UNCOUNTED_SHIFT_ADD_CONTENT } from '~/utils/shiftBudgetCorrectionContent'
 import type {
   AllocationCreateRequest,
   AllocationResponse,
@@ -257,76 +258,176 @@ const uncountedTarget = ref<AllocationResponse | null>(null)
 const uncountedItems = ref<UncountedShift[]>([])
 const uncountedRevision = ref(0)
 const uncountedLoading = ref(false)
+/**
+ * 未計上の勤務の取得失敗（Codex r2 P2）。0件（empty）と区別する: 未締め（409 BUDGET_024）は未締めの案内、
+ * それ以外（通信断・権限・サーバー障害）は再試行できるエラー表示（FE 規約: 取得失敗を空状態へフォールバックさせない）。
+ */
+const uncountedError = ref<unknown>(null)
+const uncountedNotClosed = ref(false)
 
 const addVisible = ref(false)
 const addTarget = ref<UncountedShift | null>(null)
 const addRate = ref('')
 const addReason = ref('')
 const addSubmitting = ref(false)
+/** 訂正番号の競合（別の管理者が同じ締め期間を訂正した）後に、一覧と訂正番号を取り直して再操作を待っている。 */
+const addConflict = ref(false)
+/** 確認ダイアログを開いた（または競合で取り直した）ときの時給の初期値。利用者が時給を編集したかの判定に使う。 */
+const addRateInitial = ref('')
+/** 競合で取り直した勤務日の時給の初期値が、利用者の編集済みの時給と食い違う（新しい初期値。無ければ null）。 */
+const addRateChangedTo = ref<number | null>(null)
+/**
+ * 締め後追加の操作の世代。ダイアログを開く・閉じる・組織を切り替えるたびに進める。送信時の世代と組織を応答の時点で照合し、
+ * 古い応答（勤務Aの送信後に閉じて勤務Bを開いた等）が今のダイアログを閉じたり、別の対象で競合の回復をしたりしないようにする
+ * （CMP-260909-2152 Codex r8 P2）。
+ */
+let addOperation = 0
 
-/** 割当期間に含まれる月（YYYY-MM）の一覧。複数月の割当は月ごとに締められるため、対象月を選べるようにする。 */
-function monthsOf(allocation: AllocationResponse): string[] {
-  const months: string[] = []
-  let year = Number(allocation.period_start.slice(0, 4))
-  let month = Number(allocation.period_start.slice(5, 7))
-  const endKey = allocation.period_end.slice(0, 7)
-  for (let i = 0; i < 600; i++) {
-    const key = `${year}-${String(month).padStart(2, '0')}`
-    if (key > endKey) break
-    months.push(key)
-    month += 1
-    if (month > 12) {
-      month = 1
-      year += 1
-    }
-  }
-  return months
-}
-
-/** 選択中の締め対象月（既定は割当の開始月）。 */
+/**
+ * 割当と重なる締め期間の期間キー（YYYY-MM）。締め日が末日でない組織では締め期間は暦月と一致しない
+ * （20日締めなら 5月 = 4/21〜5/20）ため、暦月を数えずに BE の締め期間一覧（GET /allocations/{id}/close-periods）を使う。
+ */
+const uncountedPeriods = ref<string[]>([])
+/** 選択中の締め期間キー（既定は割当の開始日を含む締め期間）。 */
 const uncountedMonth = ref('')
-const uncountedMonthOptions = computed(() =>
-  uncountedTarget.value ? monthsOf(uncountedTarget.value).map(m => ({ label: m, value: m })) : [])
-
-function closeMonthOf(allocation: AllocationResponse): string {
-  return uncountedMonth.value || allocation.period_start.slice(0, 7)
-}
+const uncountedMonthOptions = computed(() => uncountedPeriods.value.map(m => ({ label: m, value: m })))
+/** 未計上の勤務の取得の世代。後から始めた取得の応答だけが一覧・revision・loading を更新する（後着した古い応答を捨てる）。 */
+let uncountedRequest = 0
 
 async function onUncountedMonthChange(month: string) {
   uncountedMonth.value = month
   await loadUncounted()
 }
 
+function failUncounted(error: unknown) {
+  uncountedItems.value = []
+  const info = parseApiError(error)
+  if (info.status === 409 && info.code === 'BUDGET_024') {
+    uncountedNotClosed.value = true
+    return
+  }
+  uncountedError.value = error
+  notification.error(t('shiftBudget.uncounted.loadError'))
+}
+
 async function loadUncounted() {
-  if (!organizationId.value || !uncountedTarget.value) return
+  if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value) return
+  const request = ++uncountedRequest
   uncountedLoading.value = true
+  uncountedError.value = null
+  uncountedNotClosed.value = false
   try {
-    const res = await api.listUncountedShifts(
-      organizationId.value, uncountedTarget.value.id, closeMonthOf(uncountedTarget.value))
+    const res = await api.listUncountedShifts(organizationId.value, uncountedTarget.value.id, uncountedMonth.value)
+    if (request !== uncountedRequest) return
     uncountedItems.value = res.items
     uncountedRevision.value = res.revision ?? 0
   }
-  catch {
-    uncountedItems.value = []
-    notification.error(t('shiftBudget.uncounted.loadError'))
+  catch (error) {
+    if (request !== uncountedRequest) return
+    failUncounted(error)
   }
   finally {
-    uncountedLoading.value = false
+    if (request === uncountedRequest) uncountedLoading.value = false
   }
 }
 
-async function openUncounted(allocation: AllocationResponse) {
-  uncountedTarget.value = allocation
-  uncountedMonth.value = allocation.period_start.slice(0, 7)
-  uncountedVisible.value = true
+/**
+ * ダイアログの取得（締め期間一覧が未取得なら先に取り、続けて選択中の期間の一覧を取る）。初回表示と再試行で同じ処理を通す
+ * （FE 規約: 再試行は初回と同じ取得処理。期間一覧の取得に失敗した後の再試行でも一覧まで取り直す）。
+ */
+async function loadUncountedDialog() {
+  if (!organizationId.value || !uncountedTarget.value) return
+  if (uncountedPeriods.value.length === 0) {
+    const request = ++uncountedRequest
+    uncountedLoading.value = true
+    uncountedError.value = null
+    uncountedNotClosed.value = false
+    try {
+      const res = await api.listAllocationClosePeriods(organizationId.value, uncountedTarget.value.id)
+      if (request !== uncountedRequest) return
+      uncountedPeriods.value = res.items.map(p => p.period_key)
+      uncountedMonth.value = uncountedPeriods.value[0] ?? ''
+    }
+    catch (error) {
+      if (request !== uncountedRequest) return
+      uncountedLoading.value = false
+      failUncounted(error)
+      return
+    }
+    if (!uncountedMonth.value) {
+      uncountedLoading.value = false
+      return
+    }
+  }
   await loadUncounted()
 }
 
+async function openUncounted(allocation: AllocationResponse) {
+  if (!organizationId.value) return
+  ++uncountedRequest
+  uncountedTarget.value = allocation
+  uncountedPeriods.value = []
+  uncountedMonth.value = ''
+  uncountedItems.value = []
+  uncountedRevision.value = 0
+  uncountedError.value = null
+  uncountedNotClosed.value = false
+  uncountedVisible.value = true
+  await loadUncountedDialog()
+}
+
 function openAdd(item: UncountedShift) {
+  ++addOperation
+  addSubmitting.value = false
   addTarget.value = item
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
+  addRateInitial.value = addRate.value
+  addRateChangedTo.value = null
   addReason.value = ''
+  addConflict.value = false
   addVisible.value = true
+}
+
+/**
+ * ADD が訂正番号の競合（409 BUDGET_026）・別経路での計上済み（BUDGET_030・BUDGET_031）になったとき: 一覧と訂正番号を取り直し、対象がまだ未計上なら同じダイアログで
+ * 最新の訂正番号のまま再操作させる。既に計上済み（別の管理者が追加した等）なら閉じて再操作させない。取り直しに失敗したら
+ * 一覧側のエラー表示（再試行つき）に任せてダイアログを閉じる（CMP-260909-2152 Codex r3 P2-E）。
+ */
+async function recoverAddConflict() {
+  const target = addTarget.value
+  const operation = addOperation
+  await loadUncounted()
+  // 取り直しの間にダイアログを閉じた・別の勤務を開いた・組織を切り替えたなら、今のダイアログに触れない
+  if (operation !== addOperation) return
+  if (uncountedError.value || uncountedNotClosed.value) {
+    addVisible.value = false
+    addTarget.value = null
+    addConflict.value = false
+    return
+  }
+  const fresh = target
+    ? uncountedItems.value.find(i => i.slot_id === target.slot_id && i.user_id === target.user_id)
+    : undefined
+  if (fresh && fresh.add_available) {
+    addTarget.value = fresh
+    addConflict.value = true
+    // 勤務枠が時給改定日をまたいで移動していれば、勤務日に有効な時給の初期値も変わる（Codex r9 P2）。利用者が時給を
+    // 編集していなければ新しい初期値に差し替え、編集済みなら差し替えずに変わったことを示して確認させる
+    const freshRate = fresh.hourly_rate == null ? '' : String(fresh.hourly_rate)
+    if (addRate.value === addRateInitial.value) {
+      addRate.value = freshRate
+      addRateChangedTo.value = null
+    }
+    else if (freshRate !== addRateInitial.value) {
+      addRateChangedTo.value = fresh.hourly_rate ?? null
+    }
+    addRateInitial.value = freshRate
+    return
+  }
+  addVisible.value = false
+  addTarget.value = null
+  addConflict.value = false
+  notification.warn(t('shiftBudget.uncounted.conflictGone'))
 }
 
 const addRateValue = computed(() => Number(addRate.value))
@@ -336,39 +437,74 @@ const addReady = computed(() =>
   && Number.isFinite(addRateValue.value)
   && addRateValue.value > 0)
 
+// ダイアログを閉じたら（キャンセル・×・外側のクリック）操作の世代を進め、送信中の応答が後から今のダイアログを変えないようにする
+watch(addVisible, (visible) => {
+  if (!visible) {
+    ++addOperation
+    addSubmitting.value = false
+  }
+})
+
+/** 一覧を取り直して回復する ADD の 409（訂正番号の競合・別経路での計上済み）。 */
+const ADD_RECOVERABLE_CODES = new Set(['BUDGET_026', 'BUDGET_030', 'BUDGET_031'])
+
 async function confirmAdd() {
-  if (!organizationId.value || !uncountedTarget.value || !addTarget.value || !addReady.value) return
+  if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
+  // 送信時の操作の世代・組織（応答の時点で照合する）
+  const operation = addOperation
+  const orgAtSend = organizationId.value
+  const target = addTarget.value
   addSubmitting.value = true
   try {
     await api.createMonthlyCloseCorrection(
-      organizationId.value,
+      orgAtSend,
       uncountedTarget.value.id,
-      closeMonthOf(uncountedTarget.value),
+      uncountedMonth.value,
       {
         command_id: crypto.randomUUID(),
         expected_revision: uncountedRevision.value,
         kind: 'ADD',
-        user_id: addTarget.value.user_id,
-        work_date: addTarget.value.work_date,
-        slot_id: addTarget.value.slot_id,
-        shift_id: addTarget.value.shift_id,
-        hours: addTarget.value.hours ?? null,
+        user_id: target.user_id,
+        work_date: target.work_date,
+        slot_id: target.slot_id,
+        shift_id: target.shift_id,
+        hours: target.hours ?? null,
         hourly_rate: addRateValue.value,
-        content: t('shiftBudget.uncounted.content'),
+        // 摘要は画面の言語の文言ではなく言語に依存しないコードで保存する（表示側で訳す）
+        content: UNCOUNTED_SHIFT_ADD_CONTENT,
         reason: addReason.value.trim(),
       },
     )
+    if (operation !== addOperation) {
+      // 送信元のダイアログはもう無い。今のダイアログは変えず、同じ組織なら追加の成功だけ伝えて一覧と金額を取り直す
+      if (orgAtSend === organizationId.value) {
+        notification.success(t('shiftBudget.uncounted.addSuccess'))
+        await Promise.all([loadUncounted(), load()])
+      }
+      return
+    }
     notification.success(t('shiftBudget.uncounted.addSuccess'))
     addVisible.value = false
     addTarget.value = null
+    addConflict.value = false
     // 追加した勤務は一覧から消え、割当の金額（訂正後）も更新される
     await Promise.all([loadUncounted(), load()])
   }
-  catch {
+  catch (error) {
+    // 送信元のダイアログがもう無いなら、競合の回復（今のダイアログの対象を差し替える）も失敗の表示もしない
+    if (operation !== addOperation) return
+    const info = parseApiError(error)
+    // 訂正番号の競合（BUDGET_026）に加え、別の締め期間で同じ勤務枠×人が復活した（BUDGET_030）・再公開で予定が作られた
+    // （BUDGET_031）場合も一覧を取り直す。後者2つは表示中の期間の訂正番号が変わらないため、古い候補のまま再操作しても
+    // 成功しない。計上済みなら閉じ、まだ未計上なら同じダイアログで再操作させる（Codex r10 P2）
+    if (info.status === 409 && ADD_RECOVERABLE_CODES.has(info.code ?? '')) {
+      await recoverAddConflict()
+      return
+    }
     notification.error(t('shiftBudget.uncounted.addError'))
   }
   finally {
-    addSubmitting.value = false
+    if (operation === addOperation) addSubmitting.value = false
   }
 }
 
@@ -385,6 +521,32 @@ function onPage(event: { page: number; rows: number }) {
   load()
 }
 
+/**
+ * 未計上の勤務の一覧・締め後追加のダイアログと対象を破棄する（組織の切替時）。取得の世代を進めて、旧組織の応答が後から
+ * 届いても新組織の画面へ旧組織の勤務者・時給を出さない（CMP-260909-2152 Codex r6 P2）。
+ */
+function resetUncounted() {
+  ++uncountedRequest
+  ++addOperation
+  addSubmitting.value = false
+  uncountedVisible.value = false
+  uncountedTarget.value = null
+  uncountedPeriods.value = []
+  uncountedMonth.value = ''
+  uncountedItems.value = []
+  uncountedRevision.value = 0
+  uncountedLoading.value = false
+  uncountedError.value = null
+  uncountedNotClosed.value = false
+  addVisible.value = false
+  addTarget.value = null
+  addRate.value = ''
+  addRateInitial.value = ''
+  addRateChangedTo.value = null
+  addReason.value = ''
+  addConflict.value = false
+}
+
 watch(organizationId, () => {
   ++loadRequest
   ++saveRequest
@@ -392,6 +554,7 @@ watch(organizationId, () => {
   formVisible.value = false
   editingAllocation.value = null
   clearFormErrors()
+  resetUncounted()
   load()
 })
 whenAdminGuardReady(ready, load)
@@ -570,6 +733,15 @@ whenAdminGuardReady(ready, load)
         <span class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.monthHint') }}</span>
       </label>
       <PageLoading v-if="uncountedLoading" />
+      <Message v-else-if="uncountedNotClosed" severity="info" :closable="false" data-testid="uncounted-not-closed">
+        {{ t('shiftBudget.uncounted.notClosed') }}
+      </Message>
+      <DashboardErrorState
+        v-else-if="uncountedError"
+        :error="uncountedError"
+        testid="uncounted-load-error"
+        @retry="loadUncountedDialog"
+      />
       <p v-else-if="uncountedItems.length === 0" class="py-6 text-center text-surface-500">
         {{ t('shiftBudget.uncounted.empty') }}
       </p>
@@ -634,6 +806,12 @@ whenAdminGuardReady(ready, load)
       modal
     >
       <div v-if="addTarget" class="flex flex-col gap-3">
+        <Message v-if="addConflict" severity="warn" :closable="false" data-testid="uncounted-add-conflict">
+          {{ t('shiftBudget.uncounted.conflictRetry') }}
+        </Message>
+        <Message v-if="addRateChangedTo != null" severity="warn" :closable="false" data-testid="uncounted-add-rate-changed">
+          {{ t('shiftBudget.uncounted.rateChanged', { rate: addRateChangedTo }) }}
+        </Message>
         <p class="text-sm text-surface-600">
           {{ t('shiftBudget.uncounted.addSummary', {
             id: addTarget.user_id, date: addTarget.work_date, hours: addTarget.hours,
@@ -657,6 +835,7 @@ whenAdminGuardReady(ready, load)
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
+            data-testid="uncounted-shift-add-cancel"
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
             @click="addVisible = false"

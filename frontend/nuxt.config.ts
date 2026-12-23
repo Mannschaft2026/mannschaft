@@ -325,6 +325,14 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
+        // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
+        // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
+        {
+          urlPattern: /\/api\/v1\/public\/blog-posts\/[^/?#]+\/comments(?=[/?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // ─────────────────────────────────────────────────────────────────
         // API キャッシュポリシー（セキュリティ上重要）
         //
@@ -335,6 +343,7 @@ export default defineNuxtConfig({
         // 限定し、それ以外は必ず NetworkOnly（キャッシュ禁止）とする。
         //
         // workbox は先勝ちマッチのため、以下の順序が重要:
+        //   0. 公開コメント一覧（閲覧者ごとに mine が変わる）→ NetworkOnly（共有キャッシュ禁止）
         //   1. /api/v1/public/** → NetworkFirst（公開コンテンツ・鮮度優先）
         //   2. /api/v1/recruitment-categories → SWR（静的マスタ・鮮度不要）
         //   3. その他 /api/v1/** → NetworkOnly（セーフガード）
@@ -531,6 +540,7 @@ export default defineNuxtConfig({
         name: '日本語',
         files: [
           'ja/common.json',
+          'ja/voting.json',
           'ja/ranch.json',
           'ja/auth.json',
           'ja/validation.json',
@@ -546,6 +556,7 @@ export default defineNuxtConfig({
           'ja/timeline_digest.json',
           'ja/translation.json',
           'ja/equipment.json',
+          'ja/facility_booking.json',
           'ja/friends.json',
           'ja/contact.json',
           'ja/announcement.json',
@@ -618,6 +629,7 @@ export default defineNuxtConfig({
         name: 'English',
         files: [
           'en/common.json',
+          'en/voting.json',
           'en/ranch.json',
           'en/auth.json',
           'en/validation.json',
@@ -633,6 +645,7 @@ export default defineNuxtConfig({
           'en/timeline_digest.json',
           'en/translation.json',
           'en/equipment.json',
+          'en/facility_booking.json',
           'en/friends.json',
           'en/contact.json',
           'en/announcement.json',
@@ -705,6 +718,7 @@ export default defineNuxtConfig({
         name: '中文（简体）',
         files: [
           'zh/common.json',
+          'zh/voting.json',
           'zh/ranch.json',
           'zh/auth.json',
           'zh/validation.json',
@@ -720,6 +734,7 @@ export default defineNuxtConfig({
           'zh/timeline_digest.json',
           'zh/translation.json',
           'zh/equipment.json',
+          'zh/facility_booking.json',
           'zh/friends.json',
           'zh/contact.json',
           'zh/announcement.json',
@@ -792,6 +807,7 @@ export default defineNuxtConfig({
         name: '한국어',
         files: [
           'ko/common.json',
+          'ko/voting.json',
           'ko/ranch.json',
           'ko/auth.json',
           'ko/validation.json',
@@ -807,6 +823,7 @@ export default defineNuxtConfig({
           'ko/timeline_digest.json',
           'ko/translation.json',
           'ko/equipment.json',
+          'ko/facility_booking.json',
           'ko/friends.json',
           'ko/contact.json',
           'ko/announcement.json',
@@ -879,6 +896,7 @@ export default defineNuxtConfig({
         name: 'Español',
         files: [
           'es/common.json',
+          'es/voting.json',
           'es/ranch.json',
           'es/auth.json',
           'es/validation.json',
@@ -894,6 +912,7 @@ export default defineNuxtConfig({
           'es/timeline_digest.json',
           'es/translation.json',
           'es/equipment.json',
+          'es/facility_booking.json',
           'es/friends.json',
           'es/contact.json',
           'es/announcement.json',
@@ -966,6 +985,7 @@ export default defineNuxtConfig({
         name: 'Deutsch',
         files: [
           'de/common.json',
+          'de/voting.json',
           'de/ranch.json',
           'de/auth.json',
           'de/validation.json',
@@ -981,6 +1001,7 @@ export default defineNuxtConfig({
           'de/timeline_digest.json',
           'de/translation.json',
           'de/equipment.json',
+          'de/facility_booking.json',
           'de/friends.json',
           'de/contact.json',
           'de/announcement.json',
@@ -1132,6 +1153,8 @@ export default defineNuxtConfig({
         'marked',
         'zod',
         'vee-validate',
+        // 請求画面の初回表示中に Stripe の遅延依存を検出して再読み込みしないようにする。
+        '@stripe/stripe-js',
       ],
     },
   },

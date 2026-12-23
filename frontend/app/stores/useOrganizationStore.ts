@@ -21,12 +21,18 @@ export const useOrganizationStore = defineStore('organization', {
     myOrganizations: [] as MyOrganization[],
     loading: false,
     fetchRequestId: 0,
+    /**
+     * 最新の取得の失敗。成功・clear で null に戻る。どの経路（fetchMyOrganizations・
+     * fetchMyOrganizationsWithResult）の取得でも更新し、失敗で一覧が空になった理由を
+     * 一覧の利用者（管理メニュー等）が共有できるようにする（CMP-260902-1016 AC-10 Codex7 P2-a）。
+     */
+    lastFetchError: null as unknown,
   }),
 
   getters: {
     organizationCount: (state): number => state.myOrganizations.length,
     adminOrganizations: (state): MyOrganization[] =>
-      state.myOrganizations.filter(o => o.role === 'ADMIN' || o.role === 'SYSTEM_ADMIN'),
+      state.myOrganizations.filter(o => o.role === 'ADMIN'),
   },
 
   actions: {
@@ -48,11 +54,17 @@ export const useOrganizationStore = defineStore('organization', {
         try {
           const api = useApi()
           const response = await api<{ data: MyOrganization[] }>('/api/v1/me/organizations')
-          if (requestId === this.fetchRequestId) this.myOrganizations = response.data
+          if (requestId === this.fetchRequestId) {
+            this.myOrganizations = response.data
+            this.lastFetchError = null
+          }
           return { ok: true }
         }
         catch (error) {
-          if (requestId === this.fetchRequestId) this.myOrganizations = []
+          if (requestId === this.fetchRequestId) {
+            this.myOrganizations = []
+            this.lastFetchError = error
+          }
           return { ok: false, error }
         }
         finally {
@@ -71,6 +83,7 @@ export const useOrganizationStore = defineStore('organization', {
       inFlightByStore.delete(this)
       this.myOrganizations = []
       this.loading = false
+      this.lastFetchError = null
     },
   },
 })

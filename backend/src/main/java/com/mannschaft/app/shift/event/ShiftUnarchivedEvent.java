@@ -9,7 +9,7 @@ import lombok.Getter;
  *
  * <ul>
  *   <li>{@code ShiftUnarchivedToTodoReopenListener}: アーカイブで取り消した ToDo を OPEN に戻す</li>
- *   <li>{@code ShiftBudgetConsumptionRecordListener#onShiftUnarchived}: 予算消化を計上し直す</li>
+ *   <li>予算消化には解除と同じ業務TXで別途確実配信の公開要求を発行する。</li>
  * </ul>
  *
  * <p>公開通知は出さない（マスター裁定）。通知の購読者は {@link ShiftPublishedEvent} だけを購読するので、

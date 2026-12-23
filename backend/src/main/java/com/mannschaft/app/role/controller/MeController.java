@@ -2,6 +2,7 @@ package com.mannschaft.app.role.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.visibility.MembershipBatchQueryService;
 import com.mannschaft.app.common.visibility.ScopeKey;
@@ -56,6 +57,8 @@ public class MeController {
     private final OrganizationQueryService organizationQueryService;
     private final AccessControlService accessControlService;
     private final MembershipBatchQueryService membershipBatchQueryService;
+    /** CMP-261124-0159 PR-ALIC-BE: 非公開チームの親チーム上限（在籍の無いロールだけのチームを一覧に出さない）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 自分が所属するチーム一覧を取得する。
@@ -94,6 +97,11 @@ public class MeController {
             // membership.joinedAt を優先（user_role.createdAt があっても上書きする）。
             joinedAtByTeamId.put(e.getKey(), e.getValue());
         }
+        // CMP-261124-0159 PR-ALIC-BE（F00 §20.2 規則 9）: user_roles だけが残ったチーム（在籍を失った元管理者・GUEST）も列挙して
+        // いたため、非公開チームの名前・人数・管理者の旗（canManageArchive）を返していた。親チーム上限を越えるチームを一括で 1 回判定し
+        // （区分 (b)。母集団の user_roles は在籍を保証しないため SYSTEM_ADMIN も免除しない。docs/security/03 §3.6）、一覧から外す。
+        // 公開側のチーム・在籍のある正式メンバー以上のチームは従来どおり（判定は非公開チーム 1 本＋在籍資格の一括取得だけ）。
+        teamIds.removeAll(scopeContentAccessGate.findTeamIdsBeyondContentCapWithoutExemption(userId, teamIds));
 
         // 親組織をバルク解決する（F01.2.1 §9.2 #7）。1 チームが複数の組織に同時加盟し得るため、
         // ACTIVE な全親組織を代表親組織（§9.3）の規則順（最初に成立した加盟 → organization_id 昇順）で取得する。
@@ -110,8 +118,7 @@ public class MeController {
             teamScopes.add(new ScopeKey("TEAM", teamId));
         }
         var roleSnapshot = membershipBatchQueryService.snapshotForUser(userId, teamScopes, Set.of());
-        // SYSTEM_ADMIN の snapshot はスコープロールを持たないため、既に取得した本人の
-        // user_roles を使う。checkAdminOrAbove と同じ ACTIVE 利用者・対象割当・ADMIN/DEPUTY 判定。
+        // アーカイブ可否は、既に取得した本人の user_roles を使う。checkAdminOrAbove と同じ ACTIVE 利用者・対象割当・ADMIN/DEPUTY 判定。
         // ロールマスタと利用者状態は一覧全体で最大1回ずつ解決し、チームごとのSQLを増やさない。
         Set<Long> archiveManageableTeamIds = new LinkedHashSet<>();
         if (!teamRoles.isEmpty() && userRoleRepository.isActiveUser(userId)) {
@@ -147,9 +154,8 @@ public class MeController {
             if (!includeArchived && team.archivedAt() != null) {
                 continue;
             }
-            String roleName = roleSnapshot.isSystemAdmin()
-                    ? "SYSTEM_ADMIN"
-                    : roleSnapshot.roleByScope().get(new ScopeKey("TEAM", teamId));
+            // 表示ロールは実ロールのみ（運営ロールは返さない。戦役 Z-A PR5）。
+            String roleName = roleSnapshot.roleByScope().get(new ScopeKey("TEAM", teamId));
             if (roleName == null) {
                 roleName = "MEMBER";
             }
@@ -227,7 +233,7 @@ public class MeController {
         }
         var roleSnapshot = membershipBatchQueryService.snapshotForUser(userId, orgScopes, Set.of());
         // snapshotの直接割当は利用者状態を遮断しないため、従来の単件解決と同じ条件を一度だけ判定する。
-        boolean canResolveRole = roleSnapshot.isSystemAdmin() || userRoleRepository.isActiveUser(userId);
+        boolean canResolveRole = userRoleRepository.isActiveUser(userId);
         Map<Long, Integer> memberCountByOrgId =
                 accessControlService.countActiveDistinctMembersByScopes("ORGANIZATION", orgIds);
 
@@ -240,8 +246,9 @@ public class MeController {
             if (!includeArchived && org.archivedAt() != null) {
                 continue;
             }
-            String roleName = roleSnapshot.isSystemAdmin() ? "SYSTEM_ADMIN"
-                    : canResolveRole ? roleSnapshot.roleByScope().get(new ScopeKey("ORGANIZATION", orgId)) : null;
+            // 表示ロールは実ロールのみ（運営ロールは返さない。戦役 Z-A PR5）。
+            String roleName = canResolveRole
+                    ? roleSnapshot.roleByScope().get(new ScopeKey("ORGANIZATION", orgId)) : null;
             if (roleName == null) {
                 roleName = "MEMBER";
             }

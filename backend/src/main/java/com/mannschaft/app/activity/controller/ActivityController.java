@@ -51,6 +51,8 @@ public class ActivityController {
     private final com.mannschaft.app.common.activityschedule.ActivityScheduleFacade activitySchedules;
     private final com.mannschaft.app.common.activityschedule.ActivityMutationFacade activityMutations;
     private final com.mannschaft.app.common.activityschedule.ActivityScheduleCreationFacade activityCreation;
+    /** 添付の検証（重複 400・他スコープ 403）。tx の外で先に当てる（CMP-261201-2347 A4-5、F06.4 §添付ファイルの検証）。 */
+    private final com.mannschaft.app.activity.service.ActivityAttachmentService activityAttachments;
 
 
     /**
@@ -115,8 +117,10 @@ public class ActivityController {
             @RequestParam("scope_type") String scopeType,
             @RequestParam("scope_id") Long scopeId,
             @Valid @RequestBody CreateActivityRequest request) {
+        ActivityScopeType scope = ActivityScopeType.valueOf(scopeType);
+        activityAttachments.requireAttachableForCreate(scope, scopeId, request.getFileIds(), SecurityUtils.getCurrentUserId());
         ActivityRecordResponse response = activityCreation.create(
-                ActivityScopeType.valueOf(scopeType), scopeId, SecurityUtils.getCurrentUserId(), request);
+                scope, scopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -175,6 +179,7 @@ public class ActivityController {
     public ResponseEntity<ApiResponse<ActivityRecordResponse>> updateActivity(
             @PathVariable Long id,
             @Valid @RequestBody UpdateActivityRequest request) {
+        activityAttachments.requireAttachableForUpdate(id, request.getFileIds(), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(activityMutations.update(id, SecurityUtils.getCurrentUserId(), request)));
     }
 

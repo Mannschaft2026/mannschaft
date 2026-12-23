@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260924-0012",
+  "scope": "db-only",
+  "implementation": {
+    "pr": 4540,
+    "sha": "1ddfe10712cc2b0a6c7dc94aa9895621d7bd94a3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "設計書が同一スキーマと定める4組（content_reports／report_actions／direct_mail_logs／direct_mail_recipients と各archive）の列存在ガードがテストにある",
+      "tests": [
+        {
+          "name": "FlywayFromScratchMigrationTest（cmp0012_archive の列存在ガード）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実 MySQL で V262.20261118004157 が適用済みで、4組の archive 表の列が本体と一致する（archive 側だけの archived_at は可）",
+      "tests": [
+        {
+          "name": "information_schema による実スキーマ確認",
+          "evidence": "docs/evidence/CMP-260924-0012/mysql-migration-applied.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44216981866
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4540"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260924-0012/mysql-migration-applied.md"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "db-only",
+      "reason": "画面・API に触れない DB だけの変更で、探索する導線が無い"
+    }
+  },
+  "regressions": []
+}

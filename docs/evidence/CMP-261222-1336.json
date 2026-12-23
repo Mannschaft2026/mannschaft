@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261222-1336",
+  "scope": "app",
+  "implementation": {
+    "pr": 6132,
+    "sha": "ed53dc5435d7346231d5a216dc1ca011f85fca46"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "中身を見られない者（非所属者・他チームの部長・チームロールの無い SYSTEM_ADMIN・在籍の無いゲスト）のアップロード URL 発行・作成は、存在しないフォルダと status・code・message まで同一の 404 FILE_SHARING_001 で拒否され、shared_files・版・使用量・ACL が変わらない",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT チームのフォルダ: アップロード URL の発行・ファイルの作成",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1（佐藤さん・サッカー部の部長・SYSTEM_ADMIN の URL 発行・作成）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "中身を見られない者の版の追加・名前変更・移動（移動元）・削除は、存在しないファイルと同一の 404 FILE_SHARING_002 で拒否され、版・current_version・名前・folder_id・deleted_at・使用量が変わらない",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT チームのフォルダ: 版の追加・名前変更・移動・削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1（ファイル起点の拒否と DB 不変）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他チームのフォルダへの移動（持ち込み・持ち出し）は、移動先が存在しないフォルダと同一の 404 FILE_SHARING_001 で拒否され、folder_id が変わらない",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT 移動: 自分の部のファイルを他チームのフォルダへ移す（持ち込み）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1（持ち込み・持ち出し）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "中身は見られるが権限の無い者（MANAGE_FILES の無い MEMBER・サポーター）の書き込みは、既存の 400 FILE_SHARING_015 で拒否され、DB が変わらない",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT 各操作の 400 FILE_SHARING_015",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "SharedFileWritePermissionTest 判定の分岐（サポーター・MEMBER の MANAGE_FILES 有無）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFileWritePermissionTest.java"
+        },
+        {
+          "name": "実機 結果1・結果2 U7〜U11（山田さん・サポーター）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "ADMIN・DEPUTY_ADMIN・MANAGE_FILES を持つ MEMBER は、従来どおり URL 発行・作成・版の追加・名前変更・移動・削除ができる",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT 部長・副部長・MANAGE_FILES を持つ部員は 201／200／204",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1・結果2 U1〜U6",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "他人の個人フォルダ・ファイルへの書き込みは、存在しない ID と同一の 404 で拒否され、所有者本人は書ける",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT 個人フォルダ（部員の個人フォルダ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1（山田さんの個人フォルダ）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "組織のフォルダで、組織に所属しない者は不在と同一の 404、MANAGE_FILES の無い組織メンバーは 400 FILE_SHARING_015、組織の ADMIN は書ける",
+      "tests": [
+        {
+          "name": "SharedFileWriteAuthzIT 組織のフォルダ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1（地域クラブ）",
+          "evidence": "docs/evidence/CMP-261222-1336-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "判定は SharedFolderAccessGuard#authorizeFileWrite の 1 か所に置き、各入口（URL 発行・作成・名前変更・移動の移動元／移動先・削除・版の追加）が正しい秘匿コードで判定を通り、拒否時に保存・ACL・使用量に触れない",
+      "tests": [
+        {
+          "name": "SharedFileWritePermissionTest 各入口の判定と拒否時の無変更",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFileWritePermissionTest.java"
+        },
+        {
+          "name": "SharedFileServiceTest・SharedFileVersionServiceTest（判定部品を通る前提への調整）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileServiceTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51003476940
+    },
+    {
+      "runId": 51003476934
+    },
+    {
+      "runId": 51003476925
+    },
+    {
+      "runId": 51003477001
+    },
+    {
+      "runId": 51003476932
+    },
+    {
+      "runId": 51003477063
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6132"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1336-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1336-exploratory.md"
+    }
+  },
+  "regressions": []
+}

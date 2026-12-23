@@ -6,7 +6,6 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const severityMap: Record<string, string> = {
-  SYSTEM_ADMIN: 'danger',
   ADMIN: 'warn',
   DEPUTY_ADMIN: 'info',
   MEMBER: 'success',
@@ -23,5 +22,5 @@ const label = computed(() => getLabel(props.role))
 </script>
 
 <template>
-  <Tag :value="label" :severity="severity" />
+  <Tag class="whitespace-nowrap" :value="label" :severity="severity" />
 </template>

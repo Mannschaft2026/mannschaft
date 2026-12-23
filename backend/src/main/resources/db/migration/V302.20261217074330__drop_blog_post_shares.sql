@@ -1,0 +1,15 @@
+-- CMP-261216-1649（掲載申請モデル PR2b「共有の撤去」。親 CMP-261206-2032）: 旧共有の表 blog_post_shares を撤去する。
+-- 共有 API（POST /users/me/blog/posts/{id}/share・DELETE …/shares/{shareId}）は同じ PR で撤去した。
+-- 掲載先への掲載は掲載申請（blog_post_publication_requests。V301）に移行済み（CMP-261207-0834）。
+-- この表を読む処理は無く（共有は利用者に何の効果も出していなかった。CMP-261205-1554）、本番は構築前なので、
+-- 既存の行は退避せずに消す（殿の御裁可 Q2）。
+--
+-- 【戻せない】MySQL の DDL は暗黙にコミットされ、Flyway の取引でも戻せない。行のデータも戻らない。
+-- 表を復旧するときは、この版を書き換えず、新しい版で作り直す。基準は DROP 直前の実スキーマである
+-- baseline の B276.20261201041636__baseline.sql の CREATE TABLE `blog_post_shares`（2309 行付近）とする。
+-- 初出の V6.007 は基準にしない（後の V62.006・V62.008・V62.010 で外したチーム・組織・利用者への外部キーまで戻ってしまう）。
+--
+-- IF EXISTS は付けない。表が無いという食い違いを黙って通さず、migrate を失敗させる（先例 V218.20260919101733。
+-- FlywayBlogPostSharesDropMigrationTest の AC-60c-2 が固定している）。
+-- この表を参照する外部キーは無い。子の側の fk_bps_post・索引・CHECK（chk_blog_share_scope）は表と一緒に消える。
+DROP TABLE blog_post_shares;

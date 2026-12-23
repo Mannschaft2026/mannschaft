@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
+import { authenticatedFixtureUserId } from '../fixtures/protected-user-identity'
 import { waitForHydration } from '../helpers/wait'
 
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://localhost:8080'
@@ -33,9 +34,9 @@ function mysql(statement: string, batch = false): string {
   }).trim()
 }
 
-function seedReservation(): void {
+function seedReservation(userId: number): void {
   mysql(
-    `SET @viewer = (SELECT id FROM users WHERE email = '${TARGET_USER.email}' LIMIT 1); SET @org = (SELECT id FROM organizations ORDER BY id LIMIT 1); INSERT INTO advertiser_accounts (scope_type, scope_id, status, company_name, contact_email, billing_method, credit_limit, created_at, updated_at) VALUES ('ORGANIZATION', @org, 'ACTIVE', '${COMPANY}', 'cmp0042@test.mannschaft.local', 'STRIPE', 100000, UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @advertiser = LAST_INSERT_ID(); INSERT INTO ad_campaigns (advertiser_account_id, name, status, pricing_model, daily_budget, start_date, end_date, unit_price_snapshot, created_at, updated_at) VALUES (@advertiser, '${TITLE}', 'DRAFT', 'CPM', 3000, UTC_DATE() - INTERVAL 1 DAY, UTC_DATE() + INTERVAL 30 DAY, 500, UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @operational_campaign = LAST_INSERT_ID(); INSERT INTO ads (campaign_id, title, image_url, destination_url, placement, width, height, alt_text, status, created_at, updated_at) VALUES (@operational_campaign, '${TITLE}', NULL, '${API_BASE_URL}/dashboard?cmp0042=${RUN_TAG}', 'DASHBOARD_TILE', 300, 250, '${TITLE}', 'ACTIVE', UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @creative = LAST_INSERT_ID(); INSERT INTO ad_messaging_campaigns (id, advertiser_account_id, scope_type, scope_id, name, status, total_budget_yen, consumed_budget_yen, starts_at, ends_at, scheduled_timezone, moderation_status, created_by_user_id, created_at, updated_at) VALUES (UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), @advertiser, 'ORGANIZATION', @org, '${TITLE}', 'DELIVERING', 100000, 0, UTC_TIMESTAMP() - INTERVAL 1 DAY, UTC_TIMESTAMP() + INTERVAL 7 DAY, 'Asia/Tokyo', 'APPROVED', @viewer, UTC_TIMESTAMP(), UTC_TIMESTAMP()); INSERT INTO ad_messaging_campaign_channels (id, campaign_id, channel_type, locale, body_markdown, banner_creative_id, placement, created_at, updated_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), 'BANNER', 'ja', '${TITLE}', @creative, 'DASHBOARD_TILE', UTC_TIMESTAMP(), UTC_TIMESTAMP()); INSERT INTO ad_banner_deliveries (id, campaign_id, user_id, ad_impression_id, served_at, clicked_at, month_key, created_at) VALUES (UUID_TO_BIN('${DELIVERY_ID}'), UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), @viewer, NULL, NULL, NULL, DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m'), UTC_TIMESTAMP() - INTERVAL 14 DAY + INTERVAL 1 HOUR);`,
+    `SET @viewer = ${userId}; SET @org = (SELECT id FROM organizations ORDER BY id LIMIT 1); INSERT INTO advertiser_accounts (scope_type, scope_id, status, company_name, contact_email, billing_method, credit_limit, created_at, updated_at) VALUES ('ORGANIZATION', @org, 'ACTIVE', '${COMPANY}', 'cmp0042@test.mannschaft.local', 'STRIPE', 100000, UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @advertiser = LAST_INSERT_ID(); INSERT INTO ad_campaigns (advertiser_account_id, name, status, pricing_model, daily_budget, start_date, end_date, unit_price_snapshot, created_at, updated_at) VALUES (@advertiser, '${TITLE}', 'DRAFT', 'CPM', 3000, UTC_DATE() - INTERVAL 1 DAY, UTC_DATE() + INTERVAL 30 DAY, 500, UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @operational_campaign = LAST_INSERT_ID(); INSERT INTO ads (campaign_id, title, image_url, destination_url, placement, width, height, alt_text, status, created_at, updated_at) VALUES (@operational_campaign, '${TITLE}', NULL, '${API_BASE_URL}/dashboard?cmp0042=${RUN_TAG}', 'DASHBOARD_TILE', 300, 250, '${TITLE}', 'ACTIVE', UTC_TIMESTAMP(), UTC_TIMESTAMP()); SET @creative = LAST_INSERT_ID(); INSERT INTO ad_messaging_campaigns (id, advertiser_account_id, scope_type, scope_id, name, status, total_budget_yen, consumed_budget_yen, starts_at, ends_at, scheduled_timezone, moderation_status, created_by_user_id, created_at, updated_at) VALUES (UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), @advertiser, 'ORGANIZATION', @org, '${TITLE}', 'DELIVERING', 100000, 0, UTC_TIMESTAMP() - INTERVAL 1 DAY, UTC_TIMESTAMP() + INTERVAL 7 DAY, 'Asia/Tokyo', 'APPROVED', @viewer, UTC_TIMESTAMP(), UTC_TIMESTAMP()); INSERT INTO ad_messaging_campaign_channels (id, campaign_id, channel_type, locale, body_markdown, banner_creative_id, placement, created_at, updated_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), 'BANNER', 'ja', '${TITLE}', @creative, 'DASHBOARD_TILE', UTC_TIMESTAMP(), UTC_TIMESTAMP()); INSERT INTO ad_banner_deliveries (id, campaign_id, user_id, ad_impression_id, served_at, clicked_at, month_key, created_at) VALUES (UUID_TO_BIN('${DELIVERY_ID}'), UUID_TO_BIN('${MESSAGING_CAMPAIGN_ID}'), @viewer, NULL, NULL, NULL, DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m'), UTC_TIMESTAMP() - INTERVAL 14 DAY + INTERVAL 1 HOUR);`,
   )
 }
 
@@ -69,9 +70,10 @@ test.describe('CMP-260910-0042: Spotlight UTC配信・計測の実機導線', ()
   test.setTimeout(180_000)
   let seeded = false
 
-  test.beforeAll(() => {
+  test.beforeAll(async () => {
+    const userId = await authenticatedFixtureUserId(`${API_BASE_URL}/api/v1`, TARGET_USER)
     seeded = true
-    seedReservation()
+    seedReservation(userId)
   })
 
   test.afterAll(() => {

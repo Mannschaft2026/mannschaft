@@ -62,6 +62,7 @@ updates:
   - **経緯**: 2026-05-26 の初回スキャンでは high 11 件（moderate 14・low 1・total 26）が存在したため、段階導入方針に従い当初は警告のみ（`continue-on-error: true`）で導入した。その後 Nuxt 系の更新で high が全て解消され、2026-06-02 に `continue-on-error` を削除してブロッキング化した
   - **現状（2026-06-13）**: high/critical のみならず moderate も含め `npm audit` は **0 件**。`--audit-level` を `critical` 等へ安易に緩めて症状を隠すことは引き続き禁止
 - 既知の誤検知・修正不可能な transitive 依存は `package.json` の `overrides` で管理し、理由をコメントで残す（audit の個別除外は現在ゼロ。§4.3）
+- **overrides: svgo 配下の css-select / css-what（2026-12-22、CMP-261223-0714）**: 経路 nuxt → @nuxt/vite-builder → cssnano → cssnano-preset-default → postcss-svgo → svgo@4.1.0 → css-select@6.0.0 → domutils@3.2.2 に domutils の high advisory（GHSA-42h4-gpjh-8xhf / qx47-vpjg-465w / f3vc-4w2g-4762 / 5pwf-qwq7-cwxj / pvqx-4ghw-x6gp / 67qx-9g9r-35qr、範囲 <=4.0.2）と css-what（<8.1.0）の moderate が公開された。domutils 4.x は domhandler 6 を要求し css-select 6 の宣言範囲（domutils ^3.2.2）の外のため、`overrides` の `svgo` 配下で css-select を ^7.0.0（domutils ^4.0.2・css-what ^8 を宣言）、css-what を ^8.1.0 に上げ、domutils 4.1.2 を解決させた。svgo 本体は 4.1.0 のまま（ビルド時の CSS 圧縮のみで使用）。免除（`EXEMPT_ADVISORY_URLS`）は追加していない。上流の svgo が css-select 7 に追従したら本 override を撤去する。
 - Dependabot と役割が重複するが、audit は「（脆弱性解消後は）CI を落とす門番」、Dependabot は「更新 PR の自動生成」と位置づけ、両輪で運用する
 
 ### 4.1. 初回スキャン結果（2026-05-26）→ 全件解消済み（2026-06-13）
@@ -154,6 +155,22 @@ Webhook の URL は Zod 4 により前後の空白と ASCII tab/CR/LF を除い�
 正規 `npm ci` / `npm ls`、全体 lint と8GBヒープの型検査、実 `useForm` 7件と監査関連の Node 回帰27件を確認した。実監査では Zod・旧 adapter・happy-dom の finding は消失したが、当初はnode-forgeの例外期限切れで監査ゲートが赤だった。node-forge の例外は後に撤去した（§4.3）。全量 Vitest の fixture 補完再試行と既存 SSR の5件 skip を含む検証記録は `docs/task-list.md` の CMP-261024-0528 に記載する。
 
 解除条件は、公式の安定版 adapter が修正済み Zod 4 と互換であり、初期値/default/reset・非同期検証・送信出力・エラーの契約試験と実機確認を通過すること。その時にこの互換層を撤去する。版指定や単体試験だけで出荷済みとは扱わず、正規 `npm ci`、`npm ls`、実監査、lint/typecheck、既存フォームの回帰と実機試験の結果を別途記録する。監査例外の追加や閾値緩和は行わない。
+
+### 4.8. Nitro/MLLY の限定モジュール解決補正（2026-11-12）
+
+Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が `fileURLToPath` の native 逆slashと正規化済みidを直接比較し、主entry/公開subpathの一致を見失う。また MLLY 1.8.2 の `lookupNodeModuleSubpath` は対象fileに近い入れ子manifestを読み、Vue の root exports から正式な `./server-renderer` を逆引きできない。この2点だけを `frontend/scripts/patch-nitro-module-resolution.mjs` で補正する。Nitroは返却pathを既存の `normalize` へ通し、MLLYはparse済みのdir/nameでroot package.jsonを読む（CJS/ESM双方）。非公開 `vue/server-renderer/index.mjs` を公開したり、exportsの制限を迂回したりしない。
+
+| 対象（版） | 公式配布物SHA256 | 補正後SHA256 |
+|---|---|---|
+| nitropack 2.13.4 `dist/rollup/index.mjs` | `847ad3149fd532c8241293de7d8d08b1b181fe2ddc4793f1b1add59c4ad5a5ae` | `fad016c0a5be7bbf31874aee444272e02807ceab06107c942cfe7f61aee743aa` |
+| mlly 1.8.2 `dist/index.cjs` | `5eff0719b8c589ec720f013928a4b61063077b6220e5babc6133d81febf8d901` | `280232f73546025e6cb314bd618b0b0798e883fa78a0cffd7d129c62cd4cd0c1` |
+| mlly 1.8.2 `dist/index.mjs` | `170c8b21a62adf2803ad08305b5b7d1c0ad1c45db35136f5ffaa4572bf961656` | `a828dca32ee48caad4a6fe14c4d699ddbb5e305cc99e777d25ceef6030963612` |
+
+正規npm ci（Node 22.23.2/npm 10.9.8）のintegrity検証を通った対象bytesからSHAを採取し、lockは変更しない。3対象を固定版・全byteSHA・唯一一致置換・補正後SHAで限定し、同一適用済みbytesだけ冪等とする。所有frontendの実dirを起点とし、任意path引数・symlinkを拒否する。全対象を事前検証し、未知版/bytesが1つでもあれば全無書込。途中write失敗や書込後SHA不一致は非0となり、postinstallの `&& nuxt prepare` へ進まない。既存DevTools補正の後に実行し、Docker依存stageのCOPYと既存FE CIのNode回帰試験にも接続する。依存版・lock・SSR/CSP/auth・監査閾値/例外は変更しない。
+
+回帰は実MLLYのCJS/ESM公開APIでroot exports逆引き・公開guessの同一実file・主entry・非公開subpath拒否を検査する。Nitroは実配布物のtryResolveを切り出し、Windowsの実native pathと正規化済みidの一致を検査する。Linux上の逆slash合成境界試験は実Windows試験と区別する。固定bytesの唯一置換/冪等と、最終対象の未知bytes・後段版不一致・linkでの先行対象無書込も検査する。代表条件 `node/import/production` の単体回帰は実builderの全条件やbuild完走の証明ではない。標準SSR production build終端、実BE/FE/DBを使う権限横断UI、実機後のfresh3、独立検分とCIは別途必要で、単体GREENだけでは戦役完了としない（CMP-261112-0158）。
+
+解除条件は公式の安定版Nitro/MLLYが両原因を解消し、公開API回帰とWindows標準SSR production build・実機・CIを通ること。その時にhelper/test・postinstall挿入・Docker COPYを除去し、CIの試験列挙を更新する。版やSHAの検査を緩めて更新を通す運用は行わない。
 
 ## 5. 脆弱性対応フロー
 

@@ -56,6 +56,10 @@
 | トースト通知 | `useNotification()` | `useToast()` の直接呼び出し |
 | ページネーション状態 | `usePagination()`（未実装なら作って共通化） | `page`, `rows`, `totalRecords` を各ページで個別管理 |
 
+### スコープ管理者向け `/admin/*` 画面を新設したら管理メニューへ載せる **【必須】**（CMP-260902-1016）
+
+チーム・組織の管理者（ADMIN / DEPUTY_ADMIN）が使う `app/pages/admin/` 配下の画面を新設したら、`composables/useScopeAdminMenuItems.ts` の `getScopeAdminMenuItems` に項目を足す（設定ハブとサイドバーの両方に出る。TeamSidebar / OrganizationSidebar に `/admin/*` の絶対パスを直書きしない）。載せない画面（運営専用・スコープ外・別の入口を持つ画面）は、`tests/unit/guards/fixtures/admin-menu-page-exclusions.json` へ**理由付き**で載せる。どちらにも無いと番人 `admin-menu-coverage-guard.spec.ts` が CI で赤になる。共通定義を変えたら、その実行結果のスナップショット `tests/unit/guards/scope-admin-menu-items.json` を `SCOPE_ADMIN_MENU_SNAPSHOT_REGENERATE=1 npx vitest run tests/unit/guards/scope-admin-menu-items-snapshot.spec.ts` で再生成してコミットする（BE の到達性の番人 `SidebarModuleReachabilityIT` がサイドバーの `...adminItems('<key>')` をこの JSON で解決する。不一致は同 spec が赤）。可視判定は `isSidebarItemVisible`（`composables/useSidebarItemVisibility.ts`）を通し、画面側で権限・モジュールの判定を組み直さない。遷移先が数値スコープ ID を要るときは、所属一覧から解決する（slug を `scopeId` に流さない）。ルートの識別子は slug 一致を先に、無ければ数値 ID の文字列として所属一覧の `id` と照合する（`useMyScopeNumericId`。`/teams/42/admin/settings` でも項目が消えない）。`/admin/*` 画面は `useScopeStore().current` で操作対象を決めるため、リンクを出す部品は `useAlignedScopeNumericId` を使い、current を部品のスコープへ揃えたうえで、current が「部品のスコープの種別＋数値 ID」と一致している間だけ `/admin/*` 項目を出す（`alignedNumericScopeId`。current への書き込みは破棄後・別団体のルートへ移った後には行わない）。所属一覧の取得失敗は通知だけで項目を消さず、再試行できるエラーとして箇所ごとに出す（サイドバーは `useSidebarAdminMenuScope` の `loadError`・`retry` を BaseSidebar の `notices` 枠の `DashboardErrorState` に渡す）。エラー状態は部品自身の取得結果ではなく、所属一覧ストア（`useTeamStore` / `useOrganizationStore`）の最新の取得成否 `lastFetchError` から導く（`useMyScopeNumericId` の `loadError`。どの経路の取得でも更新され、古い応答はストアの世代で捨てる）＝別経路の再取得の失敗で項目が消えればエラーが出て、別経路で復旧すればエラーも消える。部分取得エラー（モジュール・所属一覧）は箇所ごとに別の `DashboardErrorState` で出し、403・404 でも再試行できるよう `:show-retry="true"` を明示する（既定判定は 403・404 で再試行を隠す）。リンクは対象スコープを `?scope=teams|organizations&scopeId=<数値 ID>` で運び（共通定義が付ける。新しいタブは共有 localStorage から別タブの団体を復元するため、リンクの側で対象を決める）、遷移先ページは `definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })` を指定する（ミドルウェアはクエリのスコープの所属・ロールを確かめ、その遷移が確定したときだけ current を揃える。応答待ちに別の画面へ移ったら古い応答は捨てる。遷移の世代は named middleware の中で読まず、先頭のグローバルミドルウェア `00.admin-navigation-generation.global.ts` が遷移の先頭で `to` ごとに刻んだもの（`utils/navigationGeneration.ts` の `navigationSupersededChecker`）を使う＝動的 import 待ちの間に始まった後発の遷移を取り違えない。値なし・空文字のクエリや共通定義に無いページは拒否する。afterEach の登録は自分の遷移の終わりか他の遷移の正常確定でだけ解除する。current がクエリと一致していても登録し、確定時に照合して揃え、表示中は同期 watcher で current をクエリのスコープに保つ。アプリ初期化完了後の同じ画面のままのスコープ変更で所属取得に失敗したら、fatal にせず遷移を中断して入力を残し、再試行を促すトーストを出す（ルートミドルウェアは `onBeforeRouteUpdate` より先に走るため）。初回表示（Nuxt が app:created で同じ URL へ force の replace をする＝`nuxtApp.isHydrating` 中、または遷移元が `START_LOCATION`）は同じ画面に見えても 503 にする。クエリの配列形式（単要素を含む）は不正として拒否し、画面でスコープを読むときは `route.query.scope` / `scopeId` を独自に解釈せず共通パーサー `parseAdminScopeQuery` の結果（または揃えた current）を使う（番人 `tests/unit/pages/admin/vendors-scope-query.spec.ts`）。所属一覧の role がスコープ内ロール以外（SYSTEM_ADMIN 表示を含む）なら、権限 API も呼ばず部外者と同じく拒否する＝`useAdminScopeAccessCheck`。根拠 `docs/security/03_role_authority_model.md` §3.6。番人 `tests/unit/middleware/admin-scope-query.spec.ts`）。`key: adminScopePageKey`（`composables/useAdminScopePageKey.ts`）は current の種別＋ID ごとにページを作り直すためのもので、画面ごとに `scopeId` だけを監視して読み直す実装に頼らない（種別だけ変わると旧団体の表示のまま新団体へ保存できる。番人 `tests/unit/pages/admin/admin-scope-page-key.spec.ts`）。作り直しで入力が失われるため、未保存の確認を持つ `/admin/*` 画面は `useAdminScopeUnsavedGuard`（`composables/useAdminScopeUnsavedGuard.ts`）で離脱とスコープ変更（`changesAdminScopeQuery(to, from)` が true）の両方を確認する。Nuxt の自動インポートの `onBeforeRouteLeave` / `onBeforeRouteUpdate` はどちらも `beforeEach` に登録され併用すると同じ確認が 2 回出るため、画面で直接使わず vue-router 本体を明示 import した同 composable を通す（番人 `tests/unit/composables/useAdminScopeUnsavedGuard.spec.ts`）。i18n キーは 6 言語に入れる（`admin-menu-locale-parity.spec.ts`）。
+
 ### 範囲外・未公開機能への導線は共通部品を通す **【必須】**（CMP-261201-2347 A4-2）
 
 先行リリースの閉鎖表（`constants/extendedScopeRoutes.generated.ts`）や機能別キー（`GATE_ROUTE_MAP`）の対象へ向く可能性があるリンク・タブ・カード・ナビ項目は、次の共通部品を通して出し分ける。閉鎖中・閉鎖状態が未取得（取得失敗を含む）・機能別キーが OFF の先には導線を出さない（押すと閉鎖表示・ダッシュボードへ戻される導線を作らない）。
@@ -65,6 +69,8 @@
 | 単独のリンク | `<GuardedLink :to>`（`NuxtLink` のラッパ。不可ならリンクごと描かない） | 範囲外へ向く `<NuxtLink>` の直書き |
 | 配列で並べる導線・囲み要素ごと消す場合 | `useRouteAvailability().filterAvailable(items, getPath)` / `isRouteAvailable(to)` | `matchGateKey`・`matchesExtendedScopeClosure`・`useFeatureFlagStore().isEnabled` を画面で組み合わせる判定 |
 | リンク以外の範囲外要素（ボタン・取得処理） | `useExtendedScopeOpen()`（閉鎖状態が `open` のときだけ `true`） | `closureState` の直接参照 |
+
+**LP（公開の紹介面: `/`・`/product`・`/use-cases/*`）は閉鎖中も範囲外の項目を隠さず、工事中の札（`<UnderConstructionBadge>`）を付けて押せなくする（`a[href]`・`button` を出さず `<div aria-disabled="true">` 等で描く。対象表は `utils/lpUnderConstruction.ts`）。アプリ内の画面は従来どおり隠す**（CMP-261201-2347 A4-5）。
 
 `matchGateKey` を直接使ってよいのは定義元 `constants/featureGates.ts` だけ（番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。閉鎖状態は起動時プラグイン `plugins/extended-scope-closure.ts` が SSR・クライアントの両方で取る。詳細は `docs/features/early_release/README.md` の「A4-2」節。
 
@@ -123,7 +129,7 @@
 
 ### 現状と未整備の点
 
-- `nuxt.config.ts` は SSR を全体で有効にしたままで、`ssr: false` を指定しているのは `/activities/**` と未公開機能のパスだけである。ログイン後の画面は、サーバが枠だけを返し、中身をブラウザ側で描いている。設定でページ種別ごとの描画方式を明示することは未実施（設計は `docs/refactoring/proposals/` の提案 P6 で行う。台帳 CMP-261117-1026）
+- `nuxt.config.ts` は SSR を有効にし、`/activities/**` など一部の経路に `ssr: false` を指定する。チームの請求設定は Nitro で閉鎖状態と旧 slug のリダイレクトを判定し、ブラウザ側で描画する（CMP-261221-0954）。ページ種別ごとの全体方針は `docs/refactoring/proposals/` の提案 P6 で扱う（台帳 CMP-261117-1026）
 - 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
 
@@ -623,6 +629,31 @@ date.toLocaleDateString(locale.value, { weekday: 'short' })
 | 範囲の区切りを画面で出す必要がある場合 | i18n キー（例: `emergency_closure.label.range_separator`）。直書きしない |
 
 足りない書式は画面に自前実装せず、共通側（`utils/localDate.ts` の純関数 + `useDatetime` の薄いラッパ）に足す。
+
+### 日本語の直書きを増やさない番人
+
+`tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts` が、`app/` 配下の全 `.vue` の日本語直書きを数え、`vue-hardcoded-japanese-baseline.json`（1ファイル1行、template と script は別の列）と比べる。**増えたら赤、減ったのに基準値を下げていなくても赤**。基準値に無いファイルは0件とみなすので、新しい画面に直書きは入れられない。画面ごとの直書き検査を新たに作らない。
+
+| 項目 | 基準 |
+|---|---|
+| 数える単位 | 仮名・漢字を含むテキストノード、静的属性、文字列リテラル、テンプレートリテラルをそれぞれ1箇所とする。行数ではない |
+| template | 本文、属性（`label` / `placeholder` / `aria-label` 等の種類を問わない）、`{{ }}` とディレクティブの式の中の文字列 |
+| script | トースト・選択肢・確認文言・例外の文言など、すべての文字列。文言を template から script へ移しても増加として出る |
+| 数えない | コメント、`<style>`、`console.*` と `captureQuiet` の引数（開発者向けログ）、`handleApiError` の第2引数（報告用の context。画面に出る第3引数は数える）、「・」「〜」など記号だけの文字列 |
+| 正当な日本語 | `vue-hardcoded-japanese-allowlist.json` に、ファイル・文字列・理由を1件ずつ載せる（例: 言語の自称「日本語」）。未翻訳の文言は載せない。使われなくなった行は赤 |
+| 対象外 | `.ts`（composable・utils 等）の文言。`$t()` を使う規則は同じなので、レビューで見る |
+
+- **赤（増えた）**: 表示された行の文言をロケールファイルへ移す。基準値を手で上げない。
+- **赤（減った）**: 次を実行し、基準値の差分を同じ PR に含める。この更新は下げるだけで、増えた分は取り込まない。
+
+```bash
+HARDCODED_JA_BASELINE_LOWER=1 npx vitest run tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts
+```
+
+- 基準値の JSON が main と競合したら、main の版を採ってから上のコマンドを実行し直す。
+- 同じ `.vue` の直書きを複数の PR で並行して減らさない。同じ件数だけ減らすと基準値の行が競合せずに両方入り、main で赤になる（この番人は merge queue では走らない）。赤になったら上のコマンドで下げる。
+- `.vue` を改名・移動したときだけ、基準値の行のパスを手で書き換える（件数は変えない）。
+- 件数が同じままの文言の差し替え（1つ消して1つ足す）は検出できない。レビューで見る。
 
 ### i18n ファイル追加時のガードレール
 

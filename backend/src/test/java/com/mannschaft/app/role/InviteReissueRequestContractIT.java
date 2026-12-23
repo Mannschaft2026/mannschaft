@@ -146,7 +146,7 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requesterDisplayName")).isEqualTo(a.requesterName());
         assertThat(JsonPath.<String>read(json, "$.data.content[0].roleName")).isEqualTo("MEMBER");
         assertThat(JsonPath.<String>read(json, "$.data.content[0].requestedAt")).isNotBlank();
-        String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, a.requester());
+        String email = new com.mannschaft.app.auth.entity.UserEmailConverter().convertToEntityAttribute(jdbc.queryForObject("SELECT email_ciphertext FROM users WHERE id = ?", String.class, a.requester()));
         String hash = (String) fx.pendingRow(a.requester()).get("token_hash");
         assertThat(json).doesNotContain(email).doesNotContain(hash).doesNotContain(other.pendingId().toString())
                 .doesNotContain("tokenHash").doesNotContain("email");
@@ -174,6 +174,10 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
     void othersAreForbidden(String type, String role) throws Exception {
         ReissueFixtures.Case c = fx.reissueRequested(type);
         Long actor = "OUTSIDER".equals(role) ? user() : actorWithRole(c.scope(), role, ReissueFixtures.priority(role));
+        if ("DEPUTY_ADMIN".equals(role) || "MEMBER".equals(role)) {
+            // 在籍のある DEPUTY・MEMBER として、親チーム上限ではなく招待権限の判定で拒否されることを見る（PR-ALIC-BE）
+            fx.seat(c.scope(), actor);
+        }
 
         list(c, actor, "").andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
         reissue(c, actor).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
@@ -811,6 +815,7 @@ class InviteReissueRequestContractIT extends InviteAcceptanceItSupport {
     void scopeAggregateDependsOnPermission(String type) throws Exception {
         ReissueFixtures.Case c = fx.reissueRequested(type);
         Long plainDeputy = actorWithRole(c.scope(), "DEPUTY_ADMIN", 3);
+        fx.seat(c.scope(), plainDeputy);
         Long inviter = fx.deputyWithInviteMembers(c.scope());
 
         Map<String, Object> admin = scopeAggregate(c, c.admin(), 3);

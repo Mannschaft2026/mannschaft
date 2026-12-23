@@ -1,11 +1,11 @@
-type RoleName = 'SYSTEM_ADMIN' | 'ADMIN' | 'DEPUTY_ADMIN' | 'MEMBER' | 'SUPPORTER' | 'GUEST'
+type RoleName = 'ADMIN' | 'DEPUTY_ADMIN' | 'MEMBER' | 'SUPPORTER' | 'GUEST'
 
 interface EffectivePermissions {
   roleName: RoleName
   permissions: string[]
   /**
    * 対象スコープの ADMIN 割当があるか（BE の AccessControlService.isAdmin と同じ判定）。
-   * roleName は SYSTEM_ADMIN を優先して返すため、SYSTEM_ADMIN との兼任者は roleName だけでは判定できない。
+   * roleName は対象スコープの実ロール（運営ロールは返らない）。
    * 旧 BE は返さない（undefined）。
    */
   scopeAdmin?: boolean
@@ -15,6 +15,8 @@ interface EffectivePermissions {
    * SYSTEM_ADMIN 兼任者は scopeAdmin=true でも false。旧 BE は返さない（undefined）。
    */
   canGrantAdminOnlyPermissions?: boolean
+  /** 作成 API と同じ、対象スコープの投票セッション作成可否。旧 BE では省略される。 */
+  canCreateVoteSession?: boolean
   /**
    * 対象スコープの ADMIN または DEPUTY_ADMIN か（BE の AccessControlService#isAdminOrAbove）。
    * SYSTEM_ADMIN 単独は false、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は true。旧 BE は返さない（undefined）。
@@ -33,6 +35,7 @@ export function useRoleAccess(
   const roleName = ref<RoleName | null>(null)
   const scopeAdminFromApi = ref<boolean | null>(null)
   const canGrantFromApi = ref<boolean | null>(null)
+  const voteCreationAccess = shallowRef<{ scopeId: string; allowed: boolean } | null>(null)
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
   const loading = ref(false)
   /**
@@ -93,6 +96,10 @@ export function useRoleAccess(
         roleResolved.value = true
         roleLoadFailed.value = false
         canGrantFromApi.value = response.data.canGrantAdminOnlyPermissions ?? null
+        voteCreationAccess.value = {
+          scopeId: requestedId,
+          allowed: response.data.canCreateVoteSession ?? isScopeAdmin.value,
+        }
         scopeAdminOrDeputyFromApi.value = response.data.scopeAdminOrDeputy ?? null
       }
       result = { ok: true }
@@ -106,6 +113,7 @@ export function useRoleAccess(
         roleResolved.value = true
         roleLoadFailed.value = true
         canGrantFromApi.value = null
+        voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
       }
       result = { ok: false, error }
@@ -124,13 +132,13 @@ export function useRoleAccess(
   }
 
   const isAdmin = computed(() =>
-    roleName.value === 'ADMIN' || roleName.value === 'SYSTEM_ADMIN',
+    roleName.value === 'ADMIN',
   )
 
   /**
    * 対象スコープの ADMIN 割当があるか。スコープ ADMIN 専用の画面・操作の出し分けに使う
-   * （BE が対象スコープの ADMIN 割当で 403 を返す操作）。isAdmin は SYSTEM_ADMIN も含むため使わない。
-   * scopeAdmin を返さない旧 BE では roleName === 'ADMIN' で代用する（SYSTEM_ADMIN は不可）。
+   * （BE が対象スコープの ADMIN 割当で 403 を返す操作）。
+   * scopeAdmin を返さない旧 BE では roleName === 'ADMIN' で代用する。
    */
   const isScopeAdmin = computed(() =>
     scopeAdminFromApi.value ?? roleName.value === 'ADMIN',
@@ -138,11 +146,16 @@ export function useRoleAccess(
 
   /**
    * ADMIN 専用権限を含む権限グループを操作できるか（BE の checkScopeAdminOnly と同じ結果を BE が返す）。
-   * 返さない旧 BE では roleName === 'ADMIN'（SYSTEM_ADMIN は roleName が SYSTEM_ADMIN になるため不可）で代用する。
+   * 返さない旧 BE では roleName === 'ADMIN' で代用する。
    */
   const canGrantAdminOnlyPermissions = computed(() =>
     canGrantFromApi.value ?? roleName.value === 'ADMIN',
   )
+
+  const canCreateVoteSession = computed(() => {
+    const access = voteCreationAccess.value
+    return !loading.value && access !== null && access.scopeId === resolvedId.value && access.allowed
+  })
 
   const isAdminOrDeputy = computed(() =>
     isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
@@ -179,6 +192,7 @@ export function useRoleAccess(
     permissions.value = []
     scopeAdminFromApi.value = null
     canGrantFromApi.value = null
+    voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
@@ -206,6 +220,7 @@ export function useRoleAccess(
     isAdmin,
     isScopeAdmin,
     canGrantAdminOnlyPermissions,
+    canCreateVoteSession,
     canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     canManageScope,

@@ -26,6 +26,9 @@ public record UncountedShiftListResponse(
     /** 時給が未設定（または 0 以下）のため追加できない。 */
     public static final String REASON_HOURLY_RATE_MISSING = "HOURLY_RATE_MISSING";
 
+    /** 勤務者が組織を離脱している（登録時の所属検査で必ず拒否される）ため追加できない。 */
+    public static final String REASON_USER_NOT_MEMBER = "USER_NOT_MEMBER";
+
     /**
      * 未計上勤務の1件。
      *
@@ -37,7 +40,8 @@ public record UncountedShiftListResponse(
      * @param hours             時間の初期値（BUDGET_ADMIN のみ）
      * @param hourlyRate        勤務日に有効な時給の初期値（BUDGET_ADMIN のみ。未設定は null）
      * @param addAvailable      締め後追加（ADD）できるか（BUDGET_ADMIN で時給が設定済み）
-     * @param unavailableReason 追加できない理由コード（BUDGET_ADMIN で時給未設定なら HOURLY_RATE_MISSING）
+     * @param unavailableReason 追加できない理由コード（BUDGET_ADMIN のみ。勤務者が組織を離脱していれば USER_NOT_MEMBER、
+     *                          時給未設定なら HOURLY_RATE_MISSING）
      */
     public record UncountedShiftItem(
             @JsonProperty("slot_id") Long slotId,
@@ -55,17 +59,20 @@ public record UncountedShiftListResponse(
     /**
      * 応答に変換する。
      *
-     * @param budgetAdmin 閲覧者が組織 BUDGET_ADMIN か（偽なら初期値を伏せ、追加不可にする）
+     * @param budgetAdmin    閲覧者が組織 BUDGET_ADMIN か（偽なら初期値を伏せ、追加不可にする）
+     * @param addableWorkers 組織に在籍する勤務者（BUDGET_ADMIN のとき。含まれない勤務者は追加不可）
      */
     public static UncountedShiftListResponse from(List<ShiftBudgetUncountedShiftService.UncountedShift> shifts,
-                                                  long revision, boolean budgetAdmin) {
+                                                  long revision, boolean budgetAdmin,
+                                                  java.util.Set<Long> addableWorkers) {
         return new UncountedShiftListResponse(shifts.stream()
                 .map(s -> budgetAdmin ? s : s.withoutInitialValues())
                 .map(s -> {
+                    boolean notMember = budgetAdmin && !addableWorkers.contains(s.userId());
                     boolean rateMissing = budgetAdmin && s.hourlyRate() == null;
+                    String reason = notMember ? REASON_USER_NOT_MEMBER : rateMissing ? REASON_HOURLY_RATE_MISSING : null;
                     return new UncountedShiftItem(s.slotId(), s.userId(), s.workDate(), s.scheduleId(), s.scheduleId(),
-                            s.hours(), s.hourlyRate(), budgetAdmin && !rateMissing,
-                            rateMissing ? REASON_HOURLY_RATE_MISSING : null);
+                            s.hours(), s.hourlyRate(), budgetAdmin && reason == null, reason);
                 })
                 .toList(), revision);
     }

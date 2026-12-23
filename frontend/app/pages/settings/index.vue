@@ -5,6 +5,8 @@ definePageMeta({
 
 const { t } = useI18n()
 const { filterAvailable } = useRouteAvailability()
+// LINE 連携は範囲外（先行リリース A4-5 T4）。閉鎖・未取得・取得失敗では連携の説明に LINE を出さない。
+const scopeOpen = useExtendedScopeOpen()
 
 interface SettingsHubItem {
   label: string
@@ -78,7 +80,9 @@ const allIndividualItems = computed<SettingsHubItem[]>(() => [
   {
     // linked-accounts.vue 自身が使うキー。
     label: t('settings.linked_accounts.page_title'),
-    description: t('settings.hub.linkedAccounts.description'),
+    description: scopeOpen.value
+      ? t('settings.hub.linkedAccounts.description')
+      : t('settings.hub.linkedAccounts.descriptionOauthOnly'),
     icon: 'pi pi-link',
     to: '/settings/linked-accounts',
   },

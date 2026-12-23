@@ -553,14 +553,16 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
 
     private Long insertUser(String label) {
         String email = "c1137-" + label + "-" + key + "@example.com";
-        em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+        em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, online_visibility, "
                         + "dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, "
                         + "follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:e, 'C1137', 'テスト', 'C1137 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                        + "VALUES (:e, :emailLookup, 'C1137', 'テスト', 'C1137 テスト', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("e", email).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :e")
-                .setParameter("e", email).getSingleResult()).longValue();
+                .setParameter("e", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
+                .executeUpdate();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

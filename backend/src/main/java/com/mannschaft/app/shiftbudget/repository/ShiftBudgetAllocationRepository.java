@@ -191,6 +191,11 @@ public interface ShiftBudgetAllocationRepository
     int incrementConsumedAmount(@Param("allocationId") Long allocationId,
                                 @Param("delta") BigDecimal delta);
 
+    /** 呼び出し側がロック済みの割当を、直接 UPDATE 後に永続化コンテキストを経由せず再読する。 */
+    @Query(value = "SELECT consumed_amount FROM shift_budget_allocations WHERE id = :allocationId FOR UPDATE",
+            nativeQuery = true)
+    Optional<BigDecimal> readLockedConsumedAmount(@Param("allocationId") Long allocationId);
+
     /**
      * {@code consumed_amount} をアトミックに減算する。
      *

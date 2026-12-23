@@ -385,6 +385,14 @@ class RepositoryLedgerTest(unittest.TestCase):
                "直した行は台帳から消すこと（再生成: " + scl.REGEN + "）\n")
         self.assertEqual((new, stale), ([], []), msg + "\n".join(scl.describe(new, stale)))
 
+    def test_チャットのSTOMP宛先は誤検出として台帳に載せない(self):
+        # STOMP の宛先（/topic/... /app/...）は画面遷移ではない。`/villages/...` だけの基底文字列にすると誤検出になるので、
+        # 宛先は完全な文字列で書く（陣 A4-5 T8・AC-1i）。誤検出を台帳で吸収する形に戻さない。
+        files = {f for f, _ in scl.read_ledger(scl.LEDGER)}
+        self.assertNotIn("composables/chat/useChatWebSocket.ts", files)
+        src = open(os.path.join(scl.deps.FE, "composables/chat/useChatWebSocket.ts"), encoding="utf-8").read()
+        self.assertNotIn("const base = `/villages/", src)
+
 
 if __name__ == "__main__":
     unittest.main()

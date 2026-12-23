@@ -782,4 +782,9 @@ public class MatchService {
     public java.util.Set<Long> findOwningTeamIdsBeyondContentCap(Long userId, java.util.Collection<Long> teamIds) {
         return matchAccessService.findTeamIdsBeyondContentCap(userId, teamIds);
     }
+
+    /** 閲覧者が親チーム上限を越えるか（区分 (b)。{@link MatchAccessService#isBeyondTeamContentCap} へ委譲。CMP-261124-0159 PR-ALIC-BE）。 */
+    public boolean isViewerBeyondTeamContentCap(Long userId, Long teamId) {
+        return matchAccessService.isBeyondTeamContentCap(userId, teamId);
+    }
 }

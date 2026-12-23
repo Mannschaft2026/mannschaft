@@ -219,6 +219,7 @@ public abstract class ShiftBudgetCmp2152RealDbTestBase extends AbstractMySqlInte
                 .currency("JPY")
                 .status(status)
                 .recordedAt(LocalDateTime.of(2026, 6, 1, 9, 0))
+                .workDate(LocalDate.of(2026, 6, 1))
                 .build()).getId();
     }
 

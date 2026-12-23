@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261207-0834",
+  "scope": "app",
+  "implementation": {
+    "pr": 5905,
+    "sha": "ffb6b9de553bab0ef9df0a4f0a6c418225cbd31a",
+    "note": "sha は実装 PR #5905 の head。main 上の squash commit は caf55ad8b3。head の赤は Frontend CI の Install と Smoke E2E の 2 つで、どちらも #5705（A4-2 T3・CMP-261201-2347）以降の main の赤に巻き込まれたもの（#5905 は BE だけの変更で、落ちたのは FE のテスト）。#5920（CMP-261217-0858）で直ったので baseFailureWaivers で宣言する",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 49872222075,
+        "baseEvidenceRunIds": [49870559302, 49858334144],
+        "fixPr": 5920,
+        "reason": "Frontend — CI の Unit test (vitest) で tests/unit/pages/settings-index-calendar-sync-link.spec.ts（設定ハブ Google Calendar 連携導線）だけが落ちた。同じテストが同じ時間帯に main の push run 49870559302（819c1b3723）と別 PR #5912 の run 49858334144 でも落ちている。原因は #5705 の導線の出し分けの前提を単体テストが欠いていたことで、#5905 は FE を変えていない。#5920 で修正済み"
+      },
+      {
+        "check": "Smoke E2E (F15.4 + F22.1 + 拡大予定)",
+        "failedRunId": 49872221975,
+        "baseEvidenceRunIds": [49858334134, 49848633655],
+        "fixPr": 5920,
+        "reason": "Frontend — E2E の Run smoke E2E で F22.1-11（容量カードの通常遷移と警告 Dialog のプラン導線）だけが落ちた（122 passed / 1 failed）。同じテストが同じ時間帯に別 PR #5912 の run 49858334134 と別ブランチの run 49848633655 でも同じく落ちている。原因は #5705 の閉鎖キーのモックをスモーク E2E が欠いていたことで、#5905 は FE を変えていない。#5920 で修正済み"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "申請 API: 仕様 F06.1 の判定順どおりに申請でき、匿名名義 CMS_012・有料 CUSTOM CMS_031・PENDING の重複 CMS_032（並行でも 500 にしない）で拒否し、申請先の門（役割不足 403・他テナント 404）を守る",
+      "tests": [
+        { "name": "BlogPublicationRequestApplyIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationRequestApplyIT.java" },
+        { "name": "BlogPublicationScopeParamIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationScopeParamIT.java" },
+        { "name": "BlogPublicationConcurrencyIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationConcurrencyIT.java" },
+        { "name": "実機 API F1（申請・通知・役割横断・他テナント 404）", "evidence": "docs/evidence/CMP-261207-0834-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "審査 API: 承認・却下・取消・取り下げが状態遷移表どおりで、表に無い遷移 409 CMS_008、承認 version 不一致 409、役割不足 403、他テナント 404 CMS_033。承認で写しの行を作り、再申請の承認は同じ行を差し替える。承認不要 ON は即掲載。予約は写しの無い初回の掲載だけで既存の写しがある承認では 400、申請者が脱退済みなら 409 CMS_034 で PENDING のまま。スコープ管理者の自己申請・自己承認は可",
+      "tests": [
+        { "name": "BlogPublicationRequestReviewIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationRequestReviewIT.java" },
+        { "name": "BlogPublicationScheduleIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationScheduleIT.java" },
+        { "name": "BlogPublicationVisibilityDiffIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationVisibilityDiffIT.java" },
+        { "name": "BlogPublicationWithdrawIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationWithdrawIT.java" },
+        { "name": "PublicationRequestTransitionsTest", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/PublicationRequestTransitionsTest.java" },
+        { "name": "実機 API F2・F3（承認・写し・自己申請・脱退）", "evidence": "docs/evidence/CMP-261207-0834-real.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "写しは誰も編集・複製・プレビュー発行できない（書込の封鎖。JPA 経由・ネイティブ経路とも）",
+      "tests": [
+        { "name": "BlogPublicationCopyWriteBlockIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationCopyWriteBlockIT.java" },
+        { "name": "BlogPublicationCopyNativeBlockIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationCopyNativeBlockIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "画像は申請中に固定し、承認で掲載先スコープへ複製して容量に加算する。容量不足・途中失敗では何も残さず、並行する加算を失わない",
+      "tests": [
+        { "name": "BlogPublicationMediaIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationMediaIT.java" },
+        { "name": "StorageQuotaConcurrentUploadIT", "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentUploadIT.java" },
+        { "name": "BlogPostServiceMediaResolutionTest", "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostServiceMediaResolutionTest.java" },
+        { "name": "実機 API・画面（画像の複製・容量・写しの画面表示）", "evidence": "docs/evidence/CMP-261207-0834-real.md" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "元記事の削除（全経路）で写しを同じトランザクションで取り下げ、退会申請の時点で写しの取り下げと申請の取消、退会の確定で申請の applicant_id を NULL にする",
+      "tests": [
+        { "name": "BlogPublicationCascadeIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationCascadeIT.java" },
+        { "name": "BlogPublicationCascadeNonTxIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationCascadeNonTxIT.java" },
+        { "name": "BlogPublicationWithdrawalCascadeIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationWithdrawalCascadeIT.java" },
+        { "name": "実機 API（掲載元の削除・脱退・退会）", "evidence": "docs/evidence/CMP-261207-0834-real.md" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "通知 4 種（申請・即掲載・承認・却下）を、審査できる者と申請者にだけ送り、本人の自己申請・自己承認では本人へ送らない",
+      "tests": [
+        { "name": "BlogPublicationNotificationIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationNotificationIT.java" },
+        { "name": "BlogPublicationNotificationRecipientIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationNotificationRecipientIT.java" },
+        { "name": "NotificationTypeTest", "evidence": "backend/src/test/java/com/mannschaft/app/notification/NotificationTypeTest.java" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "一覧・審査の照合のクエリ数を件数に比例させない",
+      "tests": [
+        { "name": "BlogPublicationQueryCountIT", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationQueryCountIT.java" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "完了条件「子 CMP-261216-1649（共有の撤去。掲載申請モデル PR2b、受け入れ条件 29 本）の完了」を満たす。共有 API の 2 経路・blog_post_shares・共有専用エラーコードを撤去した実装 PR #5973 は 2026-12-17T21:06:09Z にマージ済み（merge commit 6a415b91f9）で、1649 の完了証拠・実機・アリシゼーションはすべて合格。撤去後も本課題の申請先の門の IT（cms.publication.* の全 IT）は期待値を変えずに green（1649 の AC-61c）で、旧共有の IT が持っていた SYSTEM_ADMIN と同時指定の防御分岐は掲載申請側へ移した（1649 の AC-61d・61e）。0834 の受け入れ条件は PR2a 118 本＋PR2b 29 本の計 147 本",
+      "tests": [
+        { "name": "CMP-261216-1649 の完了証拠（AC 29 本・CI・実機・探索）", "evidence": "docs/evidence/CMP-261216-1649.json" },
+        { "name": "CMP-261216-1649 実機E2E 記録", "evidence": "docs/evidence/CMP-261216-1649-real.md" },
+        { "name": "CMP-261216-1649 アリシゼーション記録", "evidence": "docs/evidence/CMP-261216-1649-exploratory.md" },
+        { "name": "BlogPublicationRequestApplyIT（撤去後も green。1649 の AC-61c・61d）", "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationRequestApplyIT.java" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49872221914, "note": "PR #5905: Backend — CI (PR Check) success（Compile & Test・ArchUnit・Test shard 0〜7）" },
+    { "runId": 49872221956, "note": "PR #5905: OpenAPI Drift Check success" },
+    { "runId": 49872222033, "note": "PR #5905: ER Diagram Drift Check success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5905" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0834-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261207-0834-real.md" }
+  },
+  "regressions": []
+}

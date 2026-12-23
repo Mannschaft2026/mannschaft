@@ -1,5 +1,8 @@
 {
   "schedule": {
+    "operation": { "update": "Update schedule", "create": "Create schedule", "detail": "Event details" },
+    "dayEvents": "Events for {date}",
+    "noDayEvents": "No events",
     "form": {
       "createEvent": "Create event",
       "editEvent": "Edit event",

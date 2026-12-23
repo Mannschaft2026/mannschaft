@@ -30,6 +30,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
@@ -305,7 +306,7 @@ public class WorkflowRequestService {
     /**
      * CMP-260909-2152 β2: 連携元（source_type, source_id）単位で申請を 1 件に保ちつつ起票・提出再開する（システム起動用。認可なし）。
      *
-     * <p>1TX・workflow Repository のみ。</p>
+     * <p>独立した 1TX（呼び出し元の TX・コミット後処理に参加しない）・workflow Repository のみ。</p>
      * <ol>
      *   <li>連携元ロック行（UNIQUE(source_type, source_id)）を作成（既存なら同じ行）し FOR UPDATE で握る。
      *       同じ連携元の呼び出しはここで直列化される</li>
@@ -325,7 +326,7 @@ public class WorkflowRequestService {
      * @param fieldValues 起票時の入力値（JSON、null 可）
      * @return 正とした申請
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public WorkflowRequestResponse startOrResumeForSource(String scopeType, Long scopeId, Long templateId,
                                                           String sourceType, Long sourceId,
                                                           String title, String fieldValues) {

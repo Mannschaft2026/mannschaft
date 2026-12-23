@@ -34,6 +34,7 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
     private Long worker2;
     private Long noRateWorker;
     private long[] counted;       // 締めで CONFIRMED（除外）
+    private Long countedLine;     // counted の消化行（締めで CONFIRMED になる原明細）
     private long[] skipped;       // 消化なし（候補・時給1200・8時間）
     private long[] lateRate;      // 6/25 勤務（候補・6/20 改定後の時給1500・3時間）
     private long[] addedAlready;  // 既に ADD 済み（除外）
@@ -74,7 +75,7 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
         otherTeam = publishedSlot(secondTeam, LocalDate.of(2026, 6, 6), LocalTime.of(9, 0), LocalTime.of(17, 0), workerId);
         july = publishedSlot(teamId, LocalDate.of(2026, 7, 1), LocalTime.of(9, 0), LocalTime.of(17, 0), workerId);
 
-        consumption(allocationId, counted[1], workerId, "1200", "4", ShiftBudgetConsumptionStatus.PLANNED);
+        countedLine = consumption(allocationId, counted[1], workerId, "1200", "4", ShiftBudgetConsumptionStatus.PLANNED);
         consumption(allocationId, shared[1], workerId, "1200", "2", ShiftBudgetConsumptionStatus.PLANNED);
         closeJune();
     }
@@ -167,6 +168,24 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
         assertNumber(s, "hourly_rate", "1200");
     }
 
+    // ───────────── 試練64（Codex r4 P2）組織を離脱した勤務者は追加可能として出さない ─────────────
+
+    @Test
+    @DisplayName("試練64 組織を離脱した勤務者の未計上勤務は、追加不可（USER_NOT_MEMBER）として返す（登録時の所属検査と同じ条件）")
+    void 試練64_組織を離脱した勤務者は追加不可() throws Exception {
+        jdbc.update("UPDATE memberships SET left_at = NOW() WHERE user_id = ? AND scope_type = 'ORGANIZATION' "
+                + "AND scope_id = ?", workerId, orgId);
+
+        Map<String, JsonNode> c = candidates();
+        JsonNode left = c.get(key(skipped, workerId));
+        assertThat(left).as("未計上の事実は一覧に残す").isNotNull();
+        assertThat(left.path("add_available").asBoolean()).as("離脱者は追加できない").isFalse();
+        assertThat(left.path("unavailable_reason").asText()).isEqualTo("USER_NOT_MEMBER");
+        JsonNode stay = c.get(key(shared, worker2));
+        assertThat(stay.path("add_available").asBoolean()).as("在籍者はこれまでどおり追加できる").isTrue();
+        assertThat(stay.path("unavailable_reason").isNull() || stay.path("unavailable_reason").isMissingNode()).isTrue();
+    }
+
     // ───────────── 試練40 候補からの ADD（BE） ─────────────
 
     @Test
@@ -190,5 +209,65 @@ class MonthlyCloseUncountedShiftIT extends MonthlyCloseCorrectionTestBase {
         assertThat(last.path("line_kind").asText()).isEqualTo("ADDED");
         assertThat(last.path("slot_id").asLong()).isEqualTo(skipped[1]);
         assertNumber(last, "after_amount", "9600");
+    }
+
+    // ───────────── Codex r6 P1: 取り消した原明細の勤務枠×人は候補に戻る（一覧と ADD は同じ規則） ─────────────
+
+    @Test
+    @DisplayName("試練69 締め済みの原明細を取り消した勤務枠×人は未計上一覧に戻り、一覧の初期値で ADD でき（201）、追加後は一覧から消える")
+    void 試練69_原明細を取り消した勤務は一覧に戻りADDできる() throws Exception {
+        assertThat(candidates()).as("取消前は計上済み").doesNotContainKey(key(counted, workerId));
+
+        String cancelId = data(postCorrection(adminId, allocationId, cancel(countedLine, 0, "勤務取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+
+        JsonNode candidate = candidates().get(key(counted, workerId));
+        assertThat(candidate).as("取消後は未計上の候補").isNotNull();
+        assertThat(candidate.path("add_available").asBoolean()).isTrue();
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.parse(candidate.path("work_date").asText()),
+                candidate.path("slot_id").asLong(), candidate.path("shift_id").asLong(),
+                candidate.path("hours").decimalValue().toPlainString(),
+                candidate.path("hourly_rate").decimalValue().toPlainString(), 1, "取消した勤務を追加し直す"))
+                .andExpect(status().isCreated());
+
+        assertThat(candidates()).as("追加後は一覧から消える").doesNotContainKey(key(counted, workerId));
+        // 追加済みの勤務枠×人に原明細を戻すのは重複（同じ規則で 409）
+        postReversal(adminId, allocationId, cancelId, 2, "原明細を戻す").andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("試練69 取消を取り消して原明細が生きている勤務枠×人は一覧に出ず、ADD も409（一覧と重複検査が一致）")
+    void 試練69_原明細が生きていれば一覧に出ずADDも拒否() throws Exception {
+        String cancelId = data(postCorrection(adminId, allocationId, cancel(countedLine, 0, "勤務取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+        postReversal(adminId, allocationId, cancelId, 1, "取消を戻す").andExpect(status().isCreated());
+
+        assertThat(candidates()).doesNotContainKey(key(counted, workerId));
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 5), counted[1], counted[0], "4", "1200",
+                2, "生きている原明細と重複")).andExpect(status().isConflict());
+    }
+
+    // ───────────── Codex r6 P2: 勤務枠なしのシフト単独指定・負の ID は入力で拒否 ─────────────
+
+    @Test
+    @DisplayName("試練70 slot_id なしで shift_id だけを指定した ADD は400（他組織・不在の ID でも保存しない）")
+    void 試練70_勤務枠なしのシフト単独指定は400() throws Exception {
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 15), null, otherTeam[0], "1", "1200", 0,
+                "勤務枠なしでシフトだけ")).andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 15), null, 987654321L, "1", "1200", 0,
+                "存在しないシフト")).andExpect(status().isBadRequest());
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("試練70 負の slot_id・shift_id・user_id は400（リクエストの入力検査）")
+    void 試練70_負のIDは400() throws Exception {
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 6), skipped[1], -1L, "1", "1200", 0,
+                "負のシフト")).andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 6), -5L, skipped[0], "1", "1200", 0,
+                "負の勤務枠")).andExpect(status().isBadRequest());
+        postCorrection(adminId, allocationId, add(-3L, LocalDate.of(2026, 6, 6), null, null, "1", "1200", 0,
+                "負の勤務者")).andExpect(status().isBadRequest());
+        assertThat(journals(allocationId, SOURCE_CORRECTION)).isEmpty();
     }
 }

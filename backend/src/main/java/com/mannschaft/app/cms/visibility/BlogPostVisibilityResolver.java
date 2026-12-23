@@ -141,7 +141,7 @@ public class BlogPostVisibilityResolver
             MembershipBatchQueryService membershipBatchQueryService,
             VisibilityTemplateEvaluator templateEvaluator,
             VisibilityMetrics visibilityMetrics,
-            @Autowired(required = false) FollowBatchService followBatchService,
+            FollowBatchService followBatchService,
             @Autowired(required = false) AuditLogService auditLogService) {
         super(membershipBatchQueryService, templateEvaluator, visibilityMetrics,
                 followBatchService, auditLogService);
@@ -158,6 +158,17 @@ public class BlogPostVisibilityResolver
     @Override
     protected List<BlogPostVisibilityProjection> loadProjections(Collection<Long> ids) {
         return blogPostRepository.findVisibilityProjectionsByIdIn(ids);
+    }
+
+    /**
+     * 匿名名義（social_profile_id あり）の記事の FOLLOWERS_ONLY は PRIVATE に倒す（CMP-261008-1704 §2.1-3。作者のみ可視）。
+     */
+    @Override
+    protected StandardVisibility adjustLevel(BlogPostVisibilityProjection row, StandardVisibility level) {
+        if (level == StandardVisibility.FOLLOWERS_ONLY && row != null && row.socialProfileId() != null) {
+            return StandardVisibility.PRIVATE;
+        }
+        return level;
     }
 
     @Override

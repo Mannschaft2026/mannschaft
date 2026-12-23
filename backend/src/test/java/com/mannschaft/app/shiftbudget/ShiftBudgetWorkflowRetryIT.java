@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget;
 
+import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetRetryBatchJob;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
@@ -160,6 +161,8 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         configureOverLimitWorkflow(templateId);
         // 消化額キャッシュ 9,000 円（90%）だが確定額 10,050 円 → 訂正後消化額 10,050 円（100.5%）
         Long allocationId = seedAllocation("10000", "9000", "10050");
+        // 訂正後消化額の確定額部分は集計列ではなく生存 CONFIRMED 明細の生合計（F08.7 §6.8）なので、明細も置く
+        seedConsumption(allocationId, 9030L, budgetAdminId, "1000", "10.05", ShiftBudgetConsumptionStatus.CONFIRMED);
         Long eventId = seedFailedEvent(ShiftBudgetFailedEventType.THRESHOLD_ALERT, allocationId,
                 "{\"allocation_id\":" + allocationId + "}");
 
@@ -182,6 +185,8 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         Long templateId = seedWorkflowTemplate(false);
         configureOverLimitWorkflow(templateId);
         Long allocationId = seedAllocation("10000", "9000", "10050");
+        // 訂正後消化額の確定額部分は集計列ではなく生存 CONFIRMED 明細の生合計（F08.7 §6.8）なので、明細も置く
+        seedConsumption(allocationId, 9030L, budgetAdminId, "1000", "10.05", ShiftBudgetConsumptionStatus.CONFIRMED);
         Long eventId = seedFailedEvent(ShiftBudgetFailedEventType.THRESHOLD_ALERT, allocationId,
                 "{\"allocation_id\":" + allocationId + "}");
 

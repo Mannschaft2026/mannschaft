@@ -188,6 +188,46 @@ public class BlogBodyMediaResolver {
     }
 
     /**
+     * カバー画像の R2 キーを署名付き表示 URL へ解決する（CMP-261207-0834 AC-79。本文と同じ二段の関門と ACL 照合）。
+     *
+     * <p>投稿自身のスコープに属し、台帳でその記事に紐づき、CLAIMED の ACL がある {@code blog/} キーだけを署名する。
+     * それ以外（外部 URL・他スコープ・台帳に無い・照会の失敗）は元の値をそのまま返す（fail-closed。署名しない）。</p>
+     *
+     * @param cover     記事のカバー画像（null 可）
+     * @param scopeType 投稿のスコープ種別
+     * @param scopeId   投稿のスコープ ID
+     * @param postId    投稿 ID
+     * @return 署名 URL、または元の値
+     */
+    public String resolveCoverImage(String cover, StorageScopeType scopeType, Long scopeId, Long postId) {
+        if (cover == null || postId == null || !belongsToScope(cover, scopeType, scopeId)) {
+            return cover;
+        }
+        BlogMediaUploadEntity media;
+        try {
+            media = blogMediaUploadRepository.findByS3KeyIn(List.of(cover)).stream()
+                    // 大文字小文字違いの他人のキーを拾わないよう Java 側で厳密に一致させる（resolveBody と同じ防壁）
+                    .filter(entry -> cover.equals(entry.getS3Key()))
+                    .filter(entry -> postId.equals(entry.getBlogPostId()))
+                    .filter(entry -> scopeType.name().equals(entry.getScopeType())
+                            && scopeId.equals(entry.getScopeId()) && entry.getId() != null)
+                    .findFirst().orElse(null);
+        } catch (Exception e) {
+            log.warn("カバー画像: 台帳照合に失敗したため presign を見送る（fail-closed）: scope={}/{}", scopeType, scopeId, e);
+            return cover;
+        }
+        if (media == null) {
+            return cover;
+        }
+        var target = BlogMediaAclTarget.from(media);
+        Map<String, String> urls = storageAccessService.generateDownloadUrlsForList(List.of(
+                new StorageAclDownloadRequest(cover, target.scope(), target.parent(), target.binding())),
+                java.time.Duration.ofMinutes(10));
+        String url = urls == null ? null : urls.get(cover);
+        return url == null || url.isBlank() ? cover : url;
+    }
+
+    /**
      * 関門1: キーが {@code blog/{scopeType}/{scopeId}/...} 配下へ<b>厳密に</b>属するかを判定する。
      *
      * <p>前方一致（{@code startsWith}）ではなく<b>セグメント単位の完全一致</b>で判定する。

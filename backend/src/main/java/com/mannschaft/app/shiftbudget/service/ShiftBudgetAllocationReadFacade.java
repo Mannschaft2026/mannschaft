@@ -27,32 +27,46 @@ public class ShiftBudgetAllocationReadFacade {
 
     private final ShiftBudgetAllocationService allocationService;
     private final ShiftBudgetCorrectionQueryService correctionQueryService;
+    private final ShiftBudgetCorrectionConsistentRead consistentRead;
 
     // 機能・権限の確認は割当サービスの既存の判定（SYSTEM_ADMIN の扱いも既存どおり）をそのまま先に呼ぶ。
     // 判定を複製しない（SYSTEM_ADMIN 短絡の直書きを増やさない。docs/security/03 §3.6）。業務 TX 側の同じ確認も残る。
     public AllocationListResponse list(Long organizationId, int page, int size) {
         allocationService.requireBudgetView(organizationId);
-        AllocationListResponse base = allocationService.listAllocations(organizationId, page, size);
-        List<Long> ids = base.items().stream().map(AllocationResponse::id).toList();
-        Map<Long, ShiftBudgetCorrectionDelta> deltas = correctionQueryService.correctionDeltas(ids);
-        return AllocationListResponse.builder()
-                .items(base.items().stream()
-                        .map(a -> corrected(a, deltas.getOrDefault(a.id(), ShiftBudgetCorrectionDelta.ZERO)))
-                        .toList())
-                .page(base.page())
-                .size(base.size())
-                .total(base.total())
-                .build();
+        // 割当の基準額と訂正差額を同じ時点で整合した値として読む（間に締めと訂正が確定すると「締め前の基準額＋締め後の差額」に
+        // なる。Codex r9 P2）。読む割当は一覧の結果で決まるため、読んだ割当について訂正番号を照合する
+        return consistentRead.read(List.of(), null,
+                () -> allocationService.listAllocations(organizationId, page, size),
+                base -> base.items().stream().map(AllocationResponse::id).toList(),
+                base -> {
+                    List<Long> ids = base.items().stream().map(AllocationResponse::id).toList();
+                    Map<Long, ShiftBudgetCorrectionDelta> deltas = correctionQueryService.correctionDeltas(ids);
+                    return AllocationListResponse.builder()
+                            .items(base.items().stream()
+                                    .map(a -> corrected(a, deltas.getOrDefault(a.id(), ShiftBudgetCorrectionDelta.ZERO)))
+                                    .toList())
+                            .page(base.page())
+                            .size(base.size())
+                            .total(base.total())
+                            .build();
+                });
     }
 
     public AllocationResponse get(Long organizationId, Long allocationId) {
         allocationService.requireBudgetView(organizationId);
-        return withCorrection(allocationService.getAllocation(organizationId, allocationId));
+        return consistentRead.read(List.of(allocationId),
+                () -> withCorrection(allocationService.getAllocation(organizationId, allocationId)));
     }
 
     public AllocationResponse update(Long organizationId, Long allocationId, AllocationUpdateRequest request) {
         allocationService.requireAllocationCreationAccess(organizationId);
-        return withCorrection(allocationService.updateAllocation(organizationId, allocationId, request));
+        // 1回目は更新 TX の結果を基準額にする。訂正番号が揃わなければ（更新の前後で訂正が確定した）、更新済みの割当を
+        // 読取 TX で読み直す（更新は繰り返さない。認可は更新 TX で確認済み）
+        return consistentRead.read(List.of(allocationId),
+                () -> allocationService.updateAllocation(organizationId, allocationId, request),
+                () -> allocationService.readAllocationAfterUpdate(organizationId, allocationId),
+                base -> List.of(base.id()),
+                this::withCorrection);
     }
 
     /**
@@ -73,7 +87,8 @@ public class ShiftBudgetAllocationReadFacade {
      * 金額欄を訂正後の値にし、差額合計を添える（訂正が無くても確定額が消化額を超えない式を適用する）。
      *
      * <p>確定額の基準は生存 CONFIRMED 明細の生合計（端数込み）なので、重ねるのは丸め前の差額。
-     * 予定額部分は消化額キャッシュ（円単位）から、同じ生合計を円に丸めた値を引いて出す（集計列 confirmed_amount は
+     * 予定額部分は消化額キャッシュ（明細ごとに円へ丸めて加減算）から、同じ丸め単位の「生存 CONFIRMED 明細を明細ごとに
+     * 円へ丸めた合計」（割当の読取と同じ TX で集計した内部値）を引いて出す（Codex r5 P1。集計列 confirmed_amount は
      * 使わない。CMP-260910-1558 AC-1: 集計列が 0 のままずれた割当で予定額を水増ししない）。
      * 応答の {@code correction_delta_total} は仕訳ベース（丸め済み）の差額。</p>
      */
@@ -81,8 +96,8 @@ public class ShiftBudgetAllocationReadFacade {
         BigDecimal confirmed = CorrectedAmounts.confirmed(base.confirmedAmount(), delta.exact());
         return base.toBuilder()
                 .confirmedAmount(confirmed)
-                .consumedAmount(CorrectedAmounts.consumedOver(base.consumedAmount(),
-                        CorrectedAmounts.yenOf(base.confirmedAmount()), confirmed))
+                .consumedAmount(CorrectedAmounts.consumedOver(base.consumedAmount(), base.confirmedYenAmount(),
+                        confirmed))
                 .correctionDeltaTotal(delta.posted())
                 .build();
     }

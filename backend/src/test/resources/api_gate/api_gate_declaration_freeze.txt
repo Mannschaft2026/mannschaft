@@ -4,6 +4,7 @@ HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoController|16|16
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoDashboardController|1|1
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoSettingsController|2|2
 HTTP|com.mannschaft.app.actionmemo.controller.ActionMemoTagController|4|4
+HTTP|com.mannschaft.app.activity.controller.ActivityAttachmentController|0|2
 HTTP|com.mannschaft.app.activity.controller.ActivityCommentController|4|4
 HTTP|com.mannschaft.app.activity.controller.ActivityController|11|11
 HTTP|com.mannschaft.app.activity.controller.ActivityPublicController|5|5
@@ -101,7 +102,9 @@ HTTP|com.mannschaft.app.billing.api.BillingPlanChangeCancelController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingPlanChangePaymentActionController|0|1
 HTTP|com.mannschaft.app.billing.api.BillingPlanController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingPriceReconcileAdminController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingReturnController|0|4
+HTTP|com.mannschaft.app.billing.api.BillingScopePriceReconcileController|0|3
 HTTP|com.mannschaft.app.billing.api.PriceRevisionController|0|8
 HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15
@@ -158,11 +161,12 @@ HTTP|com.mannschaft.app.circulation.controller.TeamCirculationDocumentController
 HTTP|com.mannschaft.app.cms.controller.BlogMediaController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogPostController|16|16
 HTTP|com.mannschaft.app.cms.controller.BlogPreviewController|1|1
+HTTP|com.mannschaft.app.cms.controller.BlogPublicationController|5|5
 HTTP|com.mannschaft.app.cms.controller.BlogReactionController|2|2
 HTTP|com.mannschaft.app.cms.controller.BlogScopeSettingsController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogSeriesController|4|4
 HTTP|com.mannschaft.app.cms.controller.BlogTagController|4|4
-HTTP|com.mannschaft.app.cms.controller.PersonalBlogController|13|13
+HTTP|com.mannschaft.app.cms.controller.PersonalBlogController|11|11
 HTTP|com.mannschaft.app.committee.controller.CommitteeController|0|9
 HTTP|com.mannschaft.app.committee.controller.CommitteeDistributionController|0|3
 HTTP|com.mannschaft.app.committee.controller.CommitteeInvitationController|0|5
@@ -344,7 +348,8 @@ HTTP|com.mannschaft.app.moderation.controller.SystemAdminReportController|0|1
 HTTP|com.mannschaft.app.moderation.controller.UserViolationController|0|3
 HTTP|com.mannschaft.app.moderation.controller.YabaiController|0|2
 HTTP|com.mannschaft.app.moderation.person.PersonReportAdminController|0|6
-HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|2
+HTTP|com.mannschaft.app.moderation.person.PersonReportController|0|3
+HTTP|com.mannschaft.app.moderation.person.PlatformPersonReportAdminController|0|3
 HTTP|com.mannschaft.app.moduleevent.controller.SystemAdminModuleEventController|0|2
 HTTP|com.mannschaft.app.navsettings.controller.NavSettingsController|2|2
 HTTP|com.mannschaft.app.navsettings.controller.SystemAdminNavFeaturesController|4|4
@@ -666,7 +671,7 @@ HTTP|com.mannschaft.app.social.controller.SocialProfileController|6|6
 HTTP|com.mannschaft.app.social.controller.TeamFriendIncomingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendPendingFollowController|0|1
 HTTP|com.mannschaft.app.social.controller.TeamFriendsController|4|5
-HTTP|com.mannschaft.app.social.controller.UserFollowController|4|5
+HTTP|com.mannschaft.app.social.controller.UserFollowController|5|6
 HTTP|com.mannschaft.app.succession.controller.DelinquencyEscalationController|0|4
 HTTP|com.mannschaft.app.succession.controller.LegalFilingController|0|6
 HTTP|com.mannschaft.app.succession.controller.SuccessionCovenantController|0|5

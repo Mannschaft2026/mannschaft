@@ -524,9 +524,13 @@ public class BlogPostVisibilityResolver
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService
-                .isFollower(viewerUserId, row.authorUserId());
-            case CUSTOM, FOLLOWERS_ONLY -> false; // 機能側で個別 override
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず可視、
+            // それ以外は一括照会済みの読める作者集合で判定する（§4.6.1。正本は §4.6 の共通テンプレート）
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
+            case CUSTOM -> false; // 機能側で個別 override
         };
     }
 }
@@ -557,7 +561,7 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
 
     protected final MembershipBatchQueryService membershipBatchQueryService;
     protected final VisibilityTemplateEvaluator templateEvaluator;
-    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可）
+    protected final FollowBatchService followBatchService; // 任意（FOLLOWERS_ONLY 不使用なら null 可。個人記事の FOLLOWERS_ONLY を扱う Resolver は必須にする。§4.6.1）
 
     /** 機能側 Repository から実存 Projection を一括取得 (SQL 1) */
     protected abstract List<P> loadProjections(Collection<Long> ids);
@@ -647,8 +651,11 @@ public abstract class AbstractContentVisibilityResolver<V extends Enum<V>, P ext
             case PRIVATE -> Objects.equals(viewerUserId, row.authorUserId());
             case CUSTOM_TEMPLATE -> templateEvaluator.canView(
                 viewerUserId, row.visibilityTemplateId(), row.authorUserId());
-            case FOLLOWERS_ONLY -> followBatchService != null
-                && followBatchService.isFollower(viewerUserId, row.authorUserId());
+            // CMP-261008-1704: 個人記事（scope なし）のみ。作者本人は SPI を通さず PRIVATE と同じ扱い。§4.6.1
+            case FOLLOWERS_ONLY -> row.scopeType() == null && row.scopeId() == null
+                && viewerUserId != null && row.authorUserId() != null
+                && (viewerUserId.equals(row.authorUserId())
+                    || followContext.readableAuthorIds().contains(row.authorUserId()));
             case CUSTOM -> evaluateCustom(row, viewerUserId, snapshot);
         };
     }
@@ -1609,13 +1616,20 @@ public class MembershipBatchQueryService {
         return UserScopeRoleSnapshot.of(direct, parentOrgs, orgMembers);
     }
 
-    /** FOLLOWERS_ONLY 用バッチフォロー判定 */
-    public Set<Long> findFollowedUserIds(Long viewerUserId, Set<Long> targetUserIds) {
-        if (viewerUserId == null || targetUserIds.isEmpty()) return Set.of();
-        return followRepository.findFollowedTargetIds(viewerUserId, targetUserIds);
+    /** FOLLOWERS_ONLY 用バッチフォロー判定（CMP-261008-1704 で一括版に統一） */
+    public Set<Long> findReadableAuthorIds(Long viewerUserId, Collection<Long> authorUserIds) {
+        // viewer→author の USER→USER フォローあり・どちら向きのブロックも無し・両端が有効（ACTIVE かつ deleted_at IS NULL）
+        // viewer null・作者 0 件は照会せず空集合。null の作者は無視。照会はフォロー・ブロック・有効ユーザー各 1 本まで。失敗は伝播。
     }
 }
 ```
+
+#### 4.6.1 FOLLOWERS_ONLY の評価（CMP-261008-1704）
+- 対象は個人記事（`scopeType == null`）だけ。チーム・組織の記事は常に不可視で、SPI も呼ばない。
+- 作者本人（`viewer == author`）は SPI を通さず可視（PRIVATE と同じ扱い）。作者の特例は `visibleByLevel` の FOLLOWERS_ONLY 分岐にだけ置くので、課金軸などの追加軸は AND のまま維持される。
+- SPI は一括（`filterAccessible`）・単票（`decide`）とも 1 回だけ `findReadableAuthorIds` を呼ぶ。対象は「解決後の段が FOLLOWERS_ONLY・個人記事・作者あり・作者が閲覧者でない」行の作者（重複除去）。閲覧者 null・対象 0 件・SPI の Bean なしなら照会せず空集合（fail-closed）。照会の失敗は握りつぶさず伝播する。
+- 匿名名義（`social_profile_id` あり）の記事の FOLLOWERS_ONLY は、機能側の `adjustLevel` で PRIVATE に写す（作者のみ可視）。
+- 実装は `social.visibility.FollowReadabilityQueryImpl`（D-3T の読取側認可境界 `AUTHORIZATION_BOUNDARIES` の 3 件目）。
 
 `UserScopeRoleSnapshot` は値オブジェクト:
 
@@ -3220,15 +3234,16 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
 | `void checkScopeAdminOrAboveContentAccess(Long userId, Long scopeId, String scopeType)` | PR-W3 で新設。中身を返す管理者専用の読み取り用。`AccessControlService#checkAdminOrAbove`（`user_roles` だけで判定）と同一の拒否に、TEAM の非公開チームでは親チーム上限を AND する（在籍を失ってロールだけが残った元管理者は部外者と同一の 403 `COMMON_002`）。PR-Z: 閲覧者本人の読み取りなので区分 (a)（`isBeyondTeamContentCapUnlessSystemAdmin`）を使い、`checkAdminOrAbove` を通過した SYSTEM_ADMIN（管理者ロールの兼任者）には上限を課さない（`isScopeAdminOrAbove` と同じ規則。書き込みの要求では免除しない）。呼び出し元: family（プレゼンス統計）・memberinfo（回答状況）・membership（拠点 QR・会員証一覧・チェックイン履歴・チェックイン統計）・school（開示。SYSTEM_ADMIN は呼び出し前に短絡）。固定: `ScopeContentAccessGateSystemAdminRuleTest`・`FamilyScopeContentAccessMatrixIT`・`MemberinfoScopeContentAccessMatrixIT`・`MembershipScopeContentAccessMatrixIT` |
 | `Set<Long> findScopeAdminOrAboveScopeIds(Long userId, String scopeType)` | CMP-261126-2258。`AccessControlService#findAdminOrAboveScopeIds` への委譲（判定は同一）。複数スコープ横断（ダッシュボード・横断検索）で管理権限の候補を一括で絞る |
 | `boolean isActiveRegularTeamMember(Long userId, Long teamId)` | CMP-261205-2114。**閲覧者ではなく対象者**（カルテの顧客）がチームに在籍する有効な正式メンバーかの照会。既存 `getTeamMembershipStates`（在籍中・在籍のアーカイブなし・`role_kind=MEMBER` または明示の ADMIN / DEPUTY_ADMIN）と `isActiveUser`（未削除かつ ACTIVE。退会猶予中・凍結・アーカイブ済みを除く）への委譲の AND。null は照会せず false。`ChartAccessAuthorizer#requireCustomerInTeam` が使う |
-| `boolean isActiveTeamStaff(Long userId, Long teamId)` | CMP-261206-1753。**閲覧者ではなく対象者**（カルテの担当者）がチームの管理者として在籍する有効な利用者かの照会。条件（在籍中・在籍のアーカイブなし／在籍中の SUPPORTER 種別の行が無い（SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く）／未削除かつ ACTIVE／TEAM の ADMIN / DEPUTY_ADMIN。permission は問わない）の AND。CMP-261207-0105 で条件を `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定。native クエリ 1 本）の 1 か所に移し、本メソッドはそこへ 1 件で委譲する。null は照会せず false。`ChartAccessAuthorizer#requireStaffInTeam` が使う（作成・コピー、更新は null でなければ毎回。CMP-261207-0105） |
+| `boolean isActiveTeamStaff(Long userId, Long teamId)` | CMP-261206-1753。**閲覧者ではなく対象者**（カルテ・施術記録の担当者）がチームの担当者になれる在籍中の有効な利用者かの照会。条件（在籍中・在籍のアーカイブなし／在籍中の SUPPORTER 種別の行が無い（SUPPORTER 種別で明示の ADMIN / DEPUTY_ADMIN ロールを持つ人も除く）／未削除かつ ACTIVE／TEAM の ADMIN / DEPUTY_ADMIN（permission は問わない）**または**削除されていない TEAM の MEMBER 向け権限グループで `SERVE_AS_STAFF` を持つ（CMP-261216-1048。組織のグループ・DEPUTY_ADMIN 向けグループは数えない））の AND。CMP-261207-0105 で条件を `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定。native クエリ 1 本）の 1 か所に移し、本メソッドはそこへ 1 件で委譲する。null は照会せず false。`ChartAccessAuthorizer#requireStaffInTeam` が使う（作成・コピー、更新は null でなければ毎回。CMP-261207-0105） |
 | `List<Long> listActiveTeamStaffIds(Long teamId)` | CMP-261207-0105。カルテの担当者候補（`GET /api/v1/teams/{teamId}/charts/staff-candidates`）。`isActiveTeamStaff` が真の利用者 ID の昇順一覧。在籍者（`listActiveMemberIds`）を `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定。native クエリ 1 本で件数に依らず一定）に 1 回で渡す。`isActiveTeamStaff` も同じ一括判定へ 1 件で委譲するので、条件は 1 か所で結果は完全一致する。null は照会せず空 |
 | `Set<Long> filterActiveTeamStaff(Long teamId, Collection<Long> userIds)` | CMP-261216-1048。施術記録（F07.1）の一括作成で、行ごとの担当者を 1 回で判定する。渡した利用者 ID のうち `isActiveTeamStaff` が真の人の集合。null と重複を除いて `TeamRecipientAccessQuery#findActiveTeamStaff`（一括判定）へ 1 回で委譲し、定義は `isActiveTeamStaff`・`listActiveTeamStaffIds` と共有する（N+1 にしない）。チーム ID が null、利用者 ID が空（null だけを含む）なら照会せず空。施術記録の作成・更新・複製は単件の `isActiveTeamStaff` を使う |
+| `Set<Long> filterActiveMemberKindMembers(Long teamId, Collection<Long> userIds)` | CMP-261216-1048。通知の宛先の在籍確認用。指定した利用者のうち、チームに MEMBER 種別で在籍する有効な人（在籍中・在籍のアーカイブなし・在籍中の SUPPORTER 行なし・未削除かつ ACTIVE。`isActiveTeamStaff` からロール・権限の腕を除いた条件）を返す。`TeamRecipientAccessQuery#findActiveMemberKindMembers`（native クエリ 1 本。在籍条件の SQL 断片は担当者の判定と共有し、`TeamRecipientAccessQueryMembershipParityIT` が同じ状態表で固定する）へ委譲。null・空は照会せず空集合 |
 
 - `checkMembership` の意味は変えない（書き込み・在籍確認の用途があるため）。**読み取り経路**の `checkMembership` / `isMember` 呼び出しを §20.5 の表に従ってこの門へ置き換える。
 - GUEST（user_roles の権限ロール）は在籍（memberships）を持たないため `isMember` で落ちる。
 - 門と Resolver（§20.2）の結果が非公開チームで一致することを等価性の番人（§20.6 `ScopeContentAccessGateEquivalenceTest`）で固定する。
 - 中身を返さない書き込みは不変条件（非公開チームにサポーター・ゲストが在籍しない）で守る。**応答本文で中身を返す書き込み**（作成・更新の応答に一覧・他人の投稿・添付 URL 等を含むもの）は門を通す（精査 S-5）。
-- **D-3T の認可境界（PR-D0・殿の裁定）**: 門は、ドメインがドメインの外の認可（在籍・ロール・チームの公開範囲）を Service 経由で問い合わせる正規の経路であり、**読み取り専用の認可ポート**である。番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は門の 1 クラス（`AUTHORIZATION_BOUNDARIES`。完全修飾名で明示し、ワイルドカードは使わない）を「越境読み取り専用の認可境界」として扱い、門への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける（メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が両方を固定）。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、門の先の role / membership の Repository の読み取りはこれに反しない。門の中まで辿ると、門を呼ぶ全ドメインの `@Transactional` 入口が `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る（PR-D2 #4963 で 73 件）。凍結ストアへの大量追加（負債増・約 30 本の PR が同じストアを触り直列マージになる）と門の native SQL 化（精査 M-2 に反する）は採らない。
+- **D-3T の認可境界（PR-D0・殿の裁定）**: 門は、ドメインがドメインの外の認可（在籍・ロール・チームの公開範囲）を Service 経由で問い合わせる正規の経路であり、**読み取り専用の認可ポート**である。番人 D-3T（`CrossDomainTransactionalTransitiveArchTest`）は `AUTHORIZATION_BOUNDARIES` に完全修飾名で明示した境界（PR-D0 時点は門の 1 クラス。現在は門 2 件と FOLLOWERS_ONLY の SPI `FollowBatchService` の 3 件。CMP-261008-1704。ワイルドカードは使わない）を「越境読み取り専用の認可境界」として扱い、門への呼び出しで展開を止める。ほかの common の中継はこれまでどおり通り抜ける（メタテスト `CrossDomainTransactionalTransitiveGuardConditionTest` が両方を固定）。D-3T の趣旨は書き込みの整合性が他ドメインの Repository に広がらないことで、門の先の role / membership の Repository の読み取りはこれに反しない。門の中まで辿ると、門を呼ぶ全ドメインの `@Transactional` 入口が `UserRoleRepository` / `RoleRepository` / `MembershipRepository` へ届く扱いになり、移行 PR ごとに数十件の見かけの新規違反が出る（PR-D2 #4963 で 73 件）。凍結ストアへの大量追加（負債増・約 30 本の PR が同じストアを触り直列マージになる）と門の native SQL 化（精査 M-2 に反する）は採らない。
 - **門の読み取り専用の番人**（境界を名乗る前提条件）: `ScopeContentAccessGateReadOnlyArchTest` が、(1) 門のクラス・メソッドの `@Transactional` は付かないか `readOnly = true`、(2) 門から推移的に（interface は全実装へ展開して）Repository の `save*` / `delete*` / `flush*` / `@Modifying`、`EntityManager` の `persist` / `merge` / `remove` / `flush` / `lock`、`Query#executeUpdate`、`JdbcTemplate` の更新系へ到達しない、(3) `@Lock`・`FOR UPDATE` / `FOR SHARE` の `@Query`・`LockModeType.PESSIMISTIC_*` を使わない、を機械的に強制する。自己検査 `ScopeContentAccessGateReadOnlyGuardConditionTest` が違反するダミーの門で赤になることを確かめる。門に書き込みが必要になったら境界は名乗れない（境界の定義から見直す）。
 
 #### 20.3.1 通知の読み出し時の除外（精査 S-4）
@@ -3490,9 +3505,33 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | 資格（カテゴリ・自分の資格・資格詳細・証明書 URL・マトリクス・検索・CSV。R-skill-1〜7） | 門 | カテゴリ・自分の資格は既存の `checkRegularMemberOrAbove`（在籍必須）、詳細・証明書は既存の秘匿ゲート（AC-0159-94）、マトリクス・検索・CSV は `SkillViewerAccessGuard` に上限を AND |
 | 本人のポイント残高・履歴（R-loyalty-1・6） | 対象外 | 本人資産（本人が顧客として得たポイント。殿裁定の「本人資産は上限対象外」） |
 | 課金の権利サマリ・ベータ特典・運営の親組織候補（R-billing-1〜3） | 対象外 | 契約・運営の情報でチームの中身ではない |
-| ブログ設定（R-cms-1）・公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
-| 参加申請（R-joinrequest-1・2）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 対象外 | 入口・権限管理（`exempt_direct_calls.txt` の既決どおり） |
+| ブログ設定（R-cms-1） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は「運営の設定値」として対象外に分類したが、入口の `hasAdminOrPermissionInScope` が `user_roles` だけを見ており、在籍を失ってロールだけが残った元管理者に非公開チームの設定を返していた（アリシゼーション ALIC-2）。読み取りは `BlogScopeSettingsAccessGuard#requireScopeManagerForRead` で上限を AND し、越える人は部外者と同じ 404 `CMS_*_NOT_FOUND`。更新（PUT）は従来どおり |
+| 公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
+| 参加申請の一覧（R-joinrequest-1）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は入口・権限管理として対象外に分類したが、いずれも管理者向けに申請者・相手・依頼者（利用者 ID・申請文・表示名）を返す読み取りで、管理者の判定が `user_roles` だけを見ていた（アリシゼーション ALIC-1・2）。上限を AND し、越える人には部外者と同一応答（参加申請は 404 `JOIN_REQUEST_001`、委譲打診・再招待依頼は 403 `COMMON_002`） |
+| 自分の参加申請（R-joinrequest-2） | 対象外 | 入口（申請者は非所属が前提。本人の申請だけを返す） |
 | FAQ 編集画面（R-faq-1） | 対象外（殿の裁定待ち） | 公開ページに載せる FAQ の編集。入口は `@accessGuard.isScopeAdmin`（PR-SA で読み取りの在籍の無いロールを拒否済み） |
+
+**PR-ALIC-BE（アリシゼーションの裏取り。2026-12-17）**: 経路台帳の TEAM の GET を、在籍のある ADMIN・在籍を失って `user_roles` の ADMIN だけが残った元管理者・部外者の 3 人で非公開チームに投げて比べたところ、元管理者だけが 200 を受ける管理者向けの GET が 7 本あった。番人を置いて全 GET を流すと、さらに他メンバーの試合統計（R-match-12・13）・頑張り記録のテンプレート設定（R-effortrecord-1）で元管理者だけが認可を通る経路が見つかった（「対象外」に分類されていた参加申請一覧・ブログ設定・委譲打診・再招待依頼・確認通知の下書き、「門」の回覧統計、「Resolver」のキープ一覧）。分類の誤りは台帳を読むだけでは見つからないため、**台帳の分類に依らず全 GET を実際に呼んで比べる番人** `RoleOnlyAdminTeamGetParityIT`（§20.6）を置いた。新しく上限を付けた入口は docs/security/03 §3.6 に従い SYSTEM_ADMIN も免除しない（区分 (b)。`isBeyondTeamContentCap` / `findTeamIdsBeyondContentCapWithoutExemption`）。書き込みの管理者判定は規則 9 のとおり従来と同一。
+
+| 経路 | 判定 | 実装 |
+|---|---|---|
+| 参加申請の一覧（R-joinrequest-1） | 門 | `JoinRequestService#listForReviewers` の TEAM 分岐で `isBeyondTeamContentCap` を AND。越える人は部外者と同一の 404 `JOIN_REQUEST_001`（申請者・申請文・日時を返さない） |
+| 回覧統計（R-circulation-2） | 門 | 台帳では門だったが、`CirculationService#getStats` は `checkAdminOrAbove`（`user_roles` のみ）だけで守っていた。`isBeyondTeamContentCap` で部外者と同一の 403 `COMMON_002` |
+| ブログ設定（R-cms-1） | 門 | 上表のとおり（読み取りだけ） |
+| 委譲打診（R-role-1） | 門 | `OwnershipTransferOfferController#listPendingTeamOffers` で `isBeyondTeamContentCap` なら 403 `COMMON_002`（Service の `isAdmin` の拒否と同一） |
+| 再招待依頼（R-role-2） | 門 | `InviteReissueRequestService#list` で招待権限の判定の後に `isBeyondTeamContentCap` を AND（403 `COMMON_002`）。再招待・見送り（書き込み）は従来どおり |
+| キープ一覧（R-schedule-15） | 門（Resolver から分類し直し） | 一覧は Resolver を通らず `hasRoleOrAbove`（`user_roles` のロールも数える）だけで守っていた。`ScheduleKeepAccessGuard#requireScopeAccess` で読み取りの要求だけ上限を AND（不在と同じ 404 `KEEP_NOT_FOUND`）。作成・並べ替えは従来どおり。個々のキープは Resolver（`canViewUuid`）が上限を課す |
+| 他メンバーの試合の個人統計・タイムライン（R-match-12・13） | 門（区分 (b) を追加） | 番人が見つけた漏えい。`MatchStatsController#assertCanViewOtherUserStats` の管理者の短絡（`isAdminOrAbove`）に `MatchStatsAggregationService#isViewerBeyondTeamContentCap`（コントローラの構築子は D-5 の凍結キーのため注入済みのサービス経由）を AND。越える人は部外者と同じ 403 `MATCH_010` |
+| 頑張り記録のテンプレートの指標設定（R-effortrecord-1） | 門（区分 (b) を追加） | 番人が見つけた漏えい。`EffortTeamAccessGuard#requireTemplateManagerForRead` で `checkAdminOrAbove` に上限を AND（テンプレートの検索より前。部外者と同じ 403 `COMMON_002`）。更新は従来どおり |
+| 支払い明細 CSV（R-payment-9） | 門（判定順を変えた） | 上限を項目を探すより前に判定する（`TeamPaymentExportController#exportPaymentsCsv`）。元管理者は実在・不在どちらの項目 ID でも部外者と同じ 403 `COMMON_002` で、項目の実在を推測できない（殿の裁定: 存在の手がかりを残さないことを優先）。「不在 ID の応答は公開範囲で変わらない」契約（`PaymentScopeContentAccessMatrixIT#不在IDの応答は公開範囲で変わらない`）は正当な閲覧者（MEMBER 以上）についての契約として保つ。番人の許可リストからは外し、`PaymentScopeContentAccessMatrixIT#元管理者のCSVは実在不在によらず部外者と同一応答` で固定 |
+| 確認通知の下書き（R-notification-8・9） | 門（PR-ALIC2 で対象外から分類し直し。区分 (b)） | 当初は本人が書いた下書きだけを返す本人資産として対象外に据え置き、番人の許可リストに載せたが、入口の `checkAdminOrHasPermissionInScope` が `user_roles` だけを見るため、非公開チームで在籍を失った元管理者は一覧 200（空）・詳細 404、部外者は 403 と応答が食い違い、「以前ロールを持っていた」手がかりになっていた（アリシゼーションの修正後の実機確認）。`TeamConfirmableNotificationDraftController#authorize` で下書きの検索・書き込みより前に `isBeyondTeamContentCap` を判定し、上限を越える人には部外者と同じ 403 `COMMON_002`（§3.6 により SYSTEM_ADMIN も免除しない）。許可リストの 2 行は削除した（縮める一方）。固定: `NotificationScopeContentAccessMatrixIT`（`notification.yaml` の R-notification-8・9 と元管理者の同一応答） |
+| 自分の有効権限（R-team-6） | 対象外（応答をそろえた） | 本人の状態だけを返すが、元管理者に ADMIN と全権限を返して画面が管理者の導線を出していた（ALIC-3）。上限を越えるチームでは部外者と同じ形（`roleName: null`・`permissions: []`・管理者の旗はすべて false）を返す |
+| 所属チーム一覧 `/me/teams`・業務アラート `/admin/business-alerts/summary`（TEAM の経路の外） | 上限で除外 | `user_roles` だけが残ったチームも列挙して、非公開チームの名前・人数・管理者の旗を返していた（ALIC-3）。`findTeamIdsBeyondContentCapWithoutExemption` で一括 1 回判定して外す。業務アラートは外した結果管理チームが残らなければ `@PreAuthorize` で拒否される部外者と同じ 403 `COMMON_002`（合計件数は残ったチームで数え直す） |
+| チームの人数（`metadata.memberCount`・一覧の `memberCount`・`teams.member_count`）とメンバー一覧（R-team-5・R-team-1） | 定義をそろえた | F01.2 02「チーム・組織のヘッダと一覧のメンバー数」は「現役メンバーシップと役職付与の両方」を数えるが、非公開チームでは在籍の無い役職付与（元管理者・GUEST）は規則 9 で部外者と同一のため、**非公開チームでは在籍中の memberships だけ**を数え、一覧にも出さない（ALIC-6。`ScopeMemberCountSql`・`TeamRepository#recalculateMemberCounts` / `#countLiveMembers`・`TeamService#getMembers` / `#getAllMembers`）。公開範囲がメンバー限定の境界をまたぐ変更（非公開化・再公開の両方向。`TeamVisibilityTransitionFacade`）は、チーム行の公開範囲を書き換える前に在籍数を確定するため、遷移先の公開範囲を引数で渡す `#countLiveMembersAs` で数え直す（非公開化の SQL の本数は同じ。再公開で非公開の間に除いた人を戻す。`TeamVisibilityTransitionIT#非公開化の直後に人数がそろう` が往復を固定）。公開側のチームは従来どおり |
+
+固定: `RoleOnlyAdminAlicizationRegressionIT`（各不備の回帰と公開チームの対）・`AlicizationBeScopeContentAccessMatrixIT`（`alicization_be.yaml`。門に分類し直した 4 経路の 8 区分と元管理者・親組織 ADMIN）・`RoleOnlyAdminTeamGetParityIT`（全 GET の番人）。
+
+**PR-E2EFIX（実機 E2E #5901 の所見。2026-12-16）**: 行動メモの投稿先候補（`GET /action-memos/available-teams`）は `user_roles ∪ memberships` の所属をそのまま返していたため、在籍を失ってロールだけが残った元管理者に非公開チームの名前が出ていた。候補は投稿（書き込み）の判定と同じ区分 (b)（`findTeamIdsBeyondContentCapWithoutExemption`。SYSTEM_ADMIN の免除なし）で絞り、投稿（`publish-to-team`・`publish-daily-to-team`）も `isBeyondTeamContentCap` で非所属と同じ 404 `ACTION_MEMO_019` にする。公開側のチームは従来どおり。`ActionMemoScopeService` の構築子は D-5 凍結ストアの照合キーのため、絞り込みはトランザクションを開かない `ActionMemoPostTargetService` に置いた。固定は `ActionMemoPostTargetContentCapIT`。FE は、シェル（チーム・組織）が判定（詳細の取得）を終えて閲覧できると決まるまで `feature-display-policies` を取得しない（AC-0159-98。拒否のとき子の API は 0 本）。また、拒否・取得失敗でシェルが子ページを描かないときは、遷移の読み込み表示をシェルが終える（`useSettleNavigationWithoutChildPage`。子ページの Suspense が完了を知らせないため、全画面スピナーが残っていた）。
 
 ### 20.6 番人（ガードテスト）
 
@@ -3503,6 +3542,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - `TeamContentAudienceCoverageTest`（新設・ArchUnit）: §20.5.4 の宛先作成メソッドを、非公開チーム用の絞り込みを経ずに通知・fan-out へ渡す呼び出しを禁止する（許可リストは理由付き）。
 - `MembersOnlyTeamEntryChokePointTest`（新設・ArchUnit）: `memberships` への SUPPORTER 在籍の作成・変更と `user_roles` への GUEST 付与が、入口の関所（F01.2 03「入口の関所」）以外から行われないこと（入口の網羅の番人。精査 S-5）。
 - `MembersOnlyTeamSupporterInvariantIT`（新設）: 非公開化・招待承諾・申請承認・ロール変更の操作列の後、非公開チームに在籍中の SUPPORTER（`memberships.role_kind='SUPPORTER' AND left_at IS NULL`）と GUEST（`user_roles`）が 0 件であること。
+- `RoleOnlyAdminTeamGetParityIT`（PR-ALIC-BE・新設）: 経路台帳（`routes.tsv`）の HTTP の GET 行**すべて**（分類が「対象外」「Resolver」「門」のどれでも。公開経路を含む）を、非公開チームに対して在籍を失って `user_roles` の ADMIN だけが残った元管理者と部外者で呼び、status・`error.code`（両者 2xx なら時刻の項目を除いた本文）が食い違えば赤にする（分類の誤りを台帳の外から捕まえる）。正当な例外（本人の下書きなど本人分だけを返す経路）は `scope_content_gate/role_only_admin_parity_allowlist.tsv` に補助 ID と理由を載せ、食い違わなくなった行・台帳に無い行は赤（縮める一方）。偽 green 防止に、在籍のある ADMIN で 2xx になる経路の下限を持つ。
 - Resolver: `AbstractContentVisibilityResolver` の上限判定の単体テスト（チーム 4 段 × 閲覧者ロール 6 種＋未ログイン＋SystemAdmin の全組合せ）と、問い合わせ本数の番人（`filterAccessible` で 50 チーム混在でも追加問い合わせ 1 本）。
 
 ### 20.7 非機能要件
@@ -3540,7 +3580,9 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 
 未ログインは Cookie なしのブラウザで踏む。
 
-**スクリプト（PR-Z）**: `node backend/scripts/seed-cmp0159-e2e.js users --run-id <実行ID>`（(d) のアカウント）→ UI / API で (c) のチームを作る → `register-team --run-id <実行ID> --slug e2e-0159-<実行ID>-…`（チームを記録するだけで変更しない）→ 非公開チームについて `fixture --run-id <実行ID> --slug …`（(b)）。作った行の ID は記録ファイル（既定 `~/.mannschaft-e2e/cmp0159-<実行ID>.json`。数日で消える scratchpad には置かない）に残し、後始末 `node backend/scripts/cleanup-cmp0159-e2e.js --run-id <実行ID> [--dry-run]` は記録した ID だけを、メール・slug が記録どおりであることを確かめたうえで 1 トランザクションで消す（チームは論理削除。テストユーザー 991783 / 991784 は触れない）。
+**スクリプト（PR-Z）**: `node backend/scripts/seed-cmp0159-e2e.js users --run-id <実行ID>`（(d) のアカウント）→ UI / API で (c) のチームを作る → `register-team --run-id <実行ID> --slug e2e-0159-<実行ID>-…`（チームを記録するだけで変更しない）→ 非公開チームについて `fixture --run-id <実行ID> --slug …`（(b)）。作った行の ID は記録ファイル（既定 `~/.mannschaft-e2e/cmp0159-<実行ID>.json`。数日で消える scratchpad には置かない）に残し、後始末 `node backend/scripts/cleanup-cmp0159-e2e.js --run-id <実行ID> [--dry-run]` は記録した ID だけを、メール・slug が記録どおりであることを確かめたうえで 1 トランザクションで消す（チームは論理削除。テストユーザー 991783 / 991784 は触れない）。`users` は (d) に加えて副管理者（`deputy`）と、在籍を失ってロールだけ残った元管理者（`staleadmin`）のアカウントも作り、`stale-admin --run-id <実行ID> --slug …` で元管理者に `user_roles` の ADMIN 行だけ（`memberships` なし）を入れる。
+
+**実機 E2E の spec**: `frontend/tests/e2e/real/team-access-gate/cmp0159-members-only.real.spec.ts`（`playwright-cmp261124-0159.config.ts`。前提データの作成から後始末までを自分で行う）が、(a) の正規フロー・公開範囲の変更（AC-0159-60・60b・60d）・開いていたタブの再判定（AC-0159-98）・外された人の一覧と直打ち（AC-0159-61）・通知（AC-0159-36）・チャットの WebSocket（AC-0159-37 の一部）・主要画面の直打ち（AC-0159-86〜88）・活動統計（AC-0159-85）・ブログ下書きのプレビュートークン・元管理者・SYSTEM_ADMIN を、各ロールの実ログインで画面から踏む。サポーターの正規フローは範囲外機能の閉鎖キー（`FEATURE_EXTENDED_SCOPE_ENABLED`）が閉じていると `FEATURE_GATE_001` で拒否されるため、spec の間だけ管理 API で開けて元に戻す。全画面の表駆動（AC-0159-88）は `ac-0159-88.real.spec.ts` を、同じ前提データ（`CMP0159_KEEP_DATA=1` で残す）に対して流す。
 
 #### G. 上限判定・共通の門
 
@@ -3715,3 +3757,4 @@ TimelinePostService    MentionDetectionService     ContentVisibilityChecker
 - v1.1 (2026-06-05): **コンテンツ可視性 `_AND_ABOVE` 統一（W0 設計統一・目標仕様確定）**。`StandardVisibility` を 9→10 値に拡張。(1) 旧 `MEMBERS_ONLY` を `SCOPE_AFFILIATED` に**改名**（名前と裏腹に SUPPORTER/GUEST 含む直接所属者全員で `SUPPORTERS_AND_ABOVE` より広いという**逆転**を解消、別軸＝直接所属であることを明確化、挙動不変）。(2) 旧 `ADMINS_ONLY` を `ADMINS_AND_ABOVE` に**改名**（挙動不変）。(3) 「メンバー以上＝応援者除外」の内輪用途のため `MEMBERS_AND_ABOVE` を**新設**。F02.6 announcement が旧 F00 `MEMBERS_ONLY` と同名なのに逆意味（応援者除外）を「F00 と同一意味論」と誤称していた問題も是正の起点とした。§5.1（enum 定義）/ §5.1.5（命名規約・別軸）/ §5.1.6（移行方式）/ §5.2（対応表）/ §15 D-2 / Q13 / 各コード例を新ラダーに整合。**コードは後続 wave で Expand→Migrate→Contract で追従**（移行ステータス注記を各所に添付）。F00.5 課題#5・F02.6 を同時是正。
 
 次フェーズ: マスター上奏 → 御裁可後に Phase A 着手（2〜3 週見込み）→ Phase B〜F へ展開（全体 6〜8 週見込み）。
+- v1.2 (2026-12-18): **FOLLOWERS_ONLY の閲覧契約を確定（CMP-261008-1704）**。§4.6 の `FollowBatchService` を一括版 `findReadableAuthorIds` に統一し、評価対象を個人記事に限定、作者本人は SPI を通さず可視、匿名名義は機能側 `adjustLevel` で PRIVATE、照会は一括・単票とも 1 回、失敗は伝播（§4.6.1）。

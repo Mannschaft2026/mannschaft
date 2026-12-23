@@ -36,9 +36,26 @@ com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeTypeInterceptor	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeTypeBodyAdvice	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeTypeWebConfig	業務返却
+# CMP-261217-2355（陣 A4-7 T0）: 範囲外機能の表示版ヘッダ。既存の featuregate の型（ExtendedScopeGate 等）と同じ区分。
+com.mannschaft.app.common.featuregate.ExtendedScopeView	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeView$Mode	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$Target	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$HeaderKind	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewInterceptor	業務返却
+com.mannschaft.app.common.featuregate.ExtendedScopeViewWebConfig	業務返却
 # CMP-261124-0159 PR-SA: 現在の処理が読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外）かを判定する静的部品。依存は Spring の RequestContextHolder だけで業務パッケージを参照しない。
 com.mannschaft.app.common.ReadRequestContext	kernel
 # CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。
 com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
 # CMP-260902-1454: 決済確定時に、組織管理者の権限を取引内で読み直してロックするための認可ポート。
 com.mannschaft.app.common.OrganizationAdminLock	認可 interface
+# CMP-261207-0834: 掲載申請の画像複製で、複製先の CLAIMED ACL を一括登録する入力と、容量の契約行をロックして一括加算する入力（親クラスと同じ分類）。
+com.mannschaft.app.common.storage.acl.StorageAclService$ClaimedRegistration	業務返却
+com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務返却
+# CMP-261008-1704: FOLLOWERS_ONLY の事前読込結果（AbstractContentVisibilityResolver の内部レコード。親クラスと同じ分類）。
+com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowContext	業務返却
+# CMP-260901-1246: 予定と TODO が共用する表示色の導出。スコープキーと固定パレットを使い、依存は JDK のみ。
+com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
+# CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
+com.mannschaft.app.common.util.SlugAllocator	kernel

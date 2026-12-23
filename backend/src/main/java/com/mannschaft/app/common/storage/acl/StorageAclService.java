@@ -69,6 +69,48 @@ public class StorageAclService {
     }
 
     /**
+     * サーバーが生成した複製先の file key に、束縛済み（CLAIMED）の CONTENT_BOUND ACL を一括で登録する
+     * （CMP-261207-0834 の掲載申請の画像の複製用）。
+     *
+     * <p>複製先の key は呼び出し側が乱数で生成した未使用の key で、利用者のアップロードを経ないので PENDING を挟まない。
+     * 件数に比例した SELECT を出さないよう、既存行の事前照会はせず INSERT だけを行う（key の重複は一意キーで失敗する）。</p>
+     *
+     * @param registrations 登録する ACL
+     */
+    @Transactional
+    public void registerClaimed(java.util.List<ClaimedRegistration> registrations) {
+        if (registrations == null || registrations.isEmpty()) {
+            return;
+        }
+        Instant expiresAt = Instant.now(clock).plus(Duration.ofHours(1));
+        java.util.List<StorageAclEntity> entities = new java.util.ArrayList<>();
+        for (ClaimedRegistration r : registrations) {
+            validatePendingArguments(r.fileKey(), r.ownerId(), r.scope(), r.contentType(), Duration.ofHours(1));
+            validateClaimArguments(r.fileKey(), r.ownerId(), r.scope(), r.parent(), r.binding());
+            entities.add(StorageAclEntity.builder()
+                    .fileKey(r.fileKey())
+                    .ownerId(r.ownerId())
+                    .scopeType(r.scope().type())
+                    .scopeKey(r.scope().scopeKey())
+                    .aclMode(StorageAclMode.CONTENT_BOUND)
+                    .contentType(r.contentType())
+                    .parentContentReferenceType(r.parent().type())
+                    .parentContentReferenceKey(r.parent().key())
+                    .attachmentBindingType(r.binding().type())
+                    .attachmentBindingKey(r.binding().key())
+                    .status(StorageAclStatus.CLAIMED)
+                    .expiresAt(expiresAt)
+                    .build());
+        }
+        repository.saveAll(entities);
+    }
+
+    /** {@link #registerClaimed} の 1 件分。 */
+    public record ClaimedRegistration(String fileKey, Long ownerId, StorageAclScope scope, String contentType,
+                                      StorageAclContentReference parent, StorageAclAttachmentBinding binding) {
+    }
+
+    /**
      * 添付束縛を DB 条件付き更新で確定する。同一束縛だけは post-condition で冪等成功とする。
      */
     @Transactional

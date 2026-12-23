@@ -19,9 +19,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +42,7 @@ public class ShiftBudgetCorrectionSnapshotService {
     private final ShiftBudgetConsumptionRepository consumptionRepository;
     private final ShiftBudgetMonthlyCloseEventRepository closeEventRepository;
     private final ShiftBudgetRateQueryRepository rateQueryRepository;
+    private final ShiftBudgetClosePeriodResolver periodResolver;
 
     /**
      * 割当と締め時点の事実。
@@ -55,33 +56,50 @@ public class ShiftBudgetCorrectionSnapshotService {
                         boolean closeEventPresent, LocalDate journalDate, Snapshot snapshot) {
     }
 
-    /** 割当の現在のキャッシュ（訂正後の消化額の計算用）。 */
-    public record AllocationAmounts(Long organizationId, Long teamId, BigDecimal allocated, BigDecimal consumed,
-                                    BigDecimal confirmed) {
-    }
-
     /**
      * 割当・締め対象月の事実を値で返す。他組織の割当・組織に加盟していないチームの割当は 404。
      */
     public Facts snapshot(Long organizationId, Long allocationId, YearMonth month) {
-        ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
+        return factsOf(requireAllocation(organizationId, allocationId), month);
+    }
+
+    /**
+     * 未計上勤務の一覧が、締めが訂正できるか（{@code ShiftBudgetCorrectionQueryService#requireCorrectable}）を判定するための
+     * 事実。{@link #snapshot} と同じ値だが、チームの組織への加盟は問わない（他組織・不在の割当は 404）。一覧は割当が見える限り
+     * 返し、離脱したチームの勤務枠・担当者は一覧側が現在 ACTIVE 加盟で絞って出さない（CMP-260909-2152 r13 P1 の契約。
+     * 加盟で 404 にすると、離脱後の一覧が空でなく 404 になる）。
+     */
+    public Facts closeFactsForUncounted(Long organizationId, Long allocationId, YearMonth month) {
+        return factsOf(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(allocationId, organizationId)
+                .orElseThrow(() -> new BusinessException(ShiftBudgetErrorCode.ALLOCATION_NOT_FOUND)), month);
+    }
+
+    private Facts factsOf(ShiftBudgetAllocationEntity allocation, YearMonth month) {
+        Long allocationId = allocation.getId();
         ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
         // 締めた明細は close_event_id で特定する（複数月にまたがる割当で、他の月の締めの明細を混ぜない）。
-        List<ClosedLine> lines = consumptionRepository
+        List<ShiftBudgetConsumptionEntity> confirmed = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(allocationId,
-                        List.of(ShiftBudgetConsumptionStatus.CONFIRMED)).stream()
-                .filter(c -> belongsToClose(c, event))
-                .map(c -> new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getHours(),
-                        c.getHourlyRateSnapshot(), c.getAmount()))
-                .toList();
+                        List.of(ShiftBudgetConsumptionStatus.CONFIRMED));
+        List<ClosedLine> lines = new ArrayList<>();
+        for (ShiftBudgetConsumptionEntity c : confirmed) {
+            if (belongsToClose(c, event)) {
+                lines.add(new ClosedLine(c.getId(), c.getUserId(), c.getSlotId(), c.getShiftId(), c.getWorkDate(), c.getHours(),
+                        c.getHourlyRateSnapshot(), c.getAmount()));
+            }
+        }
         Set<String> planned = new HashSet<>();
         for (ShiftBudgetConsumptionEntity c : consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(
                 allocationId, List.of(ShiftBudgetConsumptionStatus.PLANNED))) {
             planned.add(c.getSlotId() + ":" + c.getUserId());
         }
+        // 印の無い旧締め（LEGACY_IMPORT）が同じ割当に複数あれば、印の無い確定明細の締めを特定できない（AC22・Codex r7 P1）
+        boolean ambiguousLegacy = event != null && event.getOrigin() == ShiftBudgetCloseEventOrigin.LEGACY_IMPORT
+                && closeEventRepository.countByAllocationIdAndStateAndOrigin(allocationId,
+                        ShiftBudgetCloseEventState.CLOSED, ShiftBudgetCloseEventOrigin.LEGACY_IMPORT) > 1;
         Snapshot snapshot = new Snapshot(event == null ? null : event.getActorKind().name(),
                 event == null ? null : event.getActorUserId(), event == null ? null : event.getClosedAt(),
-                lines, planned);
+                lines, planned, ambiguousLegacy);
         return new Facts(allocation.getId(), allocation.getOrganizationId(), allocation.getTeamId(),
                 allocation.getPeriodStart(), allocation.getPeriodEnd(), event != null,
                 event == null ? null : event.getJournalDate(), snapshot);
@@ -98,8 +116,9 @@ public class ShiftBudgetCorrectionSnapshotService {
     /**
      * 確定明細が、この締めイベントの明細か。印（close_event_id）がこの締めと一致する行、または
      * 印の無い旧行（導入前に確定。{@code NULL}）で、この締めが旧締めの取り込み（α の LEGACY_IMPORT）の場合。
-     * 印の無い旧行を新しい印付きの締め（3段締め）へは混ぜない。旧締めが複数ある割当では旧行の合計が
-     * 原仕訳と一致せず、budget の締め記録の作成が BUDGET_033 で拒否する（誤った月へ訂正を作らない）。
+     * 印の無い旧行を新しい印付きの締め（3段締め）へは混ぜない。旧締めが複数ある割当では、旧行がどの旧締めのものか
+     * 特定できないため、合計の一致に依らず budget の締め記録の作成・履歴が BUDGET_033 で拒否する
+     * （{@code Snapshot#ambiguousLegacyClose}。誤った月へ訂正を作らない）。
      */
     private static boolean belongsToClose(ShiftBudgetConsumptionEntity c, ShiftBudgetMonthlyCloseEventEntity event) {
         if (c.getCloseEventId() != null) {
@@ -109,25 +128,19 @@ public class ShiftBudgetCorrectionSnapshotService {
     }
 
     /**
-     * 指定の勤務枠×人が、この月とは別の締めで確定済みか（締め後追加の二重計上防止。同じ枠×人の確定行は割当内で1件）。
-     * この月の締めの明細（元明細の取消後の再追加は budget 側が判定する）は含めない。
+     * ADD の勤務日が、締め期間キーの締め期間（{@link ShiftBudgetClosePeriodResolver} で解決。締め日が末日でない組織では
+     * 暦月と一致しない）と割当期間の共通範囲に入っているか。範囲外は 400（別の締め期間へ計上する入口になるため）。
+     * 未計上勤務の一覧（{@link ShiftBudgetUncountedShiftService#list}）と同じ範囲で判定する。
      */
-    public boolean confirmedInOtherClose(Long organizationId, Long allocationId, YearMonth month, Long slotId,
-                                         Long userId) {
-        requireAllocation(organizationId, allocationId);
-        ShiftBudgetMonthlyCloseEventEntity event = closedEvent(allocationId, month);
-        return consumptionRepository.findBySlotIdAndUserIdAndStatusAndDeletedAtIsNull(slotId, userId,
-                        ShiftBudgetConsumptionStatus.CONFIRMED)
-                .filter(c -> allocationId.equals(c.getAllocationId()))
-                .map(c -> !belongsToClose(c, event))
-                .orElse(false);
-    }
-
-    /** 割当のキャッシュ金額（訂正後の消化額を出す土台）。 */
-    public AllocationAmounts amounts(Long organizationId, Long allocationId) {
-        ShiftBudgetAllocationEntity a = requireAllocation(organizationId, allocationId);
-        return new AllocationAmounts(a.getOrganizationId(), a.getTeamId(), a.getAllocatedAmount(),
-                a.getConsumedAmount(), a.getConfirmedAmount());
+    public void requireWorkDateInClosePeriod(Long organizationId, Long allocationId, YearMonth periodKey,
+                                             LocalDate workDate) {
+        ShiftBudgetAllocationEntity allocation = requireAllocation(organizationId, allocationId);
+        ShiftBudgetClosePeriodResolver.ResolvedPeriod period = periodResolver.resolve(organizationId, periodKey);
+        LocalDate from = period.start().isAfter(allocation.getPeriodStart()) ? period.start() : allocation.getPeriodStart();
+        LocalDate to = period.end().isBefore(allocation.getPeriodEnd()) ? period.end() : allocation.getPeriodEnd();
+        if (workDate == null || workDate.isBefore(from) || workDate.isAfter(to)) {
+            throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_INVALID_REQUEST);
+        }
     }
 
     /**
@@ -146,10 +159,10 @@ public class ShiftBudgetCorrectionSnapshotService {
         if (shiftId != null && !shiftId.equals(slotShift)) {
             throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_SLOT_NOT_FOUND);
         }
+        // 組織全体の割当は、勤務日ごとの計上先の規則で判定する（未計上一覧と同じ条件。Codex r3 P2-D）
         boolean mine = allocation.getTeamId() != null
                 ? allocation.getTeamId().equals(slotTeam)
-                : rateQueryRepository.findOrgWideTeamIds(organizationId, allocation.getPeriodStart(),
-                        allocation.getPeriodEnd()).contains(slotTeam);
+                : rateQueryRepository.countOrgWideSlot(organizationId, slotId) > 0;
         if (!mine) {
             throw new BusinessException(ShiftBudgetErrorCode.CORRECTION_SLOT_NOT_FOUND);
         }

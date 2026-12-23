@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261218-1621",
+  "scope": "app",
+  "implementation": {
+    "pr": 6010,
+    "sha": "521e8bf3443fe467f49a2aef5ccdcf8d58a818ee"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開コメントの GET・POST 応答に authorId キーが無く、mine は有効な投稿者本人だけ true（PR #6007）",
+      "tests": [
+        {
+          "name": "PublicPostCommentAuthorIdContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostCommentAuthorIdContractIT.java"
+        },
+        {
+          "name": "PublicDtoLeakageTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/dto/PublicDtoLeakageTest.java"
+        },
+        {
+          "name": "PublicPostCommentResponseAssemblerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/service/PublicPostCommentResponseAssemblerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ブログ一覧・詳細・個人記事・告知プレビューで、退会者の scope.authorId／userId が null（PR #6008）",
+      "tests": [
+        {
+          "name": "BlogAuthorIdWithdrawnContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogAuthorIdWithdrawnContractIT.java"
+        },
+        {
+          "name": "AnnouncementPreviewScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementPreviewScopeContractIT.java"
+        },
+        {
+          "name": "BlogPostScopeSlugResolverTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostScopeSlugResolverTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "個人ブログ3経路で、受付中・パージ済み・0・不存在が同一の 404",
+      "tests": [
+        {
+          "name": "PersonalBlogWithdrawnOwnerContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogWithdrawnOwnerContractIT.java"
+        },
+        {
+          "name": "PersonalBlogControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogControllerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "検索結果の author から旧 ID が取れず、旧 ID 指定の作者検索も件数・記事とも 0（PR #6010）",
+      "tests": [
+        {
+          "name": "GlobalSearchArticleWithdrawnAuthorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/GlobalSearchArticleWithdrawnAuthorIT.java"
+        },
+        {
+          "name": "GlobalSearchContributorFailureIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/GlobalSearchContributorFailureIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "公開記事の退会者（受付中・パージ済み）の作者表示が「退会済みユーザー」固定",
+      "tests": [
+        {
+          "name": "PublicPostWithdrawnAuthorIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostWithdrawnAuthorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "版の履歴 editorId・シリーズ createdBy が退会者なら null",
+      "tests": [
+        {
+          "name": "BlogRevisionSeriesWithdrawnUserIdIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogRevisionSeriesWithdrawnUserIdIT.java"
+        },
+        {
+          "name": "BlogSeriesUpdateCommitBoundaryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogSeriesUpdateCommitBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7〜AC-9",
+      "description": "空・null・境界値・途中失敗でも 500 にならず、照会失敗は握りつぶさず旧 ID も返さない",
+      "tests": [
+        {
+          "name": "BlogPostScopeSlugResolverAuthorLookupFailureTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogPostScopeSlugResolverAuthorLookupFailureTest.java"
+        },
+        {
+          "name": "PublicPostCommentServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/service/PublicPostCommentServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10・AC-11",
+      "description": "認可5通りが従来どおりで、作者照会は返却ページ単位で最大1回",
+      "tests": [
+        {
+          "name": "PublicPostCommentControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/controller/PublicPostCommentControllerTest.java"
+        },
+        {
+          "name": "PersonalBlogFollowersOnlyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/PersonalBlogFollowersOnlyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "FE: コメント削除は mine または管理者、個人ブログ 404 の導線抑止、検索カードの作者表示",
+      "tests": [
+        {
+          "name": "PublicPostCommentItem.spec.ts",
+          "evidence": "frontend/tests/unit/components/public/PublicPostCommentItem.spec.ts"
+        },
+        {
+          "name": "PublicPostCommentSection.spec.ts",
+          "evidence": "frontend/tests/unit/components/public/PublicPostCommentSection.spec.ts"
+        },
+        {
+          "name": "userBlogIndex.withdrawn-not-found.spec.ts",
+          "evidence": "frontend/tests/unit/pages/userBlogIndex.withdrawn-not-found.spec.ts"
+        },
+        {
+          "name": "SearchResultCard.spec.ts",
+          "evidence": "frontend/tests/unit/components/search/SearchResultCard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "実機E2E・アリシゼーションの実施記録",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261218-1621-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261218-1621-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51119522415
+    },
+    {
+      "runId": 51119522380
+    },
+    {
+      "runId": 51119522567
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6010"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261218-1621-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261218-1621-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -92,6 +92,12 @@ public interface BudgetTransactionRepository extends JpaRepository<BudgetTransac
     List<BudgetTransactionEntity> findBySourceTypeAndSourceIdAndTransactionDate(
             String sourceType, Long sourceId, LocalDate transactionDate);
 
+    /**
+     * CMP-260909-2152（Codex r9 P1）: 仕訳を反転した生存する反転仕訳（{@code reversal_of_id}）があるか。月次締め仕訳の
+     * 汎用取消が禁止される前に反転された旧締めは、原仕訳が残っていても収支は 0 で、締めた明細の合計と一致しない。
+     */
+    boolean existsByReversalOfId(Long reversalOfId);
+
     /** CMP-260909-2152: 月次仕訳を {@code FOR UPDATE} で読む。訂正 TX は年度行のロックの後にここへ来る。 */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM BudgetTransactionEntity t WHERE t.sourceType = :sourceType AND t.sourceId = :sourceId "
