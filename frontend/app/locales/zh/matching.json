@@ -79,6 +79,45 @@
         "step3": "点击「创建招募」按钮",
         "step4": "输入标题、类型、分类后点击「创建」"
       }
+    },
+    "list": {
+      "proposal_count": "{count} 条报名",
+      "load_failed": "获取招募列表失败"
+    },
+    "form": {
+      "created": "已创建招募",
+      "create_failed": "创建招募失败",
+      "title": "标题",
+      "title_placeholder": "例如：招募练习赛对手",
+      "category": "分类",
+      "activity_type": "类型",
+      "level": "级别",
+      "date_from": "希望日期（开始）",
+      "date_to": "希望日期（结束）",
+      "visibility": "公开范围",
+      "description": "说明"
+    },
+    "activity_type": {
+      "COMPETITION": "比赛",
+      "PRACTICE": "练习",
+      "EXCHANGE": "交流",
+      "RECRUIT": "补充招募",
+      "OTHER": "其他"
+    },
+    "level": {
+      "ANY": "不限",
+      "BEGINNER": "初级",
+      "INTERMEDIATE": "中级",
+      "ADVANCED": "高级"
+    },
+    "visibility": {
+      "PLATFORM": "整个平台",
+      "ORGANIZATION": "仅组织内"
+    },
+    "status": {
+      "OPEN": "招募中",
+      "MATCHED": "已配对",
+      "CANCELLED": "已取消"
     }
   }
 }

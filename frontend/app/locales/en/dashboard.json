@@ -111,6 +111,10 @@
       "communication": "Communication & sharing",
       "results_members": "Results & members"
     },
+    "scope_blog_link": {
+      "team": "Team blog",
+      "organization": "Organization blog"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "Disbanding Reminder",
       "notices": "Announcements",
@@ -529,6 +533,8 @@
     "pinError": "Failed to change pin",
     "deleted": "Post deleted",
     "deleteError": "Failed to delete",
+    "deleteConfirmHeader": "Delete post",
+    "deleteConfirmMessage": "Delete this post? This cannot be undone.",
     "reposted": "Reposted",
     "repostError": "Failed to repost"
   }

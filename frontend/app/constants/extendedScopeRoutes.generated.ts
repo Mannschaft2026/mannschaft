@@ -169,6 +169,7 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/organizations/*/tournaments/*/score-entry',
   '/organizations/*/tournaments/*/standings',
   '/organizations/*/tournaments/*/submissions',
+  '/organizations/*/translations',
   '/organizations/*/webhooks',
   '/organizations/*/workflows',
   '/organizations/*/workflows/*',

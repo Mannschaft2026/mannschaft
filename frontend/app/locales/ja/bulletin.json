@@ -79,6 +79,12 @@
       "loadFailed": "添付ファイルの取得に失敗しました",
       "limitExceeded": "添付ファイルは最大5件までです",
       "sizeLimitExceeded": "ファイル「{name}」は10MBを超えています"
+    },
+    "thread": {
+      "deleteConfirmHeader": "スレッドの削除",
+      "deleteConfirmMessage": "このスレッドを削除しますか？返信も表示されなくなり、この操作は取り消せません。",
+      "deleteAccept": "削除",
+      "deleteCancel": "キャンセル"
     }
   }
 }

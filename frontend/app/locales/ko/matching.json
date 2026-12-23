@@ -79,6 +79,45 @@
         "step3": "「모집 작성」 버튼 탭하기",
         "step4": "제목 · 종류 · 카테고리 입력 후 「작성」"
       }
+    },
+    "list": {
+      "proposal_count": "지원 {count}건",
+      "load_failed": "모집 목록을 불러오지 못했습니다"
+    },
+    "form": {
+      "created": "모집을 작성했습니다",
+      "create_failed": "모집 작성에 실패했습니다",
+      "title": "제목",
+      "title_placeholder": "예: 연습 시합 상대 모집",
+      "category": "카테고리",
+      "activity_type": "종류",
+      "level": "레벨",
+      "date_from": "희망일(시작)",
+      "date_to": "희망일(종료)",
+      "visibility": "공개 범위",
+      "description": "설명"
+    },
+    "activity_type": {
+      "COMPETITION": "시합",
+      "PRACTICE": "연습",
+      "EXCHANGE": "교류",
+      "RECRUIT": "보강 모집",
+      "OTHER": "기타"
+    },
+    "level": {
+      "ANY": "지정 없음",
+      "BEGINNER": "초급",
+      "INTERMEDIATE": "중급",
+      "ADVANCED": "상급"
+    },
+    "visibility": {
+      "PLATFORM": "플랫폼 전체",
+      "ORGANIZATION": "조직 내부만"
+    },
+    "status": {
+      "OPEN": "모집 중",
+      "MATCHED": "매칭 완료",
+      "CANCELLED": "취소됨"
     }
   }
 }

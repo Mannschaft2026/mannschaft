@@ -137,4 +137,9 @@ public class TeamPageEntity extends BaseEntity {
     public void softDelete() {
         this.deletedAt = LocalDateTime.now();
     }
+
+    /** 組織の年度紹介の下書きか。閲覧・書き込みとも、実効権限を持つ管理者だけが扱える。 */
+    public boolean isOrganizationYearlyDraft() {
+        return teamId == null && pageType == PageType.YEARLY && status == PageStatus.DRAFT;
+    }
 }

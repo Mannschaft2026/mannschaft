@@ -2,6 +2,7 @@ package com.mannschaft.app.social.announcement.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
+import com.mannschaft.app.social.announcement.AnnouncementWithdrawnAuthorIds;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedItemDto;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedMetaDto;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedResponseDto;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Set;
 
 /** F02.6 個人ダッシュボード向けの横断お知らせ API。 */
 @RestController
@@ -26,6 +28,7 @@ import java.util.List;
 public class PersonalAnnouncementController {
 
     private final AnnouncementFeedService announcementFeedService;
+    private final AnnouncementWithdrawnAuthorIds withdrawnAuthorIds;
 
     /**
      * 現役のチーム・組織所属を joined_at DESC, id DESC で最大20件選び、
@@ -49,8 +52,10 @@ public class PersonalAnnouncementController {
         Long userId = SecurityUtils.getCurrentUserId();
         AnnouncementFeedService.AnnouncementFeedResult result =
                 announcementFeedService.getPersonalFeed(userId, limit, includeRead);
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(
+                result.data().stream().map(item -> item.feed().getAuthorId()).toList());
         List<AnnouncementFeedItemDto> items = result.data().stream()
-                .map(AnnouncementFeedItemDto::from)
+                .map(item -> AnnouncementFeedItemDto.from(item, existing))
                 .toList();
         return ResponseEntity.ok(AnnouncementFeedResponseDto.builder()
                 .data(items)
