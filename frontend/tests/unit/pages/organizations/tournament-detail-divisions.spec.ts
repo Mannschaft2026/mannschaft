@@ -106,7 +106,7 @@ describe('organizations/[slug]/tournaments/[tId]/index.vue 部門タブ', () => 
 
     expect(getEntrySummary).toHaveBeenCalledWith('org-000009', 12, 5)
     expect(wrapper.text()).toContain('レッドFC')
-    expect(wrapper.text()).toContain('tournament.entry.memberCount:7')
+    expect(wrapper.text()).toContain('tournament.detail.entryCountValue:7')
   })
 
   it('DIV-003:部門が 0 件なら「部門が登録されていません」を出す', async () => {

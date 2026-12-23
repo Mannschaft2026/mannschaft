@@ -10,7 +10,8 @@
       "noDivisions": "No hay divisiones registradas",
       "divisionsLoadError": "No se pudo cargar la lista de divisiones",
       "loadError": "No se pudo cargar el torneo",
-      "participantsLoadError": "No se pudieron cargar los equipos participantes"
+      "participantsLoadError": "No se pudieron cargar los equipos participantes",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Deporte",
@@ -170,7 +171,7 @@
       "candidates_load_failed": "No se pudieron cargar los candidatos. Inténtalo de nuevo más tarde",
       "skipped_players": "No se añadieron {count} jugador(es) porque no son miembros regulares del equipo o ya fueron registrados por el equipo rival",
       "unknown_rows_notice": "Elimina las filas marcadas como \"Usuario desconocido\". No se puede enviar hasta entonces",
-      "team_unit": "equipos"
+      "team_unit": "equipo(s)"
     },
     "communication": {
       "title": "Espacio de contacto",
@@ -480,7 +481,7 @@
       "losses": "Derrotas",
       "tab_history": "Historial",
       "tab_stats": "Resultados totales",
-      "tab_ranking": "Máximos goleadores",
+      "tab_ranking": "Máximos anotadores",
       "record_played": "PJ {count}",
       "record_wins": "V {count}",
       "record_draws": "E {count}",
@@ -499,7 +500,7 @@
       "ranking_player": "Jugador",
       "ranking_team": "Equipo",
       "ranking_score": "Anotación",
-      "ranking_empty": "Selecciona un torneo del historial para ver los máximos goleadores"
+      "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores"
     }
   },
   "dashboard_widgets": {

@@ -10,7 +10,8 @@
       "noDivisions": "尚未登记任何组别",
       "divisionsLoadError": "加载组别列表失败",
       "loadError": "加载赛事信息失败",
-      "participantsLoadError": "获取参赛队伍失败"
+      "participantsLoadError": "获取参赛队伍失败",
+      "entryCountValue": "{count}名"
     },
     "sport": {
       "label": "运动项目",

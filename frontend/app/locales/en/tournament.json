@@ -10,7 +10,8 @@
       "noDivisions": "No divisions are registered",
       "divisionsLoadError": "Failed to load the divisions",
       "loadError": "Failed to load the tournament",
-      "participantsLoadError": "Failed to load participating teams"
+      "participantsLoadError": "Failed to load participating teams",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Sport",
@@ -170,7 +171,7 @@
       "candidates_load_failed": "Failed to load player candidates. Please try again later",
       "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team",
       "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed",
-      "team_unit": "teams"
+      "team_unit": "team(s)"
     },
     "communication": {
       "title": "Communication Space",

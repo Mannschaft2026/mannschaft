@@ -72,7 +72,7 @@ function getEntryCount(divId: number, participantId: number): string {
   const summary = entrySummaryMap.value[divId]
   if (!summary) return '-'
   const item = summary.summary.find(s => s.participantId === participantId)
-  return t('tournament.entry.memberCount', { count: item?.entryCount ?? 0 })
+  return t('tournament.detail.entryCountValue', { count: item?.entryCount ?? 0 })
 }
 
 // ===== データ取得 =====

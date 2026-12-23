@@ -99,8 +99,8 @@
     },
     "activity_type": {
       "COMPETITION": "Partido",
-      "PRACTICE": "Entrenamiento",
-      "EXCHANGE": "Encuentro",
+      "PRACTICE": "Práctica",
+      "EXCHANGE": "Intercambio",
       "RECRUIT": "Reclutamiento",
       "OTHER": "Otro"
     },
@@ -113,6 +113,11 @@
     "visibility": {
       "PLATFORM": "Toda la plataforma",
       "ORGANIZATION": "Solo la organización"
+    },
+    "status": {
+      "OPEN": "Abierto",
+      "MATCHED": "Emparejado",
+      "CANCELLED": "Cancelado"
     }
   }
 }

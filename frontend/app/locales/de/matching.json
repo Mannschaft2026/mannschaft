@@ -91,7 +91,7 @@
       "title_placeholder": "z. B. Gegner für Testspiel gesucht",
       "category": "Kategorie",
       "activity_type": "Art",
-      "level": "Niveau",
+      "level": "Level",
       "date_from": "Wunschdatum (von)",
       "date_to": "Wunschdatum (bis)",
       "visibility": "Sichtbarkeit",
@@ -113,6 +113,11 @@
     "visibility": {
       "PLATFORM": "Gesamte Plattform",
       "ORGANIZATION": "Nur innerhalb der Organisation"
+    },
+    "status": {
+      "OPEN": "Offen",
+      "MATCHED": "Gematcht",
+      "CANCELLED": "Abgesagt"
     }
   }
 }

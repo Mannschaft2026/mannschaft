@@ -99,9 +99,9 @@ onMounted(() => load())
       </div>
 
       <!-- タブ -->
-      <div class="mb-4 flex gap-1 border-b border-surface-200">
+      <div class="mb-4 flex gap-1 overflow-x-auto border-b border-surface-200">
         <button
-          class="px-4 py-2 text-sm font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap px-4 py-2 text-sm font-medium transition-colors"
           :class="
             activeTab === 'history'
               ? 'border-b-2 border-primary text-primary'
@@ -112,7 +112,7 @@ onMounted(() => load())
           {{ $t('tournament.team_page.tab_history') }}
         </button>
         <button
-          class="px-4 py-2 text-sm font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap px-4 py-2 text-sm font-medium transition-colors"
           :class="
             activeTab === 'stats'
               ? 'border-b-2 border-primary text-primary'
@@ -123,7 +123,7 @@ onMounted(() => load())
           {{ $t('tournament.team_page.tab_stats') }}
         </button>
         <button
-          class="px-4 py-2 text-sm font-medium transition-colors"
+          class="shrink-0 whitespace-nowrap px-4 py-2 text-sm font-medium transition-colors"
           :class="
             activeTab === 'ranking'
               ? 'border-b-2 border-primary text-primary'

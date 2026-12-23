@@ -98,7 +98,7 @@ async function render(component: Parameters<typeof mount>[0], locale: Locale) {
 /** 未解決のキーが残らず、日本語以外では仮名が出ないこと。 */
 function expectTranslated(source: string, locale: Locale) {
   const html = source.replace(/<!--[\s\S]*?-->/g, '')
-  expect(html).not.toMatch(/\b(?:matching|tournament|transfer|button|label)\.[a-z_]+/)
+  expect(html).not.toMatch(/\b(?:matching|tournament|transfer|button|label|common)\.[a-z_]+/)
   if (locale !== 'ja') expect(html).not.toMatch(/[ぁ-んァ-ヶ]/)
 }
 const squash = (s: string) => s.replace(/\s+/g, ' ')
@@ -106,7 +106,7 @@ const squash = (s: string) => s.replace(/\s+/g, ' ')
 beforeEach(() => {
   vi.resetAllMocks()
   route.query = { orgId: '1' }
-  api.searchRequests.mockResolvedValue({ data: [{ id: 1, status: { status: 'OPEN', proposalCount: 4 }, content: { title: 'T' }, participants: { level: 'ANY' }, team: {} }] })
+  api.searchRequests.mockResolvedValue({ data: [{ id: 1, status: { status: 'OPEN', proposalCount: 4 }, content: { title: 'T', activityType: 'EXCHANGE' }, participants: { level: 'BEGINNER' }, team: {} }] })
   api.history.mockResolvedValue({ data: { history: [{
     organizationSlug: 'o', identifiers: { tournamentId: 1 }, meta: { finalRank: 2, tournamentName: 'Cup', divisionName: 'D1', season: '2026' },
     record: { played: 11, wins: 6, draws: 3, losses: 2, points: 21 },
@@ -146,6 +146,8 @@ describe.each(locales)('大会・マッチング・リーグ移籍（%s）', (lo
     const { wrapper } = await render(MatchRequestList, locale)
     expectTranslated(wrapper.html(), locale)
     expect(wrapper.text()).toContain(text(locale, 'matching.list.proposal_count', { count: 4 }))
+    for (const key of ['status.OPEN', 'activity_type.EXCHANGE', 'level.BEGINNER'])
+      expect(wrapper.text()).toContain(text(locale, `matching.${key}`))
     api.searchRequests.mockRejectedValue(new Error('x'))
     await render(MatchRequestList, locale)
     expect(notify.showError).toHaveBeenCalledWith(text(locale, 'matching.list.load_failed'))
@@ -211,6 +213,11 @@ describe.each(locales)('大会・マッチング・リーグ移籍（%s）', (lo
     expect(wrapper.text()).toContain(text(locale, 'tournament.transfer.title'))
     expect(wrapper.text()).toContain(text(locale, 'tournament.transfer.target_org_id_hint'))
     expect(wrapper.text().split(text(locale, 'tournament.transfer.message_optional'))).toHaveLength(3)
+    const inbound = wrapper.findAll('button').find(b => b.text().includes(text(locale, 'tournament.transfer.inbound')))!
+    await inbound.trigger('click')
+    expectTranslated(wrapper.html(), locale)
+    for (const key of ['status_dispatched', 'direction_promotion', 'history_title', 'approve', 'decline'])
+      expect(wrapper.html().replaceAll('&amp;', '&')).toContain(text(locale, `tournament.transfer.${key}`))
   })
 
   it('大会詳細: 状態・形式・エントリー人数（要約に無いチームは0）', async () => {
@@ -219,8 +226,8 @@ describe.each(locales)('大会・マッチング・リーグ移籍（%s）', (lo
     expect(wrapper.text()).toContain(text(locale, 'tournament.status.OPEN'))
     expect(wrapper.text()).toContain(text(locale, 'tournament.formats.GROUP_KNOCKOUT'))
     expect(wrapper.findAll('[data-row]').map(r => r.text())).toEqual([
-      expect.stringContaining(text(locale, 'tournament.entry.memberCount', { count: 7 })),
-      expect.stringContaining(text(locale, 'tournament.entry.memberCount', { count: 0 })),
+      expect.stringContaining(text(locale, 'tournament.detail.entryCountValue', { count: 7 })),
+      expect.stringContaining(text(locale, 'tournament.detail.entryCountValue', { count: 0 })),
     ])
     api.participants.mockRejectedValue(new Error('x'))
     await render(OrgTournament, locale)
@@ -229,14 +236,20 @@ describe.each(locales)('大会・マッチング・リーグ移籍（%s）', (lo
 
   it('メンバー表: 提出済みチーム数の単位', async () => {
     route.query = { matchId: '9' }
-    api.rosters.mockResolvedValue([{ participantId: 1, teamId: 1, teamName: 'A', submitted: false, players: [], staff: [], entries: [] }])
+    api.rosters.mockResolvedValue([{ participantId: 1, teamId: 1, teamDisplayName: 'A', submitted: false, players: [], staff: [], entries: [] }])
     const { wrapper } = await render(OrgRosters, locale)
     expectTranslated(wrapper.html(), locale)
-    expect(squash(wrapper.text())).toMatch(new RegExp(`/ 1 ?${text(locale, 'tournament.roster.team_unit')}`))
+    expect(squash(wrapper.text()).replace('/ 1 ', '/ 1')).toContain(`/ 1${text(locale, 'tournament.roster.team_unit')}`)
   })
 })
 
 describe('大会・マッチングの共通のふるまい', () => {
+  it('募集一覧の未知のコードはそのまま出す', async () => {
+    api.searchRequests.mockResolvedValue({ data: [{ id: 1, status: { status: 'NEW_STATUS' }, content: { activityType: 'NEW_TYPE' }, participants: { level: 'NEW_LEVEL' }, team: {} }] })
+    const { wrapper } = await render(MatchRequestList, 'en')
+    for (const code of ['NEW_STATUS', 'NEW_TYPE', 'NEW_LEVEL']) expect(wrapper.text()).toContain(code)
+  })
+
   it('未知の状態・形式はコードのまま出す', async () => {
     api.tournament.mockResolvedValue({ data: { content: { name: 'Cup', format: 'NEW_FORMAT' }, structure: { status: 'NEW_STATUS' } } })
     const { wrapper } = await render(OrgTournament, 'ja')

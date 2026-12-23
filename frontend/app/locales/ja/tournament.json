@@ -10,7 +10,8 @@
       "noDivisions": "部門が登録されていません",
       "divisionsLoadError": "部門一覧の取得に失敗しました",
       "loadError": "大会情報の取得に失敗しました",
-      "participantsLoadError": "参加チームの取得に失敗しました"
+      "participantsLoadError": "参加チームの取得に失敗しました",
+      "entryCountValue": "{count}名"
     },
     "sport": {
       "label": "競技",

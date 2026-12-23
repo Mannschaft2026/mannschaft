@@ -81,7 +81,7 @@
       }
     },
     "list": {
-      "proposal_count": "{count}条应募",
+      "proposal_count": "{count} 条报名",
       "load_failed": "获取招募列表失败"
     },
     "form": {
@@ -89,9 +89,9 @@
       "create_failed": "创建招募失败",
       "title": "标题",
       "title_placeholder": "例如：招募练习赛对手",
-      "category": "类别",
+      "category": "分类",
       "activity_type": "类型",
-      "level": "水平",
+      "level": "级别",
       "date_from": "希望日期（开始）",
       "date_to": "希望日期（结束）",
       "visibility": "公开范围",
@@ -113,6 +113,11 @@
     "visibility": {
       "PLATFORM": "整个平台",
       "ORGANIZATION": "仅组织内"
+    },
+    "status": {
+      "OPEN": "招募中",
+      "MATCHED": "已配对",
+      "CANCELLED": "已取消"
     }
   }
 }

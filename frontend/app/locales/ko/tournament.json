@@ -10,7 +10,8 @@
       "noDivisions": "등록된 부문이 없습니다",
       "divisionsLoadError": "부문 목록을 불러오지 못했습니다",
       "loadError": "대회 정보를 불러오지 못했습니다",
-      "participantsLoadError": "참가 팀을 불러오지 못했습니다"
+      "participantsLoadError": "참가 팀을 불러오지 못했습니다",
+      "entryCountValue": "{count}명"
     },
     "sport": {
       "label": "종목",

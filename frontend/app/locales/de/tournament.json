@@ -10,7 +10,8 @@
       "noDivisions": "Es sind keine Divisionen registriert",
       "divisionsLoadError": "Die Divisionen konnten nicht geladen werden",
       "loadError": "Das Turnier konnte nicht geladen werden",
-      "participantsLoadError": "Teilnehmende Teams konnten nicht geladen werden"
+      "participantsLoadError": "Teilnehmende Teams konnten nicht geladen werden",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Sportart",
@@ -170,7 +171,7 @@
       "candidates_load_failed": "Die Spielerkandidaten konnten nicht geladen werden. Bitte später erneut versuchen",
       "skipped_players": "{count} Spieler wurden nicht hinzugefügt, da sie keine regulären Teammitglieder sind oder bereits vom gegnerischen Team gemeldet wurden",
       "unknown_rows_notice": "Entferne die als „Unbekannter Benutzer“ markierten Zeilen. Bis dahin kann nicht eingereicht werden",
-      "team_unit": "Teams"
+      "team_unit": "Team(s)"
     },
     "communication": {
       "title": "Kontaktbereich",
@@ -474,13 +475,13 @@
       "title": "Turniere & Ligen mit Teilnahme",
       "load_failed": "Turnierverlauf konnte nicht geladen werden",
       "final_rank": "Platz {rank}",
-      "tournament_count": "Turnierteilnahmen",
+      "tournament_count": "Turniere",
       "wins": "Siege",
       "draws": "Unentschieden",
       "losses": "Niederlagen",
       "tab_history": "Verlauf",
       "tab_stats": "Gesamtbilanz",
-      "tab_ranking": "Torschützenliste",
+      "tab_ranking": "Punkterangliste",
       "record_played": "Sp. {count}",
       "record_wins": "S {count}",
       "record_draws": "U {count}",
@@ -498,8 +499,8 @@
       "ranking_rank": "Pl.",
       "ranking_player": "Spielername",
       "ranking_team": "Team",
-      "ranking_score": "Erzielt",
-      "ranking_empty": "Wähle im Verlauf ein Turnier aus, um die Torschützenliste zu sehen"
+      "ranking_score": "Erzielte Punkte",
+      "ranking_empty": "Wähle im Verlauf ein Turnier aus, um die Punkterangliste zu sehen"
     }
   },
   "dashboard_widgets": {

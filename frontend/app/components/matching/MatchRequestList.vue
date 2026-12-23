@@ -147,6 +147,16 @@ async function load() {
   finally { loading.value = false }
 }
 
+/** 既知のコードだけを訳し、未知のコードはそのまま出す */
+function codeLabel(group: 'status' | 'activity_type' | 'level', code: string | null | undefined): string {
+  const known = {
+    status: ['OPEN', 'MATCHED', 'CANCELLED'],
+    activity_type: ['COMPETITION', 'PRACTICE', 'EXCHANGE', 'RECRUIT', 'OTHER'],
+    level: ['ANY', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'],
+  }
+  return code && known[group].includes(code) ? t(`matching.${group}.${code}`) : (code ?? '')
+}
+
 function getStatusClass(s: string): string {
   switch (s) { case 'OPEN': return 'bg-green-100 text-green-700'; case 'MATCHED': return 'bg-blue-100 text-blue-700'; case 'CANCELLED': return 'bg-red-100 text-red-600'; default: return 'bg-surface-100 text-surface-500' }
 }
@@ -177,7 +187,7 @@ defineExpose({ refresh: load })
   <div>
     <div class="mb-4 flex items-center justify-between">
       <h2 class="text-lg font-semibold">{{ t('matching.listHeading') }}</h2>
-      <Button v-if="teamId" :label="t('matching.create.button')" icon="pi pi-plus" @click="emit('create')" />
+      <Button v-if="teamId" :label="t('matching.create.button')" class="shrink-0 whitespace-nowrap" icon="pi pi-plus" @click="emit('create')" />
     </div>
 
     <!-- 検索フィルタ（プラットフォーム全体検索のみ） -->
@@ -279,9 +289,9 @@ defineExpose({ refresh: load })
     <div v-else class="flex flex-col gap-3">
       <button v-for="req in requests" :key="req.id" class="rounded-xl border border-surface-300 bg-surface-0 p-4 text-left transition-shadow hover:shadow-sm" @click="emit('select', req)">
         <div class="mb-2 flex items-center gap-2">
-          <span :class="getStatusClass(req.status?.status ?? '')" class="rounded px-2 py-0.5 text-xs font-medium">{{ req.status?.status }}</span>
-          <span class="rounded bg-surface-100 px-1.5 py-0.5 text-xs">{{ req.content?.activityType }}</span>
-          <span v-if="req.participants?.level !== 'ANY'" class="text-xs text-surface-400">{{ req.participants?.level }}</span>
+          <span :class="getStatusClass(req.status?.status ?? '')" class="rounded px-2 py-0.5 text-xs font-medium">{{ codeLabel('status', req.status?.status) }}</span>
+          <span class="rounded bg-surface-100 px-1.5 py-0.5 text-xs">{{ codeLabel('activity_type', req.content?.activityType) }}</span>
+          <span v-if="req.participants?.level !== 'ANY'" class="text-xs text-surface-400">{{ codeLabel('level', req.participants?.level) }}</span>
         </div>
         <h3 class="mb-1 text-sm font-semibold">{{ req.content?.title }}</h3>
         <div class="flex items-center gap-3 text-xs text-surface-400">

@@ -451,7 +451,7 @@ watch(selectedTournamentId, loadCandidates)
             :key="tr.id"
             class="p-4 border border-surface-200 rounded-lg"
           >
-            <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
                   <span
@@ -467,7 +467,7 @@ watch(selectedTournamentId, loadCandidates)
                 </div>
                 <div v-if="tr.message" class="text-sm text-surface-500 italic">{{ tr.message }}</div>
               </div>
-              <div class="flex gap-2 shrink-0">
+              <div class="flex max-w-full flex-wrap gap-2 shrink-0">
                 <Button
                   :label="$t('tournament.transfer.approve')"
                   icon="pi pi-check"

@@ -113,6 +113,11 @@
     "visibility": {
       "PLATFORM": "プラットフォーム全体",
       "ORGANIZATION": "組織内のみ"
+    },
+    "status": {
+      "OPEN": "募集中",
+      "MATCHED": "マッチ済",
+      "CANCELLED": "キャンセル"
     }
   }
 }
