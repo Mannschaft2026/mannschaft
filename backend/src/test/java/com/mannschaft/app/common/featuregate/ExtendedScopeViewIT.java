@@ -66,6 +66,10 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
     private static final String SLUG_PREFIX = "a47t0-";
     private static Long teamId;
     private static String teamSlug;
+    /** このクラスが新規に足した MEMBER の天井（role_id, permission_id）。 */
+    private static final java.util.List<long[]> INSERTED_CEILINGS = new java.util.ArrayList<>();
+    /** このクラスが新規に足した権限名。 */
+    private static final java.util.List<String> INSERTED_PERMISSIONS = new java.util.ArrayList<>();
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -94,24 +98,41 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    /** /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。 */
+    /**
+     * /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。
+     *
+     * <p>天井の行は本番の値（V223 で MEMBER の予定・ファイル・投稿管理は既定で無効＝{@code is_default = 0}）で、無いときだけ足す。
+     * 既存の行には触れない。GET の 200 には天井の行があればよく、既定値は問わない。</p>
+     *
+     * <p>以前は既定値を {@code is_default = 1} に書き換えたまま残していた。role_permissions はクラスをまたいでコミットされる
+     * 全体の行なので、同じ JVM で後に走る試験の全 MEMBER が MANAGE_FILES 等を持ってしまい、共有ファイルの書き込みの認可の
+     * 試験（MANAGE_FILES の無い MEMBER は 400 FILE_SHARING_015）が 201 で落ちた（CMP-261217-2355 の分割の組み替えで顕在化）。
+     * 自分が足した行は {@link #cleanupFixture} で消す。</p>
+     */
     private void seedMemberDefaultPermissions() {
         RoleSeedSupport.ensureCanonical(em, "MEMBER");
         RoleSeedSupport.ensureCanonical(em, "SUPPORTER");
         long memberRoleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
                 .getSingleResult()).longValue();
         for (String name : java.util.List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
-            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
-                    + "VALUES (:n, :n, 'TEAM', NOW(6), NOW(6)) ON DUPLICATE KEY UPDATE updated_at = NOW(6)")
+            int permissionInserted = em.createNativeQuery(
+                            "INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                                    + "SELECT :n, :n, 'TEAM', NOW(6), NOW(6) FROM DUAL "
+                                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :n)")
                     .setParameter("n", name).executeUpdate();
+            if (permissionInserted > 0) {
+                INSERTED_PERMISSIONS.add(name);
+            }
             long pid = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
                     .setParameter("n", name).getSingleResult()).longValue();
-            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                    + "SELECT :r, :p, 1, NOW(6) FROM DUAL WHERE NOT EXISTS "
-                    + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
+            int ceilingInserted = em.createNativeQuery(
+                            "INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                                    + "SELECT :r, :p, 0, NOW(6) FROM DUAL WHERE NOT EXISTS "
+                                    + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
                     .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
-            em.createNativeQuery("UPDATE role_permissions SET is_default = 1 WHERE role_id = :r AND permission_id = :p")
-                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            if (ceilingInserted > 0) {
+                INSERTED_CEILINGS.add(new long[]{memberRoleId, pid});
+            }
         }
     }
 
@@ -122,6 +143,16 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
         jdbc.update("DELETE FROM users WHERE id = ?", ADMIN_ID);
         jdbc.update("DELETE FROM teams WHERE slug LIKE '" + SLUG_PREFIX + "%'");
         teamId = null;
+        // 自分が足した天井 → 権限の順に、自分が足した行だけを消す（元から在った行は触らない）。
+        for (long[] ceiling : INSERTED_CEILINGS) {
+            jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?", ceiling[0], ceiling[1]);
+        }
+        INSERTED_CEILINGS.clear();
+        for (String name : INSERTED_PERMISSIONS) {
+            jdbc.update("DELETE FROM permissions WHERE name = ? AND NOT EXISTS "
+                    + "(SELECT 1 FROM role_permissions rp WHERE rp.permission_id = permissions.id)", name);
+        }
+        INSERTED_PERMISSIONS.clear();
     }
 
     /** 有効なスコープと ADMIN で呼べる対象の GET（200 になる正常系）。 */
