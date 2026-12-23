@@ -206,6 +206,12 @@ public class BillingInvoiceProjectionService {
         return Optional.of(new BillingInvoiceOwner(c.getId(), ct.getId(), c.getScopeKind(), c.getScopeId(), c.getOrganizationId()));
     }
 
+    public List<String> findLaterUnpaidRenewalRefs(BillingInvoiceOwner owner, InvoiceView firstInvoice,
+                                                 Instant nextPeriodStart) {
+        return invoiceRepository.findLaterUnpaidRenewalRefs(owner.contractId(), owner.billingCustomerId(),
+                firstInvoice.subscriptionRef(), firstInvoice.id(), nextPeriodStart);
+    }
+
     /** 契約と Customer が同一 scope に属するか（他 scope の契約へぶら下げない）。 */
     private boolean sameScope(BillingContractEntity contract, BillingCustomerEntity customer) {
         return contract.getScopeKind() == customer.getScopeKind()

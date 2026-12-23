@@ -254,7 +254,7 @@ public class BillingSubscriptionWebhookService {
     }
 
     /** 承認済み新規契約の初回更新を、署名原文と Stripe の完全な請求書から投影する。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean handleApprovedFirstRenewal(String payload, BillingSubscriptionWebhookEventInfo signed, InvoiceView invoice,
                                                UUID contractId, String subscriptionId, long periodStart, long periodEnd) {
         if (signed == null || !INVOICE_PAID.equals(signed.type()) || signed.eventId() == null || signed.eventId().isBlank()
@@ -274,7 +274,11 @@ public class BillingSubscriptionWebhookService {
             invoiceProjectionService.projectApprovedFirstRenewal(invoice, owner, envelope.createdEpochSec());
             billingContractService.completeApprovedFirstRenewal(contractId, subscriptionId,
                     LocalDateTime.ofInstant(Instant.ofEpochSecond(periodStart), UserZoneLocalDateTimeParser.SERVER_ZONE),
-                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodEnd), UserZoneLocalDateTimeParser.SERVER_ZONE));
+                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodEnd), UserZoneLocalDateTimeParser.SERVER_ZONE),
+                    // 契約ロック取得後に、先行する支払失敗の投影と確定記録を非ロックで読む。
+                    () -> idempotencyService.hasProcessedBillingPaymentFailure(signed.livemode(), contractId,
+                            owner.billingCustomerId(), invoiceProjectionService.findLaterUnpaidRenewalRefs(
+                                    owner, invoice, Instant.ofEpochSecond(periodEnd))));
         });
     }
 

@@ -313,7 +313,7 @@ class BillingContractServiceTest {
         given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
                 .willReturn(List.of(entitlement));
 
-        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1));
+        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> false);
 
         assertThat(entitlement.getValidUntil()).isNull();
         assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
@@ -337,13 +337,34 @@ class BillingContractServiceTest {
         given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
                 .willReturn(List.of(entitlement));
 
-        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1));
+        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> false);
 
         assertThat(entitlement.getValidUntil()).isNull();
         assertThat(contract.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(laterEnd);
         verify(entitlementRepository).saveAll(List.of(entitlement));
         verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void 後続請求の確定済み失敗が先に届いた場合は初回権利を更新して未払い状態を維持する() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef("sub_approved");
+        contract.setCurrentPeriodEnd(start);
+        contract.setStatus(ContractStatus.PAST_DUE);
+        var entitlement = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .featureKey(FeatureKeys.ADS_HIDE).validUntil(start).build();
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
+                .willReturn(List.of(entitlement));
+
+        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> true);
+
+        assertThat(entitlement.getValidUntil()).isNull();
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(start.plusMonths(1));
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
     }
 
     @Test
@@ -354,7 +375,7 @@ class BillingContractServiceTest {
         contract.setCurrentPeriodEnd(start.plusMonths(2));
         given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
 
-        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1)))
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> false))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(entitlementRepository, never()).saveAll(anyList());
@@ -366,7 +387,7 @@ class BillingContractServiceTest {
         UUID id = UUID.randomUUID();
         LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
 
-        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusDays(20)))
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusDays(20), () -> false))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(billingContractRepository, never()).findByIdForUpdate(any());
@@ -382,7 +403,7 @@ class BillingContractServiceTest {
         contract.setCancelledAt(start.minusDays(1));
         given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
 
-        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1)))
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> false))
                 .isInstanceOf(IllegalStateException.class);
 
         verify(billingContractRepository, never()).save(any());

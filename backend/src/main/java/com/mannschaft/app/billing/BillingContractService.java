@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * F20.1: 契約サービス（作成/解約/変更・設計書 02 §3・01 §3.1.1 / §4）。
@@ -789,7 +790,8 @@ public class BillingContractService {
     /** 初回継続請求を照合した同じ取引内で、対象契約の初月権利を継続権利へ引き継ぐ。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void completeApprovedFirstRenewal(UUID contractId, String subscriptionId,
-                                             LocalDateTime periodStart, LocalDateTime periodEnd) {
+                                             LocalDateTime periodStart, LocalDateTime periodEnd,
+                                             BooleanSupplier hasLaterPaymentFailure) {
         if (contractId == null || subscriptionId == null || subscriptionId.isBlank()
                 || periodStart == null || periodEnd == null || periodStart.getDayOfMonth() != 1
                 || !periodStart.toLocalTime().equals(LocalTime.MIDNIGHT)
@@ -828,8 +830,12 @@ public class BillingContractService {
         }
         // 後続の入金や支払失敗は、遅れて届いた初回入金で巻き戻さない。
         if (!renewalPeriodCovered) {
+            boolean preservePastDue = contract.getStatus() == ContractStatus.PAST_DUE
+                    && hasLaterPaymentFailure.getAsBoolean();
             contract.setCurrentPeriodEnd(periodEnd);
-            contract.setStatus(ContractStatus.ACTIVE);
+            if (!preservePastDue) {
+                contract.setStatus(ContractStatus.ACTIVE);
+            }
             billingContractRepository.save(contract);
         }
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(),

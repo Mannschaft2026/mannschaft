@@ -9,6 +9,7 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
 import com.stripe.model.Invoice;
+import com.mannschaft.app.payment.StripeWebhookEventEntity;
 import com.mannschaft.app.payment.StripeWebhookEventRepository;
 import com.mannschaft.app.payment.WebhookProcessStatus;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -17,7 +18,9 @@ import com.stripe.model.StripeObject;
 import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionSchedule;
 import com.stripe.net.Webhook;
+import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -138,6 +141,19 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
                     .isEqualTo(ContractStatus.PAST_DUE);
 
+            // 別の未払い請求が投影済みでも、同じ環境の支払失敗の確定が無ければ初回失敗から復旧する。
+            String laterInvoice = saveLaterOpenInvoice(contract.getId(), customer.getId(), end);
+            var openRefs = invoices.findLaterUnpaidRenewalRefs(contract.getId(), customer.getId(),
+                    SUBSCRIPTION, INVOICE, end.toInstant());
+            assertThat(openRefs).containsExactly(laterInvoice);
+            events.saveAndFlush(StripeWebhookEventEntity.builder().eventId("evt_renewal_later_live_fixture")
+                    .type("invoice.payment_failed").livemode(true).stripeObjectRef(laterInvoice)
+                    .billingContractId(contract.getId()).billingCustomerId(customer.getId())
+                    .processStatus(WebhookProcessStatus.PROCESSED).attemptCount(0).build());
+            assertThat(events.existsByTypeAndProcessStatusAndLivemodeAndBillingContractIdAndBillingCustomerIdAndStripeObjectRefIn(
+                    "invoice.payment_failed", WebhookProcessStatus.PROCESSED, true, contract.getId(), customer.getId(), openRefs))
+                    .isTrue();
+
             assertThat(postSigned(paid)).isEqualTo(200);
             var invoice = invoices.findByPspInvoiceRef(INVOICE).orElseThrow();
             assertThat(invoice.getContractId()).isEqualTo(contract.getId());
@@ -154,6 +170,22 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(invoices.findByPspInvoiceRef(INVOICE).orElseThrow().getId()).isEqualTo(invoice.getId());
             assertThat(lines.findByInvoiceId(invoice.getId())).hasSize(1);
         }
+    }
+
+    private String saveLaterOpenInvoice(UUID contractId, UUID customerId, ZonedDateTime nextStart) {
+        String ref = "in_approved_renewal_later_it";
+        Instant now = clock.instant();
+        var invoice = invoices.saveAndFlush(BillingInvoiceEntity.builder()
+                .billingCustomerId(customerId).contractId(contractId).scopeKind(EntitlementScopeKind.USER).scopeId(SCOPE_ID)
+                .pspInvoiceRef(ref).pspSubscriptionRef(SUBSCRIPTION).billingReason("subscription_cycle")
+                .status("OPEN").currency("JPY").subtotalAmount(3000L).discountAmount(0L).taxAmount(300L)
+                .totalAmount(3300L).issuerNameSnapshot("運営").version(0L).createdAt(now).updatedAt(now).build());
+        lines.saveAndFlush(BillingInvoiceLineEntity.builder().invoiceId(invoice.getId())
+                .pspLineRef("il_approved_renewal_later_it").stripePriceRef(PRICE).descriptionSnapshot("月額")
+                .quantity(BigDecimal.ONE).amountExcludingTax(3000L).discountAmount(0L).taxAmount(300L)
+                .includedInPrice(true).amountIncludingTax(3300L).periodStart(nextStart.toInstant())
+                .periodEnd(nextStart.plusMonths(1).toInstant()).createdAt(now).build());
+        return ref;
     }
 
     private int postSigned(String payload) throws Exception {

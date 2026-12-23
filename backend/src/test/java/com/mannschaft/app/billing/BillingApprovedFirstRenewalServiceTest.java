@@ -17,16 +17,21 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -89,9 +94,9 @@ class BillingApprovedFirstRenewalServiceTest {
                 contractId, "sub_renewal", START, END)).isTrue();
 
         verify(projection).projectApprovedFirstRenewal(invoice, owner, 1_798_729_210L);
-        verify(contracts).completeApprovedFirstRenewal(contractId, "sub_renewal",
-                LocalDateTime.ofInstant(Instant.ofEpochSecond(START), clock.getZone()),
-                LocalDateTime.ofInstant(Instant.ofEpochSecond(END), clock.getZone()));
+        verify(contracts).completeApprovedFirstRenewal(eq(contractId), eq("sub_renewal"),
+                eq(LocalDateTime.ofInstant(Instant.ofEpochSecond(START), clock.getZone())),
+                eq(LocalDateTime.ofInstant(Instant.ofEpochSecond(END), clock.getZone())), any(BooleanSupplier.class));
         verify(idempotency).markProcessed("evt_renewal", WebhookProcessStatus.PROCESSED);
         verifyNoInteractions(stripe, contractRows, planChanges, handover, recovery);
     }
@@ -110,8 +115,29 @@ class BillingApprovedFirstRenewalServiceTest {
         assertThat(service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice,
                 contractId, "sub_renewal", START, END)).isTrue();
 
-        verify(contracts).completeApprovedFirstRenewal(contractId, "sub_renewal",
-                LocalDateTime.of(2027, 1, 1, 0, 0), LocalDateTime.of(2027, 2, 1, 0, 0));
+        verify(contracts).completeApprovedFirstRenewal(eq(contractId), eq("sub_renewal"),
+                eq(LocalDateTime.of(2027, 1, 1, 0, 0)), eq(LocalDateTime.of(2027, 2, 1, 0, 0)),
+                any(BooleanSupplier.class));
+    }
+
+    @Test
+    void 後続請求の候補だけで未払いと決めず所有者と環境が一致する確定記録を要求する() {
+        when(invoice.id()).thenReturn("in_renewal");
+        when(invoice.subscriptionRef()).thenReturn("sub_renewal");
+        var owner = new BillingInvoiceOwner(customerId, contractId, EntitlementScopeKind.USER, 123L, null);
+        when(projection.resolveBoundOwner(invoice)).thenReturn(Optional.of(owner));
+        when(idempotency.tryBegin("evt_renewal", "invoice.paid", false, parser.sha256(PAYLOAD),
+                "in_renewal", contractId, customerId)).thenReturn(true);
+        var candidates = List.of("in_later_lifetime");
+        when(projection.findLaterUnpaidRenewalRefs(owner, invoice, Instant.ofEpochSecond(END))).thenReturn(candidates);
+
+        service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice, contractId, "sub_renewal", START, END);
+        var evidence = ArgumentCaptor.forClass(BooleanSupplier.class);
+        verify(contracts).completeApprovedFirstRenewal(eq(contractId), eq("sub_renewal"), any(), any(), evidence.capture());
+        assertThat(evidence.getValue().getAsBoolean()).isFalse();
+
+        when(idempotency.hasProcessedBillingPaymentFailure(false, contractId, customerId, candidates)).thenReturn(true);
+        assertThat(evidence.getValue().getAsBoolean()).isTrue();
     }
 
     @Test
