@@ -45,6 +45,8 @@ interface PermissionGroupResponse {
   description: string | null
   permissions: string[]
   createdAt: string
+  /** 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限名（外せない。開放中は空。陣 A4-7 T3a）。 */
+  retainedByExtendedScope?: string[]
 }
 
 interface BlockResponse {

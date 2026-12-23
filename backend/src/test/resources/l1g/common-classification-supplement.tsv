@@ -66,3 +66,4 @@ com.mannschaft.app.common.SupporterEntryAccessGate$ApplicantAccess	業務返却
 com.mannschaft.app.common.SupporterEntryAccessGate$SupporterEntryTarget	業務返却
 # CMP-261010-1128（検分 M-1）: レート制限の超過（429）の応答本文の型。AbstractRateLimitFilter が書き出す本文を OpenAPI に示す。依存は JDK と swagger の注釈だけで業務パッケージを参照しない（同じ ratelimit の型と同じ区分）。
 com.mannschaft.app.common.ratelimit.RateLimitExceededResponse	kernel
+com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
