@@ -43,7 +43,7 @@
     "@primeuix/themes": "^2.0.3",
     "@primevue/nuxt-module": "^4.5.4",
     "@primevue/themes": "^4.5.4",
-    "@stomp/stompjs": "^7.3.0",
+    "@stomp/stompjs": "^7.5.0",
     "@stripe/stripe-js": "^9.7.0",
     "@types/dompurify": "^3.0.5",
     "@vite-pwa/nuxt": "^1.1.1",
