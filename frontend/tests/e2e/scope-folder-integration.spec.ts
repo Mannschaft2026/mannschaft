@@ -35,6 +35,7 @@ const MOCK_INVITE_PREVIEW: components['schemas']['InvitePreviewResponse'] = {
   targetType: MOCK_TEAM.type,
   roleName: 'MEMBER',
   valid: true,
+  targetSlug: 'test-club-team',
 }
 
 /** マイスコープフォルダのモック（フォルダ「部活」(id=11) と 未分類(id=99)） */
