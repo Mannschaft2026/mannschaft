@@ -416,8 +416,13 @@ describe('CMP-260909-2152 組織の切り替えと古い応答', () => {
       await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
       await switchOrganization(43)
       // 応答を待たずに、新しい組織の行を開いて確定できる
+      const pendingB = deferred<FailedEventResponse>()
+      state[action].mockReturnValueOnce(pendingB.promise)
       await rowButton(wrapper, 4301, action).trigger('click')
-      expect(button(wrapper, '.dialog-stub', `${KEY}.${action}`).attributes('disabled')).toBeUndefined()
+      const confirmB = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
+      expect(confirmB.attributes('disabled')).toBeUndefined()
+      await confirmB.trigger('click')
+      expect(state[action]).toHaveBeenCalledTimes(2)
       const listCalls = state.list.mock.calls.length
       if (settle === 'resolve') late.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
       else late.reject(new Error('network'))
@@ -425,6 +430,44 @@ describe('CMP-260909-2152 組織の切り替えと古い応答', () => {
       expect(notified()).toEqual([])
       expect(state.list.mock.calls.length).toBe(listCalls)
       expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+      // 切り替え前の要求の完了が、新しい組織の送信中の保護を解かない
+      expect(confirmB.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, '.dialog-stub', CANCEL).attributes('disabled')).toBeDefined()
+      confirmB.element.dispatchEvent(new MouseEvent('click'))
+      await flushPromises()
+      expect(state[action]).toHaveBeenCalledTimes(2)
+    }
+  })
+
+  it.each(ACTIONS)('%s: 組織を A→B→A と往復しても、最初の A の応答は捨てる', async (action) => {
+    for (const settle of ['resolve', 'reject'] as const) {
+      resetScreen()
+      const first = deferred<FailedEventResponse>()
+      const second = deferred<FailedEventResponse>()
+      state[action].mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      listByOrganization(async () => state.events, async () => [event(4301, 'WORKFLOW_START')])
+      const wrapper = await mountPage()
+      await rowButton(wrapper, 3001, action).trigger('click')
+      await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+      await switchOrganization(43)
+      await switchOrganization(42)
+      await rowButton(wrapper, 3001, action).trigger('click')
+      const confirm = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
+      await confirm.trigger('click')
+      const listCalls = state.list.mock.calls.length
+      if (settle === 'resolve') first.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      else first.reject(new Error('network'))
+      await flushPromises()
+      expect(notified()).toEqual([])
+      expect(state.list.mock.calls.length).toBe(listCalls)
+      expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+      expect(confirm.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, '.dialog-stub', CANCEL).attributes('disabled')).toBeDefined()
+      expect(state[action]).toHaveBeenCalledTimes(2)
+      second.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      await flushPromises()
+      expect(notified()).toHaveLength(1)
+      expect(wrapper.find('.dialog-stub').exists()).toBe(false)
     }
   })
 
@@ -500,10 +543,14 @@ describe('CMP-260909-2152 拒否と結果不明の区別', () => {
 
     it('応答が返らなければ上限で打ち切り、結果不明として操作できる状態に戻す', async () => {
       let signal: AbortSignal | undefined
-      state[action].mockImplementation((_org: number, _id: number, received: AbortSignal) => {
-        signal = received
-        return new Promise(() => {})
-      })
+      const first = deferred<FailedEventResponse>()
+      const second = deferred<FailedEventResponse>()
+      state[action]
+        .mockImplementationOnce((_org: number, _id: number, received: AbortSignal) => {
+          signal = received
+          return first.promise
+        })
+        .mockImplementationOnce(() => second.promise)
       const wrapper = await mountPage()
       await rowButton(wrapper, 3001, action).trigger('click')
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -522,7 +569,22 @@ describe('CMP-260909-2152 拒否と結果不明の区別', () => {
       expect(signal?.aborted).toBe(true)
       expect(notified()).toEqual([`${KEY}.resultUnknown`])
       expect(wrapper.find('.dialog-stub').exists()).toBe(false)
-      expect(rowButton(wrapper, 3001, action).attributes('disabled')).toBeUndefined()
+      // 行のボタンを実際に押すとダイアログが開き、もう一度送れる
+      await rowButton(wrapper, 3001, action).trigger('click')
+      expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+      const confirm = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
+      expect(confirm.attributes('disabled')).toBeUndefined()
+      await confirm.trigger('click')
+      expect(state[action]).toHaveBeenCalledTimes(2)
+      // 打ち切った最初の要求が後から完了しても、案内も再取得も増えず、2 回目の送信中のまま
+      const listCalls = state.list.mock.calls.length
+      first.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      await flushPromises()
+      expect(notified()).toEqual([`${KEY}.resultUnknown`])
+      expect(state.list.mock.calls.length).toBe(listCalls)
+      expect(confirm.attributes('disabled')).toBeDefined()
+      second.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      await flushPromises()
     })
   })
 
@@ -549,5 +611,145 @@ describe('CMP-260909-2152 拒否と結果不明の区別', () => {
     expect(state.list.mock.calls.at(-1)?.[4]).toBeInstanceOf(AbortSignal)
     expect(notified()).toEqual([`${KEY}.loadError`])
     expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
+  })
+})
+
+const LOAD_ERROR = '[data-testid="failed-events-load-error"]'
+
+/** 一覧を取得できなかった画面。古い行も「登録がない」の空表示も出さず、再読み込みだけを出す。 */
+function expectLoadErrorScreen(wrapper: VueWrapper) {
+  const panel = wrapper.find(LOAD_ERROR)
+  expect(panel.exists()).toBe(true)
+  expect(panel.text()).toContain(`${KEY}.loadError`)
+  expect(wrapper.find(`${LOAD_ERROR.slice(0, -2)}-retry"]`).text()).toBe(`${KEY}.reload`)
+  expect(wrapper.findAll('tbody tr')).toHaveLength(0)
+  expect(wrapper.text()).not.toContain(`${KEY}.empty`)
+}
+
+async function reloadFromErrorScreen(wrapper: VueWrapper) {
+  state.list.mockImplementation(async () => state.events)
+  await wrapper.find(`${LOAD_ERROR.slice(0, -2)}-retry"]`).trigger('click')
+  await flushPromises()
+  expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+  expect(rowIds(wrapper)).toEqual(state.events.map(e => String(e.id)))
+}
+
+async function changeFilter(wrapper: VueWrapper, value: FailedEventStatus | null) {
+  wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', value)
+  await flushPromises()
+}
+
+describe('CMP-260909-2152 一覧を取得できなかったとき', () => {
+  beforeEach(resetScreen)
+
+  it('最初の表示で失敗したら画面内に案内と再読み込みを出し、成功したら消える', async () => {
+    state.list.mockRejectedValue({ status: 500 })
+    const wrapper = await mountPage()
+    expectLoadErrorScreen(wrapper)
+    expect(notified()).toEqual([`${KEY}.loadError`])
+    await reloadFromErrorScreen(wrapper)
+  })
+
+  it('再読み込みも失敗したら案内を残す', async () => {
+    state.list.mockRejectedValue(new Error('Failed to fetch'))
+    const wrapper = await mountPage()
+    await wrapper.find(`${LOAD_ERROR.slice(0, -2)}-retry"]`).trigger('click')
+    await flushPromises()
+    expectLoadErrorScreen(wrapper)
+    expect(state.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('絞り込みの変更で失敗したら古い行を消し、次の成功で案内が消える', async () => {
+    const wrapper = await mountPage()
+    state.list.mockRejectedValue({ status: 500 })
+    await changeFilter(wrapper, 'PENDING')
+    expectLoadErrorScreen(wrapper)
+    state.list.mockImplementation(async () => state.events)
+    await changeFilter(wrapper, 'EXHAUSTED')
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+    expect(rowIds(wrapper)).toEqual(['3001'])
+  })
+
+  it('組織を切り替えたら、前の組織の取得失敗の案内は残さない', async () => {
+    listByOrganization(async () => { throw new Error('network') }, async () => [event(4301, 'WORKFLOW_START')])
+    const wrapper = await mountPage()
+    await switchOrganization(43)
+    expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+    expect(rowIds(wrapper)).toEqual(['4301'])
+  })
+
+  describe.each(ACTIONS)('%s の後の読み直し', (action) => {
+    it.each([
+      ['成功', null],
+      ['結果不明', new Error('Failed to fetch')],
+    ] as const)('操作が%sで読み直しに失敗したら、古い行から操作できない', async (_name, failure) => {
+      state[action].mockImplementation(async () => {
+        state.list.mockRejectedValue(new Error('Failed to fetch'))
+        if (failure) throw failure
+        return event(3001, 'WORKFLOW_START', doneStatus[action])
+      })
+      const wrapper = await mountPage()
+      await openAndConfirm(wrapper, action)
+      expectLoadErrorScreen(wrapper)
+      if (failure) expect(notified()).toEqual([`${KEY}.latestStateUnknown`])
+      await reloadFromErrorScreen(wrapper)
+    })
+  })
+
+  it('409 の後の読み直しに失敗したら、古い行から操作できない', async () => {
+    state.retry.mockImplementation(async () => {
+      state.list.mockRejectedValue(new Error('Failed to fetch'))
+      throw { status: 409, data: { error: { code: 'SHIFT_BUDGET_031' } } }
+    })
+    const wrapper = await mountPage()
+    await openAndConfirm(wrapper, 'retry')
+    expectLoadErrorScreen(wrapper)
+    expect(notified()).toEqual([`${KEY}.latestStateUnknown`])
+  })
+})
+
+describe('CMP-260909-2152 読み直した一覧に対象の行が無いとき', () => {
+  beforeEach(resetScreen)
+
+  const cases = [
+    ['retry', '409', { status: 409, data: { error: { code: 'SHIFT_BUDGET_031' } } }, 'retryConflict'],
+    ['retry', '結果不明', new Error('Failed to fetch'), 'resultUnknown'],
+    ['resolve', '結果不明', new Error('Failed to fetch'), 'resultUnknown'],
+  ] as const
+  const remaining = [
+    ['空の一覧', []],
+    ['他の行だけ', [event(3002, 'NOTIFICATION_SEND')]],
+  ] as const
+
+  describe.each(cases)('%s の%s', (action, _name, failure, unfilteredKey) => {
+    it.each(remaining)('絞り込み中(%s)は、絞り込みを戻して確認するよう案内する', async (_label, reloaded) => {
+      state[action].mockImplementation(async () => {
+        state.events = [...reloaded]
+        throw failure
+      })
+      const wrapper = await mountPage()
+      await changeFilter(wrapper, 'PENDING')
+      await openAndConfirm(wrapper, action)
+      expect(state.warn).toHaveBeenCalledWith(`${KEY}.rowFilteredOut`)
+      expect(notified()).toEqual([`${KEY}.rowFilteredOut`])
+    })
+
+    it('絞り込みなしで行が無ければ、今までの案内のまま', async () => {
+      state[action].mockImplementation(async () => {
+        state.events = []
+        throw failure
+      })
+      const wrapper = await mountPage()
+      await openAndConfirm(wrapper, action)
+      expect(notified()).toEqual([`${KEY}.${unfilteredKey}`])
+    })
+  })
+
+  it.each([
+    ['ja', 'すべて'], ['en', 'All'], ['zh', '全部'], ['ko', '전체'], ['es', 'Todos'], ['de', 'Alle'],
+  ] as const)('%s: 絞り込みを戻す案内は、選択肢「%s」の名前を含む', (locale, label) => {
+    const messages = failedEventMessages(locale) as unknown as { rowFilteredOut: string, filterAll: string }
+    expect(messages.filterAll).toBe(label)
+    expect(messages.rowFilteredOut).toContain(label)
   })
 })

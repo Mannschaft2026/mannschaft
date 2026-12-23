@@ -224,6 +224,8 @@
       "resolveDescription": "在已通过其他方式处理完毕时使用。点击后不会创建申请，也不会发送通知。",
       "resultUnknown": "未能确认结果。请在列表中确认状态。",
       "latestStateUnknown": "未能确认最新状态。请重新打开页面确认。",
+      "rowFilteredOut": "当前筛选条件下未显示该记录。请将筛选改回“全部”后确认状态。",
+      "reload": "重新加载",
       "resolveSuccess": "已将失败事件标记为已补正",
       "resolveError": "标记失败事件失败",
       "loadError": "获取失败事件列表失败",

@@ -224,6 +224,8 @@
       "resolveDescription": "Úselo cuando haya resuelto el problema por otro medio. No se crea ninguna solicitud ni se envía ninguna notificación.",
       "resultUnknown": "No se pudo confirmar el resultado. Compruebe el estado en la lista.",
       "latestStateUnknown": "No se pudo confirmar el estado más reciente. Vuelva a abrir la página y compruébelo.",
+      "rowFilteredOut": "El elemento no aparece con el filtro actual. Vuelva a poner el filtro en «Todos» y compruebe su estado.",
+      "reload": "Recargar",
       "resolveSuccess": "Evento fallido marcado como resuelto",
       "resolveError": "Error al marcar el evento",
       "loadError": "Error al cargar los eventos fallidos",

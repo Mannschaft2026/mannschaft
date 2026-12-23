@@ -47,6 +47,8 @@ const { ready } = useShiftBudgetViewGuard(budgetAccess)
 
 const events = ref<FailedEventResponse[]>([])
 const loading = ref(false)
+/** 直近の一覧取得の失敗。空の一覧（該当なし）と区別して、画面内に再読み込みを出す。 */
+const loadFailure = ref<{ error: unknown } | null>(null)
 const page = ref(0)
 const pageSize = ref(20)
 
@@ -99,6 +101,7 @@ async function load(notifyFailure = true): Promise<boolean> {
   const orgId = organizationId.value
   if (!orgId) {
     events.value = []
+    loadFailure.value = null
     loading.value = false
     return false
   }
@@ -110,10 +113,14 @@ async function load(notifyFailure = true): Promise<boolean> {
   if (generation !== loadGeneration) return false
   loading.value = false
   if (outcome.status !== 'success') {
+    // 古い行を残すと、完了済みの行まで操作できてしまうので捨てる。
+    events.value = []
+    loadFailure.value = { error: outcome.status === 'error' ? outcome.error : undefined }
     if (notifyFailure) notification.error(t('shiftBudget.failedEvent.loadError'))
     return false
   }
   events.value = outcome.value
+  loadFailure.value = null
   return true
 }
 
@@ -204,14 +211,18 @@ function isRejected(status: number | undefined): boolean {
 
 /**
  * 操作後に一覧を読み直し、その行の状態を返して案内する。読み直せなければ、その旨だけを案内する。
+ * 絞り込みで対象の行が一覧から外れたときは、状態を読めないので絞り込みを戻すよう案内する。
  * 読み直しの間に組織の切り替え・離脱があれば何も案内しない。
  */
-async function reloadAndNotify(notify: () => void) {
+async function reloadAndNotify(targetId: number, notify: () => void) {
   const generation = screenGeneration
   const reloaded = await load(false)
   if (generation !== screenGeneration) return
-  if (reloaded) notify()
-  else notification.warn(t('shiftBudget.failedEvent.latestStateUnknown'))
+  if (!reloaded) notification.warn(t('shiftBudget.failedEvent.latestStateUnknown'))
+  else if (statusFilter.value !== null && statusOf(targetId) === undefined) {
+    notification.warn(t('shiftBudget.failedEvent.rowFilteredOut'))
+  }
+  else notify()
 }
 
 function statusOf(id: number): FailedEventStatus | undefined {
@@ -244,7 +255,7 @@ async function confirmRetry() {
     const failure = outcome.status === 'error' ? parseApiError(outcome.error) : null
     if (failure?.status === 409 && failure.code === 'SHIFT_BUDGET_031') {
       closeRetry()
-      await reloadAndNotify(() => {
+      await reloadAndNotify(target.id, () => {
         if (statusOf(target.id) === 'SUCCEEDED') {
           notification.info(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
         }
@@ -258,7 +269,7 @@ async function confirmRetry() {
     }
     else {
       closeRetry()
-      await reloadAndNotify(() => {
+      await reloadAndNotify(target.id, () => {
         if (statusOf(target.id) === 'SUCCEEDED') {
           notification.success(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
         }
@@ -314,7 +325,7 @@ async function confirmResolve() {
     }
     else {
       closeResolve()
-      await reloadAndNotify(() => {
+      await reloadAndNotify(target.id, () => {
         if (statusOf(target.id) === 'MANUAL_RESOLVED') {
           notification.success(t('shiftBudget.failedEvent.resolveSuccess'))
         }
@@ -334,6 +345,7 @@ function resetForOrganization() {
   screenGeneration++
   loadGeneration++
   events.value = []
+  loadFailure.value = null
   loading.value = false
   submitting.value = false
   dialogOrganizationId = null
@@ -377,6 +389,16 @@ whenAdminGuardReady(ready, load)
     </Message>
 
     <PageLoading v-else-if="loading" />
+
+    <DashboardErrorState
+      v-else-if="loadFailure"
+      :error="loadFailure.error"
+      :title="t('shiftBudget.failedEvent.loadError')"
+      :show-retry="true"
+      :retry-label="t('shiftBudget.failedEvent.reload')"
+      testid="failed-events-load-error"
+      @retry="load()"
+    />
 
     <DataTable
       v-else

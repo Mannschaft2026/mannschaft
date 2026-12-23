@@ -224,6 +224,8 @@
       "resolveDescription": "Verwenden Sie dies, wenn Sie das Problem auf anderem Weg erledigt haben. Es wird weder ein Antrag erstellt noch eine Benachrichtigung gesendet.",
       "resultUnknown": "Das Ergebnis konnte nicht bestätigt werden. Prüfen Sie den Status in der Liste.",
       "latestStateUnknown": "Der aktuelle Stand konnte nicht bestätigt werden. Öffnen Sie die Seite erneut und prüfen Sie ihn.",
+      "rowFilteredOut": "Der Eintrag wird mit dem aktuellen Filter nicht angezeigt. Setzen Sie den Filter auf „Alle“ zurück und prüfen Sie den Status.",
+      "reload": "Neu laden",
       "resolveSuccess": "Fehlgeschlagenes Ereignis als gelöst markiert",
       "resolveError": "Ereignis konnte nicht markiert werden",
       "loadError": "Fehlgeschlagene Ereignisse konnten nicht geladen werden",
