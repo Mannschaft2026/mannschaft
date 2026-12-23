@@ -117,6 +117,14 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 .isEqualTo(SUBSCRIPTION);
         assertThat(invoices.findByPspInvoiceRef(INVOICE)).isEmpty();
 
+        var finalized = (ObjectNode) mapper.readTree(paid);
+        finalized.put("id", "evt_approved_renewal_finalized_it").put("type", "invoice.finalized")
+                .put("created", finalized.path("created").asLong() + 5);
+        ((ObjectNode) finalized.path("data").path("object"))
+                .put("status", "open").put("amount_paid", 0).put("amount_remaining", MONTHLY_AMOUNT);
+        assertThat(postSigned(mapper.writeValueAsString(finalized))).isEqualTo(200);
+        assertThat(invoices.findByPspInvoiceRef(INVOICE).orElseThrow().getStatus()).isEqualTo("OPEN");
+
         assertThat(postSigned(paid)).isEqualTo(200);
         var invoice = invoices.findByPspInvoiceRef(INVOICE).orElseThrow();
         assertThat(invoice.getContractId()).isEqualTo(contract.getId());

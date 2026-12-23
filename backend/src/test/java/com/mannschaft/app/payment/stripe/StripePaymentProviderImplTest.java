@@ -2,6 +2,9 @@ package com.mannschaft.app.payment.stripe;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
+import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
+import com.stripe.Stripe;
 import com.stripe.exception.ApiException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Account;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 
@@ -60,6 +64,80 @@ class StripePaymentProviderImplTest {
      */
     private static String objectJson(String objectType, String id) {
         return "{\"id\":\"" + id + "\",\"object\":\"" + objectType + "\"}";
+    }
+
+    @Nested
+    @DisplayName("承認済み Checkout 通知の Stripe 正本取得")
+    class ApprovedCheckoutSignedEvents {
+        private static final String SECRET = "whsec_checkout_unit_test";
+        private static final String ID = "in_checkout_unit_test";
+
+        @BeforeEach
+        void secret() {
+            ReflectionTestUtils.setField(provider, "webhookSecret", SECRET);
+        }
+
+        private String invoiceEvent(boolean basil, boolean marked) {
+            String metadata = marked ? "\"billingCheckoutAttemptId\":\"attempt-test\"" : "";
+            String object = """
+                    {"id":"%s","object":"invoice","customer":"cus_test","status":"paid",
+                     "subscription":"sub_test","billing_reason":"subscription_create",
+                     "parent":{"type":"subscription_details","subscription_details":{"metadata":{%s}}}}
+                    """.formatted(ID, metadata);
+            String payload = StripeWebhookPayloadFixture.event("evt_checkout_unit_test", "invoice.paid", object);
+            return basil ? payload.replace(Stripe.API_VERSION, "2025-07-30.basil") : payload;
+        }
+
+        @Test
+        void Acaciaの署名済み通知は正本の再取得なしで従来どおり変換する() {
+            String payload = invoiceEvent(false, true);
+            String signature = StripeWebhookPayloadFixture.signature(payload, SECRET);
+            try (MockedStatic<Invoice> invoices = mockStatic(Invoice.class)) {
+                assertThat(provider.constructEvent(payload, signature).type()).isEqualTo("invoice.paid");
+                assertThat(provider.constructBillingSubscriptionEvent(payload, signature).subscriptionId()).isEqualTo("sub_test");
+                invoices.verify(() -> Invoice.retrieve(ID), never());
+            }
+        }
+
+        @Test
+        void Basilの署名済み専用通知は正本を取得できなければ両方の変換で再送を求める() {
+            String payload = invoiceEvent(true, true);
+            String signature = StripeWebhookPayloadFixture.signature(payload, SECRET);
+            try (MockedStatic<Invoice> invoices = mockStatic(Invoice.class)) {
+                invoices.when(() -> Invoice.retrieve(ID)).thenThrow(new ApiException("unavailable", "req", "api", 500, null));
+                assertThatThrownBy(() -> provider.constructEvent(payload, signature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+                assertThatThrownBy(() -> provider.constructBillingSubscriptionEvent(payload, signature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+            }
+        }
+
+        @Test
+        void Basilの署名済み専用通知は正本が取得できれば両方の変換で同じ請求を返す() {
+            String payload = invoiceEvent(true, true);
+            String signature = StripeWebhookPayloadFixture.signature(payload, SECRET);
+            Invoice official = new Invoice();
+            official.setId(ID);
+            official.setSubscription("sub_test");
+            try (MockedStatic<Invoice> invoices = mockStatic(Invoice.class)) {
+                invoices.when(() -> Invoice.retrieve(ID)).thenReturn(official);
+                assertThat(provider.constructEvent(payload, signature).type()).isEqualTo("invoice.paid");
+                assertThat(provider.constructBillingSubscriptionEvent(payload, signature).subscriptionId()).isEqualTo("sub_test");
+            }
+        }
+
+        @Test
+        void 通常請求と署名不正は従来の例外を維持する() {
+            String legacy = invoiceEvent(true, false);
+            String signature = StripeWebhookPayloadFixture.signature(legacy, SECRET);
+            try (MockedStatic<Invoice> invoices = mockStatic(Invoice.class)) {
+                invoices.when(() -> Invoice.retrieve(ID)).thenThrow(new ApiException("unavailable", "req", "api", 500, null));
+                assertThatThrownBy(() -> provider.constructEvent(legacy, signature)).isInstanceOf(BusinessException.class);
+                String approved = invoiceEvent(true, true);
+                assertThatThrownBy(() -> provider.constructEvent(approved, signature)).isInstanceOf(BusinessException.class);
+                invoices.verify(() -> Invoice.retrieve(ID), org.mockito.Mockito.times(1));
+            }
+        }
     }
 
     @Nested

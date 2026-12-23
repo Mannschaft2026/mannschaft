@@ -10,6 +10,7 @@ import com.mannschaft.app.billing.api.BillingInvoiceLineEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineJpaRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 
 /**
  * F20.1 PR5: Stripe invoice を {@code billing_invoices} / {@code billing_invoice_lines} へ投影する。
@@ -139,6 +141,47 @@ public class BillingInvoiceProjectionService {
      * @throws BillingInvoiceProjectionRejectedException 恒久拒否（fail-closed）
      */
     public void project(InvoiceView incoming, BillingInvoiceOwner owner, String eventType, long eventCreatedEpoch) {
+        project(incoming, owner, eventType, eventCreatedEpoch, false);
+    }
+
+    /** 照合済みの Stripe 正本を、承認された初回継続請求として原子的に投影する。 */
+    public void projectApprovedFirstRenewal(InvoiceView incoming, BillingInvoiceOwner owner, long eventCreatedEpoch) {
+        if (!"paid".equals(incoming.status()) || !incoming.linesComplete()
+                || incoming.lines() == null || incoming.lines().size() != 1) {
+            throw new StripeWebhookRetryableException("初回継続請求の正本が不完全です");
+        }
+        project(incoming, owner, "invoice.paid", eventCreatedEpoch, true);
+        var invoice = invoiceRepository.findByPspInvoiceRef(incoming.id())
+                .orElseThrow(() -> new StripeWebhookRetryableException("初回継続請求が保存されていません"));
+        var expectedLine = incoming.lines().get(0);
+        var lines = invoiceLineRepository.findByInvoiceId(invoice.getId());
+        if (!"PAID".equals(invoice.getStatus()) || invoice.getPaidAt() == null
+                || !Objects.equals(invoice.getBillingCustomerId(), owner.billingCustomerId())
+                || !Objects.equals(invoice.getContractId(), owner.contractId())
+                || !Objects.equals(invoice.getScopeKind(), owner.scopeKind())
+                || !Objects.equals(invoice.getScopeId(), owner.scopeId())
+                || !Objects.equals(invoice.getPspSubscriptionRef(), incoming.subscriptionRef())
+                || !"JPY".equals(invoice.getCurrency()) || !Objects.equals(invoice.getTotalAmount(), incoming.total())
+                || !Objects.equals(invoice.getTaxAmount(), incoming.tax()) || lines.size() != 1) {
+            throw new StripeWebhookRetryableException("初回継続請求の保存内容が正本と一致しません");
+        }
+        var line = lines.get(0);
+        if (!Objects.equals(line.getPspLineRef(), expectedLine.id())
+                || !Objects.equals(line.getStripePriceRef(), expectedLine.priceRef())
+                || !Objects.equals(line.getAmountIncludingTax(), expectedLine.amount())
+                || !Objects.equals(line.getDiscountAmount(), expectedLine.discountAmount())
+                || !Objects.equals(line.getTaxAmount(), expectedLine.taxAmount())
+                || !Objects.equals(line.getIncludedInPrice(), expectedLine.taxInclusive())
+                || !Objects.equals(line.getTaxNameSnapshot(), expectedLine.taxName())
+                || !Objects.equals(line.getTaxRateBasisPoints(), expectedLine.taxRateBasisPoints())
+                || !Objects.equals(line.getPeriodStart(), toInstant(expectedLine.periodStartEpochSec()))
+                || !Objects.equals(line.getPeriodEnd(), toInstant(expectedLine.periodEndEpochSec()))) {
+            throw new StripeWebhookRetryableException("初回継続請求の保存明細が正本と一致しません");
+        }
+    }
+
+    private void project(InvoiceView incoming, BillingInvoiceOwner owner, String eventType, long eventCreatedEpoch,
+                         boolean approvedFirstRenewal) {
         // 明細に依存しないヘッダ検査（通貨・符号・金額恒等式）は repository に触れる前に済ませる。
         // ここを後ろへ動かすと「非 JPY を永続化を試みる前に拒否する」（AC-34）が崩れる。
         validateHeader(incoming);
@@ -146,10 +189,22 @@ public class BillingInvoiceProjectionService {
         Instant eventInstant = Instant.ofEpochSecond(eventCreatedEpoch);
         Optional<BillingInvoiceEntity> existing = invoiceRepository.findByPspInvoiceRef(incoming.id());
 
+        if (approvedFirstRenewal && existing.isPresent()) {
+            var row = existing.get();
+            if (!Objects.equals(row.getBillingCustomerId(), owner.billingCustomerId())
+                    || !Objects.equals(row.getScopeKind(), owner.scopeKind())
+                    || !Objects.equals(row.getScopeId(), owner.scopeId())
+                    || row.getContractId() != null && !Objects.equals(row.getContractId(), owner.contractId())
+                    || row.getPspSubscriptionRef() != null && !Objects.equals(row.getPspSubscriptionRef(), incoming.subscriptionRef())
+                    || !List.of("DRAFT", "OPEN", "PAID").contains(row.getStatus())) {
+                throw new StripeWebhookRetryableException("初回継続請求の既存投影が一致しません");
+            }
+        }
+
         ResolvedInvoice resolved = ResolvedInvoice.fromWebhook(incoming);
         if (existing.isPresent() && existing.get().getUpdatedAt() != null) {
             Instant appliedAt = existing.get().getUpdatedAt();
-            if (appliedAt.isAfter(eventInstant)) {
+            if (appliedAt.isAfter(eventInstant) && !approvedFirstRenewal) {
                 log.info("F20.1 PR5: 投影より古い event のため適用しない（単調更新）: invoice={}, eventCreated={}",
                         incoming.id(), eventInstant);
                 return;
@@ -161,7 +216,7 @@ public class BillingInvoiceProjectionService {
                             incoming.id(), eventInstant);
                     return;
                 }
-                if (diff == 0) {
+                if (diff == 0 && !approvedFirstRenewal) {
                     resolved = authoritativeOnTie(incoming);
                 }
             }
@@ -178,7 +233,9 @@ public class BillingInvoiceProjectionService {
         String incomingStatus = mapStatus(invoice.status());
 
         // 適用時刻と lifecycle の判定材料は「いま適用する検体の出どころ」で決める（下の Javadoc 参照）。
-        final Instant appliedInstant = completed.fromApi() ? completed.retrievedAt() : eventInstant;
+        Instant observedInstant = completed.fromApi() ? completed.retrievedAt() : eventInstant;
+        final Instant appliedInstant = approvedFirstRenewal && existing.isPresent() && existing.get().getUpdatedAt() != null
+                && existing.get().getUpdatedAt().isAfter(observedInstant) ? existing.get().getUpdatedAt() : observedInstant;
         final String lifecycleEventType = completed.fromApi() ? null : eventType;
 
         BillingInvoiceEntity entity = existing.orElseGet(() -> BillingInvoiceEntity.builder()
@@ -209,7 +266,8 @@ public class BillingInvoiceProjectionService {
         entity.setBillingEmailSnapshot(invoice.customerEmail());
         entity.setBillingAddressSnapshot(invoice.customerAddressJson());
 
-        applyLifecycleTimestamps(entity, lifecycleEventType, invoice.status(), appliedInstant);
+        applyLifecycleTimestamps(entity, lifecycleEventType, invoice.status(),
+                approvedFirstRenewal ? eventInstant : appliedInstant);
         entity.setUpdatedAt(appliedInstant);
 
         BillingInvoiceEntity saved = invoiceRepository.saveAndFlush(entity);

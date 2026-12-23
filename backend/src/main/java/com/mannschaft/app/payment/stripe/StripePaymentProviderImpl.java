@@ -7,6 +7,7 @@ import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.connect.ScopeKind;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.exception.StripeException;
@@ -510,7 +511,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         String eventType = event.getType();
         boolean livemode = Boolean.TRUE.equals(event.getLivemode());
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        StripeObject stripeObject = resolvePlatformWebhookObject(event, deserializer);
 
         String sessionId = null;
         String billingContractId = null;
@@ -609,7 +610,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         log.info("Stripe Webhook イベント受信: type={}", eventType);
 
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        StripeObject stripeObject = resolvePlatformWebhookObject(event, deserializer);
 
         String sessionId = null;
         String paymentIntentId = null;
@@ -1557,6 +1558,39 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
         // バージョン不一致（basil 等）: raw JSON から id/object を抽出し retrieve で再取得する。
         return resolveFromRawJson(deserializer.getRawJson());
+    }
+
+    /** 署名済み Checkout の正本取得が失敗した場合は、同じ通知の再送を受ける。 */
+    private StripeObject resolvePlatformWebhookObject(Event event, EventDataObjectDeserializer deserializer) {
+        try {
+            return resolveStripeObject(deserializer);
+        } catch (BusinessException error) {
+            if (isApprovedCheckoutEvent(event.getType(), deserializer.getRawJson())) {
+                throw new StripeWebhookRetryableException("承認済み Checkout の Stripe 正本を取得できません", error);
+            }
+            throw error;
+        }
+    }
+
+    private boolean isApprovedCheckoutEvent(String eventType, String rawObject) {
+        if (eventType == null || rawObject == null) return false;
+        try {
+            JsonNode object = webhookObjectMapper.readTree(rawObject);
+            String type = object.path("object").asText();
+            if ("checkout.session.completed".equals(eventType) && "checkout.session".equals(type)
+                    || "customer.subscription.created".equals(eventType) && "subscription".equals(type)) {
+                return object.path("metadata").hasNonNull("billingCheckoutAttemptId");
+            }
+            if (eventType.startsWith("invoice.") && "invoice".equals(type)) {
+                return object.path("metadata").hasNonNull("billingCheckoutAttemptId")
+                        || object.path("subscription_details").path("metadata").hasNonNull("billingCheckoutAttemptId")
+                        || object.path("parent").path("subscription_details").path("metadata")
+                        .hasNonNull("billingCheckoutAttemptId");
+            }
+            return false;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+            return false;
+        }
     }
 
     /**

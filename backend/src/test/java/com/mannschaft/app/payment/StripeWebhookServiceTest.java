@@ -72,6 +72,16 @@ class StripeWebhookServiceTest {
     class HandleWebhook {
 
         @Test
+        void 承認済み請求の正本取得が一時失敗した場合は署名不正に変換せず再送する() {
+            given(stripePaymentProvider.constructEvent("payload", "sig"))
+                    .willThrow(new StripeWebhookRetryableException("正本取得待ち"));
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verifyNoInteractions(approvedInitialInvoice, approvedFirstRenewalInvoice,
+                    billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
+        }
+
+        @Test
         void 承認済みCheckoutは旧サブスクや会費へ流さない() {
             var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_1", null, null,
                     null, null, null, null, null, null, null);

@@ -350,13 +350,15 @@ public class BillingSubscriptionWebhookService {
                             INVOICE_PAYMENT_FAILED.equals(event.type()) && resolvedPlanChange.isPresent()
                                     ? planChangeConfirmationService.inspectPaymentFailure(resolvedPlanChange.get(), invoiceRef)
                                     : PaymentFailureDisposition.KEEP_PENDING;
-                    invoiceProjectionService.project(
-                            invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
                     if (approvedContractId != null) {
+                        invoiceProjectionService.projectApprovedFirstRenewal(
+                                invoiceView.get(), resolved, envelope.createdEpochSec());
                         billingContractService.completeApprovedFirstRenewal(approvedContractId, event.subscriptionId(),
                                 toLdt(approvedPeriodStart), toLdt(event.currentPeriodEndEpochSec()));
                         return WebhookProcessStatus.PROCESSED;
                     }
+                    invoiceProjectionService.project(
+                            invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
                     return applyContractTransition(event, invoiceRef,
                             payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });

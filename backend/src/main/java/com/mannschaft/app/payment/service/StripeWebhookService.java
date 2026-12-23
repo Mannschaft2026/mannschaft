@@ -81,6 +81,8 @@ public class StripeWebhookService {
         StripePaymentProvider.WebhookEventInfo event;
         try {
             event = stripePaymentProvider.constructEvent(payload, sigHeader);
+        } catch (StripeWebhookRetryableException e) {
+            throw e;
         } catch (Exception e) {
             throw new BusinessException(PaymentErrorCode.WEBHOOK_SIGNATURE_INVALID, e);
         }
