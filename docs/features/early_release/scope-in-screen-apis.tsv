@@ -562,7 +562,7 @@ POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		35
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		58
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
@@ -832,7 +832,7 @@ POST	/api/v1/teams/{id}/friend-folders/{folderId}/members	in	social	FriendFolder
 DELETE	/api/v1/teams/{id}/friend-folders/{folderId}/members/{teamFriendId}	in	social	FriendFolderController		1
 GET	/api/v1/teams/{id}/friend-forward-exports	in	social	FriendContentForwardController		1
 GET	/api/v1/teams/{id}/friends	in	social	TeamFriendsController		4
-POST	/api/v1/teams/{id}/friends/follow	in	social	TeamFriendsController		3
+POST	/api/v1/teams/{id}/friends/follow	in	social	TeamFriendsController		4
 POST	/api/v1/teams/{id}/friends/follow-operations	in	social	TeamFriendsController		3
 DELETE	/api/v1/teams/{id}/friends/follow/{targetTeamId}	in	social	TeamFriendsController		3
 PATCH	/api/v1/teams/{id}/friends/{teamFriendId}/visibility	in	social	TeamFriendsController		1

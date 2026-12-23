@@ -1,4 +1,5 @@
 ﻿// @vitest-environment happy-dom
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, reactive, ref, type Ref } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -101,6 +102,8 @@ function detailDeferred() {
 }
 
 beforeEach(() => {
+  // 詳細の拒否で描く ScopeDeniedEntry がストアを読む（CMP-261010-1128。閉鎖状態は未取得なので「見つかりません」になる）
+  setActivePinia(createPinia())
   vi.clearAllMocks()
   mocks.list.mockReset()
   mocks.list.mockResolvedValue(empty())

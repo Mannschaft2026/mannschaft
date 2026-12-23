@@ -911,7 +911,17 @@ provideTeamShellContext({
         </template>
       </ScopePageShell>
 
-      <!-- 403/404（非所属・権限なし・不存在）: 共通の「見つかりません」。再試行は出さない -->
+      <!--
+        詳細の 403/404（非所属・権限なし・不存在）: サポーターの入口カード・取消カード・「見つかりません」を
+        部品が出し分ける（CMP-261010-1128）。承認されたらシェルの読み込みをやり直す。
+      -->
+      <ScopeDeniedEntry
+        v-else-if="shellDenied"
+        scope-type="TEAM"
+        :slug="teamSlug"
+        @approved="retryShellData"
+      />
+
       <ScopeNotFound v-else-if="showScopeNotFound" />
 
       <!--

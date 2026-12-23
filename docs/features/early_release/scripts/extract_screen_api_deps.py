@@ -159,6 +159,24 @@ CLOSURE_GUARDED_CALLS = {
 # 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
 # （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
 CLOSURE_GUARDED_SOURCES = {
+    # サポーターの申請・入口は範囲外機能（CMP-261010-1128）。詳細が拒否された画面の入口判定は、閉鎖中（未取得・取得失敗を含む）に
+    # 入口・状態の取得も申請・取消も呼ばない。composable は両スコープ共通なので、チーム・組織の双方の API を載せる。
+    ("composables/useSupporterEntry.ts", "GET", "/api/v1/teams/{slug}/supporter-entry"):
+        "閉鎖中は入口を取得しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "GET", "/api/v1/teams/{slug}/follow/status"):
+        "閉鎖中は本人の申請状態を取得しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "POST", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中は入口カードを出さず申請しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "DELETE", "/api/v1/teams/{slug}/follow"):
+        "閉鎖中は取消カードを出さず取り消さない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "GET", "/api/v1/organizations/{slug}/supporter-entry"):
+        "閉鎖中は入口を取得しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "GET", "/api/v1/organizations/{slug}/follow/status"):
+        "閉鎖中は本人の申請状態を取得しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "POST", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中は入口カードを出さず申請しない（useSupporterEntry.closure.spec.ts）",
+    ("composables/useSupporterEntry.ts", "DELETE", "/api/v1/organizations/{slug}/follow"):
+        "閉鎖中は取消カードを出さず取り消さない（useSupporterEntry.closure.spec.ts）",
     # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。ダッシュボードの 2 部品は閉鎖中（未取得・取得失敗を含む）に枠を描かず取得しない。
     ("components/ScopeDashboard.vue", "GET", "/api/v1/spotlight/content"):
         "閉鎖中は広告枠を描かず取得しない（ScopeDashboard.spotlightClosure.spec.ts）",

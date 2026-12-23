@@ -157,6 +157,9 @@ const visibilitySaving = ref(false)
 const visibilityPreview = ref<TeamVisibilityChangePreviewResponse | null>(null)
 const visibilityConfirmVisible = ref(false)
 const isMembersOnly = computed(() => props.visibility === 'MEMBERS_AND_ABOVE')
+/** 限定公開（受け入れると閲覧できない人にも名前と申請の入口が出る。CMP-261010-1128）。 */
+const isRestrictedVisibility = computed(() =>
+  props.visibility === 'GUESTS_AND_ABOVE' || props.visibility === 'SUPPORTERS_AND_ABOVE')
 const confirmIsEmpty = computed(() => {
   const p = visibilityPreview.value
   return !!p && p.supportersToRemove === 0 && p.guestsToRemove === 0
@@ -535,6 +538,13 @@ async function saveTimezone() {
           data-testid="team-supporter-enabled-toggle"
           @update:model-value="onSupporterToggle"
         />
+        <p
+          v-if="isRestrictedVisibility"
+          class="mt-1 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="team-supporter-restricted-entry-notice"
+        >
+          {{ $t('scope_settings.supporter.restrictedEntryNoticeTeam') }}
+        </p>
         <p
           v-if="isMembersOnly"
           class="mt-1 text-xs text-gray-500 dark:text-gray-400"

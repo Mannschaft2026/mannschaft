@@ -2155,6 +2155,21 @@
     "unsavedChanges": {
       "title": "未保存の変更",
       "confirmLeave": "保存されていない変更があります。このページを離れると入力内容は失われます。よろしいですか？"
+    },
+    "supporterEntry": {
+      "title": "サポーター募集中",
+      "description": "このページはサポーターになると閲覧できます。申請は管理者の承認が必要です。",
+      "apply": "サポーター申請",
+      "statusPending": "承認待ちです",
+      "cancel": "申請を取り消す",
+      "refresh": "状態を更新",
+      "pendingCancelMessage": "このページへのサポーター申請が承認待ちです。",
+      "alreadyApplied": "既に申請済みのため再申請できません",
+      "rateLimited": "しばらくしてからお試しください",
+      "applyFailed": "サポーター申請ができませんでした",
+      "cancelFailed": "申請を取り消せませんでした",
+      "loadFailed": "読み込めませんでした",
+      "retry": "もう一度読み込む"
     }
   },
   "teamHub": {
@@ -4000,7 +4015,9 @@
       "disableConfirm": {
         "title": "受け入れを停止する",
         "body": "新しいサポーターの登録を止めます。今いるサポーターと承認待ちは残ります。"
-      }
+      },
+      "restrictedEntryNoticeTeam": "受け入れると、閲覧できない人にもチーム名と申請の入口が表示されます。申請は承認が必要です",
+      "restrictedEntryNoticeOrg": "受け入れると、閲覧できない人にも組織名と申請の入口が表示されます。申請は承認が必要です"
     },
     "conflictReload": "他の人が先に更新しました。最新の状態を取得します。",
     "savedButReloadFailed": "保存しました。表示の更新に失敗しました。",
@@ -4013,7 +4030,10 @@
     "applications": {
       "loadMore": "さらに表示",
       "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
-      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。"
+      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。",
+      "approveBlocked": "ブロックしている利用者のため承認できません。申請一覧を更新しました。",
+      "approveAlreadyMember": "申請者は既にこのスコープに参加しているため承認できません。申請一覧を更新しました。",
+      "autoApproveRestricted": "限定公開では常に承認が必要です"
     }
   }
 }
