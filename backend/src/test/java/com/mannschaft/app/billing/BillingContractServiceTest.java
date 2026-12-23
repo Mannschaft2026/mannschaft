@@ -277,6 +277,29 @@ class BillingContractServiceTest {
     }
 
     @Test
+    void 遅延した初回入金では既に終了した初月の権利だけを記録する() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime contractedAt = LocalDateTime.of(2026, 6, 20, 0, 0);
+        LocalDateTime initialEnd = LocalDateTime.of(2026, 7, 1, 0, 0);
+        var contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(3L)
+                .contractKind(ContractKind.ADDON).featureKey(FeatureKeys.ADS_HIDE).status(ContractStatus.PENDING)
+                .contractedAt(contractedAt).build();
+        contract.setId(id);
+        given(billingContractRepository.findByIdAndDeletedAtIsNull(id)).willReturn(Optional.of(contract));
+
+        service.activateApprovedCheckout(id, "cus_approved", initialEnd);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<EntitlementEntity>> grants = ArgumentCaptor.forClass(List.class);
+        verify(entitlementRepository).saveAll(grants.capture());
+        assertThat(grants.getValue()).singleElement().satisfies(grant -> {
+            assertThat(grant.getValidFrom()).isEqualTo(contractedAt);
+            assertThat(grant.getValidUntil()).isEqualTo(initialEnd);
+        });
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(initialEnd);
+    }
+
+    @Test
     void 初回継続請求は初月の権利を継続して契約期間を更新する() {
         UUID id = UUID.randomUUID();
         LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
@@ -297,6 +320,56 @@ class BillingContractServiceTest {
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(start.plusMonths(1));
         verify(entitlementRepository).saveAll(List.of(entitlement));
         verify(billingContractRepository).save(contract);
+    }
+
+    @Test
+    void 遅延した初回請求は後続の入金期間と支払失敗を維持して初月の権利を継続する() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
+        LocalDateTime laterEnd = start.plusMonths(2);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef("sub_approved");
+        contract.setCurrentPeriodEnd(laterEnd);
+        contract.setStatus(ContractStatus.PAST_DUE);
+        var entitlement = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .featureKey(FeatureKeys.ADS_HIDE).validUntil(start).build();
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
+                .willReturn(List.of(entitlement));
+
+        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1));
+
+        assertThat(entitlement.getValidUntil()).isNull();
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.PAST_DUE);
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(laterEnd);
+        verify(entitlementRepository).saveAll(List.of(entitlement));
+        verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void Subscription未紐付けなら継続請求を拒否する() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setCurrentPeriodEnd(start.plusMonths(2));
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1)))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(entitlementRepository, never()).saveAll(anyList());
+        verify(billingContractRepository, never()).save(any());
+    }
+
+    @Test
+    void 月初以外に終わる初回継続請求を拒否する() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
+
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusDays(20)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(billingContractRepository, never()).findByIdForUpdate(any());
     }
 
     @Test

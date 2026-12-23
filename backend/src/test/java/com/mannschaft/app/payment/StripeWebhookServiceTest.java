@@ -1,5 +1,11 @@
 package com.mannschaft.app.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookDispatcher;
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter;
+import com.mannschaft.app.billing.api.BillingCheckoutFirstRenewalInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutInitialInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutSubscriptionWebhookDispatcher;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -24,7 +30,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -49,16 +57,64 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
-    @Mock private com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
+    @Mock private BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
 
     private StripeWebhookService service;
 
     @BeforeEach
     void setUp() {
+        service = serviceWith(approvedCheckoutWebhooks);
+    }
+
+    private StripeWebhookService serviceWith(BillingApprovedCheckoutWebhookRouter router) {
         var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamCheckoutVerifier);
-        service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
+        return new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
-                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, approvedCheckoutWebhooks);
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, router);
+    }
+
+    @Test
+    void 既存のBasil請求は追加のStripe照会なしで既存Billingへ渡す() {
+        var initial = mock(BillingCheckoutInitialInvoiceDispatcher.class);
+        var renewal = mock(BillingCheckoutFirstRenewalInvoiceDispatcher.class);
+        var router = new BillingApprovedCheckoutWebhookRouter(mock(BillingApprovedCheckoutWebhookDispatcher.class),
+                initial, mock(BillingCheckoutSubscriptionWebhookDispatcher.class), renewal, new ObjectMapper());
+        String payload = """
+                {"type":"invoice.paid","id":"evt_current","livemode":false,"api_version":"2025-07-30.basil",
+                 "data":{"object":{"object":"invoice","billing_reason":"subscription_cycle",
+                   "parent":{"type":"subscription_details","subscription_details":{"metadata":{}}}}}}
+                """;
+        var event = mock(StripePaymentProvider.WebhookEventInfo.class);
+        given(event.type()).willReturn("invoice.paid");
+        given(stripePaymentProvider.constructEvent(payload, "sig")).willReturn(event);
+        given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling(payload, "sig")).willReturn(true);
+
+        serviceWith(router).handleWebhook(payload, "sig");
+
+        verify(stripePaymentProvider).constructEvent(payload, "sig");
+        verifyNoInteractions(initial, renewal, membershipSubscriptionWebhookService);
+        verify(billingSubscriptionWebhookService).handleSubscriptionEventIfBilling(payload, "sig");
+    }
+
+    @Test
+    void 承認試行を持つ請求の一時的な照会失敗は既存処理に渡さず再送にする() {
+        var initial = mock(BillingCheckoutInitialInvoiceDispatcher.class);
+        var renewal = mock(BillingCheckoutFirstRenewalInvoiceDispatcher.class);
+        var router = new BillingApprovedCheckoutWebhookRouter(mock(BillingApprovedCheckoutWebhookDispatcher.class),
+                initial, mock(BillingCheckoutSubscriptionWebhookDispatcher.class), renewal, new ObjectMapper());
+        String payload = """
+                {"type":"invoice.paid","id":"evt_owned","livemode":false,
+                 "data":{"object":{"object":"invoice","metadata":{"billingCheckoutAttemptId":"attempt"}}}}
+                """;
+        var event = mock(StripePaymentProvider.WebhookEventInfo.class);
+        given(event.type()).willReturn("invoice.paid");
+        given(stripePaymentProvider.constructEvent(payload, "sig")).willReturn(event);
+        var failedLookup = new IllegalStateException("Stripe API lookup failed");
+        given(initial.handle(payload, "sig")).willThrow(failedLookup);
+
+        assertThatThrownBy(() -> serviceWith(router).handleWebhook(payload, "sig"))
+                .isInstanceOf(StripeWebhookRetryableException.class).hasCause(failedLookup);
+        verifyNoInteractions(renewal, billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
     }
 
     @Nested

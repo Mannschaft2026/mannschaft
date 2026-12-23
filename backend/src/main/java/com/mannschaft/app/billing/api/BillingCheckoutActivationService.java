@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 保存済みの初回入金と未来 Schedule が揃ったときだけ既存の権利発行を使う。 */
+/** 保存済みの初回入金と照合済み Schedule が揃ったときだけ既存の権利発行を使う。 */
 @Service
 @RequiredArgsConstructor
 class BillingCheckoutActivationService {
@@ -38,7 +38,7 @@ class BillingCheckoutActivationService {
         var contract = contracts.findByIdForUpdate(a.getContractId()).orElseThrow(this::retry);
         if (a.getStripeLivemode() == null || blank(a.getStripeSessionRef()) || blank(a.getStripeInitialIntentRef())
                 || blank(a.getStripePaymentMethodRef()) || blank(a.getStripeCustomerRef()) || blank(a.getVerifiedCheckoutEventRef())
-                || a.getNextStartAt() == null || !a.getNextStartAt().isAfter(clock.instant())
+                || a.getNextStartAt() == null || (!paid && !a.getNextStartAt().isAfter(clock.instant()))
                 || !Objects.equals(a.getStripeSessionRef(), contract.getStripeCheckoutSessionRef())
                 || (paid && (!Objects.equals(a.getContractId(), invoice.getContractId())
                     || !Objects.equals(invoice.getBillingCustomerId(), contract.getBillingCustomerId())

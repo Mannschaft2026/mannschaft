@@ -7,21 +7,25 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BillingCheckoutActivationServiceTest {
-    @Test void 正の初回入金投影とScheduleの両方が揃った時だけ契約を有効にする() {
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-12-20T00:00:00Z", "2026-12-31T15:00:00Z", "2027-01-02T00:00:00Z"})
+    void 確定したScheduleと初回入金が揃えば通知が翌月初以降でも契約を有効にする(String deliveredAt) {
         var invoices = mock(BillingInvoiceJpaRepository.class); var contracts = mock(BillingContractRepository.class);
         var billing = mock(BillingContractService.class);
         var service = new BillingCheckoutActivationService(invoices, contracts, billing,
-                Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse(deliveredAt), ZoneOffset.UTC));
         UUID id = UUID.randomUUID(), customer = UUID.randomUUID();
         var a = BillingCheckoutAttemptEntity.builder().contractId(id).stripeCustomerRef("cus_fixed").stripeInitialInvoiceRef("in_fixed")
                 .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("pi_fixed").verifiedCheckoutEventRef("evt_fixed")

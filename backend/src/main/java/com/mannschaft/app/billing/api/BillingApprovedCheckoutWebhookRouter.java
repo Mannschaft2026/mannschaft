@@ -1,28 +1,65 @@
 package com.mannschaft.app.billing.api;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** 新規 Checkout 試行を識別できる署名通知だけを、既存 Billing 投影より先に照合する。 */
+/** 新規 Checkout 試行の所有マーカーがある署名通知を既存 Billing 投影より先に扱う。 */
 @Service
 @RequiredArgsConstructor
 public class BillingApprovedCheckoutWebhookRouter {
+    private static final String ATTEMPT_MARKER = "billingCheckoutAttemptId";
+
     private final BillingApprovedCheckoutWebhookDispatcher checkout;
     private final BillingCheckoutInitialInvoiceDispatcher initialInvoice;
     private final BillingCheckoutSubscriptionWebhookDispatcher subscription;
     private final BillingCheckoutFirstRenewalInvoiceDispatcher firstRenewal;
+    private final ObjectMapper mapper;
 
+    /** StripeWebhookService が署名検証した原文を読み、所有通知だけを専用照合に渡す。 */
     public boolean handle(String eventType, String payload, String signature) {
-        if ("checkout.session.completed".equals(eventType)) {
-            return checkout.handle(payload, signature);
-        }
-        if ("customer.subscription.created".equals(eventType)) {
-            return subscription.handle(payload, signature);
-        }
-        if (eventType == null || !eventType.startsWith("invoice.")) {
+        if (eventType == null || (!eventType.startsWith("invoice.")
+                && !"checkout.session.completed".equals(eventType)
+                && !"customer.subscription.created".equals(eventType))) {
             return false;
         }
-        return initialInvoice.handle(payload, signature)
-                || "invoice.paid".equals(eventType) && firstRenewal.handle(payload, signature);
+        try {
+            JsonNode root = mapper.readTree(payload);
+            JsonNode object = root.path("data").path("object");
+            boolean hasMarker = hasAttemptMarker(object);
+            boolean renewal = "invoice.paid".equals(eventType)
+                    && "subscription_create".equals(object.path("billing_reason").asText())
+                    && (hasAttemptMarker(object.path("subscription_details"))
+                        || hasAttemptMarker(object.path("parent").path("subscription_details")));
+            if (!hasMarker && !renewal) {
+                return false;
+            }
+
+            if (!eventType.equals(root.path("type").asText())
+                    || !root.path("id").isTextual() || root.path("id").textValue().isBlank()
+                    || !root.path("livemode").isBoolean()) {
+                throw new StripeWebhookRetryableException("Checkout の署名通知の配送情報が一致しません");
+            }
+            boolean handled = switch (eventType) {
+                case "checkout.session.completed" -> checkout.handle(payload, signature);
+                case "customer.subscription.created" -> subscription.handle(payload, signature);
+                default -> hasMarker ? initialInvoice.handle(payload, signature) : firstRenewal.handle(payload, signature);
+            };
+            if (!handled) {
+                throw new StripeWebhookRetryableException("Checkout の署名通知と承認試行を照合できません");
+            }
+            return true;
+        } catch (StripeWebhookRetryableException e) {
+            throw e;
+        } catch (JsonProcessingException | RuntimeException e) {
+            throw new StripeWebhookRetryableException("Checkout の署名通知を確認できません", e);
+        }
+    }
+
+    private boolean hasAttemptMarker(JsonNode object) {
+        return object.path("metadata").has(ATTEMPT_MARKER);
     }
 }
