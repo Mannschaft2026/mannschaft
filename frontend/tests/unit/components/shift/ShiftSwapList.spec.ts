@@ -227,6 +227,59 @@ describe('ShiftSwapList.vue', () => {
     })
   })
 
+  /**
+   * CMP-261223-1753: 宛先（全体募集か指名か、自分宛てか）と、承認できない理由をカードに出す。
+   * 探索的テストで、指名の依頼が全体募集と区別できず、承諾・承認ボタンが無い理由も分からなかったため。
+   * 注: テスト環境の既定ロケールは en。
+   */
+  describe('CMP-261223-1753: 宛先と承認できない理由の表示', () => {
+    const recipient = (id: number) => `[data-testid="swap-recipient-${id}"]`
+    const blocked = (id: number) => `[data-testid="swap-approve-blocked-${id}"]`
+
+    it.each([
+      ['全体募集', 'OPEN_CALL', undefined, 'Open to everyone'],
+      ['自分宛ての指名', 'SPECIFIC', [99, CURRENT_USER_ID], 'Addressed to you'],
+      ['他人宛ての指名', 'SPECIFIC', [99], 'Addressed to specific members'],
+    ])('%sの依頼は宛先を表示する', async (_label, recipientMode, targetUserIds, expected) => {
+      const wrapper = await mount([swap({ id: 51, recipientMode, targetUserIds })])
+      expect(wrapper.find(recipient(51)).exists()).toBe(true)
+      expect(wrapper.find(recipient(51)).text()).toBe(expected)
+    })
+
+    it.each([
+      ['null', null],
+      ['未指定', undefined],
+      ['未知の値', 'TEMPLATE'],
+    ])('募集モードが %s の行には宛先を表示しない', async (_label, recipientMode) => {
+      const wrapper = await mount([swap({ id: 52, recipientMode, targetUserIds: [CURRENT_USER_ID] })])
+      expect(wrapper.find('[data-testid="swap-row-52"]').exists()).toBe(true)
+      expect(wrapper.find(recipient(52)).exists()).toBe(false)
+    })
+
+    it('指名外の人が受諾した ACCEPTED は、管理者に承認できない理由を表示する', async () => {
+      const wrapper = await mount(
+        [swap({ id: 53, status: 'ACCEPTED', targetUserIds: [99], accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find(blocked(53)).exists()).toBe(true)
+      expect(wrapper.find(blocked(53)).text()).toBe(
+        'This cannot be approved because someone who was not designated accepted it. Please reject it.',
+      )
+    })
+
+    it.each([
+      ['指名された人が受諾した', { targetUserIds: [30], accepterId: 30 }, true],
+      ['全体募集の', { recipientMode: 'OPEN_CALL', targetUserIds: undefined, accepterId: 30 }, true],
+      ['受諾者が未確定の', { targetUserIds: [99], accepterId: null }, true],
+      ['募集モード不明の', { recipientMode: null, targetUserIds: [99], accepterId: 30 }, true],
+      ['指名外受諾でも一般メンバーが見る', { targetUserIds: [99], accepterId: 30 }, false],
+    ])('%s ACCEPTED には理由を表示しない', async (_label, overrides, canManage) => {
+      const wrapper = await mount([swap({ id: 54, status: 'ACCEPTED', ...overrides })], canManage)
+      expect(wrapper.find('[data-testid="swap-row-54"]').exists()).toBe(true)
+      expect(wrapper.find(blocked(54)).exists()).toBe(false)
+    })
+  })
+
   it('AC-8: 承諾できる PENDING 行には承諾ボタンが実際に表示される', async () => {
     const wrapper = await mount([swap({ id: 1, requesterId: 10, status: 'PENDING' })])
 
