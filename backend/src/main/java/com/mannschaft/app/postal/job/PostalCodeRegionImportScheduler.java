@@ -13,9 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * 日本郵便 KEN_ALL（郵便番号→地方公共団体コード）の月次取り込み（CMP-261216-1824）。
  *
- * <p>{@code postal.region.ken-all.cron}（既定: 毎月 5 日 03:00）で実行する。失敗時は ERROR ログを残し、
- * {@code ./gradlew importPostalCodeRegions} か管理画面のバッチ実行で再実行する。
- * 取り込み後に利用者の地域へ反映するには {@code user-region-code-backfill} を実行する。</p>
+ * <p>{@code postal.region.ken-all.cron}（既定: 毎月 5 日 03:00）で実行する。失敗時は ERROR ログを残して
+ * 例外を送出し（バッチ履歴に失敗として残る）、{@code ./gradlew importPostalCodeRegions} か管理画面の
+ * バッチ実行で再実行する。取り込みに成功すると続けて {@code user-region-code-backfill} が動く。</p>
  */
 @Slf4j
 @Component
@@ -30,12 +30,13 @@ public class PostalCodeRegionImportScheduler {
     @BatchEndpoint(name = "postal-code-region-import-monthly",
             description = "日本郵便の郵便番号データ（地方公共団体コード）を毎月 1 回取り込み（デフォルト 5 日 03:00）")
     @Scheduled(cron = "${postal.region.ken-all.cron:0 0 3 5 * ?}")
-    @SchedulerLock(name = "postalCodeRegionImportMonthly", lockAtLeastFor = "PT1M", lockAtMostFor = "PT1H")
+    @SchedulerLock(name = "postalCodeRegionImportMonthly", lockAtLeastFor = "PT1M", lockAtMostFor = "PT4H")
     public void runMonthlyImport() {
         try {
             importService.downloadAndImport();
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             log.error("KEN_ALL 月次取り込み失敗: {}", e.getMessage(), e);
+            throw e;
         }
     }
 }

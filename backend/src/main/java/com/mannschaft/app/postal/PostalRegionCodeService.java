@@ -2,7 +2,6 @@ package com.mannschaft.app.postal;
 
 import com.mannschaft.app.postal.entity.PostalCodeRegionEntity;
 import com.mannschaft.app.postal.repository.PostalCodeRegionRepository;
-import com.mannschaft.app.weather.util.PostalCodeNormalizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,29 +28,13 @@ import java.util.regex.Pattern;
 @Transactional(readOnly = true)
 public class PostalRegionCodeService {
 
-    private static final String JAPAN = "JP";
+    /** ハイフン類（全角・ダッシュ・長音記号を含む）と空白（全角を含む）。 */
+    private static final Pattern SEPARATORS =
+            Pattern.compile("[\\s\\u00A0\\u3000\\-\\u2010-\\u2015\\u2212\\uFE63\\uFF0D\\u30FC\\uFF70]");
     private static final Pattern SEVEN_DIGITS = Pattern.compile("^[0-9]{7}$");
     private static final int IN_CLAUSE_SIZE = 1_000;
 
     private final PostalCodeRegionRepository postalCodeRegionRepository;
-
-    /**
-     * 実効国と郵便番号から地域コードを割り出す。規則は {@link RegionCodes} を参照。
-     *
-     * @param effectiveCountryCode 実効国（{@link CountryResolver#resolve} の結果。null 可）
-     * @param postalCode           利用者の郵便番号（ハイフン有無を問わない。null/blank 可）
-     * @return 地域コード（割り出せなければ {@link RegionCodes#none()}）
-     */
-    public RegionCodes resolve(String effectiveCountryCode, String postalCode) {
-        if (!JAPAN.equalsIgnoreCase(effectiveCountryCode)) {
-            return RegionCodes.none();
-        }
-        String normalized = normalizeJapanese(postalCode);
-        if (normalized == null) {
-            return RegionCodes.none();
-        }
-        return collapse(postalCodeRegionRepository.findByPostalCode(normalized));
-    }
 
     /**
      * JP の郵便番号をまとめて変換する（バックフィル用。郵便番号の件数に比例する問い合わせを出さない）。
@@ -94,7 +77,7 @@ public class PostalRegionCodeService {
     }
 
     /**
-     * JP の郵便番号を7桁へ正規化する。
+     * JP の郵便番号を7桁へ正規化する。ハイフン類と空白を除いてちょうど ASCII 数字7桁のときだけ使う。
      *
      * @param postalCode 郵便番号（null/blank 可）
      * @return ハイフンなし7桁。郵便番号として扱えなければ null
@@ -103,7 +86,8 @@ public class PostalRegionCodeService {
         if (postalCode == null || postalCode.isBlank()) {
             return null;
         }
-        String normalized = PostalCodeNormalizer.normalize(JAPAN, postalCode);
+        // 0 埋めはしない（6桁などを埋めると別の実在番号に当たる）。ハイフン類と空白だけを除く。
+        String normalized = SEPARATORS.matcher(postalCode).replaceAll("");
         return SEVEN_DIGITS.matcher(normalized).matches() ? normalized : null;
     }
 

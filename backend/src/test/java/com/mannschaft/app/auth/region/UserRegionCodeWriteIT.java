@@ -164,6 +164,31 @@ class UserRegionCodeWriteIT extends AbstractMySqlIntegrationTest {
         awaitRegion(user.getId(), RegionTestFixture.Region.NONE);
     }
 
+    /** 6桁を0埋めすると 0100000（秋田市）に当たる。郵便番号を省いた据置の更新は形式検査を通らないので起こり得る。 */
+    @Test
+    @DisplayName("AC-5: 6桁の番号は0埋めせず未収録扱い（4列 NULL）")
+    void ac5_6桁の番号は0埋めしない() throws Exception {
+        jdbc.update("INSERT IGNORE INTO postal_code_regions (postal_code, prefecture_code, city_code) "
+                + "VALUES ('0100000', '05', '05201')");
+        UserEntity user = fx.user(null, "zh", "100000", "13", "13101");
+
+        MvcResult result = doPut(user, body().put("locale", "ja"));
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        awaitRegion(user.getId(), RegionTestFixture.Region.NONE);
+    }
+
+    @Test
+    @DisplayName("AC-5: 8桁の番号は未収録扱い（4列 NULL）")
+    void ac5_8桁の番号は4列NULL() throws Exception {
+        UserEntity user = fx.user(null, "zh", "10000011", "13", "13101");
+
+        MvcResult result = doPut(user, body().put("locale", "ja"));
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        awaitRegion(user.getId(), RegionTestFixture.Region.NONE);
+    }
+
     @Test
     @DisplayName("AC-6: 同一県内で複数市区町村にまたがる郵便番号は県のみ（13）保存し、市区町村コードと hash は NULL")
     void ac6_同一県内またがりは県のみ() throws Exception {

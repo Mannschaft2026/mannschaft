@@ -37,8 +37,8 @@ public class PostalCodeRegionImportService {
 
     private static final String UPSERT_SQL = """
             INSERT INTO postal_code_regions (postal_code, prefecture_code, city_code)
-            VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE prefecture_code = VALUES(prefecture_code)
+            VALUES (?, ?, ?) AS new
+            ON DUPLICATE KEY UPDATE prefecture_code = new.prefecture_code
             """;
 
     private static final String DELETE_SQL =

@@ -16,9 +16,6 @@ import java.util.List;
 @Repository
 public interface PostalCodeRegionRepository extends JpaRepository<PostalCodeRegionEntity, PostalCodeRegionId> {
 
-    /** 郵便番号（ハイフンなし7桁）に該当する全行（複数市区町村にまたがる番号は複数行）。 */
-    List<PostalCodeRegionEntity> findByPostalCode(String postalCode);
-
     /** 複数の郵便番号をまとめて引く（バックフィルでの一括参照用。N に比例する問い合わせを避ける）。 */
     List<PostalCodeRegionEntity> findByPostalCodeIn(Collection<String> postalCodes);
 }

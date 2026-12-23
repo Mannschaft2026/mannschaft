@@ -38,15 +38,16 @@ public class UserRegionCodeService {
      * 指定利用者の地域4列を再計算する。マスタ参照は人数によらずまとめ引きする。
      *
      * @param userIds 対象ユーザー ID（存在しない・削除済みは無視する）
-     * @return 郵便番号を復号できず書き換えなかった件数
+     * @return 書き換えなかった件数の内訳
      */
-    public int recompute(List<Long> userIds) {
+    public Outcome recompute(List<Long> userIds) {
         List<UserRegionCodeTxService.Source> sources = new ArrayList<>();
         List<String> postalCodes = new ArrayList<>();
         int failed = 0;
         for (UserRegionCodeTxService.Source source : txService.readSources(userIds)) {
             try {
-                String postalCode = encryptionService.decryptLegacyAware(source.encryptedPostalCode());
+                String postalCode = source.encryptedPostalCode() == null
+                        ? null : encryptionService.decryptLegacyAware(source.encryptedPostalCode());
                 boolean japan = countryResolver.resolve(source.countryCode(), source.locale())
                         .filter(JAPAN::equals).isPresent();
                 sources.add(source);
@@ -67,8 +68,16 @@ public class UserRegionCodeService {
                     ? RegionCodes.none() : regions.getOrDefault(postalCode, RegionCodes.none());
             updates.add(new UserRegionCodeTxService.Update(sources.get(i), codes));
         }
-        txService.write(updates);
-        return failed;
+        return new Outcome(failed, txService.write(updates));
+    }
+
+    /**
+     * 再計算の結果。
+     *
+     * @param failedCount  郵便番号を復号できず書き換えなかった件数
+     * @param skippedCount 読んでから書くまでに値が変わったため飛ばした件数
+     */
+    public record Outcome(int failedCount, int skippedCount) {
     }
 
     /**

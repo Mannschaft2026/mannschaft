@@ -3,7 +3,7 @@ package com.mannschaft.app.postal;
 /**
  * 郵便番号から割り出した地方公共団体コード（CMP-261216-1824）。
  *
- * <p>どちらも null 可。規則（{@link PostalRegionCodeService#resolve}）:</p>
+ * <p>どちらも null 可。規則（{@link PostalRegionCodeService}）:</p>
  * <ul>
  *   <li>実効国が JP 以外・郵便番号なし・マスタ未収録 → 両方 null</li>
  *   <li>同じ郵便番号が同一県内の複数市区町村にまたがる → 県のみ（cityCode は null）</li>

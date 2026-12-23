@@ -41,27 +41,40 @@ public class UserRegionCodeTxService {
     /**
      * 主キーで行ロックし、元の値が変わっていない行の地域4列をまとめて更新する（割り出せなければ4列とも null）。
      *
+     * <p>地域の hash が変わらない行は書かない。</p>
+     *
      * @param updates 割り出し結果
+     * @return 元の値が変わっていた（または削除された）ため飛ばした件数
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void write(List<Update> updates) {
+    public int write(List<Update> updates) {
         if (updates.isEmpty()) {
-            return;
+            return 0;
         }
         // 主キー指定で取る（範囲ロックにすると新規登録の INSERT を待たせる）。
-        Map<Long, Source> current = new HashMap<>();
+        Map<Long, UserRepository.RegionCodeSourceRow> current = new HashMap<>();
         userRepository.lockRegionCodeSourceRows(updates.stream().map(u -> u.source().userId()).toList())
-                .forEach(row -> current.put(row.getId(), Source.of(row)));
+                .forEach(row -> current.put(row.getId(), row));
+        int skipped = 0;
         for (Update update : updates) {
             Source source = update.source();
-            if (!Objects.equals(source, current.get(source.userId()))) {
+            UserRepository.RegionCodeSourceRow row = current.get(source.userId());
+            if (row == null || !source.equals(Source.of(row))) {
+                skipped++;
                 continue;
             }
             RegionCodes codes = update.codes();
+            String prefectureHash = encryptionService.hmac(codes.prefectureCode());
+            String cityHash = encryptionService.hmac(codes.cityCode());
+            if (Objects.equals(prefectureHash, row.getPrefectureCodeHash())
+                    && Objects.equals(cityHash, row.getCityCodeHash())) {
+                continue;
+            }
             userRepository.updateRegionCodeColumns(source.userId(),
-                    encryptNullable(codes.prefectureCode()), encryptionService.hmac(codes.prefectureCode()),
-                    encryptNullable(codes.cityCode()), encryptionService.hmac(codes.cityCode()));
+                    encryptNullable(codes.prefectureCode()), prefectureHash,
+                    encryptNullable(codes.cityCode()), cityHash);
         }
+        return skipped;
     }
 
     /** {@link com.mannschaft.app.common.EncryptedStringConverter} と同じ暗号化（null はそのまま）。 */

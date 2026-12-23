@@ -4,7 +4,9 @@ import com.mannschaft.app.advertising.agegate.AdAgeTestUsers;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.UserRegionCodeBackfillBatchService;
+import com.mannschaft.app.auth.service.UserRegionCodeTxService;
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.postal.RegionCodes;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import org.junit.jupiter.api.AfterEach;
@@ -39,6 +41,7 @@ class UserRegionCodeBackfillIT extends AbstractMySqlIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private EncryptionService encryptionService;
     @Autowired private UserRegionCodeBackfillBatchService backfill;
+    @Autowired private UserRegionCodeTxService txService;
 
     private RegionTestFixture fx;
 
@@ -100,6 +103,51 @@ class UserRegionCodeBackfillIT extends AbstractMySqlIntegrationTest {
         assertThat(regionRaw(before.getId())).as("前の利用者は反映").containsEntry("city_code_hash", encryptionService.hmac("13101"));
         assertThat(regionRaw(after.getId())).as("後の利用者も反映").containsEntry("city_code_hash", encryptionService.hmac("13104"));
         assertThat(regionRaw(broken.getId())).as("壊れた行は書き換えない").containsEntry("city_code_hash", null);
+    }
+
+    @Test
+    @DisplayName("AC-9: 郵便番号が無いのに地域が残る利用者は4列 NULL に戻る")
+    void ac9_郵便番号なしで地域が残る行はNULLに戻る() {
+        UserEntity orphan = fx.user("JP", "ja", null, "13", "13101");
+
+        backfill.execute();
+
+        assertThat(fx.region(orphan.getId())).isEqualTo(RegionTestFixture.Region.NONE);
+    }
+
+    /** DB の失敗は、対象1行の UPDATE だけを拒むトリガで実物の SQL 失敗として起こす。 */
+    @Test
+    @DisplayName("AC-9: 1行の書き込みが DB で失敗しても、前後の利用者は反映され、バッチは例外で止まらない")
+    void ac9_DB失敗の1行があっても他は進む() {
+        UserEntity before = fx.user(null, "ja", RegionTestFixture.CHIYODA_POSTAL, null, null);
+        UserEntity failing = fx.user(null, "ja", RegionTestFixture.CHIYODA_POSTAL, null, null);
+        UserEntity after = fx.user(null, "ja", RegionTestFixture.SHINJUKU_POSTAL, null, null);
+        jdbc.execute("CREATE TRIGGER cmp1824_fail_update BEFORE UPDATE ON users FOR EACH ROW "
+                + "IF NEW.id = " + failing.getId() + " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'cmp1824'; END IF");
+        try {
+            assertThatCode(() -> backfill.execute()).doesNotThrowAnyException();
+        } finally {
+            jdbc.execute("DROP TRIGGER cmp1824_fail_update");
+        }
+
+        assertThat(fx.region(before.getId())).as("前の利用者は反映").isEqualTo(fx.expected("13", "13101"));
+        assertThat(fx.region(after.getId())).as("後の利用者も反映").isEqualTo(fx.expected("13", "13104"));
+        assertThat(fx.region(failing.getId())).as("失敗した行はそのまま").isEqualTo(RegionTestFixture.Region.NONE);
+    }
+
+    @Test
+    @DisplayName("読んでから書くまでに郵便番号が変わった行は書かず、飛ばした件数を返す")
+    void 値が変わった行は飛ばして件数を返す() {
+        UserEntity user = fx.user(null, "ja", RegionTestFixture.CHIYODA_POSTAL, null, null);
+        UserRegionCodeTxService.Source source = txService.readSources(List.of(user.getId())).get(0);
+        jdbc.update("UPDATE users SET postal_code = ? WHERE id = ?",
+                encryptionService.encrypt(RegionTestFixture.SHINJUKU_POSTAL), user.getId());
+
+        int skipped = txService.write(List.of(
+                new UserRegionCodeTxService.Update(source, new RegionCodes("13", "13101"))));
+
+        assertThat(skipped).isEqualTo(1);
+        assertThat(fx.region(user.getId())).isEqualTo(RegionTestFixture.Region.NONE);
     }
 
     /**

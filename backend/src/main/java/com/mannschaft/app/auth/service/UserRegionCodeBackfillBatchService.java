@@ -8,7 +8,7 @@ import org.springframework.stereotype.Service;
 /**
  * users の地域4列（prefecture_code / city_code とその hash）を郵便番号から再計算するバックフィル（CMP-261216-1824）。
  *
- * <p>郵便番号を持つ全利用者を対象にする（地域が NULL の行だけに絞らない。マスタ更新後の再実行で直るように）。
+ * <p>郵便番号か地域コードを持つ全利用者を対象にする（地域が NULL の行だけに絞らない。マスタ更新後の再実行で直るように）。
  * 冪等。{@link UserBirthYearBackfillBatchService} と同じ形で、id キーセットのチャンクごとに
  * {@link UserRegionCodeBackfillChunkService#processChunk} を独立コミットし、行単位の失敗は記録して継続する。</p>
  */
@@ -32,6 +32,7 @@ public class UserRegionCodeBackfillBatchService {
         long totalProcessed = 0;
         long totalSuccess = 0;
         long totalFailed = 0;
+        long totalSkipped = 0;
 
         while (true) {
             UserRegionCodeBackfillChunkService.ChunkResult result = chunkService.processChunk(cursor, PAGE_SIZE);
@@ -42,12 +43,13 @@ public class UserRegionCodeBackfillBatchService {
             totalProcessed += result.processedCount();
             totalSuccess += result.successCount();
             totalFailed += result.failedCount();
+            totalSkipped += result.skippedCount();
             if (result.processedCount() < PAGE_SIZE) {
                 break;
             }
         }
 
-        log.info("[UserRegionCodeBackfill] 完了: 処理件数={}, 成功={}, 失敗={}",
-                totalProcessed, totalSuccess, totalFailed);
+        log.info("[UserRegionCodeBackfill] 完了: 処理件数={}, 成功={}, 失敗={}, 値が変わり飛ばした={}",
+                totalProcessed, totalSuccess, totalFailed, totalSkipped);
     }
 }

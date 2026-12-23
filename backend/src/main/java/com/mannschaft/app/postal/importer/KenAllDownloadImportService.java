@@ -1,5 +1,7 @@
 package com.mannschaft.app.postal.importer;
 
+import com.mannschaft.app.common.DomainEventPublisher;
+import com.mannschaft.app.postal.event.PostalCodeRegionImportedEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -21,7 +23,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * 日本郵便の公開 zip（utf_ken_all.zip）を取得して {@link PostalCodeRegionImportService} へ渡す（CMP-261216-1824）。
+ * 日本郵便の公開 zip（utf_ken_all.zip）を取得して {@link PostalCodeRegionImportService} へ渡し、
+ * 成功したら {@link PostalCodeRegionImportedEvent} を発行する（CMP-261216-1824）。
  *
  * <p>呼び出し元は月次ジョブ（{@link com.mannschaft.app.postal.job.PostalCodeRegionImportScheduler}）と
  * {@code ./gradlew importPostalCodeRegions}。取得元は {@code postal.region.ken-all.download-url}。</p>
@@ -34,14 +37,17 @@ public class KenAllDownloadImportService {
     private static final int MIN_LINE_COUNT = 100_000;
 
     private final PostalCodeRegionImportService importService;
+    private final DomainEventPublisher eventPublisher;
     private final String downloadUrl;
 
     public KenAllDownloadImportService(
             PostalCodeRegionImportService importService,
+            DomainEventPublisher eventPublisher,
             @Value("${postal.region.ken-all.download-url:"
                     + "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip}")
             String downloadUrl) {
         this.importService = importService;
+        this.eventPublisher = eventPublisher;
         this.downloadUrl = downloadUrl;
     }
 
@@ -67,8 +73,11 @@ public class KenAllDownloadImportService {
             if (lines < MIN_LINE_COUNT) {
                 throw new IllegalStateException("KEN_ALL の行数が下限 " + MIN_LINE_COUNT + " 未満: " + lines);
             }
-            return importService.importKenAll(new InputStreamReader(
+            PostalCodeRegionImportService.ImportResult result = importService.importKenAll(new InputStreamReader(
                     new ByteArrayInputStream(csv), StandardCharsets.UTF_8));
+            // 取り込みはここでコミット済み。件数の増減によらず利用者の地域へ反映させる。
+            eventPublisher.publish(new PostalCodeRegionImportedEvent());
+            return result;
         } catch (IOException e) {
             throw new IllegalStateException("KEN_ALL の取得に失敗", e);
         } catch (InterruptedException e) {
