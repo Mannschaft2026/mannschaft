@@ -67,6 +67,8 @@ class TeamPageServiceIsPageAdminTest {
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
+    @org.mockito.Spy private MemberPageWriter pageWriter =
+            PassThroughMemberPageWriter.of(id -> this.pageRepository.findById(id).orElse(null));
     @InjectMocks private TeamPageService service;
 
     private static final Long ORG_ID = 700L;

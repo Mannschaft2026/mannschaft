@@ -48,13 +48,18 @@ class MemberTransactionBoundaryTest {
             MemberSubtabVisibilityService.class,
             List.of("getSettings", "updateSettings", "assertViewable", "resolveMinRole"));
 
-    /** 書き込み15メソッド（{@code @Transactional(readOnly=false)} を必ず持つ）。 */
-    private static final Map<Class<?>, List<String>> WRITE_METHODS = Map.of(
-            TeamPageService.class, List.of("createPage", "updatePage", "deletePage", "changeStatus",
+    /**
+     * 既存ページへの書き込み14メソッド。実効権限（他ドメイン）を TX 外で確認するため段取り役は TX を持たず、
+     * 保存は {@code MemberPageWriter} の TX に渡す。
+     */
+    private static final Map<Class<?>, List<String>> ORCHESTRATED_WRITE_METHODS = Map.of(
+            TeamPageService.class, List.of("updatePage", "deletePage", "changeStatus",
                     "issuePreviewToken", "revokePreviewToken"),
             MemberProfileService.class, List.of("createProfile", "updateProfile", "deleteProfile",
                     "bulkCreate", "copyMembers", "reorderMembers"),
             TeamPageSectionService.class, List.of("createSection", "updateSection", "deleteSection"));
+
+    private static final String PAGE_WRITER_FQCN = "com.mannschaft.app.member.service.MemberPageWriter";
 
     private static List<Method> methodsNamed(Class<?> clazz, String name) {
         List<Method> found = Arrays.stream(clazz.getDeclaredMethods())
@@ -91,21 +96,29 @@ class MemberTransactionBoundaryTest {
     }
 
     @Test
-    @DisplayName("AC-3: 書き込み15メソッドが @Transactional(readOnly=false) を持つ")
-    void 書き込み15メソッドがTXを持つ() {
+    @DisplayName("AC-3: 書き込みの段取り役は TX を持たず、保存の部品が @Transactional(readOnly=false) を持つ")
+    void 書き込みは段取り役と保存の部品に分かれる() throws Exception {
         int count = 0;
-        for (Map.Entry<Class<?>, List<String>> e : WRITE_METHODS.entrySet()) {
+        for (Map.Entry<Class<?>, List<String>> e : ORCHESTRATED_WRITE_METHODS.entrySet()) {
             for (String name : e.getValue()) {
                 for (Method m : methodsNamed(e.getKey(), name)) {
-                    Transactional tx = m.getAnnotation(Transactional.class);
-                    assertThat(tx).as("%s#%s にメソッド単位の @Transactional が無い",
-                            e.getKey().getSimpleName(), name).isNotNull();
-                    assertThat(tx.readOnly()).as("%s#%s が readOnly", e.getKey().getSimpleName(), name).isFalse();
+                    assertThat(m.isAnnotationPresent(Transactional.class))
+                            .as("%s#%s に @Transactional がある", e.getKey().getSimpleName(), name)
+                            .isFalse();
                 }
                 count++;
             }
         }
-        assertThat(count).isEqualTo(15);
+        assertThat(count).isEqualTo(14);
+
+        List<Method> writes = new java.util.ArrayList<>(methodsNamed(Class.forName(PAGE_WRITER_FQCN), "write"));
+        writes.addAll(methodsNamed(Class.forName(PAGE_WRITER_FQCN), "writeCopy"));
+        writes.addAll(methodsNamed(TeamPageService.class, "createPage"));
+        for (Method m : writes) {
+            Transactional tx = m.getAnnotation(Transactional.class);
+            assertThat(tx).as("%s にメソッド単位の @Transactional が無い", m).isNotNull();
+            assertThat(tx.readOnly()).isFalse();
+        }
     }
 
     @Test

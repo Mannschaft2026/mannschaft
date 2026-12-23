@@ -37,7 +37,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -752,6 +754,63 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("組織の年度下書きへの書き込みは、閲覧と同じ明示委任を要する")
+    class 下書きへの書き込み {
+
+        @BeforeEach
+        void seedDefaultGrant() {
+            // 本番シード（V70.017）と同じ、DEPUTY_ADMIN への MANAGE_CONTENT 既定付与。これだけでは明示委任にならない。
+            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                    + "SELECT 'MANAGE_CONTENT', 'コンテンツ管理', 'TEAM', NOW(), NOW() FROM DUAL "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'MANAGE_CONTENT')").executeUpdate();
+            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                    + "SELECT r.id, p.id, 1, NOW() FROM roles r JOIN permissions p ON p.name = 'MANAGE_CONTENT' "
+                    + "WHERE r.name = 'DEPUTY_ADMIN' AND NOT EXISTS (SELECT 1 FROM role_permissions rp "
+                    + "WHERE rp.role_id = r.id AND rp.permission_id = p.id)").executeUpdate();
+        }
+
+        @Test
+        @DisplayName("委任の無い DEP: 状態変更・トークン発行・コピー先ほか全操作が 404(MEMBER_001) で DB 不変")
+        void 委任なしは404() throws Exception {
+            setAuth(depId);
+            long before = countProfiles(drAId);
+
+            expect404(publish(drAId), "MEMBER_001");
+            expect404(mockMvc.perform(post("/api/v1/team/pages/{id}/preview-token", drAId)), "MEMBER_001");
+            expect404(mockMvc.perform(delete("/api/v1/team/pages/{id}/preview-token", drAId)), "MEMBER_001");
+            expect404(mockMvc.perform(delete("/api/v1/team/pages/{id}", drAId)), "MEMBER_001");
+            expect404(copy(drAId, pubAId), "MEMBER_001");
+            expect404(copy(pubAId, drAId), "MEMBER_001");
+            expect404(lookup(drAId, "ORGV", 10), "MEMBER_001");
+
+            em.flush();
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT status, preview_token, deleted_at FROM team_pages WHERE id = :id")
+                    .setParameter("id", drAId).getSingleResult();
+            assertThat(row).containsExactly("DRAFT", null, null);
+            assertThat(countProfiles(drAId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("明示委任された DEP: トークン発行・コピー先・状態変更が 200")
+        void 委任ありは200() throws Exception {
+            MembershipTestHelper.assignPermissionGroup(
+                    em, depId, null, orgAId, "DEPUTY_ADMIN", "MANAGE_CONTENT");
+            setAuth(depId);
+
+            mockMvc.perform(post("/api/v1/team/pages/{id}/preview-token", drAId)).andExpect(status().isOk());
+            copy(drAId, pubAId).andExpect(status().isOk());
+            publish(drAId).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        }
+
+        private ResultActions publish(Long pageId) throws Exception {
+            return mockMvc.perform(patch("/api/v1/team/pages/{id}/publish", pageId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("status", "PUBLISHED"))));
+        }
+    }
 
     private ResultActions getPage(Long pageId) throws Exception {
         return mockMvc.perform(get("/api/v1/team/pages/{id}", pageId));
