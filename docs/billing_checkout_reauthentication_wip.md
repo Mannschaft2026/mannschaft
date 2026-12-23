@@ -33,3 +33,9 @@ Stripe の税込10%・1明細で初回852円の試験では invoice の税額77�
 試験口座の webhook は `2025-07-30.basil` の `total_taxes` / line `taxes` を送ったが、既存 parser は `tax` / `tax_amounts` / `tax_rates` を読む。再取得の `2025-02-24.acacia` では税明細を確認できた。一方、実際の内税 invoice は subtotal=1,277、tax=116、total=1,277 となるため、既存投影の `subtotal - discount + tax = total` 検証は内税を二重加算して拒否する。既存投影を修正して試験するまで dispatcher は配線しない。
 
 継続 Schedule は Price だけでは税率が付かず、test invoice の税は空だった。phase に test TaxRate 10% を付けると次月は税込3,300円・税抜3,000円・税300円を確認した。ただし現行マスタには Stripe TaxRate ID の永続参照が無く、税 snapshot と実際の TaxRate の解決・一致検証は未実装である。初回0円は既存無償と同様に初回支払い・初回 invoice を作らず、翌月以降の invoice を通常投影する方針を採用する。
+
+## 永続 enum の二段階配布
+
+`billing_checkout_approval_attempts.status` の読取り互換性対象は `BillingCheckoutAttemptStatus` の7定数（`RESERVED`、`CHECKOUT_READY`、`INITIAL_VERIFIED`、`SCHEDULE_CREATING`、`SCHEDULED`、`ACTIVE`、`RECONCILIATION_REQUIRED`）とする。永続 enum 台帳への記録は互換性の棚卸しであり、配布済み・本番稼働の証明ではない。
+
+リリースは二段階に分ける。第1段階は Entity/enum と、表が空であることを確認できる空DDLのみを全 reader タスクへ配布する。旧タスクの退場と再起動不能を証拠で確認した後、第2段階で writer を配布し、書込みを起票する。現時点ではテストのみを行い、writerの配布・書込み起票は行わない。既存の稼働ゲートと書込なしreader計画は維持し、この記録によってCheckoutの入口を有効化しない。
