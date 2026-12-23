@@ -1,0 +1,17 @@
+{
+  "id": "C-e9d40127-1d03-466b-9245-dd45917310c0",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/pages/admin/maintenance.vue",
+    "frontend/app/pages/admin/modules.vue",
+    "frontend/app/pages/admin/organizations.vue",
+    "frontend/app/pages/admin/feature-flags.vue",
+    "frontend/tests/e2e/admin/feature-flags.spec.ts",
+    "frontend/tests/e2e/real/cmp-260905-2214-admin-platform-i18n.real.spec.ts",
+    "frontend/tests/unit/pages/admin/platform-i18n.spec.ts"
+  ],
+  "summary": "セッションA: admin のメンテナンス・モジュール・組織・機能フラグを i18n 化（admin_platform.json を新設）",
+  "claimedAt": "2026-12-23T08:28:41.028Z",
+  "reviewAt": "2026-12-24T08:28:41.028Z"
+}
