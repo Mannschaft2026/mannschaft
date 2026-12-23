@@ -1,0 +1,372 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import OrganizationShell from '../organizations/[slug].vue'
+import TeamShell from './[slug].vue'
+
+/**
+ * CMP-261010-1128 AC-1128-30・33・33b（FE 試練）: シェル結合。シェルの詳細拒否 → 入口 → 状態 → カード／見つかりません。
+ * 入口判定の部品 ScopeDeniedEntry とその composable・カードは実物（スタブしない）で、要求は useApi() のスパイで観測する。
+ *
+ *   ENT-A1 経路 (a) シェル: チーム（親ルート・schedule・chat）・組織（親ルート・8 タブ）の詳細 403/404 → 入口 200 で入口カード（名前）
+ *   ENT-A2 経路 (a): 入口 404・本人 PENDING → 取消カード（名前なし）／NONE → 見つかりません
+ *   ENT-A3 経路 (a): 詳細 GET を useApi で取り直さない（シェルの getTeam/getOrganization 1 回だけ）
+ *   ENT-A4 経路 (a): 「状態を更新」で APPROVED → シェルが詳細を取り直して通常表示（子ページ）に戻る（AC-1128-33）
+ *   ENT-A5 slug 切替: 旧 slug の遅れた入口応答を捨てる
+ *   ENT-B1 経路 (b) 組織の非シェル（budget・analytics）: 子の拒否 → 詳細 GET を 1 回 → 403 なら入口カード／200 なら見つかりません（入口・状態を呼ばない）
+ *   ENT-B2 チームの非シェルの子の拒否（親の childNotFound）は経路 (b) に入らない（チームは子自身のゲートが経路 (c)）
+ *   ENT-D  閉鎖中は入口・状態を呼ばず見つかりません
+ *
+ * マウント流儀は同階層の [slug].scope-not-found.spec.ts に合わせる。
+ * 要求の契約（パス）は app/components/ScopeDeniedEntry.spec.ts の冒頭を参照。
+ */
+const mocks = vi.hoisted(() => ({
+  route: { current: {} as Record<string, unknown> },
+  getDetail: vi.fn(),
+  resolve: vi.fn(),
+  navigate: vi.fn(),
+  error: vi.fn(),
+  notifyError: vi.fn(),
+  aux: vi.fn(async () => ({ data: [] })),
+  featureError: { value: null as unknown },
+  states: new Map<string, unknown>(),
+  api: vi.fn(),
+  gateOpen: { value: true },
+  auth: { isAuthenticated: true },
+}))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+vi.mock('~/components/OrganizationSidebar.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('~/components/TeamSidebar.vue', () => ({ default: { template: '<div />' } }))
+mockNuxtImport('useRoute', () => () => mocks.route.current)
+mockNuxtImport('useState', () => <T>(key: string, init?: () => T) => {
+  if (!mocks.states.has(key)) mocks.states.set(key, ref(init?.()))
+  return mocks.states.get(key)
+})
+mockNuxtImport('navigateTo', () => mocks.navigate)
+mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolve }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getDetail }))
+mockNuxtImport('useOrganizationApi', () => () => ({
+  getOrganization: mocks.getDetail,
+  getTeamsInOrg: mocks.aux,
+  getPermissionGroups: async () => ({ data: [] }),
+}))
+mockNuxtImport('useApi', () => () => mocks.api)
+mockNuxtImport('useAuthStore', () => () => mocks.auth)
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.error, getFieldErrors: () => ({}) }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: mocks.notifyError, warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useScopeLabels', () => () => ({ templateLabel: {}, visibilityLabel: {} }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  roleName: ref('MEMBER'),
+  roleResolved: ref(true),
+  roleLoadFailed: ref(false),
+  permissions: ref([]),
+  loading: ref(false),
+  isAdmin: ref(false),
+  isScopeAdmin: ref(false),
+  canGrantAdminOnlyPermissions: ref(false),
+  isAdminOrDeputy: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
+  loadPermissions: async () => ({ ok: true }),
+}))
+mockNuxtImport('useDashboardWidgetVisibility', () => () => ({ settings: ref([]), fetch: async () => {} }))
+mockNuxtImport('useScopeFeatureVisibility', () => () => ({ error: mocks.featureError, isVisible: () => true }))
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => mocks.gateOpen.value))
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+mockNuxtImport('useScopeFollowWiring', () => () => ({
+  followStatus: ref('NONE'),
+  followLoading: ref(false),
+  followPermissionSyncError: ref(false),
+  showCancelSupporterConfirm: ref(false),
+  fetchFollowStatus: mocks.aux,
+}))
+mockNuxtImport('useJoinRequestSelfStatus', () => () => ({ joinRequestStatus: ref('NONE'), joinRequestLoading: ref(false) }))
+mockNuxtImport('useOrgHierarchy', () => () => ({
+  ancestors: ref([]),
+  children: ref([]),
+  loading: ref(false),
+  childrenHasNext: ref(false),
+  fetchAncestors: mocks.aux,
+  fetchChildren: mocks.aux,
+}))
+mockNuxtImport('useModuleApi', () => () => ({ getTeamModules: mocks.aux }))
+
+const Header = defineComponent({
+  props: ['displayName', 'org'],
+  setup: props => () => h('div', { 'data-testid': 'shell-header' }, props.displayName ?? props.org?.basicInfo?.name),
+})
+const Shell = defineComponent({
+  setup: (_, { slots }) => () => h('section', { 'data-testid': 'shell-tabs' }, [slots.header?.(), slots.default?.()]),
+})
+const ChildPage = { template: '<div data-testid="child-page" />' }
+const NotFoundStub = { template: '<div data-testid="scope-not-found" />' }
+const ButtonStub = {
+  props: ['label', 'disabled', 'loading'],
+  emits: ['click'],
+  template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\')">{{ label }}</button>',
+}
+
+type ScopePath = 'organizations' | 'teams'
+function setRoute(scope: ScopePath, slug: string, tail = '') {
+  const path = tail ? `/${scope}/${slug}/${tail}` : `/${scope}/${slug}`
+  Object.assign(mocks.route.current, { path, fullPath: path, params: { slug }, query: {}, hash: '' })
+}
+async function settle() {
+  await flushPromises()
+  await nextTick()
+  await flushPromises()
+}
+function mountShell(scope: ScopePath) {
+  return mount(scope === 'organizations' ? OrganizationShell : TeamShell, {
+    global: {
+      stubs: {
+        ScopePageShell: Shell,
+        OrgPageHeader: Header,
+        TeamPageHeader: Header,
+        NuxtPage: ChildPage,
+        NuxtLink: true,
+        LoadingBounce: true,
+        Button: ButtonStub,
+        OrganizationSidebar: true,
+        TeamSidebar: true,
+        Dialog: true,
+        MemberPermissionSetupDialog: true,
+        DashboardErrorState: { template: '<div data-testid="dashboard-error" />' },
+        ScopeNotFound: NotFoundStub,
+      },
+    },
+  })
+}
+
+const q = (id: string) => `[data-testid="${id}"]`
+const denied = (status: number) => Object.assign(new Error(`HTTP ${status}`), { statusCode: status, status, response: { status } })
+
+/** useApi の応答表（"METHOD /path" → 応答）。表に無い要求は空の成功（シェルの補助取得を壊さない）で返し、パスごとの回数で観測する。 */
+let routes: Map<string, () => Promise<unknown>>
+function on(method: string, path: string, fn: () => Promise<unknown>) {
+  routes.set(`${method} ${path}`, fn)
+}
+const apiCount = (path: string, method = 'GET') => mocks.api.mock.calls.filter(c =>
+  String(c[0]).split('?')[0] === path && String((c[1] as { method?: string } | undefined)?.method ?? 'GET').toUpperCase() === method).length
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.states.clear()
+  mocks.featureError = ref(null)
+  mocks.route.current = reactive({})
+  mocks.gateOpen.value = true
+  mocks.auth.isAuthenticated = true
+  routes = new Map()
+  mocks.getDetail.mockImplementation(async (slug: string) => ({
+    data: { slug, id: slug, numericId: 1, basicInfo: { name: `成功:${slug}` } },
+  }))
+  mocks.resolve.mockResolvedValue({ status: 'NOT_FOUND' })
+  mocks.api.mockImplementation(async (url: unknown, opts?: { method?: string }) => {
+    const fn = routes.get(`${String(opts?.method ?? 'GET').toUpperCase()} ${String(url).split('?')[0]}`)
+    return fn ? fn() : { data: [] }
+  })
+})
+
+const SHELL_TAILS: Record<ScopePath, string[]> = {
+  teams: ['', 'schedule', 'chat'],
+  organizations: ['', 'info', 'members', 'member-teams', 'children', 'invites', 'permission-groups', 'supporters', 'join-requests'],
+}
+const apiBase = (scope: ScopePath, slug: string) => `/api/v1/${scope}/${slug}`
+
+for (const scope of ['teams', 'organizations'] as const) {
+  describe(`${scope} シェル: 経路 (a)（CMP-261010-1128 AC-1128-30）`, () => {
+    for (const tail of SHELL_TAILS[scope]) {
+      for (const status of [403, 404] as const) {
+        it(`ENT-A1: /${tail || '(親ルート)'} で詳細 ${status} → 入口 200 なら入口カード（名前）。詳細 GET は取り直さない（ENT-A3）`, async () => {
+          setRoute(scope, 'secret', tail)
+          mocks.getDetail.mockRejectedValueOnce(denied(status))
+          on('GET', `${apiBase(scope, 'secret')}/supporter-entry`, async () => ({
+            data: { scopeType: scope === 'teams' ? 'TEAM' : 'ORGANIZATION', name: 'Hidden Name', followStatus: 'NONE' },
+          }))
+          const wrapper = mountShell(scope)
+          await settle()
+
+          expect(wrapper.find(q('supporter-entry-card')).text()).toContain('Hidden Name')
+          expect(wrapper.find(q('scope-not-found')).exists()).toBe(false)
+          expect(wrapper.find(q('child-page')).exists()).toBe(false)
+          expect(apiCount(`${apiBase(scope, 'secret')}/supporter-entry`)).toBe(1)
+          expect(apiCount(`${apiBase(scope, 'secret')}/follow/status`)).toBe(0)
+          expect(apiCount(apiBase(scope, 'secret'))).toBe(0)
+          expect(mocks.getDetail).toHaveBeenCalledTimes(1)
+          expect(mocks.error).not.toHaveBeenCalled()
+          wrapper.unmount()
+        })
+      }
+    }
+
+    it('ENT-A2: 入口 404・本人 PENDING → 取消カード（名前なし）、本人 NONE → 見つかりません', async () => {
+      setRoute(scope, 'off')
+      mocks.getDetail.mockRejectedValueOnce(denied(403))
+      on('GET', `${apiBase(scope, 'off')}/supporter-entry`, async () => { throw denied(404) })
+      on('GET', `${apiBase(scope, 'off')}/follow/status`, async () => ({ data: { status: 'PENDING' } }))
+      const pending = mountShell(scope)
+      await settle()
+      expect(pending.find(q('supporter-pending-cancel-card')).exists()).toBe(true)
+      expect(pending.find(q('supporter-entry-card')).exists()).toBe(false)
+      pending.unmount()
+
+      mocks.states.clear()
+      mocks.getDetail.mockRejectedValueOnce(denied(403))
+      on('GET', `${apiBase(scope, 'off')}/follow/status`, async () => ({ data: { status: 'NONE' } }))
+      const none = mountShell(scope)
+      await settle()
+      expect(none.find(q('scope-not-found')).exists()).toBe(true)
+      expect(none.find(q('supporter-pending-cancel-card')).exists()).toBe(false)
+      expect(apiCount(`${apiBase(scope, 'off')}/supporter-entry`)).toBe(2)
+      none.unmount()
+    })
+
+    it('ENT-A4: 承認待ちで「状態を更新」→ APPROVED ならシェルが詳細を取り直し、子ページを通常表示する', async () => {
+      setRoute(scope, 'secret', scope === 'teams' ? '' : 'info')
+      mocks.getDetail.mockRejectedValueOnce(denied(403))
+      on('GET', `${apiBase(scope, 'secret')}/supporter-entry`, async () => ({
+        data: { scopeType: scope === 'teams' ? 'TEAM' : 'ORGANIZATION', name: 'Hidden Name', followStatus: 'PENDING' },
+      }))
+      on('GET', `${apiBase(scope, 'secret')}/follow/status`, async () => ({ data: { status: 'APPROVED' } }))
+      const wrapper = mountShell(scope)
+      await settle()
+      expect(wrapper.find(q('supporter-entry-refresh')).exists()).toBe(true)
+
+      await wrapper.find(q('supporter-entry-refresh')).trigger('click')
+      await settle()
+      expect(mocks.getDetail).toHaveBeenCalledTimes(2)
+      expect(wrapper.find(q('child-page')).exists()).toBe(true)
+      expect(wrapper.find(q('supporter-entry-card')).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('ENT-A5: slug を x → y に切り替えたあと、x の遅れた入口応答（名前）を出さない', async () => {
+      setRoute(scope, 'x')
+      mocks.getDetail.mockRejectedValue(denied(403))
+      let resolveX: (v: unknown) => void = () => {}
+      on('GET', `${apiBase(scope, 'x')}/supporter-entry`, () => new Promise((r) => { resolveX = r }))
+      on('GET', `${apiBase(scope, 'y')}/supporter-entry`, async () => { throw denied(404) })
+      on('GET', `${apiBase(scope, 'y')}/follow/status`, async () => ({ data: { status: 'NONE' } }))
+      const wrapper = mountShell(scope)
+      await settle()
+      expect(apiCount(`${apiBase(scope, 'x')}/supporter-entry`)).toBe(1)
+
+      setRoute(scope, 'y')
+      await settle()
+      expect(apiCount(`${apiBase(scope, 'y')}/supporter-entry`)).toBe(1)
+      expect(wrapper.find(q('scope-not-found')).exists()).toBe(true)
+
+      resolveX({ data: { scopeType: scope === 'teams' ? 'TEAM' : 'ORGANIZATION', name: 'Name of X', followStatus: 'NONE' } })
+      await settle()
+      expect(wrapper.text()).not.toContain('Name of X')
+      expect(wrapper.find(q('supporter-entry-card')).exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('ENT-D: 閉鎖中は詳細 403 でも入口・状態を呼ばず見つかりません（対照: 開放中は入口カード）', async () => {
+      mocks.gateOpen.value = false
+      setRoute(scope, 'secret')
+      mocks.getDetail.mockRejectedValue(denied(403))
+      on('GET', `${apiBase(scope, 'secret')}/supporter-entry`, async () => ({
+        data: { scopeType: scope === 'teams' ? 'TEAM' : 'ORGANIZATION', name: 'Hidden Name', followStatus: 'NONE' },
+      }))
+      const closed = mountShell(scope)
+      await settle()
+      expect(closed.find(q('scope-not-found')).exists()).toBe(true)
+      expect(apiCount(`${apiBase(scope, 'secret')}/supporter-entry`)).toBe(0)
+      expect(apiCount(`${apiBase(scope, 'secret')}/follow/status`)).toBe(0)
+      closed.unmount()
+
+      mocks.states.clear()
+      mocks.gateOpen.value = true
+      const open = mountShell(scope)
+      await settle()
+      expect(open.find(q('supporter-entry-card')).exists()).toBe(true)
+      open.unmount()
+    })
+  })
+}
+
+describe('組織シェル: 経路 (b) 非シェルルートの子の拒否（AC-1128-30）', () => {
+  async function markChildDenied() {
+    const { useScopeNotFound } = await import('~/composables/useScopeNotFound')
+    const state = useScopeNotFound()
+    state.markIfDenied(denied(403))
+    return state
+  }
+
+  for (const tail of ['budget', 'analytics']) {
+    it(`ENT-B1: /${tail} で子が拒否 → 詳細 GET を 1 回 → 403 なら入口カード`, async () => {
+      setRoute('organizations', 'secret', tail)
+      on('GET', apiBase('organizations', 'secret'), async () => { throw denied(403) })
+      on('GET', `${apiBase('organizations', 'secret')}/supporter-entry`, async () => ({
+        data: { scopeType: 'ORGANIZATION', name: 'Hidden Org', followStatus: 'NONE' },
+      }))
+      const wrapper = mountShell('organizations')
+      await settle()
+      const state = await markChildDenied()
+      await settle()
+
+      expect(apiCount(apiBase('organizations', 'secret'))).toBe(1)
+      expect(apiCount(`${apiBase('organizations', 'secret')}/supporter-entry`)).toBe(1)
+      expect(wrapper.find(q('supporter-entry-card')).text()).toContain('Hidden Org')
+      expect(wrapper.find(q('child-page')).exists()).toBe(false)
+      state.reset()
+      wrapper.unmount()
+    })
+
+    it(`ENT-B1: /${tail} で子が拒否されても、詳細 GET が 200（閲覧できる所属者）なら入口・状態を呼ばず見つかりません`, async () => {
+      setRoute('organizations', 'mine', tail)
+      on('GET', apiBase('organizations', 'mine'), async () => ({ data: { id: 'mine' } }))
+      on('GET', `${apiBase('organizations', 'mine')}/supporter-entry`, async () => ({
+        data: { scopeType: 'ORGANIZATION', name: 'Mine', followStatus: 'APPROVED' },
+      }))
+      const wrapper = mountShell('organizations')
+      await settle()
+      const state = await markChildDenied()
+      await settle()
+
+      expect(apiCount(apiBase('organizations', 'mine'))).toBe(1)
+      expect(apiCount(`${apiBase('organizations', 'mine')}/supporter-entry`)).toBe(0)
+      expect(apiCount(`${apiBase('organizations', 'mine')}/follow/status`)).toBe(0)
+      expect(wrapper.find(q('scope-not-found')).exists()).toBe(true)
+      state.reset()
+      wrapper.unmount()
+    })
+  }
+
+  it('ENT-B2: チームの非シェルルートで子が拒否しても、親は入口判定へ進まない（詳細・入口・状態を呼ばない）。組織は進む', async () => {
+    setRoute('teams', 'secret', 'budget')
+    on('GET', `${apiBase('teams', 'secret')}/supporter-entry`, async () => ({
+      data: { scopeType: 'TEAM', name: 'Hidden Team', followStatus: 'NONE' },
+    }))
+    const team = mountShell('teams')
+    await settle()
+    const teamState = await markChildDenied()
+    await settle()
+    expect(team.find(q('scope-not-found')).exists()).toBe(true)
+    expect(mocks.api.mock.calls.filter(c => String(c[0]).startsWith('/api/v1/teams/secret'))).toEqual([])
+    teamState.reset()
+    team.unmount()
+
+    // 対照: 組織の同じ状況は経路 (b) で入口判定へ進む
+    mocks.states.clear()
+    setRoute('organizations', 'secret', 'budget')
+    on('GET', apiBase('organizations', 'secret'), async () => { throw denied(403) })
+    on('GET', `${apiBase('organizations', 'secret')}/supporter-entry`, async () => ({
+      data: { scopeType: 'ORGANIZATION', name: 'Hidden Org', followStatus: 'NONE' },
+    }))
+    const org = mountShell('organizations')
+    await settle()
+    const orgState = await markChildDenied()
+    await settle()
+    expect(org.find(q('supporter-entry-card')).exists()).toBe(true)
+    orgState.reset()
+    org.unmount()
+  })
+})

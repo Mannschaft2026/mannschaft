@@ -222,6 +222,24 @@ const loaderOf = (file: string) => {
 }
 
 const NotFound = defineComponent({ setup: () => () => h('div', { 'data-testid': 'scope-not-found' }) })
+/**
+ * CMP-261010-1128 AC-1128-40: 詳細が 403/404 のとき、ページは ScopeNotFound を直接描かず、入口判定の部品 ScopeDeniedEntry を描く
+ * （入口・取消・見つかりませんの出し分けは部品側。実描画は app/components/ScopeDeniedEntry.spec.ts）。浅いマウントのままスタブで受け、
+ * 渡す props（scopeType='TEAM'・slug・verifyDetail は既定の false＝詳細を取り直さない）を属性に写して確かめる。
+ */
+const DeniedEntry = defineComponent({
+  props: { scopeType: { type: String, default: undefined }, slug: { type: String, default: undefined }, verifyDetail: { type: Boolean, default: false } },
+  setup: p => () => h('div', { 'data-testid': 'scope-denied-entry', 'data-scope-type': p.scopeType, 'data-slug': p.slug, 'data-verify-detail': String(p.verifyDetail) }),
+})
+/** 403/404 の描画: ScopeDeniedEntry（チーム・slug a・詳細の取り直しなし）を描き、ScopeNotFound を直接描かない。 */
+function expectDeniedEntry(wrapper: ReturnType<typeof mount>) {
+  const entry = wrapper.find('[data-testid="scope-denied-entry"]')
+  expect(entry.exists(), '詳細の拒否で ScopeDeniedEntry を描いていない（ScopeNotFound からの置き換え漏れ）').toBe(true)
+  expect(entry.attributes('data-scope-type')).toBe('TEAM')
+  expect(entry.attributes('data-slug')).toBe('a')
+  expect(entry.attributes('data-verify-detail')).toBe('false')
+  expect(wrapper.find('[data-testid="scope-not-found"]').exists(), 'ゲート拒否で ScopeNotFound を直接描いている').toBe(false)
+}
 
 // shallow マウントでスロットが落ちるタブ部品は素通しにして、タブ内の本文（一覧部品など）を観測できるようにする。
 const PassThrough = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
@@ -240,6 +258,7 @@ async function mountPage(file: string) {
       plugins: [createPinia()],
       stubs: {
         ScopeNotFound: NotFound,
+        ScopeDeniedEntry: DeniedEntry,
         ...(file === 'shifts.vue' ? { Tabs: PassThrough, TabPanels: PassThrough, TabPanel: PassThrough } : {}),
         ...(file === 'facilities.vue' ? { FacilityWorkspace: false } : {}),
       },
@@ -309,6 +328,7 @@ async function check200(file: string, expectation: BodyExpectation) {
   await flushPromises()
   expect(errors).toEqual([])
   expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists()).toBe(false)
   expect(mocks.getTeam).toHaveBeenCalledWith('a')
   const html = wrapper.html()
   if (expectation.navigate) {
@@ -342,21 +362,21 @@ const NO_PARENT_ORG_EXPECTATIONS: Record<string, BodyExpectation> = {
 }
 
 describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
-  it('403: 「見つかりません」を出し、本文 API を呼ばない（404 と同一表示）', async () => {
+  it('403: 入口判定の部品（ScopeDeniedEntry）を出し、本文 API を呼ばない（404 と同一表示。CMP-261010-1128）', async () => {
     mocks.getTeam.mockRejectedValue({ response: { status: 403 } })
     const wrapper = await mountPage(file)
     await flushPromises()
     expect(errors).toEqual([])
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expectDeniedEntry(wrapper)
     expect(bodyCalls()).toBe(0)
   })
 
-  it('404: 「見つかりません」を出し、本文 API を呼ばない', async () => {
+  it('404: 入口判定の部品（ScopeDeniedEntry）を出し、本文 API を呼ばない（CMP-261010-1128）', async () => {
     mocks.getTeam.mockRejectedValue({ response: { status: 404 } })
     const wrapper = await mountPage(file)
     await flushPromises()
     expect(errors).toEqual([])
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expectDeniedEntry(wrapper)
     expect(bodyCalls()).toBe(0)
   })
 
@@ -374,6 +394,7 @@ describe.each(GATE_FILES)('%s（AC-0159-88）', (file) => {
     await flushPromises()
     expect(errors).toEqual([])
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists()).toBe(false)
     expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
     expect(bodyCalls()).toBe(0)
   })
@@ -387,5 +408,35 @@ describe.each(Object.keys(NO_PARENT_ORG_EXPECTATIONS))('%s（AC-0159-88・親組
   it('200: 親組織が無いときの本文取得（または orgId を渡さない）を検証する', async () => {
     mocks.parentOrg = false
     await check200(file, NO_PARENT_ORG_EXPECTATIONS[file]!)
+  })
+})
+
+/**
+ * CMP-261010-1128 AC-1128-40（陣立て書 §2.1-9 (c)）: 台帳の gate 117 件のテンプレートを照合し、ゲート拒否の表示を
+ * ScopeDeniedEntry へ置き換えたことを確かめる（表示の実行時の検証は上の 403/404 ケース。こちらは置き換え漏れの静的な網羅）。
+ * 拒否表示の条件式は変えない（3 種: gateState === 'notFound'・state === 'notFound'・teamAccess === 'notFound'）。
+ * ゲートと無関係な ScopeNotFound（例: settings/billing.vue の非所属・権限取得の拒否）は残してよい。
+ */
+const pageSources = import.meta.glob<string>('../../../app/pages/teams/*/**/*.vue', { query: '?raw', import: 'default', eager: true })
+const sourceOf = (file: string): string => {
+  const key = Object.keys(pageSources).find(k => k.endsWith('/pages/teams/[slug]/' + file))
+  if (!key) throw new Error('page not found: ' + file)
+  return pageSources[key]!
+}
+const GATE_DENIED_CONDITION = /v-(?:else-)?if="(?:gateState|state|teamAccess) === 'notFound'"/
+/** テンプレート中の `<Tag ...>`（複数行の属性を含む開始タグ）を抜き出す。 */
+const openingTags = (src: string, tag: string): string[] => src.match(new RegExp(`<${tag}\\b[^>]*>`, 'g')) ?? []
+
+describe('台帳 gate 全件のテンプレート照合（CMP-261010-1128 AC-1128-40）', () => {
+  it.each(GATE_FILES)('%s: ゲート拒否の表示が ScopeDeniedEntry（scope-type="TEAM"・slug を渡す）で、ScopeNotFound をゲート拒否に使っていない', (file) => {
+    // 台帳の gate は 117 件（直下 52・下位ディレクトリ 65。陣立て書 E12）
+    expect(GATE_FILES).toHaveLength(117)
+    const src = sourceOf(file)
+    const denied = openingTags(src, 'ScopeDeniedEntry').filter(t => GATE_DENIED_CONDITION.test(t))
+    expect(denied, 'ゲート拒否の条件で描く ScopeDeniedEntry がちょうど 1 つ').toHaveLength(1)
+    expect(denied[0]).toMatch(/\bscope-type="TEAM"/)
+    expect(denied[0]).toMatch(/:slug="[^"]+"/)
+    expect(denied[0], '経路 (c) は詳細の拒否が確定済み。verify-detail を付けない').not.toMatch(/verify-detail/)
+    expect(openingTags(src, 'ScopeNotFound').filter(t => GATE_DENIED_CONDITION.test(t)), 'ゲート拒否に ScopeNotFound が残っている').toEqual([])
   })
 })
