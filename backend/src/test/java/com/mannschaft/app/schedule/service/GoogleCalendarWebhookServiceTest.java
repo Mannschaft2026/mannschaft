@@ -103,19 +103,22 @@ class GoogleCalendarWebhookServiceTest extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void setUp() {
         // テスト用ユーザーと Google カレンダー連携情報をシードする
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "gcal.webhook.test@example.com");
         em.createNativeQuery(
-                "INSERT INTO users (email, last_name, first_name, display_name, status, "
+                "INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES ('gcal.webhook.test@example.com', 'テスト', 'ウェブフック', "
+                        + "VALUES (:ciphertext, :lookup, 'テスト', 'ウェブフック', "
                         + "'テスト ウェブフック', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .executeUpdate();
+                .setParameter("ciphertext", columns.ciphertext())
+                .setParameter("lookup", columns.lookup()).executeUpdate();
         em.createNativeQuery(
-                "UPDATE users SET id = :uid WHERE email = 'gcal.webhook.test@example.com'")
+                "UPDATE users SET id = :uid WHERE email_lookup = :lookup")
                 .setParameter("uid", USER_ID)
+                .setParameter("lookup", columns.lookup())
                 .executeUpdate();
         em.flush();
     }

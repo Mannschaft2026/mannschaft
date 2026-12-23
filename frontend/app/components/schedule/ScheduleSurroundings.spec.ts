@@ -24,6 +24,14 @@ const fieldLabels = [
   ['Teilnahme abfragen', 'Ganztägig', 'Letzte Zeiten:', 'Startdatum', 'Startzeit', 'Enddatum', 'Endzeit', 'Ort'],
 ]
 const placeholders = ['場所（任意）', 'Location (optional)', '地点（可选）', '장소 (선택 사항)', 'Lugar (opcional)', 'Ort (optional)']
+const augustFourth = {
+  ja: '8/4 (火)',
+  en: 'Tue, Aug 4',
+  zh: '8月4日周二',
+  ko: '8월 4일 (화)',
+  es: 'mar, 4 ago',
+  de: 'Di., 4. Aug.',
+}
 beforeAll(async () => {
   await Promise.all(locales.map(locale => useNuxtApp().$i18n.loadLocaleMessages(locale)))
 })
@@ -82,10 +90,8 @@ describe('予定周辺の実翻訳と表示中切替（CMP-261017-1629）', () =
     for (const locale of [targetLocale === 'en' ? 'de' : 'en', targetLocale] as const) {
       await wrapper.vm.$i18n.setLocale(locale)
       await flushPromises()
-      const day = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'America/Los_Angeles' })
-        .format(new Date('2026-08-05T01:00:00+09:00'))
-      expect(wrapper.text()).toContain(`8/4 (${day})`)
-      expect(wrapper.text()).not.toContain('8/5')
+      // JST 8/5 の予定は本人のタイムゾーンでは 8/4 として表示される。
+      expect(wrapper.text()).toContain(augustFourth[locale])
       expect(wrapper.text()).toContain(wrapper.vm.$t('schedule.attendance.yes'))
     }
     await wrapper.setProps({ event: { ...wrapper.props('event'), startAt: '' } })

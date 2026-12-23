@@ -14,6 +14,8 @@ import java.util.EnumSet;
 import com.mannschaft.app.social.dto.FollowResponse;
 import com.mannschaft.app.social.entity.FollowEntity;
 import com.mannschaft.app.social.repository.FollowRepository;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
@@ -50,9 +52,11 @@ public class FollowPageQueryService {
             rows = following ? followRepository.findFollowingFirst(userId, allowedTypes, pageable)
                     : followRepository.findFollowersFirst(userId, allowedTypes, pageable);
         } else {
+            // 列の束縛はサーバー基準ゾーンの壁時計（PrePersist が入れる値と同じ基準）へ戻す。
+            var before = LocalDateTime.ofInstant(position.createdAt(), UserZoneLocalDateTimeParser.SERVER_ZONE);
             rows = following
-                    ? followRepository.findFollowingBefore(userId, allowedTypes, position.createdAt(), position.id(), pageable)
-                    : followRepository.findFollowersBefore(userId, allowedTypes, position.createdAt(), position.id(), pageable);
+                    ? followRepository.findFollowingBefore(userId, allowedTypes, before, position.id(), pageable)
+                    : followRepository.findFollowersBefore(userId, allowedTypes, before, position.id(), pageable);
         }
         boolean hasNext = rows.size() > limit;
         List<FollowEntity> page = hasNext ? rows.subList(0, limit) : rows;
@@ -79,7 +83,8 @@ public class FollowPageQueryService {
                     || at.getNano() % NANOS_PER_MICROSECOND != 0) {
                 throw new IllegalArgumentException();
             }
-            return new Position(at, node.get("id").longValue());
+            return new Position(at.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant(),
+                    node.get("id").longValue());
         } catch (RuntimeException | java.io.IOException ex) {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
@@ -96,5 +101,5 @@ public class FollowPageQueryService {
         }
     }
 
-    private record Position(LocalDateTime createdAt, Long id) {}
+    private record Position(Instant createdAt, Long id) {}
 }

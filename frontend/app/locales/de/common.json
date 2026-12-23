@@ -927,6 +927,7 @@
       "tags": "Tags",
       "relatedPosts": "Ähnliche Beiträge",
       "noPost": "Keine Beiträge",
+      "blogNotFound": "Dieser Blog wurde nicht gefunden",
       "createFirst": "Ersten Beitrag schreiben",
       "settings": "Blog-Einstellungen",
       "selfReview": "Selbstüberprüfung",
@@ -1088,7 +1089,14 @@
       "restoreFailed": "Rückgängig nicht möglich",
       "bulkStatusSuccess": "Status von {count} Aufgaben geändert",
       "bulkStatusPartial": "{changedCount} geändert; {skippedCount} gesperrte Aufgaben übersprungen. Übersprungene Aufgaben bleiben ausgewählt",
-      "bulkStatusAllLocked": "Keine Änderungen: Alle {count} Aufgaben sind gesperrt. Sie bleiben ausgewählt"
+      "bulkStatusAllLocked": "Keine Änderungen: Alle {count} Aufgaben sind gesperrt. Sie bleiben ausgewählt",
+      "selectedCount": "{count} ausgewählt",
+      "selectedCountWithHidden": "{count} ausgewählt (davon {hidden} nicht angezeigt)",
+      "bulkComplete": "Als erledigt markieren",
+      "clearSelection": "Auswahl aufheben",
+      "bulkLimit": "Sammeländerungen sind auf {max} Einträge begrenzt",
+      "bulkConfirmHeader": "Gesammelt erledigen",
+      "bulkConfirmMessage": "Auswahl als erledigt markieren? {count} ausgewählt (davon {hidden} nicht angezeigt)."
     },
     "field": {
       "status": "Status",
@@ -3935,5 +3943,86 @@
     "load_more": "Mehr anzeigen",
     "reissue_context": "erneut einladen",
     "decline_context": "Anfrage für eine neue Einladung ablehnen"
+  },
+  "promotions": {
+    "heading": "Werbeaktionen",
+    "team": "Team",
+    "organization": "Organisation",
+    "scopeType": "Bereichstyp",
+    "scopeId": "Bereichs-ID",
+    "load": "Laden",
+    "create": "Erstellen",
+    "empty": "Keine Werbeaktionen",
+    "title": "Titel",
+    "status": "Status",
+    "target": "Zielgruppe",
+    "start": "Beginn",
+    "end": "Ende",
+    "actions": "Aktionen",
+    "cancel": "Abbrechen",
+    "delete": "Löschen",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "pageSize": "Seitengröße",
+    "body": "Beschreibung",
+    "invalidScope": "Gültige Bereichs-ID eingeben",
+    "loadFailed": "Werbeaktionen konnten nicht geladen werden",
+    "actionSuccess": "Aktion abgeschlossen",
+    "actionFailed": "Aktion fehlgeschlagen. Aktuellen Status prüfen",
+    "created": "Werbeaktion erstellt",
+    "createUnknown": "Erstellung nicht bestätigt. Vor erneutem Versuch Liste prüfen",
+    "statuses": {
+      "DRAFT": "Entwurf",
+      "PENDING_APPROVAL": "Ausstehend",
+      "APPROVED": "Genehmigt",
+      "SCHEDULED": "Geplant",
+      "PUBLISHING": "Wird veröffentlicht",
+      "PUBLISHED": "Veröffentlicht",
+      "FAILED": "Fehlgeschlagen",
+      "CANCELLED": "Abgebrochen"
+    },
+    "retry": "Erneut versuchen",
+    "publish": "Veröffentlichen",
+    "publishAccepted": "Versand angenommen. Status prüfen",
+    "createRejected": "Erstellung abgelehnt. Eingaben prüfen",
+    "checkList": "Schließen und Liste prüfen"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Sichtbarkeit",
+      "save": "Sichtbarkeit ändern",
+      "saved": "Sichtbarkeit geändert",
+      "confirmToPrivate": {
+        "title": "Auf eingeschränkt umstellen?",
+        "body": "Bei eingeschränkter Sichtbarkeit können Personen, die nicht dazugehören, die Details der Organisation nicht mehr sehen und sie nicht mehr in der Suche finden. Mitglieder, bestehende Unterstützer und Gäste können sie weiterhin sehen. Mitgliedschaften und offene Anträge bleiben unverändert."
+      },
+      "confirmToPublic": {
+        "title": "Auf öffentlich umstellen?",
+        "body": "Bei öffentlicher Sichtbarkeit kann jeder die Details der Organisation sehen und sie in der Suche finden."
+      }
+    },
+    "supporter": {
+      "label": "Unterstützer-Funktion",
+      "enabled": "Aktiviert",
+      "disabled": "Deaktiviert",
+      "saved": "Einstellung für Unterstützer geändert",
+      "disableConfirm": {
+        "title": "Aufnahme von Unterstützern beenden",
+        "body": "Neue Unterstützer-Registrierungen werden gestoppt. Aktuelle Unterstützer und offene Anträge bleiben erhalten."
+      }
+    },
+    "conflictReload": "Jemand anderes hat zuerst aktualisiert. Der neueste Stand wird geladen.",
+    "savedButReloadFailed": "Gespeichert, aber die Anzeige konnte nicht aktualisiert werden.",
+    "reloadFailedAfterConflict": "Der neueste Stand konnte nicht geladen werden.",
+    "reloadRetry": "Neu laden",
+    "permissionLost": "Sie haben keine Berechtigung mehr für diese Änderung.",
+    "versionMissing": "Die für diese Aktualisierung nötige Version fehlt. Bitte neu laden und erneut versuchen.",
+    "memberCount": "{count} Mitglied | {count} Mitglieder",
+    "supporterCount": "{count} Unterstützer | {count} Unterstützer",
+    "applications": {
+      "loadMore": "Mehr anzeigen",
+      "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max}).",
+      "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet."
+    }
   }
 }

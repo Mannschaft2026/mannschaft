@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 7
+- テーブル数: 6
 - ビュー数: 0
 
 ## ER 図
@@ -14,9 +14,6 @@ erDiagram
     duplicate_name_locks {
         varchar scope_kind PK
         varchar name_key PK
-    }
-    holiday_master {
-        bigint id PK
     }
     storage_acls {
         binary id PK
@@ -50,7 +47,6 @@ erDiagram
 
 | テーブル | 種別列 | ID列 |
 | --- | --- | --- |
-| `holiday_master` | `scope_type` | `scope_id` |
 | `storage_acls` | `reference_type` | `reference_id` |
 | `storage_acls` | `scope_type` | `scope_id` |
 | `storage_migration_errors` | `reference_type` | `reference_id` |
@@ -73,19 +69,6 @@ erDiagram
 | `scope_kind` | `varchar(32)` | NO | （なし） | DuplicateNameScopeKind（ORGANIZATION/TEAM） |
 | `name_key` | `varchar(100)` | NO | （なし） | trim済みの生の名称（organizations/teams.nameと同じ列長）。テーブルのutf8mb4_0900_ai_ci照合により候補検索と同じ同名判定になる |
 | `created_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
-
-### `holiday_master`
-
-| 列名 | 型 | NULL | 既定値 | コメント |
-| --- | --- | --- | --- | --- |
-| `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `scope_type` | `varchar(20)` | NO | `SYSTEM` | SYSTEM / ORGANIZATION / TEAM |
-| `scope_id` | `bigint unsigned` | NO | `0` | scope_type=SYSTEM の場合は 0 |
-| `holiday_date` | `date` | NO | （なし） |  |
-| `name` | `varchar(200)` | NO | （なし） | 祝日名 |
-| `country` | `varchar(5)` | NO | `JP` | ISO 3166-1 alpha-2 |
-| `is_recurring` | `tinyint(1)` | NO | `0` | 毎年繰り返すか（振替休日等は FALSE） |
-| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `storage_acls`
 

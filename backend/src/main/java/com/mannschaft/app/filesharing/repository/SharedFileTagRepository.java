@@ -30,4 +30,9 @@ public interface SharedFileTagRepository extends JpaRepository<SharedFileTagEnti
      * ユーザーのタグ一覧を取得する。
      */
     List<SharedFileTagEntity> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    /**
+     * パスのファイルに付いたタグだけを引く（CMP-261222-1602。別ファイルの tagId を不在と同じ扱いにする）。
+     */
+    Optional<SharedFileTagEntity> findByIdAndFileId(Long id, Long fileId);
 }

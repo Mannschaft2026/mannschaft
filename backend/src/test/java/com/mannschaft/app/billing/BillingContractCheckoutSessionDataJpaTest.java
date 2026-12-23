@@ -1,9 +1,9 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.api.BillingRepositoryJpaTest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -16,11 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>合格側だけでなく「弾く側」（PENDING でない・別 session ref を既に持つ・論理削除済み・不在）を必ず観測する。</p>
  */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
+@org.springframework.context.annotation.Import(com.mannschaft.app.support.test.UserEmailSliceConfiguration.class)
+@BillingRepositoryJpaTest
 @Transactional
 @DisplayName("billing_contracts Checkout Session 紐付け CAS DataJpaTest")
 class BillingContractCheckoutSessionDataJpaTest {

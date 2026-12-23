@@ -4,15 +4,16 @@ import com.mannschaft.app.budget.entity.BudgetConfigEntity;
 import com.mannschaft.app.budget.repository.BudgetConfigRepository;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.ShiftPeriodType;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftArchivedEvent;
-import com.mannschaft.app.shift.event.ShiftPublishedEvent;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
@@ -52,6 +53,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -300,7 +302,9 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
         Fixture f = seedPublishedShift(false);
         Long allocX = seedAllocation(orgX, teamT);
 
-        publishInTx(new ShiftPublishedEvent(f.scheduleId, teamT, sysAdminId, LocalDateTime.now()));
+        long generation = scheduleRepository.findById(f.scheduleId()).orElseThrow().getPublicationGeneration();
+        publishInTx(new ShiftBudgetPublicationRequestedEvent(
+                UuidV7.generate(), f.scheduleId(), teamT, generation, sysAdminId, Instant.now()));
 
         await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(consumptionCount(allocX))
@@ -712,25 +716,25 @@ class ShiftBudgetMultiParentIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, '3C', 'テスト', '3C ユーザー', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, '3C', 'テスト', '3C ユーザー', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", columns.ciphertext())
+                .setParameter("emailLookup", columns.lookup())
                 .executeUpdate();
         em.flush();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

@@ -42,6 +42,42 @@ public interface BillingPriceProvisionGateway {
      */
     Optional<PriceSnapshot> findPriceByMetadata(UUID revisionId, UUID bandId);
 
+    /** 実行セッションの所有確認を通信境界へ渡す。従来の実装・callerの署名は維持する。 */
+    default BillingPriceProvisionGateway withOwnershipCheck(Runnable check) {
+        BillingPriceProvisionGateway delegate = this;
+        return new BillingPriceProvisionGateway() {
+            @Override
+            public ProductResolution resolveOrCreateProduct(ProductResolutionCommand command) {
+                check.run();
+                try {
+                    return delegate.resolveOrCreateProduct(command);
+                } finally {
+                    check.run();
+                }
+            }
+
+            @Override
+            public PriceCreationResult createPrice(PriceCreationCommand command) {
+                check.run();
+                try {
+                    return delegate.createPrice(command);
+                } finally {
+                    check.run();
+                }
+            }
+
+            @Override
+            public Optional<PriceSnapshot> findPriceByMetadata(UUID revisionId, UUID bandId) {
+                check.run();
+                try {
+                    return delegate.findPriceByMetadata(revisionId, bandId);
+                } finally {
+                    check.run();
+                }
+            }
+        };
+    }
+
     /**
      * Product 解決要求。
      *

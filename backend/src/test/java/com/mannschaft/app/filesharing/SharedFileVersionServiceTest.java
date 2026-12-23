@@ -1,6 +1,5 @@
 package com.mannschaft.app.filesharing;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
@@ -15,10 +14,10 @@ import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileQuotaService;
 import com.mannschaft.app.filesharing.service.SharedFileService;
 import com.mannschaft.app.filesharing.service.SharedFileVersionService;
+import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +33,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
@@ -51,11 +49,6 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("SharedFileVersionService 単体テスト")
 class SharedFileVersionServiceTest {
-
-    @BeforeEach
-    void allowExistingAdminPaths() {
-        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
-    }
 
     @Mock
     private SharedFileVersionRepository versionRepository;
@@ -78,11 +71,34 @@ class SharedFileVersionServiceTest {
     @Mock
     private StorageAclService storageAclService;
 
+    /** CMP-261222-1336: 版の追加の書き込み認可。ここでは許可（何もしない）として扱う。拒否は SharedFileWritePermissionTest が確かめる。 */
     @Mock
-    private AccessControlService accessControlService;
+    private SharedFolderAccessGuard folderAccessGuard;
+
+    /** CMP-261217-0206 S-6: フォルダ行の共有ロック（FOR SHARE）。 */
+    @Mock
+    private com.mannschaft.app.filesharing.repository.SharedFolderRepository folderRepository;
+
+    /** CMP-261217-0206 S-6: ファイル行の排他ロック（FOR UPDATE）。 */
+    @Mock
+    private com.mannschaft.app.filesharing.repository.SharedFileRepository fileRepository;
+
+    /** CMP-261217-0206 S-6: ファイル行の排他ロック後にロック付きで読み直す。 */
+    @Mock
+    private jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks
     private SharedFileVersionService sharedFileVersionService;
+
+    private static final SharedFileQuotaService.ScopeResolution TEAM_SCOPE =
+            new SharedFileQuotaService.ScopeResolution(com.mannschaft.app.common.storage.quota.StorageScopeType.TEAM, 5L);
+
+    /** CMP-261217-0206 S-6 A8: フォルダ行の共有ロック → ファイル行の排他ロック。 */
+    private void givenLocked(SharedFileEntity fileEntity, SharedFolderEntity folder) {
+        given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(java.util.Optional.of(folder));
+        given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(java.util.Optional.of(fileEntity));
+        org.mockito.Mockito.lenient().when(quotaService.resolveScope(folder)).thenReturn(TEAM_SCOPE);
+    }
 
     private static final Long FILE_ID = 100L;
     private static final Long FOLDER_ID = 1L;
@@ -249,22 +265,51 @@ class SharedFileVersionServiceTest {
     class CreateVersion {
 
         @Test
-        @DisplayName("MEMBERはMANAGE_FILES権限なしで版を追加できない")
-        void memberWithoutManageFilesCannotCreateVersion() {
+        @DisplayName("AC-24u createVersion はフォルダの共有ロック → ファイルの排他ロック → 版の INSERT → recordVersionUploadWithinQuota の順で 1 回")
+        void AC24u_フォルダとファイルをロックしてからwithinQuotaを1回() {
             CreateVersionRequest request = new CreateVersionRequest(
-                    "files/denied.pdf", 1024L, "application/pdf", null);
+                    "files/new-version.pdf", 2048L, "application/pdf", "バージョン2");
             SharedFileEntity fileEntity = createFileEntity(1);
             SharedFolderEntity folder = buildFolder();
+            SharedFileVersionEntity savedVersion = createVersionEntity(2);
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            given(accessControlService.isAdminOrAbove(USER_ID, 5L, "TEAM")).willReturn(false);
-            given(accessControlService.resolveEffectiveRoleName(USER_ID, 5L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 5L, "TEAM", "MANAGE_FILES")).willReturn(false);
+            givenLocked(fileEntity, folder);
+            given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(savedVersion);
+
+            sharedFileVersionService.createVersion(FILE_ID, USER_ID, request);
+
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(folderRepository, fileRepository, versionRepository,
+                    quotaService);
+            order.verify(folderRepository).findByIdForShare(FOLDER_ID);
+            order.verify(fileRepository).findByIdForUpdate(FILE_ID);
+            order.verify(versionRepository).save(any(SharedFileVersionEntity.class));
+            order.verify(quotaService).recordVersionUploadWithinQuota(TEAM_SCOPE, VERSION_ID, 2048L, USER_ID);
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
+            verify(quotaService, org.mockito.Mockito.times(1))
+                    .recordVersionUploadWithinQuota(any(), nullable(Long.class), anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("AC-24u 排他ロックの時点でファイルが削除済みなら FILE_NOT_FOUND で、版も容量も触らない（AC-37b の削除が先の側）")
+        void AC24u_削除済みファイルへの版追加は計上しない() {
+            CreateVersionRequest request = new CreateVersionRequest(
+                    "files/new-version.pdf", 2048L, "application/pdf", null);
+            SharedFileEntity fileEntity = createFileEntity(1);
+            given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
+            given(folderRepository.findByIdForShare(FOLDER_ID)).willReturn(java.util.Optional.of(buildFolder()));
+            given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(java.util.Optional.empty());
 
             assertThatThrownBy(() -> sharedFileVersionService.createVersion(FILE_ID, USER_ID, request))
-                    .isInstanceOf(BusinessException.class);
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FILE_NOT_FOUND));
             verify(versionRepository, never()).save(any());
+            org.mockito.Mockito.verifyNoInteractions(quotaService, storageAclService);
         }
+
+        // 書き込み認可（MANAGE_FILES の無い MEMBER・非所属者・他人の個人フォルダ）の拒否は、判定を SharedFolderAccessGuard に一本化したため
+        // service パッケージの SharedFileWritePermissionTest が SharedFolderAccessGuard#authorizeFileWrite への委譲ごと確かめる
+        // （CMP-261222-1336。package-private のためこのパッケージからは差し替えられない）。
 
         @Test
         @DisplayName("正常系: 新バージョンが作成される_クォータチェック・加算が呼ばれる")
@@ -278,8 +323,7 @@ class SharedFileVersionServiceTest {
             FileVersionResponse response = createVersionResponse(2);
 
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            willDoNothing().given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(2048L));
+            givenLocked(fileEntity, folder);
             given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(savedVersion);
             given(fileSharingMapper.toVersionResponse(savedVersion)).willReturn(response);
 
@@ -290,8 +334,8 @@ class SharedFileVersionServiceTest {
             assertThat(result.getVersionNumber()).isEqualTo(2);
             verify(versionRepository).save(any(SharedFileVersionEntity.class));
             // F13 Phase 4-ε: クォータチェックと使用量加算の検証
-            verify(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(2048L));
-            verify(quotaService).recordVersionUpload(any(SharedFolderEntity.class), nullable(Long.class), eq(2048L), eq(USER_ID));
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
+            verify(quotaService).recordVersionUploadWithinQuota(TEAM_SCOPE, VERSION_ID, 2048L, USER_ID);
             verify(storageAclService).claimPending(
                     eq("files/new-version.pdf"), eq(USER_ID), eq(StorageAclScope.team(5L)),
                     eq(new StorageAclContentReference("SHARED_FOLDER", FOLDER_ID.toString())),
@@ -313,17 +357,19 @@ class SharedFileVersionServiceTest {
             SharedFolderEntity folder = buildFolder();
 
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
+            givenLocked(fileEntity, folder);
+            given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(createVersionEntity(2));
             willThrow(new BusinessException(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED))
-                    .given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(999999L));
+                    .given(quotaService).recordVersionUploadWithinQuota(TEAM_SCOPE, VERSION_ID, 999999L, USER_ID);
 
             // When & Then
             assertThatThrownBy(() -> sharedFileVersionService.createVersion(FILE_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.STORAGE_QUOTA_EXCEEDED));
-            verify(versionRepository, never()).save(any());
-            verify(quotaService, never()).recordVersionUpload(any(), anyLong(), anyLong(), anyLong());
+            // CMP-261217-0206: 版の INSERT は契約行のロックより前（ロック順序 S-6）。超過時に版の行が残らず
+            // current_version も変わらないことは取引の巻き戻りで担保し、実 DB の AC-24i で確かめる。
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
         }
 
         @Test
@@ -349,8 +395,7 @@ class SharedFileVersionServiceTest {
                     512L, "application/pdf", USER_ID, null, LocalDateTime.now());
 
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            willDoNothing().given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(512L));
+            givenLocked(fileEntity, folder);
             given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(savedVersion);
             given(fileSharingMapper.toVersionResponse(savedVersion)).willReturn(response);
 
@@ -360,8 +405,8 @@ class SharedFileVersionServiceTest {
             // Then
             assertThat(result.getComment()).isNull();
             assertThat(result.getVersionNumber()).isEqualTo(2);
-            verify(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(512L));
-            verify(quotaService).recordVersionUpload(any(SharedFolderEntity.class), nullable(Long.class), eq(512L), eq(USER_ID));
+            verify(quotaService, never()).checkFileQuota(any(), anyLong());
+            verify(quotaService).recordVersionUploadWithinQuota(TEAM_SCOPE, VERSION_ID, 512L, USER_ID);
         }
 
         @Test
@@ -392,8 +437,7 @@ class SharedFileVersionServiceTest {
             FileVersionResponse response = createVersionResponse(4);
 
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(fileEntity);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            willDoNothing().given(quotaService).checkFileQuota(any(SharedFolderEntity.class), eq(4096L));
+            givenLocked(fileEntity, folder);
             given(versionRepository.save(any(SharedFileVersionEntity.class))).willReturn(savedVersion);
             given(fileSharingMapper.toVersionResponse(savedVersion)).willReturn(response);
 

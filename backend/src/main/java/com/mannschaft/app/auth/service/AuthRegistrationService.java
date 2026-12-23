@@ -203,6 +203,8 @@ public class AuthRegistrationService {
         user.recordPrivacyPolicyConsent(LocalDateTime.now(), req.getPrivacyPolicyVersion());
         try {
             userRepository.save(user);
+            // 一意制約違反をこの catch 内で検出し、既存の AUTH_004 に変換する。
+            userRepository.flush();
         } catch (DataIntegrityViolationException e) {
             // 存在チェック(2.)と INSERT の間に同一メールの登録が割り込んだ場合の競合。
             // users.uq_users_email に限って AUTH_004 へ写像し、他の制約違反は握りつぶさず再送出する。
@@ -247,7 +249,7 @@ public class AuthRegistrationService {
     private static boolean isEmailUniqueViolation(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
             String msg = t.getMessage();
-            if (msg != null && msg.contains("uq_users_email")) {
+            if (msg != null && (msg.contains("uq_users_email") || msg.contains("uq_users_email_lookup"))) {
                 return true;
             }
         }

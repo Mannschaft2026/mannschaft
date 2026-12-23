@@ -1,9 +1,11 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPostResponse.BlogPostScopeDto;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.team.service.TeamService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,6 +13,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +22,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -35,8 +40,18 @@ class BlogPostScopeSlugResolverTest {
     @Mock
     private OrganizationService organizationService;
 
+    /** 退会者 ID の照会窓口（CMP-261218-1621）。本テストの関心は slug なので、全員を実在（未退会）として返す。 */
+    @Mock
+    private UserStatusLookupService userStatusLookupService;
+
     @InjectMocks
     private BlogPostScopeSlugResolver resolver;
+
+    @BeforeEach
+    void 全員を実在として返す() {
+        lenient().when(userStatusLookupService.filterExisting(any()))
+                .thenAnswer(invocation -> new HashSet<>(invocation.<Collection<Long>>getArgument(0)));
+    }
 
     private static BlogPostResponse post(long id, Long teamId, Long organizationId) {
         return BlogPostResponse.builder()
@@ -85,5 +100,24 @@ class BlogPostScopeSlugResolverTest {
 
         assertThat(result.getScope().teamId()).isEqualTo(1L);
         assertThat(result.getScope().teamSlug()).isNull();
+    }
+
+    @Test
+    @DisplayName("CMP-261218-1621: 退会者（実在照会に無い ID）の userId・authorId は null、実在する ID は残す。照会は1回")
+    void 退会者のIDはnull() {
+        // 共通の lenient スタブ（引数をそのまま返す）を上書きする。when 形式だと上書き時に null 引数で既存スタブが走るため doReturn
+        org.mockito.Mockito.doReturn(new HashSet<>(Set.of(7L))).when(userStatusLookupService).filterExisting(any());
+        BlogPostResponse withdrawnAuthor = BlogPostResponse.builder().id(1L)
+                .scope(new BlogPostScopeDto(null, null, 7L, 8L)).build();
+        BlogPostResponse withdrawnOwner = BlogPostResponse.builder().id(2L)
+                .scope(new BlogPostScopeDto(null, null, 8L, 7L)).build();
+
+        List<BlogPostResponse> result = resolver.attachAll(List.of(withdrawnAuthor, withdrawnOwner));
+
+        assertThat(result.get(0).getScope().userId()).isEqualTo(7L);
+        assertThat(result.get(0).getScope().authorId()).isNull();
+        assertThat(result.get(1).getScope().userId()).isNull();
+        assertThat(result.get(1).getScope().authorId()).isEqualTo(7L);
+        verify(userStatusLookupService, times(1)).filterExisting(Set.of(7L, 8L));
     }
 }

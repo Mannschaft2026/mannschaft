@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 /**
  * ユーザーリポジトリ。
  */
-public interface UserRepository extends JpaRepository<UserEntity, Long> {
+public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEmailRepository {
 
     /** 表示投影に必要なscalarだけを読む。inactiveの表示値はService境界で破棄する。 */
     interface ActiveDisplayStateRow {
@@ -117,7 +117,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             nativeQuery = true)
     Optional<Integer> findPurgeStartedFlag(@Param("id") Long id);
 
-    Optional<UserEntity> findByEmail(String email);
 
     /** @ハンドルでユーザーを取得する（F04.8 連絡先機能）。 */
     Optional<UserEntity> findByContactHandle(String contactHandle);
@@ -161,22 +160,6 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
             + "WHERE u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
             + "AND u.deletedAt IS NULL")
     Page<Long> findActiveUserIdsForBeta(Pageable pageable);
-
-    boolean existsByEmail(String email);
-
-    /**
-     * メールアドレスの使用有無を確認する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会処理中の保持期間中は再登録を防ぐ。
-     */
-    @Query(value = "SELECT COUNT(*) > 0 FROM users WHERE email = :email", nativeQuery = true)
-    boolean existsByEmailIncludingDeleted(@Param("email") String email);
-
-    /**
-     * メールアドレスでユーザーを取得する（論理削除済みユーザーを含む）。
-     * @SQLRestriction をバイパスするためネイティブSQL使用。退会取り消しログイン時に使用する。
-     */
-    @Query(value = "SELECT * FROM users WHERE email = :email LIMIT 1", nativeQuery = true)
-    Optional<UserEntity> findByEmailIncludingDeleted(@Param("email") String email);
 
     long countByStatus(UserEntity.UserStatus status);
 
@@ -421,6 +404,26 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Query("SELECT COUNT(u.id) FROM UserEntity u WHERE u.cityCodeHash IN :hashes AND u.deletedAt IS NULL "
             + "AND u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE")
     long countUserIdsByCityCodeHashIn(@Param("hashes") List<String> hashes);
+
+    /**
+     * 年齢を確定しうる利用者の生年月日（<b>暗号化されたままの列値</b>）と timezone を 1 クエリで返す
+     * （CMP-261216-1823）。
+     *
+     * <p>{@code birth_year} が {@code maxBirthYear} より後（明らかな未成年）・NULL、{@code birth_date} が NULL の
+     * 利用者と、論理削除済み・存在しない利用者は返さない。</p>
+     *
+     * <p>JPQL で {@code u.birthDate} を選ぶと {@code EncryptedStringConverter} が結果の組み立て中に復号し、
+     * 1人の復号失敗で照会全体が失敗するため、native query で生の値を取り、呼び出し側
+     * （{@code UserAgeProfileQueryService}）が1件ずつ復号する。native query には
+     * {@code @SQLRestriction} が掛からないので {@code deleted_at IS NULL} を明示する。</p>
+     *
+     * @return {@code [Number id, byte[] birth_date（暗号文）, String timezone]} の行
+     */
+    @Query(value = "SELECT u.id, u.birth_date, u.timezone FROM users u "
+            + "WHERE u.id IN (:ids) AND u.birth_year <= :maxBirthYear AND u.birth_date IS NOT NULL "
+            + "AND u.deleted_at IS NULL", nativeQuery = true)
+    List<Object[]> findEncryptedAgeProfiles(@Param("ids") java.util.Collection<Long> ids,
+                                            @Param("maxBirthYear") int maxBirthYear);
 
     /**
      * AGE_RANGE セグメント: birth_year が指定範囲（minBirthYear 以上 maxBirthYear 以下）のアクティブユーザーIDを取得する。

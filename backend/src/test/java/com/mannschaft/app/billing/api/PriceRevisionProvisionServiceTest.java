@@ -70,12 +70,18 @@ class PriceRevisionProvisionServiceTest {
 
     private PriceRevisionProvisionService service() {
         return new PriceRevisionProvisionService(stateWriter(), stripeProductRepository, gateway,
-                new com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier());
+                new com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier(), executionSessions());
     }
 
     private PriceRevisionRetryProvisionService retryService() {
         return new PriceRevisionRetryProvisionService(stateWriter(), stripeProductRepository, gateway,
-                new com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier());
+                new com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier(), executionSessions());
+    }
+
+    private BillingPriceProvisionExecutionSessions executionSessions() {
+        return new BillingPriceProvisionExecutionSessions(
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.BillingPriceProvisionHeartbeatService.class),
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), false);
     }
 
     @Test
@@ -83,7 +89,7 @@ class PriceRevisionProvisionServiceTest {
     void allBandsSucceedReturnsReadySynchronously() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(
                 revision.getProductKind(), revision.getProductKey(), "txcd_10000000")).willReturn(Optional.empty());
@@ -103,7 +109,7 @@ class PriceRevisionProvisionServiceTest {
     void allBandsFailStillReturns200WithProvisionFailed() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(
                 revision.getProductKind(), revision.getProductKey(), "txcd_10000000")).willReturn(Optional.empty());
@@ -120,7 +126,7 @@ class PriceRevisionProvisionServiceTest {
     void provisioningIsPersistedBeforeStripeIsCalled() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(
                 revision.getProductKind(), revision.getProductKey(), "txcd_10000000")).willReturn(Optional.empty());
@@ -141,7 +147,7 @@ class PriceRevisionProvisionServiceTest {
     void provisionCompleteRejectsWhenRevisionChangedDuringStripeCall() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -169,7 +175,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
         b1.setTaxMasterSnapshot("{\"code\":\"JP_STANDARD_10\",\"displayName\":\"standard\",\"rateBasisPoints\":1000}");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
 
         PriceRevisionResponse response = service().provision(revision.getId(), revision.getLockVersion(), 700_001L);
@@ -190,7 +196,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
         b1.setTaxMasterSnapshot("{\"code\":\"JP_STANDARD_10\",\"displayName\":\"standard\","
                 + "\"rateBasisPoints\":1000,\"stripeTaxCode\":null}");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), org.mockito.ArgumentMatchers.isNull()))
                 .willReturn(Optional.empty());
@@ -214,7 +220,7 @@ class PriceRevisionProvisionServiceTest {
         List<BillingPriceBandVersionEntity> bands = List.of(
                 band(revision, 1, "txcd_10000000"), band(revision, 2, "txcd_10000000"), band(revision, 3, "txcd_10000000"),
                 band(revision, 4, "txcd_10000000"), band(revision, 5, "txcd_10000000"));
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(bands);
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -243,7 +249,7 @@ class PriceRevisionProvisionServiceTest {
     void failedBandRecordsErrorCodeAndAttempts() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -262,7 +268,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity standard = band(revision, 1, "txcd_99999999");
         BillingPriceBandVersionEntity reduced = band(revision, 2, "txcd_20030000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId()))
                 .willReturn(List.of(standard, reduced));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(
@@ -292,7 +298,7 @@ class PriceRevisionProvisionServiceTest {
     @DisplayName("AC-76: lockVersion不一致は409相当のCAS例外")
     void lockVersionMismatchThrowsConflict() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> service().provision(revision.getId(), revision.getLockVersion() + 999, 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -305,7 +311,7 @@ class PriceRevisionProvisionServiceTest {
     @DisplayName("AC-77: 既にREADY/SCHEDULED/ACTIVE/RETIREDのrevisionへのprovisionは409")
     void provisionOnAlreadyProvisionedRevisionIsConflict() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.READY);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> service().provision(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -317,7 +323,7 @@ class PriceRevisionProvisionServiceTest {
     @DisplayName("AC-78: PROVISIONING中（回収待ち）のrevisionへのprovisionは409")
     void provisionWhileAlreadyProvisioningIsConflict() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> service().provision(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class);
@@ -330,7 +336,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
         b1.setInputAmount(1200L);
         b1.setTaxBehavior(BillingTaxBehavior.EXCLUSIVE);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -359,7 +365,7 @@ class PriceRevisionProvisionServiceTest {
     void existingProductMappingSkipsStripeProductCall() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         BillingStripeProductEntity existingMapping = new BillingStripeProductEntity(
                 revision.getProductKind(), revision.getProductKey(), "txcd_99999999", "prod_existing");
@@ -379,7 +385,7 @@ class PriceRevisionProvisionServiceTest {
     void idempotencyKeysAreDeterministic() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -401,7 +407,7 @@ class PriceRevisionProvisionServiceTest {
     void newProductResolutionPersistsMappingRow() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -424,7 +430,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
         b1.setStatus(BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(
                 revision.getProductKind(), revision.getProductKey(), "txcd_99999999"))
@@ -448,7 +454,7 @@ class PriceRevisionProvisionServiceTest {
         for (int i = 1; i <= 10; i++) {
             bands.add(band(revision, i, "txcd_1000000" + i));
         }
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(bands);
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -472,7 +478,7 @@ class PriceRevisionProvisionServiceTest {
     void concurrentFirstResolutionConvergesViaRetrieve() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_99999999");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -492,7 +498,7 @@ class PriceRevisionProvisionServiceTest {
     void provisioningTwiceDoesNotCreatePriceTwice() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.DRAFT);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -523,7 +529,7 @@ class PriceRevisionProvisionServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity b1 = band(revision, 1, "txcd_10000000");
         b1.setStatus(BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(b1));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());

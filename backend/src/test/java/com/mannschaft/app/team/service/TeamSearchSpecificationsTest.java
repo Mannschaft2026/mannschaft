@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,7 +65,9 @@ class TeamSearchSpecificationsTest extends AbstractMySqlIntegrationTest {
     private static final Long ORG_A = 1001L;
     private static final Long ORG_B = 1002L;
 
-    private final Pageable pageable = PageRequest.of(0, 50);
+    // 「含む／含まない」の検証は全件を対象にする。同じ DB を共有する他の IT がコミット済みの行を残すと、
+    // 件数で区切った先頭ページには本テストの行が入らず、実行順（shard の割り付け）次第で落ちる。
+    private final Pageable pageable = Pageable.unpaged();
 
     @BeforeEach
     void setUp() {

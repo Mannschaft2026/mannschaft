@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path'
 import { expect, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test'
 import { loginViaApi } from '../../fixtures/auth'
+import { activateRegisteredFixture, assertUnusedFixtureName } from './registered-fixture'
 
 /**
  * F01.2.1（組織がチームをグループ化）実機E2E の共通土台。
@@ -216,6 +217,7 @@ export async function createActor(label: string, spec: string): Promise<Actor> {
   const specSlug = spec.toLowerCase().replace(/[^a-z0-9]/g, '')
   const email = `e2e-og-${specSlug}-${slug}-${RUN}@test.mannschaft.local`
   const nickname = `og${specSlug}${slug}${RUN}`
+  assertUnusedFixtureName(sql, nickname)
   resetRegisterLimitForThisClient()
   const register = await netFetch(`${API}/api/v1/auth/register`, {
     method: 'POST',
@@ -237,10 +239,7 @@ export async function createActor(label: string, spec: string): Promise<Actor> {
   if (register.status !== 201) {
     throw new Error(`利用者登録失敗 ${label}: ${register.status} ${await register.text()}`)
   }
-  sql(
-    `UPDATE users SET status='ACTIVE' WHERE email='${email}' AND display_name='${nickname}' AND status='PENDING_VERIFICATION';`,
-  )
-  const id = Number(sql(`SELECT id FROM users WHERE email='${email}';`))
+  const id = activateRegisteredFixture(sql, nickname)
   const actor = { label, email, password: PASSWORD, id, nickname }
   await bearer(actor, true)
   return actor

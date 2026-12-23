@@ -53,7 +53,8 @@ final class PriceRevisionProvisionSupport {
             BillingStripeProductRepository stripeProductRepository,
             BillingPriceProvisionGateway gateway,
             UUID revisionId, BillingProductKind productKind, String productKey,
-            PriceRevisionProvisionStateWriter.BandTarget band, String environmentId) {
+            PriceRevisionProvisionStateWriter.BandTarget band, String environmentId,
+            BillingPriceProvisionExecutionSessions.Session session) {
         try {
             // 旧形式の税 snapshot（stripeTaxCode キー欠落）は「税コード未設定」と区別できないため、
             // Stripe を呼ぶ前に fail-closed で隔離する（黙って tax_code 無しの Product を作らない）。
@@ -62,7 +63,7 @@ final class PriceRevisionProvisionSupport {
                         PriceRevisionErrorCode.TAX_SNAPSHOT_LEGACY_FORMAT.name());
             }
             Optional<BillingPriceProvisionGateway.PriceSnapshot> recovered =
-                    gateway.findPriceByMetadata(revisionId, band.bandId());
+                    session.callStripe(() -> gateway.findPriceByMetadata(revisionId, band.bandId()));
             if (recovered.isPresent()) {
                 // AC-91/AC-97a: metadata 一致だけで採用しない。reconcile と同じ全属性照合を通し、
                 // 食い違う Price は採用せず PROVISION_FAILED＋RECONCILE_ATTRIBUTE_MISMATCH で隔離する
@@ -78,7 +79,7 @@ final class PriceRevisionProvisionSupport {
 
             String stripeTaxCode = BillingTaxMasterSnapshot.stripeTaxCodeOf(band.taxMasterSnapshot());
             String stripeProductId = resolveProductId(
-                    stripeProductRepository, gateway, productKind, productKey, stripeTaxCode);
+                    stripeProductRepository, gateway, productKind, productKey, stripeTaxCode, session);
 
             Map<String, String> metadata = new LinkedHashMap<>();
             metadata.put("revisionId", revisionId.toString());
@@ -91,9 +92,11 @@ final class PriceRevisionProvisionSupport {
                     new BillingPriceProvisionGateway.PriceCreationCommand(
                             revisionId, band.bandId(), stripeProductId, band.inputAmount(), "jpy", "month", 1,
                             band.taxBehavior().name(), metadata, "price-band-create:" + band.bandId());
-            BillingPriceProvisionGateway.PriceCreationResult result = gateway.createPrice(command);
+            BillingPriceProvisionGateway.PriceCreationResult result = session.callStripe(() -> gateway.createPrice(command));
 
             return new PriceRevisionProvisionStateWriter.BandOutcome(band.bandId(), result.stripePriceId(), null);
+        } catch (BillingPriceProvisionExecutionSessions.OwnershipLostException e) {
+            throw e;
         } catch (RuntimeException e) {
             return new PriceRevisionProvisionStateWriter.BandOutcome(band.bandId(), null, truncate(
                     e.getClass().getSimpleName() + ":" + e.getMessage(), MAX_PROVISION_ERROR_CODE_LENGTH));
@@ -108,7 +111,8 @@ final class PriceRevisionProvisionSupport {
      */
     static String resolveProductId(
             BillingStripeProductRepository stripeProductRepository, BillingPriceProvisionGateway gateway,
-            BillingProductKind productKind, String productKey, String stripeTaxCode) {
+            BillingProductKind productKind, String productKey, String stripeTaxCode,
+            BillingPriceProvisionExecutionSessions.Session session) {
         Optional<BillingStripeProductEntity> existing = stripeProductRepository
                 .findByProductKindAndProductKeyAndStripeTaxCode(productKind, productKey, stripeTaxCode);
         if (existing.isPresent()) {
@@ -116,10 +120,10 @@ final class PriceRevisionProvisionSupport {
         }
 
         String deterministicProductId = deterministicProductId(productKind, productKey, stripeTaxCode);
-        BillingPriceProvisionGateway.ProductResolution resolution = gateway.resolveOrCreateProduct(
+        BillingPriceProvisionGateway.ProductResolution resolution = session.callStripe(() -> gateway.resolveOrCreateProduct(
                 new BillingPriceProvisionGateway.ProductResolutionCommand(
                         productKind, productKey, stripeTaxCode, deterministicProductId,
-                        "price-product-create:" + deterministicProductId));
+                        "price-product-create:" + deterministicProductId)));
 
         stripeProductRepository.save(new BillingStripeProductEntity(
                 productKind, productKey, stripeTaxCode, resolution.stripeProductId()));

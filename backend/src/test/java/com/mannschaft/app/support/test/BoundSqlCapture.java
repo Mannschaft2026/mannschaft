@@ -30,6 +30,27 @@ import java.util.function.Supplier;
 public class BoundSqlCapture implements QueryInterceptor {
 
     private static final ThreadLocal<Window> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<Pause> PAUSE = new ThreadLocal<>();
+
+    /** 指定スレッドの metadata 検索SQL直後に合成競合を挟む。 */
+    public static Pause pauseAfterEmailSnapshot(java.util.concurrent.CountDownLatch reached,
+            java.util.concurrent.CountDownLatch release) {
+        if (PAUSE.get() != null) throw new IllegalStateException("検索同期は入れ子にできません");
+        Pause pause = new Pause(reached, release);
+        PAUSE.set(pause);
+        return pause;
+    }
+
+    public static final class Pause implements AutoCloseable {
+        private final java.util.concurrent.CountDownLatch reached;
+        private final java.util.concurrent.CountDownLatch release;
+        private boolean used;
+        private Pause(java.util.concurrent.CountDownLatch reached, java.util.concurrent.CountDownLatch release) {
+            this.reached = reached;
+            this.release = release;
+        }
+        @Override public void close() { PAUSE.remove(); }
+    }
 
     /** 現在スレッドの測定窓を開く。入れ子は許可しない。 */
     public static Window open() {
@@ -106,6 +127,20 @@ public class BoundSqlCapture implements QueryInterceptor {
     @Override
     public <T extends Resultset> T postProcess(Supplier<String> sql, Query interceptedQuery, T originalResultSet,
                                                ServerSession serverSession) {
+        Pause pause = PAUSE.get();
+        if (pause != null && !pause.used && sql.get().toLowerCase(java.util.Locale.ROOT)
+                .contains("from user_email_key_metadata m left join users u")) {
+            pause.used = true;
+            pause.reached.countDown();
+            try {
+                if (!pause.release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("メール照合試練の同期がタイムアウトしました");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("メール照合試練の同期が中断されました", e);
+            }
+        }
         return null;
     }
 }

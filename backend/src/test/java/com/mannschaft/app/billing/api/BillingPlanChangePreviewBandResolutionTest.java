@@ -10,9 +10,11 @@ import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
+import com.mannschaft.app.billing.BillingPriceSnapshotReader;
 import com.mannschaft.app.billing.BillingPriceVersionEntity;
 import com.mannschaft.app.billing.BillingPriceVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.BillingPricePromotionService;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
@@ -65,6 +67,7 @@ class BillingPlanChangePreviewBandResolutionTest {
     private BillingAccessGuard accessGuard;
     private ScopeMemberCountService memberCountService;
     private BillingPlanChangeGateway planChangeGateway;
+    private BillingPricePromotionService pricePromotionService;
     private BillingPlanChangePreviewService service;
 
     private BillingPriceVersionEntity currentFullRevision;
@@ -81,10 +84,12 @@ class BillingPlanChangePreviewBandResolutionTest {
         accessGuard = mock(BillingAccessGuard.class);
         memberCountService = mock(ScopeMemberCountService.class);
         planChangeGateway = mock(BillingPlanChangeGateway.class);
+        pricePromotionService = mock(BillingPricePromotionService.class);
         service = new BillingPlanChangePreviewService(
                 contractRepository, previewRepository,
-                new BillingCurrentBandResolver(priceVersionRepository, bandRepository),
-                accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
+                new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
+                        new BillingPriceSnapshotReader(priceVersionRepository, bandRepository)),
+                pricePromotionService, accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
                 Clock.fixed(NOW, ZONE));
 
         currentBasicRevision = revision("BASIC");
@@ -128,6 +133,34 @@ class BillingPlanChangePreviewBandResolutionTest {
         assertThat(saved.getToPriceBandVersionId()).isEqualTo(currentFullBand.getId());
         assertThat(saved.getFromPriceBandVersionId()).isEqualTo(currentBasicBand.getId());
         assertThat(saved.getMemberCount()).isEqualTo(1);
+    }
+
+    @Test
+    void promotesDueTargetBeforeResolvingFirstPreview() {
+        currentFullRevision.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        currentFullBand.setStatus(BillingPriceVersionStatus.SCHEDULED);
+        given(pricePromotionService.promoteDue(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER, NOW)).willAnswer(ignored -> {
+                    currentFullRevision.setStatus(BillingPriceVersionStatus.ACTIVE);
+                    currentFullBand.setStatus(BillingPriceVersionStatus.ACTIVE);
+                    return true;
+                });
+
+        service.preview(ACTOR_ID, CONTRACT_ID, request("FULL"), "{}");
+
+        assertThat(currentFullBand.getStatus()).isEqualTo(BillingPriceVersionStatus.ACTIVE);
+        assertThat(savedPreview().getToPriceBandVersionId()).isEqualTo(currentFullBand.getId());
+    }
+
+    @Test
+    void refusesPreviewWhenTheDueTargetCannotBePromoted() {
+        given(priceVersionRepository.findEffectiveCandidates(
+                BillingProductKind.PLAN, "FULL", EntitlementScopeKind.USER,
+                List.of(BillingPriceVersionStatus.ACTIVE), NOW)).willReturn(List.of());
+
+        assertThatThrownBy(() -> service.preview(ACTOR_ID, CONTRACT_ID, request("FULL"), "{}"))
+                .isInstanceOf(BillingConflictException.class);
+        verify(planChangeGateway, never()).previewPlanChange(any());
     }
 
     @Test

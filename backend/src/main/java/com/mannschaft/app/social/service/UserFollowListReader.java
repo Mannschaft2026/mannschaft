@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.UserEligibilityQueryService;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.organization.service.OrganizationQueryService;
 import com.mannschaft.app.social.dto.FollowListResponse;
 import com.mannschaft.app.social.dto.FollowResponse;
@@ -81,7 +82,9 @@ public class UserFollowListReader {
                 default -> { /* 未対応型も関係行を残し、中立表示とする。 */ }
             }
             return new FollowListResponse(row.getId(), row.getFollowerType(), row.getFollowerId(),
-                    row.getFollowedType(), row.getFollowedId(), row.getCreatedAt(), name, avatar, handle, slug);
+                    row.getFollowedType(), row.getFollowedId(),
+                    row.getCreatedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant(),
+                    name, avatar, handle, slug);
         }).toList();
         return CursorPagedResponse.of(data, page.getMeta());
     }

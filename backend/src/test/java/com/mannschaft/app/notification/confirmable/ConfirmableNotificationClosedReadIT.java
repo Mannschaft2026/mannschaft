@@ -194,15 +194,16 @@ class ConfirmableNotificationClosedReadIT extends AbstractMySqlIntegrationTest {
     private Long insertUser(String prefix) {
         String email = prefix + "-" + SEQ.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8)
                 + "@example.com";
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
         jdbc.update("INSERT INTO users ("
-                + "email, last_name, first_name, display_name, status, "
+                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, '閉じた', 'テスト', '閉じた', 'ACTIVE', "
+                + "VALUES (?, ?, '閉じた', 'テスト', '閉じた', 'ACTIVE', "
                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
-                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", columns.ciphertext(), columns.lookup());
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, columns.lookup());
     }
 }
