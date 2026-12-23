@@ -10,6 +10,7 @@ import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.dto.UpdatePostRequest;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import com.mannschaft.app.timeline.repository.TimelinePostRepository;
+import com.mannschaft.app.timeline.service.TimelineEffortOperationGuard;
 import com.mannschaft.app.timeline.service.ReachableTimelinePost;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard.ManagementOperation;
@@ -23,15 +24,22 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 /**
  * CMP-261216-0924 検分（Codex 3回目・性能と整合性）の指摘: 到達判定（トランザクションの外）で取得した投稿を Service へ渡す形で、
@@ -61,6 +69,7 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TimelinePostRepository postRepository;
+    @Autowired private TimelineEffortOperationGuard effortOperationGuard;
     @PersistenceContext private EntityManager em;
 
     private Long postId;
@@ -164,6 +173,59 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
 
         assertThat(response.getAudit().updatedAt()).isNotEqualTo(seededUpdatedAt).isEqualTo(updatedAt());
         assertThat(response.getContent().isPinned()).isTrue();
+    }
+
+    @Test
+    @DisplayName("REPEATABLE READ: 編集の取引の最初の読み取りの後・UPDATE の前に別の取引が HIDDEN 化をコミットしたら、409 ではなく 403 TIMELINE_002")
+    void hiddenCommittedAfterSnapshot_is403NotConflict() {
+        assertConcurrentCommitBetweenSnapshotAndUpdate(
+                "UPDATE timeline_posts SET status = 'HIDDEN' WHERE id = ?", TimelineErrorCode.NOT_POST_OWNER);
+    }
+
+    @Test
+    @DisplayName("REPEATABLE READ: 編集の取引の最初の読み取りの後・UPDATE の前に別の取引が論理削除をコミットしたら、409 ではなく不在と同じ 404 TIMELINE_001")
+    void deletedCommittedAfterSnapshot_is404NotConflict() {
+        assertConcurrentCommitBetweenSnapshotAndUpdate(
+                "UPDATE timeline_posts SET deleted_at = UTC_TIMESTAMP(), status = 'DELETED' WHERE id = ?",
+                TimelineErrorCode.POST_NOT_FOUND);
+    }
+
+    /**
+     * 編集の取引の中で、努力由来の判定（条件付き UPDATE より前の読み取り）の直後に、別スレッド・別接続の取引で
+     * {@code concurrentSql} をコミットさせる。取引の中では先に整合読み取りをしてスナップショットを確定させてから
+     * コミットさせるので、InnoDB の REPEATABLE READ では「UPDATE（最新の行を読む）は 0 行、整合読み取りは古い PUBLISHED」の
+     * 状態が決定的に作られる。0 行の理由の照会が古いスナップショットを読むと 409 を返してしまう（Codex 4回目の検分）。
+     */
+    private void assertConcurrentCommitBetweenSnapshotAndUpdate(String concurrentSql,
+                                                                TimelineErrorCode expected) {
+        ReachableTimelinePost reached = guard.requireReachableForManagement(postId, ADMIN, ManagementOperation.EDIT);
+        TimelinePostService target = AopTestUtils.getUltimateTargetObject(service);
+        TimelineEffortOperationGuard hooked = mock(TimelineEffortOperationGuard.class);
+        doAnswer(invocation -> {
+            effortOperationGuard.rejectIfEffortSource(invocation.getArgument(0));
+            // 同じ取引（同じ接続）での読み取り: 分離レベルを確かめ、スナップショットを確定させる
+            assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
+            assertThat(jdbc.queryForObject("SELECT status FROM timeline_posts WHERE id = ?", String.class, postId))
+                    .isEqualTo("PUBLISHED");
+            // 別スレッド＝別接続の自動コミットで、編集の取引の外から状態を変える
+            CompletableFuture.runAsync(() -> jdbc.update(concurrentSql, postId)).get(30, TimeUnit.SECONDS);
+            // 編集の取引の整合読み取りは古いままであること（再現できている前提の確認）
+            assertThat(jdbc.queryForObject("SELECT status FROM timeline_posts WHERE id = ?", String.class, postId))
+                    .isEqualTo("PUBLISHED");
+            return null;
+        }).when(hooked).rejectIfEffortSource(any());
+        ReflectionTestUtils.setField(target, "effortOperationGuard", hooked);
+        Throwable thrown;
+        try {
+            thrown = catchThrowable(() -> service.updatePost(reached, new UpdatePostRequest("競合する編集"), ADMIN));
+        } finally {
+            ReflectionTestUtils.setField(target, "effortOperationGuard", effortOperationGuard);
+        }
+
+        assertThat(thrown).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(expected);
+        assertThat(row().get("content")).isEqualTo("初稿");
+        assertThat(editRows()).isZero();
     }
 
     private Map<String, Object> row() {
