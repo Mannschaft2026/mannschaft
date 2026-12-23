@@ -127,6 +127,39 @@ class StripePaymentProviderImplTest {
         }
 
         @Test
+        void BasilのCheckoutと継続開始通知も正本取得失敗時に再送を求める() {
+            String checkoutObject = """
+                    {"id":"cs_approved_test","object":"checkout.session",
+                     "metadata":{"billingCheckoutAttemptId":"attempt-test"}}
+                    """;
+            String subscriptionObject = """
+                    {"id":"sub_approved_test","object":"subscription",
+                     "metadata":{"billingCheckoutAttemptId":"attempt-test"}}
+                    """;
+            String checkout = StripeWebhookPayloadFixture.event("evt_approved_checkout", "checkout.session.completed", checkoutObject)
+                    .replace(Stripe.API_VERSION, "2025-07-30.basil");
+            String subscription = StripeWebhookPayloadFixture.event("evt_approved_subscription", "customer.subscription.created", subscriptionObject)
+                    .replace(Stripe.API_VERSION, "2025-07-30.basil");
+            String checkoutSignature = StripeWebhookPayloadFixture.signature(checkout, SECRET);
+            String subscriptionSignature = StripeWebhookPayloadFixture.signature(subscription, SECRET);
+            try (MockedStatic<Session> sessions = mockStatic(Session.class);
+                 MockedStatic<Subscription> subscriptions = mockStatic(Subscription.class)) {
+                sessions.when(() -> Session.retrieve("cs_approved_test"))
+                        .thenThrow(new ApiException("unavailable", "req", "api", 500, null));
+                subscriptions.when(() -> Subscription.retrieve("sub_approved_test"))
+                        .thenThrow(new ApiException("unavailable", "req", "api", 500, null));
+                assertThatThrownBy(() -> provider.constructEvent(checkout, checkoutSignature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+                assertThatThrownBy(() -> provider.constructBillingSubscriptionEvent(checkout, checkoutSignature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+                assertThatThrownBy(() -> provider.constructEvent(subscription, subscriptionSignature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+                assertThatThrownBy(() -> provider.constructBillingSubscriptionEvent(subscription, subscriptionSignature))
+                        .isInstanceOf(StripeWebhookRetryableException.class);
+            }
+        }
+
+        @Test
         void 通常請求と署名不正は従来の例外を維持する() {
             String legacy = invoiceEvent(true, false);
             String signature = StripeWebhookPayloadFixture.signature(legacy, SECRET);
