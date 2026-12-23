@@ -79,6 +79,45 @@
         "step3": "Tocar el botón «Crear anuncio»",
         "step4": "Introducir título, tipo y categoría, luego tocar «Crear»"
       }
+    },
+    "list": {
+      "proposal_count": "Solicitudes: {count}",
+      "load_failed": "No se pudieron cargar los anuncios"
+    },
+    "form": {
+      "created": "Anuncio creado",
+      "create_failed": "No se pudo crear el anuncio",
+      "title": "Título",
+      "title_placeholder": "Ej.: Buscamos rival para un partido amistoso",
+      "category": "Categoría",
+      "activity_type": "Tipo",
+      "level": "Nivel",
+      "date_from": "Fecha preferida (desde)",
+      "date_to": "Fecha preferida (hasta)",
+      "visibility": "Visibilidad",
+      "description": "Descripción"
+    },
+    "activity_type": {
+      "COMPETITION": "Partido",
+      "PRACTICE": "Práctica",
+      "EXCHANGE": "Intercambio",
+      "RECRUIT": "Reclutamiento",
+      "OTHER": "Otro"
+    },
+    "level": {
+      "ANY": "Sin especificar",
+      "BEGINNER": "Principiante",
+      "INTERMEDIATE": "Intermedio",
+      "ADVANCED": "Avanzado"
+    },
+    "visibility": {
+      "PLATFORM": "Toda la plataforma",
+      "ORGANIZATION": "Solo la organización"
+    },
+    "status": {
+      "OPEN": "Abierto",
+      "MATCHED": "Emparejado",
+      "CANCELLED": "Cancelado"
     }
   }
 }
