@@ -40,6 +40,7 @@ class SocialControllerTest {
 
     // FollowController
     @Mock private FollowService followService;
+    @Mock private UserFollowListReader userFollowListReader;
     @Mock private ExtendedScopeGate extendedScopeGate;
     @Mock private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     @InjectMocks private FollowController followController;
@@ -86,9 +87,11 @@ class SocialControllerTest {
     @Test
     @DisplayName("getFollowing: 200 OK")
     void getFollowing_200() {
-        given(followService.getFollowing(USER_ID, 20, false)).willReturn(List.of());
+        given(userFollowListReader.getFollowing(USER_ID, 20, null)).willReturn(
+                com.mannschaft.app.common.CursorPagedResponse.of(List.of(),
+                        new com.mannschaft.app.common.CursorPagedResponse.CursorMeta(null, false, 20)));
 
-        ResponseEntity<ApiResponse<List<FollowResponse>>> resp = followController.getFollowing(20);
+        var resp = followController.getFollowing(20, null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
     }
@@ -96,9 +99,11 @@ class SocialControllerTest {
     @Test
     @DisplayName("getFollowers: 200 OK")
     void getFollowers_200() {
-        given(followService.getFollowers(USER_ID, 20, false)).willReturn(List.of());
+        given(userFollowListReader.getFollowers(USER_ID, 20, null)).willReturn(
+                com.mannschaft.app.common.CursorPagedResponse.of(List.of(),
+                        new com.mannschaft.app.common.CursorPagedResponse.CursorMeta(null, false, 20)));
 
-        ResponseEntity<ApiResponse<List<FollowResponse>>> resp = followController.getFollowers(20);
+        var resp = followController.getFollowers(20, null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
     }

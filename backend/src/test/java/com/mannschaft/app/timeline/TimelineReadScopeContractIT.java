@@ -586,18 +586,19 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("一般 MEMBER は初期設定では DIRECT 投稿もできない")
-        void directPost_byPlainMember_isDeniedUntilEnabled() {
+        @DisplayName("一般 MEMBER は MANAGE_POSTS なしで DIRECT 投稿ができる")
+        void directPost_byPlainMember_isAccepted() {
             Long member = 92_317L;
             membershipRepository.save(membership(member, ScopeType.ORGANIZATION, parentOrg));
 
+            // CMP-261216-0922 裁定 D1: メンバーなら自由に投稿できる（旧期待は「初期設定では DIRECT も不可」）
             setAuthentication(member);
-            assertThatThrownBy(() -> postService.createPost(new CreatePostRequest(
+            PostResponse created = postService.createPost(new CreatePostRequest(
                     "既定配信の投稿", "ORGANIZATION", parentOrg, "USER",
-                    null, null, null, null, null, null), member))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
+                    null, null, null, null, null, null), member);
+            assertThat(postRepository.findById(created.getId())).isPresent()
+                    .get().extracting(TimelinePostEntity::getDeliveryScope)
+                    .isEqualTo(PostDeliveryScope.DIRECT);
         }
 
         @Test

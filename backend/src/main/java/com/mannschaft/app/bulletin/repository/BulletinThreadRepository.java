@@ -20,6 +20,13 @@ import java.util.UUID;
  */
 public interface BulletinThreadRepository extends JpaRepository<BulletinThreadEntity, Long> {
 
+    /**
+     * 論理削除済みを含めてスレッドを引く（CMP-261216-0925）。添付の作成者本人は、親が削除済みでも自分の添付を
+     * 削除できるため、親のスコープ（使用量の戻し先）を解決するのにだけ使う。
+     */
+    @Query(value = "SELECT * FROM bulletin_threads WHERE id = :id", nativeQuery = true)
+    Optional<BulletinThreadEntity> findByIdIncludingDeleted(@Param("id") Long id);
+
     String SEARCH_QUERY = "SELECT t.* FROM bulletin_threads t WHERE t.deleted_at IS NULL AND t.scope_type = :scopeType AND t.scope_id = :scopeId AND MATCH(t.title, t.body) AGAINST(:keyword IN BOOLEAN MODE)";
     String SEARCH_COUNT_QUERY = "SELECT COUNT(*) FROM bulletin_threads t WHERE t.deleted_at IS NULL AND t.scope_type = :scopeType AND t.scope_id = :scopeId AND MATCH(t.title, t.body) AGAINST(:keyword IN BOOLEAN MODE)";
 

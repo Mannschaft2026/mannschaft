@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -64,6 +65,7 @@ class TimelinePollServiceTest {
 
     private TimelinePollEntity createPoll() throws Exception {
         TimelinePollEntity poll = TimelinePollEntity.builder()
+                .id(POLL_ID)
                 .timelinePostId(POST_ID)
                 .question("テスト質問")
                 .expiresAt(LocalDateTime.now().plusDays(1))
@@ -133,6 +135,26 @@ class TimelinePollServiceTest {
             // then
             assertThat(result).isNotNull();
             verify(voteRepository).save(any(TimelinePollVoteEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 別の投票の選択肢は POLL_NOT_FOUND で何も保存しない")
+        void 別の投票の選択肢はエラー() throws Exception {
+            // given
+            TimelinePollEntity poll = createPoll();
+            TimelinePollOptionEntity foreign = TimelinePollOptionEntity.builder()
+                    .timelinePollId(POLL_ID + 1).optionText("他の投票").build();
+            given(pollRepository.findByTimelinePostId(POST_ID)).willReturn(Optional.of(poll));
+            given(optionRepository.findById(OPTION_ID)).willReturn(Optional.of(foreign));
+
+            // when & then
+            assertThatThrownBy(() -> timelinePollService.vote(POST_ID, OPTION_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TimelineErrorCode.POLL_NOT_FOUND));
+            verify(voteRepository, never()).save(any(TimelinePollVoteEntity.class));
+            assertThat(foreign.getVoteCount()).isZero();
+            assertThat(poll.getTotalVoteCount()).isZero();
         }
 
         @Test

@@ -41,9 +41,14 @@ final class PatrolResources implements PatrolResourceIds {
      */
     enum Side {A, B, D, AUTHOR}
 
-    /** 作成者本人の経路（契約表で代替経路が AUTHOR の 12 行）が使う資源の種別。親が先。 */
+    /**
+     * 作成者本人の経路（契約表で代替経路が AUTHOR の行）が使う資源の種別。親が先。タイムライン投稿は CMP-261216-0924 で
+     * 削除（T9）が「本人、または ADMIN・MANAGE_POSTS 付き DEPUTY」の DELEGATED になったので足した。掲示板の添付（B58）は
+     * 資源の種別自体を作っていない（{@link PatrolResourceKind} に無い）ので、作成者本人の経路は「資源未対応」で飛ぶ。
+     */
     static final List<PatrolResourceKind> AUTHOR_KINDS = List.of(PatrolResourceKind.BULLETIN_THREAD, PatrolResourceKind.BULLETIN_REPLY,
-            PatrolResourceKind.SCHEDULE, PatrolResourceKind.SCHEDULE_COMMENT, PatrolResourceKind.SURVEY, PatrolResourceKind.SURVEY_DRAFT);
+            PatrolResourceKind.SCHEDULE, PatrolResourceKind.SCHEDULE_COMMENT, PatrolResourceKind.SURVEY, PatrolResourceKind.SURVEY_DRAFT,
+            PatrolResourceKind.TIMELINE_POST);
 
     /** 作った行の台帳への記録口（本物は {@link PatrolSandbox}。対照試験は偽物を渡す）。 */
     interface Recorder {

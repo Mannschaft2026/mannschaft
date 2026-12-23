@@ -148,7 +148,7 @@ function toggleExpand(teamId: number) {
             <div class="text-sm text-surface-500">
               {{ $t('tournament.roster.submitted') }}:
               <span class="font-bold text-surface-800">{{ submittedCount }} / {{ totalCount }}</span>
-              チーム
+              {{ $t('tournament.roster.team_unit') }}
             </div>
             <div class="h-2 flex-1 overflow-hidden rounded-full bg-surface-200">
               <div

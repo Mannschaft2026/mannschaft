@@ -56,6 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -149,7 +150,7 @@ public class TimelinePostService {
      * {@link #getReplies}）・書き込み経路（リプライ/リポストの参照先検証）が共有する唯一の述語。
      */
     private final TimelinePostVisibilityAccessGuard postVisibilityGuard;
-    /** 投稿の更新・削除・ピン留め切替の管理操作ゲート（本人 or TEAM/ORGANIZATION スコープの ADMIN+）。 */
+    /** 投稿の編集・削除・ピン留め切替の資格判定（CMP-261216-0924。見えない投稿の 404 は Controller が先に判定する）。 */
     private final TimelinePostAccessGuard postAccessGuard;
     /**
      * 配下配信（delivery_scope）の到達範囲を求める唯一の正準実装。マイフィード・ユーザー投稿一覧・
@@ -211,9 +212,20 @@ public class TimelinePostService {
         // 委譲追跡（MAX_DELEGATION_DEPTH = 2）で accessControlService の呼び出しが
         // 3 ホップ目に沈み検出されなくなる。番人に見える位置を保つため、ここは
         // checkScopeWriteAccess を直接呼ぶ形にフラット化している。
-        if (parseScopeType(req.getScopeTypeOrDefault()) != PostScopeType.VILLAGE) {
+        //
+        // 返信（parentId 指定）は申告スコープでは判定しない（CMP-261216-0922 AC-3）。返信は親投稿のスコープを
+        // 継承して保存されるため、申告値（省略時 PUBLIC）で判定すると、省略・偽装で判定を外したり、
+        // 親のスコープでは資格がある SUPPORTER や配下配信の受信者を誤って弾いたりする。返信の資格は
+        // doCreatePost の requireReplyableParent が親投稿の可視性（見えなければ不在と同じ 404）で判定する。
+        if (req.getParentId() == null && parseScopeType(req.getScopeTypeOrDefault()) != PostScopeType.VILLAGE) {
             checkScopeWriteAccess(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
-            checkCanCreateInManagedScope(req.getScopeTypeOrDefault(), resolvedScopeId, userId);
+            // TEAM・ORGANIZATION の新規投稿は MEMBER 以上（マスター裁定 D1。SUPPORTER・GUEST は不可）
+            if (isTeamOrOrganization(req.getScopeTypeOrDefault())
+                    && !accessControlService.isAdminOrAbove(userId, resolvedScopeId, req.getScopeTypeOrDefault())
+                    && !"MEMBER".equals(accessControlService.resolveEffectiveRoleName(
+                            userId, resolvedScopeId, req.getScopeTypeOrDefault()))) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
         }
         // 配下配信（CHILDREN / DESCENDANTS）の送信権限ゲート。
         //
@@ -484,21 +496,8 @@ public class TimelinePostService {
         }
     }
 
-    private void checkCanCreateInManagedScope(String scopeType, Long scopeId, Long userId) {
-        if (!("TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType))) {
-            return;
-        }
-        if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
-            return;
-        }
-        String roleName = accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType);
-        if ("MEMBER".equals(roleName)
-                && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_POSTS")) {
-            return;
-        }
-        if ("MEMBER".equals(roleName)) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
-        }
+    private static boolean isTeamOrOrganization(String scopeType) {
+        return "TEAM".equals(scopeType) || "ORGANIZATION".equals(scopeType);
     }
 
     /**
@@ -755,18 +754,24 @@ public class TimelinePostService {
     /**
      * 投稿を更新する。編集履歴を記録する。
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 更新できる（{@link TimelinePostAccessGuard#checkCanManage}）。それ以外は
-     * {@link TimelineErrorCode#NOT_POST_OWNER}。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D3・D5）</b>: 編集は投稿者本人だけ（MANAGE_POSTS は不要。
+     * TEAM/ORGANIZATION では在籍を要し、HIDDEN は本人でも不可）。ADMIN・DEPUTY_ADMIN も他人の投稿は編集できない
+     * （{@link TimelinePostAccessGuard#checkCanEdit}。違反は {@link TimelineErrorCode#NOT_POST_OWNER}）。
+     * 見えない投稿を不在と同じ 404 にする判定（判定順 1・2）は、Controller がトランザクションの外で先に行い、
+     * その結果の {@link ReachableTimelinePost} だけを受け取る（判定を通っていない投稿では呼べない）。</p>
      *
-     * @param postId 投稿ID
-     * @param req    更新リクエスト
-     * @param userId ユーザーID
+     * <p>投稿は到達判定で取得したものを使い、トランザクションの中で取り直さない（同じ投稿の重複取得をしない）。
+     * 書き込みは変える列だけの条件付き UPDATE で、並行して削除されていれば不在と同じ 404。</p>
+     *
+     * @param reachable 到達判定を通過した投稿（{@link TimelinePostAccessGuard.ManagementOperation#EDIT}）
+     * @param req       更新リクエスト
+     * @param userId    ユーザーID
      * @return 更新された投稿
      */
     @Transactional
-    public PostResponse updatePost(Long postId, UpdatePostRequest req, Long userId) {
-        TimelinePostEntity post = findPostOrThrow(postId);
+    public PostResponse updatePost(ReachableTimelinePost reachable, UpdatePostRequest req, Long userId) {
+        TimelinePostEntity post = reachedFor(reachable, TimelinePostAccessGuard.ManagementOperation.EDIT);
+        Long postId = post.getId();
         postAccessGuard.checkCanEdit(userId, post);
         // F06.4.1: 努力由来の投稿の本文更新は禁止（編集できる者にだけ返し、存在を漏らさない）
         effortOperationGuard.rejectIfEffortSource(postId);
@@ -775,18 +780,55 @@ public class TimelinePostService {
             throw new BusinessException(TimelineErrorCode.EMPTY_POST_CONTENT);
         }
 
-        // 編集履歴の記録
-        TimelinePostEditEntity edit = TimelinePostEditEntity.builder()
+        String contentBefore = post.getContent();
+        // 取得時の編集回数を条件に書く（並行編集で先の編集を履歴ごと消さない）。HIDDEN になっていれば書かない
+        if (postRepository.updateContentIfUnchanged(postId, req.getContent(), post.getEditCount()) == 0) {
+            throw editConflict(postId);
+        }
+        // 編集履歴の記録（本文を書けたときだけ。書いた編集と 1 対 1 になる）
+        editRepository.save(TimelinePostEditEntity.builder()
                 .timelinePostId(postId)
-                .contentBefore(post.getContent())
-                .build();
-        editRepository.save(edit);
-
+                .contentBefore(contentBefore)
+                .build());
+        // 応答用に、書いた値を手元の投稿へ反映する（UPDATE の後に行う。先に変えると自動フラッシュで二重に書かれる）。
+        // 編集回数は条件どおり取得時の値 + 1 で DB と一致する。更新日時は SQL で書いたので読み返す
         post.updateContent(req.getContent());
-        post = postRepository.save(post);
 
         log.info("タイムライン投稿更新: id={}, editCount={}", postId, post.getEditCount());
-        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
+        return withWrittenUpdatedAt(post, userId);
+    }
+
+    /**
+     * 本文の条件付き UPDATE が 0 行だった理由を、存在秘匿の判定順と矛盾しない形で例外にする
+     * （投稿の Entity は読み込まず、未削除の状態だけを読む）。
+     * <ol>
+     *   <li>論理削除済み・不在 → 不在と同じ 404（{@code TIMELINE_001}）</li>
+     *   <li>HIDDEN になった → 在籍する本人が HIDDEN を編集したときと同じ 403（{@code TIMELINE_002}。
+     *       到達判定を通った本人には見えていた投稿なので、存在は既に知られている）</li>
+     *   <li>それ以外（取得後に他の編集が入った）→ 409（{@code COMMON_003}。楽観ロック競合と同じ）</li>
+     * </ol>
+     */
+    private BusinessException editConflict(Long postId) {
+        String status = postRepository.findLiveStatus(postId)
+                .orElseThrow(() -> new BusinessException(TimelineErrorCode.POST_NOT_FOUND));
+        if (PostStatus.HIDDEN.name().equals(status)) {
+            return new BusinessException(TimelineErrorCode.NOT_POST_OWNER);
+        }
+        return new BusinessException(CommonErrorCode.COMMON_003);
+    }
+
+    /**
+     * 条件付き UPDATE で書いた投稿の応答を作る。更新日時は SQL（{@code UTC_TIMESTAMP()}）で書いたため、
+     * 手元の投稿の値は更新前のまま。DB の値を読み返して応答に入れ、応答を DB と一致させる。
+     */
+    private PostResponse withWrittenUpdatedAt(TimelinePostEntity post, Long userId) {
+        LocalDateTime updatedAt = postRepository.findUpdatedAt(post.getId())
+                .orElseThrow(() -> new BusinessException(TimelineErrorCode.POST_NOT_FOUND));
+        PostResponse response = timelineMapper.toPostResponse(post);
+        response = response.toBuilder()
+                .audit(new PostResponse.PostAuditDto(response.getAudit().createdAt(), updatedAt))
+                .build();
+        return attachMitayo(List.of(response), userId).get(0);
     }
 
     /**
@@ -795,16 +837,20 @@ public class TimelinePostService {
      * <p><b>F13 Phase 4-γ</b>: 論理削除完了後に添付ファイル（IMAGE / VIDEO_FILE）の
      * 使用量を {@link StorageQuotaService#recordDeletion} で減算する。</p>
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 削除できる（{@link TimelinePostAccessGuard#checkCanManage}）。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D2・D3）</b>: 投稿者本人（所属を外れていても）、または
+     * TEAM/ORGANIZATION の在籍する ADMIN・MANAGE_POSTS 付き DEPUTY_ADMIN が削除できる
+     * （{@link TimelinePostAccessGuard#checkCanDelete}）。見えない投稿の 404 は
+     * {@link TimelinePostAccessGuard#requireReachableForManagement} が先に判定し、その結果だけを受け取る。
+     * 投稿はトランザクションの中で取り直さず、論理削除は条件付き UPDATE で書く（{@link #updatePost} と同じ）。</p>
      *
-     * @param postId 投稿ID
-     * @param userId ユーザーID
+     * @param reachable 到達判定を通過した投稿（{@link TimelinePostAccessGuard.ManagementOperation#DELETE}）
+     * @param userId    ユーザーID
      */
     @Transactional
-    public void deletePost(Long postId, Long userId) {
-        TimelinePostEntity post = findPostOrThrow(postId);
-        postAccessGuard.checkCanManage(userId, post);
+    public void deletePost(ReachableTimelinePost reachable, Long userId) {
+        TimelinePostEntity post = reachedFor(reachable, TimelinePostAccessGuard.ManagementOperation.DELETE);
+        Long postId = post.getId();
+        postAccessGuard.checkCanDelete(userId, post);
         // F06.4.1: 努力由来の投稿の通常の削除は禁止（取消 API へ誘導する。管理できる者にだけ返す）
         effortOperationGuard.rejectIfEffortSource(postId);
 
@@ -812,12 +858,15 @@ public class TimelinePostService {
         List<TimelinePostAttachmentEntity> attachments =
                 attachmentRepository.findByTimelinePostIdOrderBySortOrderAsc(postId);
 
+        // 条件付き UPDATE（deleted_at IS NULL）が 1 行を得たときだけ「今回初めて削除された」とみなす。
+        // 並行した二重削除では片方が 0 行になり不在と同じ 404（返信数の二重減算を防ぐ＝冪等）。
+        if (postRepository.softDeleteIfNotDeleted(postId) == 0) {
+            throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+        }
+        // 書いた値を手元の投稿へ反映する（UPDATE の後。呼び出し側と同じ永続化文脈にあっても値が食い違わない）
         post.softDelete();
-        postRepository.save(post);
 
         // リプライ削除時は親投稿のリプライ数をデクリメントする（作成時 doCreatePost の +1 と対称）。
-        // findPostOrThrow は @SQLRestriction("deleted_at IS NULL") により削除済み投稿を取得しないため、
-        // 本メソッドに到達した時点で「今回初めて削除される」ことが保証される（二重デクリメント防止＝冪等）。
         // 親が既に削除済み（findById が空）の場合は減算をスキップする（安全）。負値ガードは
         // TimelinePostEntity#decrementReplyCount 内で担保する（0 でクランプ）。
         if (post.getParentId() != null) {
@@ -1578,26 +1627,31 @@ public class TimelinePostService {
     /**
      * 投稿のピン留め状態を切り替える。
      *
-     * <p><b>認可根治 Wave7</b>: 投稿者本人、または TEAM/ORGANIZATION スコープの ADMIN/DEPUTY_ADMIN が
-     * 切り替えできる（{@link TimelinePostAccessGuard#checkCanManage}）。</p>
+     * <p><b>CMP-261216-0924（マスター裁定 D2）</b>: TEAM/ORGANIZATION は在籍する ADMIN・MANAGE_POSTS 付き
+     * DEPUTY_ADMIN だけが切り替えできる（本人のピン留めは廃止。{@link TimelinePostAccessGuard#checkCanPin}）。
+     * 見えない投稿の 404 は {@link TimelinePostAccessGuard#requireReachableForManagement} が先に判定する。</p>
      *
-     * @param postId 投稿ID
-     * @param pinned ピン留めするかどうか
-     * @param userId ユーザーID
+     * @param reachable 到達判定を通過した投稿（{@link TimelinePostAccessGuard.ManagementOperation#PIN}）
+     * @param pinned    ピン留めするかどうか
+     * @param userId    ユーザーID
      * @return 更新された投稿
      */
     @Transactional
-    public PostResponse togglePin(Long postId, boolean pinned, Long userId) {
-        TimelinePostEntity post = findPostOrThrow(postId);
-        postAccessGuard.checkCanManage(userId, post);
+    public PostResponse togglePin(ReachableTimelinePost reachable, boolean pinned, Long userId) {
+        TimelinePostEntity post = reachedFor(reachable, TimelinePostAccessGuard.ManagementOperation.PIN);
+        Long postId = post.getId();
+        postAccessGuard.checkCanPin(userId, post);
         // F06.4.1: 努力由来の投稿のピン留めは禁止（管理できる者にだけ返す）
         effortOperationGuard.rejectIfEffortSource(postId);
 
+        // 投稿は取り直さず、変える列だけを条件付きで書く（{@link #updatePost} と同じ）
+        if (postRepository.updatePinnedIfNotDeleted(postId, pinned) == 0) {
+            throw new BusinessException(TimelineErrorCode.POST_NOT_FOUND);
+        }
         post.setPinned(pinned);
-        post = postRepository.save(post);
 
         log.info("タイムライン投稿ピン留め切替: id={}, pinned={}", postId, pinned);
-        return attachMitayo(List.of(timelineMapper.toPostResponse(post)), userId).get(0);
+        return withWrittenUpdatedAt(post, userId);
     }
 
     /**
@@ -1623,6 +1677,18 @@ public class TimelinePostService {
     }
 
     // --- プライベートメソッド ---
+
+    /**
+     * 管理操作が受け取った到達判定の結果から投稿を取り出す。別の操作の判定結果の流用は拒む
+     * （例: 削除の到達判定〔所属を外れた本人も通る〕の結果で編集させない）。
+     */
+    private static TimelinePostEntity reachedFor(ReachableTimelinePost reachable,
+                                                 TimelinePostAccessGuard.ManagementOperation operation) {
+        if (reachable == null || reachable.operation() != operation) {
+            throw new IllegalArgumentException("到達判定の結果が管理操作 " + operation + " のものではありません");
+        }
+        return reachable.post();
+    }
 
     /**
      * 投稿を取得する。存在しない場合は例外をスローする。
