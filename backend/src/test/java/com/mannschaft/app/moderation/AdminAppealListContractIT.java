@@ -29,7 +29,9 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -121,7 +123,7 @@ class AdminAppealListContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("(a) 判定済みの行はレビュー情報が返り、日時は JST で保存した値と同じ瞬間を指す")
+    @DisplayName("(a) 判定済みの行はレビュー情報が返り、日時は DB（UTC 格納）の値と同じ瞬間を指す")
     void 判定済みの行はレビュー情報が返る() throws Exception {
         ModerationAppealEntity saved = saveAppeal(APPELLANT, 5102L, 6102L, AppealStatus.ACCEPTED, "再確認してください");
         em.createNativeQuery("UPDATE moderation_appeals SET created_at = '2026-04-02 10:00:00', "
@@ -133,10 +135,10 @@ class AdminAppealListContractIT extends AbstractMySqlIntegrationTest {
 
         assertThat(row.get("reviewedBy").asLong()).isEqualTo(SYSTEM_ADMIN);
         assertThat(row.get("reviewNote").asText()).isEqualTo("承認します");
-        assertThat(java.time.OffsetDateTime.parse(row.get("createdAt").asText()).toInstant())
-                .isEqualTo(java.time.Instant.parse("2026-04-02T01:00:00Z"));
-        assertThat(java.time.OffsetDateTime.parse(row.get("reviewedAt").asText()).toInstant())
-                .isEqualTo(java.time.Instant.parse("2026-04-02T15:30:00Z"));
+        assertThat(OffsetDateTime.parse(row.get("createdAt").asText()).toInstant())
+                .isEqualTo(Instant.parse("2026-04-02T10:00:00Z"));
+        assertThat(OffsetDateTime.parse(row.get("reviewedAt").asText()).toInstant())
+                .isEqualTo(Instant.parse("2026-04-03T00:30:00Z"));
     }
 
     @Test
