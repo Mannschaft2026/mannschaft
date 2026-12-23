@@ -24,7 +24,8 @@ public class ScopeInactivityArchiveCandidateReader {
             throw new IllegalArgumentException("候補ページの指定が不正です");
         }
         return jdbc.query("SELECT id FROM " + table(scopeType)
-                        + " WHERE id > ? AND id <= ? AND archived_at IS NULL AND deleted_at IS NULL ORDER BY id LIMIT ?",
+                        + " WHERE id > ? AND id <= ? AND lifecycle_status = 'ACTIVE'"
+                        + " AND archived_at IS NULL AND deleted_at IS NULL ORDER BY id LIMIT ?",
                 (rs, row) -> rs.getLong(1), afterId, upperBound, limit);
     }
 

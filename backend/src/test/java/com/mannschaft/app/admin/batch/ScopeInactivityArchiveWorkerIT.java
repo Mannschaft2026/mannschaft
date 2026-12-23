@@ -309,6 +309,22 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void provisionedScopesKeepTheirInitialAdministratorInvitationGeneration() {
+        teamId = insertTeam();
+        insertOrganization();
+        jdbc.update("UPDATE teams SET lifecycle_status = 'PROVISIONED' WHERE id = ?", teamId);
+        jdbc.update("UPDATE organizations SET lifecycle_status = 'PROVISIONED' WHERE id = ?", organizationId);
+
+        assertThat(candidates.findAfter(ScopeType.TEAM, teamId - 1, teamId, 1)).isEmpty();
+        assertThat(candidates.findAfter(ScopeType.ORGANIZATION, organizationId - 1, organizationId, 1)).isEmpty();
+        assertThat(archiveTeam()).isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
+        assertThat(archiveOrganization()).isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
+        assertThat(generation()).isZero();
+        assertThat(jdbc.queryForObject("SELECT closure_generation FROM organizations WHERE id = ?",
+                Long.class, organizationId)).isZero();
+    }
+
+    @Test
     void keysetContinuesAfterPriorScopeBecomesIneligible() {
         teamId = insertTeam();
         secondTeamId = insertTeam();

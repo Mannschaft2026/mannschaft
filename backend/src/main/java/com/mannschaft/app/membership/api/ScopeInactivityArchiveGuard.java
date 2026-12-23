@@ -57,7 +57,8 @@ public class ScopeInactivityArchiveGuard {
         }
         String table = scope == ScopeType.TEAM ? "teams" : "organizations";
         if (readIds("SELECT id FROM " + table
-                + " WHERE id = ? AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE", scopeId).isEmpty()) {
+                + " WHERE id = ? AND lifecycle_status = 'ACTIVE'"
+                + " AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE", scopeId).isEmpty()) {
             return false;
         }
 
