@@ -93,6 +93,7 @@ public class SpotlightServingService {
     private final AdImpressionService adImpressionService;
     private final AdClickService adClickService;
     private final StringRedisTemplate redisTemplate;
+    private final AdAgeEligibilityService adAgeEligibilityService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final SpotlightAllocationSelector selector = SpotlightAllocationSelector.create();
@@ -108,11 +109,9 @@ public class SpotlightServingService {
     /**
      * 掲載面に表示する広告候補を取得する（正本 §6.2・§7.1〜7.5）。
      *
-     * <p>有料プランゲート（§7.5）は payment / role ドメインを越境するため、候補読み取りの
-     * {@code @Transactional(readOnly)} の判定材料として Service メソッド経由で参照する
-     * （DB 原則 §5 の「やむを得ずまたぐ場合はコメント明記」。書き込みは無く読み取り専用）。</p>
+     * <p>有料プランゲート（§7.5）と年齢判定（CMP-261216-1823）は他ドメインを Service 経由で読むため、
+     * 本メソッドには {@code @Transactional} を付けない（DB 書き込みは無い）。</p>
      */
-    @Transactional(readOnly = true)
     public SpotlightContentResponse serveContent(
             Long userId, String placement, Integer count, String scopeType, Long scopeId,
             String template, String prefecture, String locale) {
@@ -135,7 +134,8 @@ public class SpotlightServingService {
         IdentityHashMap<SpotlightAllocationSelector.Candidate, SpotlightItem> itemByCandidate =
                 new IdentityHashMap<>();
 
-        if (prefs.acceptBannerAds()) {
+        // 予約バナー・運用型は18歳以上と確定した利用者にだけ出す（CMP-261216-1823）。
+        if (prefs.acceptBannerAds() && adAgeEligibilityService.isEligible(userId)) {
             // STEP 1: F09.17 予約バナー（最優先）。
             addReservationCandidates(userId, resolvedPlacement, resolvedLocale, prefs, ordered, itemByCandidate);
             // STEP 2: F09.7 運用型（CPM/CPC）。

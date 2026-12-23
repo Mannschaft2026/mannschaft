@@ -137,7 +137,11 @@ class ShiftSwapServiceTest {
                 .periodType(ShiftPeriodType.WEEKLY)
                 .startDate(LocalDate.of(2026, 3, 1))
                 .endDate(LocalDate.of(2026, 3, 7))
-                .status(ShiftScheduleStatus.DRAFT)
+                // CMP-260903-0701: Facade は scope の公開状態で未公開（DRAFT 等）を閲覧権限の無い人から不在と同じ 404 で隠す。
+                // 本テストは公開側の認可と tx 本体の契約を見るので、scope の親は公開済みにする（秘匿は
+                // ShiftUnpublishedReadConcealmentFacadeTest・ShiftSwapUnpublishedConcealmentContractIT が固定する）。
+                .status(ShiftScheduleStatus.PUBLISHED)
+                .publishedAt(java.time.LocalDateTime.of(2026, 2, 20, 9, 0))
                 .build()));
     }
 
@@ -284,7 +288,8 @@ class ShiftSwapServiceTest {
             givenTeamMemberForList(ACCEPTER_ID);
             ShiftSwapRequestEntity visible = swapSpecificTo(ACCEPTER_ID);
             ShiftSwapRequestEntity hidden = swapOfOthers().toBuilder().slotId(999L).requesterId(OTHER_MEMBER_ID).build();
-            given(swapRepository.findByTeamIdOrderByCreatedAtAsc(TEAM_ID)).willReturn(List.of(hidden, visible));
+            // CMP-260903-0701: 一般メンバーは未公開シフト表の枠の依頼を除く問い合わせを使う。
+            given(swapRepository.findNotHiddenByTeamIdOrderByCreatedAtAsc(TEAM_ID)).willReturn(List.of(hidden, visible));
             SwapRequestResponse row = SwapRequestResponse.builder().slotId(SLOT_ID)
                     .requesterId(REQUESTER_ID).accepterId(ACCEPTER_ID).build();
             given(shiftMapper.toSwapResponseList(List.of(visible))).willReturn(List.of(row, row));
@@ -402,7 +407,7 @@ class ShiftSwapServiceTest {
         void 交代リクエスト一覧_一般メンバーは自分に関係する依頼のみ() {
             // Given: 一般メンバー（ADMIN でない）でも 403 にならず一覧を引ける
             givenTeamMemberForList(ACCEPTER_ID);
-            given(swapRepository.findByTeamIdOrderByCreatedAtAsc(TEAM_ID))
+            given(swapRepository.findNotHiddenByTeamIdOrderByCreatedAtAsc(TEAM_ID))
                     .willReturn(List.of(swapOfOthers(), swapSpecificTo(ACCEPTER_ID),
                             swapOpenCall(), swapRequestedBy(ACCEPTER_ID)));
             givenMapperEchoesReasons();
@@ -414,6 +419,8 @@ class ShiftSwapServiceTest {
             assertThat(result).extracting(SwapRequestResponse::getReason)
                     .containsExactly(REASON_SPECIFIC_TO_ME, REASON_OPEN_CALL, REASON_MINE)
                     .doesNotContain(REASON_OTHERS);
+            // CMP-260903-0701: 一般メンバーは未公開シフト表の枠の依頼を含む全件の問い合わせを使わない。
+            verify(swapRepository, org.mockito.Mockito.never()).findByTeamIdOrderByCreatedAtAsc(TEAM_ID);
         }
 
         @Test
@@ -421,7 +428,7 @@ class ShiftSwapServiceTest {
         void 交代リクエスト一覧_一般メンバー_ステータス指定でも絞り込まれる() {
             // Given
             givenTeamMemberForList(ACCEPTER_ID);
-            given(swapRepository.findByTeamIdAndStatusOrderByCreatedAtAsc(TEAM_ID, SwapRequestStatus.PENDING))
+            given(swapRepository.findNotHiddenByTeamIdAndStatusOrderByCreatedAtAsc(TEAM_ID, SwapRequestStatus.PENDING))
                     .willReturn(List.of(swapOfOthers(), swapOpenCall()));
             givenMapperEchoesReasons();
 
