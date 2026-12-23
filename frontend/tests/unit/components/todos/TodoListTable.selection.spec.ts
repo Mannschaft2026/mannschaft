@@ -25,15 +25,16 @@ const api = vi.hoisted(() => ({
   deleteTodo: vi.fn(),
   restoreTodo: vi.fn(),
 }))
-const { notification, confirmRequire, showUndoToast } = vi.hoisted(() => ({
+const { notification, confirmRequire, confirmClose, showUndoToast } = vi.hoisted(() => ({
   notification: { success: vi.fn(), warn: vi.fn(), error: vi.fn(), info: vi.fn(), showError: vi.fn() },
   confirmRequire: vi.fn(),
+  confirmClose: vi.fn(),
   showUndoToast: vi.fn(),
 }))
 
 mockNuxtImport('useTodoApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notification)
-mockNuxtImport('useConfirm', () => () => ({ require: confirmRequire, close: vi.fn() }))
+mockNuxtImport('useConfirm', () => () => ({ require: confirmRequire, close: confirmClose }))
 mockNuxtImport('useUndoToast', () => () => ({ showUndoToast }))
 
 const BAR = '[data-testid="todo-bulk-bar"]'
@@ -100,12 +101,14 @@ const confirmOptions = () =>
     rejectProps: { label: string }
     accept: () => unknown
     reject?: () => unknown
+    onHide?: () => unknown
   }
 
 beforeEach(() => {
   for (const f of Object.values(api)) f.mockReset()
   for (const f of Object.values(notification)) f.mockReset()
   confirmRequire.mockReset()
+  confirmClose.mockReset()
   showUndoToast.mockReset()
   api.listTodos.mockImplementation(
     async (_type: string, _id: string, params: { page: number }) => success(params.page === 0 ? page1 : page2),
@@ -209,6 +212,38 @@ describe.each(['team', 'organization'] as const)('TodoListTable の選択の保�
     // 確認を開いたあとに選んだ行は、変更していないので選択に残る
     expect(selectedIds(w)).toEqual([4])
     w.unmount()
+  })
+
+  it('AC-4: 確認を開いたまま破棄されたら確認を閉じ、承諾しても API を呼ばない', async () => {
+    const w = await mountTable(scopeType)
+    await selectThenLeave(w)
+    await click(w, COMPLETE)
+
+    w.unmount()
+
+    expect(confirmClose).toHaveBeenCalledTimes(1)
+    confirmOptions().accept()
+    await flush()
+    expect(api.bulkChangeTodoStatus).not.toHaveBeenCalled()
+  })
+
+  it('AC-4: 確認を開いていなければ、破棄で他の確認画面を閉じない', async () => {
+    const w = await mountTable(scopeType)
+    await selectThenLeave(w)
+    w.unmount()
+    expect(confirmClose).not.toHaveBeenCalled()
+  })
+
+  it.each(['onHide', 'reject', 'accept'] as const)('AC-4: 確認が %s で終わったあとの破棄では閉じない', async (end) => {
+    const w = await mountTable(scopeType)
+    await selectThenLeave(w)
+    await click(w, COMPLETE)
+    confirmOptions()[end]!()
+    await flush()
+
+    w.unmount()
+
+    expect(confirmClose).not.toHaveBeenCalled()
   })
 
   it('AC-4: 表示外が0件なら確認なしで即実行する', async () => {

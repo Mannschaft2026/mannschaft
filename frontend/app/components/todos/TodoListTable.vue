@@ -150,6 +150,14 @@ function onSelectAllChange({ checked }: { checked: boolean }) {
   selectedTodos.value = checked ? [...others, ...todos.value] : others
 }
 
+/** 確認画面は app.vue に常駐するので、この一覧が破棄されたら自分が開いたものだけを閉じる */
+let confirmOpen = false
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+  if (confirmOpen) confirm.close()
+})
+
 function onBulkComplete() {
   // 確認を開いた時点の対象に固定する
   const ids = selectedTodos.value.map(todo => todo.id)
@@ -158,12 +166,19 @@ function onBulkComplete() {
     onBulkStatusChange(ids, 'COMPLETED')
     return
   }
+  const closed = () => { confirmOpen = false }
+  confirmOpen = true
   confirm.require({
     header: t('todo.list.bulkConfirmHeader'),
     message: t('todo.list.bulkConfirmMessage', { count: ids.length, hidden }),
     acceptProps: { label: t('todo.list.bulkComplete') },
     rejectProps: { label: t('button.cancel'), severity: 'secondary', outlined: true },
-    accept: () => onBulkStatusChange(ids, 'COMPLETED'),
+    accept: () => {
+      closed()
+      if (!unmounted) onBulkStatusChange(ids, 'COMPLETED')
+    },
+    reject: closed,
+    onHide: closed,
   })
 }
 
