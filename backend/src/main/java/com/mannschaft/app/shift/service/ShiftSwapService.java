@@ -1,7 +1,6 @@
 package com.mannschaft.app.shift.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -10,6 +9,7 @@ import com.mannschaft.app.shift.ShiftAssignedUserIds;
 import com.mannschaft.app.shift.ShiftErrorCode;
 import com.mannschaft.app.shift.ShiftMapper;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
+import com.mannschaft.app.shift.ShiftSwapTargetUserIds;
 import com.mannschaft.app.shift.SwapRequestStatus;
 import com.mannschaft.app.shift.dto.CreateSwapRequestRequest;
 import com.mannschaft.app.shift.dto.ResolveSwapRequestRequest;
@@ -466,7 +466,7 @@ public class ShiftSwapService {
         ShiftScheduleScope schedule =
                 resolveScheduleScopeBySlotId(entity.getSlotId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         return new SwapScope(schedule.teamId(), entity.getRequesterId(), schedule,
-                isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()));
+                isOpenCall(entity), ShiftSwapTargetUserIds.parse(objectMapper, entity.getTargetUserIds()));
     }
 
     /**
@@ -516,7 +516,7 @@ public class ShiftSwapService {
 
     /** 交代依頼の実体から承諾資格を判定する（{@link #isAcceptableBy(boolean, List, Long)} へ委ねる）。 */
     private boolean isAcceptableBy(ShiftSwapRequestEntity entity, Long userId) {
-        return isAcceptableBy(isOpenCall(entity), parseTargetUserIds(entity.getTargetUserIds()), userId);
+        return isAcceptableBy(isOpenCall(entity), ShiftSwapTargetUserIds.parse(objectMapper, entity.getTargetUserIds()), userId);
     }
 
     /**
@@ -547,29 +547,6 @@ public class ShiftSwapService {
     private boolean isOpenCall(ShiftSwapRequestEntity entity) {
         return "OPEN_CALL".equals(entity.getRecipientMode())
                 || Boolean.TRUE.equals(entity.getIsOpenCall());
-    }
-
-    /**
-     * targetUserIds（JSON 配列文字列）を ID リストへ変換する。
-     *
-     * <p>壊れた値は「指名なし」ではなく「誰も指名されていない」と解釈する（空リスト）。
-     * 可視範囲を広げる方向に倒さないための保守的な扱い。</p>
-     *
-     * @param json JSON 配列文字列（null 可）
-     * @return ユーザー ID リスト（変換できない場合は空リスト）
-     */
-    private List<Long> parseTargetUserIds(String json) {
-        if (json == null || json.isBlank()) {
-            return List.of();
-        }
-        try {
-            List<Long> parsed = objectMapper.readValue(json, new TypeReference<List<Long>>() { });
-            // JSON の null・配列内の null は「指名なし」と同じく誰も指名されていない側へ倒す。
-            return parsed == null ? List.of() : parsed.stream().filter(Objects::nonNull).toList();
-        } catch (JsonProcessingException e) {
-            log.warn("targetUserIds の JSON 解析に失敗しました: {}", e.getMessage());
-            return List.of();
-        }
     }
 
     /**
