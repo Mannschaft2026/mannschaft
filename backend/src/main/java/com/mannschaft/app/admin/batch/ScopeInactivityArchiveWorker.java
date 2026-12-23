@@ -5,8 +5,8 @@ import com.mannschaft.app.organization.api.OrganizationInactivityArchiveService;
 import com.mannschaft.app.team.api.TeamInactivityArchiveService;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 
 /** 対象1件を、休止状態を所有するドメインのトランザクションで処理する。 */
 @Component
@@ -24,7 +24,7 @@ public class ScopeInactivityArchiveWorker {
         this.organizations = organizations;
     }
 
-    public Outcome archive(ScopeType scopeType, long scopeId, LocalDateTime cutoff, LocalDate paymentDate) {
+    public Outcome archive(ScopeType scopeType, long scopeId, Instant cutoff, LocalDate paymentDate) {
         boolean archived = switch (scopeType) {
             case TEAM -> teams.archiveIfInactive(scopeId, cutoff);
             case ORGANIZATION -> organizations.archiveIfInactive(scopeId, cutoff, paymentDate);

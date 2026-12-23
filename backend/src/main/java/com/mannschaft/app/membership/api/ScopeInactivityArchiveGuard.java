@@ -1,6 +1,5 @@
 package com.mannschaft.app.membership.api;
 
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.api.OrganizationArchivePaymentCheck;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -8,6 +7,7 @@ import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -26,7 +26,7 @@ public class ScopeInactivityArchiveGuard {
         this.payments = payments;
     }
 
-    public boolean canArchive(ScopeType scope, long scopeId, LocalDateTime cutoff, LocalDate paymentDate) {
+    public boolean canArchive(ScopeType scope, long scopeId, Instant cutoff, LocalDate paymentDate) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
                 || !Integer.valueOf(java.sql.Connection.TRANSACTION_REPEATABLE_READ)
@@ -67,10 +67,9 @@ public class ScopeInactivityArchiveGuard {
         if (!teams.equals(currentTeams) || !users.equals(relatedUsers(scope, scopeId, teams, " FOR SHARE"))) {
             throw new IllegalStateException("休止判定中に在籍または加盟が変わりました");
         }
-        // JDBC で直接読む last_login_at は UTC 格納値。業務境界と同じ JST の壁時計にそろえる。
-        LocalDateTime loginInJapan = latestLogin == null ? null : latestLogin.atOffset(ZoneOffset.UTC)
-                .atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime();
-        return ScopeInactivityArchiveWindow.isInactive(loginInJapan, cutoff)
+        // JDBC で直接読む last_login_at は UTC 格納値なので、瞬間に戻して業務境界と比較する。
+        Instant login = latestLogin == null ? null : latestLogin.toInstant(ZoneOffset.UTC);
+        return ScopeInactivityArchiveWindow.isInactive(login, cutoff)
                 && (scope == ScopeType.TEAM || !payments.hasValidPayment(scopeId, paymentDate));
     }
 

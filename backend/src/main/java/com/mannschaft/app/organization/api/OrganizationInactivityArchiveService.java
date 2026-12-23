@@ -10,8 +10,8 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 
 @Service
 public class OrganizationInactivityArchiveService {
@@ -27,7 +27,7 @@ public class OrganizationInactivityArchiveService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
-    public boolean archiveIfInactive(long organizationId, LocalDateTime cutoff, LocalDate paymentDate) {
+    public boolean archiveIfInactive(long organizationId, Instant cutoff, LocalDate paymentDate) {
         if (!guard.canArchive(ScopeType.ORGANIZATION, organizationId, cutoff, paymentDate)) {
             return false;
         }

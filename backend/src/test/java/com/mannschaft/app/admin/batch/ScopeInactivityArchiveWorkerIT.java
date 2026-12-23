@@ -20,6 +20,7 @@ import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -53,8 +54,8 @@ import static com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SER
 class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
     private static final LocalDate PAYMENT_DATE = LocalDate.of(2026, 12, 1);
     private static final LocalDateTime CUTOFF = PAYMENT_DATE.minusYears(1).atTime(3, 0);
-    private static final LocalDateTime CUTOFF_UTC =
-            CUTOFF.atZone(SERVER_ZONE).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    private static final Instant CUTOFF_INSTANT = CUTOFF.atZone(SERVER_ZONE).toInstant();
+    private static final LocalDateTime CUTOFF_UTC = LocalDateTime.ofInstant(CUTOFF_INSTANT, ZoneOffset.UTC);
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private EntityManager entityManager;
@@ -147,14 +148,14 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
         LocalDateTime storedLogin = jdbc.queryForObject("SELECT last_login_at FROM users WHERE id = ?",
                 (rs, row) -> rs.getObject(1, LocalDateTime.class), userId);
         assertThat(storedLogin).isEqualTo(CUTOFF_UTC);
-        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
+        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE))
                 .isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
         assertThat(generation()).isEqualTo(generation);
 
         setLoginWithHibernate(CUTOFF.minusSeconds(1));
-        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
+        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE))
                 .isEqualTo(ScopeInactivityArchiveWorker.Outcome.ARCHIVED);
-        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
+        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE))
                 .isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
         assertThat(generation()).isEqualTo(generation + 1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE team_id = ? AND event_type='TEAM_ARCHIVED'"
@@ -175,7 +176,7 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
                 jdbc.update("UPDATE users SET last_login_at = ? WHERE id = ?", CUTOFF_UTC.plusSeconds(1), userId);
                 workerThread.submit(() -> {
                     try {
-                        result.complete(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE));
+                        result.complete(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE));
                     } catch (RuntimeException error) {
                         result.completeExceptionally(error);
                     }
@@ -204,7 +205,7 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
                 jdbc.queryForObject("SELECT id FROM teams WHERE id = ? FOR UPDATE", Long.class, teamId);
                 threads.submit(() -> {
                     try {
-                        archive.complete(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE));
+                        archive.complete(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE));
                     } catch (RuntimeException error) {
                         archive.completeExceptionally(error);
                     }
@@ -345,7 +346,7 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
                 + "BEGIN IF NEW.team_id = " + teamId + " AND NEW.event_type = 'TEAM_ARCHIVED' THEN "
                 + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '監査の試練'; END IF; END");
         try {
-            assertThatThrownBy(() -> worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
+            assertThatThrownBy(() -> worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE))
                     .hasRootCauseMessage("監査の試練");
             assertThat(generation()).isEqualTo(before);
             assertThat(jdbc.queryForObject("SELECT archived_at IS NULL FROM teams WHERE id=?", Boolean.class, teamId))
@@ -353,7 +354,7 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
         } finally {
             jdbc.execute("DROP TRIGGER " + trigger);
         }
-        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
+        assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE))
                 .isEqualTo(ScopeInactivityArchiveWorker.Outcome.ARCHIVED);
         assertThat(generation()).isEqualTo(before + 1);
     }
@@ -430,11 +431,11 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
     }
 
     private ScopeInactivityArchiveWorker.Outcome archiveOrganization() {
-        return worker.archive(ScopeType.ORGANIZATION, organizationId, CUTOFF, PAYMENT_DATE);
+        return worker.archive(ScopeType.ORGANIZATION, organizationId, CUTOFF_INSTANT, PAYMENT_DATE);
     }
 
     private ScopeInactivityArchiveWorker.Outcome archiveTeam() {
-        return worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE);
+        return worker.archive(ScopeType.TEAM, teamId, CUTOFF_INSTANT, PAYMENT_DATE);
     }
 
     private boolean organizationOpen() {
