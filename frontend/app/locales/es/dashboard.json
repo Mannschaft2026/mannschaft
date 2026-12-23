@@ -529,6 +529,8 @@
     "pinError": "No se pudo cambiar la fijación",
     "deleted": "Publicación eliminada",
     "deleteError": "No se pudo eliminar",
+    "deleteConfirmHeader": "Eliminar publicación",
+    "deleteConfirmMessage": "¿Eliminar esta publicación? Esta acción no se puede deshacer.",
     "reposted": "Publicación compartida",
     "repostError": "No se pudo compartir"
   }

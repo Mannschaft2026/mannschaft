@@ -529,6 +529,8 @@
     "pinError": "고정 작업에 실패했습니다",
     "deleted": "게시물이 삭제되었습니다",
     "deleteError": "삭제하지 못했습니다",
+    "deleteConfirmHeader": "게시물 삭제",
+    "deleteConfirmMessage": "이 게시물을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "reposted": "재게시했습니다",
     "repostError": "재게시하지 못했습니다"
   }

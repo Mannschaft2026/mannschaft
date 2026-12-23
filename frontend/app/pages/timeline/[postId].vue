@@ -21,6 +21,7 @@ const {
 } = useTimelineApi()
 const api = useApi()
 const { t } = useI18n()
+const confirm = useConfirm()
 const { showSuccess, showError } = useNotification()
 
 const post = ref<(TimelinePostResponse & { recentReplies: TimelinePostResponse[] }) | null>(null)
@@ -177,7 +178,20 @@ async function onPin(targetId: number) {
   }
 }
 
-async function onDelete(targetId: number) {
+/** 削除は取り消せないので、確認を通してから送る（投稿本体・返信の両方）。 */
+function onDelete(targetId: number) {
+  confirm.require({
+    header: t('timelineDashboard.deleteConfirmHeader'),
+    message: t('timelineDashboard.deleteConfirmMessage'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptClass: 'p-button-danger',
+    acceptLabel: t('timelineDashboard.delete'),
+    rejectLabel: t('timelineDashboard.cancel'),
+    accept: () => doDelete(targetId),
+  })
+}
+
+async function doDelete(targetId: number) {
   try {
     await deletePost(targetId)
     showSuccess(t('timelineDashboard.deleted'))

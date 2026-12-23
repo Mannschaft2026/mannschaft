@@ -529,6 +529,8 @@
     "pinError": "置顶操作失败",
     "deleted": "帖子已删除",
     "deleteError": "删除失败",
+    "deleteConfirmHeader": "删除帖子",
+    "deleteConfirmMessage": "要删除这条帖子吗？此操作无法撤销。",
     "reposted": "已转发",
     "repostError": "转发失败"
   }

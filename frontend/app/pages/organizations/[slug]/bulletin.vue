@@ -7,9 +7,13 @@ definePageMeta({ middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, isScopeAdmin, canManageScope, can, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
-/** 他人の添付の削除は ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE と同じ資格）。 */
-const canDeleteOthersAttachments = computed(() =>
+const { isScopeAdmin, canManageScope, can, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
+/**
+ * 掲示板の管理（ピン・ロック・他人のスレッド削除・保管庫へ・保管庫の管理・他人の添付の削除）は、
+ * ADMIN か MANAGE_CONTENT を権限グループで明示付与された DEPUTY_ADMIN だけ（BE の requireManageContent と同じ資格。
+ * 権限グループの無い DEPUTY は BE が 403 で拒否する）。本人のスレッド・添付の削除は BulletinThreadDetail が本人判定で出す。
+ */
+const canManageContent = computed(() =>
   isScopeAdmin.value || (canManageScope.value && can('MANAGE_CONTENT')))
 
 const selectedThread = ref<BulletinThreadResponse | null>(null)
@@ -74,7 +78,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
     <PageLoading v-if="linkLoading" />
     <DashboardErrorState v-else-if="linkError" :error="linkError" @retry="loadLinkedThread" />
     <div v-else-if="selectedThread" class="mx-auto max-w-3xl">
-      <BulletinThreadDetail :thread-id="selectedThread.id" :can-manage="isAdminOrDeputy" :can-delete-others-attachments="canDeleteOthersAttachments" @back="selectedThread = null" />
+      <BulletinThreadDetail :thread-id="selectedThread.id" :can-manage="canManageContent" :can-delete-others-attachments="canManageContent" @back="selectedThread = null" />
     </div>
     <template v-else>
       <!-- 一覧 / 保管庫 タブ切替 -->
@@ -102,7 +106,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
         ref="listRef"
         scope-type="ORGANIZATION"
         :scope-id="orgSlug"
-        :can-manage="isAdminOrDeputy"
+        :can-manage="canManageContent"
         :can-create="isMember"
         @select="(t) => selectedThread = t"
         @create="showCreateDialog = true"
@@ -112,7 +116,7 @@ onMounted(async () => { await loadPermissions(); await loadLinkedThread() })
         v-else
         scope-type="ORGANIZATION"
         :scope-id="orgSlug"
-        :can-manage="isAdminOrDeputy"
+        :can-manage="canManageContent"
         @select="(t) => selectedThread = t"
       />
     </template>

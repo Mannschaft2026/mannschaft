@@ -529,6 +529,8 @@
     "pinError": "Anheftung konnte nicht geändert werden",
     "deleted": "Beitrag gelöscht",
     "deleteError": "Löschen fehlgeschlagen",
+    "deleteConfirmHeader": "Beitrag löschen",
+    "deleteConfirmMessage": "Diesen Beitrag löschen? Dies kann nicht rückgängig gemacht werden.",
     "reposted": "Erneut geteilt",
     "repostError": "Erneutes Teilen fehlgeschlagen"
   }

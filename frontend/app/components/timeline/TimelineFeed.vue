@@ -53,6 +53,7 @@ const { getFeed, getMyTimeline, addBookmark, removeBookmark, pinPost, deletePost
 const { showSuccess, showError } = useNotification()
 const { showUndoToast } = useUndoToast()
 const { t } = useI18n()
+const confirm = useConfirm()
 
 // --- ミュート（個人集約フィードのみ・CMP-058） ---
 const {
@@ -246,7 +247,20 @@ async function onPin(postId: number) {
   }
 }
 
-async function onDelete(postId: number) {
+/** 削除は取り消せないので、確認を通してから送る（本人の削除・管理者による他人の投稿の削除の両方）。 */
+function onDelete(postId: number) {
+  confirm.require({
+    header: t('timelineDashboard.deleteConfirmHeader'),
+    message: t('timelineDashboard.deleteConfirmMessage'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptClass: 'p-button-danger',
+    acceptLabel: t('timelineDashboard.delete'),
+    rejectLabel: t('timelineDashboard.cancel'),
+    accept: () => doDelete(postId),
+  })
+}
+
+async function doDelete(postId: number) {
   try {
     await deletePost(postId)
     posts.value = posts.value.filter((p) => p.id !== postId)
