@@ -187,7 +187,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
         List<TransactionalApplicationListener<?>> found = ((AbstractApplicationContext) applicationContext)
                 .getApplicationListeners().stream()
                 .filter(TransactionalApplicationListener.class::isInstance)
-                .map(listener -> (TransactionalApplicationListener<?>) listener)
+                .<TransactionalApplicationListener<?>>map(listener -> (TransactionalApplicationListener<?>) listener)
                 .filter(listener -> listener.getListenerId().contains(
                         S3ObjectDeleteEventListener.class.getName() + ".handleS3Delete"))
                 .toList();
