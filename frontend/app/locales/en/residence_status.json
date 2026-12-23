@@ -81,7 +81,7 @@
     },
     "visit_form": {
       "title": "Register a visit record",
-      "memo": "Consideration notes",
+      "memo": "Special considerations",
       "memo_hint": "(optional, up to 2000 characters)",
       "memo_placeholder": "Describe the situation during the visit and anything that concerned you",
       "optional": "(optional)",

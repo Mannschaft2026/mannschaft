@@ -155,7 +155,7 @@ function handleBackToDashboard() {
       <!-- 委員会ID検索 -->
       <div
         v-if="filterMode === 'committee'"
-        class="flex items-center gap-3"
+        class="flex flex-wrap items-center gap-3"
       >
         <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.committee_id') }}</label>
         <InputText
@@ -167,6 +167,7 @@ function handleBackToDashboard() {
         />
         <Button
           :label="$t('button.search')"
+          class="shrink-0 whitespace-nowrap"
           icon="pi pi-search"
           :disabled="!canSearch"
           :loading="loading"
@@ -177,7 +178,7 @@ function handleBackToDashboard() {
       <!-- 居住者ID検索 -->
       <div
         v-if="filterMode === 'resident'"
-        class="flex items-center gap-3"
+        class="flex flex-wrap items-center gap-3"
       >
         <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.resident_registry_id') }}</label>
         <InputText
@@ -189,6 +190,7 @@ function handleBackToDashboard() {
         />
         <Button
           :label="$t('button.search')"
+          class="shrink-0 whitespace-nowrap"
           icon="pi pi-search"
           :disabled="!canSearch"
           :loading="loading"

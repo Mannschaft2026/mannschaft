@@ -28,11 +28,11 @@
       "last_seen": "Última actividad: {date}"
     },
     "dashboard": {
-      "title": "Gestión de la residencia real",
+      "title": "Gestión de la verificación de residencia",
       "tab_dashboard": "Panel",
       "tab_annual_review": "Actualización anual",
       "tab_visits": "Registros de visitas",
-      "unresponsive": "Sin contestar",
+      "unresponsive": "Sin respuesta",
       "open_annual_reviews": "Actualizaciones anuales abiertas",
       "generated_at": "Fecha de generación de los datos"
     },
@@ -42,7 +42,7 @@
       "target_year": "Año de referencia",
       "target_year_placeholder": "Ej.: 2026",
       "name": "Título",
-      "name_placeholder": "Ej.: Encuesta de residencia real 2026",
+      "name_placeholder": "Ej.: Encuesta de residencia efectiva 2026",
       "deadline": "Fecha límite",
       "response_count": "Respuestas",
       "status": "Estado",
@@ -81,7 +81,7 @@
     },
     "visit_form": {
       "title": "Registrar una visita",
-      "memo": "Notas de consideración",
+      "memo": "Aspectos a tener en cuenta",
       "memo_hint": "(opcional, máx. 2000 caracteres)",
       "memo_placeholder": "Describe la situación durante la visita y cualquier detalle que te haya preocupado",
       "optional": "(opcional)",

@@ -5,8 +5,8 @@
       "committee_id": "委员会 ID",
       "committee_id_placeholder": "请输入委员会 ID",
       "resident_registry_id": "居民台账 ID",
-      "visited_at": "访问时间",
-      "next_visit": "建议下次访问日期",
+      "visited_at": "走访时间",
+      "next_visit": "建议下次走访日期",
       "contact_result": "接触结果",
       "total_residents": "居民总数"
     },
@@ -31,7 +31,7 @@
       "title": "居住实况管理",
       "tab_dashboard": "仪表板",
       "tab_annual_review": "年度更新",
-      "tab_visits": "访问记录",
+      "tab_visits": "走访记录",
       "unresponsive": "未回复",
       "open_annual_reviews": "进行中的年度更新",
       "generated_at": "数据生成时间"
@@ -39,7 +39,7 @@
     "annual_review": {
       "create": "新建",
       "dialog_title": "新建年度更新",
-      "target_year": "对象年度",
+      "target_year": "适用年度",
       "target_year_placeholder": "例如：2026",
       "name": "标题",
       "name_placeholder": "例如：2026年度居住实况调查",
@@ -74,16 +74,16 @@
       "sample_name_2": "示例居民 B",
       "sample_name_3": "示例居民 C",
       "operations": "委员会操作",
-      "view_visits": "查看访问历史",
-      "view_visits_help": "输入委员会 ID 即可查看访问历史",
-      "create_visit": "新建访问记录",
-      "create_visit_help": "登记守护委员所进行访问的新记录"
+      "view_visits": "查看走访历史",
+      "view_visits_help": "输入委员会 ID 即可查看走访历史",
+      "create_visit": "新建走访记录",
+      "create_visit_help": "登记守护委员所进行走访的新记录"
     },
     "visit_form": {
-      "title": "登记访问记录",
+      "title": "登记走访记录",
       "memo": "注意事项备注",
       "memo_hint": "（选填，最多2000字）",
-      "memo_placeholder": "请填写访问时的情况及需要留意之处",
+      "memo_placeholder": "请填写走访时的情况及需要留意之处",
       "optional": "（选填）",
       "resident_registry_id_placeholder": "例如：1001",
       "dwelling_unit_id": "住户单元 ID",
@@ -92,11 +92,11 @@
       "submit": "登记"
     },
     "visits_review": {
-      "title": "访问历史审阅（管理员）",
+      "title": "走访历史审阅（管理员）",
       "search_mode": "搜索方式：",
       "mode_resident": "居民 ID",
       "resident_registry_id_placeholder": "请输入居民台账 ID",
-      "no_match": "没有符合条件的访问记录",
+      "no_match": "没有符合条件的走访记录",
       "prompt": "请输入搜索条件并点击“搜索”",
       "memo": "备注（前20字）"
     }

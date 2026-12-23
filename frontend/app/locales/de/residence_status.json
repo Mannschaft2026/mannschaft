@@ -28,11 +28,11 @@
       "last_seen": "Letzte Aktivität: {date}"
     },
     "dashboard": {
-      "title": "Verwaltung des tatsächlichen Wohnsitzes",
+      "title": "Verwaltung der Wohnsitznachweise",
       "tab_dashboard": "Dashboard",
       "tab_annual_review": "Jährliche Aktualisierung",
       "tab_visits": "Besuchsprotokolle",
-      "unresponsive": "Unbeantwortet",
+      "unresponsive": "Ohne Rückmeldung",
       "open_annual_reviews": "Offene jährliche Aktualisierungen",
       "generated_at": "Daten erstellt am"
     },
@@ -81,7 +81,7 @@
     },
     "visit_form": {
       "title": "Besuch erfassen",
-      "memo": "Hinweise zur Berücksichtigung",
+      "memo": "Besondere Hinweise",
       "memo_hint": "(optional, max. 2000 Zeichen)",
       "memo_placeholder": "Situation beim Besuch und Auffälligkeiten beschreiben",
       "optional": "(optional)",

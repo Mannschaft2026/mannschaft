@@ -102,7 +102,8 @@ function expectTranslated(source: string, locale: Locale) {
 }
 
 const contactResults = ['MET', 'NO_RESPONSE', 'MAILBOX_ABNORMAL', 'METER_ABNORMAL', 'NEIGHBOR_INFO', 'REFUSED', 'OTHER'] as const
-const visits = contactResults.map((contactResult, id) => ({
+// 末尾に辞書に無いコードを足し、生の値がそのまま出る（キー名が出ない）ことも見る
+const visits = [...contactResults, 'UNKNOWN_CODE'].map((contactResult, id) => ({
   id, contactResult, visitedAt: '2026-12-01T00:00:00Z', considerationMemo: null, nextVisitRecommendedAt: null, committeeId: 1, residentRegistryId: 1,
 }))
 
@@ -135,10 +136,11 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
     await search(wrapper, searchLabel[locale], 3)
     expectTranslated(wrapper.html(), locale)
     expect(wrapper.text()).toContain(text.dashboard.unresponsive)
-    expect(wrapper.find(`[data-value="${text.annual_review.status_open}"]`).exists()).toBe(true)
-    expect(wrapper.find(`[data-value="${text.annual_review.status_closed}"]`).exists()).toBe(true)
+    // 表の行順（受付中 → クローズ）で、状態と訳の取り違えを見る
+    const values = wrapper.findAll('[data-value]:not([data-header])').map(v => v.attributes('data-value'))
+    expect(values.slice(0, 2)).toEqual([text.annual_review.status_open, text.annual_review.status_closed])
     expect(wrapper.find(`[data-label="${text.annual_review.close}"]`).exists()).toBe(true)
-    for (const code of contactResults) expect(wrapper.find(`[data-value="${text.contact_results[code]}"]`).exists()).toBe(true)
+    expect(values.slice(2)).toEqual([...contactResults.map(code => text.contact_results[code]), 'UNKNOWN_CODE'])
   })
 
   it('ダッシュボード: 取得できないときと0件', async () => {
@@ -172,7 +174,7 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
     expect(wrapper.text()).toContain(text.visits_review.prompt)
     await search(wrapper, searchLabel[locale])
     expectTranslated(wrapper.html(), locale)
-    for (const code of contactResults) expect(wrapper.find(`[data-value="${text.contact_results[code]}"]`).exists()).toBe(true)
+    expect(wrapper.findAll('[data-value]:not([data-header])').map(v => v.attributes('data-value'))).toEqual([...contactResults.map(code => text.contact_results[code]), 'UNKNOWN_CODE'])
     api.listVisitsByCommittee.mockResolvedValue({ data: [] })
     await search(wrapper, searchLabel[locale])
     expect(wrapper.text()).toContain(text.visits_review.no_match)

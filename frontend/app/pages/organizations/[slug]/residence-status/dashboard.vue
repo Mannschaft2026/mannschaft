@@ -398,7 +398,7 @@ onMounted(async () => {
       <TabPanel value="visits" :header="$t('residence_status.dashboard.tab_visits')">
         <div class="flex flex-col gap-4">
           <div class="flex items-center justify-between gap-4 flex-wrap">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.committee_id') }}</label>
               <InputText
                 v-model="committeeIdInput"
@@ -408,6 +408,7 @@ onMounted(async () => {
               />
               <Button
                 :label="$t('button.search')"
+                class="shrink-0 whitespace-nowrap"
                 icon="pi pi-search"
                 :loading="loadingVisits"
                 @click="fetchVisits"
