@@ -3,6 +3,7 @@ package com.mannschaft.app.admin.batch;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.membership.api.ScopeInactivityArchiveWindow;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -23,9 +24,9 @@ class ScopeInactivityArchiveWindowTest {
         var cutoff = LocalDateTime.of(2025, 12, 1, 3, 0);
         assertThat(window.cutoff()).isEqualTo(cutoff);
         // 純粋比較の1ns境界。MySQL日時精度の境界検証は実DB試験が担当する。
-        assertThat(window.isInactive(cutoff.minusNanos(1))).isTrue();
-        assertThat(window.isInactive(cutoff)).isFalse();
-        assertThat(window.isInactive(cutoff.plusNanos(1))).isFalse();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(cutoff.minusNanos(1), window.cutoff())).isTrue();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(cutoff, window.cutoff())).isFalse();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(cutoff.plusNanos(1), window.cutoff())).isFalse();
     }
 
     @Test
@@ -34,9 +35,9 @@ class ScopeInactivityArchiveWindowTest {
         var window = at("1970-12-31T15:00:00Z"); // JST 1971年1月1日00時
         var sentinel = LocalDateTime.of(1970, 1, 1, 0, 0);
         assertThat(window.cutoff()).isEqualTo(sentinel);
-        assertThat(window.isInactive(sentinel)).isFalse();
-        assertThat(window.isInactive(null)).isFalse();
-        assertThat(at("1971-01-01T15:00:00Z").isInactive(null)).isTrue();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(sentinel, window.cutoff())).isFalse();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(null, window.cutoff())).isFalse();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(null, at("1971-01-01T15:00:00Z").cutoff())).isTrue();
     }
 
     @Test
@@ -46,8 +47,8 @@ class ScopeInactivityArchiveWindowTest {
         assertThat(marchEnd.cutoff()).isEqualTo(LocalDateTime.of(2027, 3, 31, 0, 0));
         var leapDay = at("2028-02-28T15:00:00Z"); // JST 2月29日
         assertThat(leapDay.cutoff()).isEqualTo(LocalDateTime.of(2027, 2, 28, 0, 0));
-        assertThat(leapDay.isInactive(leapDay.cutoff())).isFalse();
-        assertThat(leapDay.isInactive(leapDay.cutoff().minusNanos(1))).isTrue();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(leapDay.cutoff(), leapDay.cutoff())).isFalse();
+        assertThat(ScopeInactivityArchiveWindow.isInactive(leapDay.cutoff().minusNanos(1), leapDay.cutoff())).isTrue();
     }
 
     @Test

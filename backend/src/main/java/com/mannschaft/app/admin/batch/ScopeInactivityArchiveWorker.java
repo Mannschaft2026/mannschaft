@@ -1,8 +1,8 @@
 package com.mannschaft.app.admin.batch;
 
 import com.mannschaft.app.membership.domain.ScopeType;
-import com.mannschaft.app.organization.service.OrganizationInactivityArchiveService;
-import com.mannschaft.app.team.service.TeamInactivityArchiveService;
+import com.mannschaft.app.organization.api.OrganizationInactivityArchiveService;
+import com.mannschaft.app.team.api.TeamInactivityArchiveService;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;

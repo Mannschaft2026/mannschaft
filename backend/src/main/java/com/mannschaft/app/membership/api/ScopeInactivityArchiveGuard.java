@@ -1,22 +1,23 @@
 package com.mannschaft.app.membership.api;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.api.OrganizationArchivePaymentCheck;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.util.List;
 import java.util.TreeSet;
 
 /** 休止を持つドメインの同一取引で、認証・在籍・支払の判定材料を確保する読取窓口。 */
 @Component
+@NamedInterface("scope-inactivity-archive")
 public class ScopeInactivityArchiveGuard {
-    private static final LocalDateTime NO_LOGIN = LocalDateTime.of(1970, 1, 1, 0, 0);
     private final JdbcTemplate jdbc;
     private final OrganizationArchivePaymentCheck payments;
 
@@ -41,8 +42,8 @@ public class ScopeInactivityArchiveGuard {
             var dates = jdbc.query("SELECT last_login_at FROM users WHERE id = ? AND deleted_at IS NULL FOR SHARE",
                     (rs, row) -> rs.getObject(1, LocalDateTime.class), userId);
             if (!dates.isEmpty()) {
-                LocalDateTime recorded = dates.get(0) == null ? NO_LOGIN : dates.get(0);
-                if (latestLogin == null || recorded.isAfter(latestLogin)) {
+                LocalDateTime recorded = dates.get(0);
+                if (recorded != null && (latestLogin == null || recorded.isAfter(latestLogin))) {
                     latestLogin = recorded;
                 }
             }
@@ -65,11 +66,10 @@ public class ScopeInactivityArchiveGuard {
         if (!teams.equals(currentTeams) || !users.equals(relatedUsers(scope, scopeId, teams, " FOR SHARE"))) {
             throw new IllegalStateException("休止判定中に在籍または加盟が変わりました");
         }
-        LocalDateTime effectiveLogin = latestLogin == null ? NO_LOGIN : latestLogin;
-        // JDBC で直接読む last_login_at は UTC 格納値。業務境界の JST 壁時計をそろえる。
-        LocalDateTime storedCutoff = cutoff.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE)
-                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        return effectiveLogin.isBefore(storedCutoff)
+        // JDBC で直接読む last_login_at は UTC 格納値。業務境界と同じ JST の壁時計にそろえる。
+        LocalDateTime loginInJapan = latestLogin == null ? null : latestLogin.atOffset(ZoneOffset.UTC)
+                .atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime();
+        return ScopeInactivityArchiveWindow.isInactive(loginInJapan, cutoff)
                 && (scope == ScopeType.TEAM || !payments.hasValidPayment(scopeId, paymentDate));
     }
 

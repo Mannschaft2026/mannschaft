@@ -2,12 +2,23 @@ package com.mannschaft.app.admin.batch;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.organization.OrgErrorCode;
+import com.mannschaft.app.payment.PaymentItemType;
+import com.mannschaft.app.payment.PaymentMethod;
+import com.mannschaft.app.payment.PaymentStatus;
+import com.mannschaft.app.payment.entity.MemberPaymentEntity;
+import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.team.TeamErrorCode;
+import com.mannschaft.app.team.service.OrgTeamApplicationReviewCommandService;
+import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -16,8 +27,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,9 +62,14 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
     @Autowired private UserRepository users;
     @Autowired private ScopeInactivityArchiveWorker worker;
     @Autowired private ScopeInactivityArchiveCandidateReader candidates;
+    @Autowired private OrgTeamApplicationReviewCommandService affiliations;
+    @Autowired private TeamService teamService;
     private Long teamId;
     private Long secondTeamId;
     private Long userId;
+    private Long organizationId;
+    private Long paymentId;
+    private Long paymentItemId;
     private final List<FixtureIndex> installedIndexes = new ArrayList<>();
 
     @BeforeAll
@@ -83,7 +101,22 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void removeOwnFixtures() {
+        if (organizationId != null) {
+            jdbc.update("DELETE FROM team_notification_outbox WHERE organization_id = ?", organizationId);
+            jdbc.update("""
+                    DELETE FROM notification_fanout_job_messages WHERE job_id IN
+                    (SELECT id FROM notification_fanout_jobs WHERE organization_id = ?)
+                    """, organizationId);
+            jdbc.update("DELETE FROM notification_fanout_jobs WHERE organization_id = ?", organizationId);
+            jdbc.update("DELETE FROM team_org_memberships WHERE organization_id = ?", organizationId);
+            jdbc.update("DELETE FROM audit_logs WHERE organization_id = ?", organizationId);
+        }
+        if (paymentId != null) {
+            jdbc.update("DELETE FROM member_payments WHERE id = ?", paymentId);
+            jdbc.update("DELETE FROM payment_items WHERE id = ?", paymentItemId);
+        }
         if (userId != null) {
+            jdbc.update("DELETE FROM notifications WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM memberships WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
@@ -94,9 +127,15 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
         if (secondTeamId != null) {
             jdbc.update("DELETE FROM teams WHERE id = ?", secondTeamId);
         }
+        if (organizationId != null) {
+            jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
+        }
         userId = null;
         teamId = null;
         secondTeamId = null;
+        organizationId = null;
+        paymentId = null;
+        paymentItemId = null;
     }
 
     @Test
@@ -191,6 +230,84 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    void paymentCommitsFirstAndProtectsOrganization() throws Exception {
+        insertPendingPayment();
+        var archive = runWriterFirst("member_payments", this::completePayment, this::archiveOrganization);
+        assertThat(archive.get(15, TimeUnit.SECONDS)).isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
+        assertThat(organizationOpen()).isTrue();
+    }
+
+    @Test
+    void archiveCommitsBeforeCompetingPayment() throws Exception {
+        insertPendingPayment();
+        var payment = runArchiveFirst("ORGANIZATION_ARCHIVED", "organization_id", organizationId,
+                "member_payments", this::archiveOrganization, () -> {
+                    new TransactionTemplate(transactions).executeWithoutResult(status -> completePayment());
+                    return jdbc.queryForObject("SELECT status FROM member_payments WHERE id = ?", String.class, paymentId);
+                });
+        assertThat(payment.get(15, TimeUnit.SECONDS)).isEqualTo("PAID");
+        assertThat(organizationOpen()).isFalse();
+    }
+
+    @Test
+    void approvalCommitsFirstAndNewActiveTeamProtectsOrganizationOnRetry() throws Exception {
+        long affiliationId = insertPendingAffiliation();
+        var archive = runWriterFirst("organizations", () -> approve(affiliationId), this::archiveOrganization);
+        assertThatThrownBy(() -> archive.get(15, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .hasRootCauseMessage("休止判定中に在籍または加盟が変わりました");
+        assertThat(archiveOrganization()).isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
+        assertThat(organizationOpen()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM team_org_memberships WHERE id = ?", String.class, affiliationId))
+                .isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void archiveCommitsFirstAndCompetingApprovalCannotMakeAffiliationActive() throws Exception {
+        long affiliationId = insertPendingAffiliation();
+        var approval = runArchiveFirst("ORGANIZATION_ARCHIVED", "organization_id", organizationId,
+                "organizations", this::archiveOrganization, () -> {
+                    approve(affiliationId);
+                    return true;
+                });
+        assertThatThrownBy(() -> approval.get(15, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .cause().isInstanceOfSatisfying(BusinessException.class, failure ->
+                        assertThat(failure.getErrorCode()).isIn(OrgErrorCode.ORG_003, TeamErrorCode.TEAM_070));
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM team_org_memberships WHERE id = ? AND status = 'ACTIVE'", Long.class, affiliationId))
+                .isZero();
+        assertThat(organizationOpen()).isFalse();
+    }
+
+    @Test
+    void manualArchiveCommitsFirstAndWorkerDoesNotArchiveAgain() throws Exception {
+        teamId = insertTeam();
+        long before = generation();
+        var archive = runWriterFirst("teams", () -> teamService.archiveTeam(teamId), this::archiveTeam);
+        assertThat(archive.get(15, TimeUnit.SECONDS)).isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
+        assertThat(generation()).isEqualTo(before + 1);
+        assertThat(teamArchiveAuditCount()).isZero();
+    }
+
+    @Test
+    void workerCommitsFirstAndManualArchiveDoesNotAdvanceGenerationAgain() throws Exception {
+        teamId = insertTeam();
+        long before = generation();
+        var manualArchive = runArchiveFirst("TEAM_ARCHIVED", "team_id", teamId,
+                "teams", this::archiveTeam, () -> {
+                    teamService.archiveTeam(teamId);
+                    return true;
+                });
+        assertThatThrownBy(() -> manualArchive.get(15, TimeUnit.SECONDS))
+                .isInstanceOf(ExecutionException.class)
+                .cause().isInstanceOfSatisfying(BusinessException.class, failure ->
+                        assertThat(failure.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_002));
+        assertThat(generation()).isEqualTo(before + 1);
+        assertThat(teamArchiveAuditCount()).isEqualTo(1);
+    }
+
+    @Test
     void keysetContinuesAfterPriorScopeBecomesIneligible() {
         teamId = insertTeam();
         secondTeamId = insertTeam();
@@ -226,13 +343,17 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
 
     private void insertSupporter() {
         teamId = insertTeam();
+        insertUser();
+        new TransactionTemplate(transactions).executeWithoutResult(status ->
+                MembershipTestHelper.insertMembership(entityManager, userId, ScopeType.TEAM, teamId,
+                        RoleKind.SUPPORTER));
+    }
+
+    private void insertUser() {
         userId = users.saveAndFlush(UserEntity.builder().email(UUID.randomUUID() + "@example.test")
                 .lastName("合成").firstName("試練").displayName("合成試練")
                 .status(UserEntity.UserStatus.ACTIVE).locale("ja").timezone("Asia/Tokyo")
                 .isSearchable(false).build()).getId();
-        new TransactionTemplate(transactions).executeWithoutResult(status ->
-                MembershipTestHelper.insertMembership(entityManager, userId, ScopeType.TEAM, teamId,
-                        RoleKind.SUPPORTER));
     }
 
     private Long insertTeam() {
@@ -240,6 +361,138 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
             String slug = "archive-" + UUID.randomUUID();
             return TeamOrgFixtureHelper.insertTeam(entityManager, slug, slug);
         });
+    }
+
+    private void insertOrganization() {
+        organizationId = new TransactionTemplate(transactions).execute(status -> {
+            String slug = "archive-" + UUID.randomUUID();
+            return TeamOrgFixtureHelper.insertOrganization(entityManager, slug, slug);
+        });
+    }
+
+    private void insertPendingPayment() {
+        insertOrganization();
+        insertUser();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            var item = PaymentItemEntity.builder()
+                    .organizationId(organizationId).name("休止試練").type(PaymentItemType.MONTHLY_FEE)
+                    .amount(new BigDecimal("100.00")).currency("JPY").build();
+            entityManager.persist(item);
+            paymentItemId = item.getId();
+            var payment = MemberPaymentEntity.builder().userId(userId).paymentItemId(paymentItemId)
+                    .amountPaid(new BigDecimal("100.00")).paymentMethod(PaymentMethod.STRIPE)
+                    .status(PaymentStatus.PENDING).validFrom(PAYMENT_DATE.minusMonths(1))
+                    .validUntil(PAYMENT_DATE).build();
+            entityManager.persist(payment);
+            paymentId = payment.getId();
+        });
+    }
+
+    private void completePayment() {
+        var payment = entityManager.find(MemberPaymentEntity.class, paymentId);
+        payment.markAsPaid("pi_archive_" + UUID.randomUUID(), payment.getAmountPaid(),
+                PAYMENT_DATE.minusMonths(1), PAYMENT_DATE, null);
+        entityManager.flush();
+    }
+
+    private long insertPendingAffiliation() {
+        insertOrganization();
+        insertSupporter();
+        setLoginWithHibernate(CUTOFF);
+        jdbc.update("""
+                INSERT INTO team_org_memberships
+                    (team_id, organization_id, status, direction, invited_at, created_at, invited_by)
+                VALUES (?, ?, 'PENDING', 'TEAM_APPLY', UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)
+                """, teamId, organizationId, userId);
+        return jdbc.queryForObject("SELECT id FROM team_org_memberships WHERE team_id = ? AND organization_id = ?",
+                Long.class, teamId, organizationId);
+    }
+
+    private void approve(long affiliationId) {
+        affiliations.approve(organizationId, teamId, affiliationId, userId, false, null);
+    }
+
+    private ScopeInactivityArchiveWorker.Outcome archiveOrganization() {
+        return worker.archive(ScopeType.ORGANIZATION, organizationId, CUTOFF, PAYMENT_DATE);
+    }
+
+    private ScopeInactivityArchiveWorker.Outcome archiveTeam() {
+        return worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE);
+    }
+
+    private boolean organizationOpen() {
+        return jdbc.queryForObject("SELECT archived_at IS NULL FROM organizations WHERE id = ?",
+                Boolean.class, organizationId);
+    }
+
+    private long teamArchiveAuditCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE event_type = 'TEAM_ARCHIVED' AND team_id = ?",
+                Long.class, teamId);
+    }
+
+    private <T> CompletableFuture<T> runWriterFirst(String table, Runnable write, Supplier<T> competitor)
+            throws InterruptedException {
+        var threads = Executors.newSingleThreadExecutor();
+        var result = new CompletableFuture<T>();
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                long writer = jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                write.run();
+                threads.submit(() -> complete(result, competitor));
+                waitForBlockedConnection(table, writer);
+            });
+            return result;
+        } finally {
+            threads.shutdown();
+            assertThat(threads.awaitTermination(20, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    /** Ensures the worker holds all decision locks before the second transaction starts. */
+    private <T> CompletableFuture<T> runArchiveFirst(String auditEvent, String scopeColumn, long scopeId,
+            String table, Supplier<ScopeInactivityArchiveWorker.Outcome> archive, Supplier<T> competitor)
+            throws Exception {
+        secondTeamId = insertTeam();
+        String trigger = "archive_order_trial_" + secondTeamId;
+        jdbc.execute("CREATE TRIGGER " + trigger + " BEFORE INSERT ON audit_logs FOR EACH ROW "
+                + "BEGIN DECLARE locked_id BIGINT; "
+                + "IF NEW." + scopeColumn + " = " + scopeId + " AND NEW.event_type = '" + auditEvent + "' THEN "
+                + "SELECT id INTO locked_id FROM teams WHERE id = " + secondTeamId + " FOR SHARE; END IF; END");
+        var threads = Executors.newFixedThreadPool(2);
+        var archived = new CompletableFuture<ScopeInactivityArchiveWorker.Outcome>();
+        var result = new CompletableFuture<T>();
+        try {
+            new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                long coordinator = jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                jdbc.queryForObject("SELECT id FROM teams WHERE id = ? FOR UPDATE", Long.class, secondTeamId);
+                threads.submit(() -> complete(archived, archive));
+                long owner = waitForBlockedConnection("teams", coordinator);
+                threads.submit(() -> complete(result, competitor));
+                waitForBlockedConnection(table, owner);
+            });
+            assertThat(archived.get(15, TimeUnit.SECONDS)).isEqualTo(ScopeInactivityArchiveWorker.Outcome.ARCHIVED);
+            return result;
+        } finally {
+            threads.shutdown();
+            try {
+                assertThat(threads.awaitTermination(20, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                jdbc.execute("DROP TRIGGER " + trigger);
+            }
+        }
+    }
+
+    private <T> void complete(CompletableFuture<T> result, Supplier<T> operation) {
+        try {
+            result.complete(operation.get());
+        } catch (RuntimeException error) {
+            result.completeExceptionally(error);
+        }
+    }
+
+    private long waitForBlockedConnection(String table, long blocker) {
+        return await().atMost(Duration.ofSeconds(15))
+                .until(() -> blockedConnection(table, blocker), java.util.Objects::nonNull);
     }
 
     private void setLoginWithHibernate(LocalDateTime login) {

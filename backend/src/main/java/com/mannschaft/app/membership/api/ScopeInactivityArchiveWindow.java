@@ -1,12 +1,14 @@
-package com.mannschaft.app.admin.batch;
+package com.mannschaft.app.membership.api;
 
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Objects;
+import org.springframework.modulith.NamedInterface;
 
-/** 非活動判定に使用する JST の業務日と境界。呼び出し元への接続は未実施。 */
+/** 非活動判定に使用する JST の業務日と境界。 */
+@NamedInterface("scope-inactivity-archive")
 public final class ScopeInactivityArchiveWindow {
     private static final LocalDateTime NO_LOGIN = LocalDateTime.of(1970, 1, 1, 0, 0);
     private final LocalDateTime now;
@@ -28,8 +30,8 @@ public final class ScopeInactivityArchiveWindow {
         return now.minusMonths(12);
     }
 
-    public boolean isInactive(LocalDateTime latestLogin) {
+    public static boolean isInactive(LocalDateTime latestLogin, LocalDateTime cutoff) {
         LocalDateTime effectiveLogin = latestLogin == null ? NO_LOGIN : latestLogin;
-        return effectiveLogin.isBefore(cutoff());
+        return effectiveLogin.isBefore(cutoff);
     }
 }

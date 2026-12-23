@@ -2,6 +2,7 @@ package com.mannschaft.app.admin.batch;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.membership.api.ScopeInactivityArchiveWindow;
 import com.mannschaft.app.membership.domain.ScopeType;
 import java.time.Clock;
 import java.util.List;
@@ -32,9 +33,9 @@ public class ScopeInactivityArchiveBatch {
     @BatchEndpoint(name = "scope-inactivity-archive-monthly", description = "非活動スコープを月次で整理する")
     @Scheduled(cron = "0 0 3 1 * *", zone = "Asia/Tokyo")
     @SchedulerLock(name = "scope_inactivity_archive_monthly", lockAtMostFor = "PT12H")
-    public void run() {
+    public Integer run() {
         var window = ScopeInactivityArchiveWindow.from(clock);
-        runPhases(reader::upperBound, reader::findAfter,
+        return runPhases(reader::upperBound, reader::findAfter,
                 (type, id) -> worker.archive(type, id, window.cutoff(), window.businessDate()));
     }
 
@@ -45,7 +46,7 @@ public class ScopeInactivityArchiveBatch {
     @FunctionalInterface
     interface Candidate { ScopeInactivityArchiveWorker.Outcome apply(ScopeType type, long id); }
 
-    static void runPhases(UpperBound upperBound, PageReader reader, Candidate candidate) {
+    static int runPhases(UpperBound upperBound, PageReader reader, Candidate candidate) {
         Summary teams = process(ScopeType.TEAM, upperBound, reader, candidate);
         if (teams.failed() > 0) {
             throw new IllegalStateException("チームのアーカイブに失敗したため組織処理を中止しました");
@@ -54,6 +55,7 @@ public class ScopeInactivityArchiveBatch {
         if (organizations.failed() > 0) {
             throw new IllegalStateException("組織のアーカイブに失敗しました");
         }
+        return teams.archived() + organizations.archived();
     }
 
     private static Summary process(ScopeType type, UpperBound upperBound, PageReader reader, Candidate candidate) {

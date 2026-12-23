@@ -2,12 +2,14 @@ package com.mannschaft.app.payment.api;
 
 import java.time.LocalDate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 組織休止の確定取引で、有効な支払いがあれば組織を保護する。 */
 @Component
+@NamedInterface("scope-inactivity-archive")
 public class OrganizationArchivePaymentCheck {
     private final JdbcTemplate jdbc;
 
