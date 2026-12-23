@@ -62,6 +62,7 @@ updates:
   - **経緯**: 2026-05-26 の初回スキャンでは high 11 件（moderate 14・low 1・total 26）が存在したため、段階導入方針に従い当初は警告のみ（`continue-on-error: true`）で導入した。その後 Nuxt 系の更新で high が全て解消され、2026-06-02 に `continue-on-error` を削除してブロッキング化した
   - **現状（2026-06-13）**: high/critical のみならず moderate も含め `npm audit` は **0 件**。`--audit-level` を `critical` 等へ安易に緩めて症状を隠すことは引き続き禁止
 - 既知の誤検知・修正不可能な transitive 依存は `package.json` の `overrides` で管理し、理由をコメントで残す（audit の個別除外は現在ゼロ。§4.3）
+- **overrides: svgo 配下の css-select / css-what（2026-12-22、CMP-261223-0714）**: 経路 nuxt → @nuxt/vite-builder → cssnano → cssnano-preset-default → postcss-svgo → svgo@4.1.0 → css-select@6.0.0 → domutils@3.2.2 に domutils の high advisory（GHSA-42h4-gpjh-8xhf / qx47-vpjg-465w / f3vc-4w2g-4762 / 5pwf-qwq7-cwxj / pvqx-4ghw-x6gp / 67qx-9g9r-35qr、範囲 <=4.0.2）と css-what（<8.1.0）の moderate が公開された。domutils 4.x は domhandler 6 を要求し css-select 6 の宣言範囲（domutils ^3.2.2）の外のため、`overrides` の `svgo` 配下で css-select を ^7.0.0（domutils ^4.0.2・css-what ^8 を宣言）、css-what を ^8.1.0 に上げ、domutils 4.1.2 を解決させた。svgo 本体は 4.1.0 のまま（ビルド時の CSS 圧縮のみで使用）。免除（`EXEMPT_ADVISORY_URLS`）は追加していない。上流の svgo が css-select 7 に追従したら本 override を撤去する。
 - Dependabot と役割が重複するが、audit は「（脆弱性解消後は）CI を落とす門番」、Dependabot は「更新 PR の自動生成」と位置づけ、両輪で運用する
 
 ### 4.1. 初回スキャン結果（2026-05-26）→ 全件解消済み（2026-06-13）
