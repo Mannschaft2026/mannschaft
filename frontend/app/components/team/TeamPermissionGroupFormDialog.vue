@@ -169,6 +169,23 @@ const chartRoleNotice = computed(() =>
   targetRole.value === 'MEMBER'
   && catalog.value.some(i => i.name === 'MANAGE_CHARTS' && selected.value.has(i.id)))
 
+/** 担当スタッフの権限（SERVE_AS_STAFF。CMP-261216-1048）を選んでいるか。 */
+const staffSelected = computed(() =>
+  catalog.value.some(i => i.name === 'SERVE_AS_STAFF' && selected.value.has(i.id)))
+
+/**
+ * 対象ロールがメンバーのグループ（CMP-261216-1048）。BE の実効権限の規則では、メンバーに一致するグループが 1 つでもあると
+ * メンバーの既定の権限ではなくグループの権限だけが効く（既存仕様）。権限を 1 つだけ渡すつもりで既定の権限を失わないよう注記する。
+ */
+const memberGroupNotice = computed(() => targetRole.value === 'MEMBER')
+
+/** 担当スタッフの権限を副管理者向けのグループに含めたとき。副管理者は権限が無くても担当者になれる（保存は止めない）。 */
+const staffDeputyNotice = computed(() =>
+  props.scopeType !== 'organization' && targetRole.value === 'DEPUTY_ADMIN' && staffSelected.value)
+
+/** 担当スタッフの権限を組織のグループに含めたとき。担当者の判定はチームの権限グループだけを見る（保存は止めない）。 */
+const staffOrgNotice = computed(() => props.scopeType === 'organization' && staffSelected.value)
+
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
@@ -307,6 +324,18 @@ async function save() {
 
         <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
           {{ t('teamAffiliations.group_form.chart_role_notice') }}
+        </Message>
+
+        <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
+          {{ t('teamAffiliations.group_form.member_group_notice') }}
+        </Message>
+
+        <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">
+          {{ t('teamAffiliations.group_form.staff_deputy_notice') }}
+        </Message>
+
+        <Message v-if="staffOrgNotice" severity="warn" data-testid="pf-staff-org-notice">
+          {{ t('teamAffiliations.group_form.staff_org_notice') }}
         </Message>
 
         <Message v-if="lockedByAdminOnly" severity="warn" data-testid="pf-admin-only-locked">

@@ -137,7 +137,10 @@
       "retained_notice": "当前未提供的功能的权限会保留在此权限组中，暂时无法移除。功能开始提供后即可移除。",
       "retained_role_reason": "此权限组包含当前未提供的功能的权限，暂时无法更改目标角色",
       "shift_role_notice": "“管理排班”是面向副管理员的权限。即使加入目标角色为成员的权限组，也无法管理排班，仅在副管理员的权限组中有效。",
-      "chart_role_notice": "“管理病历”是面向副管理员的权限。即使加入目标角色为成员的权限组，也无法处理病历，仅在副管理员的权限组中有效。"
+      "chart_role_notice": "“管理病历”是面向副管理员的权限。即使加入目标角色为成员的权限组，也无法处理病历，仅在副管理员的权限组中有效。",
+      "member_group_notice": "为成员分配面向成员的权限组后，该成员将不再拥有成员的默认权限，只拥有所分配权限组的权限。如仍需默认权限（如管理日程、文件、帖子等），请将其加入此权限组。",
+      "staff_deputy_notice": "副管理员即使没有此权限也可被指定为负责人员。",
+      "staff_org_notice": "负责人员权限仅在团队的权限组中有效。"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "变更成员角色",
@@ -161,6 +164,7 @@
       "MANAGE_PARKING": "管理停车场",
       "MANAGE_SHIFTS": "管理排班",
       "MANAGE_CHARTS": "管理病历",
+      "SERVE_AS_STAFF": "可被指定为负责人员",
       "RECEIPT_MANAGE": "管理收据",
       "MANAGE_SURVEYS": "管理问卷和投票",
       "MANAGE_TEAM_BILLING": "管理团队的费用和合同",
