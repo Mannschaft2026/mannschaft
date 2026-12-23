@@ -60,7 +60,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * CMP-261223-1446 試練（実 DB・実 JWT・実 Security フィルタ）: ファイル共有の閲覧で、在籍行（memberships）が無く
+ * CMP-261223-1725 試練（実 DB・実 JWT・実 Security フィルタ）: ファイル共有の閲覧で、在籍行（memberships）が無く
  * user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者を在籍判定で落とさない。
  *
  * <p>受け入れ条件（軍議 gungi-1446 の AC・Codex 軍議検分の反映・マスター裁定 2026-12-23）:</p>
@@ -85,7 +85,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @Isolated
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261223-1446 ファイル共有の閲覧: user_roles だけの管理者を在籍判定で落とさない（非公開チームの元管理者は部外者と同一）")
+@DisplayName("CMP-261223-1725 ファイル共有の閲覧: user_roles だけの管理者を在籍判定で落とさない（非公開チームの元管理者は部外者と同一）")
 class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     private static final String FILE_NOT_FOUND = "404 FILE_SHARING_002";
@@ -874,8 +874,8 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("openScopes")
-    @DisplayName("Q3 回帰 スコープ ID 起点の一覧（/files/folders?scope_type&scope_id・/teams/{id}/folders・/organizations/{id}/folders）は"
-            + "ロールだけの管理者に開かず、佐藤さんと同じ拒否")
+    @DisplayName("Q3 回帰 スコープ ID 起点の一覧（/files/folders?scope_type&scope_id・/teams/{id}/folders・/organizations/{id}/folders）と"
+            + "チーム指定の入口（/teams/{id}/folders/{folderId}・/children）は、ロールだけの管理者に開かず佐藤さんと同じ拒否")
     void q3_scopeIdListsStayClosed(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
         List<Supplier<MockHttpServletRequestBuilder>> requests = new ArrayList<>();
@@ -884,6 +884,11 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
         requests.add(() -> scope == Scope.ORGANIZATION
                 ? get("/api/v1/organizations/{id}/folders", w.scopeId())
                 : get("/api/v1/teams/{id}/folders", w.scopeId()));
+        if (scope == Scope.PUBLIC_TEAM) {
+            // チームを指定する入口の系統（SharedFolderService#checkFolderViewAccess）も開かない（本陣裁定 2）
+            requests.add(() -> get("/api/v1/teams/{id}/folders/{folderId}", w.scopeId(), w.folderId()));
+            requests.add(() -> get("/api/v1/teams/{id}/folders/{folderId}/children", w.scopeId(), w.folderId()));
+        }
         SoftAssertions soft = new SoftAssertions();
         for (Supplier<MockHttpServletRequestBuilder> request : requests) {
             soft.assertThat(outcome(http(request.get(), w.memberAdmin()))).as("前提: 在籍ありの管理者").isEqualTo("200");
