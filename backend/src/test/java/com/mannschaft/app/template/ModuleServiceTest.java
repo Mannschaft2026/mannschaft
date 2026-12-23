@@ -805,7 +805,7 @@ class ModuleServiceTest {
         private void givenTemplate(Long... moduleIds) {
             given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(TeamTemplateEntity.builder()
                     .name("テスト").slug("test").isActive(true).build()));
-            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(java.util.Arrays.stream(moduleIds)
+            given(templateModuleRepository.findByTemplateIdOrderByIdAsc(TEMPLATE_ID)).willReturn(java.util.Arrays.stream(moduleIds)
                     .<TemplateModuleEntity>map(id -> TemplateModuleEntity.builder().templateId(TEMPLATE_ID).moduleId(id).build())
                     .toList());
         }

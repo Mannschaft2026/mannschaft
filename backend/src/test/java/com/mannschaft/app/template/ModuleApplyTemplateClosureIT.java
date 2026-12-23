@@ -269,8 +269,25 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
         Long broken = newModule("contact", false, Integer.MAX_VALUE);
         Long templateId = newTemplate(gallery, broken);
 
-        assertThatThrownBy(() -> moduleService.applyTemplate(teamId, templateId, ACTOR)).isNotNull();
-        assertThat(rows(teamId)).as("先に保存した gallery も残らない").isEmpty();
+        // 構成は登録順（id 昇順）に挿入するので、gallery の行が先に INSERT され、次の broken の INSERT が DB で失敗する。
+        org.hibernate.stat.Statistics stats = em.getEntityManagerFactory()
+                .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean originallyEnabled = stats.isStatisticsEnabled();
+        long insertedBeforeFailure;
+        try {
+            stats.setStatisticsEnabled(true);
+            stats.clear();
+            assertThatThrownBy(() -> moduleService.applyTemplate(teamId, templateId, ACTOR))
+                    .as("業務例外（BusinessException）ではなく、INSERT の DB 例外で失敗する")
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class)
+                    .isNotInstanceOf(BusinessException.class)
+                    .hasRootCauseInstanceOf(java.sql.SQLException.class);
+            insertedBeforeFailure = stats.getEntityInsertCount();
+        } finally {
+            stats.setStatisticsEnabled(originallyEnabled);
+        }
+        assertThat(insertedBeforeFailure).as("失敗の前に gallery の 1 行だけが挿入されていた").isEqualTo(1);
+        assertThat(rows(teamId)).as("先に挿入した gallery も取り消され、1 行も残らない").isEmpty();
     }
 
     // ── 並行 ──
@@ -376,8 +393,9 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
             List<String> outcomes = race(
                     () -> moduleService.applyTemplate(teamId, templateId, ACTOR),
                     () -> moduleService.toggleTeamModule(teamId, new ToggleModuleRequest(single, true), ACTOR));
-            assertThat(countedEnabled(teamId)).as("round " + round + " " + outcomes).isLessThanOrEqualTo(10);
-            assertThat(outcomes).as("片方は上限で拒否される").contains("TMPL_003");
+            // 適用が先なら 8＋2＝10 で切替が TMPL_003、切替が先なら 8＋1＝9 で適用（9＋2＞10）が TMPL_003。
+            assertThat(countedEnabled(teamId)).as("round " + round + " " + outcomes).isIn(9L, 10L);
+            assertThat(outcomes).as("round " + round).containsExactlyInAnyOrder("OK", "TMPL_003");
         }
     }
 

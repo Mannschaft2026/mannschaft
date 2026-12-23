@@ -458,7 +458,8 @@ public class ModuleService {
         Set<Long> existing = teamRows.stream()
                 .map(TeamEnabledModuleEntity::getModuleId)
                 .collect(Collectors.toSet());
-        List<Long> moduleIds = templateModuleRepository.findByTemplateId(templateId).stream()
+        // 構成の登録順（id 昇順）。候補と挿入の順を一意にする。
+        List<Long> moduleIds = templateModuleRepository.findByTemplateIdOrderByIdAsc(templateId).stream()
                 .map(TemplateModuleEntity::getModuleId)
                 .filter(id -> !existing.contains(id))
                 .distinct()

@@ -13,6 +13,9 @@ public interface TemplateModuleRepository extends JpaRepository<TemplateModuleEn
 
     List<TemplateModuleEntity> findByTemplateId(Long templateId);
 
+    /** テンプレートの構成を登録順（id 昇順）で読む（陣 A4-7 T1。テンプレート適用の候補と挿入の順を一意に決める）。 */
+    List<TemplateModuleEntity> findByTemplateIdOrderByIdAsc(Long templateId);
+
     /**
      * 複数テンプレートの構成を 1 回で取得する（テンプレート一覧の N+1 回避。陣 A4-7 T1）。
      *
