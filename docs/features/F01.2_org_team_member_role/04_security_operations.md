@@ -98,9 +98,7 @@ slug は既存 BIGINT 主キーテーブル（`teams` / `organizations`）上の
   | `POST /invite/{token}/join` | 10 req/min | per user | 必要 | トークンのブルートフォース探索を防止 |
   | `POST /teams/{slug}/invite-tokens` | 10 req/hour | per user | 必要 | 悪意ある ADMIN による大量トークン生成を防止 |
   | `POST /organizations/{slug}/invite-tokens` | 10 req/hour | per user | 必要 | 同上 |
-  | `POST /teams/{slug}/follow` | 10 req/min | per user | 必要 | フォロー操作の乱用防止 |
-  | `POST /organizations/{slug}/follow` | 10 req/min | per user | 必要 | フォロー操作の乱用防止 |
-  | `GET /teams/{slug}/supporter-entry`・`GET /organizations/{slug}/supporter-entry` と上の 2 本の `POST …/follow`（**共通の 1 枠**） | **30 回／1 時間** | per user | 必要 | 入口の名前の総当たり列挙の抑止（CMP-261010-1128。チーム・組織を合わせて数え、未認証は消費せず 401。`SupporterEntryRateLimitFilter`。docs/security/06 §4.3.1） |
+  | `POST /teams/{slug}/follow`・`POST /organizations/{slug}/follow`（申請）と `GET /teams/{slug}/supporter-entry`・`GET /organizations/{slug}/supporter-entry`（入口）の**共通の 1 枠** | **30 回／1 時間** | per user | 必要 | フォロー（サポーター申請）操作の乱用防止と、入口の名前の総当たり列挙の抑止（CMP-261010-1128 御裁可 E1。チーム・組織・入口 GET・申請 POST を合わせて数え、未認証は消費せず 401。`DELETE …/follow`・`GET …/follow/status` は対象外。`SupporterEntryRateLimitFilter`。docs/security/06 §4.3.1）。以前この表にあった `POST …/follow` の 10 req/min は実装されておらず、この共通枠に統合した（二重の制限は設けない） |
   | `PATCH /organizations/{slug}/profile` | 10 req/min | per user | 必要 | プロフィール連続更新の乱用防止（`PATCH /teams/{slug}/profile` も同じ制限）|
   | `POST/PATCH/DELETE/PUT /organizations/{slug}/officers` 系 | 30 req/min | per user | 必要 | 役員 CRUD の乱用防止（`/teams/{slug}/officers` 系も同じ制限）|
   | `POST/PATCH/DELETE/PUT /organizations/{slug}/custom-fields` 系 | 30 req/min | per user | 必要 | カスタムフィールド CRUD の乱用防止 |

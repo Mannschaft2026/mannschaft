@@ -165,6 +165,54 @@ class RestrictedScopeSupporterInviteIT extends RestrictedSupporterItSupport {
         assertThat(issue.code()).isEqualTo("TEAM_073");
     }
 
+    // ───────── AC-11 招待の承諾 ─────────
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restricted")
+    @DisplayName("AC-1128-11: SYSTEM_ADMIN 単独が有効な SUPPORTER 招待を承諾すると 403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN。"
+            + "在籍・ロールは不変、招待の使用回数は純増ゼロ（同じ招待は一般利用者がそのまま使える）")
+    void SYSTEM_ADMINは招待を承諾できない(Restricted target) throws Exception {
+        restrict(target);
+        Scope scope = target.scope();
+        Long sys = fixture.user(scope, Actor.SYSTEM_ADMIN);
+        String token = issueInvite(scope, "SUPPORTER");
+        updateInvite(token, "max_uses = 1");
+        assertThat(previewInvite(token, newUser()).data().path("valid").asBoolean())
+                .as("前提: 承諾の時点で招待は有効").isTrue();
+
+        List<String> kindsBefore = activeRoleKinds(scope, sys);
+        long allMembershipsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ?",
+                Long.class, sys);
+        List<String> rolesBefore = jdbc.queryForList("SELECT CONCAT(r.name, '@', COALESCE(ur.team_id, '-'), '/', "
+                + "COALESCE(ur.organization_id, '-')) FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                + "WHERE ur.user_id = ? ORDER BY 1", String.class, sys);
+        Long usedBefore = inviteUsedCount(token);
+
+        Resp join = joinInvite(token, sys);
+        assertThat(join.status()).as("%s", join).isEqualTo(403);
+        assertThat(join.code()).isEqualTo("MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN");
+
+        assertThat(activeRoleKinds(scope, sys)).as("在籍は不変").isEqualTo(kindsBefore).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM memberships WHERE user_id = ?", Long.class, sys))
+                .as("どのスコープにも在籍行を作らない").isEqualTo(allMembershipsBefore);
+        assertThat(jdbc.queryForList("SELECT CONCAT(r.name, '@', COALESCE(ur.team_id, '-'), '/', "
+                + "COALESCE(ur.organization_id, '-')) FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
+                + "WHERE ur.user_id = ? ORDER BY 1", String.class, sys)).as("ロールは不変").isEqualTo(rolesBefore);
+        assertThat(inviteUsedCount(token)).as("使用回数の純増ゼロ").isEqualTo(usedBefore);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM invite_token_claims c JOIN invite_tokens t "
+                + "ON t.id = c.token_id WHERE c.user_id = ? AND c.status <> 'RELEASED'", Long.class, sys))
+                .as("確保（CLAIMED・GRANTED）を残さない").isZero();
+        assertThat(allApplications(scope, sys)).isZero();
+        assertThat(detailAs(scope, sys).json()).as("詳細は部外者と同一の拒否のまま")
+                .isEqualTo(detailAs(scope, fixture.user(scope, Actor.OUTSIDER)).json());
+
+        Long general = newUser();
+        Resp generalJoin = joinInvite(token, general);
+        assertThat(generalJoin.status()).as("上限 1 の招待が消費されていない %s", generalJoin).isEqualTo(200);
+        assertThat(activeSupporterMemberships(scope, general)).isEqualTo(1);
+        assertThat(inviteUsedCount(token)).isEqualTo(usedBefore + 1);
+    }
+
     // ───────── AC-27 ─────────
 
     @ParameterizedTest(name = "{0}")

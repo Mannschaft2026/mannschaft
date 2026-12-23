@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -394,27 +396,157 @@ class RestrictedScopeSupporterApplicationIT extends RestrictedSupporterItSupport
         assertThat(count(sqls, " supporter_settings")).as("設定の取得: %s", sqls).isEqualTo(restrictedPath ? 0 : 1);
     }
 
+    /** 申請者の投影（取引の外。{@code (id, user_id)} だけを読む）。 */
+    private static boolean isProjection(String sql) {
+        return sql.startsWith("select") && sql.contains(" from supporter_applications") && !sql.contains("for update");
+    }
+
+    /** 申請行のロック読み（IN の 1 本）。 */
+    private static boolean isApplicationLock(String sql) {
+        return sql.startsWith("select") && sql.contains(" from supporter_applications") && sql.contains("for update");
+    }
+
+    /** users 行のロック（承認前は申請者全員を ID 順の IN 1 本、join の中は 1 人ずつ）。 */
+    private static boolean isUsersLock(String sql) {
+        return sql.startsWith("select") && sql.contains(" from users ") && sql.contains("for update");
+    }
+
+    private static boolean isBlockLookup(String sql, Scope scope) {
+        return sql.contains(scope == Scope.TEAM ? " from team_blocks " : " from organization_blocks ");
+    }
+
+    /** 在籍の一括判定（{@code MembershipService#findActiveRoleKinds}。申請者全員を IN の 1 本で読む）。 */
+    private static boolean isBulkMembershipLookup(String sql) {
+        return sql.startsWith("select") && sql.contains(" from memberships ") && sql.contains("user_id in (");
+    }
+
+    /** IN の並びの長さ（件数）を畳んで、件数の違う要求の SQL を比べられるようにする。 */
+    private static String normalizeInList(String sql) {
+        return sql.replaceAll("in \\((\\?,)*\\?\\)", "in (?)");
+    }
+
+    /**
+     * 承認の SQL を「承認前の一括判定（在籍の一括判定まで）」と「その後（既存の {@code join} のループと書き込み）」に分ける。
+     * 在籍の一括判定がちょうど 1 本あることもここで確かめる。
+     */
+    private static List<List<String>> splitAtBulkMembershipLookup(List<String> sqls) {
+        List<Integer> at = new ArrayList<>();
+        for (int i = 0; i < sqls.size(); i++) {
+            if (isBulkMembershipLookup(sqls.get(i))) {
+                at.add(i);
+            }
+        }
+        assertThat(at).as("在籍の一括判定はちょうど 1 本: %s", sqls).hasSize(1);
+        return List.of(sqls.subList(0, at.get(0) + 1), sqls.subList(at.get(0) + 1, sqls.size()));
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(Scope.class)
-    @DisplayName("AC-1128-29: 承認・一括承認は、申請のロック読み 1 本（件数に比例しない）、ブロック 1 本、在籍の判定 1 本（一括も IN の 1 本）")
+    @DisplayName("AC-1128-29: 承認・一括承認は、投影 1 本・承認前の users のロック 1 本（join の中の取り直しを合わせて 1 + 件数）・"
+            + "申請のロック読み 1 本・ブロック 1 本・在籍の一括判定 1 本。"
+            + "承認前の一括判定は件数（2・4 件）で本数も形も変わらず、件数に比例するのは既存の join のループだけ")
     void 承認のSQL本数(Scope scope) throws Exception {
-        Long a = newUser();
-        Long b = newUser();
-        Long c = newUser();
-        Long single = insertPending(scope, a);
-        List<Long> bulk = List.of(insertPending(scope, b), insertPending(scope, c));
-        String blocks = scope == Scope.TEAM ? " team_blocks" : " organization_blocks";
-        for (List<String> sqls : List.of(capture(() -> assertThat(approve(scope, single).status()).isEqualTo(204)),
-                capture(() -> assertThat(bulkApprove(scope, bulk).status()).isEqualTo(204)))) {
-            assertThat(sqls.stream().filter(s -> s.contains(" supporter_applications") && s.contains("for update")).count())
+        Long single = insertPending(scope, newUser());
+        List<Long> bulk2 = List.of(insertPending(scope, newUser()), insertPending(scope, newUser()));
+        List<Long> bulk4 = List.of(insertPending(scope, newUser()), insertPending(scope, newUser()),
+                insertPending(scope, newUser()), insertPending(scope, newUser()));
+        List<String> singleSqls = capture(() -> assertThat(approve(scope, single).status()).isEqualTo(204));
+        List<String> bulk2Sqls = capture(() -> assertThat(bulkApprove(scope, bulk2).status()).isEqualTo(204));
+        List<String> bulk4Sqls = capture(() -> assertThat(bulkApprove(scope, bulk4).status()).isEqualTo(204));
+
+        List<List<String>> befores = new ArrayList<>();
+        List<Integer> applicantCounts = List.of(1, bulk2.size(), bulk4.size());
+        List<List<String>> all = List.of(singleSqls, bulk2Sqls, bulk4Sqls);
+        for (int k = 0; k < all.size(); k++) {
+            List<String> sqls = all.get(k);
+            int applicants = applicantCounts.get(k);
+            List<List<String>> parts = splitAtBulkMembershipLookup(sqls);
+            List<String> before = parts.get(0);
+            List<String> after = parts.get(1);
+            assertThat(before.stream().filter(RestrictedScopeSupporterApplicationIT::isProjection).count())
+                    .as("投影の取得: %s", sqls).isEqualTo(1);
+            assertThat(before.stream().filter(RestrictedScopeSupporterApplicationIT::isUsersLock).count())
+                    .as("users のロック（ID 順の IN 1 本）: %s", sqls).isEqualTo(1);
+            assertThat(before.stream().filter(RestrictedScopeSupporterApplicationIT::isApplicationLock).count())
                     .as("申請のロック読み: %s", sqls).isEqualTo(1);
+            assertThat(before.stream().filter(s -> isBlockLookup(s, scope)).count())
+                    .as("ブロックの照会: %s", sqls).isEqualTo(1);
+            assertThat(before.stream().filter(s -> s.contains(" from memberships ")).count())
+                    .as("承認前の在籍の読みは一括判定の 1 本だけ: %s", sqls).isEqualTo(1);
+            assertThat(after).as("join のループと書き込みは投影・申請のロック・ブロック・在籍の一括判定を繰り返さない")
+                    .noneMatch(s -> isProjection(s) || isApplicationLock(s) || isBlockLookup(s, scope)
+                            || isBulkMembershipLookup(s));
+            // 既存の MembershipService#join は 1 人ごとに本人の users 行を取り直す（同じ取引で取得済みのロックの再取得）。
+            // 件数に比例するのはこの join のループだけで、承認前の一括ロック（IN の 1 本）と合わせて 1 + 件数 本に固定する。
+            assertThat(after.stream().filter(RestrictedScopeSupporterApplicationIT::isUsersLock).count())
+                    .as("join のループの users のロックは件数どおり（%d 人）: %s", applicants, sqls).isEqualTo(applicants);
+            assertThat(sqls.stream().filter(RestrictedScopeSupporterApplicationIT::isUsersLock).count())
+                    .as("users のロックの総数は 1 + 件数: %s", sqls).isEqualTo(1 + applicants);
             assertThat(sqls.stream().filter(s -> s.startsWith("select") && s.contains(" supporter_applications")
-                    && !s.contains("for update") && s.contains(" where ") && s.contains(".id=?")).count())
+                    && !s.contains("for update") && s.contains(".id=?")).count())
                     .as("申請の実体を ID で 1 件ずつ読まない（findById の置き換え）: %s", sqls).isZero();
-            assertThat(count(sqls, blocks)).as("ブロックの照会: %s", sqls).isEqualTo(1);
-            assertThat(sqls.stream().filter(s -> s.contains(" users") && s.contains("for update")).count())
-                    .as("users のロック（両スコープとも。ID 順の 1 本）: %s", sqls).isGreaterThanOrEqualTo(1);
+            befores.add(before.stream().map(RestrictedScopeSupporterApplicationIT::normalizeInList).toList());
         }
+        assertThat(befores.get(2)).as("承認前の一括判定は 2 件と 4 件で同じ本数・同じ形（件数に比例しない）")
+                .isEqualTo(befores.get(1));
+        // 後半（join のループと書き込み）は、既存の join 1 件あたりの種類別の本数（下の表）× 件数 ＋ 件数によらない書き込み
+        // （申請の APPROVED への更新。JDBC のバッチで 1 本）に一致する。
+        // 一括の在籍判定の後に申請者ごとの memberships の単件 SELECT などを足すと、ここで種類別の本数がずれて赤になる。
+        Map<String, Long> perJoin = joinStatementsPerApplicant(scope);
+        for (int k = 0; k < all.size(); k++) {
+            int applicants = applicantCounts.get(k);
+            Map<String, Long> expected = new TreeMap<>(Map.of("update supporter_applications", 1L));
+            perJoin.forEach((kind, n) -> expected.merge(kind, n * applicants, Long::sum));
+            assertThat(statementKinds(splitAtBulkMembershipLookup(all.get(k)).get(1)))
+                    .as("join のループ以降の種類別の本数（%d 件 = 1 件あたり %s × %d ＋ 申請の更新 1 本）", applicants, perJoin,
+                            applicants)
+                    .isEqualTo(expected);
+        }
+    }
+
+    /**
+     * 既存の {@code MembershipService#join}（SUPPORTER の入会）が申請者 1 人あたりに発行する SQL の種類別の本数
+     * （2026-12-23 の実測で固定。join を変えたらここを見直す）。種類は「文の種別 + 主の表」。
+     */
+    private static Map<String, Long> joinStatementsPerApplicant(Scope scope) {
+        Map<String, Long> m = new TreeMap<>();
+        m.put("select users", 1L); // 本人の users 行の取り直し（FOR UPDATE）
+        m.put("select memberships", 2L); // 在籍の有無・過去行の確認
+        m.put("insert memberships", 1L);
+        m.put("insert role_permission_cache_generations", 1L);
+        m.put("select role_permission_cache_generations", 1L);
+        if (scope == Scope.TEAM) {
+            m.put("select teams", 3L); // 0159 の判定（FOR SHARE）・slug の解決・人数の更新前のロック
+            m.put("select (subquery)", 1L); // 人数の数え直し
+            m.put("update teams", 1L); // member_count
+        } else {
+            m.put("select organizations", 1L); // slug の解決
+        }
+        return m;
+    }
+
+    private static final java.util.regex.Pattern MAIN_TABLE = java.util.regex.Pattern.compile(
+            "^(select)\\b.*?\\bfrom\\s+(\\(|[a-z_]+)|^(insert)\\s+into\\s+([a-z_]+)|^(update)\\s+([a-z_]+)|^(delete)\\s+from\\s+([a-z_]+)",
+            java.util.regex.Pattern.DOTALL);
+
+    /** SQL を「文の種別 + 主の表」で数える。 */
+    private static Map<String, Long> statementKinds(List<String> sqls) {
+        Map<String, Long> kinds = new TreeMap<>();
+        for (String sql : sqls) {
+            java.util.regex.Matcher m = MAIN_TABLE.matcher(sql.strip());
+            String kind = "other: " + sql;
+            if (m.find()) {
+                for (int g = 1; g < m.groupCount(); g += 2) {
+                    if (m.group(g) != null) {
+                        String table = m.group(g + 1);
+                        kind = m.group(g) + " " + ("(".equals(table) ? "(subquery)" : table);
+                        break;
+                    }
+                }
+            }
+            kinds.merge(kind, 1L, Long::sum);
+        }
+        return kinds;
     }
 
     @ParameterizedTest(name = "{0}")

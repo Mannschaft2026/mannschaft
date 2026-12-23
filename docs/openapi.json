@@ -56347,7 +56347,8 @@
         "tags": [
           "チーム管理"
         ],
-        "summary": "チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）",
+        "summary": "チームサポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）",
+        "description": "PUBLIC のチームは自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status\u003dAPPROVED）、OFF なら PENDING の申請を作る。限定公開（GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE）で受け入れ ON のチームへの申請は、自動承認の設定にかかわらず常に手動承認（status\u003dPENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）",
         "operationId": "followTeam",
         "parameters": [
           {
@@ -56361,7 +56362,7 @@
         ],
         "responses": {
           "201": {
-            "description": "申請/承認成功",
+            "description": "申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING）",
             "content": {
               "*/*": {
                 "schema": {
@@ -56371,21 +56372,47 @@
             }
           },
           "403": {
-            "description": "可視性レベル未満（当該チームを閲覧できない）/ サポーター受け入れが無効",
+            "description": "閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowStatusResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "404": {
-            "description": "チームが存在しない / 論理削除済み",
+            "description": "チームが存在しない / 論理削除済み（TEAM_001）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowStatusResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitExceededResponse"
                 }
               }
             }
@@ -67530,7 +67557,8 @@
         "tags": [
           "組織管理"
         ],
-        "summary": "組織サポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）",
+        "summary": "組織サポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）",
+        "description": "PUBLIC の組織は自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status\u003dAPPROVED）、OFF なら PENDING の申請を作る。限定公開（PRIVATE）で受け入れ ON の組織への申請は、自動承認の設定にかかわらず常に手動承認（status\u003dPENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）",
         "operationId": "followOrganization",
         "parameters": [
           {
@@ -67544,7 +67572,7 @@
         ],
         "responses": {
           "201": {
-            "description": "申請/承認成功",
+            "description": "申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING）",
             "content": {
               "*/*": {
                 "schema": {
@@ -67554,21 +67582,47 @@
             }
           },
           "403": {
-            "description": "可視性レベル未満（当該組織を閲覧できない）/ サポーター受け入れが無効",
+            "description": "閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowStatusResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "404": {
-            "description": "組織が存在しない / 論理削除済み",
+            "description": "組織が存在しない / 論理削除済み（ORG_001）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseFollowStatusResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitExceededResponse"
                 }
               }
             }
@@ -131646,19 +131700,25 @@
           "404": {
             "description": "入口資格なし（不在の slug と同一の応答）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "429": {
-            "description": "申請・入口の回数の上限超過",
+            "description": "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple"
+              }
+            },
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/RateLimitExceededResponse"
                 }
               }
             }
@@ -142076,19 +142136,25 @@
           "404": {
             "description": "入口資格なし（不在の slug と同一の応答）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "429": {
-            "description": "申請・入口の回数の上限超過",
+            "description": "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            "headers": {
+              "Retry-After": {
+                "description": "再試行までの秒数",
+                "style": "simple"
+              }
+            },
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/RateLimitExceededResponse"
                 }
               }
             }
@@ -203586,6 +203652,19 @@
           }
         }
       },
+      "RateLimitExceededResponse": {
+        "type": "object",
+        "description": "レート制限の超過（429）の応答本文。共通のレート制限フィルタが返す",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Too many requests"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "ApiResponseFollowStatusResponse": {
         "type": "object",
         "properties": {
@@ -262285,7 +262364,11 @@
             "type": "string"
           },
           "targetSlug": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "招待先の slug。valid\u003dtrue のときだけ値を持ち、無効な招待では null（キーは常にある）"
           },
           "targetType": {
             "type": "string"
@@ -262293,7 +262376,10 @@
           "valid": {
             "type": "boolean"
           }
-        }
+        },
+        "required": [
+          "targetSlug"
+        ]
       },
       "IncidentSummaryResponse": {
         "type": "object",

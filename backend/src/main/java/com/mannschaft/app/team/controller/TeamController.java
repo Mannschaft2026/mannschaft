@@ -8,6 +8,8 @@ import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.team.service.TeamVisibilityTransitionFacade;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.ratelimit.RateLimitExceededResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.supporter.SupporterApplicationStatus;
@@ -395,8 +397,14 @@ public class TeamController {
                     + "1 時間 30 回まで（超過は 429）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "入口資格あり")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
-            description = "入口資格なし（不在の slug と同一の応答）")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "申請・入口の回数の上限超過")
+            description = "入口資格なし（不在の slug と同一の応答）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
+            description = "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"),
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RateLimitExceededResponse.class)))
     public ResponseEntity<ApiResponse<SupporterEntryResponse>> getSupporterEntry(@PathVariable String slug) {
         Long userId = SecurityUtils.getCurrentUserId();
         // slug の解決から入口資格の判定までを門の固定の問い合わせ 1 本で行う（Controller で slug を解決しない。G3）
@@ -408,12 +416,31 @@ public class TeamController {
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/follow")
-    @Operation(summary = "チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "申請/承認成功")
+    @Operation(summary = "チームサポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）",
+            description = "PUBLIC のチームは自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。"
+                    + "限定公開（GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE）で受け入れ ON のチームへの申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。"
+                    + "CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
-            description = "可視性レベル未満（当該チームを閲覧できない）/ サポーター受け入れが無効")
+            description = "閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / "
+                    + "PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / "
+                    + "運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
-            description = "チームが存在しない / 論理削除済み")
+            description = "チームが存在しない / 論理削除済み（TEAM_001）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
+            description = "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"),
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RateLimitExceededResponse.class)))
     public ResponseEntity<ApiResponse<FollowStatusResponse>> followTeam(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
         Long userId = SecurityUtils.getCurrentUserId();
