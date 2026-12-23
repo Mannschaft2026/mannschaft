@@ -167,9 +167,13 @@ class PriceRevisionControllerIdempotencyTest {
                 any(java.time.Duration.class)))
                 .willReturn(new BillingIdempotencyDecision(
                         BillingIdempotencyDecisionKind.ACQUIRED, RECORD_ID, null, null, 0L));
-        given(provisionService.provision(eq(REVISION_ID), eq(0L), eq(900L))).willReturn(
-                PriceRevisionResponse.builder().id(REVISION_ID)
-                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(1L).build());
+        given(provisionService.provision(eq(REVISION_ID), eq(0L), eq(900L), any())).willAnswer(invocation -> {
+                PriceRevisionResponse response = PriceRevisionResponse.builder().id(REVISION_ID)
+                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(1L).build();
+                invocation.getArgument(3, BillingPriceProvisionExecutionSessions.ApiLease.class)
+                        .saveResponse().accept(response);
+                return response;
+            });
 
         mockMvc.perform(post(path)
                         .header("Idempotency-Key", KEY)
@@ -188,9 +192,13 @@ class PriceRevisionControllerIdempotencyTest {
                 any(java.time.Duration.class)))
                 .willReturn(new BillingIdempotencyDecision(
                         BillingIdempotencyDecisionKind.ACQUIRED, RECORD_ID, null, null, 0L));
-        given(retryProvisionService.retryProvision(eq(REVISION_ID), eq(0L), eq(900L))).willReturn(
-                PriceRevisionResponse.builder().id(REVISION_ID)
-                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(2L).build());
+        given(retryProvisionService.retryProvision(eq(REVISION_ID), eq(0L), eq(900L), any())).willAnswer(invocation -> {
+                PriceRevisionResponse response = PriceRevisionResponse.builder().id(REVISION_ID)
+                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(2L).build();
+                invocation.getArgument(3, BillingPriceProvisionExecutionSessions.ApiLease.class)
+                        .saveResponse().accept(response);
+                return response;
+            });
 
         mockMvc.perform(post(path)
                         .header("Idempotency-Key", KEY)
@@ -209,9 +217,13 @@ class PriceRevisionControllerIdempotencyTest {
                 any(java.time.Duration.class)))
                 .willReturn(new BillingIdempotencyDecision(
                         BillingIdempotencyDecisionKind.ACQUIRED, RECORD_ID, null, null, 0L));
-        given(reconcileService.reconcileProvision(eq(REVISION_ID), eq(0L), eq(900L))).willReturn(
-                PriceRevisionResponse.builder().id(REVISION_ID)
-                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(3L).build());
+        given(reconcileService.reconcileProvision(eq(REVISION_ID), eq(0L), eq(900L), any())).willAnswer(invocation -> {
+                PriceRevisionResponse response = PriceRevisionResponse.builder().id(REVISION_ID)
+                        .status(BillingPriceVersionStatus.PROVISION_FAILED).lockVersion(3L).build();
+                invocation.getArgument(3, BillingPriceProvisionExecutionSessions.ApiLease.class)
+                        .saveResponse().accept(response);
+                return response;
+            });
 
         mockMvc.perform(post(path)
                         .header("Idempotency-Key", KEY)
@@ -219,6 +231,63 @@ class PriceRevisionControllerIdempotencyTest {
                 .andExpect(status().isOk());
 
         verify(idempotencyService).complete(eq(RECORD_ID), anyString(), eq(200), anyString());
+        verify(idempotencyService, never()).fail(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("価格準備の失権は409を返し、旧ownerの業務失敗や応答を耐久化しない")
+    void provision_実行所有権を失ったら応答保存も失敗確定もしない() throws Exception {
+        String path = BASE_PATH + "/" + REVISION_ID + "/provision";
+        given(idempotencyService.begin(eq(900L), eq("POST"), eq(path), eq(KEY), anyString(), anyString(),
+                any(java.time.Duration.class)))
+                .willReturn(new BillingIdempotencyDecision(
+                        BillingIdempotencyDecisionKind.ACQUIRED, RECORD_ID, null, null, 0L));
+        given(provisionService.provision(eq(REVISION_ID), eq(0L), eq(900L), any()))
+                .willAnswer(invocation -> {
+                    invocation.getArgument(3, BillingPriceProvisionExecutionSessions.ApiLease.class)
+                            .renew().getAsBoolean();
+                    throw new BillingPriceProvisionExecutionSessions.OwnershipLostException(null);
+                });
+
+        mockMvc.perform(post(path)
+                        .header("Idempotency-Key", KEY)
+                        .contentType(MediaType.APPLICATION_JSON).content(LOCK_BODY))
+                .andExpect(status().isConflict());
+
+        verify(idempotencyService).renew(eq(RECORD_ID), anyString(), eq(java.time.Duration.ofMinutes(9)));
+        verify(idempotencyService, never()).complete(any(), anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString());
+        verify(idempotencyService, never()).fail(any(), anyString());
+    }
+
+    @Test
+    void provision_業務例外の確定直前に失効したownerは保存しない() throws Exception {
+        assertExpiredErrorIsNotStored(new com.mannschaft.app.common.BusinessException(
+                com.mannschaft.app.billing.PriceRevisionErrorCode.STATE_CONFLICT));
+    }
+
+    @Test
+    void provision_想定外例外の確定直前に失効したownerはFAILEDを書かない() throws Exception {
+        assertExpiredErrorIsNotStored(new IllegalStateException("unexpected failure"));
+    }
+
+    private void assertExpiredErrorIsNotStored(RuntimeException failure) throws Exception {
+        String path = BASE_PATH + "/" + REVISION_ID + "/provision";
+        given(idempotencyService.begin(eq(900L), eq("POST"), eq(path), eq(KEY), anyString(), anyString(),
+                any(java.time.Duration.class)))
+                .willReturn(new BillingIdempotencyDecision(
+                        BillingIdempotencyDecisionKind.ACQUIRED, RECORD_ID, null, null, 0L));
+        given(provisionService.provision(eq(REVISION_ID), eq(0L), eq(900L), any())).willThrow(failure);
+        org.mockito.Mockito.doThrow(new BillingPriceProvisionExecutionSessions.OwnershipLostException(null))
+                .when(idempotencyService).finishProvisionError(any(), anyString(), any(), any());
+
+        mockMvc.perform(post(path)
+                        .header("Idempotency-Key", KEY)
+                        .contentType(MediaType.APPLICATION_JSON).content(LOCK_BODY))
+                .andExpect(status().isConflict());
+
+        verify(idempotencyService).finishProvisionError(eq(RECORD_ID), anyString(),
+                eq(java.time.Duration.ofMinutes(9)), any());
+        verify(idempotencyService, never()).complete(any(), anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString());
         verify(idempotencyService, never()).fail(any(), anyString());
     }
 }

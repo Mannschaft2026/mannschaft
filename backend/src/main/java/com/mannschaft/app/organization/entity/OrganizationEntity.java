@@ -8,6 +8,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -23,7 +24,10 @@ import java.time.LocalDateTime;
  * 組織マスターエンティティ。組織の基本情報・公開設定・階層構造を管理する。
  */
 @Entity
-@Table(name = "organizations", indexes = {
+@Table(name = "organizations", uniqueConstraints = {
+        // CMP-261021-0838: 本番 migration と同じ一意索引名にする（SlugAllocator が索引名で違反を判別する）。
+        @UniqueConstraint(name = "uq_organizations_slug", columnNames = "slug")
+}, indexes = {
         // CMP-260901-1538 柱③-A 検分第4巡是正(P1-2): FOR UPDATE候補検索が全表走査/全表ロックに
         // ならないよう、生成列 name_trimmed に索引を張る。test profile（ddl-auto=create）では
         // ここが唯一の索引定義源のため、Flyway側（V201）と定義を一致させること。
@@ -40,7 +44,7 @@ public class OrganizationEntity extends BaseEntity {
      * <p>3〜30文字の英数字ハイフン。組織名から自動生成し、一意性は uq_organizations_slug で担保する。
      * 内部 BIGINT PK は FK 関係のために保持し、URL には本フィールドを使用する。</p>
      */
-    @Column(name = "slug", length = 30, nullable = false, unique = true)
+    @Column(name = "slug", length = 30, nullable = false)
     private String slug;
 
     @Column(nullable = false, length = 100)

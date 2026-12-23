@@ -40,7 +40,7 @@ jobs:
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/common-freeze-graph/gradle-home
         with:
-          gradle-version: '8.14.4'
+          gradle-version: '9.9.4'
           cache-disabled: true
       - name: 固定fixtureの7ケースを順次実行
         timeout-minutes: 11

@@ -54,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <h2>測定するセグメント構成（2通り）</h2>
  * <ul>
- *   <li><b>単一 INCLUDE</b>: 都道府県1件（{@code countCandidates} の高速経路が効く）</li>
+ *   <li><b>単一 INCLUDE</b>: 都道府県1件（{@code countCandidates} は他の場合と同じく年齢除外後の集合を数える）</li>
  *   <li><b>複数 INCLUDE + EXCLUDE（本命）</b>: 都道府県2件 INCLUDE（OR）＋性別1件 INCLUDE（AND）
  *       ＋興味タグ1件 EXCLUDE。積集合・差集合が実際に走る</li>
  * </ul>
@@ -119,7 +119,7 @@ class AdAudienceResolverScaledMeasurementIT extends AbstractMySqlIntegrationTest
             log.info("[ad-audience-seed] memberCount={} seedMs={}", memberCount, seedResult.seedMs());
 
             // ------------------------------------------------------------
-            // ケース1: 単一 INCLUDE（都道府県1件） — countCandidates 高速経路
+            // ケース1: 単一 INCLUDE（都道府県1件） — countCandidates は年齢除外後の集合の件数
             // ------------------------------------------------------------
             UUID campaignSingle = createCampaign();
             createSegment(campaignSingle, AdSegmentType.REGION_PREFECTURE,

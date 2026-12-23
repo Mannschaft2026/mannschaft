@@ -71,14 +71,20 @@ class PriceRevisionRetryReconcileServiceTest {
                 new PriceRevisionProvisionStateWriter(versionRepository, bandRepository,
                         org.mockito.Mockito.mock(com.mannschaft.app.auth.service.AuditLogService.class)),
                 stripeProductRepository, gateway,
-                com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier.forTesting("test"));
+                com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier.forTesting("test"), executionSessions());
     }
 
     private BillingPriceProvisionRecoveryService recoveryService() {
         return new BillingPriceProvisionRecoveryService(
                 new com.mannschaft.app.billing.BillingPriceReconcileStateWriter(versionRepository, bandRepository,
                         org.mockito.Mockito.mock(com.mannschaft.app.auth.service.AuditLogService.class)),
-                gateway, com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier.forTesting("test"), clock);
+                gateway, com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier.forTesting("test"), clock, executionSessions());
+    }
+
+    private BillingPriceProvisionExecutionSessions executionSessions() {
+        return new BillingPriceProvisionExecutionSessions(
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.BillingPriceProvisionHeartbeatService.class),
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), false);
     }
 
     // ═════════ retry-provision ═════════
@@ -88,7 +94,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void retryReturnsTerminalStateSynchronously() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -109,7 +115,7 @@ class PriceRevisionRetryReconcileServiceTest {
         BillingPriceBandVersionEntity readyBand = band(revision, 1, BillingPriceVersionStatus.READY);
         readyBand.setStripePriceRef("price_already_ready");
         BillingPriceBandVersionEntity failedBand = band(revision, 2, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId()))
                 .willReturn(List.of(readyBand, failedBand));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
@@ -129,7 +135,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void retryRecoversExistingPriceByMetadataInsteadOfRecreating() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
         given(gateway.findPriceByMetadata(revision.getId(), failedBand.getId()))
                 .willReturn(Optional.of(matchingSnapshot(revision, failedBand, "price_recovered")));
@@ -147,7 +153,7 @@ class PriceRevisionRetryReconcileServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
         int before = failedBand.getProvisionAttempts();
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
         given(stripeProductRepository.findByProductKindAndProductKeyAndStripeTaxCode(any(), any(), any()))
                 .willReturn(Optional.empty());
@@ -162,7 +168,7 @@ class PriceRevisionRetryReconcileServiceTest {
     @DisplayName("AC-94: READY/SCHEDULED/ACTIVEに対するretry-provisionは409")
     void retryOnTerminalSuccessStateIsConflict() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.ACTIVE);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> retryService().retryProvision(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -174,7 +180,7 @@ class PriceRevisionRetryReconcileServiceTest {
     @DisplayName("AC-95: status=PROVISIONINGのrevisionに対するretry-provisionは409（reconcile専用経路へ誘導）")
     void retryWhileProvisioningIsConflictAndMustUseReconcile() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> retryService().retryProvision(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class);
@@ -188,7 +194,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void reconcileRecoversOnlyWhenAllAttributesMatchIncludingTaxCode() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         given(gateway.findPriceByMetadata(revision.getId(), stuckBand.getId()))
                 .willReturn(Optional.of(matchingSnapshot(revision, stuckBand, "price_reconciled")));
@@ -204,7 +210,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void reconcileRejectsOnAttributeMismatch() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         BillingPriceProvisionGateway.PriceSnapshot mismatched = new BillingPriceProvisionGateway.PriceSnapshot(
                 "price_x", stuckBand.getInputAmount() + 1, "jpy", "month", 1,
@@ -223,7 +229,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void reconcileRejectsWhenOnlyProductTaxCodeMismatches() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         BillingPriceProvisionGateway.PriceSnapshot taxCodeMismatch = new BillingPriceProvisionGateway.PriceSnapshot(
                 "price_x", stuckBand.getInputAmount(), "jpy", "month", 1,
@@ -244,7 +250,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void reconcileRejectsWhenEnvironmentIdMismatches() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         // recoveryService() は environmentIdentifier を "test" で構成している。
         // ここでは全属性（金額・通貨・周期・商品・税）は一致するが environmentId だけ "live" の
@@ -271,7 +277,7 @@ class PriceRevisionRetryReconcileServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
         stuckBand.setTaxMasterSnapshot("{\"code\":\"JP_STANDARD_10\",\"rateBasisPoints\":1000}");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         org.mockito.Mockito.lenient().when(gateway.findPriceByMetadata(revision.getId(), stuckBand.getId()))
                 .thenReturn(Optional.of(new BillingPriceProvisionGateway.PriceSnapshot(
@@ -292,7 +298,7 @@ class PriceRevisionRetryReconcileServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
         failedBand.setTaxMasterSnapshot("{}");
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
 
         retryService().retryProvision(revision.getId(), revision.getLockVersion(), 700_001L);
@@ -308,7 +314,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void reconcileFailsWhenNoMatchingPriceExistsInStripe() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
         given(gateway.findPriceByMetadata(revision.getId(), stuckBand.getId())).willReturn(Optional.empty());
 
@@ -324,7 +330,7 @@ class PriceRevisionRetryReconcileServiceTest {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
         BillingPriceBandVersionEntity stuckBand = band(revision, 1, BillingPriceVersionStatus.PROVISIONING);
         stuckBand.setUpdatedAt(NOW);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(stuckBand));
 
         clock.set(NOW.plus(Duration.ofMinutes(9)).minusSeconds(1));
@@ -351,7 +357,7 @@ class PriceRevisionRetryReconcileServiceTest {
     @DisplayName("reconcile は PROVISIONING の revision にのみ実行できる（それ以外は409 STATE_CONFLICT・Stripe を呼ばない）")
     void reconcileRejectsRevisionNotInProvisioning(BillingPriceVersionStatus status) {
         BillingPriceVersionEntity revision = revision(status);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> recoveryService().reconcileProvision(revision.getId(), revision.getLockVersion(), 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -366,7 +372,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void retryDoesNotAdoptExistingPriceWhoseAttributesMismatch() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
         BillingPriceProvisionGateway.PriceSnapshot wrongAmount = new BillingPriceProvisionGateway.PriceSnapshot(
                 "price_wrong", failedBand.getInputAmount() + 1, "jpy", "month", 1,
@@ -387,7 +393,7 @@ class PriceRevisionRetryReconcileServiceTest {
     void retryCompleteRejectsWhenRevisionChangedDuringStripeCall() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISION_FAILED);
         BillingPriceBandVersionEntity failedBand = band(revision, 1, BillingPriceVersionStatus.PROVISION_FAILED);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
         given(bandRepository.findAllByPriceVersionIdForUpdate(revision.getId())).willReturn(List.of(failedBand));
         long lockVersionAtRequest = revision.getLockVersion();
         given(gateway.findPriceByMetadata(any(), any())).willAnswer(invocation -> {
@@ -407,7 +413,7 @@ class PriceRevisionRetryReconcileServiceTest {
     @DisplayName("AC-102: reconcileはSYSTEM_ADMIN限定。存在しないidは404")
     void reconcileUnknownIdThrowsNotFound() {
         UUID missing = UUID.randomUUID();
-        given(versionRepository.findByIdAndDeletedAtIsNull(missing)).willReturn(Optional.empty());
+        given(versionRepository.findByIdForProvisionUpdate(missing)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> recoveryService().reconcileProvision(missing, 0L, 700_001L))
                 .isInstanceOf(BusinessException.class)
@@ -419,7 +425,7 @@ class PriceRevisionRetryReconcileServiceTest {
     @DisplayName("AC-103: reconcile-provisionはlockVersionを必須CAS条件とし、不一致は409")
     void reconcileRequiresLockVersionCas() {
         BillingPriceVersionEntity revision = revision(BillingPriceVersionStatus.PROVISIONING);
-        given(versionRepository.findByIdAndDeletedAtIsNull(revision.getId())).willReturn(Optional.of(revision));
+        given(versionRepository.findByIdForProvisionUpdate(revision.getId())).willReturn(Optional.of(revision));
 
         assertThatThrownBy(() -> recoveryService().reconcileProvision(revision.getId(), revision.getLockVersion() + 1, 700_001L))
                 .isInstanceOf(BusinessException.class)

@@ -1,3 +1,4 @@
+const { emailLookupForTest } = require("./e2e-email-lookup");
 /**
  * F08.7 Wave C: 可視性6×ロール6マトリクス E2E 用 seed スクリプト
  *
@@ -68,13 +69,13 @@ function encryptForTest(plain) {
   for (const u of newUsers) {
     await conn.execute(
       `INSERT IGNORE INTO users
-        (email, password_hash, last_name, first_name, display_name,
+        (email_ciphertext, email_lookup, password_hash, last_name, first_name, display_name,
          is_searchable, encryption_key_version, locale, timezone,
          status, reporting_restricted, created_at, updated_at)
-       VALUES (?,?,?,?,?,1,1,'ja','Asia/Tokyo','ACTIVE',0,?,?)`,
-      [u.email, passwd, encryptForTest(u.last), encryptForTest(u.first), u.display, now, now]
+       VALUES (?,?,?,?,?,?,1,1,'ja','Asia/Tokyo','ACTIVE',0,?,?)`,
+      [encryptForTest(u.email), await emailLookupForTest(conn, u.email), passwd, encryptForTest(u.last), encryptForTest(u.first), u.display, now, now]
     );
-    const [[r]] = await conn.execute("SELECT id FROM users WHERE email = ?", [u.email]);
+    const [[r]] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [await emailLookupForTest(conn, u.email)]);
     userIdMap[u.email] = Number(r.id);
   }
   console.log("F087 users:", JSON.stringify(userIdMap));
@@ -164,7 +165,7 @@ function encryptForTest(plain) {
   ];
 
   // e2e-admin のuserIdを取得
-  const [[adminRow]] = await conn.execute("SELECT id FROM users WHERE email='e2e-admin@test.mannschaft.local'");
+  const [[adminRow]] = await conn.execute("SELECT id FROM users WHERE email_lookup = ?", [await emailLookupForTest(conn, "e2e-admin@test.mannschaft.local")]);
   const ADMIN_USER_ID = Number(adminRow.id);
 
   const tournamentIdMap = {};

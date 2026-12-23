@@ -1,0 +1,42 @@
+[
+  {
+    "file": "components/settings/SettingsLocaleSection.vue",
+    "text": "日本語",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "components/settings/SettingsLocaleSection.vue",
+    "text": "中文（简体）",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "layouts/landing.vue",
+    "text": "日本語",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "layouts/landing.vue",
+    "text": "中文",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "layouts/public.vue",
+    "text": "日本語",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "layouts/public.vue",
+    "text": "中文",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "pages/settings/language.vue",
+    "text": "日本語",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  },
+  {
+    "file": "pages/settings/language.vue",
+    "text": "中文（简体）",
+    "reason": "言語の自称。どの UI 言語でもその言語自身の表記で出す"
+  }
+]

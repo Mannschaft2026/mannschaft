@@ -1636,8 +1636,8 @@ public class TimelinePostService {
      * 添付ファイルを保存する。
      * VIDEO_FILE 型の場合は R2 に対象オブジェクトが存在することを確認する。
      *
-     * <p><b>F13 Phase 4-γ</b>: ファイル系添付（IMAGE / VIDEO_FILE）の INSERT 完了後に
-     * {@link StorageQuotaService#checkQuota} と {@link StorageQuotaService#recordUpload} を呼ぶ。
+     * <p><b>F13 Phase 4-γ</b>: ファイル系添付（IMAGE / VIDEO_FILE）は、
+     * 全添付の保存後に {@link StorageQuotaService#recordUploadsWithinQuota} を 1 回だけ呼ぶ（CMP-261217-0206）。
      * VIDEO_FILE はファイルキーが設定されている場合のみ計上する（URL 埋め込み動画は対象外）。</p>
      *
      * @param postId      投稿 ID
@@ -1650,6 +1650,7 @@ public class TimelinePostService {
         var capturedIdentities = new java.util.ArrayList<com.mannschaft.app.timeline.dto.TimelineContentFingerprint.AttachmentRef>();
         boolean identitiesKnown = captureIdentity && attachments.size() <= 10;
         short order = 0;
+        var usages = new java.util.ArrayList<StorageQuotaService.UploadUsage>();
         for (CreateAttachmentRequest att : attachments) {
             AttachmentType attachmentType = AttachmentType.valueOf(att.getAttachmentType());
 
@@ -1658,19 +1659,6 @@ public class TimelinePostService {
                 if (!r2StorageService.objectExists(att.getFileKey())) {
                     log.warn("VIDEO_FILE の R2 オブジェクトが見つからない: key={}", att.getFileKey());
                     throw new BusinessException(TimelineErrorCode.ATTACHMENT_NOT_FOUND_IN_STORAGE);
-                }
-            }
-
-            // F13 Phase 4-γ: ファイル系（IMAGE/VIDEO_FILE）かつ fileSize 有効の場合、クォータ確認
-            if ((attachmentType == AttachmentType.IMAGE || attachmentType == AttachmentType.VIDEO_FILE)
-                    && att.getFileSize() != null && att.getFileSize() > 0) {
-                try {
-                    storageQuotaService.checkQuota(scope.scopeType(), scope.scopeId(), att.getFileSize());
-                } catch (StorageQuotaExceededException e) {
-                    log.info("タイムライン添付クォータ超過: postId={}, userId={}, scope={}/{}, requested={}",
-                            postId, userId, scope.scopeType(), scope.scopeId(), e.getRequestedBytes());
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,
-                            "ストレージ容量が不足しているためアップロードできません");
                 }
             }
 
@@ -1738,16 +1726,39 @@ public class TimelinePostService {
                 }
             }
 
-            // F13 Phase 4-γ: ファイル系添付のクォータ使用量加算
+            // F13 Phase 4-γ: ファイル系（IMAGE/VIDEO_FILE）かつ fileSize 有効の添付を計上対象にためる
             if ((attachmentType == AttachmentType.IMAGE || attachmentType == AttachmentType.VIDEO_FILE)
                     && att.getFileSize() != null && att.getFileSize() > 0) {
-                storageQuotaService.recordUpload(
-                        scope.scopeType(), scope.scopeId(), att.getFileSize(),
-                        StorageFeatureType.TIMELINE,
-                        REFERENCE_TYPE, saved.getId(), userId);
+                usages.add(new StorageQuotaService.UploadUsage(saved.getId(), att.getFileSize()));
             }
 
             order++;
+        }
+        // CMP-261217-0206: 計上対象の合計を、契約行のロック後の値で判定して一括で加算する（取引ごと・スコープごとに 1 回）。
+        // 対象が 0 件なら容量 API を呼ばない（ロックも取らない）。超過は 409 で、投稿・添付・ACL の claim ごと巻き戻る。
+        if (!usages.isEmpty()) {
+            // CMP-261217-0206 AC-22b: 申告サイズ（上限の無い Long）の合計が long をあふれる要求は、どの上限にも収まらないので、
+            // 容量 API を呼ぶ前に容量超過と同じ 409 にする（一括 API の集計の ArithmeticException を 500 にしない）
+            long total = 0L;
+            for (StorageQuotaService.UploadUsage usage : usages) {
+                try {
+                    total = Math.addExact(total, usage.fileSizeBytes());
+                } catch (ArithmeticException e) {
+                    log.info("タイムライン添付クォータ超過（合計の桁あふれ）: postId={}, userId={}, scope={}/{}",
+                            postId, userId, scope.scopeType(), scope.scopeId());
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "ストレージ容量が不足しているためアップロードできません");
+                }
+            }
+            try {
+                storageQuotaService.recordUploadsWithinQuota(scope.scopeType(), scope.scopeId(), usages,
+                        StorageFeatureType.TIMELINE, REFERENCE_TYPE, userId);
+            } catch (StorageQuotaExceededException e) {
+                log.info("タイムライン添付クォータ超過: postId={}, userId={}, scope={}/{}, requested={}",
+                        postId, userId, scope.scopeType(), scope.scopeId(), e.getRequestedBytes());
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "ストレージ容量が不足しているためアップロードできません");
+            }
         }
         return identitiesKnown ? java.util.List.copyOf(capturedIdentities) : null;
     }

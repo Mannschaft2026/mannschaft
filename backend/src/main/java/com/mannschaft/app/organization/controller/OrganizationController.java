@@ -48,6 +48,7 @@ import com.mannschaft.app.supporter.dto.SupporterApplicationResponse;
 import com.mannschaft.app.supporter.dto.SupporterResponse;
 import com.mannschaft.app.supporter.dto.SupporterSettingsResponse;
 import com.mannschaft.app.supporter.dto.UpdateSupporterSettingsRequest;
+import com.mannschaft.app.supporter.service.SupporterApplicationListFacade;
 import com.mannschaft.app.supporter.service.SupporterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -72,6 +73,8 @@ import java.util.UUID;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.supporter.SupporterApplicationStatus;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -99,6 +102,7 @@ public class OrganizationController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    private final SupporterApplicationListFacade supporterApplicationListFacade;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（organization / supporter の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final ContentVisibilityChecker contentVisibilityChecker;
@@ -197,10 +201,17 @@ public class OrganizationController {
     }
 
     @PatchMapping("/{slug}")
-    @Operation(summary = "組織更新（ADMIN/DEPUTY のみ）")
+    @Operation(summary = "組織更新（ADMIN/DEPUTY のみ）",
+            description = "指定した項目だけを変える（null・未指定は変えない）。visibility は PUBLIC / PRIVATE、supporterEnabled は"
+                    + "サポーターの自己登録の受け付け。要求全体で version を照合し、古ければ何も変えずに 409（CMP-261010-1127）。"
+                    + "応答の metadata.version は更新後の版（値が変わらなければ版は進まない）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "version が無い、または visibility などの値が不正（COMMON_001）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "当該組織の ADMIN/DEPUTY でない")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "version が古い（COMMON_003）。何も変更しない")
     public ResponseEntity<ApiResponse<OrganizationResponse>> updateOrganization(
             @PathVariable String slug, @Valid @RequestBody UpdateOrganizationRequest req) {
         Long id = organizationService.resolveOrgId(slug);
@@ -409,13 +420,25 @@ public class OrganizationController {
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @GetMapping("/{slug}/supporter-applications")
-    @Operation(summary = "サポーター申請一覧（全ステータス）")
+    @Operation(summary = "サポーター申請一覧（status 省略時は全ステータス）",
+            description = "status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。"
+                    + "並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "status が定義されていない値（COMMON_001）")
     public ResponseEntity<PagedResponse<SupporterApplicationResponse>> getSupporterApplications(
-            @PathVariable String slug, Pageable pageable) {
-        Long id = organizationService.resolveOrgId(slug);
+            // slug は ScopeSlugIdConverter が直前リテラルから組織の ID へ解決する（G3。Controller で手動解決しない）
+            @io.swagger.v3.oas.annotations.Parameter(name = "slug", in = io.swagger.v3.oas.annotations.enums.ParameterIn.PATH,
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string"))
+            @PathVariable("slug") Long id,
+            @io.swagger.v3.oas.annotations.Parameter(description = "絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            allowableValues = {"PENDING", "APPROVED", "REJECTED"}))
+            @RequestParam(name = "status", required = false) String status,
+            Pageable pageable) {
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
-        return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
+        return ResponseEntity.ok(supporterApplicationListFacade.getApplications(SCOPE_TYPE, id,
+                status == null ? null : EnumInputParser.parse(SupporterApplicationStatus.class, status, "status"), pageable));
     }
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外

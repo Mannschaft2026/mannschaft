@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { createLatestGuard } from '~/utils/latestRequest'
 import dayjs from 'dayjs'
 
 const props = defineProps<{
@@ -18,7 +19,12 @@ const todoApi = useTodoApi()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
 const { t } = useI18n()
+const { markIfDenied } = useScopeNotFound()
 const { userTimezone } = useDatetime()
+const confirm = useConfirm()
+
+/** 一括変更 API の1回の上限（BE の TodoStatusService.MAX_BULK_SIZE と揃える） */
+const MAX_BULK_SIZE = 50
 
 /** Wave 1 DTO刷新: ネスト構造 */
 interface Todo {
@@ -54,7 +60,18 @@ const totalRecords = ref(0)
 const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
+/** 絞り込み・並び替え・ページ送りをまたいで残すため、表示中の一覧に無い行も持つ */
 const selectedTodos = ref<Todo[]>([])
+const selectedIds = computed(() => new Set(selectedTodos.value.map(todo => todo.id)))
+const hiddenSelectedCount = computed(() => {
+  const shownIds = new Set(todos.value.map(todo => todo.id))
+  return selectedTodos.value.filter(todo => !shownIds.has(todo.id)).length
+})
+const allShownSelected = computed(
+  () => todos.value.length > 0 && todos.value.every(todo => selectedIds.value.has(todo.id)),
+)
+/** 一覧の取得失敗（null は失敗なし）。denied は共通の「見つかりません」へ任せる 403/404 */
+const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 
 // ソート種別（RECENT=新着順 / PRIORITY=優先度順）
 const sortType = ref<'RECENT' | 'PRIORITY'>('RECENT')
@@ -78,8 +95,13 @@ const priorityOptions = [
   { label: '緊急', value: 'URGENT' },
 ]
 
+/** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
+const loadGuard = createLatestGuard()
+
 async function loadTodos() {
+  const isLatest = loadGuard.next()
   loading.value = true
+  loadFailure.value = null
   try {
     const res = await todoApi.listTodos(props.scopeType, props.scopeId, {
       status: statusFilter.value || undefined,
@@ -88,11 +110,24 @@ async function loadTodos() {
       size: rows.value,
       sort: sortType.value,
     })
+    if (!isLatest()) return
     todos.value = res.data
     totalRecords.value = res.meta.total
+    const shown = new Map(todos.value.map(todo => [todo.id, todo]))
+    selectedTodos.value = selectedTodos.value.map(todo => shown.get(todo.id) ?? todo)
   }
-  catch { todos.value = [] }
-  finally { loading.value = false }
+  catch (error) {
+    if (!isLatest()) return
+    // 古い行・件数・選択を残さない
+    todos.value = []
+    totalRecords.value = 0
+    selectedTodos.value = []
+    // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
+    loadFailure.value = { error, denied: markIfDenied(error) }
+  }
+  finally {
+    if (isLatest()) loading.value = false
+  }
 }
 
 async function onStatusChange(
@@ -108,9 +143,58 @@ async function onStatusChange(
   catch { notification.error('ステータス変更に失敗しました') }
 }
 
-async function onBulkStatusChange(status: string) {
-  const ids = selectedTodos.value.map(t => t.id)
-  if (ids.length === 0) return
+/** ヘッダーの全選択は表示中の行だけを足し引きする（PrimeVue の既定は現在ページで選択を置き換える） */
+function onSelectAllChange({ checked }: { checked: boolean }) {
+  const shownIds = new Set(todos.value.map(todo => todo.id))
+  const others = selectedTodos.value.filter(todo => !shownIds.has(todo.id))
+  selectedTodos.value = checked ? [...others, ...todos.value] : others
+}
+
+/** 確認画面は app.vue に常駐するので、この一覧が破棄されたら自分が開いたものだけを閉じる */
+let confirmOpen = false
+let unmounted = false
+/** 一括変更の送信中（連打で同じ変更を重ねて送らない） */
+const bulkSubmitting = ref(false)
+onBeforeUnmount(() => {
+  unmounted = true
+  if (confirmOpen) confirm.close()
+})
+
+function onBulkComplete() {
+  // 応答待ちの間は表示外の件数が古い一覧のままなので、確認を飛ばさないよう受け付けない
+  if (bulkSubmitting.value || loading.value || selectedTodos.value.length > MAX_BULK_SIZE) return
+  // 確認を開いた時点の対象に固定する
+  const ids = selectedTodos.value.map(todo => todo.id)
+  const hidden = hiddenSelectedCount.value
+  if (hidden === 0) {
+    onBulkStatusChange(ids, 'COMPLETED')
+    return
+  }
+  // 閉じる動きの間もボタンは押せるので、承諾は確認画面ごとに1回だけ受け付ける
+  let settled = false
+  const closed = () => {
+    settled = true
+    confirmOpen = false
+  }
+  confirmOpen = true
+  confirm.require({
+    header: t('todo.list.bulkConfirmHeader'),
+    message: t('todo.list.bulkConfirmMessage', { count: ids.length, hidden }),
+    acceptProps: { label: t('todo.list.bulkComplete') },
+    rejectProps: { label: t('button.cancel'), severity: 'secondary', outlined: true },
+    accept: () => {
+      if (settled || unmounted) return
+      closed()
+      onBulkStatusChange(ids, 'COMPLETED')
+    },
+    reject: closed,
+    onHide: closed,
+  })
+}
+
+async function onBulkStatusChange(ids: number[], status: string) {
+  if (bulkSubmitting.value || ids.length === 0) return
+  bulkSubmitting.value = true
   try {
     const result = await todoApi.bulkChangeTodoStatus(props.scopeType, props.scopeId, ids, status)
     const changedCount = result.data.length
@@ -124,11 +208,15 @@ async function onBulkStatusChange(status: string) {
     else {
       notification.success(t('todo.list.bulkStatusSuccess', { count: changedCount }))
     }
-    await loadTodos()
+    // 変更済みの行だけを外す（再取得の成否に依存させない）。スキップ行は表示外でも残す
     const skippedIds = new Set(result.skippedLockedIds)
-    selectedTodos.value = todos.value.filter(todo => skippedIds.has(todo.id))
+    const changedIds = new Set(ids.filter(id => !skippedIds.has(id)))
+    selectedTodos.value = selectedTodos.value.filter(todo => !changedIds.has(todo.id))
+    // 一覧の取り直し中は loading が止めるので、送信中の扱いはここで終える
+    loadTodos()
   }
   catch { notification.error('一括変更に失敗しました') }
+  finally { bulkSubmitting.value = false }
 }
 
 // ADHD 配慮 AC-16: 確認ダイアログを廃止し、即時削除 + Undo Toast に置換する。
@@ -136,6 +224,7 @@ async function onBulkStatusChange(status: string) {
 async function onDelete(todoId: number) {
   try {
     await todoApi.deleteTodo(props.scopeType, props.scopeId, todoId)
+    selectedTodos.value = selectedTodos.value.filter(todo => todo.id !== todoId)
     await loadTodos()
     emit('refresh')
     showUndoToast({
@@ -212,24 +301,58 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
         />
       </div>
       <!-- 一括操作（バケット単位の一括変更のみ。ラベル変更は詳細ページで行う） -->
-      <div v-if="selectedTodos.length > 0" class="flex items-center gap-2">
-        <span class="text-sm text-surface-500">{{ selectedTodos.length }}件選択中</span>
-        <Button label="完了にする" size="small" severity="success" @click="onBulkStatusChange('COMPLETED')" />
+      <div v-if="selectedTodos.length > 0" class="flex w-full flex-wrap items-center gap-2 sm:w-auto" data-testid="todo-bulk-bar">
+        <span class="text-sm text-surface-500" data-testid="todo-bulk-count">
+          {{ hiddenSelectedCount > 0
+            ? $t('todo.list.selectedCountWithHidden', { count: selectedTodos.length, hidden: hiddenSelectedCount })
+            : $t('todo.list.selectedCount', { count: selectedTodos.length }) }}
+        </span>
+        <Button
+          :label="$t('todo.list.bulkComplete')"
+          size="small"
+          severity="success"
+          :loading="bulkSubmitting"
+          :disabled="bulkSubmitting || loading || selectedTodos.length > MAX_BULK_SIZE"
+          data-testid="todo-bulk-complete"
+          @click="onBulkComplete"
+        />
+        <Button
+          :label="$t('todo.list.clearSelection')"
+          size="small"
+          severity="secondary"
+          text
+          data-testid="todo-bulk-clear"
+          @click="selectedTodos = []"
+        />
+        <span v-if="selectedTodos.length > MAX_BULK_SIZE" class="w-full text-sm text-red-500" data-testid="todo-bulk-limit">
+          {{ $t('todo.list.bulkLimit', { max: MAX_BULK_SIZE }) }}
+        </span>
       </div>
     </div>
 
+    <!-- 取得失敗（空表示と区別する） -->
+    <DashboardErrorState
+      v-if="loadFailure && !loadFailure.denied"
+      :error="loadFailure.error"
+      @retry="loadTodos"
+    />
+
     <!-- テーブル -->
     <DataTable
+      v-else-if="!loadFailure"
       v-model:selection="selectedTodos"
       :value="todos"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"
       data-key="id"
       row-hover
+      :select-all="allShownSelected"
+      @select-all-change="onSelectAllChange"
       @page="onPage"
     >
       <Column selection-mode="multiple" header-style="width: 3rem" />
@@ -286,7 +409,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-check-circle" message="TODOはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-check-circle" message="TODOはありません" />
       </template>
     </DataTable>
   </div>

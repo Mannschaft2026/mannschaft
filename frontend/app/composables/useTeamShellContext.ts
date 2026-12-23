@@ -1,6 +1,7 @@
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { ViewerRole, WidgetVisibilitySetting } from '~/types/dashboard'
 import type { TeamResponse } from '~/types/team'
+import type { DetailReloadLock } from '~/utils/detailReloadLock'
 
 /**
  * チーム詳細「永続シェル」用 provide/inject コンテキスト。
@@ -26,6 +27,9 @@ import type { TeamResponse } from '~/types/team'
  *    親が保持する team ref を子から更新できるミューテータ（updateTeamMedia など）も
  *    コンテキストに含める。
  */
+
+/** 詳細の取り直し結果（`pages/teams/[slug].vue` の fetchTeam と同形）。 */
+export type TeamReloadResult = 'ok' | 'denied' | 'failed' | 'stale'
 
 /** 親が保持するチーム ref を子から部分更新するためのミューテータ群。 */
 export interface TeamShellMutators {
@@ -60,7 +64,7 @@ export interface TeamShellContext {
   roleResolved: Ref<boolean>
   /** ロール取得に失敗したか（roleResolved=true かつ true のときエラー表示を出す）。 */
   roleLoadFailed: Ref<boolean>
-  /** 管理権限（ADMIN / SYSTEM_ADMIN）を持つか。 */
+  /** 管理権限（ADMIN）を持つか。 */
   isAdmin: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
@@ -78,7 +82,7 @@ export interface TeamShellContext {
   canManagePermissionGroups: ComputedRef<boolean>
   /**
    * ADMIN 専用権限（MANAGE_ORG_AFFILIATION 等）を含む権限グループを作成・更新・割当できるか（BE の checkScopeAdminOnly と同じ結果）。
-   * SYSTEM_ADMIN とチーム ADMIN の兼任者は false（画面は出るが、ADMIN 専用権限が絡む操作は理由つきで不可にする）。
+   * スコープ ADMIN 本人以外は false（画面は出るが、ADMIN 専用権限が絡む操作は理由つきで不可にする）。
    */
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /**
@@ -98,6 +102,13 @@ export interface TeamShellContext {
   visibilityLabel: Record<string, string>
   /** チーム再取得（状態同期用）。 */
   refresh: () => Promise<void>
+  /**
+   * 詳細だけを取り直し、結果を返す（CMP-261010-1127 AC-27）。ok=反映 / denied=403・404 / failed=5xx・通信失敗（例外は投げない）
+   * / stale=後発の要求・別スコープに追い越された。保存後・409 後の編集禁止の判定に使う。
+   */
+  reloadDetail: () => Promise<TeamReloadResult>
+  /** 保存・409 の後の編集禁止の状態（永続シェルが保持。同一スコープのタブ往復で保たれ、最新取得の成功かスコープ変更で解除）。 */
+  reloadLock: DetailReloadLock
   /** 親 team ref を部分更新するミューテータ群。 */
   mutators: TeamShellMutators
 }

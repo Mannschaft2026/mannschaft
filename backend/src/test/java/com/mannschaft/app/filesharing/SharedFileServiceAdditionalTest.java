@@ -1,6 +1,5 @@
 package com.mannschaft.app.filesharing;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -18,6 +17,7 @@ import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileQuotaService;
 import com.mannschaft.app.filesharing.service.SharedFileService;
+import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderQueryService;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
 import org.junit.jupiter.api.DisplayName;
@@ -61,11 +61,6 @@ class SharedFileServiceAdditionalTest {
         org.mockito.Mockito.lenient().when(folderService.findFolderOrThrow(anyLong())).thenReturn(folder);
     }
 
-    @BeforeEach
-    void allowExistingAdminPaths() {
-        org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), anyString())).thenReturn(true);
-    }
-
     @Mock
     private SharedFileRepository fileRepository;
 
@@ -97,8 +92,13 @@ class SharedFileServiceAdditionalTest {
     @Mock
     private SharedFolderQueryService folderQueryService;
 
+    /**
+     * CMP-261222-1336: 書き込み認可（{@code SharedFolderAccessGuard#authorizeFileWrite}）。package-private のため
+     * このパッケージからは差し替えられず、ここでは許可（何もしない）として扱う。拒否の分岐と各入口からの呼び出しは
+     * service パッケージの {@code SharedFileWritePermissionTest} と実 DB の {@code SharedFileWriteAuthzIT} が確かめる。
+     */
     @Mock
-    private AccessControlService accessControlService;
+    private SharedFolderAccessGuard folderAccessGuard;
 
     @InjectMocks
     private SharedFileService service;
@@ -256,20 +256,6 @@ class SharedFileServiceAdditionalTest {
             assertThat(resp.expiresInSeconds()).isEqualTo(900L);
         }
 
-        @Test
-        void memberWithoutManageFilesCannotPresignUpload() {
-            SharedFolderEntity folder = SharedFolderEntity.builder()
-                    .scopeType(FileScopeType.TEAM).teamId(5L).name("folder").build();
-            SharedFilePresignRequest req = new SharedFilePresignRequest(
-                    FOLDER_ID, "document.pdf", "application/pdf", 1024L);
-            given(folderService.findFolderOrThrow(FOLDER_ID)).willReturn(folder);
-            given(accessControlService.isAdminOrAbove(USER_ID, 5L, "TEAM")).willReturn(false);
-            given(accessControlService.resolveEffectiveRoleName(USER_ID, 5L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 5L, "TEAM", "MANAGE_FILES")).willReturn(false);
-
-            assertThatThrownBy(() -> service.presignUpload(FOLDER_ID, USER_ID, req))
-                    .isInstanceOf(BusinessException.class);
-        }
 
         @Test
         @DisplayName("正常系_PERSONALスコープ_新統一パス形式の fileKey が返却される")
@@ -334,7 +320,13 @@ class SharedFileServiceAdditionalTest {
             given(fileSharingMapper.toFileResponse(entity)).willReturn(mockFileResponse());
             UpdateFileRequest request = new UpdateFileRequest("renamed.pdf", "新説明", 300L, null, null);
 
-            FileResponse result = service.updateFile(FILE_ID, request);
+            // 書き込みは認証済みの操作者でしか通らない（CMP-261222-1336: 操作者なしは不在と同一の拒否）
+            FileResponse result;
+            try (org.mockito.MockedStatic<com.mannschaft.app.common.SecurityUtils> security =
+                         org.mockito.Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
+                security.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
+                result = service.updateFile(FILE_ID, request);
+            }
 
             assertThat(result).isNotNull();
             assertThat(entity.getName()).isEqualTo("renamed.pdf");
@@ -351,29 +343,15 @@ class SharedFileServiceAdditionalTest {
             given(fileSharingMapper.toFileResponse(entity)).willReturn(mockFileResponse());
             UpdateFileRequest request = new UpdateFileRequest(null, null, null, null, null);
 
-            service.updateFile(FILE_ID, request);
+            try (org.mockito.MockedStatic<com.mannschaft.app.common.SecurityUtils> security =
+                         org.mockito.Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
+                security.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
+                service.updateFile(FILE_ID, request);
+            }
 
             assertThat(entity.getName()).isEqualTo("test.pdf");
             assertThat(entity.getFolderId()).isEqualTo(FOLDER_ID);
         }
 
-        @Test
-        @DisplayName("MEMBERはMANAGE_FILES権限なしでファイル更新できない")
-        void memberWithoutManageFilesCannotUpdate() {
-            SharedFileEntity entity = createFile();
-            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(USER_ID, 5L, "TEAM")).willReturn(false);
-            given(accessControlService.resolveEffectiveRoleName(USER_ID, 5L, "TEAM")).willReturn("MEMBER");
-            given(accessControlService.hasPermission(USER_ID, 5L, "TEAM", "MANAGE_FILES")).willReturn(false);
-
-            try (org.mockito.MockedStatic<com.mannschaft.app.common.SecurityUtils> security =
-                         org.mockito.Mockito.mockStatic(com.mannschaft.app.common.SecurityUtils.class)) {
-                security.when(com.mannschaft.app.common.SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                assertThatThrownBy(() -> service.updateFile(FILE_ID,
-                        new UpdateFileRequest("renamed.pdf", null, null, null, null)))
-                        .isInstanceOf(BusinessException.class);
-            }
-            org.mockito.Mockito.verify(fileRepository, org.mockito.Mockito.never()).save(any());
-        }
     }
 }

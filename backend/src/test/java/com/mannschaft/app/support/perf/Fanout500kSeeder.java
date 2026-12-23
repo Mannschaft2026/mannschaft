@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.perf;
 
+import com.mannschaft.app.auth.entity.UserEmailConverter;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.PreparedStatement;
@@ -133,24 +134,32 @@ public final class Fanout500kSeeder {
      */
     private void insertUsersBatch(long userIdFrom, int count) {
         String sql = "INSERT INTO users ("
-                + "id, email, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
+                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
                 + "handle_searchable, contact_approval_required, online_visibility, is_searchable, dm_receive_from, "
                 + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only"
                 + ") VALUES ("
-                + "?, ?, 'L', 'F', ?, 'ACTIVE', NULL, ?, ?, "
+                + "?, ?, ?, 'L', 'F', ?, 'ACTIVE', NULL, ?, ?, "
                 + "1, 1, 'NOBODY', 1, 'ANYONE', "
                 + "1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                 + "1, 0)";
+        UserEmailConverter emailConverter = new UserEmailConverter();
         LocalDateTime now = LocalDateTime.now();
         batchExecute(sql, count, (ps, i) -> {
             long userId = userIdFrom + i;
             ps.setLong(1, userId);
-            ps.setString(2, "fanout500k-" + userId + "@example.test");
-            ps.setString(3, "U" + userId);
-            ps.setObject(4, now);
+            ps.setString(2, emailConverter.convertToDatabaseColumn("fanout500k-" + userId + "@example.test"));
+            ps.setString(3, Fanout500kSeeder.syntheticUserLookup(userId));
+            ps.setString(4, "U" + userId);
             ps.setObject(5, now);
+            ps.setObject(6, now);
         });
+    }
+
+    /** メールで認証・検索しない負荷試験のため、固定IDから重複しない照合欄を作る。 */
+    static String syntheticUserLookup(long userId) {
+        String idHex = Long.toHexString(userId);
+        return "0".repeat(64 - idHex.length()) + idHex;
     }
 
     /**

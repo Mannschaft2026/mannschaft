@@ -139,7 +139,8 @@ watch(collapsed, value => emit('collapse-change', value), { flush: 'sync' })
           text
           rounded
           size="small"
-          :aria-label="collapsed ? 'ウィジェットを展開する' : 'ウィジェットを折り畳む'"
+          :aria-label="collapsed ? $t('dashboard.widgetExpand') : $t('dashboard.widgetCollapse')"
+          :aria-expanded="!collapsed"
           @click="collapsed = !collapsed"
         />
       </div>

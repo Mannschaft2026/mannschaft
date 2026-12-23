@@ -1,7 +1,6 @@
 package com.mannschaft.app.filesharing.service;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
 import com.mannschaft.app.filesharing.FileSharingMapper;
 import com.mannschaft.app.filesharing.dto.CreateTagRequest;
@@ -26,24 +25,21 @@ public class SharedFileTagService {
 
     private final SharedFileTagRepository tagRepository;
     private final FileSharingMapper fileSharingMapper;
-    /** F08.7.1 / 04: 大会フォルダ配下のタグ操作に対する横断認可ゲート（大会以外は no-op）。 */
-    private final FolderScopeAccessGuard folderScopeAccessGuard;
 
     /**
-     * ファイルのタグ一覧を取得する。
+     * ファイルのタグ一覧を取得する。認可は Controller 前段の {@link SharedFileAuxAuthorizer#authorizeView} が当てる
+     * （CMP-261222-1602。大会フォルダの閲覧認可も同部品が担う）。
      *
      * @param fileId ファイルID
      * @return タグレスポンスリスト
      */
     public List<TagResponse> listTags(Long fileId) {
-        // F08.7.1 / 04 §3: 大会フォルダ配下のファイルタグ一覧は閲覧認可を通す。
-        folderScopeAccessGuard.checkFolderViewByFileId(fileId, SecurityUtils.getCurrentUserIdOrNull());
         List<SharedFileTagEntity> tags = tagRepository.findByFileIdOrderByTagNameAsc(fileId);
         return fileSharingMapper.toTagResponseList(tags);
     }
 
     /**
-     * ファイルにタグを付ける。
+     * ファイルにタグを付ける。認可は Controller 前段の {@link SharedFileAuxAuthorizer#authorizeTagAdd} が当てる。
      *
      * @param fileId  ファイルID
      * @param userId  ユーザーID
@@ -52,8 +48,6 @@ public class SharedFileTagService {
      */
     @Transactional
     public TagResponse addTag(Long fileId, Long userId, CreateTagRequest request) {
-        // F08.7.1 / 04 §3: 大会フォルダ配下のファイルにタグを付けられるのは閲覧可能な者のみ。
-        folderScopeAccessGuard.checkFolderViewByFileId(fileId, userId);
         if (tagRepository.existsByFileIdAndTagNameAndUserId(fileId, request.getTagName(), userId)) {
             throw new BusinessException(FileSharingErrorCode.TAG_ALREADY_EXISTS);
         }
@@ -70,16 +64,16 @@ public class SharedFileTagService {
     }
 
     /**
-     * ファイルのタグを削除する。
+     * ファイルのタグを削除する。認可は Controller 前段の {@link SharedFileAuxAuthorizer#authorizeTagRemove} が当てる。
+     * パスのファイルに付いていないタグは不在と同じ {@code TAG_NOT_FOUND}（CMP-261222-1602）。
      *
-     * @param tagId タグID
+     * @param fileId ファイルID（パス）
+     * @param tagId  タグID
      */
     @Transactional
-    public void removeTag(Long tagId) {
-        SharedFileTagEntity entity = tagRepository.findById(tagId)
+    public void removeTag(Long fileId, Long tagId) {
+        SharedFileTagEntity entity = tagRepository.findByIdAndFileId(tagId, fileId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.TAG_NOT_FOUND));
-        // F08.7.1 / 04 §3: 大会フォルダ配下のタグ削除は当該ファイルの閲覧認可を通す。
-        folderScopeAccessGuard.checkFolderViewByFileId(entity.getFileId(), SecurityUtils.getCurrentUserIdOrNull());
         tagRepository.delete(entity);
         log.info("タグ削除: tagId={}", tagId);
     }

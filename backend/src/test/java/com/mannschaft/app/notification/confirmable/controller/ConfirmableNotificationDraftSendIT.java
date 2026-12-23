@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.controller;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.mail.outbox.EmailOutboxService;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.membership.domain.RoleKind;
@@ -307,14 +308,17 @@ class ConfirmableNotificationDraftSendIT extends AbstractMySqlIntegrationTest {
 
     private Long insertUser() {
         String email = "cnd-send-" + UUID.randomUUID() + "@example.invalid";
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, email);
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                 + "is_searchable, handle_searchable, contact_approval_required, "
                 + "online_visibility, dm_receive_from, encryption_key_version, "
                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                + "VALUES (?, 'CND', '送信', 'CND 送信', 'ACTIVE', 1, 1, 1, "
-                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())", email);
-        Long id = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                + "VALUES (?, ?, 'CND', '送信', 'CND 送信', 'ACTIVE', 1, 1, 1, "
+                + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
+                emailColumns.ciphertext(), emailColumns.lookup());
+        Long id = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?",
+                Long.class, emailColumns.lookup());
         userIds.add(id);
         return id;
     }

@@ -153,7 +153,7 @@ async function loadFeed(cursor?: number, emptyRun = 0) {
       emit('read-access', false, scopeType, scopeId)
       return
     }
-    showError('タイムラインの取得に失敗しました')
+    showError(t('timelineDashboard.loadError'))
     if (cursor != null) loadMoreFailed.value = true
   } finally {
     if (isCurrentRequest()) loading.value = false
@@ -211,7 +211,7 @@ async function onBookmark(postId: number) {
       post.isBookmarked = true
     }
   } catch {
-    showError('ブックマークに失敗しました')
+    showError(t('timelineDashboard.bookmarkError'))
   }
 }
 
@@ -220,10 +220,10 @@ async function onPin(postId: number) {
   if (!post) return
   try {
     await pinPost(postId)
-    showSuccess(post.content?.isPinned ? 'ピン解除しました' : 'ピン留めしました')
+    showSuccess(t(post.content?.isPinned ? 'timelineDashboard.unpinned' : 'timelineDashboard.pinned'))
     refresh()
   } catch {
-    showError('ピン操作に失敗しました')
+    showError(t('timelineDashboard.pinError'))
   }
 }
 
@@ -232,9 +232,9 @@ async function onDelete(postId: number) {
     await deletePost(postId)
     posts.value = posts.value.filter((p) => p.id !== postId)
     pinnedPosts.value = pinnedPosts.value.filter((p) => p.id !== postId)
-    showSuccess('投稿を削除しました')
+    showSuccess(t('timelineDashboard.deleted'))
   } catch {
-    showError('削除に失敗しました')
+    showError(t('timelineDashboard.deleteError'))
   }
 }
 
@@ -252,11 +252,11 @@ async function confirmRepost() {
   repostSubmitting.value = true
   try {
     await repost(repostTargetId.value)
-    showSuccess('リポストしました')
+    showSuccess(t('timelineDashboard.reposted'))
     repostTargetId.value = null
     refresh()
   } catch {
-    showError('リポストに失敗しました')
+    showError(t('timelineDashboard.repostError'))
   } finally {
     repostSubmitting.value = false
   }
@@ -420,7 +420,7 @@ defineExpose({ refresh })
       class="py-12 text-center"
     >
       <i class="pi pi-comments mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400 dark:text-surface-300">まだ投稿がありません</p>
+      <p class="text-surface-400 dark:text-surface-300">{{ t('timelineDashboard.empty') }}</p>
     </div>
 
     <!-- 表示上限のない一覧だけ、末尾が近づいたら次ページを取得する -->
@@ -432,7 +432,7 @@ defineExpose({ refresh })
     >
       <Button
         v-if="loadMoreFailed || emptyRunStalled || !intersectionObserverAvailable"
-        label="もっと読む"
+        :label="t('timelineDashboard.loadMore')"
         text
         :loading="loading"
         data-testid="timeline-load-more-button"
@@ -492,7 +492,7 @@ defineExpose({ refresh })
   <Dialog
     :visible="repostTargetId !== null"
     modal
-    header="リポスト"
+    :header="t('timelineDashboard.repost')"
     :style="{ width: '360px' }"
     @update:visible="
       (v) => {
@@ -500,11 +500,11 @@ defineExpose({ refresh })
       }
     "
   >
-    <p class="text-sm text-surface-600 dark:text-surface-300">この投稿をリポストしますか？</p>
+    <p class="text-sm text-surface-600 dark:text-surface-300">{{ t('timelineDashboard.repostConfirm') }}</p>
     <template #footer>
-      <Button label="キャンセル" severity="secondary" text @click="cancelRepost" />
+      <Button :label="t('timelineDashboard.cancel')" severity="secondary" text @click="cancelRepost" />
       <Button
-        label="リポストする"
+        :label="t('timelineDashboard.repostAction')"
         severity="success"
         :loading="repostSubmitting"
         @click="confirmRepost"

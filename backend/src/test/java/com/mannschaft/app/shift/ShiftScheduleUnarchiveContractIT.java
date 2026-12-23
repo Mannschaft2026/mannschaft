@@ -3,6 +3,7 @@ package com.mannschaft.app.shift;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
 import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.event.ShiftPublishedEvent;
@@ -38,6 +39,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 解除の通知は出さない・変更申告は復元しない。ToDo は「アーカイブで取り消したもの」だけ、いまも担当で枠が終わって
  * いないものを OPEN に戻す。</p>
  *
- * <p>ToDo の再開・予算の再計上は {@code AFTER_COMMIT} + {@code @Async("event-pool")} のリスナーで動くため、クラスに
+ * <p>ToDo の再開は {@code AFTER_COMMIT} の非同期リスナー、予算の再計上は確実配信リスナーで動くため、クラスに
  * {@code @Transactional} を付けず、フィクスチャは {@link TransactionTemplate} で明示コミットし、到達は Awaitility で待つ
  * （前例 {@code ShiftTodoCancelReasonContractIT} / {@code ShiftManualArchiveConsumptionCancelIT}）。</p>
  */
@@ -373,10 +375,15 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
             assertThat(plannedCount(slot, newGeneration)).isEqualTo(2);
         });
 
-        // 同じ公開世代のイベントが重複して届いても二重計上しない
-        transactionTemplate.executeWithoutResult(tx -> eventPublisher.publishEvent(
-                new ShiftUnarchivedEvent(scheduleId, teamId, adminId, newGeneration)));
-        Thread.sleep(2000);
+        // 実 API が発行した予算イベントを、同じ実行 ID のまま再配信する
+        var request = events.stream(ShiftBudgetPublicationRequestedEvent.class)
+                .filter(event -> scheduleId.equals(event.scheduleId()) && event.publicationGenerationId() == newGeneration)
+                .findFirst().orElseThrow();
+        awaitBudgetPublicationCompleted(request.executionId());
+        var duplicate = new ShiftBudgetPublicationRequestedEvent(request.executionId(), request.scheduleId(),
+                request.teamId(), request.publicationGenerationId(), request.triggeredByUserId(), request.occurredAtInstant());
+        transactionTemplate.executeWithoutResult(tx -> eventPublisher.publishEvent(duplicate));
+        awaitBudgetPublicationCompleted(request.executionId());
         assertThat(consumed(allocationId)).as("二重計上しない").isEqualByComparingTo("24000.00");
         assertThat(plannedCount(slot, newGeneration)).isEqualTo(2);
     }
@@ -499,6 +506,15 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+    }
+
+    private void awaitBudgetPublicationCompleted(UUID executionId) {
+        await().atMost(20, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(jdbcTemplate.queryForObject("""
+                        SELECT COUNT(*) FROM event_publication
+                         WHERE listener_id = 'shiftbudget-publication-request'
+                           AND JSON_UNQUOTE(JSON_EXTRACT(serialized_event, '$.executionId')) = ?
+                        """, Long.class, executionId.toString())).isZero());
     }
 
     private Map<String, Object> scheduleRow(Long scheduleId) {
@@ -648,16 +664,16 @@ class ShiftScheduleUnarchiveContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
-        em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
+        em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (:email, '1211u', 'テスト', '1211u テスト', 'ACTIVE', 1, 1, 1, "
+                        + "VALUES (:ciphertext, :lookup, '1211u', 'テスト', '1211u テスト', 'ACTIVE', 1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                .setParameter("email", email).executeUpdate();
+                .setParameter("ciphertext", columns.ciphertext()).setParameter("lookup", columns.lookup()).executeUpdate();
         em.flush();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email).getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 }

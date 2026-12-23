@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.entity.BlogPostRevisionEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
@@ -85,15 +86,16 @@ class BlogPostDelegatedWriteTxIT extends AbstractMySqlIntegrationTest {
     private Long persistUser() {
         String email = "delegated-tx-" + key + "@example.com";
         return transactionTemplate.execute(status -> {
-            em.createNativeQuery("INSERT INTO users (email, last_name, first_name, display_name, status, "
+            var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
+            em.createNativeQuery("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                             + "is_searchable, handle_searchable, contact_approval_required, online_visibility, "
                             + "dm_receive_from, encryption_key_version, locale, timezone, reporting_restricted, "
                             + "follow_list_visibility, care_notification_enabled, offline_only, created_at, updated_at) "
-                            + "VALUES (:email, '委譲', 'tx', 'tx委譲', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                            + "VALUES (:email, :emailLookup, '委譲', 'tx', 'tx委譲', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                             + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
-                    .setParameter("email", email).executeUpdate();
-            return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                    .setParameter("email", email).getSingleResult()).longValue();
+                    .setParameter("email", emailColumns.ciphertext())
+                    .setParameter("emailLookup", emailColumns.lookup()).executeUpdate();
+            return MembershipTestHelper.findUserIdByEmail(em, email);
         });
     }
 }

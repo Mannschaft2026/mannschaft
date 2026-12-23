@@ -209,6 +209,7 @@
 - **フォロー関係の除外は DB 側で種別を絞る（検分 M1・M3〜M5）**: 閉鎖中の `/social/follows/following|followers`・`GET /users/{id}/following|followers`（`UserFollowListReader`）・`GET /teams/{slug}/followers`（TEAM 発のみ＝チーム間フレンド）・プロフィールのフォロー数は、対象種別を DB 側で絞って取得・集計する（取得後に除くと 1 ページが size に満たない）。閉鎖の判定は D-3/D-5 凍結の鍵を動かさないよう、`FollowService`・`TeamService` ではなく、ゲートをコンストラクタ注入で持つ別部品（`FollowController`・`UserFollowListReader`・`TeamClosurePolicy`）が行い、結果を引数で渡す。
 - **サポーター数（検分 M2）**: 閉鎖中はチーム・組織の詳細の `social.supporterCount` を 0 にする。チーム詳細はキャッシュ（`team-detail`）を通った後ろの層（`TeamClosurePolicy`。Controller から適用）で 0 にするため、開放中に温めた値が残っていても閉鎖中は 0 を返す。組織は `OrganizationDetailFacade`。
 - 既存データ: 支援者（SUPPORTER ロール・フォロー行）は削除しない。開放すれば従来どおり使える。**閉鎖中に新規の応援者は発生しない。既存の応援者は対象外**（本番に既存の応援者は無い。既存の SUPPORTER が限定コンテンツ・告知を受け取ること、メンバー一覧に表示されることは本陣では扱わず、既知の許容事項とする。検分 L1・L2）。
+- **受け入れの切替・自己登録の関所（CMP-261010-1127）**: スイッチ（チーム・組織の supporterEnabled）は閉鎖中は出さない（操作欄だけ隠す）。`PATCH`（公開範囲・supporterEnabled・version 照合）は範囲内で、閉鎖中も使える。自己登録の関所（`MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`）は follow 経由のみで、閉鎖中の follow は従来どおり 403 `FEATURE_GATE_001`。申請一覧の `status` はゲートの対象（閉鎖中は 403）。詳細は F01.2 の 02・03。
 
 ## A4-1（範囲外ルートの閉鎖）
 

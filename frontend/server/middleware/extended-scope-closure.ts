@@ -1,4 +1,6 @@
-import { createError, defineEventHandler } from 'h3'
+import { createError, defineEventHandler, sendRedirect } from 'h3'
+import type { SlugResolveResponse } from '../../app/types/slug'
+import { resolveSlugRedirectPath } from '../../app/utils/slugRedirect'
 import {
   EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY,
   createClosureStateReader,
@@ -19,6 +21,7 @@ import {
  *   範囲内ページは取得を待たず、最後に取れた値を置く（古ければ裏で取り直す。未取得・直近失敗なら unknown = 導線は隠す）。
  */
 const CLOSURE_STATE_TTL_MS = 5_000
+const TEAM_BILLING_PATH = /^\/teams\/[^/]+\/settings\/billing\/?$/i
 
 const readClosureState = createClosureStateReader({
   fetchFlags: async () => {
@@ -45,4 +48,21 @@ export default defineEventHandler(async (event) => {
   if (decision === null) return
   event.context[EXTENDED_SCOPE_CLOSURE_CONTEXT_KEY] = decision.state
   if (decision.deny) throw createError({ statusCode: 404, data: { reason: 'FEATURE_DISABLED' } })
+
+  const path = event.path.split('?', 1)[0]!
+  if (!TEAM_BILLING_PATH.test(path)) return
+
+  // 認証後に描画する請求設定の文書応答を Vue SSR の初回コンパイルで待たせない。
+  // 旧 slug のリダイレクトは閉鎖の判定後、SSR より手前で返す。
+  const config = useRuntimeConfig(event)
+  const baseURL = config.internalApiBase || config.public.apiBase
+  const target = await resolveSlugRedirectPath(path.replace(/^\/teams/i, '/teams'), (entity, slug) =>
+    $fetch<SlugResolveResponse>(`/api/v1/public/${entity}/slug-resolve`, {
+      baseURL, query: { slug }, timeout: 5_000, retry: 0,
+    }),
+  )
+  if (target) return sendRedirect(event, target + event.path.slice(path.length), 301)
+
+  event.context.nuxt ??= {}
+  event.context.nuxt.noSSR = true
 })

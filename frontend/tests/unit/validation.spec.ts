@@ -1,4 +1,4 @@
-import { beforeAll, describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
 import { ref } from '#imports'
 import { useRelativeTime } from '~/composables/useRelativeTime'
 
@@ -48,6 +48,19 @@ describe('ERR-002: useRelativeTime バリデーション', () => {
     const dateStr = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     const result = useRelativeTime(dateStr)
     expect(result.value).toBe('2時間前')
+  })
+
+  it('固定時計で7日境界の直前は相対日、境界以降は絶対日を表示する', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-10T12:00:00Z'))
+      const { relativeTime } = useRelativeTime()
+      expect(relativeTime('2026-10-03T12:00:01Z')).toBe('6日前')
+      expect(relativeTime('2026-10-03T12:00:00Z')).toBe(new Date('2026-10-03T12:00:00Z').toLocaleDateString('ja'))
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 
   it('7日以上前は日付形式で表示される', () => {
