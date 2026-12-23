@@ -51,7 +51,7 @@
       "staffPlaceholder": "Select staff",
       "staffIneligibleOption": "{name} (cannot be assigned — change required)",
       "staffIneligibleWarning": "The current staff member can no longer be assigned (change required). Choose another staff member or clear the field before saving.",
-      "noStaffCandidates": "There are no staff members (active admins or deputy admins) who can be assigned",
+      "noStaffCandidates": "There are no staff members (active admins or deputy admins, or members with the staff assignment permission) who can be assigned",
       "visitDate": "Visit date",
       "visitDateFixed": "The visit date cannot be changed",
       "chiefComplaint": "Chief complaint / requests",

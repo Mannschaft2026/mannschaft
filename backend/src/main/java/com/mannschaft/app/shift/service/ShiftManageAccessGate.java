@@ -65,7 +65,9 @@ public class ShiftManageAccessGate {
      *   <li>{@link #UNCHECKED}: 公開済みのため評価していない（後段は従来どおり評価する）</li>
      *   <li>{@link #MANAGER}: 管理操作ができる（{@link #canManage} が真。閲覧も可）</li>
      *   <li>{@link #VIEWER}: 閲覧だけできる（閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN）</li>
-     *   <li>{@link #NON_VIEWER}: 閲覧できない（ここまで来るのは呼び出し側の既存の拒否に任せる SUPPORTER）</li>
+     *   <li>{@link #NON_VIEWER}: 閲覧できない（ここまで来るのは呼び出し側の既存の拒否に任せる SUPPORTER）。<b>拒否の確定</b>であり、
+     *       後段のゲート（prior 付きの版）は所属を読み直さずに拒否する。読み直すと、判定の後に commit された
+     *       SUPPORTER → MEMBER の昇格で再判定を通り、閲覧権限の無いまま未公開の業務処理へ進めてしまう（CMP-260903-0701 Codex P2）</li>
      * </ul>
      */
     public enum ViewAccess {
@@ -341,6 +343,35 @@ public class ShiftManageAccessGate {
      */
     public void requireMemberOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, boolean excludeSupporter) {
         requireMemberOrConceal(userId, teamId, notFoundCode);
+        if (excludeSupporter && accessControlService.isSupporter(userId, teamId, TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
+     * {@link #requireMemberOrConceal(Long, Long, ErrorCode, boolean)} の、秘匿ゲートで評価済みの結果を使う版（CMP-260903-0701）。
+     * {@code prior} が閲覧できる（MANAGER・VIEWER）なら、秘匿ゲートの {@link #evaluateViewAccess} が在籍（親チーム上限の内側）を
+     * 確認済みなので在籍の読み直しを省く。SUPPORTER の判定は省かない（在籍の確認とは別の述語のため、従来どおり評価する）。
+     * {@code prior} が {@link ViewAccess#NON_VIEWER}（秘匿ゲートが判定時点で SUPPORTER と判定し、後段の拒否に任せた）なら、
+     * 所属を読み直さずに判定時点の事実どおり SUPPORTER 向けの 403 {@code COMMON_002} で拒否を確定する（D-2127-1: SUPPORTER は
+     * 公開状態に依らず 403）。読み直すと、判定の後に commit された SUPPORTER → MEMBER の昇格
+     * （{@code MembershipService#endForRoleKindChange}）で再判定を通り、閲覧権限の無いまま未公開の交代申請を承諾でき、
+     * 作成でも不在の 404 と異なる 409 が返る（CMP-260903-0701 Codex P2）。
+     * それ以外（UNCHECKED・null）は従来の版へ委ねる。
+     *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     */
+    void requireMemberOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, boolean excludeSupporter,
+                                ViewAccess prior) {
+        if (prior == ViewAccess.NON_VIEWER) {
+            // 未公開 × 判定時点の SUPPORTER。再判定の結果に依らず業務処理へ進ませない。
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        if (prior == null || !prior.canView()) {
+            requireMemberOrConceal(userId, teamId, notFoundCode, excludeSupporter);
+            return;
+        }
         if (excludeSupporter && accessControlService.isSupporter(userId, teamId, TEAM)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
