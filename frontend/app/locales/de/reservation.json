@@ -608,6 +608,13 @@
       "generate_rate_limited": "Bitte warten Sie einen Moment, bevor Sie es erneut versuchen (die Erzeugung wurde zu kürzlich ausgeführt)",
       "generate_no_active_templates": "Für diesen Wochentag gibt es keine Vorlage",
       "regenerate_guide": "Änderungen werden beim Speichern automatisch übernommen (nur neu hinzugefügte Slots). Wenn bereits vorhandene, nicht gebuchte Slots an die neuen Einstellungen angepasst werden sollen, löschen Sie sie und speichern Sie erneut",
+      "staff_warning": {
+        "badge": "Zuständige Person prüfen",
+        "staff": "Zuständig: {name}",
+        "message": "„{name}“ kann nicht mehr als zuständige Person zugewiesen werden (z. B. hat das Team verlassen oder die Berechtigung verloren). Aus dieser Vorlage erstellte Slots haben keine zuständige Person. Entfernen Sie die Person oder prüfen Sie ihre Berechtigungen.",
+        "clear": "Zuständige Person entfernen",
+        "cleared": "Zuständige Person entfernt"
+      },
       "limit_reached": "Sie können bis zu 500 Vorlagen registrieren",
       "empty_state": "Noch keine Wochenvorlagen registriert",
       "empty_state_hint": "Über \"Vorlage hinzufügen\" legen Sie Wochentag und Zeitraum fest – die Slots werden dann direkt beim Speichern automatisch erzeugt",

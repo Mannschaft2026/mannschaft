@@ -61,6 +61,11 @@ public enum NotificationType {
      * 申込者向け通知（NORMAL）。管理者の不作為による失効であり緊急性は無いため HIGH にしない。
      */
     RESERVATION_PENDING_EXPIRED(NotificationPriority.NORMAL, "RESERVATION"),
+    /**
+     * CMP-261216-1048 PR-3: 予約枠テンプレの担当者が担当スタッフになれないことの管理者向け通知（NORMAL）。
+     * 同じテンプレについて直るまで 1 回だけ送る（最大 1 回）。枠は担当なしで作られ、予約受付は止まらないため HIGH にしない。
+     */
+    RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE(NotificationPriority.NORMAL, "RESERVATION"),
     INQUIRY_RECEIVED(NotificationPriority.HIGH, "CHAT_MESSAGE"),
     /** 日次ダイジェスト。opt-in 方式のため既定 OFF。 */
     DAILY_DIGEST(NotificationPriority.LOW, "SYSTEM", false),

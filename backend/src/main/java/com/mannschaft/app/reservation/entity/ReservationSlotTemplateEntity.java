@@ -82,6 +82,16 @@ public class ReservationSlotTemplateEntity extends UuidV7Entity {
     @Column(name = "staff_user_id")
     private Long staffUserId;
 
+    /**
+     * 担当者が担当スタッフになれない旨の通知処理を確保した瞬間（UTC の壁時計。CMP-261216-1048 PR-3）。NULL は未確保または解消済み。
+     *
+     * <p>通常の保存が古い値を書き戻さないよう {@code insertable=false, updatable=false} とし、確保・解除は
+     * {@code ReservationSlotTemplateRepository} の専用の UPDATE だけで書く（前例: {@code team_org_memberships.invite_notified_at}）。
+     * 画面の警告はこの列ではなく、その時点の担当者の判定で出す。</p>
+     */
+    @Column(name = "staff_warning_notified_at", insertable = false, updatable = false)
+    private LocalDateTime staffWarningNotifiedAt;
+
     /** 生成枠の title へコピー（任意）。 */
     @Column(length = 200)
     private String title;
