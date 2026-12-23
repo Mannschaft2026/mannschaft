@@ -9,7 +9,9 @@
       "manageEntry": "Meldungen verwalten",
       "noDivisions": "Es sind keine Divisionen registriert",
       "divisionsLoadError": "Die Divisionen konnten nicht geladen werden",
-      "loadError": "Das Turnier konnte nicht geladen werden"
+      "loadError": "Das Turnier konnte nicht geladen werden",
+      "participantsLoadError": "Teilnehmende Teams konnten nicht geladen werden",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Sportart",
@@ -111,7 +113,10 @@
       "status": "Status",
       "created_at": "Gesendet am",
       "history_title": "Transfer-Historie",
-      "empty_history": "Keine Transfer-Historie"
+      "empty_history": "Keine Transfer-Historie",
+      "target_org_id_hint": "(ID der Zielorganisation)",
+      "message_optional": "Nachricht (optional)",
+      "rank_value": "Platz {rank}"
     },
     "roster": {
       "load_match": "Laden",
@@ -165,7 +170,8 @@
       "no_candidates": "Keine Mitglieder zum Hinzufügen verfügbar",
       "candidates_load_failed": "Die Spielerkandidaten konnten nicht geladen werden. Bitte später erneut versuchen",
       "skipped_players": "{count} Spieler wurden nicht hinzugefügt, da sie keine regulären Teammitglieder sind oder bereits vom gegnerischen Team gemeldet wurden",
-      "unknown_rows_notice": "Entferne die als „Unbekannter Benutzer“ markierten Zeilen. Bis dahin kann nicht eingereicht werden"
+      "unknown_rows_notice": "Entferne die als „Unbekannter Benutzer“ markierten Zeilen. Bis dahin kann nicht eingereicht werden",
+      "team_unit": "Team(s)"
     },
     "communication": {
       "title": "Kontaktbereich",
@@ -275,7 +281,9 @@
       "error_load": "Fehler beim Laden der Gebühren",
       "error_create": "Fehler beim Festlegen der Gebühr",
       "error_delete": "Fehler beim Löschen der Gebühr",
-      "error_checkout": "Fehler beim Zahlungsvorgang"
+      "error_checkout": "Fehler beim Zahlungsvorgang",
+      "overdue": "Überfällig",
+      "error_org_missing": "Es wurde keine Organisations-ID angegeben"
     },
     "standings": {
       "title": "Tabelle",
@@ -454,6 +462,46 @@
       "LEAGUE": "Liga",
       "KNOCKOUT": "K.-o.-Runde",
       "GROUP_KNOCKOUT": "Gruppenphase + K.-o.-Runde"
+    },
+    "status": {
+      "DRAFT": "In Vorbereitung",
+      "OPEN": "Anmeldung offen",
+      "IN_PROGRESS": "Läuft",
+      "COMPLETED": "Beendet",
+      "CANCELLED": "Abgesagt",
+      "ARCHIVED": "Archiviert"
+    },
+    "team_page": {
+      "title": "Turniere & Ligen des Teams",
+      "load_failed": "Turnierverlauf konnte nicht geladen werden",
+      "final_rank": "Platz {rank}",
+      "tournament_count": "Turniere",
+      "wins": "Siege",
+      "draws": "Unentschieden",
+      "losses": "Niederlagen",
+      "tab_history": "Verlauf",
+      "tab_stats": "Gesamtbilanz",
+      "tab_ranking": "Punkterangliste",
+      "record_played": "Sp. {count}",
+      "record_wins": "S {count}",
+      "record_draws": "U {count}",
+      "record_losses": "N {count}",
+      "history_empty": "Noch keine Turnierteilnahmen",
+      "stats_played": "Spiele insgesamt",
+      "stats_tournaments_value": "{count}",
+      "stats_played_value": "{count}",
+      "stats_wins_value": "{count}",
+      "stats_draws_value": "{count}",
+      "stats_losses_value": "{count}",
+      "stats_score": "Erzielt / kassiert",
+      "stats_score_diff": "Differenz: {value}",
+      "stats_win_rate": "Siegquote:",
+      "ranking_rank": "Pl.",
+      "ranking_player": "Spielername",
+      "ranking_team": "Team",
+      "ranking_score": "Erzielte Punkte",
+      "ranking_empty": "Wähle im Verlauf ein Turnier aus, um die Punkterangliste zu sehen",
+      "record_points": "{count} Pkt."
     }
   },
   "dashboard_widgets": {
