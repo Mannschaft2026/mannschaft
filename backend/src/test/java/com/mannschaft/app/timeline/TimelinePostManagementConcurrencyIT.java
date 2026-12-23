@@ -9,6 +9,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.dto.UpdatePostRequest;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
+import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import com.mannschaft.app.timeline.service.ReachableTimelinePost;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard;
 import com.mannschaft.app.timeline.service.TimelinePostAccessGuard.ManagementOperation;
@@ -59,9 +60,11 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
     @Autowired private TimelinePostService service;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private TimelinePostRepository postRepository;
     @PersistenceContext private EntityManager em;
 
     private Long postId;
+    private LocalDateTime seededUpdatedAt;
 
     @BeforeEach
     void seed() {
@@ -78,6 +81,7 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         });
         // 応答の updatedAt が「書いた後の値」かを見分けられるよう、更新日時を過去にしておく
         jdbc.update("UPDATE timeline_posts SET updated_at = ? WHERE id = ?", OLD, postId);
+        seededUpdatedAt = updatedAt();
     }
 
     @AfterEach
@@ -146,7 +150,7 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         PostResponse response = service.updatePost(reached, new UpdatePostRequest("編集後"), ADMIN);
 
         Map<String, Object> row = row();
-        assertThat(response.getAudit().updatedAt()).isNotEqualTo(OLD).isEqualTo(updatedAt());
+        assertThat(response.getAudit().updatedAt()).isNotEqualTo(seededUpdatedAt).isEqualTo(updatedAt());
         assertThat(response.getStats().editCount().intValue()).isEqualTo(((Number) row.get("edit_count")).intValue());
         assertThat(response.getContent().content()).isEqualTo(row.get("content"));
     }
@@ -158,7 +162,7 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
 
         PostResponse response = service.togglePin(reached, true, ADMIN);
 
-        assertThat(response.getAudit().updatedAt()).isNotEqualTo(OLD).isEqualTo(updatedAt());
+        assertThat(response.getAudit().updatedAt()).isNotEqualTo(seededUpdatedAt).isEqualTo(updatedAt());
         assertThat(response.getContent().isPinned()).isTrue();
     }
 
@@ -166,8 +170,12 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         return jdbc.queryForMap("SELECT content, edit_count, status FROM timeline_posts WHERE id = ?", postId);
     }
 
+    /**
+     * API が返すのと同じ経路（JPA。格納は UTC 壁時計で、{@code hibernate.jdbc.time_zone} によりアプリの壁時計へ戻る）で読んだ
+     * 更新日時。JdbcTemplate で直接読むと格納の UTC 壁時計のままなので、応答と比べる値には使えない。
+     */
     private LocalDateTime updatedAt() {
-        return jdbc.queryForObject("SELECT updated_at FROM timeline_posts WHERE id = ?", LocalDateTime.class, postId);
+        return postRepository.findById(postId).orElseThrow().getUpdatedAt();
     }
 
     private long editRows() {
