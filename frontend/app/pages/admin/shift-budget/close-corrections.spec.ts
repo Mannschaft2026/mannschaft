@@ -505,6 +505,65 @@ describe('二重送信・再送・競合', () => {
     expect(exists(w, 'history-row-new')).toBe(true)
     expect(api.createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
   })
+
+  it('UI-7: 5xx も結果不明として、初回の要求をそのまま再送する', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(apiError(503, 'COMMON_999'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(find(w, 'correction-dialog-error').text()).toContain(t('shiftBudget.corrections.unknownResult'))
+    await click(w, 'correction-submit')
+    expect(sentBody(1)).toEqual(sentBody(0))
+  })
+
+  it('UI-7: 結果不明のまま閉じたら取り直し、同じ内容で開き直すと保留中の要求を再送し、内容を変えたら新しく送る', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    history([row({ id: 'other', consumption_id: 61 })], { close: { revision: 6 } })
+    await click(w, 'correction-dialog-cancel')
+    expect(api.listMonthlyCloseCorrections).toHaveBeenCalledTimes(2)
+    expect(api.listConfirmedConsumptions).toHaveBeenCalledTimes(2)
+
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(sentBody(1)).toEqual(sentBody(0))
+    await fill(w, 'correction-hours', '4')
+    await click(w, 'correction-submit')
+    expect(sentBody(2).command_id).not.toBe(sentBody(0).command_id)
+    expect(sentBody(2).expected_revision).toBe(6)
+  })
+
+  it('UI-7: 締め期間を切り替えたら保留中の要求は捨てる', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    for (const month of ['2026-05', '2026-06']) {
+      w.findComponent(Select).vm.$emit('update:modelValue', month)
+      await flushPromises()
+    }
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(sentBody(1).command_id).not.toBe(sentBody(0).command_id)
+  })
+
+  it('UI-7: 登録成功後の再取得に失敗している間は、再読込以外の操作を無効にする', async () => {
+    history([row({ id: 'c1', consumption_id: 61 })])
+    const w = await mountPage()
+    await openModify(w)
+    api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'correction-submit')
+
+    for (const id of ['correction-line-modify-original-60', 'correction-line-cancel-original-60', 'history-reverse-c1']) {
+      expect(disabled(w, id)).toBe(true)
+    }
+    expect(w.findComponent(Select).props('disabled')).toBe(true)
+    expect(disabled(w, 'close-corrections-reload')).toBe(false)
+    await click(w, 'close-corrections-reload')
+    expect(disabled(w, 'correction-line-modify-original-60')).toBe(false)
+  })
 })
 
 describe('100件を超える履歴', () => {

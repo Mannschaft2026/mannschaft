@@ -34,9 +34,35 @@
         "periodStartRequired": "Geben Sie ein Startdatum ein",
         "periodEndRequired": "Geben Sie ein Enddatum ein",
         "periodEndBeforeStart": "Das Enddatum darf nicht vor dem Startdatum liegen",
-        "optionsLoading": "Optionen werden geladen", "optionsError": "Optionen konnten nicht geladen werden", "retryOptions": "Erneut versuchen", "organizationScope": "Gesamte Organisation", "projectScope": "Projektbereich", "organizationProjects": "Organisationsprojekte", "teamProjects": "Projekte des ausgewählten Teams", "selectPlaceholder": "Auswählen", "noProject": "Kein Projekt", "previousPage": "Zurück", "nextPage": "Weiter", "optionsRequired": "Wählen Sie die erforderlichen Optionen", "noFiscalYears": "Keine Geschäftsjahre verfügbar", "noCategories": "Keine Kategorien für dieses Geschäftsjahr verfügbar", "noProjects": "Keine passenden Projekte"
+        "optionsLoading": "Optionen werden geladen",
+        "optionsError": "Optionen konnten nicht geladen werden",
+        "retryOptions": "Erneut versuchen",
+        "organizationScope": "Gesamte Organisation",
+        "projectScope": "Projektbereich",
+        "organizationProjects": "Organisationsprojekte",
+        "teamProjects": "Projekte des ausgewählten Teams",
+        "selectPlaceholder": "Auswählen",
+        "noProject": "Kein Projekt",
+        "previousPage": "Zurück",
+        "nextPage": "Weiter",
+        "optionsRequired": "Wählen Sie die erforderlichen Optionen",
+        "noFiscalYears": "Keine Geschäftsjahre verfügbar",
+        "noCategories": "Keine Kategorien für dieses Geschäftsjahr verfügbar",
+        "noProjects": "Keine passenden Projekte"
       },
-      "categoryType": { "INCOME": "Einnahmen", "EXPENSE": "Ausgaben" }, "optionStatus": { "ACTIVE": "Aktiv", "COMPLETED": "Abgeschlossen", "ARCHIVED": "Archiviert" }, "fiscalYearStatus": { "OPEN": "Offen", "CLOSED": "Geschlossen" },
+      "categoryType": {
+        "INCOME": "Einnahmen",
+        "EXPENSE": "Ausgaben"
+      },
+      "optionStatus": {
+        "ACTIVE": "Aktiv",
+        "COMPLETED": "Abgeschlossen",
+        "ARCHIVED": "Archiviert"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "Offen",
+        "CLOSED": "Geschlossen"
+      },
       "empty": "Keine Zuweisungen registriert",
       "loadError": "Zuweisungen konnten nicht geladen werden",
       "createSuccess": "Zuweisung erstellt",
@@ -44,7 +70,8 @@
       "updateSuccess": "Zuweisung aktualisiert",
       "updateError": "Zuweisung konnte nicht aktualisiert werden (möglicher optimistischer Sperrkonflikt)",
       "deleteSuccess": "Zuweisung gelöscht",
-      "deleteError": "Zuweisung konnte nicht gelöscht werden"
+      "deleteError": "Zuweisung konnte nicht gelöscht werden",
+      "correctionMark": "Korrekturen nach Abschluss: {amount}"
     },
     "confirmedConsumption": {
       "column": "Bestätigt",
@@ -70,7 +97,10 @@
       "releaseError": "Die bestätigten Verbräuche konnten nicht aufgehoben werden",
       "loadError": "Die bestätigten Verbräuche konnten nicht geladen werden",
       "close": "Schließen",
-      "deleteBlocked": "Es sind noch {count} bestätigte Verbräuche vorhanden, daher kann die Zuteilung so nicht gelöscht werden. Heben Sie sie zuerst über „Bestätigte Verbräuche anzeigen“ auf."
+      "deleteBlocked": "Es sind noch {count} bestätigte Verbräuche vorhanden, daher kann die Zuteilung so nicht gelöscht werden. Heben Sie sie zuerst über „Bestätigte Verbräuche anzeigen“ auf.",
+      "closedAmount": "Betrag zum Abschluss",
+      "correctionTotal": "Summe nach Abschluss",
+      "correctedAmount": "Betrag nach Korrekturen"
     },
     "consumption": {
       "openSummary": "Verbrauchsübersicht",
@@ -92,7 +122,8 @@
       "byUserHidden": "Aufschlüsselung nach Benutzer ist aufgrund fehlender Berechtigungen nicht verfügbar",
       "planned": "Geplanter Betrag",
       "confirmed": "Bestätigter Betrag",
-      "byUser": "Aufschlüsselung nach Mitglied"
+      "byUser": "Aufschlüsselung nach Mitglied",
+      "addedBreakdown": "Davon {count} nach Abschluss hinzugefügt / {amount}"
     },
     "threshold": {
       "warn80": "Budget hat 80% des Schwellenwerts erreicht",
@@ -282,7 +313,8 @@
       "rateChanged": "Der Standard-Stundensatz für diesen Arbeitstag hat sich auf {rate} Yen geändert. Prüfen Sie vor dem Hinzufügen, ob Ihr eingegebener Satz noch stimmt.",
       "conflictGone": "Diese Schicht wurde bereits durch einen anderen Vorgang erfasst und daher nicht hinzugefügt.",
       "monthLabel": "Abschlussmonat",
-      "monthHint": "Eine Zuweisung über mehrere Monate wird monatsweise abgeschlossen. Wählen Sie einen bereits abgeschlossenen Monat."
+      "monthHint": "Eine Zuweisung über mehrere Monate wird monatsweise abgeschlossen. Wählen Sie einen bereits abgeschlossenen Monat.",
+      "descriptionViewOnly": "Schichten dieser Zuweisung, die nach dem Monatsabschluss nicht erfasst sind (auch beim erneuten Veröffentlichen übersprungene). Sie haben nur Lesezugriff; die Erfassung übernimmt die Budgetverwaltung."
     },
     "closingDay": {
       "title": "Abschlusstag-Einstellungen",
@@ -317,6 +349,70 @@
       "select": "Abzuschließende Periode",
       "empty": "Es gibt keine abschließbaren Perioden",
       "notEnded": "Nicht beendet"
+    },
+    "corrections": {
+      "title": "Abschluss- und Korrekturverlauf",
+      "open": "Abschluss- und Korrekturverlauf",
+      "periodLabel": "Abschlusszeitraum",
+      "notClosed": "Dieser Zeitraum ist noch nicht abgeschlossen. Korrekturen und Verlauf sind nach dem Monatsabschluss verfügbar.",
+      "invalidTarget": "Die angegebene Zuweisung oder der Abschlussmonat ist ungültig. Öffnen Sie die Seite erneut aus der Zuweisungsliste.",
+      "viewOnly": "Sie haben nur Lesezugriff. Korrekturen und Stornierungen nimmt die Budgetverwaltung vor.",
+      "originalSection": "Zum Abschluss",
+      "afterSection": "Nach dem Abschluss",
+      "totalSection": "Summe nach Korrekturen",
+      "originalAmount": "Betrag zum Abschluss",
+      "lineCount": "Anzahl Positionen",
+      "closedAt": "Abgeschlossen am",
+      "closeActor": "Abgeschlossen von",
+      "closeActorKind": {
+        "MANUAL": "Manuell",
+        "BATCH": "Automatischer Lauf",
+        "UNKNOWN": "Unbekannt"
+      },
+      "addedCount": "Nach Abschluss hinzugefügte Positionen",
+      "addedAmount": "Nach Abschluss hinzugefügter Betrag",
+      "addedIsBreakdown": "Der hinzugefügte Betrag ist in der Korrektursumme enthalten.",
+      "correctionDeltaTotal": "Summe der Korrekturen",
+      "postedTotal": "Summe nach Korrekturen",
+      "linesTitle": "Aktuelle Positionen",
+      "linesEmpty": "In diesem Abschlusszeitraum gibt es keine Positionen",
+      "addedBadge": "Nach Abschluss hinzugefügt",
+      "cancelledBadge": "Storniert",
+      "periodUnknown": "Nicht änderbar, da sich der Abschlusszeitraum nicht bestimmen lässt.",
+      "modify": "Korrigieren",
+      "cancelLine": "Position stornieren",
+      "reverse": "Diese Korrektur zurücknehmen",
+      "historyTitle": "Korrekturverlauf",
+      "historyEmpty": "Keine Korrekturen seit dem Abschluss",
+      "kind": {
+        "ADD": "Hinzugefügt",
+        "MODIFY": "Korrigiert",
+        "CANCEL": "Storniert",
+        "REVERSAL": "Zurücknahme"
+      },
+      "actor": "Bearbeitet von",
+      "delta": "Änderung der Monatssumme",
+      "hours": "Stunden",
+      "rate": "Stundensatz",
+      "amount": "Betrag",
+      "reason": "Begründung",
+      "content": "Buchungstext",
+      "visibilityNote": "Die eingegebene Begründung ist auch für Budgetbetrachter sichtbar.",
+      "submit": "Speichern",
+      "success": "Die Korrektur wurde erfasst",
+      "submitError": "Die Korrektur konnte nicht erfasst werden",
+      "unknownResult": "Es ließ sich nicht bestätigen, ob gespeichert wurde. Sie können denselben Inhalt erneut senden; er wird nicht doppelt erfasst.",
+      "conflictRetry": "Dieser Abschlusszeitraum wurde anderweitig geändert; die aktuellen Daten wurden neu geladen. Bitte prüfen und erneut versuchen.",
+      "unstable": "Während des Ladens kamen weitere Korrekturen hinzu. Bitte laden Sie in Kürze neu.",
+      "reloadFailed": "Die aktuellen Daten konnten nicht geladen werden. Bis zum Neuladen sind Aktionen gesperrt.",
+      "reload": "Neu laden",
+      "errors": {
+        "HOURS_INVALID": "Stunden müssen größer als 0 und höchstens 999,99 sein",
+        "RATE_INVALID": "Der Stundensatz muss zwischen 0 und 99999999,99 liegen",
+        "REASON_REQUIRED": "Bitte eine Begründung eingeben",
+        "REASON_TOO_LONG": "Die Begründung darf höchstens 500 Zeichen lang sein",
+        "UNCHANGED": "Ändern Sie die Stunden oder den Stundensatz"
+      }
     }
   }
 }

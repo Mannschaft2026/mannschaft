@@ -34,9 +34,35 @@
         "periodStartRequired": "Enter a start date",
         "periodEndRequired": "Enter an end date",
         "periodEndBeforeStart": "The end date must be on or after the start date",
-        "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options", "noFiscalYears": "No fiscal years are available", "noCategories": "No categories are available for this fiscal year", "noProjects": "No projects match these filters"
+        "optionsLoading": "Loading options",
+        "optionsError": "Failed to load options",
+        "retryOptions": "Retry",
+        "organizationScope": "Organization-wide",
+        "projectScope": "Project scope",
+        "organizationProjects": "Organization projects",
+        "teamProjects": "Selected team projects",
+        "selectPlaceholder": "Select",
+        "noProject": "No project",
+        "previousPage": "Previous",
+        "nextPage": "Next",
+        "optionsRequired": "Select the required options",
+        "noFiscalYears": "No fiscal years are available",
+        "noCategories": "No categories are available for this fiscal year",
+        "noProjects": "No projects match these filters"
       },
-      "categoryType": { "INCOME": "Income", "EXPENSE": "Expense" }, "optionStatus": { "ACTIVE": "Active", "COMPLETED": "Completed", "ARCHIVED": "Archived" }, "fiscalYearStatus": { "OPEN": "Open", "CLOSED": "Closed" },
+      "categoryType": {
+        "INCOME": "Income",
+        "EXPENSE": "Expense"
+      },
+      "optionStatus": {
+        "ACTIVE": "Active",
+        "COMPLETED": "Completed",
+        "ARCHIVED": "Archived"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "Open",
+        "CLOSED": "Closed"
+      },
       "empty": "No allocations registered",
       "loadError": "Failed to load allocations",
       "createSuccess": "Allocation created",
@@ -44,7 +70,8 @@
       "updateSuccess": "Allocation updated",
       "updateError": "Failed to update allocation (possible optimistic lock conflict)",
       "deleteSuccess": "Allocation deleted",
-      "deleteError": "Failed to delete allocation"
+      "deleteError": "Failed to delete allocation",
+      "correctionMark": "Corrections after closing: {amount}"
     },
     "confirmedConsumption": {
       "column": "Confirmed",
@@ -70,7 +97,10 @@
       "releaseError": "Failed to release the confirmed consumptions",
       "loadError": "Failed to load the confirmed consumptions",
       "close": "Close",
-      "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'."
+      "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'.",
+      "closedAmount": "Amount at closing",
+      "correctionTotal": "Cumulative corrections after closing",
+      "correctedAmount": "Amount after corrections"
     },
     "consumption": {
       "openSummary": "Consumption breakdown",
@@ -92,7 +122,8 @@
       "byUserHidden": "Per-user breakdown is unavailable due to insufficient permissions",
       "planned": "Planned amount",
       "confirmed": "Confirmed amount",
-      "byUser": "Breakdown by member"
+      "byUser": "Breakdown by member",
+      "addedBreakdown": "Includes {count} added after closing / {amount}"
     },
     "threshold": {
       "warn80": "Budget has reached 80% of the threshold",
@@ -282,7 +313,8 @@
       "rateChanged": "The default hourly rate for this work date changed to {rate} yen. Check whether the rate you entered is still correct before adding.",
       "conflictGone": "This shift was already counted by another operation, so it was not added.",
       "monthLabel": "Closed month",
-      "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed."
+      "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed.",
+      "descriptionViewOnly": "Shifts for this allocation that were not recorded after the monthly close (including ones skipped on republishing). You have view-only access, so a budget administrator records them."
     },
     "closingDay": {
       "title": "Closing Day Settings",
@@ -317,6 +349,70 @@
       "select": "Period to close",
       "empty": "There are no periods that can be closed",
       "notEnded": "Not ended"
+    },
+    "corrections": {
+      "title": "Close and correction history",
+      "open": "Close and correction history",
+      "periodLabel": "Closing period",
+      "notClosed": "This period has not been closed yet. Corrections and history are available after the monthly close.",
+      "invalidTarget": "The allocation or closing month in the address is not valid. Open this page again from the allocation list.",
+      "viewOnly": "You have view-only access. Budget administrators make corrections and cancellations.",
+      "originalSection": "At closing",
+      "afterSection": "After closing",
+      "totalSection": "Total after corrections",
+      "originalAmount": "Amount at closing",
+      "lineCount": "Number of lines",
+      "closedAt": "Closed at",
+      "closeActor": "Closed by",
+      "closeActorKind": {
+        "MANUAL": "Manual",
+        "BATCH": "Automatic job",
+        "UNKNOWN": "Unknown"
+      },
+      "addedCount": "Lines added after closing",
+      "addedAmount": "Amount added after closing",
+      "addedIsBreakdown": "The added amount is part of the cumulative corrections.",
+      "correctionDeltaTotal": "Cumulative corrections",
+      "postedTotal": "Total after corrections",
+      "linesTitle": "Current lines",
+      "linesEmpty": "There are no lines in this closing period",
+      "addedBadge": "Added after closing",
+      "cancelledBadge": "Cancelled",
+      "periodUnknown": "This line cannot be changed because its closing period cannot be determined.",
+      "modify": "Correct",
+      "cancelLine": "Cancel line",
+      "reverse": "Reverse this correction",
+      "historyTitle": "Correction history",
+      "historyEmpty": "No corrections since closing",
+      "kind": {
+        "ADD": "Added",
+        "MODIFY": "Corrected",
+        "CANCEL": "Cancelled",
+        "REVERSAL": "Reversal"
+      },
+      "actor": "Operator",
+      "delta": "Change to monthly total",
+      "hours": "Hours",
+      "rate": "Hourly rate",
+      "amount": "Amount",
+      "reason": "Reason",
+      "content": "Description",
+      "visibilityNote": "The reason you enter is also visible to budget viewers.",
+      "submit": "Save",
+      "success": "The correction has been recorded",
+      "submitError": "Could not record the correction",
+      "unknownResult": "We could not confirm whether it was saved. You can submit the same content again; it will not be recorded twice.",
+      "conflictRetry": "This closing period was changed by another operation, so the latest data has been reloaded. Please check it and try again.",
+      "unstable": "Corrections kept arriving while loading, so the data could not be confirmed. Reload in a moment.",
+      "reloadFailed": "The latest data could not be loaded. What you see may be out of date, so actions are disabled until you reload.",
+      "reload": "Reload",
+      "errors": {
+        "HOURS_INVALID": "Hours must be greater than 0 and at most 999.99",
+        "RATE_INVALID": "The hourly rate must be between 0 and 99999999.99",
+        "REASON_REQUIRED": "Enter a reason",
+        "REASON_TOO_LONG": "The reason must be 500 characters or fewer",
+        "UNCHANGED": "Change the hours or the hourly rate"
+      }
     }
   }
 }

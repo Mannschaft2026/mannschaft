@@ -122,18 +122,27 @@ watch(
     </Message>
 
     <div v-else-if="detail" class="flex flex-col gap-4" data-testid="confirmed-consumptions-body">
-      <dl class="grid grid-cols-3 gap-3 text-sm">
+      <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         <div>
           <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.count') }}</dt>
           <dd class="font-medium" data-testid="confirmed-consumptions-count">{{ detail.confirmed_count }}</dd>
         </div>
         <div>
-          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.confirmedAmount') }}</dt>
-          <dd class="font-medium">{{ formatAmount(detail.confirmed_amount) }} {{ allocation?.currency }}</dd>
-        </div>
-        <div>
           <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.postedAmount') }}</dt>
           <dd class="font-medium">{{ formatAmount(detail.posted_amount) }} {{ allocation?.currency }}</dd>
+        </div>
+        <!-- 締めた時点の額（元明細の合計）・締め後の累計・訂正後の額は、それぞれ API の値をそのまま出す -->
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.closedAmount') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-closed-amount">{{ formatAmount(detail.confirmed_amount) }} {{ allocation?.currency }}</dd>
+        </div>
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.correctionTotal') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-correction-total">{{ formatAmount(allocation?.correction_delta_total) }} {{ allocation?.currency }}</dd>
+        </div>
+        <div>
+          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.correctedAmount') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-corrected-amount">{{ formatAmount(allocation?.confirmed_amount) }} {{ allocation?.currency }}</dd>
         </div>
       </dl>
 

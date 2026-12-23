@@ -41,6 +41,14 @@ function userTotal(user: UserConsumption): string {
     : t('shiftBudget.consumption.totalHours', { hours })
 }
 
+/** 締め後に追加した明細の件数・金額（合計の内訳。CMP-260909-2152）。 */
+function addedBreakdown(count: number, amount: number | undefined, currency: string): string {
+  return t('shiftBudget.consumption.addedBreakdown', {
+    count,
+    amount: `${(amount ?? 0).toLocaleString(locale.value)} ${currency}`,
+  })
+}
+
 async function load(): Promise<void> {
   const currentGeneration = ++generation
   const allocation = props.allocation
@@ -119,6 +127,13 @@ onBeforeUnmount(() => { generation++ })
                 <p :data-testid="`consumption-summary-total-${user.user_id}`" class="mb-2 text-sm">
                   {{ userTotal(user) }}
                 </p>
+                <p
+                  v-if="user.added_count && user.currency"
+                  :data-testid="`consumption-summary-added-${user.user_id}`"
+                  class="mb-2 text-xs text-orange-600"
+                >
+                  {{ addedBreakdown(user.added_count, user.added_amount, user.currency) }}
+                </p>
                 <div
                   v-if="showRecordedRates && user.rate_breakdown?.length"
                   :data-testid="`consumption-summary-rates-${user.user_id}`"
@@ -141,7 +156,16 @@ onBeforeUnmount(() => { generation++ })
                           <span v-else>{{ rate.hourly_rate_snapshot.toLocaleString() }} {{ rate.currency }}</span>
                         </td>
                         <td class="p-2">{{ rate.hours.toLocaleString() }}</td>
-                        <td class="p-2">{{ rate.amount.toLocaleString() }} {{ rate.currency }}</td>
+                        <td class="p-2">
+                          {{ rate.amount.toLocaleString() }} {{ rate.currency }}
+                          <p
+                            v-if="rate.added_count"
+                            :data-testid="`consumption-summary-rate-added-${user.user_id}-${rate.hourly_rate_snapshot}`"
+                            class="text-xs text-orange-600"
+                          >
+                            {{ addedBreakdown(rate.added_count, rate.added_amount, rate.currency) }}
+                          </p>
+                        </td>
                       </tr>
                     </tbody>
                   </table>

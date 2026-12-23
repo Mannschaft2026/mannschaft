@@ -34,9 +34,35 @@
         "periodStartRequired": "Introduzca la fecha de inicio",
         "periodEndRequired": "Introduzca la fecha de fin",
         "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio",
-        "optionsLoading": "Cargando opciones", "optionsError": "No se pudieron cargar las opciones", "retryOptions": "Reintentar", "organizationScope": "Toda la organización", "projectScope": "Ámbito del proyecto", "organizationProjects": "Proyectos de la organización", "teamProjects": "Proyectos del equipo seleccionado", "selectPlaceholder": "Seleccionar", "noProject": "Sin proyecto", "previousPage": "Anterior", "nextPage": "Siguiente", "optionsRequired": "Seleccione las opciones obligatorias", "noFiscalYears": "No hay ejercicios fiscales disponibles", "noCategories": "No hay categorías para este ejercicio", "noProjects": "No hay proyectos que coincidan"
+        "optionsLoading": "Cargando opciones",
+        "optionsError": "No se pudieron cargar las opciones",
+        "retryOptions": "Reintentar",
+        "organizationScope": "Toda la organización",
+        "projectScope": "Ámbito del proyecto",
+        "organizationProjects": "Proyectos de la organización",
+        "teamProjects": "Proyectos del equipo seleccionado",
+        "selectPlaceholder": "Seleccionar",
+        "noProject": "Sin proyecto",
+        "previousPage": "Anterior",
+        "nextPage": "Siguiente",
+        "optionsRequired": "Seleccione las opciones obligatorias",
+        "noFiscalYears": "No hay ejercicios fiscales disponibles",
+        "noCategories": "No hay categorías para este ejercicio",
+        "noProjects": "No hay proyectos que coincidan"
       },
-      "categoryType": { "INCOME": "Ingresos", "EXPENSE": "Gastos" }, "optionStatus": { "ACTIVE": "Activo", "COMPLETED": "Completado", "ARCHIVED": "Archivado" }, "fiscalYearStatus": { "OPEN": "Abierto", "CLOSED": "Cerrado" },
+      "categoryType": {
+        "INCOME": "Ingresos",
+        "EXPENSE": "Gastos"
+      },
+      "optionStatus": {
+        "ACTIVE": "Activo",
+        "COMPLETED": "Completado",
+        "ARCHIVED": "Archivado"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "Abierto",
+        "CLOSED": "Cerrado"
+      },
       "empty": "No hay asignaciones registradas",
       "loadError": "Error al cargar las asignaciones",
       "createSuccess": "Asignación creada",
@@ -44,7 +70,8 @@
       "updateSuccess": "Asignación actualizada",
       "updateError": "Error al actualizar la asignación (posible conflicto de bloqueo optimista)",
       "deleteSuccess": "Asignación eliminada",
-      "deleteError": "Error al eliminar la asignación"
+      "deleteError": "Error al eliminar la asignación",
+      "correctionMark": "Correcciones tras el cierre: {amount}"
     },
     "confirmedConsumption": {
       "column": "Confirmados",
@@ -70,7 +97,10 @@
       "releaseError": "No se pudieron anular los consumos confirmados",
       "loadError": "No se pudieron cargar los consumos confirmados",
       "close": "Cerrar",
-      "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'."
+      "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'.",
+      "closedAmount": "Importe al cierre",
+      "correctionTotal": "Acumulado tras el cierre",
+      "correctedAmount": "Importe corregido"
     },
     "consumption": {
       "openSummary": "Desglose del consumo",
@@ -92,7 +122,8 @@
       "byUserHidden": "El desglose por usuario no está disponible por falta de permisos",
       "planned": "Monto planificado",
       "confirmed": "Monto confirmado",
-      "byUser": "Desglose por miembro"
+      "byUser": "Desglose por miembro",
+      "addedBreakdown": "Incluye {count} añadidas tras el cierre / {amount}"
     },
     "threshold": {
       "warn80": "El presupuesto ha alcanzado el 80% del umbral",
@@ -282,7 +313,8 @@
       "rateChanged": "La tarifa por hora predeterminada de este día de trabajo cambió a {rate} yenes. Compruebe si la tarifa que introdujo sigue siendo correcta antes de añadir.",
       "conflictGone": "Este turno ya se contabilizó mediante otra operación, por lo que no se añadió.",
       "monthLabel": "Mes cerrado",
-      "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado."
+      "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado.",
+      "descriptionViewOnly": "Turnos de esta asignación que no se registraron tras el cierre mensual (incluidos los omitidos al volver a publicar). Solo tiene permiso de lectura; los registra un administrador de presupuesto."
     },
     "closingDay": {
       "title": "Configuración del día de cierre",
@@ -317,6 +349,70 @@
       "select": "Período a cerrar",
       "empty": "No hay períodos que se puedan cerrar",
       "notEnded": "No finalizado"
+    },
+    "corrections": {
+      "title": "Historial de cierres y correcciones",
+      "open": "Historial de cierres y correcciones",
+      "periodLabel": "Periodo de cierre",
+      "notClosed": "Este periodo aún no está cerrado. Las correcciones y el historial estarán disponibles tras el cierre mensual.",
+      "invalidTarget": "La asignación o el mes de cierre indicado no es válido. Vuelva a abrir la página desde la lista de asignaciones.",
+      "viewOnly": "Solo tiene permiso de lectura. Las correcciones y anulaciones las realiza un administrador de presupuesto.",
+      "originalSection": "Al cierre",
+      "afterSection": "Después del cierre",
+      "totalSection": "Total tras correcciones",
+      "originalAmount": "Importe al cierre",
+      "lineCount": "Número de líneas",
+      "closedAt": "Fecha de cierre",
+      "closeActor": "Cerrado por",
+      "closeActorKind": {
+        "MANUAL": "Manual",
+        "BATCH": "Proceso automático",
+        "UNKNOWN": "Desconocido"
+      },
+      "addedCount": "Líneas añadidas tras el cierre",
+      "addedAmount": "Importe añadido tras el cierre",
+      "addedIsBreakdown": "El importe añadido forma parte del total de correcciones.",
+      "correctionDeltaTotal": "Total de correcciones",
+      "postedTotal": "Total tras correcciones",
+      "linesTitle": "Líneas actuales",
+      "linesEmpty": "No hay líneas en este periodo de cierre",
+      "addedBadge": "Añadida tras el cierre",
+      "cancelledBadge": "Anulada",
+      "periodUnknown": "No se puede modificar porque no es posible determinar su periodo de cierre.",
+      "modify": "Corregir",
+      "cancelLine": "Anular línea",
+      "reverse": "Revertir esta corrección",
+      "historyTitle": "Historial de correcciones",
+      "historyEmpty": "No hay correcciones desde el cierre",
+      "kind": {
+        "ADD": "Alta",
+        "MODIFY": "Corrección",
+        "CANCEL": "Anulación",
+        "REVERSAL": "Reversión"
+      },
+      "actor": "Operador",
+      "delta": "Variación del total mensual",
+      "hours": "Horas",
+      "rate": "Tarifa por hora",
+      "amount": "Importe",
+      "reason": "Motivo",
+      "content": "Concepto",
+      "visibilityNote": "El motivo que escriba también lo verán quienes consultan el presupuesto.",
+      "submit": "Guardar",
+      "success": "Se ha registrado la corrección",
+      "submitError": "No se pudo registrar la corrección",
+      "unknownResult": "No se pudo confirmar si se guardó. Puede volver a enviar el mismo contenido; no se registrará dos veces.",
+      "conflictRetry": "Otra operación modificó este periodo de cierre y se han recargado los datos. Revíselos e inténtelo de nuevo.",
+      "unstable": "Siguieron llegando correcciones durante la carga y no se pudo fijar el contenido. Recargue en unos momentos.",
+      "reloadFailed": "No se pudieron cargar los datos más recientes. La vista puede estar desactualizada; recargue antes de continuar.",
+      "reload": "Recargar",
+      "errors": {
+        "HOURS_INVALID": "Las horas deben ser mayores que 0 y como máximo 999,99",
+        "RATE_INVALID": "La tarifa debe estar entre 0 y 99999999,99",
+        "REASON_REQUIRED": "Indique un motivo",
+        "REASON_TOO_LONG": "El motivo no puede superar los 500 caracteres",
+        "UNCHANGED": "Cambie las horas o la tarifa"
+      }
     }
   }
 }

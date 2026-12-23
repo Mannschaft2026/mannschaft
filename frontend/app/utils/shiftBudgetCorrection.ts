@@ -1,7 +1,7 @@
 /**
- * CMP-260909-2152 締め後訂正の画面で使う、画面から切り離した判定（試練段階の骨格）。
- * 中身は出陣で実装する。仕様は shiftBudgetCorrection.spec.ts。
+ * CMP-260909-2152 締め後訂正の画面で使う、画面から切り離した判定（F08.7 §6.8）。
  */
+import { parseApiError } from '~/utils/apiError'
 
 export type CorrectionLineKind = 'ORIGINAL' | 'ADDED'
 export type CorrectionKind = 'ADD' | 'MODIFY' | 'CANCEL' | 'REVERSAL'
@@ -117,45 +117,182 @@ export type CorrectionErrorAction = 'refetch' | 'block' | 'reason' | 'notClosed'
 /** 取得の途中で revision・total が揃わず、上限まで取り直しても確定できなかった。 */
 export class CorrectionHistoryUnstableError extends Error {}
 
-function notImplemented(): never {
-  throw new Error('not implemented')
+const lineKeyOfRow = (row: CorrectionRow): string =>
+  row.line_kind === 'ORIGINAL' ? `original-${row.consumption_id}` : `added-${row.added_line_id}`
+
+/** 訂正行が指す明細のキー（`original-{consumptionId}` / `added-{addedLineId}`）。 */
+export function correctionLineKey(row: CorrectionRow): string {
+  return lineKeyOfRow(row)
 }
 
+/** 明細ごとの最新（revision が最大）の訂正。 */
+export function latestCorrectionByLine(corrections: CorrectionRow[]): Map<string, CorrectionRow> {
+  const latest = new Map<string, CorrectionRow>()
+  for (const row of corrections) {
+    const key = lineKeyOfRow(row)
+    const held = latest.get(key)
+    if (!held || held.revision < row.revision) latest.set(key, row)
+  }
+  return latest
+}
+
+/**
+ * 画面に並べる明細。元明細は選んだ締め期間のもの（期間を特定できないものは操作不可の印つき）に最新の訂正の after を重ね、
+ * 追加明細は履歴から組み立てる（追加自体を取り消した ABSENT は並べない）。
+ */
 export function buildCorrectionLines(
-  _originals: OriginalLineSource[],
-  _corrections: CorrectionRow[],
-  _periodKey: string,
+  originals: OriginalLineSource[],
+  corrections: CorrectionRow[],
+  periodKey: string,
 ): CorrectionLine[] {
-  return notImplemented()
+  const latest = latestCorrectionByLine(corrections)
+  const originalLines: CorrectionLine[] = originals
+    .filter(o => o.close_period_key == null || o.close_period_key === periodKey)
+    .map((o) => {
+      const row = latest.get(`original-${o.id}`)
+      return {
+        key: `original-${o.id}`,
+        lineKind: 'ORIGINAL',
+        consumptionId: o.id,
+        addedLineId: null,
+        userId: o.user_id,
+        workDate: o.work_date,
+        hours: row?.after_hours ?? o.hours,
+        hourlyRate: row?.after_hourly_rate ?? o.hourly_rate_snapshot,
+        amount: row?.after_amount ?? o.amount,
+        status: row?.after_line_status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED',
+        periodUnknown: o.close_period_key == null,
+        latestCorrectionId: row?.id ?? null,
+      }
+    })
+  const addedLines: CorrectionLine[] = [...latest.values()]
+    .filter(row => row.line_kind === 'ADDED' && row.after_line_status !== 'ABSENT')
+    .sort((a, b) => a.work_date.localeCompare(b.work_date) || a.user_id - b.user_id)
+    .map(row => ({
+      key: lineKeyOfRow(row),
+      lineKind: 'ADDED',
+      consumptionId: null,
+      addedLineId: row.added_line_id,
+      userId: row.user_id,
+      workDate: row.work_date,
+      hours: row.after_hours ?? 0,
+      hourlyRate: row.after_hourly_rate ?? 0,
+      amount: row.after_amount ?? 0,
+      status: row.after_line_status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED',
+      periodUnknown: false,
+      latestCorrectionId: row.id,
+    }))
+  return [...originalLines, ...addedLines]
 }
 
+/** month 省略時は締め済みの最新。指定した月は別の月へ振り替えない。 */
 export function selectClosePeriod(
-  _periods: { period_key: string; closed: boolean }[],
-  _month: string | null | undefined,
+  periods: { period_key: string; closed: boolean }[],
+  month: string | null | undefined,
 ): ClosePeriodSelection {
-  return notImplemented()
+  if (month == null) {
+    const latest = periods.filter(p => p.closed).map(p => p.period_key).sort().at(-1)
+    return latest ? { kind: 'selected', periodKey: latest } : { kind: 'notClosed' }
+  }
+  const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? periods.find(p => p.period_key === month) : undefined
+  if (!period) return { kind: 'invalid' }
+  return period.closed ? { kind: 'selected', periodKey: period.period_key } : { kind: 'notClosed' }
 }
+
+/** 0 以上の10進表記を小数2桁へ四捨五入する（BE と同じ。2進小数の誤差を避けて桁をずらす）。書式不正は null。 */
+function roundDecimal2(raw: string): number | null {
+  const text = raw.trim()
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(text)) return null
+  return Math.round(Number(`${text}e2`)) / 100
+}
+
+const MAX_HOURS = 999.99
+const MAX_HOURLY_RATE = 99_999_999.99
+export const CORRECTION_REASON_MAX = 500
 
 export function validateCorrectionInput(
-  _input: CorrectionInput,
-  _current: { status: 'CONFIRMED' | 'CANCELLED'; hours: number; hourlyRate: number },
+  input: CorrectionInput,
+  current: { status: 'CONFIRMED' | 'CANCELLED'; hours: number; hourlyRate: number },
 ): CorrectionInputResult {
-  return notImplemented()
+  const errors: CorrectionInputError[] = []
+  const hours = roundDecimal2(input.hours)
+  if (hours === null || hours <= 0 || hours > MAX_HOURS) errors.push('HOURS_INVALID')
+  const hourlyRate = roundDecimal2(input.hourlyRate)
+  if (hourlyRate === null || hourlyRate > MAX_HOURLY_RATE) errors.push('RATE_INVALID')
+  const reason = input.reason.trim()
+  if (!reason) errors.push('REASON_REQUIRED')
+  else if (reason.length > CORRECTION_REASON_MAX) errors.push('REASON_TOO_LONG')
+  // 取り消した明細は同じ値でも「復活」になる
+  if (current.status === 'CONFIRMED' && hours === current.hours && hourlyRate === current.hourlyRate) {
+    errors.push('UNCHANGED')
+  }
+  if (errors.length > 0 || hours === null || hourlyRate === null) return { ok: false, errors }
+  return { ok: true, value: { hours, hourlyRate, reason } }
 }
 
+const HISTORY_PAGE_SIZE = 100
+const HISTORY_ATTEMPTS = 3
+
+/** 全ページを取得する。途中で revision・total が変わったら先頭から取り直す（上限 {@link HISTORY_ATTEMPTS} 回）。 */
 export async function fetchAllCorrections(
-  _fetchPage: (page: number, size: number) => Promise<CorrectionHistoryPage>,
+  fetchPage: (page: number, size: number) => Promise<CorrectionHistoryPage>,
 ): Promise<{ close: CorrectionClose; items: CorrectionRow[] }> {
-  return notImplemented()
+  for (let attempt = 0; attempt < HISTORY_ATTEMPTS; attempt++) {
+    const first = await fetchPage(0, HISTORY_PAGE_SIZE)
+    const items = [...first.items]
+    let consistent = true
+    for (let page = 1; items.length < first.total; page++) {
+      const next = await fetchPage(page, HISTORY_PAGE_SIZE)
+      if (next.close.revision !== first.close.revision || next.total !== first.total || next.items.length === 0) {
+        consistent = false
+        break
+      }
+      items.push(...next.items)
+    }
+    if (consistent) return { close: first.close, items }
+  }
+  throw new CorrectionHistoryUnstableError('correction history kept changing')
 }
 
-export function createCorrectionCommandTracker(_generateId: () => string): {
+/**
+ * command_id の使い回し。結果が分からない要求は、同じ内容なら初回の要求（revision を含む）をそのまま再送する（冪等）。
+ * 内容を変えた・成功した・拒否されたあとは新しい command_id と最新の revision を使う。
+ */
+export function createCorrectionCommandTracker(generateId: () => string): {
   prepare: <T extends object>(intent: T, revision: number) => T & { command_id: string; expected_revision: number }
   settle: (outcome: 'success' | 'rejected' | 'unknown') => void
 } {
-  return { prepare: () => notImplemented(), settle: () => notImplemented() }
+  let held: { key: string; request: object } | null = null
+
+  const keyOf = (intent: object): string =>
+    JSON.stringify(Object.entries(intent).sort(([a], [b]) => a.localeCompare(b)))
+
+  return {
+    // 応答が返る前にダイアログを閉じて送り直す場合も結果は不明なので、送った時点から保持する
+    prepare<T extends object>(intent: T, revision: number) {
+      const key = keyOf(intent)
+      if (held?.key !== key) {
+        held = { key, request: { ...intent, command_id: generateId(), expected_revision: revision } }
+      }
+      return held.request as T & { command_id: string; expected_revision: number }
+    },
+    settle(outcome) {
+      if (outcome !== 'unknown') held = null
+    },
+  }
 }
 
-export function classifyCorrectionError(_error: unknown): { action: CorrectionErrorAction; message?: string } {
-  return notImplemented()
+const REFETCH_409 = new Set(['BUDGET_026', 'BUDGET_029', 'BUDGET_030', 'BUDGET_031'])
+const BLOCK_409 = new Set(['BUDGET_025', 'BUDGET_033'])
+
+/** 失敗の扱いを、ステータスとコードの組で決める。ステータスの無い失敗と 5xx は、登録されたか分からない。 */
+export function classifyCorrectionError(error: unknown): { action: CorrectionErrorAction; message?: string } {
+  const { status, code = '', message } = parseApiError(error)
+  if (status === undefined || status >= 500) return { action: 'unknown', message }
+  if ((status === 409 && REFETCH_409.has(code)) || (status === 404 && code === 'BUDGET_028')) {
+    return { action: 'refetch', message }
+  }
+  if (status === 409 && BLOCK_409.has(code)) return { action: 'block', message }
+  if (status === 409 && code === 'BUDGET_024') return { action: 'notClosed', message }
+  return { action: 'reason', message }
 }

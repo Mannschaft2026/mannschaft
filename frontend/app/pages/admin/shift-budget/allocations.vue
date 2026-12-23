@@ -508,6 +508,11 @@ async function confirmAdd() {
   }
 }
 
+/** 締めと訂正の履歴（CMP-260909-2152）。 */
+function openCorrections(allocation: AllocationResponse) {
+  navigateTo(`/admin/shift-budget/close-corrections?allocationId=${allocation.id}`)
+}
+
 function consumptionRate(allocation: AllocationResponse): number {
   const allocated = allocation.allocated_amount ?? 0
   const consumed = allocation.consumed_amount ?? 0
@@ -601,7 +606,37 @@ whenAdminGuardReady(ready, load)
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ t('shiftBudget.allocation.empty') }}</div>
       </template>
-      <Column field="id" :header="t('shiftBudget.allocation.id')" style="width: 80px" />
+      <Column field="id" :header="t('shiftBudget.allocation.id')">
+        <template #body="{ data }: { data: AllocationResponse }">
+          <!-- 375px でも横スクロールせずに押せるよう、締めに関する入口は先頭の列に文言つきで置く -->
+          <div class="flex flex-col items-start gap-1">
+            <span>{{ data.id }}</span>
+            <!-- 未計上の勤務の一覧は BUDGET_VIEW で読める（時給・時間の初期値と追加は BUDGET_ADMIN のみ） -->
+            <Button
+              v-if="canManageBudget || canViewBudget"
+              :data-testid="`uncounted-shifts-open-${data.id}`"
+              :label="t('shiftBudget.uncounted.open')"
+              icon="pi pi-clock"
+              size="small"
+              severity="secondary"
+              outlined
+              class="min-h-11 text-left"
+              @click="openUncounted(data)"
+            />
+            <Button
+              v-if="canViewBudget"
+              :data-testid="`close-corrections-open-${data.id}`"
+              :label="t('shiftBudget.corrections.open')"
+              icon="pi pi-history"
+              size="small"
+              severity="secondary"
+              outlined
+              class="min-h-11 text-left"
+              @click="openCorrections(data)"
+            />
+          </div>
+        </template>
+      </Column>
       <Column field="team_id" :header="t('shiftBudget.allocation.team')" style="width: 100px">
         <template #body="{ data }: { data: AllocationResponse }">
           <span>{{ data.team_id ?? '-' }}</span>
@@ -637,6 +672,13 @@ whenAdminGuardReady(ready, load)
               amount: (data.confirmed_amount ?? 0).toLocaleString(),
             }) }}
           </span>
+          <p
+            v-if="data.correction_delta_total"
+            :data-testid="`allocation-correction-mark-${data.id}`"
+            class="text-xs text-orange-600"
+          >
+            {{ t('shiftBudget.allocation.correctionMark', { amount: data.correction_delta_total.toLocaleString() }) }}
+          </p>
         </template>
       </Column>
       <Column :header="t('shiftBudget.allocation.rate')" style="width: 180px">
@@ -644,20 +686,9 @@ whenAdminGuardReady(ready, load)
           <ConsumptionRateBadge :rate="consumptionRate(data)" />
         </template>
       </Column>
-      <Column v-if="canManageBudget || canViewBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
+      <Column v-if="canManageBudget" :header="t('shiftBudget.allocation.actions')" style="width: 220px">
         <template #body="{ data }: { data: AllocationResponse }">
           <div class="flex gap-1">
-            <!-- 未計上の勤務の一覧は BUDGET_VIEW で読める（時給・時間の初期値と追加は BUDGET_ADMIN のみ） -->
-            <Button
-              :data-testid="`uncounted-shifts-open-${data.id}`"
-              icon="pi pi-clock"
-              size="small"
-              severity="secondary"
-              outlined
-              :aria-label="t('shiftBudget.uncounted.open')"
-              :title="t('shiftBudget.uncounted.open')"
-              @click="openUncounted(data)"
-            />
             <Button
               v-if="canManageBudget"
               icon="pi pi-pencil"
@@ -715,10 +746,12 @@ whenAdminGuardReady(ready, load)
     <Dialog
       v-model:visible="uncountedVisible"
       :header="t('shiftBudget.uncounted.title')"
-      :style="{ width: '760px' }"
+      :style="{ width: '760px', maxWidth: '95vw' }"
       modal
     >
-      <p class="mb-3 text-sm text-surface-600">{{ t('shiftBudget.uncounted.description') }}</p>
+      <p class="mb-3 text-sm text-surface-600" data-testid="uncounted-shifts-description">
+        {{ canManageBudget ? t('shiftBudget.uncounted.description') : t('shiftBudget.uncounted.descriptionViewOnly') }}
+      </p>
       <label v-if="uncountedMonthOptions.length > 1" class="mb-3 flex flex-col gap-1 text-sm">
         <span>{{ t('shiftBudget.uncounted.monthLabel') }}</span>
         <Select
@@ -746,7 +779,7 @@ whenAdminGuardReady(ready, load)
         {{ t('shiftBudget.uncounted.empty') }}
       </p>
       <table v-else class="w-full text-sm">
-        <thead>
+        <thead class="max-md:hidden">
           <tr class="text-left text-surface-500">
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.user') }}</th>
             <th class="py-1 pr-2">{{ t('shiftBudget.uncounted.workDate') }}</th>
@@ -762,13 +795,17 @@ whenAdminGuardReady(ready, load)
             v-for="item in uncountedItems"
             :key="`${item.slot_id}-${item.user_id}`"
             :data-testid="`uncounted-shift-row-${item.slot_id}-${item.user_id}`"
-            class="border-t border-surface-200"
+            class="border-t border-surface-200 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3"
           >
             <td class="py-2 pr-2">{{ t('shiftBudget.uncounted.userLabel', { id: item.user_id }) }}</td>
             <td class="py-2 pr-2">{{ item.work_date }}</td>
             <template v-if="canManageBudget">
-              <td class="py-2 pr-2 text-right">{{ item.hours ?? '-' }}</td>
-              <td class="py-2 pr-2 text-right">{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}</td>
+              <td class="py-2 pr-2 text-right">
+                <span class="text-surface-500 md:hidden">{{ t('shiftBudget.uncounted.hours') }} </span>{{ item.hours ?? '-' }}
+              </td>
+              <td class="py-2 pr-2 text-right">
+                <span class="text-surface-500 md:hidden">{{ t('shiftBudget.uncounted.rate') }} </span>{{ item.hourly_rate == null ? '-' : item.hourly_rate.toLocaleString() }}
+              </td>
               <td class="py-2 text-right">
                 <Button
                   :data-testid="`uncounted-shift-add-${item.slot_id}-${item.user_id}`"
@@ -830,6 +867,7 @@ whenAdminGuardReady(ready, load)
             :placeholder="t('shiftBudget.uncounted.reasonPlaceholder')"
           />
         </label>
+        <p class="text-xs text-surface-500" data-testid="uncounted-add-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
         <p class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.addNote') }}</p>
       </div>
       <template #footer>
