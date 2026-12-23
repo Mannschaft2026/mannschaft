@@ -11,8 +11,6 @@ import org.springframework.stereotype.Service;
  * <p>郵便番号を持つ全利用者を対象にする（地域が NULL の行だけに絞らない。マスタ更新後の再実行で直るように）。
  * 冪等。{@link UserBirthYearBackfillBatchService} と同じ形で、id キーセットのチャンクごとに
  * {@link UserRegionCodeBackfillChunkService#processChunk} を独立コミットし、行単位の失敗は記録して継続する。</p>
- *
- * <p><b>試練骨格</b>: 本体は出陣で実装する。現状は何もしない。</p>
  */
 @Slf4j
 @Service
@@ -28,6 +26,28 @@ public class UserRegionCodeBackfillBatchService {
     @BatchEndpoint(name = "user-region-code-backfill",
             description = "郵便番号を持つ全ユーザーの都道府県・市区町村コード（広告の地域セグメント用）を再計算する（冪等・再実行可）")
     public void execute() {
-        // 試練骨格: 出陣で実装する。
+        log.info("[UserRegionCodeBackfill] 開始");
+
+        long cursor = 0L;
+        long totalProcessed = 0;
+        long totalSuccess = 0;
+        long totalFailed = 0;
+
+        while (true) {
+            UserRegionCodeBackfillChunkService.ChunkResult result = chunkService.processChunk(cursor, PAGE_SIZE);
+            if (result.processedCount() == 0) {
+                break;
+            }
+            cursor = result.newCursor();
+            totalProcessed += result.processedCount();
+            totalSuccess += result.successCount();
+            totalFailed += result.failedCount();
+            if (result.processedCount() < PAGE_SIZE) {
+                break;
+            }
+        }
+
+        log.info("[UserRegionCodeBackfill] 完了: 処理件数={}, 成功={}, 失敗={}",
+                totalProcessed, totalSuccess, totalFailed);
     }
 }

@@ -4,7 +4,7 @@ import com.mannschaft.app.common.event.BaseEvent;
 import lombok.Getter;
 
 /**
- * ユーザーの郵便番号 / 国コードが更新されたことを通知するイベント（F02.10）。
+ * ユーザーの郵便番号 / 国コード / locale が更新されたことを通知するイベント（F02.10、CMP-261216-1824 で地域コードの再計算にも使う）。
  *
  * <p>発火元: {@code UserService#updateProfile} および {@code AuthService#register}
  * （実装は第四陣で追加予定）。本イベントを受けて

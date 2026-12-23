@@ -639,6 +639,13 @@ weather:
     bootstrap:
       chunk-size: ${WEATHER_BOOTSTRAP_CHUNK_SIZE:1000}
 
+# CMP-261216-1824 — 郵便番号→地方公共団体コード（日本郵便 KEN_ALL）の月次取り込み
+postal:
+  region:
+    ken-all:
+      download-url: ${KEN_ALL_DOWNLOAD_URL:https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip}
+      cron: ${KEN_ALL_IMPORT_CRON:0 0 3 5 * ?}
+
 # F10.6 Phase 10-γ-② — MySQL DB サイズ監視設定
 # 設計書: docs/features/F10.6_error_monitoring.md §5.7
 # - MySQL データディレクトリは Docker 名前付きボリューム (mysql-data) でマウントされており

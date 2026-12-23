@@ -15,6 +15,8 @@ import com.mannschaft.app.auth.entity.OAuthAccountEntity;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.OAuthAccountRepository;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserRegionCodeService;
+import com.mannschaft.app.postal.RegionCodes;
 import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.effortrecord.service.EffortPersonalDataService;
@@ -82,6 +84,7 @@ import java.util.Set;
 public class PersonalDataCollector {
 
     private final UserRepository userRepository;
+    private final UserRegionCodeService userRegionCodeService;
     private final OAuthAccountRepository oAuthAccountRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final MemberPaymentRepository memberPaymentRepository;
@@ -506,6 +509,10 @@ public class PersonalDataCollector {
                 accountData.put("firstNameKana", decryptSafe(user.getFirstNameKana()));
                 accountData.put("phoneNumber", decryptSafe(user.getPhoneNumber()));
                 accountData.put("postalCode", decryptSafe(user.getPostalCode()));
+                // CMP-261216-1824: 郵便番号から割り出した地域コード（hash は出さない）
+                RegionCodes regionCodes = userRegionCodeService.findRegionCodes(userId);
+                accountData.put("prefectureCode", regionCodes.prefectureCode());
+                accountData.put("cityCode", regionCodes.cityCode());
                 accountData.put("locale", user.getLocale());
                 accountData.put("timezone", user.getTimezone());
                 accountData.put("status", user.getStatus());

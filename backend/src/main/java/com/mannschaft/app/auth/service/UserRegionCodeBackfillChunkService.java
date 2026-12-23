@@ -1,24 +1,23 @@
 package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.postal.PostalRegionCodeService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 /**
  * 地域コードのバックフィル（{@link UserRegionCodeBackfillBatchService}）のチャンク単位処理（CMP-261216-1824）。
  *
- * <p><b>試練骨格</b>: 本体は出陣で実装する。現状は何も処理しない。</p>
+ * <p>書き込みは {@link UserRegionCodeTxService#write} でチャンクごとに独立コミットする。</p>
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserRegionCodeBackfillChunkService {
 
     private final UserRepository userRepository;
-    private final PostalRegionCodeService postalRegionCodeService;
+    private final UserRegionCodeService userRegionCodeService;
 
     /**
      * 1 チャンク分（id がカーソルより大きい、郵便番号を持つ利用者）の地域4列を再計算する。
@@ -27,10 +26,13 @@ public class UserRegionCodeBackfillChunkService {
      * @param pageSize 1 チャンクあたりの取得件数
      * @return 本チャンクの処理結果
      */
-    @Transactional
     public ChunkResult processChunk(Long cursor, int pageSize) {
-        // 試練骨格: 出陣で実装する。
-        return new ChunkResult(cursor, 0, 0, 0);
+        List<Long> ids = userRepository.findRegionCodeBackfillCandidateIds(cursor, Limit.of(pageSize));
+        if (ids.isEmpty()) {
+            return new ChunkResult(cursor, 0, 0, 0);
+        }
+        int failedCount = userRegionCodeService.recompute(ids);
+        return new ChunkResult(ids.get(ids.size() - 1), ids.size(), ids.size() - failedCount, failedCount);
     }
 
     /**
