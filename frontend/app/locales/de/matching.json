@@ -79,6 +79,40 @@
         "step3": "Schaltfläche «Inserat erstellen» antippen",
         "step4": "Titel, Typ und Kategorie eingeben, dann «Erstellen» antippen"
       }
+    },
+    "list": {
+      "proposal_count": "Bewerbungen: {count}",
+      "load_failed": "Inserate konnten nicht geladen werden"
+    },
+    "form": {
+      "created": "Inserat erstellt",
+      "create_failed": "Inserat konnte nicht erstellt werden",
+      "title": "Titel",
+      "title_placeholder": "z. B. Gegner für Testspiel gesucht",
+      "category": "Kategorie",
+      "activity_type": "Art",
+      "level": "Niveau",
+      "date_from": "Wunschdatum (von)",
+      "date_to": "Wunschdatum (bis)",
+      "visibility": "Sichtbarkeit",
+      "description": "Beschreibung"
+    },
+    "activity_type": {
+      "COMPETITION": "Spiel",
+      "PRACTICE": "Training",
+      "EXCHANGE": "Austausch",
+      "RECRUIT": "Verstärkung",
+      "OTHER": "Sonstiges"
+    },
+    "level": {
+      "ANY": "Beliebig",
+      "BEGINNER": "Anfänger",
+      "INTERMEDIATE": "Mittel",
+      "ADVANCED": "Fortgeschritten"
+    },
+    "visibility": {
+      "PLATFORM": "Gesamte Plattform",
+      "ORGANIZATION": "Nur innerhalb der Organisation"
     }
   }
 }

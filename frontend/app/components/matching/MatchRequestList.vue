@@ -142,7 +142,7 @@ async function load() {
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (props.scopeNotFoundOnDenied && markIfDenied(e)) return
-    showError('募集一覧の取得に失敗しました')
+    showError(t('matching.list.load_failed'))
   }
   finally { loading.value = false }
 }
@@ -288,7 +288,7 @@ defineExpose({ refresh: load })
           <span>{{ req.team?.name }}</span>
           <span v-if="req.team?.averageRating"><i class="pi pi-star-fill text-amber-400" /> {{ req.team.averageRating?.toFixed(1) }}</span>
           <span>{{ relativeTime(req.createdAt) }}</span>
-          <span><i class="pi pi-users" /> {{ req.status?.proposalCount }}件の応募</span>
+          <span><i class="pi pi-users" /> {{ $t('matching.list.proposal_count', { count: req.status?.proposalCount ?? 0 }) }}</span>
         </div>
       </button>
     </div>

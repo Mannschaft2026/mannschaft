@@ -79,6 +79,40 @@
         "step3": "Tap the \"Create Listing\" button",
         "step4": "Enter the title, type, and category, then tap \"Create\""
       }
+    },
+    "list": {
+      "proposal_count": "Applications: {count}",
+      "load_failed": "Failed to load listings"
+    },
+    "form": {
+      "created": "Listing created",
+      "create_failed": "Failed to create the listing",
+      "title": "Title",
+      "title_placeholder": "e.g. Looking for a practice match opponent",
+      "category": "Category",
+      "activity_type": "Type",
+      "level": "Level",
+      "date_from": "Preferred date (from)",
+      "date_to": "Preferred date (to)",
+      "visibility": "Visibility",
+      "description": "Description"
+    },
+    "activity_type": {
+      "COMPETITION": "Match",
+      "PRACTICE": "Practice",
+      "EXCHANGE": "Exchange",
+      "RECRUIT": "Recruiting players",
+      "OTHER": "Other"
+    },
+    "level": {
+      "ANY": "Any",
+      "BEGINNER": "Beginner",
+      "INTERMEDIATE": "Intermediate",
+      "ADVANCED": "Advanced"
+    },
+    "visibility": {
+      "PLATFORM": "Entire platform",
+      "ORGANIZATION": "Organization only"
     }
   }
 }

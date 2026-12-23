@@ -9,7 +9,8 @@
       "manageEntry": "エントリー管理",
       "noDivisions": "部門が登録されていません",
       "divisionsLoadError": "部門一覧の取得に失敗しました",
-      "loadError": "大会情報の取得に失敗しました"
+      "loadError": "大会情報の取得に失敗しました",
+      "participantsLoadError": "参加チームの取得に失敗しました"
     },
     "sport": {
       "label": "競技",
@@ -111,7 +112,10 @@
       "status": "状態",
       "created_at": "送り出し日時",
       "history_title": "移籍履歴",
-      "empty_history": "移籍履歴がありません"
+      "empty_history": "移籍履歴がありません",
+      "target_org_id_hint": "(送り先組織ID)",
+      "message_optional": "メッセージ（任意）",
+      "rank_value": "{rank}位"
     },
     "roster": {
       "load_match": "読み込む",
@@ -165,7 +169,8 @@
       "no_candidates": "追加できるメンバーがいません",
       "candidates_load_failed": "選手の候補を取得できませんでした。時間をおいて再度お試しください",
       "skipped_players": "{count}名の選手は、チームの正式メンバーでない、または相手チームが登録済みのため追加しませんでした",
-      "unknown_rows_notice": "不明なユーザーの行を削除してください。削除するまで提出できません"
+      "unknown_rows_notice": "不明なユーザーの行を削除してください。削除するまで提出できません",
+      "team_unit": "チーム"
     },
     "communication": {
       "title": "連絡スペース",
@@ -275,7 +280,9 @@
       "error_load": "参加費の取得に失敗しました",
       "error_create": "参加費の設定に失敗しました",
       "error_delete": "参加費の削除に失敗しました",
-      "error_checkout": "支払い処理に失敗しました"
+      "error_checkout": "支払い処理に失敗しました",
+      "overdue": "期限超過",
+      "error_org_missing": "組織IDが指定されていません"
     },
     "standings": {
       "title": "順位表",
@@ -454,6 +461,45 @@
       "LEAGUE": "リーグ戦",
       "KNOCKOUT": "トーナメント",
       "GROUP_KNOCKOUT": "グループ+トーナメント"
+    },
+    "status": {
+      "DRAFT": "準備中",
+      "OPEN": "受付中",
+      "IN_PROGRESS": "開催中",
+      "COMPLETED": "終了",
+      "CANCELLED": "中止",
+      "ARCHIVED": "アーカイブ"
+    },
+    "team_page": {
+      "title": "参加大会・リーグ",
+      "load_failed": "大会履歴の取得に失敗しました",
+      "final_rank": "第{rank}位",
+      "tournament_count": "参加大会数",
+      "wins": "勝利",
+      "draws": "引き分け",
+      "losses": "敗北",
+      "tab_history": "参加履歴",
+      "tab_stats": "通算成績",
+      "tab_ranking": "得点ランキング",
+      "record_played": "{count}試合",
+      "record_wins": "{count}勝",
+      "record_draws": "{count}分",
+      "record_losses": "{count}敗",
+      "history_empty": "参加した大会がありません",
+      "stats_played": "総試合数",
+      "stats_tournaments_value": "{count} 大会",
+      "stats_played_value": "{count} 試合",
+      "stats_wins_value": "{count} 勝",
+      "stats_draws_value": "{count} 分",
+      "stats_losses_value": "{count} 負",
+      "stats_score": "得点 / 失点",
+      "stats_score_diff": "得失点差: {value}",
+      "stats_win_rate": "勝率:",
+      "ranking_rank": "順位",
+      "ranking_player": "選手名",
+      "ranking_team": "所属チーム",
+      "ranking_score": "得点",
+      "ranking_empty": "得点ランキングを表示するには履歴から大会を選択してください"
     }
   },
   "dashboard_widgets": {

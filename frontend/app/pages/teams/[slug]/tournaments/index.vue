@@ -7,6 +7,7 @@ import type {
 } from '~/types/tournament'
 
 definePageMeta({ middleware: 'auth' })
+const { t } = useI18n()
 const route = useRoute()
 // <component :is> に文字列 'NuxtLink' を渡すとリンクにならないため、コンポーネント実体を解決して使う
 const NuxtLink = resolveComponent('NuxtLink')
@@ -37,7 +38,7 @@ async function load() {
     historyResponse.value = histRes.data
     stats.value = statsRes.data
   } catch {
-    showError('大会履歴の取得に失敗しました')
+    showError(t('tournament.team_page.load_failed'))
   } finally {
     loading.value = false
   }
@@ -46,7 +47,7 @@ async function load() {
 
 function getFinalRankLabel(rank: number | null): string {
   if (rank === null) return '-'
-  return `第${rank}位`
+  return t('tournament.team_page.final_rank', { rank })
 }
 
 function getFinalRankClass(rank: number | null): string {
@@ -71,7 +72,7 @@ onMounted(() => load())
 <template>
   <div class="mx-auto max-w-5xl">
     <div class="mb-4 flex items-center gap-3">
-      <PageHeader title="参加大会・リーグ" />
+      <PageHeader :title="$t('tournament.team_page.title')" />
     </div>
 
     <PageLoading v-if="loading" size="40px" />
@@ -81,19 +82,19 @@ onMounted(() => load())
       <div v-if="stats" class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SectionCard class="text-center">
           <p class="text-2xl font-bold text-primary-600">{{ stats.totalTournaments }}</p>
-          <p class="text-xs text-surface-400">参加大会数</p>
+          <p class="text-xs text-surface-400">{{ $t('tournament.team_page.tournament_count') }}</p>
         </SectionCard>
         <SectionCard class="text-center">
           <p class="text-2xl font-bold text-green-600">{{ stats.totalWins }}</p>
-          <p class="text-xs text-surface-400">勝利</p>
+          <p class="text-xs text-surface-400">{{ $t('tournament.team_page.wins') }}</p>
         </SectionCard>
         <SectionCard class="text-center">
           <p class="text-2xl font-bold text-surface-500">{{ stats.totalDraws }}</p>
-          <p class="text-xs text-surface-400">引き分け</p>
+          <p class="text-xs text-surface-400">{{ $t('tournament.team_page.draws') }}</p>
         </SectionCard>
         <SectionCard class="text-center">
           <p class="text-2xl font-bold text-red-500">{{ stats.totalLosses }}</p>
-          <p class="text-xs text-surface-400">敗北</p>
+          <p class="text-xs text-surface-400">{{ $t('tournament.team_page.losses') }}</p>
         </SectionCard>
       </div>
 
@@ -108,7 +109,7 @@ onMounted(() => load())
           "
           @click="activeTab = 'history'"
         >
-          参加履歴
+          {{ $t('tournament.team_page.tab_history') }}
         </button>
         <button
           class="px-4 py-2 text-sm font-medium transition-colors"
@@ -119,7 +120,7 @@ onMounted(() => load())
           "
           @click="activeTab = 'stats'"
         >
-          通算成績
+          {{ $t('tournament.team_page.tab_stats') }}
         </button>
         <button
           class="px-4 py-2 text-sm font-medium transition-colors"
@@ -130,7 +131,7 @@ onMounted(() => load())
           "
           @click="activeTab = 'ranking'"
         >
-          得点ランキング
+          {{ $t('tournament.team_page.tab_ranking') }}
         </button>
       </div>
 
@@ -143,40 +144,40 @@ onMounted(() => load())
             カードは参加行（部門）単位で出るため、同じ大会の連絡スペースへのリンクが重複することがある（リンク先は大会単位で同一）。
           -->
           <div
-            v-for="t in history"
-            :key="`${t.identifiers?.tournamentId}-${t.meta?.divisionName}`"
+            v-for="entry in history"
+            :key="`${entry.identifiers?.tournamentId}-${entry.meta?.divisionName}`"
             class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 transition hover:border-primary-400 hover:shadow-sm"
           >
             <!-- 組織ページ URL は slug が正準。slug が無い（削除済み組織など）カードは行き止まりを避けリンクにしない -->
             <component
-              :is="t.organizationSlug ? NuxtLink : 'div'"
-              v-bind="t.organizationSlug ? { to: `/organizations/${t.organizationSlug}/tournaments/${t.identifiers?.tournamentId}` } : {}"
+              :is="entry.organizationSlug ? NuxtLink : 'div'"
+              v-bind="entry.organizationSlug ? { to: `/organizations/${entry.organizationSlug}/tournaments/${entry.identifiers?.tournamentId}` } : {}"
               class="block flex-1 p-4"
             >
               <div class="mb-2 flex items-center justify-between gap-2">
                 <span class="rounded bg-surface-100 px-2 py-0.5 text-xs text-surface-600">
-                  {{ t.meta?.season }}
+                  {{ entry.meta?.season }}
                 </span>
-                <span :class="getFinalRankClass(t.meta?.finalRank ?? null)" class="text-sm">
-                  {{ getFinalRankLabel(t.meta?.finalRank ?? null) }}
+                <span :class="getFinalRankClass(entry.meta?.finalRank ?? null)" class="text-sm">
+                  {{ getFinalRankLabel(entry.meta?.finalRank ?? null) }}
                 </span>
               </div>
-              <h3 class="text-sm font-semibold">{{ t.meta?.tournamentName }}</h3>
-              <p class="mt-0.5 text-xs text-surface-400">{{ t.meta?.divisionName }}</p>
+              <h3 class="text-sm font-semibold">{{ entry.meta?.tournamentName }}</h3>
+              <p class="mt-0.5 text-xs text-surface-400">{{ entry.meta?.divisionName }}</p>
               <div class="mt-3 flex items-center gap-3 text-xs text-surface-500">
-                <span>{{ t.record?.played }}試合</span>
-                <span class="text-green-600">{{ t.record?.wins }}勝</span>
-                <span>{{ t.record?.draws }}分</span>
-                <span class="text-red-500">{{ t.record?.losses }}敗</span>
-                <span class="ml-auto font-medium">{{ t.record?.points }}pt</span>
+                <span>{{ $t('tournament.team_page.record_played', { count: entry.record?.played ?? 0 }) }}</span>
+                <span class="text-green-600">{{ $t('tournament.team_page.record_wins', { count: entry.record?.wins ?? 0 }) }}</span>
+                <span>{{ $t('tournament.team_page.record_draws', { count: entry.record?.draws ?? 0 }) }}</span>
+                <span class="text-red-500">{{ $t('tournament.team_page.record_losses', { count: entry.record?.losses ?? 0 }) }}</span>
+                <span class="ml-auto font-medium">{{ entry.record?.points }}pt</span>
               </div>
             </component>
             <div
-              v-if="t.identifiers?.tournamentId != null"
+              v-if="entry.identifiers?.tournamentId != null"
               class="flex justify-end border-t border-surface-200 px-4 py-2 dark:border-surface-700"
             >
               <NuxtLink
-                :to="`/teams/${teamSlug}/tournaments/${t.identifiers.tournamentId}/communication`"
+                :to="`/teams/${teamSlug}/tournaments/${entry.identifiers.tournamentId}/communication`"
                 class="inline-flex items-center gap-1 text-xs font-medium text-primary-600 hover:underline"
               >
                 <i class="pi pi-comments" aria-hidden="true" />
@@ -189,36 +190,36 @@ onMounted(() => load())
         <DashboardEmptyState
           v-else
           icon="pi pi-trophy"
-          message="参加した大会がありません"
+          :message="$t('tournament.team_page.history_empty')"
         />
       </template>
 
       <!-- 通算成績タブ -->
       <template v-if="activeTab === 'stats' && stats">
-        <SectionCard title="通算成績">
+        <SectionCard :title="$t('tournament.team_page.tab_stats')">
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div class="rounded-lg bg-surface-50 p-4">
-              <p class="text-xs text-surface-400">参加大会数</p>
-              <p class="mt-1 text-2xl font-bold">{{ stats.totalTournaments }} 大会</p>
+              <p class="text-xs text-surface-400">{{ $t('tournament.team_page.tournament_count') }}</p>
+              <p class="mt-1 text-2xl font-bold">{{ $t('tournament.team_page.stats_tournaments_value', { count: stats.totalTournaments ?? 0 }) }}</p>
             </div>
             <div class="rounded-lg bg-surface-50 p-4">
-              <p class="text-xs text-surface-400">総試合数</p>
-              <p class="mt-1 text-2xl font-bold">{{ stats.totalPlayed }} 試合</p>
+              <p class="text-xs text-surface-400">{{ $t('tournament.team_page.stats_played') }}</p>
+              <p class="mt-1 text-2xl font-bold">{{ $t('tournament.team_page.stats_played_value', { count: stats.totalPlayed ?? 0 }) }}</p>
             </div>
             <div class="rounded-lg bg-green-50 p-4">
-              <p class="text-xs text-green-500">勝利</p>
-              <p class="mt-1 text-2xl font-bold text-green-700">{{ stats.totalWins }} 勝</p>
+              <p class="text-xs text-green-500">{{ $t('tournament.team_page.wins') }}</p>
+              <p class="mt-1 text-2xl font-bold text-green-700">{{ $t('tournament.team_page.stats_wins_value', { count: stats.totalWins ?? 0 }) }}</p>
             </div>
             <div class="rounded-lg bg-surface-50 p-4">
-              <p class="text-xs text-surface-400">引き分け</p>
-              <p class="mt-1 text-2xl font-bold">{{ stats.totalDraws }} 分</p>
+              <p class="text-xs text-surface-400">{{ $t('tournament.team_page.draws') }}</p>
+              <p class="mt-1 text-2xl font-bold">{{ $t('tournament.team_page.stats_draws_value', { count: stats.totalDraws ?? 0 }) }}</p>
             </div>
             <div class="rounded-lg bg-red-50 p-4">
-              <p class="text-xs text-red-400">敗北</p>
-              <p class="mt-1 text-2xl font-bold text-red-600">{{ stats.totalLosses }} 負</p>
+              <p class="text-xs text-red-400">{{ $t('tournament.team_page.losses') }}</p>
+              <p class="mt-1 text-2xl font-bold text-red-600">{{ $t('tournament.team_page.stats_losses_value', { count: stats.totalLosses ?? 0 }) }}</p>
             </div>
             <div class="rounded-lg bg-surface-50 p-4">
-              <p class="text-xs text-surface-400">得点 / 失点</p>
+              <p class="text-xs text-surface-400">{{ $t('tournament.team_page.stats_score') }}</p>
               <p class="mt-1 text-2xl font-bold">
                 {{ stats.totalScoreFor }}
                 <span class="text-base text-surface-400">/</span>
@@ -228,14 +229,14 @@ onMounted(() => load())
                 class="text-xs font-medium"
                 :class="scoreDifference >= 0 ? 'text-green-600' : 'text-red-500'"
               >
-                得失点差: {{ scoreDifference >= 0 ? '+' : '' }}{{ scoreDifference }}
+                {{ $t('tournament.team_page.stats_score_diff', { value: `${scoreDifference >= 0 ? '+' : ''}${scoreDifference}` }) }}
               </p>
             </div>
           </div>
 
           <div class="mt-6">
             <p class="mb-2 text-sm font-medium text-surface-500">
-              勝率: <span class="font-bold text-green-600">{{ winRate }}%</span>
+              {{ $t('tournament.team_page.stats_win_rate') }} <span class="font-bold text-green-600">{{ winRate }}%</span>
             </p>
             <div class="h-3 overflow-hidden rounded-full bg-surface-200">
               <div
@@ -256,10 +257,10 @@ onMounted(() => load())
               <table class="w-full text-sm">
                 <thead class="bg-surface-50">
                   <tr>
-                    <th class="px-4 py-3 text-left font-medium text-surface-500">順位</th>
-                    <th class="px-4 py-3 text-left font-medium text-surface-500">選手名</th>
-                    <th class="px-4 py-3 text-left font-medium text-surface-500">所属チーム</th>
-                    <th class="px-4 py-3 text-right font-medium text-surface-500">得点</th>
+                    <th class="px-4 py-3 text-left font-medium text-surface-500">{{ $t('tournament.team_page.ranking_rank') }}</th>
+                    <th class="px-4 py-3 text-left font-medium text-surface-500">{{ $t('tournament.team_page.ranking_player') }}</th>
+                    <th class="px-4 py-3 text-left font-medium text-surface-500">{{ $t('tournament.team_page.ranking_team') }}</th>
+                    <th class="px-4 py-3 text-right font-medium text-surface-500">{{ $t('tournament.team_page.ranking_score') }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-surface-100">
@@ -295,7 +296,7 @@ onMounted(() => load())
           <DashboardEmptyState
             v-else
             icon="pi pi-star"
-            message="得点ランキングを表示するには履歴から大会を選択してください"
+            :message="$t('tournament.team_page.ranking_empty')"
           />
         </template>
       </template>
