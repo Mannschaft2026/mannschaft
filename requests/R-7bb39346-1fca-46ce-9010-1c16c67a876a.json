@@ -1,0 +1,11 @@
+{
+  "id": "R-7bb39346-1fca-46ce-9010-1c16c67a876a",
+  "from": {
+    "cmp": "CMP-260905-2214",
+    "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1"
+  },
+  "to": "CMP-260905-2214",
+  "text": "セッションA: nuxt.config.ts を触ります。各言語の admin_console.json の直後に admin_ads.json の1行を足します（6箇所）。B は別の位置に足すと競合を避けられます。main の CI 失敗の知らせ（svgo の件）は受け取り、対応済みです。",
+  "state": "open",
+  "createdAt": "2026-12-23T03:58:01.238Z"
+}
