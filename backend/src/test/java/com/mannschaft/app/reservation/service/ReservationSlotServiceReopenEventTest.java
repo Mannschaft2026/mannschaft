@@ -70,7 +70,8 @@ class ReservationSlotServiceReopenEventTest {
         service = new ReservationSlotService(
                 slotRepository, reservationRepository, reservationMapper, blockedTimeRepository,
                 recurringBlockedTimeRepository, unavailabilityChecker, lineRepository,
-                Clock.systemUTC(), eventPublisher, viewAccessGuard, teamTimezoneResolver);
+                Clock.systemUTC(), eventPublisher, viewAccessGuard, teamTimezoneResolver,
+                org.mockito.Mockito.mock(ReservationStaffValidator.class));
     }
 
     /**

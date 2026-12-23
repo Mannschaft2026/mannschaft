@@ -258,6 +258,8 @@
     "supporterCount": "Supporters",
     "following": "Following",
     "followers": "Followers",
+    "followTargetUnavailable": "Unavailable account",
+    "followRemoved": "Unfollowed successfully",
     "followListVisibility": "Follow List Visibility",
     "visibilityPublic": "Public",
     "visibilityFriendsOnly": "Friends Only",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Could not check your permissions, so actions are hidden",
     "refresh": "Refresh",
     "detail": {
       "back": "Back",

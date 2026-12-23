@@ -12,6 +12,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   posted: []
+  /** 投稿の失敗（画面は権限を取り直す）。 */
+  failed: []
 }>()
 
 const { createPost, getImageUploadUrl } = useTimelineApi()
@@ -232,6 +234,7 @@ async function onSubmit() {
     emit('posted')
   } catch {
     showError(t('timeline.postError'))
+    emit('failed')
   } finally {
     submitting.value = false
   }

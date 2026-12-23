@@ -258,6 +258,8 @@
     "supporterCount": "Unterstützer",
     "following": "Gefolgt",
     "followers": "Follower",
+    "followTargetUnavailable": "Nicht verfügbares Konto",
+    "followRemoved": "Nicht mehr gefolgt",
     "followListVisibility": "Sichtbarkeit der Folgeliste",
     "visibilityPublic": "Öffentlich",
     "visibilityFriendsOnly": "Nur Gegenseitig",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Ihre Berechtigungen konnten nicht geprüft werden, daher werden keine Aktionen angezeigt",
     "refresh": "Aktualisieren",
     "detail": {
       "back": "Zurück",

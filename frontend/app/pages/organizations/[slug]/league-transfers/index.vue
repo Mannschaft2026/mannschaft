@@ -62,7 +62,7 @@ async function loadTournaments() {
     const res = await getTournaments(orgSlug, { status: 'COMPLETED' })
     tournaments.value = res.data ?? []
   } catch {
-    notification.error(t('transfer.select_tournament'))
+    notification.error(t('tournament.transfer.select_tournament'))
   }
 }
 
@@ -82,7 +82,7 @@ async function loadCandidates() {
     const divRes = await getDivisions(orgSlug, selectedTournamentId.value)
     divisions.value = divRes.data ?? []
   } catch {
-    notification.error(t('transfer.empty_candidates'))
+    notification.error(t('tournament.transfer.empty_candidates'))
     candidates.value = []
     candidatesLoadFailed.value = true
   } finally {
@@ -98,7 +98,7 @@ async function loadInbound() {
     const res = await leagueTransfer.getInboundTransfers()
     inboundTransfers.value = res.data ?? []
   } catch {
-    notification.error(t('transfer.empty_inbound'))
+    notification.error(t('tournament.transfer.empty_inbound'))
     inboundTransfers.value = []
     inboundLoadFailed.value = true
   } finally {
@@ -122,13 +122,13 @@ async function doPromote() {
       targetOrganizationId: promoteTargetOrgId.value ?? undefined,
       message: promoteMessage.value || undefined,
     })
-    notification.success(t('transfer.promote'))
+    notification.success(t('tournament.transfer.promote'))
     showPromoteDialog.value = false
     selectedCandidateIds.value = []
     await loadCandidates()
     await loadInbound()
   } catch {
-    notification.error(t('transfer.promote'))
+    notification.error(t('tournament.transfer.promote'))
   } finally {
     promoteSaving.value = false
   }
@@ -148,13 +148,13 @@ async function doRelegate() {
       teamIds: selectedCandidateIds.value,
       message: relegateMessage.value || undefined,
     })
-    notification.success(t('transfer.relegate'))
+    notification.success(t('tournament.transfer.relegate'))
     showRelegateDialog.value = false
     selectedCandidateIds.value = []
     await loadCandidates()
     await loadInbound()
   } catch {
-    notification.error(t('transfer.relegate'))
+    notification.error(t('tournament.transfer.relegate'))
   } finally {
     relegationSaving.value = false
   }
@@ -191,11 +191,11 @@ async function doApprove() {
       approveDivisionId.value,
       approveTarget.value.id,
     )
-    notification.success(t('transfer.approve'))
+    notification.success(t('tournament.transfer.approve'))
     showApproveDialog.value = false
     await loadInbound()
   } catch {
-    notification.error(t('transfer.approve'))
+    notification.error(t('tournament.transfer.approve'))
   } finally {
     approveSaving.value = false
   }
@@ -206,10 +206,10 @@ async function doDecline(transfer: LeagueTransferResponse) {
   if (!transfer.id) return
   try {
     await leagueTransfer.decline(transfer.id)
-    notification.success(t('transfer.decline'))
+    notification.success(t('tournament.transfer.decline'))
     await loadInbound()
   } catch {
-    notification.error(t('transfer.decline'))
+    notification.error(t('tournament.transfer.decline'))
   }
 }
 
@@ -218,20 +218,20 @@ async function doCancel(transfer: LeagueTransferResponse) {
   if (!transfer.id) return
   try {
     await leagueTransfer.cancel(transfer.id)
-    notification.success(t('transfer.cancel'))
+    notification.success(t('tournament.transfer.cancel'))
     await loadInbound()
   } catch {
-    notification.error(t('transfer.cancel'))
+    notification.error(t('tournament.transfer.cancel'))
   }
 }
 
 // --- ステータスラベル ---
 function statusLabel(status?: string): string {
   switch (status) {
-    case 'DISPATCHED': return t('transfer.status_dispatched')
-    case 'PLACED': return t('transfer.status_placed')
-    case 'DECLINED': return t('transfer.status_declined')
-    case 'CANCELLED': return t('transfer.status_cancelled')
+    case 'DISPATCHED': return t('tournament.transfer.status_dispatched')
+    case 'PLACED': return t('tournament.transfer.status_placed')
+    case 'DECLINED': return t('tournament.transfer.status_declined')
+    case 'CANCELLED': return t('tournament.transfer.status_cancelled')
     default: return status ?? '-'
   }
 }
@@ -247,8 +247,8 @@ function statusClass(status?: string): string {
 }
 
 function directionLabel(direction?: string): string {
-  if (direction === 'PROMOTION') return t('transfer.direction_promotion')
-  if (direction === 'RELEGATION') return t('transfer.direction_relegation')
+  if (direction === 'PROMOTION') return t('tournament.transfer.direction_promotion')
+  if (direction === 'RELEGATION') return t('tournament.transfer.direction_relegation')
   return direction ?? '-'
 }
 
@@ -294,7 +294,7 @@ watch(selectedTournamentId, loadCandidates)
 <template>
   <div class="p-4 max-w-5xl mx-auto">
     <h1 class="text-2xl font-bold mb-6">
-      {{ $t('transfer.title') }}
+      {{ $t('tournament.transfer.title') }}
     </h1>
 
     <!-- タブ切り替え -->
@@ -304,14 +304,14 @@ watch(selectedTournamentId, loadCandidates)
         :class="activeTab === 'dispatch' ? 'border-b-2 border-primary-500 text-primary-600' : 'text-surface-600 hover:text-surface-900'"
         @click="activeTab = 'dispatch'"
       >
-        {{ $t('transfer.dispatch') }}
+        {{ $t('tournament.transfer.dispatch') }}
       </button>
       <button
         class="px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === 'inbound' ? 'border-b-2 border-primary-500 text-primary-600' : 'text-surface-600 hover:text-surface-900'"
         @click="activeTab = 'inbound'"
       >
-        {{ $t('transfer.inbound') }}
+        {{ $t('tournament.transfer.inbound') }}
         <span
           v-if="pendingInbound.length > 0"
           class="ml-1 bg-red-500 text-white text-xs px-1.5 py-0.5 rounded-full"
@@ -323,13 +323,13 @@ watch(selectedTournamentId, loadCandidates)
     <div v-if="activeTab === 'dispatch'">
       <!-- 大会選択 -->
       <div class="mb-4">
-        <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('transfer.select_tournament') }}</label>
+        <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.select_tournament') }}</label>
         <Select
           v-model="selectedTournamentId"
           :options="tournaments"
           option-label="title"
           option-value="id"
-          :placeholder="$t('transfer.select_tournament')"
+          :placeholder="$t('tournament.transfer.select_tournament')"
           class="w-full max-w-sm"
         />
       </div>
@@ -348,10 +348,10 @@ watch(selectedTournamentId, loadCandidates)
         <!-- 昇格候補 -->
         <div class="mb-6">
           <h2 class="text-lg font-semibold mb-3">
-            {{ $t('transfer.direction_promotion') }} — {{ $t('transfer.candidates') }}
+            {{ $t('tournament.transfer.direction_promotion') }} — {{ $t('tournament.transfer.candidates') }}
           </h2>
           <div v-if="promotionCandidates.length === 0" class="text-surface-400 text-sm py-4">
-            {{ $t('transfer.empty_candidates') }}
+            {{ $t('tournament.transfer.empty_candidates') }}
           </div>
           <div v-else class="space-y-2">
             <div
@@ -365,16 +365,16 @@ watch(selectedTournamentId, loadCandidates)
                 @change="toggleCandidate(c.teamId)"
               />
               <div class="flex-1">
-                <span class="font-medium">{{ $t('transfer.team') }} #{{ c.teamId }}</span>
+                <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
-                <span class="ml-3 text-sm text-surface-500">{{ $t('transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
+                <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
               </div>
             </div>
           </div>
           <Button
             v-if="promotionCandidates.length > 0"
             class="mt-3"
-            :label="$t('transfer.promote')"
+            :label="$t('tournament.transfer.promote')"
             icon="pi pi-arrow-up"
             severity="success"
             :disabled="selectedCandidateIds.length === 0"
@@ -385,10 +385,10 @@ watch(selectedTournamentId, loadCandidates)
         <!-- 降格候補 -->
         <div>
           <h2 class="text-lg font-semibold mb-3">
-            {{ $t('transfer.direction_relegation') }} — {{ $t('transfer.candidates') }}
+            {{ $t('tournament.transfer.direction_relegation') }} — {{ $t('tournament.transfer.candidates') }}
           </h2>
           <div v-if="relegationCandidates.length === 0" class="text-surface-400 text-sm py-4">
-            {{ $t('transfer.empty_candidates') }}
+            {{ $t('tournament.transfer.empty_candidates') }}
           </div>
           <div v-else class="space-y-2">
             <div
@@ -402,16 +402,16 @@ watch(selectedTournamentId, loadCandidates)
                 @change="toggleCandidate(c.teamId)"
               />
               <div class="flex-1">
-                <span class="font-medium">{{ $t('transfer.team') }} #{{ c.teamId }}</span>
+                <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
-                <span class="ml-3 text-sm text-surface-500">{{ $t('transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
+                <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
               </div>
             </div>
           </div>
           <Button
             v-if="relegationCandidates.length > 0"
             class="mt-3"
-            :label="$t('transfer.relegate')"
+            :label="$t('tournament.transfer.relegate')"
             icon="pi pi-arrow-down"
             severity="warning"
             :disabled="selectedCandidateIds.length === 0"
@@ -421,7 +421,7 @@ watch(selectedTournamentId, loadCandidates)
       </template>
 
       <div v-else class="text-surface-400 text-sm py-8 text-center">
-        {{ $t('transfer.select_tournament') }}
+        {{ $t('tournament.transfer.select_tournament') }}
       </div>
     </div>
 
@@ -440,10 +440,10 @@ watch(selectedTournamentId, loadCandidates)
       <template v-else>
         <!-- 審査中 -->
         <h2 class="text-lg font-semibold mb-3">
-          {{ $t('transfer.status_dispatched') }}
+          {{ $t('tournament.transfer.status_dispatched') }}
         </h2>
         <div v-if="pendingInbound.length === 0" class="text-surface-400 text-sm py-4 mb-6">
-          {{ $t('transfer.empty_inbound') }}
+          {{ $t('tournament.transfer.empty_inbound') }}
         </div>
         <div v-else class="space-y-3 mb-8">
           <div
@@ -451,7 +451,7 @@ watch(selectedTournamentId, loadCandidates)
             :key="tr.id"
             class="p-4 border border-surface-200 rounded-lg"
           >
-            <div class="flex items-start justify-between gap-4">
+            <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
               <div class="space-y-1">
                 <div class="flex items-center gap-2">
                   <span
@@ -461,21 +461,21 @@ watch(selectedTournamentId, loadCandidates)
                   <span class="text-sm font-medium">{{ directionLabel(tr.direction) }}</span>
                 </div>
                 <div class="text-sm text-surface-600">
-                  {{ $t('transfer.team') }} #{{ tr.teamId }}
-                  <span v-if="tr.season"> — {{ $t('transfer.season') }}: {{ tr.season }}</span>
-                  <span v-if="tr.finalRank"> — {{ $t('transfer.rank') }}: {{ tr.finalRank }}</span>
+                  {{ $t('tournament.transfer.team') }} #{{ tr.teamId }}
+                  <span v-if="tr.season"> — {{ $t('tournament.transfer.season') }}: {{ tr.season }}</span>
+                  <span v-if="tr.finalRank"> — {{ $t('tournament.transfer.rank') }}: {{ tr.finalRank }}</span>
                 </div>
                 <div v-if="tr.message" class="text-sm text-surface-500 italic">{{ tr.message }}</div>
               </div>
-              <div class="flex gap-2 shrink-0">
+              <div class="flex max-w-full flex-wrap gap-2 shrink-0">
                 <Button
-                  :label="$t('transfer.approve')"
+                  :label="$t('tournament.transfer.approve')"
                   icon="pi pi-check"
                   size="small"
                   @click="openApproveDialog(tr)"
                 />
                 <Button
-                  :label="$t('transfer.decline')"
+                  :label="$t('tournament.transfer.decline')"
                   icon="pi pi-times"
                   severity="danger"
                   outlined
@@ -489,10 +489,10 @@ watch(selectedTournamentId, loadCandidates)
 
         <!-- 履歴 -->
         <h2 class="text-lg font-semibold mb-3">
-          {{ $t('transfer.history_title') }}
+          {{ $t('tournament.transfer.history_title') }}
         </h2>
         <div v-if="historyInbound.length === 0" class="text-surface-400 text-sm py-4">
-          {{ $t('transfer.empty_history') }}
+          {{ $t('tournament.transfer.empty_history') }}
         </div>
         <div v-else class="space-y-2">
           <div
@@ -505,11 +505,11 @@ watch(selectedTournamentId, loadCandidates)
               :class="statusClass(tr.status)"
             >{{ statusLabel(tr.status) }}</span>
             <span class="text-sm">{{ directionLabel(tr.direction) }}</span>
-            <span class="text-sm text-surface-600">{{ $t('transfer.team') }} #{{ tr.teamId }}</span>
+            <span class="text-sm text-surface-600">{{ $t('tournament.transfer.team') }} #{{ tr.teamId }}</span>
             <span v-if="tr.season" class="text-sm text-surface-400">{{ tr.season }}</span>
             <Button
               v-if="tr.status === 'DISPATCHED'"
-              :label="$t('transfer.cancel')"
+              :label="$t('tournament.transfer.cancel')"
               icon="pi pi-ban"
               severity="secondary"
               outlined
@@ -526,23 +526,23 @@ watch(selectedTournamentId, loadCandidates)
     <Dialog
       v-model:visible="showPromoteDialog"
       modal
-      :header="$t('transfer.promote')"
+      :header="$t('tournament.transfer.promote')"
       class="w-full max-w-md"
     >
       <div class="space-y-4">
-        <p class="text-sm text-surface-700">{{ $t('transfer.confirm_promote') }}</p>
+        <p class="text-sm text-surface-700">{{ $t('tournament.transfer.confirm_promote') }}</p>
         <div>
           <label class="block text-sm font-medium text-surface-700 mb-1">
-            {{ $t('transfer.target_division') }} (送り先組織ID)
+            {{ $t('tournament.transfer.target_division') }} {{ $t('tournament.transfer.target_org_id_hint') }}
           </label>
           <InputNumber
             v-model="promoteTargetOrgId"
-            :placeholder="$t('transfer.target_division')"
+            :placeholder="$t('tournament.transfer.target_division')"
             class="w-full"
           />
         </div>
         <div>
-          <label class="block text-sm font-medium text-surface-700 mb-1">メッセージ（任意）</label>
+          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.message_optional') }}</label>
           <Textarea
             v-model="promoteMessage"
             rows="2"
@@ -553,7 +553,7 @@ watch(selectedTournamentId, loadCandidates)
       <template #footer>
         <Button :label="$t('common.cancel')" severity="secondary" outlined @click="showPromoteDialog = false" />
         <Button
-          :label="$t('transfer.promote')"
+          :label="$t('tournament.transfer.promote')"
           icon="pi pi-arrow-up"
           severity="success"
           :loading="promoteSaving"
@@ -566,13 +566,13 @@ watch(selectedTournamentId, loadCandidates)
     <Dialog
       v-model:visible="showRelegateDialog"
       modal
-      :header="$t('transfer.relegate')"
+      :header="$t('tournament.transfer.relegate')"
       class="w-full max-w-md"
     >
       <div class="space-y-4">
-        <p class="text-sm text-surface-700">{{ $t('transfer.confirm_relegate') }}</p>
+        <p class="text-sm text-surface-700">{{ $t('tournament.transfer.confirm_relegate') }}</p>
         <div>
-          <label class="block text-sm font-medium text-surface-700 mb-1">メッセージ（任意）</label>
+          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.message_optional') }}</label>
           <Textarea
             v-model="relegateMessage"
             rows="2"
@@ -583,7 +583,7 @@ watch(selectedTournamentId, loadCandidates)
       <template #footer>
         <Button :label="$t('common.cancel')" severity="secondary" outlined @click="showRelegateDialog = false" />
         <Button
-          :label="$t('transfer.relegate')"
+          :label="$t('tournament.transfer.relegate')"
           icon="pi pi-arrow-down"
           severity="warning"
           :loading="relegationSaving"
@@ -596,31 +596,31 @@ watch(selectedTournamentId, loadCandidates)
     <Dialog
       v-model:visible="showApproveDialog"
       modal
-      :header="$t('transfer.approve')"
+      :header="$t('tournament.transfer.approve')"
       class="w-full max-w-md"
     >
       <div class="space-y-4">
-        <p class="text-sm text-surface-700">{{ $t('transfer.confirm_approve') }}</p>
+        <p class="text-sm text-surface-700">{{ $t('tournament.transfer.confirm_approve') }}</p>
         <div>
-          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('transfer.select_tournament') }}</label>
+          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.select_tournament') }}</label>
           <Select
             v-model="approveTournamentId"
             :options="tournaments"
             option-label="title"
             option-value="id"
-            :placeholder="$t('transfer.select_tournament')"
+            :placeholder="$t('tournament.transfer.select_tournament')"
             class="w-full"
             @change="onApproveTournamentChange"
           />
         </div>
         <div>
-          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('transfer.target_division') }}</label>
+          <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.target_division') }}</label>
           <Select
             v-model="approveDivisionId"
             :options="approveDivisions"
             option-label="name"
             option-value="id"
-            :placeholder="$t('transfer.target_division')"
+            :placeholder="$t('tournament.transfer.target_division')"
             :disabled="approveDivisions.length === 0"
             class="w-full"
           />
@@ -629,7 +629,7 @@ watch(selectedTournamentId, loadCandidates)
       <template #footer>
         <Button :label="$t('common.cancel')" severity="secondary" outlined @click="showApproveDialog = false" />
         <Button
-          :label="$t('transfer.approve')"
+          :label="$t('tournament.transfer.approve')"
           icon="pi pi-check"
           :loading="approveSaving"
           :disabled="!approveTournamentId || !approveDivisionId"

@@ -1,12 +1,15 @@
 package com.mannschaft.app.social.announcement.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.social.announcement.audience.TargetAudience;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
+import com.mannschaft.app.social.announcement.AnnouncementWithdrawnAuthorIds;
 import lombok.Builder;
 import lombok.Getter;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.util.Set;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
@@ -55,6 +58,9 @@ public class AnnouncementFeedItemDto {
     private final Long sourceId;
 
     /** お知らせ表示フラグを付けた操作者 ID */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED,
+            description = "作者のユーザー ID。作者が退会者の場合は null")
     private final Long authorId;
 
     /** 表示用タイトル（元コンテンツから非正規化） */
@@ -108,11 +114,13 @@ public class AnnouncementFeedItemDto {
     /**
      * {@link AnnouncementFeedService.AnnouncementFeedItem} から DTO へ変換する。
      *
-     * @param item Service が返すフィードアイテム（Entity + isRead）
+     * @param item              Service が返すフィードアイテム（Entity + isRead）
+     * @param existingAuthorIds 未退会の作者 ID の集合（退会者の作者は authorId=null。CMP-261218-1643）
      * @return 変換済み DTO
      */
-    public static AnnouncementFeedItemDto from(AnnouncementFeedService.AnnouncementFeedItem item) {
-        return from(item, false);
+    public static AnnouncementFeedItemDto from(AnnouncementFeedService.AnnouncementFeedItem item,
+                                               Set<Long> existingAuthorIds) {
+        return from(item, false, existingAuthorIds);
     }
 
     /**
@@ -121,9 +129,11 @@ public class AnnouncementFeedItemDto {
      *
      * @param item                  Service が返すフィードアイテム
      * @param includeTargetAudience 閲覧者がチームグループを閲覧してよいか（false なら targetAudience は null）
+     * @param existingAuthorIds     未退会の作者 ID の集合
      */
     public static AnnouncementFeedItemDto from(AnnouncementFeedService.AnnouncementFeedItem item,
-                                               boolean includeTargetAudience) {
+                                               boolean includeTargetAudience,
+                                               Set<Long> existingAuthorIds) {
         var feed = item.feed();
         boolean locked = "LOCKED".equals(item.accessState());
         return AnnouncementFeedItemDto.builder()
@@ -135,7 +145,7 @@ public class AnnouncementFeedItemDto {
                 .scopeName(item.scopeName())
                 .sourceType(locked ? null : feed.getSourceType() != null ? feed.getSourceType().name() : null)
                 .sourceId(locked ? null : feed.getSourceId())
-                .authorId(feed.getAuthorId())
+                .authorId(AnnouncementWithdrawnAuthorIds.keepIfExisting(existingAuthorIds, feed.getAuthorId()))
                 .titleCache(feed.getTitleCache())
                 .excerptCache(locked ? null : feed.getExcerptCache())
                 .priority(feed.getPriority())

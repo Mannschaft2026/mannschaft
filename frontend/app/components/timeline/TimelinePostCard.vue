@@ -7,6 +7,10 @@ const props = withDefaults(defineProps<{
   post: TimelinePostResponse
   canPin?: boolean
   canDeleteOthers?: boolean
+  /** 返信の入力欄を出すか（GUEST など返信できない者には false） */
+  canReply?: boolean
+  /** リアクションのボタンを出すか */
+  canReact?: boolean
   /**
    * カード本体クリックで返信アコーディオンを開閉する（フィード用）。
    * false の場合はレガシー動作（clickPost emit）となり、アコーディオンUIは描画しない。
@@ -22,6 +26,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   repliesAccordion: true,
   canMute: false,
+  canReply: true,
+  canReact: true,
 })
 
 const emit = defineEmits<{
@@ -34,6 +40,8 @@ const emit = defineEmits<{
   clickPost: [postId: number]
   mitayoToggled: [postId: number, mitayo: boolean, mitayoCount: number]
   replyAdded: [postId: number]
+  /** 返信・リアクションが失敗した（権限の取り直しを促す）。 */
+  actionFailed: []
   /** ミュート実行要求（確認ダイアログは出さず即実行。復旧は「元に戻す」トーストで担保する）。 */
   mute: [payload: { postId: number, mutedType: TimelineMutedType, mutedId: number, name: string }]
 }>()
@@ -154,6 +162,10 @@ const muteTarget = computed<{ mutedType: TimelineMutedType, mutedId: number, nam
   return { mutedType: scope.scopeType, mutedId, name: scope.name ?? '' }
 })
 
+/** TEAM・ORG の自分の投稿は、権限によらず本人が削除できる（所属を外れた後も同じ）。 */
+const isOwnScopedPost = computed(() => ['TEAM', 'ORGANIZATION'].includes(props.post.scope?.scopeType ?? '')
+  && auth.currentUser?.id != null && auth.currentUser.id === props.post.author?.userId)
+
 const menuItems = computed(() => {
   const items = []
   if (props.canPin) {
@@ -163,7 +175,7 @@ const menuItems = computed(() => {
       command: () => emit('pin', props.post.id),
     })
   }
-  if (props.canDeleteOthers) {
+  if (props.canDeleteOthers || isOwnScopedPost.value) {
     items.push({
       label: t('timelineDashboard.delete'),
       icon: 'pi pi-trash',
@@ -197,6 +209,10 @@ async function handleToggleMitayo() {
     if (result?.data) {
       emit('mitayoToggled', props.post.id, result.data.mitayo, result.data.mitayoCount)
     }
+  }
+  catch {
+    showError(t('timeline.postError'))
+    emit('actionFailed')
   }
   finally {
     mitayoLoading.value = false
@@ -297,6 +313,7 @@ async function submitReply() {
     replyContent.value = ''
   } catch {
     showError(t('timeline.postError'))
+    emit('actionFailed')
   } finally {
     replySubmitting.value = false
   }
@@ -528,7 +545,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
     </div>
 
     <!-- みたよ！ボタン -->
-    <div class="mb-2" @click.stop>
+    <div v-if="canReact" class="mb-2" @click.stop>
       <TimelineMitayoButton
         :mitayo="post.mitayo"
         :mitayo-count="post.mitayoCount"
@@ -573,7 +590,7 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
       @click.stop
     >
       <!-- インライン返信フォーム -->
-      <div class="mb-3">
+      <div v-if="canReply" class="mb-3">
         <Textarea
           v-model="replyContent"
           :placeholder="t('timeline.writeReply')"

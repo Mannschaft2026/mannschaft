@@ -258,6 +258,8 @@
     "supporterCount": "Seguidores",
     "following": "Siguiendo",
     "followers": "Seguidores",
+    "followTargetUnavailable": "Cuenta no disponible",
+    "followRemoved": "Se ha dejado de seguir",
     "followListVisibility": "Visibilidad de la lista de seguidos",
     "visibilityPublic": "Público",
     "visibilityFriendsOnly": "Solo mutuos",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "No se pudieron comprobar tus permisos, por lo que las acciones no se muestran",
     "refresh": "Actualizar",
     "detail": {
       "back": "Volver",

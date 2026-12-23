@@ -19,8 +19,8 @@ const ordinaryOwnPost = computed(() => auth.currentUser?.id === props.post.autho
   && (props.post.author.postedAsType == null || ['USER', 'SOCIAL_PROFILE'].includes(props.post.author.postedAsType)))
 const permissionReady = ref(false)
 const canEdit = computed(() => ordinaryOwnPost.value && (!restricted.value || (permissionReady.value
-  && access.roleName.value != null
-  && (access.roleName.value !== 'MEMBER' || access.can('MANAGE_POSTS')))))
+  // 本人の編集に権限は要らないが、在籍（役割あり・GUEST 以外）は要る。
+  && access.roleName.value != null && access.roleName.value !== 'GUEST')))
 const visible = ref(false)
 const content = ref('')
 const saving = ref(false)

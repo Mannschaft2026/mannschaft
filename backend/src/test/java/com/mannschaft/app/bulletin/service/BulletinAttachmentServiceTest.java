@@ -495,7 +495,8 @@ class BulletinAttachmentServiceTest {
         @DisplayName("本人は削除でき、R2 削除・recordDeletion・監査ログが発火する")
         void deleteByOwner() {
             given(attachmentRepository.findById(ATTACHMENT_ID)).willReturn(Optional.of(attachment(USER_ID)));
-            given(threadRepository.findById(THREAD_ID)).willReturn(Optional.of(teamThread()));
+            // CMP-261216-0925: 本人の削除は論理削除済みを含めて親を引く
+            given(threadRepository.findByIdIncludingDeleted(THREAD_ID)).willReturn(Optional.of(teamThread()));
 
             service.deleteAttachment(ATTACHMENT_ID, USER_ID);
 
@@ -511,12 +512,13 @@ class BulletinAttachmentServiceTest {
         }
 
         @Test
-        @DisplayName("TEAM の他者添付は ADMIN/DEPUTY のみ削除可（非管理者は 403）")
+        @DisplayName("TEAM の他者添付は ADMIN か MANAGE_CONTENT の DEPUTY のみ削除可（非管理者は 403）")
         void teamDeleteNonOwnerNonAdminForbidden() {
             given(attachmentRepository.findById(ATTACHMENT_ID)).willReturn(Optional.of(attachment(USER_ID)));
             given(threadRepository.findById(THREAD_ID)).willReturn(Optional.of(teamThread()));
+            // CMP-261216-0925: 他人の添付はスレッド削除と同じ MANAGE_CONTENT の判定（旧 checkOwnerOrAdmin は廃止）
             doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .when(accessGuard).checkOwnerOrAdmin(OTHER_USER_ID, USER_ID, ScopeType.TEAM, TEAM_ID);
+                    .when(accessGuard).requireAdminOrContentDeputy(OTHER_USER_ID, ScopeType.TEAM, TEAM_ID);
 
             assertThatThrownBy(() -> service.deleteAttachment(ATTACHMENT_ID, OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class);
@@ -561,7 +563,8 @@ class BulletinAttachmentServiceTest {
         }
 
         @Test
-        @DisplayName("PERSONAL は本人以外は削除不可（403）")
+        // CMP-261216-0925: 所有者でなければ掲示板が見えないため、403 ではなく添付の不在と同じ 404
+        @DisplayName("PERSONAL は本人以外は削除不可（不在と同じ 404）")
         void personalDeleteNonOwnerForbidden() {
             BulletinAttachmentEntity att = BulletinAttachmentEntity.builder()
                     .id(ATTACHMENT_ID).targetType(TargetType.THREAD).targetId(THREAD_ID)
@@ -572,7 +575,7 @@ class BulletinAttachmentServiceTest {
             assertThatThrownBy(() -> service.deleteAttachment(ATTACHMENT_ID, OTHER_USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(CommonErrorCode.COMMON_002);
+                    .isEqualTo(BulletinErrorCode.ATTACHMENT_NOT_FOUND);
             verify(attachmentRepository, never()).delete(any());
         }
 
@@ -580,7 +583,8 @@ class BulletinAttachmentServiceTest {
         @DisplayName("R2削除は同期呼出しせず削除イベントへ委譲する")
         void deleteDelegatesR2DeletionToEvent() {
             given(attachmentRepository.findById(ATTACHMENT_ID)).willReturn(Optional.of(attachment(USER_ID)));
-            given(threadRepository.findById(THREAD_ID)).willReturn(Optional.of(teamThread()));
+            // CMP-261216-0925: 本人の削除は論理削除済みを含めて親を引く
+            given(threadRepository.findByIdIncludingDeleted(THREAD_ID)).willReturn(Optional.of(teamThread()));
             service.deleteAttachment(ATTACHMENT_ID, USER_ID);
 
             verify(attachmentRepository).delete(any());

@@ -14,6 +14,8 @@ import com.mannschaft.app.member.repository.TeamPageRepository;
 import com.mannschaft.app.member.repository.TeamPageSectionRepository;
 import com.mannschaft.app.member.service.MemberSubtabVisibilityService;
 import com.mannschaft.app.member.service.TeamPageService;
+import com.mannschaft.app.member.service.MemberPageWriter;
+import com.mannschaft.app.member.service.PassThroughMemberPageWriter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,8 @@ class TeamPageServiceTest {
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
+    @org.mockito.Spy private MemberPageWriter pageWriter =
+            PassThroughMemberPageWriter.of(id -> this.pageRepository.findById(id).orElse(null));
     @InjectMocks private TeamPageService service;
 
     private static final Long ORG_ID = 500L;
@@ -410,42 +414,40 @@ class TeamPageServiceTest {
         }
 
         @Test
-        @DisplayName("所属のない SYSTEM_ADMIN は年度下書き詳細を閲覧できない")
-        void 年度下書き_SYSTEM_ADMIN_404() {
+        @DisplayName("Z-C1: 所属のないSYSTEM_ADMINは下書きページを閲覧できない（部外者と同じ 404 MEMBER_001）")
+        void 下書き_SYSTEM_ADMIN_閲覧不可() {
+            // 戦役 Z-C1: 運営アカウントの素通しを除去した。旧テスト（検分修正 3巡目・P2）は
+            // assertViewable の SYSTEM_ADMIN バイパスと揃えて下書きを閲覧可としていたが、新方針では
+            // 運営アカウントも通常の判定（管理者か・会員か）を受け、所属が無いので不在と同じ 404 になる。
             TeamPageEntity entity = TeamPageEntity.builder()
                     .organizationId(ORG_ID).title("下書き").slug("draft-page").pageType(PageType.YEARLY).build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
-            given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
 
             assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("MEMBER_001"));
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
         @Test
-        @DisplayName("検分修正(3巡目・P2): 所属のないSYSTEM_ADMINはMEMBERS_ONLYの公開済みページも閲覧できる"
-                + "（assertViewableのSYSTEM_ADMINバイパスと揃える。設計書F06.6 §9.1）")
-        void 公開済みMEMBERS_ONLY_SYSTEM_ADMIN_閲覧可() {
+        @DisplayName("Z-C1: 所属のないSYSTEM_ADMINはMEMBERS_ONLYの公開済みページも閲覧できない（部外者と同じ 404 MEMBER_001）")
+        void 公開済みMEMBERS_ONLY_SYSTEM_ADMIN_閲覧不可() {
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN バイパスで閲覧可としていた。新方針では会員限定ページは MEMBER 以上だけ。
             TeamPageEntity entity = TeamPageEntity.builder()
                     .organizationId(ORG_ID).title("紹介").slug("intro").pageType(PageType.MAIN)
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.MEMBERS_ONLY)
                     .build();
             given(pageRepository.findById(1L)).willReturn(Optional.of(entity));
             given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
-            given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
-            given(sectionRepository.findByTeamPageIdOrderBySortOrder(1L)).willReturn(List.of());
-            given(profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(1L)).willReturn(List.of());
-            given(memberMapper.toSectionResponseList(any())).willReturn(List.of());
-            given(memberMapper.toMemberProfileResponseList(any())).willReturn(List.of());
-            given(memberMapper.toTeamPageDetailResponse(any(), any(), any())).willReturn(
-                    new TeamPageResponse(1L, null, ORG_ID, "紹介", "intro",
-                            "MAIN", null, null, null, "MEMBERS_ONLY", "PUBLISHED", false, 0, null, null, null, null, null));
+            given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
 
-            TeamPageResponse result = service.getPage(ACTOR_ID, 1L);
-
-            assertThat(result.getSlug()).isEqualTo("intro");
-            org.mockito.Mockito.verifyNoInteractions(memberSubtabVisibilityService);
+            assertThatThrownBy(() -> service.getPage(ACTOR_ID, 1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("MEMBER_001"));
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
     }
 
@@ -519,17 +521,24 @@ class TeamPageServiceTest {
         }
 
         @Test
-        @DisplayName("所属のない SYSTEM_ADMIN の一覧は年度下書きを除外")
-        void 組織_SYSTEM_ADMIN_年度下書き除外() {
+        @DisplayName("Z-C1: 組織スコープ・所属のないSYSTEM_ADMINは下書きを含まない（非会員の枝＝PUBLISHED かつ PUBLIC のみ）")
+        void 組織_SYSTEM_ADMIN_非会員と同じ() {
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN を ADMIN 同様に全件取得させていた。新方針では運営アカウントは
+            // 所属が無いので非会員として扱い、公開済みかつ PUBLIC のページだけが見える。
             Pageable pageable = PageRequest.of(0, 10);
-            given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
-            given(pageRepository.findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable))
-                    .willReturn(new PageImpl<>(List.of()));
+            given(accessControlService.isAdminOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(accessControlService.hasRoleOrAbove(ACTOR_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
+            Page<TeamPageEntity> emptyPage = new PageImpl<>(List.of());
+            given(pageRepository.findByOrganizationIdAndStatusAndVisibilityOrderBySortOrder(
+                    ORG_ID, PageStatus.PUBLISHED, PageVisibility.PUBLIC, pageable))
+                    .willReturn(emptyPage);
 
             service.listPages(ACTOR_ID, null, ORG_ID, pageable);
 
-            verify(pageRepository).findOrganizationPagesExcludingTypeAndStatus(ORG_ID, PageType.YEARLY, PageStatus.DRAFT, pageable);
-            verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(ORG_ID, pageable);
+            verify(pageRepository).findByOrganizationIdAndStatusAndVisibilityOrderBySortOrder(
+                    ORG_ID, PageStatus.PUBLISHED, PageVisibility.PUBLIC, pageable);
+            verify(pageRepository, never()).findByOrganizationIdOrderBySortOrder(anyLong(), any());
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
         }
 
     }
@@ -604,7 +613,6 @@ class TeamPageServiceTest {
                     .teamId(1L).title("紹介").slug("intro").pageType(PageType.MAIN)
                     .status(PageStatus.PUBLISHED).visibility(PageVisibility.PUBLIC).build();
             stubDetail(entity);
-            given(accessControlService.isSystemAdmin(ACTOR_ID)).willReturn(true);
             given(accessControlService.isAdminOrAbove(ACTOR_ID, 1L, "TEAM")).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(ACTOR_ID, 1L, "TEAM")).willReturn(false);
 
