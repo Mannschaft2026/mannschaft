@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "저장하지 못했습니다",
+      "update_failed": "업데이트하지 못했습니다",
+      "delete_failed": "삭제하지 못했습니다",
+      "delete_confirm": "\"{name}\"을(를) 삭제하시겠습니까?",
+      "history_load_failed": "기록을 불러오지 못했습니다",
+      "history_empty": "기록이 없습니다"
+    },
+    "presence": {
+      "title": "재실 관리",
+      "load_failed": "재실 정보를 불러오지 못했습니다",
+      "stats_load_failed": "통계를 불러오지 못했습니다",
+      "going_out_failed": "외출 등록에 실패했습니다",
+      "home_failed": "귀가 등록에 실패했습니다",
+      "status": {
+        "HOME": "재택",
+        "GOING_OUT": "외출 중",
+        "UNKNOWN": "알 수 없음"
+      },
+      "go_out": "외출하기",
+      "go_home": "귀가하기",
+      "tab_status": "상태",
+      "tab_history": "기록",
+      "tab_stats": "통계",
+      "expected_return_value": "귀가 예정: {datetime}",
+      "empty": "멤버의 재실 정보가 없습니다",
+      "event": {
+        "GOING_OUT": "외출",
+        "HOME": "귀가"
+      },
+      "stats": {
+        "total": "전체 이벤트",
+        "going_out": "외출",
+        "home": "귀가",
+        "overdue": "초과",
+        "by_member": "멤버별 통계",
+        "user_id": "사용자 ID",
+        "going_out_count": "외출 횟수",
+        "home_count": "귀가 횟수",
+        "overdue_count": "초과 횟수",
+        "loading": "통계 데이터를 불러오는 중..."
+      },
+      "form": {
+        "title": "외출 등록",
+        "destination": "행선지",
+        "destination_placeholder": "예: 슈퍼마켓",
+        "expected_return": "귀가 예정",
+        "message": "메시지",
+        "message_placeholder": "메시지(선택)"
+      }
+    },
+    "coin_toss": {
+      "title": "동전 던지기",
+      "mode_label": "모드",
+      "mode": {
+        "COIN": "동전",
+        "DICE": "주사위",
+        "CUSTOM": "사용자 지정"
+      },
+      "action": {
+        "COIN": "던지기!",
+        "DICE": "굴리기!",
+        "CUSTOM": "결정!"
+      },
+      "side": {
+        "heads": "앞면",
+        "tails": "뒷면"
+      },
+      "toss_failed": "동전 던지기에 실패했습니다",
+      "share_failed": "공유하지 못했습니다",
+      "history": "기록",
+      "history_title": "동전 던지기 기록",
+      "question": "질문(선택)",
+      "question_placeholder": "예: 오늘 점심은?",
+      "options": "선택지",
+      "option_placeholder": "선택지 {number}",
+      "add_option": "선택지 추가",
+      "share": "채팅에 공유"
+    },
+    "anniversary": {
+      "title": "기념일",
+      "load_failed": "기념일 정보를 불러오지 못했습니다",
+      "add": "기념일 추가",
+      "edit": "기념일 편집",
+      "upcoming": "다가오는 기념일",
+      "days_left": "{count}일 남음",
+      "yearly": "매년",
+      "notify_before": "{count}일 전에 알림",
+      "empty": "등록된 기념일이 없습니다",
+      "form": {
+        "name": "이름",
+        "name_placeholder": "예: 창립 기념일",
+        "date": "날짜",
+        "repeat": "매년 반복",
+        "notify_days": "알림(일 전)"
+      }
+    },
+    "duty": {
+      "title": "당번 관리",
+      "load_failed": "당번 정보를 불러오지 못했습니다",
+      "add": "당번 추가",
+      "edit": "당번 편집",
+      "today": "오늘의 당번",
+      "assignee_id": "담당자 ID: {id}",
+      "start_date_value": "시작일: {date}",
+      "disabled": "비활성",
+      "empty": "등록된 당번이 없습니다",
+      "rotation": {
+        "DAILY": "매일 교대",
+        "WEEKLY": "매주 교대",
+        "MONTHLY": "매월 교대"
+      },
+      "form": {
+        "name": "당번 이름",
+        "name_placeholder": "예: 쓰레기 버리기",
+        "rotation_type": "교대 유형",
+        "start_date": "시작일",
+        "icon": "아이콘",
+        "enabled": "활성"
+      }
+    },
+    "shopping": {
+      "title": "장보기 목록",
+      "load_failed": "장보기 목록을 불러오지 못했습니다",
+      "create_list": "목록 만들기",
+      "create_title": "목록 만들기",
+      "edit_title": "목록 편집",
+      "template": "템플릿",
+      "archived": "보관됨",
+      "empty": "목록이 없습니다",
+      "select_prompt": "목록을 선택해 주세요",
+      "clear_checked": "체크한 항목 삭제",
+      "clear_checked_confirm": "체크한 항목을 삭제하시겠습니까?",
+      "item_placeholder": "항목 추가...",
+      "items_empty": "항목이 없습니다",
+      "items_load_failed": "항목을 불러오지 못했습니다",
+      "item_add_failed": "항목을 추가하지 못했습니다",
+      "form": {
+        "name": "목록 이름",
+        "name_placeholder": "예: 주말 장보기",
+        "save_as_template": "템플릿으로 저장"
+      }
+    }
+  }
+}
