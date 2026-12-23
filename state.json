@@ -2,7 +2,7 @@
   "schema": 1,
   "campaign": "CMP-261021-0017",
   "manifest": "24a7e873fb7c08006fad3a77d4c3bda34507d5f294108d2dc2a2e8aa506d7960",
-  "operation": "4e2b5802-0275-4208-a73c-613fa353968d",
+  "operation": "5c41d542-a753-43a5-9314-476361a13250",
   "territories": {
     "foundation": {
       "owner": "46ff84c5-72ea-40d5-9922-c34cfbd6b511",
@@ -1270,7 +1270,7 @@
     "wave-gamification": "",
     "pattern-gamification": "",
     "wave-gdpr": "第1波 CMP-261023-2301 へ L2-gdpr の追加裁可 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7915170089 。台帳申告PR https://github.com/Mannschaft2026/mannschaft/pull/6106 が通常キューで main 60da4f44dff2d1b283fd6fb9a04c4584d93e137f へ採用。採用blob一致、実効台帳で knowledgebase・landing・postal・gdpr を確認。Task-List merge queue gate https://github.com/Mannschaft2026/mannschaft/actions/runs/50821757198 成功。",
-    "pattern-gdpr": "",
+    "pattern-gdpr": "パターンB: 既存AFTER_COMMIT・KB所有REQUIRES_NEW・削除commit後の完了報告とPENDING手動retryを保持。L1-G0/K/F/G 完了、既存認可不変、限定担当と統合順 https://github.com/Mannschaft2026/mannschaft/issues/4022#issuecomment-7992245121、第1波 #6106、準備 #4076。",
     "wave-health": "",
     "pattern-health": "",
     "wave-inbox": "",
