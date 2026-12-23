@@ -291,6 +291,13 @@ test('AC-9: 1,150 の欄をクリック（数字の上・余白）または Tab 
       const box = (await amountOf(page).boundingBox())!
       await page.mouse.click(box.x + box.width - 20, box.y + box.height / 2)
     }],
+    ['click-after-leaving', async () => {
+      // 一度選んで欄を離れたあとも、同じ数字の上を押せば選び直せる
+      const { x, y } = await caretPoint(page, 4)
+      await page.mouse.click(x, y)
+      await page.getByRole('dialog').locator('.p-dialog-title').click()
+      await page.mouse.click(x, y)
+    }],
     ['tab', async () => {
       // 開いた直後のフォーカスは閉じるボタン。そこから Tab だけで時給欄へ移る
       for (let i = 0; i < 5 && !(await amountOf(page).evaluate((el) => el === document.activeElement)); i++) {
