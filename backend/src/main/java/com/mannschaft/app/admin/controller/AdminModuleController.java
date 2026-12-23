@@ -6,6 +6,8 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.organization.service.OrganizationService;
+import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.template.dto.ToggleModuleRequest;
 import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.ModuleService;
@@ -39,6 +41,8 @@ public class AdminModuleController {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final ModuleScopeView moduleScopeView;
+    private final TeamService teamService;
+    private final OrganizationService organizationService;
 
     /**
      * チームのモジュール一覧を取得する。
@@ -81,6 +85,8 @@ public class AdminModuleController {
             @PathVariable String moduleId,
             @Valid @RequestBody ToggleModuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        // 評価順（F01.3 §6-1）: スコープの実在（不在・論理削除・非 ACTIVE は 404 TEAM_001）→ ADMIN → 在籍 → moduleId の一致
+        teamService.assertActiveTeamExists(teamId);
         requireAdminMember(userId, teamId, "TEAM");
         requireSameModule(moduleId, request);
         moduleService.toggleTeamModule(teamId, request, userId);
@@ -125,6 +131,9 @@ public class AdminModuleController {
             @PathVariable String moduleId,
             @Valid @RequestBody ToggleModuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        // 評価順（F01.3 §6-1）: スコープの実在（不在・論理削除・非 ACTIVE は 404 ORG_001）→ ADMIN → 在籍 → moduleId の一致。
+        // この経路は DB を書かないが、ロールと在籍が残った非アクティブな組織に成功を返さないよう、実在を先に確かめる。
+        organizationService.assertActiveOrganizationExists(organizationId);
         requireAdminMember(userId, organizationId, "ORGANIZATION");
         requireSameModule(moduleId, request);
         // モジュールの実在（TMPL_002）と閉鎖（範囲外は 403）は新経路と同じに判定する

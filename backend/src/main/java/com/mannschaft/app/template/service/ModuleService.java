@@ -403,6 +403,10 @@ public class ModuleService {
      *   <li>保存中の DB 例外は全件 rollback（本メソッドのトランザクション）。</li>
      * </ol>
      * <p>件数の数えと保存の間に同じチームの切替・適用が割り込まないよう、最初にチーム行をロックする（§2-2-5）。</p>
+     * <p>SQL の予算（挿入を除く。候補数・有料候補数に比例しない）: 本体は 8 本以下（チーム行のロック・テンプレート・
+     * 有効化行・構成・定義・レベルの利用可否を各 1 回）。有料の候補があるときだけ、資格判定
+     * {@code EntitlementQueryService#isEntitled} を<b>1 回</b>呼び、冷えたキャッシュで 5 本以下を足す
+     * （F01.3 §6-1。試験 {@code ModuleApplyTemplateClosureIT}）。</p>
      *
      * @param teamId     チームID
      * @param templateId テンプレートID
@@ -415,14 +419,16 @@ public class ModuleService {
         teamTemplateRepository.findById(templateId)
                 .orElseThrow(() -> new BusinessException(TemplateErrorCode.TMPL_001));
 
-        List<ModuleDefinitionEntity> candidates = applicableCandidates(teamId, templateId);
+        // チームの有効化行は 1 回だけ読み、候補の確定（既存行の除外）と上限の数えの両方に使う（同じ取引・チーム行のロック下）。
+        List<TeamEnabledModuleEntity> teamRows = teamEnabledModuleRepository.findByTeamId(teamId);
+        List<ModuleDefinitionEntity> candidates = applicableCandidates(teamRows, templateId);
 
         boolean needsPremium = candidates.stream().anyMatch(m -> Boolean.TRUE.equals(m.getRequiresPaidPlan()));
         if (needsPremium && !entitlementQueryService.isEntitled(
                 EntitlementScopeKind.TEAM, teamId, FeatureKeys.TEMPLATE_PREMIUM_MODULES)) {
             throw new BusinessException(TemplateErrorCode.TMPL_004);
         }
-        if (countLimitedTeamModules(teamId) + candidates.size() > FREE_PLAN_MODULE_LIMIT) {
+        if (countLimited(teamRows) + candidates.size() > FREE_PLAN_MODULE_LIMIT) {
             throw new BusinessException(TemplateErrorCode.TMPL_003);
         }
 
@@ -448,8 +454,8 @@ public class ModuleService {
      * テンプレート適用で追加する候補（構成の順）。有効化行が既にあるもの・定義が無いもの・閉鎖中の範囲外・
      * チームレベルで利用できないものを除く。
      */
-    private List<ModuleDefinitionEntity> applicableCandidates(Long teamId, Long templateId) {
-        Set<Long> existing = teamEnabledModuleRepository.findByTeamId(teamId).stream()
+    private List<ModuleDefinitionEntity> applicableCandidates(List<TeamEnabledModuleEntity> teamRows, Long templateId) {
+        Set<Long> existing = teamRows.stream()
                 .map(TeamEnabledModuleEntity::getModuleId)
                 .collect(Collectors.toSet());
         List<Long> moduleIds = templateModuleRepository.findByTemplateId(templateId).stream()
@@ -480,7 +486,11 @@ public class ModuleService {
 
     /** 上限の対象になるチームの有効件数（有効かつ grandfather でない行）。表示の X と同じ定義。 */
     private long countLimitedTeamModules(Long teamId) {
-        return teamEnabledModuleRepository.findByTeamId(teamId).stream()
+        return countLimited(teamEnabledModuleRepository.findByTeamId(teamId));
+    }
+
+    private static long countLimited(List<TeamEnabledModuleEntity> teamRows) {
+        return teamRows.stream()
                 .filter(row -> Boolean.TRUE.equals(row.getIsEnabled()))
                 .filter(row -> !Boolean.TRUE.equals(row.getIsGrandfathered()))
                 .count();

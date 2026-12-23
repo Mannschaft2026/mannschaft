@@ -54,6 +54,10 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
     private ModuleService moduleService;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private com.mannschaft.app.billing.FeatureCatalogRepository featureCatalogRepository;
+    @Autowired
+    private com.mannschaft.app.billing.EntitlementRepository entitlementRepository;
 
     private TransactionTemplate tx;
     private final List<Long> teamIds = new ArrayList<>();
@@ -248,18 +252,70 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
     @Test
     @DisplayName("候補の数が増えても、挿入以外の SQL の本数は変わらず 8 本以下（レベルの利用可否は 1 本で読む。N+1 なし）")
     void 適用のSQL数は候補数に依らない() {
-        long few = nonInsertStatementsOfApply(2);
-        long many = nonInsertStatementsOfApply(6);
+        long few = nonInsertStatementsOfApply(2, false);
+        long many = nonInsertStatementsOfApply(6, false);
         assertThat(many).as("候補 6 件の挿入以外の SQL 数（候補 2 件: " + few + "）").isEqualTo(few);
-        assertThat(many).as("挿入以外の SQL 数の上限").isLessThanOrEqualTo(8);
+        assertThat(many).as("挿入以外の SQL 数の上限（本体の予算）").isLessThanOrEqualTo(8);
     }
 
-    /** 候補 n 件（範囲内・無料・レベル登録あり）のテンプレートを開放中に適用し、挿入以外の SQL の本数を返す。 */
-    private long nonInsertStatementsOfApply(int n) {
+    @Test
+    @DisplayName("有料の候補があり資格キャッシュが冷えていても、資格判定は 1 回だけ。挿入以外の SQL は有料候補の数に依らず 13 本以下（本体 8＋資格判定 5）")
+    void 有料候補の資格判定は1回分の予算() {
+        String featureKey = com.mannschaft.app.billing.FeatureKeys.TEMPLATE_PREMIUM_MODULES;
+        boolean createdFeature = committed(() -> {
+            if (featureCatalogRepository.existsById(featureKey)) {
+                return false;
+            }
+            featureCatalogRepository.save(com.mannschaft.app.billing.FeatureCatalogEntity.builder()
+                    .featureKey(featureKey).category(com.mannschaft.app.billing.FeatureCategory.INTERNAL)
+                    .addonAvailable(false).freeForNonprofit(false).displayNameKey("a47t1").descriptionKey("a47t1")
+                    .sortOrder(0).enabled(true).build());
+            return true;
+        });
+        try {
+            long one = nonInsertStatementsOfApply(1, true);
+            long three = nonInsertStatementsOfApply(3, true);
+            assertThat(three).as("有料候補 3 件の挿入以外の SQL 数（1 件: " + one + "）").isEqualTo(one);
+            assertThat(three).as("挿入以外の SQL 数の上限（本体 8＋資格判定 1 回分 5）").isLessThanOrEqualTo(13);
+        } finally {
+            tx.executeWithoutResult(st -> {
+                for (Long teamId : teamIds) {
+                    em.createNativeQuery("DELETE FROM entitlements WHERE scope_kind = 'TEAM' AND scope_id = :t")
+                            .setParameter("t", teamId).executeUpdate();
+                }
+                if (createdFeature) {
+                    em.createNativeQuery("DELETE FROM feature_catalog WHERE feature_key = :k")
+                            .setParameter("k", featureKey).executeUpdate();
+                }
+            });
+            org.springframework.cache.Cache entitlementCache = cacheManager.getCache("entitlement:check");
+            if (entitlementCache != null) {
+                entitlementCache.clear();
+            }
+        }
+    }
+
+    /**
+     * 候補 n 件（範囲内・レベル登録あり）のテンプレートを開放中に適用し、挿入以外の SQL の本数を返す。
+     * {@code paid} なら候補はすべて有料で、チームに資格を付与し、資格判定のキャッシュを冷やしてから適用する。
+     */
+    private long nonInsertStatementsOfApply(int n, boolean paid) {
         Long teamId = newTeam();
+        if (paid) {
+            committed(() -> entitlementRepository.save(com.mannschaft.app.billing.EntitlementEntity.builder()
+                    .scopeKind(com.mannschaft.app.billing.EntitlementScopeKind.TEAM).scopeId(teamId)
+                    .featureKey(com.mannschaft.app.billing.FeatureKeys.TEMPLATE_PREMIUM_MODULES)
+                    .sourceKind(com.mannschaft.app.billing.EntitlementSourceKind.ADDON)
+                    .sourceRefId(java.util.UUID.randomUUID())
+                    .validFrom(LocalDateTime.now().minusDays(1)).build()));
+            org.springframework.cache.Cache entitlementCache = cacheManager.getCache("entitlement:check");
+            if (entitlementCache != null) {
+                entitlementCache.clear();
+            }
+        }
         Long[] modules = new Long[n];
         for (int i = 0; i < n; i++) {
-            Long m = newModule("gallery");
+            Long m = newModule("gallery", paid, 14);
             modules[i] = m;
             // 登録のある行も読む（利用可）。候補ごとに問い合わせていれば、ここで本数が増える。
             committed(() -> {

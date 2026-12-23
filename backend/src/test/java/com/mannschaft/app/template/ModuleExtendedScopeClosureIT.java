@@ -425,6 +425,38 @@ class ModuleExtendedScopeClosureIT extends AbstractModuleScopeIT {
         }
 
         @Test
+        @DisplayName("旧 PUT は ADMIN 判定より先にスコープの実在を見る: 存在しない ID は 404（TEAM_001・ORG_001）。権限の無い利用者でも 403 より先")
+        void 旧PUTの不在スコープは404() throws Exception {
+            long missing = 926_171_999_999L;
+            assertStatus(legacyPut("/api/v1/teams/" + missing + "/admin/modules/" + gallery, adminId, gallery, true),
+                    404, "TEAM_001", "旧 team PUT・不在");
+            assertStatus(legacyPut("/api/v1/teams/" + missing + "/admin/modules/" + gallery, memberId, gallery, true),
+                    404, "TEAM_001", "旧 team PUT・不在・MEMBER");
+            assertStatus(legacyPut("/api/v1/organizations/" + missing + "/admin/modules/" + gallery, orgAdminId, gallery, true),
+                    404, "ORG_001", "旧 org PUT・不在");
+            assertStatus(legacyPut("/api/v1/organizations/" + missing + "/admin/modules/" + gallery, memberId, gallery, true),
+                    404, "ORG_001", "旧 org PUT・不在・非所属");
+        }
+
+        @Test
+        @DisplayName("旧 PUT は、ロールと在籍が残った論理削除済みのチーム・組織にも 404 を返し、DB を変えない")
+        void 旧PUTの論理削除スコープは404でDB不変() throws Exception {
+            Map<Long, String> teamBefore = teamRows(teamId);
+            Map<Long, String> orgBefore = orgRows(orgId);
+            em.createNativeQuery("UPDATE teams SET deleted_at = CURRENT_TIMESTAMP WHERE id = :t")
+                    .setParameter("t", teamId).executeUpdate();
+            em.createNativeQuery("UPDATE organizations SET deleted_at = CURRENT_TIMESTAMP WHERE id = :o")
+                    .setParameter("o", orgId).executeUpdate();
+            flushAndClear();
+            assertStatus(legacyPut(legacyTeam(gallery), adminId, gallery, false), 404, "TEAM_001", "旧 team PUT・論理削除");
+            assertStatus(legacyPut(legacyTeam(shift), adminId, shift, false), 404, "TEAM_001", "旧 team PUT・論理削除・範囲外");
+            assertStatus(legacyPut(legacyOrg(gallery), orgAdminId, gallery, false), 404, "ORG_001", "旧 org PUT・論理削除");
+            flushAndClear();
+            assertThat(teamRows(teamId)).as("チームの有効化行は変わらない").isEqualTo(teamBefore);
+            assertThat(orgRows(orgId)).as("組織の有効化行は変わらない").isEqualTo(orgBefore);
+        }
+
+        @Test
         @DisplayName("旧 org PUT は従来どおり DB を書かない（ADMIN・在籍・範囲内なら 200）")
         void 旧orgPUTはDBを書かない() throws Exception {
             Map<Long, String> orgBefore = orgRows(orgId);
