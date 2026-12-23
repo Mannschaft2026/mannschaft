@@ -463,11 +463,18 @@ public class ModuleService {
         Map<Long, ModuleDefinitionEntity> definitions = moduleDefinitionRepository.findAllById(moduleIds).stream()
                 .collect(Collectors.toMap(ModuleDefinitionEntity::getId, Function.identity()));
         boolean closed = moduleScopeView.isClosed();
+        // チームレベルの利用可否は候補全体を 1 本で読む（チーム行の排他ロック中なので、候補ごとの問い合わせで待ちを延ばさない）。
+        // 登録の無いモジュールは isLevelAvailable と同じく「利用可」。is_available が false の行だけを除く。
+        Set<Long> levelUnavailable = moduleLevelAvailabilityRepository
+                .findByModuleIdInAndLevel(moduleIds, ModuleLevelAvailabilityEntity.Level.TEAM).stream()
+                .filter(row -> Boolean.FALSE.equals(row.getIsAvailable()))
+                .map(ModuleLevelAvailabilityEntity::getModuleId)
+                .collect(Collectors.toSet());
         return moduleIds.stream()
                 .map(definitions::get)
                 .filter(m -> m != null)
                 .filter(m -> !closed || ModuleExtendedScope.isInScope(m.getSlug()))
-                .filter(m -> isLevelAvailable(m.getId(), ModuleLevelAvailabilityEntity.Level.TEAM))
+                .filter(m -> !levelUnavailable.contains(m.getId()))
                 .toList();
     }
 

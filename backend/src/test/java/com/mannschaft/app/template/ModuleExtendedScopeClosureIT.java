@@ -226,6 +226,32 @@ class ModuleExtendedScopeClosureIT extends AbstractModuleScopeIT {
             }
             assertThat(prepared).as("冷えたキャッシュの GET /api/v1/templates の SQL 数").isLessThanOrEqualTo(3);
         }
+
+        @Test
+        @DisplayName("旧形式のキャッシュ値（旧名 templates の List<TemplateSummaryResponse>）が残っていても、一覧は 200 で正しい件数を返す")
+        void 旧形式のキャッシュ値が残っていても壊れない() throws Exception {
+            org.springframework.cache.Cache legacy = cacheManager.getCache("templates");
+            assertThat(legacy).as("前提: 旧名のキャッシュを作れる").isNotNull();
+            assertThat(TemplateService.TEMPLATE_CATALOG_CACHE).as("値の形を変えたので旧名と分ける").isNotEqualTo("templates");
+            try {
+                clearModuleCaches();
+                // 展開の直後に Redis に残る旧形式の値を、旧名・旧キー（引数なしの SimpleKey.EMPTY）で再現する。
+                legacy.put(org.springframework.cache.interceptor.SimpleKey.EMPTY, new java.util.ArrayList<>(List.of(
+                        new com.mannschaft.app.template.dto.TemplateSummaryResponse(
+                                templateId, "旧形式", "a47t1-legacy", "SPORTS", 99))));
+                for (boolean open : new boolean[]{false, true}) {
+                    setOpen(open);
+                    MvcResult r = perform(get("/api/v1/templates"), memberId);
+                    assertThat(r.getResponse().getStatus()).as("open=" + open).isEqualTo(200);
+                    List<Integer> counts = JsonPath.read(r.getResponse().getContentAsString(),
+                            "$.data[?(@.id == " + templateId + ")].moduleCount");
+                    assertThat(counts).as("旧形式の値（99）ではなく実データの件数。open=" + open)
+                            .containsExactly(open ? 3 : 2);
+                }
+            } finally {
+                legacy.clear();
+            }
+        }
     }
 
     // ───────────────────────── AC-4 キャッシュの追従 ─────────────────────────

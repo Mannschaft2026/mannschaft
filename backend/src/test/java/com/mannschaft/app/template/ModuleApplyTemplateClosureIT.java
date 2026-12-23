@@ -246,6 +246,44 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
     // ── 並行 ──
 
     @Test
+    @DisplayName("候補の数が増えても、挿入以外の SQL の本数は変わらず 8 本以下（レベルの利用可否は 1 本で読む。N+1 なし）")
+    void 適用のSQL数は候補数に依らない() {
+        long few = nonInsertStatementsOfApply(2);
+        long many = nonInsertStatementsOfApply(6);
+        assertThat(many).as("候補 6 件の挿入以外の SQL 数（候補 2 件: " + few + "）").isEqualTo(few);
+        assertThat(many).as("挿入以外の SQL 数の上限").isLessThanOrEqualTo(8);
+    }
+
+    /** 候補 n 件（範囲内・無料・レベル登録あり）のテンプレートを開放中に適用し、挿入以外の SQL の本数を返す。 */
+    private long nonInsertStatementsOfApply(int n) {
+        Long teamId = newTeam();
+        Long[] modules = new Long[n];
+        for (int i = 0; i < n; i++) {
+            Long m = newModule("gallery");
+            modules[i] = m;
+            // 登録のある行も読む（利用可）。候補ごとに問い合わせていれば、ここで本数が増える。
+            committed(() -> {
+                moduleLevelAvailabilityRepository.save(ModuleLevelAvailabilityEntity.builder()
+                        .moduleId(m).level(ModuleLevelAvailabilityEntity.Level.TEAM).isAvailable(true).build());
+                return null;
+            });
+        }
+        Long templateId = newTemplate(modules);
+        org.hibernate.stat.Statistics stats = em.getEntityManagerFactory()
+                .unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean originallyEnabled = stats.isStatisticsEnabled();
+        try {
+            stats.setStatisticsEnabled(true);
+            stats.clear();
+            moduleService.applyTemplate(teamId, templateId, ACTOR);
+            assertThat(stats.getEntityInsertCount()).as("前提: 候補は全件追加").isEqualTo(n);
+            return stats.getPrepareStatementCount() - stats.getEntityInsertCount();
+        } finally {
+            stats.setStatisticsEnabled(originallyEnabled);
+        }
+    }
+
+    @Test
     @DisplayName("適用と切替を CountDownLatch で 2 本同時に流しても、grandfather でない有効件数は 10 以下（8 件＋適用 2＋切替 1）")
     void 適用と切替の並行で上限を超えない() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {

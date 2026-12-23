@@ -37,6 +37,17 @@ import java.util.stream.Collectors;
 @Slf4j
 public class TemplateService {
 
+    /**
+     * テンプレート一覧のキャッシュ名（陣 A4-7 T1 で版を分けた）。
+     *
+     * <p>旧名 {@code "templates"} には {@code List<TemplateSummaryResponse>} を置いていた。値の形を
+     * {@link TemplateCatalogEntry} へ変えたので、同じ名前のままだと、展開の直後に Redis に残る旧形式の値
+     * （RedisConfig は具象型を保存するので読み込み自体は通る）が返り、{@link ModuleScopeView#templates} が
+     * {@code ClassCastException} で 500 になる（既定の TTL 30 分のあいだ）。名前を分けて、旧形式の値を読まないようにする。
+     * 旧名の値は誰も読まず、TTL で消える。値の形を再び変えるときは版を上げること。TTL は従来と同じ既定値（RedisConfig）。</p>
+     */
+    public static final String TEMPLATE_CATALOG_CACHE = "templateCatalog:v2";
+
     private final TeamTemplateRepository teamTemplateRepository;
     private final TemplateModuleRepository templateModuleRepository;
     private final ModuleDefinitionRepository moduleDefinitionRepository;
@@ -47,7 +58,7 @@ public class TemplateService {
      *
      * @return テンプレート一覧のキャッシュ値
      */
-    @Cacheable(value = "templates")
+    @Cacheable(value = TEMPLATE_CATALOG_CACHE)
     public List<TemplateCatalogEntry> getTemplates() {
         List<TeamTemplateEntity> templates = teamTemplateRepository.findByIsActiveTrue();
         if (templates.isEmpty()) {

@@ -52,7 +52,7 @@ public abstract class AbstractModuleScopeIT extends AbstractMySqlIntegrationTest
 
     /** モジュール・テンプレートの 7 つのキャッシュ（陣立て書 AC-4）。 */
     protected static final List<String> MODULE_CACHES = List.of(
-            "moduleCatalog", "moduleDetail", "teamModules", "orgModules", "templates", "templateDetail", "templateModules");
+            "moduleCatalog", "moduleDetail", "teamModules", "orgModules", com.mannschaft.app.template.service.TemplateService.TEMPLATE_CATALOG_CACHE, "templateDetail", "templateModules");
 
     @Autowired
     protected MockMvc mockMvc;
