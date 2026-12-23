@@ -145,4 +145,43 @@ describe.each(SCREENS)('$scopeType タイムライン画面の入口', ({ scopeT
     expect(menu(other(view), 'pin')).toBe(false)
     expect(menu(other(view), 'delete')).toBe(false)
   })
+
+  it('ピン留め→解除: 次の状態をクエリで送り、応答で表示を切り替える（実機で 400 だった欠陥）', async () => {
+    const view = await render(ACTORS.admin)
+    let pinned = false
+    const target12 = (isPinned: boolean) => {
+      const base = timelinePost(12, 8, scopeType)
+      return { ...base, content: { ...base.content, isPinned } }
+    }
+    // BE と同じく、pinned が無ければ 400。フィードはピン留め中の投稿を pinned 側に返す。
+    mocks.api.mockImplementation(async (url: string, options?: { method?: string, query?: { pinned?: boolean } }) => {
+      if (url === permissionUrl) return permissionsResponse(ACTORS.admin)
+      if (url.startsWith('/api/v1/timeline/feed?')) {
+        const post11 = timelinePost(11, VIEWER_ID, scopeType)
+        return {
+          data: pinned ? { pinned: [target12(true)], posts: [post11] } : { pinned: [], posts: [post11, target12(false)] },
+          meta: { nextCursor: null, hasNext: false },
+        }
+      }
+      if (url === '/api/v1/timeline/posts/12/pin' && options?.method === 'POST') {
+        if (typeof options.query?.pinned !== 'boolean') throw { statusCode: 400 }
+        pinned = options.query.pinned
+        return { data: target12(pinned) }
+      }
+      if (url.startsWith('/api/v1/timeline/posts/')) return { data: { posts: [] }, meta: { nextCursor: null, hasNext: false } }
+      throw new Error(`想定外の API: ${url}`)
+    })
+    const target = () => cards(view).find(card => card.text().includes('body-12'))!
+
+    await target().get('[data-menu="timelineDashboard.pin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/12/pin', { method: 'POST', query: { pinned: true } })
+    expect(menu(target(), 'unpin')).toBe(true)
+
+    await target().get('[data-menu="timelineDashboard.unpin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/12/pin', { method: 'POST', query: { pinned: false } })
+    expect(menu(target(), 'pin')).toBe(true)
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
 })

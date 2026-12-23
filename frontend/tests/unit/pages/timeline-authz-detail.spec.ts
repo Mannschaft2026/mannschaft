@@ -123,4 +123,38 @@ describe.each(SCREENS)('$scopeType 投稿詳細画面の入口', ({ scopeType, l
     await flushPromises()
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/11', { method: 'DELETE' })
   })
+
+  it('ピン留め→解除: 次の状態をクエリで送り、応答で表示を切り替える（実機で 400 だった欠陥）', async () => {
+    const view = await render(ACTORS.admin, { authorId: 8 })
+    let pinned = false
+    const main11 = () => {
+      const base = timelinePost(11, 8, scopeType, null)
+      return { ...base, content: { ...base.content, isPinned: pinned } }
+    }
+    // BE と同じく、pinned が無ければ 400。
+    mocks.api.mockImplementation(async (url: string, options?: { method?: string, query?: { pinned?: boolean } }) => {
+      if (url === listUrl) return { data: [{ id: 101, slug: 'scope-a' }] }
+      if (url === permissionUrl) return permissionsResponse(ACTORS.admin)
+      if (url === '/api/v1/timeline/posts/11' && !options?.method) {
+        return { data: { ...main11(), stats: { ...main11().stats, mitayo: false, mitayoCount: 0 }, recentReplies: [] } }
+      }
+      if (url === '/api/v1/timeline/posts/11/pin' && options?.method === 'POST') {
+        if (typeof options.query?.pinned !== 'boolean') throw { statusCode: 400 }
+        pinned = options.query.pinned
+        return { data: main11() }
+      }
+      throw new Error(`想定外の API: ${url}`)
+    })
+
+    await main(view).get('[data-menu="timelineDashboard.pin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/11/pin', { method: 'POST', query: { pinned: true } })
+    expect(menu(main(view), 'unpin')).toBe(true)
+
+    await main(view).get('[data-menu="timelineDashboard.unpin"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/11/pin', { method: 'POST', query: { pinned: false } })
+    expect(menu(main(view), 'pin')).toBe(true)
+    expect(mocks.showError).not.toHaveBeenCalled()
+  })
 })
