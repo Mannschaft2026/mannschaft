@@ -330,7 +330,7 @@ const isScopeAdmin = computed(
 | フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
 | フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404（存在を隠す） |
 | ダッシュボード | `GET /admin/dashboard`・`/users`、`PATCH /admin/dashboard/users/{userId}/role` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
-| 権限グループ | `GET`・`POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403（`assign` で別スコープの権限グループ ID を指す場合は不在と同一の 404 `ROLE_006`） |
+| 権限グループ | `GET`・`POST /admin/permission-groups`、`assign`・`unassign` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403（`assign`・`unassign` で別スコープの権限グループ ID を指す場合は不在と同一の 404 `ROLE_006`。陣 A4-7 T3a で `unassign` も ID を検証し、指定したグループだけを外す差分操作にした） |
 | 権限グループ | `PUT`・`DELETE /{id}`、`POST /{id}/duplicate` | グループの所属スコープの ADMIN または DEPUTY_ADMIN（ADMIN 専用権限を含む変更は ADMIN のみ） | ADMIN/DEPUTY_ADMIN でない者（他テナント・一般メンバー）の実在 ID は不在 ID と同一の 404 `ROLE_006`（status・error.code・message が一致）。ADMIN 専用権限を含む変更をする DEPUTY_ADMIN は 403 |
 | MEMBER 既定権限 | `GET`・`PUT /admin/member-permissions` | 対象スコープの ADMIN のみ（DEPUTY_ADMIN は不可。SYSTEM_ADMIN を併有するチーム ADMIN も不可。下記「MEMBER 既定権限の SYSTEM_ADMIN 併有」参照）（仕様確定） | 403 |
 
