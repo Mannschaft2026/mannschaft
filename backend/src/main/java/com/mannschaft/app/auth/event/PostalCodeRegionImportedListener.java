@@ -3,7 +3,7 @@ package com.mannschaft.app.auth.event;
 import com.mannschaft.app.auth.service.UserRegionCodeBackfillBatchService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.postal.event.PostalCodeRegionImportedEvent;
+import com.mannschaft.app.postal.PostalCodeRegionImportedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;

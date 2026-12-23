@@ -3,7 +3,6 @@ package com.mannschaft.app.postal;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.region.RegionTestFixture;
 import com.mannschaft.app.auth.repository.UserRepository;
-import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.postal.importer.KenAllDownloadImportService;
 import com.mannschaft.app.postal.importer.PostalCodeRegionImportService;
@@ -14,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayOutputStream;
@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PostalCodeRegionImportJobIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private PostalCodeRegionImportService importService;
-    @Autowired private DomainEventPublisher eventPublisher;
+    @Autowired private ApplicationEventPublisher eventPublisher;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private UserRepository userRepository;
     @Autowired private EncryptionService encryptionService;
