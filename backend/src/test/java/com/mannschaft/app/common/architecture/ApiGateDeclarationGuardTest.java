@@ -44,7 +44,27 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3857);   // 3857 = 3845 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3875);   // 3875 = 3863 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
+                                    // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
+                                    //   5本ともクラス単位の閉鎖キーで宣言済み（0|2・0|3）。
+                                    // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本
+                                    // 3851 = 3850 + CMP-261008-1704 USER フォロー状態 GET /users/{id}/follow-state 1本
+                                    //   （UserFollowController。同クラスの既存フォロー API と同じく feature gate 未宣言の流儀で 4|5 → 5|6。
+                                    //   @SelfScopedEndpoint＋契約テスト UserFollowBlockContractIT で自己スコープを固定）。
+                                    // 3850 = 3852 − CMP-261216-1649 旧共有 API の共有 POST・取消 DELETE の2本
+                                    //   （PersonalBlogController。掲載申請へ移行済みの旧経路を撤去。13|13 → 11|11）。
+                                    // 3852 = 3850 + CMP-261201-2347 陣 A4-5 T7 活動記録の添付の一括メタ GET・DL URL GET の2本
+                                    //   （ActivityAttachmentController。両メソッドとも @AlwaysReachable(CORE) で宣言済み、新規 0|2。
+                                    //   汎用の /files/* は閉鎖のまま、範囲内の activity の口から添付だけを見せる）
+                                    //   + CMP-260909-2152 β 月次締め後訂正 3本（MonthlyShiftBudgetCorrectionController の訂正 POST・取消 POST・履歴 GET。
+                                    //   クラスに @RequireFeature を宣言済みで未宣言増加0。0|3。未計上勤務の GET は α の ShiftBudgetClosePeriodController と同じ URL のため β 側は持たない）。
+                                    // 先行リリース 陣 A4-5 T0（CMP-261201-2347）: SealController のクラス単位の閉鎖キーを外し、
+                                    //   一覧・再生成の 2 本に @AlwaysReachable(CORE)、残り 6 本にメソッド単位の閉鎖キーを付けた。
+                                    //   本数は増えず（3850 のまま）、未宣言も 0 のまま（SealController 0|8 不変）。
+                                    // 3850 = 3845 + CMP-261207-0834 ブログ掲載申請の申請 POST・取消 DELETE・承認 PATCH・却下 PATCH・取り下げ DELETE の5本
+                                    //   （BlogPublicationController。cms の既存コントローラと同じく feature gate 未宣言の流儀で新規 5|5。
+                                    //   認可は @AuthorizedInService＋BlogPublicationRequestService の門）。
                                     // 3845 = 3844 + CMP-261207-0105 カルテの担当者候補 GET 1本
                                     //   （ChartRecordController。クラス単位の @RequireFeature で宣言済み、未宣言増加0。0|11 → 0|12）。
                                     // 3844 = 3831 + CMP-260902-1454 購入承認5本・PaymentIntent 3本・保存カード5本。

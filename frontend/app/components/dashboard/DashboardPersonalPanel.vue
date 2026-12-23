@@ -31,11 +31,17 @@ const { sortedWidgets, visibleWidgets, isVisible, toggleWidget, reorder, ready }
   useDashboardWidgets('personal')
 
 const spotlightApi = useSpotlightApi()
+// 広告枠は範囲外（先行リリース A4-5 T2）。閉鎖・未取得・取得失敗では描かず、取得もしない（fail-closed）。
+const scopeOpen = useExtendedScopeOpen()
 const spotlightItems = ref<SpotlightItem[]>([])
 const spotlightPrimary = computed(() => spotlightItems.value[0])
 const spotlightSecondary = computed(() => spotlightItems.value[1])
 
 async function loadSpotlight() {
+  if (!scopeOpen.value) {
+    spotlightItems.value = []
+    return
+  }
   spotlightItems.value = await spotlightApi.fetchContent('DASHBOARD_TILE', 2, {
     scopeType: 'PERSONAL',
   })
@@ -55,6 +61,11 @@ function onOrgCreated() {
   orgStore.fetchMyOrganizations()
 }
 
+// 閉鎖状態が後から確定したとき（未取得→開／開→閉）に追従する
+watch(scopeOpen, () => {
+  void loadSpotlight()
+})
+
 onMounted(() => {
   void loadSpotlight()
   nextTick(() => {
@@ -69,7 +80,7 @@ onMounted(() => {
     <div class="mb-6 flex items-start justify-between gap-4">
       <div>
         <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">
-          {{ greeting }}、{{ authStore.currentUser?.fullName ?? 'ユーザー' }}さん
+          {{ $t('dashboardPersonal.greetingNamed', { greeting, name: authStore.currentUser?.fullName ?? $t('dashboardPersonal.defaultUserName') }) }}
         </h1>
         <p class="mt-1 text-sm text-surface-500">{{ timedMessage }}</p>
       </div>
@@ -110,8 +121,8 @@ onMounted(() => {
     </template>
 
     <div v-if="hasAdminOrDeputyRole" class="mb-4"><WidgetAdminBusinessAlert /></div>
-    <WidgetSpotlightPrimary v-if="spotlightPrimary" class="mb-4" :item="spotlightPrimary" />
-    <WidgetSpotlightSecondary v-if="spotlightSecondary" class="mb-4" :item="spotlightSecondary" />
+    <WidgetSpotlightPrimary v-if="scopeOpen && spotlightPrimary" class="mb-4" :item="spotlightPrimary" />
+    <WidgetSpotlightSecondary v-if="scopeOpen && spotlightSecondary" class="mb-4" :item="spotlightSecondary" />
 
     <div class="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
       <div

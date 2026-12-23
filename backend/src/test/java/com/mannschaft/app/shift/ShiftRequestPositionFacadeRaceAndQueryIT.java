@@ -209,8 +209,9 @@ class ShiftRequestPositionFacadeRaceAndQueryIT extends AbstractMySqlIntegrationT
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM users WHERE email LIKE :p").setParameter("p", "w1f-%-" + suffix + "@%")
-                    .executeUpdate();
+            var userIds = java.util.stream.Stream.of(adminId, memberId, member2Id, outsiderId).filter(java.util.Objects::nonNull).toList();
+            if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                    .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
         });
     }

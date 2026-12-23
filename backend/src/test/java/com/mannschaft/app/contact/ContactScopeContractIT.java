@@ -927,53 +927,53 @@ class ContactScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email, String handle, boolean handleSearchable) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, contact_handle, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, contact_handle, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CONTACTAUTHZ', 'テスト', 'CONTACTAUTHZ テスト', 'ACTIVE', :handle, "
+                                + "VALUES (:ciphertext, :lookup, 'CONTACTAUTHZ', 'テスト', 'CONTACTAUTHZ テスト', 'ACTIVE', :handle, "
                                 + "1, :searchable, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .setParameter("handle", handle)
                 .setParameter("searchable", handleSearchable ? 1 : 0)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     /** 実名（lastName+firstName）と表示名（displayName）を意図的に異なる値にしたユーザーを作成する。 */
     private Long insertUserWithDistinctNames(String email, String handle, String fullName, String displayName) {
+        var emailColumns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, contact_handle, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, contact_handle, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, :fullName, '', :displayName, 'ACTIVE', :handle, "
+                                + "VALUES (:ciphertext, :lookup, :fullName, '', :displayName, 'ACTIVE', :handle, "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("ciphertext", emailColumns.ciphertext())
+                .setParameter("lookup", emailColumns.lookup())
                 .setParameter("handle", handle)
                 .setParameter("fullName", fullName)
                 .setParameter("displayName", displayName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name, String slug, String visibility) {

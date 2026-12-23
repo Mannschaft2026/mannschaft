@@ -13,12 +13,12 @@
 export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy'
 export type AdminSegmentPolicy = Readonly<Record<string, AdminSegmentRequirement>>
 
-/** 組織: 招待・参加申請は副管理者以上、その他（権限グループ/サポーター/機能設定）は管理者のみ。 */
+/** 組織: 招待・参加申請・サポーター（CMP-261010-1127 B1。チームと同じ）は副管理者以上、その他（権限グループ/機能設定）は管理者のみ。 */
 export const ORG_ADMIN_SEGMENT_POLICY: AdminSegmentPolicy = {
   'invites': 'adminOrDeputy',
   'join-requests': 'adminOrDeputy',
   'permission-groups': 'admin',
-  'supporters': 'admin',
+  'supporters': 'adminOrDeputy',
   'modules': 'admin',
 }
 
@@ -33,6 +33,12 @@ export const TEAM_ADMIN_SEGMENT_POLICY: AdminSegmentPolicy = {
   'modules': 'adminOrDeputy',
 }
 
+/**
+ * 設定権限（canManageScope。当該スコープの ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）で判定するタブ。
+ * isAdminOrDeputy は SYSTEM_ADMIN を含むため、サポーター管理（BE の checkAdminOrAbove と同じ）はこちらで見る（CMP-261010-1127 B1）。
+ */
+const SCOPE_MANAGER_SEGMENTS: ReadonlySet<string> = new Set(['supporters'])
+
 export interface AdminSegmentGuardInput {
   /** 現在のタブ key。 */
   tab: string
@@ -41,6 +47,8 @@ export interface AdminSegmentGuardInput {
   adminLens: boolean
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  /** 設定権限。渡されたとき、SCOPE_MANAGER_SEGMENTS のタブはこちらで判定する。 */
+  canManageScope?: boolean
   policy: AdminSegmentPolicy
 }
 
@@ -50,6 +58,7 @@ export function shouldLeaveAdminSegment(input: AdminSegmentGuardInput): boolean 
   const requirement = input.policy[input.tab]
   if (!requirement) return false
   if (!input.adminLens) return true
+  if (SCOPE_MANAGER_SEGMENTS.has(input.tab) && input.canManageScope !== undefined) return !input.canManageScope
   return requirement === 'admin' ? !input.isAdmin : !input.isAdminOrDeputy
 }
 
@@ -59,6 +68,8 @@ export interface UseAdminSegmentGuardOptions {
   adminLens: () => boolean
   isAdmin: () => boolean
   isAdminOrDeputy: () => boolean
+  /** 設定権限（SYSTEM_ADMIN 単独は false）。サポーター管理タブの判定に使う。 */
+  canManageScope?: () => boolean
   policy: AdminSegmentPolicy
   /** 差し戻し（ダッシュボードへの遷移）。 */
   leave: () => void
@@ -70,9 +81,9 @@ export interface UseAdminSegmentGuardOptions {
  */
 export function useAdminSegmentGuard(options: UseAdminSegmentGuardOptions): void {
   watch(
-    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy],
-    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy]) => {
-      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, policy: options.policy })) {
+    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy, () => options.canManageScope?.()],
+    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope]) => {
+      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope, policy: options.policy })) {
         options.leave()
       }
     },

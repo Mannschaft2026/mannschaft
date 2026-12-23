@@ -23,6 +23,12 @@ import java.util.UUID;
 public interface BillingContractOperationRepository
         extends AbstractTenantAwareRepository<BillingContractOperationEntity, UUID> {
 
+    /** pointerの取得と解放が観測中に完結した場合も、別operationの結果では解除しない。 */
+    Optional<BillingContractOperationEntity> findFirstByContractIdOrderByIdDesc(UUID contractId);
+
+    /** 論理削除を含むappend-only履歴件数。同msのUUID順序に依存せず新しい操作を検出する。 */
+    long countByContractId(UUID contractId);
+
     /** 契約×冪等キーで取得する（{@code uk_bco_idempotency}・冪等リトライの既存行解決に使用）。 */
     Optional<BillingContractOperationEntity> findByContractIdAndIdempotencyKeyAndDeletedAtIsNull(
             UUID contractId, String idempotencyKey);

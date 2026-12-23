@@ -8,6 +8,7 @@ frontend/public/ranch/approved/** -text
 frontend/scripts/fixtures/ranch-production-master.json -text
 frontend/app/utils/ranch-production-assets.ts text eol=lf
 frontend/app/utils/ranch-production-pack-registration.json text eol=lf
+frontend/tests/unit/guards/scope-admin-menu-items.json text eol=lf
 backend/src/main/resources/ranch/approved/** -text
 backend/src/main/resources/diagnosis/approved/** -text
 

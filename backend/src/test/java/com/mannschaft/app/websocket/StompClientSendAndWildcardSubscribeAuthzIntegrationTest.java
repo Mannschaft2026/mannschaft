@@ -13,7 +13,6 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +79,11 @@ import static org.awaitility.Awaitility.await;
  * {@code MESSAGE} フレームによる注入（SEND 限定の検査の迂回）が見つかり、本テストの「サーバ専用コマンド」群で
  * 修正前に red（被害者へ偽メッセージが届き、ERROR は返らない）を確認してから、ポリシーを
  * {@code SimpMessageType} ベースに改めて green 化した（設計書 websocket_external_broker_valkey.md §2.7）。</p>
+ *
+ * <p><b>{@code @Nested} を使わない理由</b>（CMP-261223-0004）: {@code @Nested} クラスは外側の
+ * {@code @DirtiesContext(AFTER_CLASS)} を継承するため、入れ子ごとに RANDOM_PORT コンテキストを閉じて作り直していた
+ * （1 クラスで 6 回の読み込み）。検証内容は同じまま、観点ごとの区切りはコメントで残して 1 クラスに平らにし、
+ * 読み込みをクラス全体で 1 回にした。</p>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -206,281 +210,266 @@ class StompClientSendAndWildcardSubscribeAuthzIntegrationTest extends AbstractMy
         }
     }
 
-    @Nested
-    @DisplayName("クライアントからブローカー宛先への SEND 直送")
-    class ClientSendToBrokerDestination {
+    // ===== クライアントからブローカー宛先への SEND 直送（旧 @Nested ClientSendToBrokerDestination） =====
 
-        @Test
-        @DisplayName("非メンバーが /topic/channels/{id} へ SEND すると FORBIDDEN で拒否され、被害者には正規の配信だけが届く")
-        void 非メンバーのSENDは拒否され偽チャットが届かない() throws Exception {
-            String destination = channelTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-            Client attacker = connect(token(ATTACKER_USER_ID));
+    @Test
+    @DisplayName("非メンバーが /topic/channels/{id} へ SEND すると FORBIDDEN で拒否され、被害者には正規の配信だけが届く")
+    void 非メンバーのSENDは拒否され偽チャットが届かない() throws Exception {
+        String destination = channelTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+        Client attacker = connect(token(ATTACKER_USER_ID));
 
-            String forged = "FORGED-" + UUID.randomUUID();
-            attacker.session().send(destination, forgedPayload(forged));
+        String forged = "FORGED-" + UUID.randomUUID();
+        attacker.session().send(destination, forgedPayload(forged));
 
-            assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishTo(destination), forged);
-        }
-
-        @Test
-        @DisplayName("匿名接続が /topic/channels/{id} へ SEND すると FORBIDDEN で拒否され、偽チャットは届かない")
-        void 匿名のSENDは拒否され偽チャットが届かない() throws Exception {
-            String destination = channelTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-            Client anonymous = connect(null);
-
-            String forged = "FORGED-" + UUID.randomUUID();
-            anonymous.session().send(destination, forgedPayload(forged));
-
-            assertRejectedAndOnlyControlDelivered(anonymous.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishTo(destination), forged);
-        }
-
-        @Test
-        @DisplayName("他人が /user/{被害者}/queue/notifications へ SEND すると FORBIDDEN で拒否され、偽通知は届かない")
-        void 他人のSENDは拒否され偽通知が届かない() throws Exception {
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
-                    publishToVictimUser());
-            Client attacker = connect(token(ATTACKER_USER_ID));
-
-            String forged = "FORGED-" + UUID.randomUUID();
-            attacker.session().send("/user/" + VICTIM_USER_ID + "/queue/notifications", forgedPayload(forged));
-
-            assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishToVictimUser(), forged);
-        }
-
-        @Test
-        @DisplayName("非メンバーが /topic/channels/{id}/events へ SEND すると FORBIDDEN で拒否され、偽イベントは届かない")
-        void イベント宛てのSENDは拒否され偽イベントが届かない() throws Exception {
-            String destination = channelEventsTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-            Client attacker = connect(token(ATTACKER_USER_ID));
-
-            String forged = "FORGED-" + UUID.randomUUID();
-            attacker.session().send(destination, forgedPayload(forged));
-
-            assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishTo(destination), forged);
-        }
+        assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishTo(destination), forged);
     }
 
-    @Nested
-    @DisplayName("クライアントが送るサーバ専用コマンド（生の WebSocket テキストフレーム）")
-    class ClientServerOnlyCommand {
+    @Test
+    @DisplayName("匿名接続が /topic/channels/{id} へ SEND すると FORBIDDEN で拒否され、偽チャットは届かない")
+    void 匿名のSENDは拒否され偽チャットが届かない() throws Exception {
+        String destination = channelTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+        Client anonymous = connect(null);
 
-        @Test
-        @DisplayName("MESSAGE フレームを /topic/channels/{id} へ送ると FORBIDDEN の ERROR を受け、被害者に偽チャットは届かない")
-        void MESSAGEフレームでチャネルへ偽チャットを注入できない() throws Exception {
-            String destination = channelTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-            RawStomp attacker = rawConnect(token(ATTACKER_USER_ID));
+        String forged = "FORGED-" + UUID.randomUUID();
+        anonymous.session().send(destination, forgedPayload(forged));
 
-            String forged = "FORGED-" + UUID.randomUUID();
-            attacker.sendMessageFrame(destination, forged);
-
-            assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishTo(destination), forged);
-        }
-
-        @Test
-        @DisplayName("MESSAGE フレームを /user/{被害者}/queue/notifications へ送ると FORBIDDEN の ERROR を受け、偽通知は届かない")
-        void MESSAGEフレームで被害者へ偽通知を注入できない() throws Exception {
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
-                    publishToVictimUser());
-            RawStomp attacker = rawConnect(token(ATTACKER_USER_ID));
-
-            String forged = "FORGED-" + UUID.randomUUID();
-            attacker.sendMessageFrame("/user/" + VICTIM_USER_ID + "/queue/notifications", forged);
-
-            assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
-                    victim, publishToVictimUser(), forged);
-        }
+        assertRejectedAndOnlyControlDelivered(anonymous.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishTo(destination), forged);
     }
 
-    @Nested
-    @DisplayName("Ant パターン（ワイルドカード）購読による認可の迂回")
-    class WildcardSubscription {
+    @Test
+    @DisplayName("他人が /user/{被害者}/queue/notifications へ SEND すると FORBIDDEN で拒否され、偽通知は届かない")
+    void 他人のSENDは拒否され偽通知が届かない() throws Exception {
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
+                publishToVictimUser());
+        Client attacker = connect(token(ATTACKER_USER_ID));
 
-        @Test
-        @DisplayName("非メンバーが /topic/channels/* を購読すると INVALID_DESTINATION で拒否され、他チャネルの本文は届かない")
-        void 単一階層ワイルドカードでチャネル本文が漏れない() throws Exception {
-            assertWildcardRejected("/topic/channels/*", channelTopic());
-        }
+        String forged = "FORGED-" + UUID.randomUUID();
+        attacker.session().send("/user/" + VICTIM_USER_ID + "/queue/notifications", forgedPayload(forged));
 
-        @Test
-        @DisplayName("非メンバーが /topic/channels/** を購読すると拒否され、他チャネルの本文は届かない")
-        void 多階層ワイルドカードでチャネル本文が漏れない() throws Exception {
-            assertWildcardRejected("/topic/channels/**", channelTopic());
-        }
-
-        @Test
-        @DisplayName("非メンバーが /topic/channels/{id}? 等の ? パターンで購読すると拒否され、本文は届かない")
-        void 疑問符パターンでチャネル本文が漏れない() throws Exception {
-            String id = String.valueOf(channelId);
-            assertWildcardRejected("/topic/channels/" + id.substring(0, id.length() - 1) + "?", channelTopic());
-        }
-
-        @Test
-        @DisplayName("/topic/matches/*/live を購読すると拒否され、試合のライブ配信は届かない")
-        void 試合ライブをワイルドカードで盗聴できない() throws Exception {
-            assertWildcardRejected("/topic/matches/*/live", "/topic/matches/" + UUID.randomUUID() + "/live");
-        }
-
-        @Test
-        @DisplayName("/topic/teams/*/emergency-closures/*/confirmations を購読すると拒否され、他チームの確認状況は届かない")
-        void 臨時休業確認状況をワイルドカードで盗聴できない() throws Exception {
-            assertWildcardRejected("/topic/teams/*/emergency-closures/*/confirmations",
-                    "/topic/teams/990901/emergency-closures/990902/confirmations");
-        }
-
-        @Test
-        @DisplayName("/topic/** を購読すると拒否され、チャットの本文は届かない")
-        void トピック全体のワイルドカードでチャットが漏れない() throws Exception {
-            assertWildcardRejected("/topic/**", channelTopic());
-        }
-
-        @Test
-        @DisplayName("/queue/** を購読すると拒否され、他人のユーザー宛通知は届かない")
-        void キュー全体のワイルドカードで他人の通知が漏れない() throws Exception {
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
-                    publishToVictimUser());
-            Client attacker = connect(token(ATTACKER_USER_ID));
-            Inbox attackerInbox = new Inbox();
-            attacker.session().subscribe("/queue/**", attackerInbox);
-
-            assertThat(attacker.awaitErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
-            String secret = "PRIVATE-" + UUID.randomUUID();
-            publishToVictimUser().accept(secret);
-            victim.awaitMarker(secret);
-            assertThat(attackerInbox.contains(secret))
-                    .as("/queue/** 購読で他人のユーザー宛通知を受け取れてはならない").isFalse();
-        }
-
-        @Test
-        @DisplayName("対照: /topic/signage/** の購読は拒否され、/topic/** 購読でも掲示配信は届かない")
-        void 掲示はワイルドカードでも漏れない() throws Exception {
-            Client attacker = connect(token(ATTACKER_USER_ID));
-            attacker.session().subscribe("/topic/signage/**", new Inbox());
-            assertThat(attacker.awaitErrorCode()).as("掲示名前空間のワイルドカード購読は拒否される")
-                    .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
-
-            assertWildcardRejected("/topic/**", "/topic/signage/990903/update");
-        }
-
-        /**
-         * 攻撃者（非メンバー・認証済み）の {@code pattern} 購読が INVALID_DESTINATION で拒否され、
-         * サーバが {@code concreteDestination} へ配信しても攻撃者に届かないことを確かめる。
-         * 陽性対照として、続けて被害者のチャネルへ正規の配信を行い、その到着を待ってから否定を確認する。
-         */
-        private void assertWildcardRejected(String pattern, String concreteDestination) throws Exception {
-            String control = channelTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), control, publishTo(control));
-            Client attacker = connect(token(ATTACKER_USER_ID));
-            Inbox attackerInbox = new Inbox();
-            attacker.session().subscribe(pattern, attackerInbox);
-
-            assertThat(attacker.awaitErrorCode()).as("購読パターン %s は拒否される", pattern)
-                    .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
-
-            String probe = "WILDCARD-PROBE-" + UUID.randomUUID();
-            publishTo(concreteDestination).accept(probe);
-            String controlMarker = "CONTROL-" + UUID.randomUUID();
-            publishTo(control).accept(controlMarker);
-            victim.awaitMarker(controlMarker);
-            assertThat(attackerInbox.contains(probe))
-                    .as("購読パターン %s で %s 宛ての配信を受け取れてはならない", pattern, concreteDestination)
-                    .isFalse();
-        }
+        assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishToVictimUser(), forged);
     }
 
-    @Nested
-    @DisplayName("チャネルイベント（/topic/channels/{id}/events）の購読認可")
-    class ChannelEventsSubscription {
+    @Test
+    @DisplayName("非メンバーが /topic/channels/{id}/events へ SEND すると FORBIDDEN で拒否され、偽イベントは届かない")
+    void イベント宛てのSENDは拒否され偽イベントが届かない() throws Exception {
+        String destination = channelEventsTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+        Client attacker = connect(token(ATTACKER_USER_ID));
 
-        @Test
-        @DisplayName("非メンバーの events 購読は FORBIDDEN で拒否され、削除・kick のイベントは届かない")
-        void 非メンバーはイベントを購読できない() throws Exception {
-            String destination = channelEventsTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-            Client attacker = connect(token(ATTACKER_USER_ID));
-            Inbox attackerInbox = new Inbox();
-            attacker.session().subscribe(destination, attackerInbox);
+        String forged = "FORGED-" + UUID.randomUUID();
+        attacker.session().send(destination, forgedPayload(forged));
 
-            assertThat(attacker.awaitErrorCode()).isEqualTo(StompErrorCode.FORBIDDEN.name());
-            chatChannelEventPublisher.publishMemberKicked(channelId, 990_299L);
-            victim.awaitMarker("990299");
-            assertThat(attackerInbox.contains("MEMBER_KICKED"))
-                    .as("非メンバーが kick された userId を受け取れてはならない").isFalse();
-        }
-
-        @Test
-        @DisplayName("匿名の events 購読は UNAUTHENTICATED で拒否される")
-        void 匿名はイベントを購読できない() throws Exception {
-            Client anonymous = connect(null);
-            anonymous.session().subscribe(channelEventsTopic(), new Inbox());
-
-            assertThat(anonymous.awaitErrorCode()).isEqualTo(StompErrorCode.UNAUTHENTICATED.name());
-        }
-
-        @Test
-        @DisplayName("メンバーは events を購読でき、kick された本人も既存購読で MEMBER_KICKED を受け取る")
-        void kickされた本人は既存購読でMEMBER_KICKEDを受け取る() throws Exception {
-            String destination = channelEventsTopic();
-            Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
-
-            // kick と同じく、メンバー行を消してから kick イベントを配る（認可は SUBSCRIBE 時だけなので既存購読は残る）。
-            chatChannelMemberRepository.findAll().stream()
-                    .filter(m -> channelId.equals(m.getChannelId()) && m.getUserId().equals(VICTIM_USER_ID))
-                    .forEach(chatChannelMemberRepository::delete);
-            chatChannelEventPublisher.publishMemberKicked(channelId, VICTIM_USER_ID);
-
-            victim.awaitMarker("MEMBER_KICKED");
-            assertThat(victim.contains(String.valueOf(VICTIM_USER_ID))).isTrue();
-        }
+        assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishTo(destination), forged);
     }
 
-    @Nested
-    @DisplayName("入力中通知（/app/chat.typing）の所属検査")
-    class TypingMembership {
+    // ===== クライアントが送るサーバ専用コマンド（生の WebSocket テキストフレーム）（旧 @Nested ClientServerOnlyCommand） =====
 
-        @Test
-        @DisplayName("非メンバーの chat.typing は配信されず、メンバーの chat.typing は配信される")
-        void 非メンバーの入力中通知は配信されない() throws Exception {
-            String destination = channelTopic();
-            Client victimClient = connect(token(VICTIM_USER_ID));
-            Inbox victim = subscribeReady(victimClient, destination, publishTo(destination));
-            Client attacker = connect(token(ATTACKER_USER_ID));
+    @Test
+    @DisplayName("MESSAGE フレームを /topic/channels/{id} へ送ると FORBIDDEN の ERROR を受け、被害者に偽チャットは届かない")
+    void MESSAGEフレームでチャネルへ偽チャットを注入できない() throws Exception {
+        String destination = channelTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+        RawStomp attacker = rawConnect(token(ATTACKER_USER_ID));
 
-            attacker.session().send("/app/chat.typing", Map.of("channelId", channelId));
-            // 順序の担保: 同じ攻撃者セッションで ERROR を返す操作（許可リスト外の SUBSCRIBE）を続けて送り、その ERROR を待つ。
-            // 受信フレームは届いた順に inbound へ載るため、ERROR が返った時点で TYPING は inbound の実行器へ投入済み。
-            attacker.session().subscribe("/topic/not-allowed-" + UUID.randomUUID(), new Inbox());
-            assertThat(attacker.awaitErrorCode()).as("順序の目印: 許可リスト外の購読は拒否される")
-                    .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
-            // inbound の実行器（@MessageMapping の処理）と outbound の実行器（購読者への書き出し）が空くまで待ち、
-            // 攻撃者の TYPING の処理（配信するならその書き出し）を終わらせてから陽性対照を送る。
-            awaitIdle(clientInboundChannelExecutor);
-            awaitIdle(clientOutboundChannelExecutor);
+        String forged = "FORGED-" + UUID.randomUUID();
+        attacker.sendMessageFrame(destination, forged);
 
-            // 陽性対照: メンバー本人の入力中通知は同じチャネルへ配信される（攻撃者の TYPING より後に送る）。
-            victimClient.session().send("/app/chat.typing", Map.of("channelId", channelId));
+        assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishTo(destination), forged);
+    }
 
-            await().atMost(WAIT).untilAsserted(() ->
-                    assertThat(victim.texts()).anySatisfy(t -> assertThat(t)
-                            .contains("TYPING").contains(String.valueOf(VICTIM_USER_ID))));
-            assertThat(victim.texts())
-                    .as("非メンバーの入力中通知がチャネルへ配信されてはならない")
-                    .noneSatisfy(t -> assertThat(t).contains("TYPING").contains(String.valueOf(ATTACKER_USER_ID)));
-        }
+    @Test
+    @DisplayName("MESSAGE フレームを /user/{被害者}/queue/notifications へ送ると FORBIDDEN の ERROR を受け、偽通知は届かない")
+    void MESSAGEフレームで被害者へ偽通知を注入できない() throws Exception {
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
+                publishToVictimUser());
+        RawStomp attacker = rawConnect(token(ATTACKER_USER_ID));
 
-        /** 実行器の処理中・待ち行列がともに空になるまで待つ。 */
-        private void awaitIdle(ThreadPoolTaskExecutor executor) {
-            await().atMost(WAIT).pollInterval(Duration.ofMillis(50)).until(() ->
-                    executor.getActiveCount() == 0 && executor.getThreadPoolExecutor().getQueue().isEmpty());
-        }
+        String forged = "FORGED-" + UUID.randomUUID();
+        attacker.sendMessageFrame("/user/" + VICTIM_USER_ID + "/queue/notifications", forged);
+
+        assertRejectedAndOnlyControlDelivered(attacker.awaitErrorCode(), StompErrorCode.FORBIDDEN,
+                victim, publishToVictimUser(), forged);
+    }
+
+    // ===== Ant パターン（ワイルドカード）購読による認可の迂回（旧 @Nested WildcardSubscription） =====
+
+    @Test
+    @DisplayName("非メンバーが /topic/channels/* を購読すると INVALID_DESTINATION で拒否され、他チャネルの本文は届かない")
+    void 単一階層ワイルドカードでチャネル本文が漏れない() throws Exception {
+        assertWildcardRejected("/topic/channels/*", channelTopic());
+    }
+
+    @Test
+    @DisplayName("非メンバーが /topic/channels/** を購読すると拒否され、他チャネルの本文は届かない")
+    void 多階層ワイルドカードでチャネル本文が漏れない() throws Exception {
+        assertWildcardRejected("/topic/channels/**", channelTopic());
+    }
+
+    @Test
+    @DisplayName("非メンバーが /topic/channels/{id}? 等の ? パターンで購読すると拒否され、本文は届かない")
+    void 疑問符パターンでチャネル本文が漏れない() throws Exception {
+        String id = String.valueOf(channelId);
+        assertWildcardRejected("/topic/channels/" + id.substring(0, id.length() - 1) + "?", channelTopic());
+    }
+
+    @Test
+    @DisplayName("/topic/matches/*/live を購読すると拒否され、試合のライブ配信は届かない")
+    void 試合ライブをワイルドカードで盗聴できない() throws Exception {
+        assertWildcardRejected("/topic/matches/*/live", "/topic/matches/" + UUID.randomUUID() + "/live");
+    }
+
+    @Test
+    @DisplayName("/topic/teams/*/emergency-closures/*/confirmations を購読すると拒否され、他チームの確認状況は届かない")
+    void 臨時休業確認状況をワイルドカードで盗聴できない() throws Exception {
+        assertWildcardRejected("/topic/teams/*/emergency-closures/*/confirmations",
+                "/topic/teams/990901/emergency-closures/990902/confirmations");
+    }
+
+    @Test
+    @DisplayName("/topic/** を購読すると拒否され、チャットの本文は届かない")
+    void トピック全体のワイルドカードでチャットが漏れない() throws Exception {
+        assertWildcardRejected("/topic/**", channelTopic());
+    }
+
+    @Test
+    @DisplayName("/queue/** を購読すると拒否され、他人のユーザー宛通知は届かない")
+    void キュー全体のワイルドカードで他人の通知が漏れない() throws Exception {
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), "/user/queue/notifications",
+                publishToVictimUser());
+        Client attacker = connect(token(ATTACKER_USER_ID));
+        Inbox attackerInbox = new Inbox();
+        attacker.session().subscribe("/queue/**", attackerInbox);
+
+        assertThat(attacker.awaitErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
+        String secret = "PRIVATE-" + UUID.randomUUID();
+        publishToVictimUser().accept(secret);
+        victim.awaitMarker(secret);
+        assertThat(attackerInbox.contains(secret))
+                .as("/queue/** 購読で他人のユーザー宛通知を受け取れてはならない").isFalse();
+    }
+
+    @Test
+    @DisplayName("対照: /topic/signage/** の購読は拒否され、/topic/** 購読でも掲示配信は届かない")
+    void 掲示はワイルドカードでも漏れない() throws Exception {
+        Client attacker = connect(token(ATTACKER_USER_ID));
+        attacker.session().subscribe("/topic/signage/**", new Inbox());
+        assertThat(attacker.awaitErrorCode()).as("掲示名前空間のワイルドカード購読は拒否される")
+                .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
+
+        assertWildcardRejected("/topic/**", "/topic/signage/990903/update");
+    }
+
+    /**
+     * 攻撃者（非メンバー・認証済み）の {@code pattern} 購読が INVALID_DESTINATION で拒否され、
+     * サーバが {@code concreteDestination} へ配信しても攻撃者に届かないことを確かめる。
+     * 陽性対照として、続けて被害者のチャネルへ正規の配信を行い、その到着を待ってから否定を確認する。
+     */
+    private void assertWildcardRejected(String pattern, String concreteDestination) throws Exception {
+        String control = channelTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), control, publishTo(control));
+        Client attacker = connect(token(ATTACKER_USER_ID));
+        Inbox attackerInbox = new Inbox();
+        attacker.session().subscribe(pattern, attackerInbox);
+
+        assertThat(attacker.awaitErrorCode()).as("購読パターン %s は拒否される", pattern)
+                .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
+
+        String probe = "WILDCARD-PROBE-" + UUID.randomUUID();
+        publishTo(concreteDestination).accept(probe);
+        String controlMarker = "CONTROL-" + UUID.randomUUID();
+        publishTo(control).accept(controlMarker);
+        victim.awaitMarker(controlMarker);
+        assertThat(attackerInbox.contains(probe))
+                .as("購読パターン %s で %s 宛ての配信を受け取れてはならない", pattern, concreteDestination)
+                .isFalse();
+    }
+
+    // ===== チャネルイベント（/topic/channels/{id}/events）の購読認可（旧 @Nested ChannelEventsSubscription） =====
+
+    @Test
+    @DisplayName("非メンバーの events 購読は FORBIDDEN で拒否され、削除・kick のイベントは届かない")
+    void 非メンバーはイベントを購読できない() throws Exception {
+        String destination = channelEventsTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+        Client attacker = connect(token(ATTACKER_USER_ID));
+        Inbox attackerInbox = new Inbox();
+        attacker.session().subscribe(destination, attackerInbox);
+
+        assertThat(attacker.awaitErrorCode()).isEqualTo(StompErrorCode.FORBIDDEN.name());
+        chatChannelEventPublisher.publishMemberKicked(channelId, 990_299L);
+        victim.awaitMarker("990299");
+        assertThat(attackerInbox.contains("MEMBER_KICKED"))
+                .as("非メンバーが kick された userId を受け取れてはならない").isFalse();
+    }
+
+    @Test
+    @DisplayName("匿名の events 購読は UNAUTHENTICATED で拒否される")
+    void 匿名はイベントを購読できない() throws Exception {
+        Client anonymous = connect(null);
+        anonymous.session().subscribe(channelEventsTopic(), new Inbox());
+
+        assertThat(anonymous.awaitErrorCode()).isEqualTo(StompErrorCode.UNAUTHENTICATED.name());
+    }
+
+    @Test
+    @DisplayName("メンバーは events を購読でき、kick された本人も既存購読で MEMBER_KICKED を受け取る")
+    void kickされた本人は既存購読でMEMBER_KICKEDを受け取る() throws Exception {
+        String destination = channelEventsTopic();
+        Inbox victim = subscribeReady(connect(token(VICTIM_USER_ID)), destination, publishTo(destination));
+
+        // kick と同じく、メンバー行を消してから kick イベントを配る（認可は SUBSCRIBE 時だけなので既存購読は残る）。
+        chatChannelMemberRepository.findAll().stream()
+                .filter(m -> channelId.equals(m.getChannelId()) && m.getUserId().equals(VICTIM_USER_ID))
+                .forEach(chatChannelMemberRepository::delete);
+        chatChannelEventPublisher.publishMemberKicked(channelId, VICTIM_USER_ID);
+
+        victim.awaitMarker("MEMBER_KICKED");
+        assertThat(victim.contains(String.valueOf(VICTIM_USER_ID))).isTrue();
+    }
+
+    // ===== 入力中通知（/app/chat.typing）の所属検査（旧 @Nested TypingMembership） =====
+
+    @Test
+    @DisplayName("非メンバーの chat.typing は配信されず、メンバーの chat.typing は配信される")
+    void 非メンバーの入力中通知は配信されない() throws Exception {
+        String destination = channelTopic();
+        Client victimClient = connect(token(VICTIM_USER_ID));
+        Inbox victim = subscribeReady(victimClient, destination, publishTo(destination));
+        Client attacker = connect(token(ATTACKER_USER_ID));
+
+        attacker.session().send("/app/chat.typing", Map.of("channelId", channelId));
+        // 順序の担保: 同じ攻撃者セッションで ERROR を返す操作（許可リスト外の SUBSCRIBE）を続けて送り、その ERROR を待つ。
+        // 受信フレームは届いた順に inbound へ載るため、ERROR が返った時点で TYPING は inbound の実行器へ投入済み。
+        attacker.session().subscribe("/topic/not-allowed-" + UUID.randomUUID(), new Inbox());
+        assertThat(attacker.awaitErrorCode()).as("順序の目印: 許可リスト外の購読は拒否される")
+                .isEqualTo(StompErrorCode.INVALID_DESTINATION.name());
+        // inbound の実行器（@MessageMapping の処理）と outbound の実行器（購読者への書き出し）が空くまで待ち、
+        // 攻撃者の TYPING の処理（配信するならその書き出し）を終わらせてから陽性対照を送る。
+        awaitIdle(clientInboundChannelExecutor);
+        awaitIdle(clientOutboundChannelExecutor);
+
+        // 陽性対照: メンバー本人の入力中通知は同じチャネルへ配信される（攻撃者の TYPING より後に送る）。
+        victimClient.session().send("/app/chat.typing", Map.of("channelId", channelId));
+
+        await().atMost(WAIT).untilAsserted(() ->
+                assertThat(victim.texts()).anySatisfy(t -> assertThat(t)
+                        .contains("TYPING").contains(String.valueOf(VICTIM_USER_ID))));
+        assertThat(victim.texts())
+                .as("非メンバーの入力中通知がチャネルへ配信されてはならない")
+                .noneSatisfy(t -> assertThat(t).contains("TYPING").contains(String.valueOf(ATTACKER_USER_ID)));
+    }
+
+    /** 実行器の処理中・待ち行列がともに空になるまで待つ。 */
+    private void awaitIdle(ThreadPoolTaskExecutor executor) {
+        await().atMost(WAIT).pollInterval(Duration.ofMillis(50)).until(() ->
+                executor.getActiveCount() == 0 && executor.getThreadPoolExecutor().getQueue().isEmpty());
     }
 
     // ------------------------------------------------------------------

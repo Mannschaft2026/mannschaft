@@ -426,7 +426,7 @@ class InviteAcceptanceParityIT extends InviteAcceptanceItSupport {
         } finally {
             multicaster.removeApplicationListener(listener);
         }
-        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email).lookup());
         try {
             assertThat(jdbc.queryForObject("SELECT status FROM users WHERE id = ?", String.class, userId))
                     .isEqualTo("PENDING_VERIFICATION");

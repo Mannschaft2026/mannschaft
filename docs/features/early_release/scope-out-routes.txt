@@ -196,7 +196,6 @@
 /scopes/*/*/waiver-audit/*                                       # api: 機械判定
 /settings/ad-preferences                                         # rule: 広告（advertising）は範囲外
 /settings/billing                                                # rule: 課金（billing）は範囲外
-/settings/seals                                                  # rule: 電子印鑑（seal）は範囲外
 /shared/*                                                        # api: 機械判定
 /shift                                                           # api: 機械判定
 /shift/*                                                         # api: 機械判定
@@ -356,6 +355,6 @@
 /use-cases/salon                                                 # 範囲外事例: 主機能（予約・サービス履歴・シフト）が範囲外（親 /use-cases/*）
 /use-cases/gym                                                   # 範囲外事例: 主機能（予約・決済・シフト）が範囲外（親 /use-cases/*）
 /use-cases/restaurant                                            # 範囲外事例: 主機能（シフト・順番待ち・予約）が範囲外（親 /use-cases/*）
-/use-cases/mansion                                               # 範囲外事例: 主機能（住民台帳・駐車場・共用施設予約・電子印鑑）が範囲外（親 /use-cases/*）
+/use-cases/mansion                                               # 範囲外事例: 主機能（住民台帳・駐車場・共用施設予約）が範囲外（親 /use-cases/*）
 
 # --- 要判断（閉鎖対象に入れない。件数 0）---

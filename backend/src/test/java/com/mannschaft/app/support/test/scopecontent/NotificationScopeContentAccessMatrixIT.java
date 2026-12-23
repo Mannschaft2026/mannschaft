@@ -44,6 +44,7 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
     private Long notificationId;
     private Long otherTeamNotificationId;
     private Long roleOnlyAdminId;
+    private String adminDraftId;
 
     @Override
     protected Path matrixFile() {
@@ -56,6 +57,7 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
             case "@notification" -> String.valueOf(notificationId);
             case "@otherTeamNotification" -> String.valueOf(otherTeamNotificationId);
             case "@absent" -> "999999999";
+            case "@adminDraft" -> adminDraftId;
             default -> super.resolveParam(name, value);
         };
     }
@@ -69,8 +71,10 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
                 .name("上限試練のテンプレート").title("テンプレート件名").body("本文").build());
         em.persist(ConfirmableRecipientGroupEntity.builder().scopeType(ScopeType.TEAM).scopeId(fx.teamId)
                 .name("上限試練の宛先グループ").createdBy(admin).build());
-        em.persist(ConfirmableNotificationDraftEntity.builder().scopeType(ScopeType.TEAM).scopeId(fx.teamId)
-                .userId(admin).title(DRAFT_TITLE).body("本文").build());
+        ConfirmableNotificationDraftEntity adminDraft = ConfirmableNotificationDraftEntity.builder()
+                .scopeType(ScopeType.TEAM).scopeId(fx.teamId).userId(admin).title(DRAFT_TITLE).body("本文").build();
+        em.persist(adminDraft);
+        adminDraftId = String.valueOf(adminDraft.getId());
         em.persist(ConfirmableNotificationDraftEntity.builder().scopeType(ScopeType.TEAM).scopeId(fx.teamId)
                 .userId(fx.user(Actor.PARENT_ORG_ADMIN)).title(OTHER_USER_DRAFT_TITLE).body("本文").build());
         em.flush();
@@ -121,11 +125,12 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
     }
 
     @Test
-    @DisplayName("AC-0159-25: Matrix 表に確認通知（下書きを除く）の全読み取り経路が載っている")
+    @DisplayName("AC-0159-25: Matrix 表に確認通知（下書きを含む）の全読み取り経路が載っている")
     void 表に全読み取り経路が載っている() {
         assertThat(ScopeContentMatrixTable.load(matrixFile()).ids())
                 .containsExactlyInAnyOrder("R-notification-1", "R-notification-2", "R-notification-3",
-                        "R-notification-4", "R-notification-5", "R-notification-6", "R-notification-7");
+                        "R-notification-4", "R-notification-5", "R-notification-6", "R-notification-7",
+                        "R-notification-8", "R-notification-9");
     }
 
     @Test
@@ -174,7 +179,7 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
     }
 
     @Test
-    @DisplayName("AC-0159-25: 下書きは本人分だけを返す本人資産（上限の対象外）。他人の下書きは一覧にも詳細にも出ない")
+    @DisplayName("AC-0159-25: 下書きは本人分だけを返す。他人の下書きは一覧にも詳細にも出ない（上限は PR-ALIC2 で門に追加）")
     void 下書きは本人分だけで門の対象外() throws Exception {
         Route list = new Route("R-notification-9", "GET", "/api/v1/teams/{teamId}/confirmable-notifications/drafts",
                 Map.of(), Map.of());
@@ -183,5 +188,19 @@ class NotificationScopeContentAccessMatrixIT extends AbstractScopeContentAccessM
         assertThat(own.body()).contains(DRAFT_TITLE).doesNotContain(OTHER_USER_DRAFT_TITLE);
         Response member = perform(list, Actor.MEMBER);
         assertThat(member.status()).as("送信権限のない MEMBER は従来どおり 403: %s", member).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("PR-ALIC2: ロールだけ残った元管理者は下書きの一覧・詳細で部外者と同一応答（在籍の無いロールは部外者と同じ。F00 §20.2 規則 9）")
+    void 元管理者は下書きで部外者と同一応答() throws Exception {
+        roleOnlyAdminId = new TransactionTemplate(tm).execute(t -> ScopeContentRoleOnlyAdmin.create(em, fixture));
+        for (String suffix : List.of("", "/" + adminDraftId, "/00000000-0000-7000-8000-000000000000")) {
+            String path = "/api/v1/teams/" + fixture.teamId + "/confirmable-notifications/drafts" + suffix;
+            Response roleOnly = ScopeContentRoleOnlyAdmin.get(mvc, objectMapper, path, roleOnlyAdminId);
+            Response outsider = ScopeContentRoleOnlyAdmin.get(mvc, objectMapper, path, fixture.user(Actor.OUTSIDER));
+            assertThat(isRejection(outsider)).as("部外者は拒否 %s: %s", path, outsider).isTrue();
+            assertThat(sameAsOutsider(roleOnly, outsider)).as("元管理者は部外者と同一応答 %s: %s / %s", path, roleOnly,
+                    outsider).isTrue();
+        }
     }
 }

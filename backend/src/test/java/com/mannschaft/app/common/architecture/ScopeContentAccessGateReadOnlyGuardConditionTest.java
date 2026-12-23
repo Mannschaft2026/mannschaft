@@ -35,10 +35,14 @@ class ScopeContentAccessGateReadOnlyGuardConditionTest {
             .isEqualTo(ScopeContentAccessGate.class.getName());
         assertThat(ScopeContentAccessGateReadOnlyArchTest.EXTENDED_SCOPE_GATE_CLASS_NAME)
             .isEqualTo(ExtendedScopeGate.class.getName());
-        // 認可境界は「読み取り専用の門」の全件（番人の対象 2 件）と過不足なく一致する。陣が門を足すときはここへ 1 行足す
+        // CMP-261008-1704（試練）: 3 件目は IF の FollowBatchService（唯一の実装へ展開して検査するポート）
+        assertThat(ScopeContentAccessGateReadOnlyArchTest.FOLLOW_BATCH_SERVICE_CLASS_NAME)
+            .isEqualTo("com.mannschaft.app.common.visibility.FollowBatchService");
+        // 認可境界は「読み取り専用の門」の全件（番人の対象 3 件）と過不足なく一致する。陣が門を足すときはここへ 1 行足す
         assertThat(CrossDomainTransactionalTransitiveArchTest.AUTHORIZATION_BOUNDARIES)
             .containsExactlyInAnyOrder(ScopeContentAccessGateReadOnlyArchTest.GATE_CLASS_NAME,
-                ScopeContentAccessGateReadOnlyArchTest.EXTENDED_SCOPE_GATE_CLASS_NAME);
+                ScopeContentAccessGateReadOnlyArchTest.EXTENDED_SCOPE_GATE_CLASS_NAME,
+                ScopeContentAccessGateReadOnlyArchTest.FOLLOW_BATCH_SERVICE_CLASS_NAME);
     }
 
     @Test
@@ -46,6 +50,12 @@ class ScopeContentAccessGateReadOnlyGuardConditionTest {
         JavaClasses production = ProductionClasses.get();
         assertThat(ScopeContentAccessGateReadOnlyArchTest.findViolations(
             production.get(ScopeContentAccessGate.class), production)).isEmpty();
+        assertThat(ScopeContentAccessGateReadOnlyArchTest.findViolations(
+            production.get(ExtendedScopeGate.class), production)).isEmpty();
+        // CMP-261008-1704（試練）: 3 件目の IF は唯一の実装へ展開して検査する
+        assertThat(ScopeContentAccessGateReadOnlyArchTest.findPortViolations(
+            production.get(ScopeContentAccessGateReadOnlyArchTest.FOLLOW_BATCH_SERVICE_CLASS_NAME), production))
+            .isEmpty();
     }
 
     @Test

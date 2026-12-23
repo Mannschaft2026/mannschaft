@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260929-2235",
+  "scope": "app",
+  "implementation": {
+    "pr": 6037,
+    "sha": "ce190189834efc2982c5216ef20ddc74005d2352"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "共通所属の有無にかかわらず本人が運営を明示選択でき、既存所属先への受付も利用できる。",
+      "tests": [
+        {
+          "name": "acceptsWithoutSharedMembership",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "tenantReportIsIndependent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "実機・運営と所属先への送信",
+          "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未認証・自己・非公開・不在を拒否し、理由と補足の入力境界を検査する。",
+      "tests": [
+        {
+          "name": "unauthenticatedIsUnauthorized",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "unavailableTargetsAreNotFound",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "invalidInputDoesNotConsumeQuota",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "acceptsDescriptionBoundaries",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "利用者画面とソーシャルプロフィールからの通報を同じ対象に正準化し、並行重複も1件にする。",
+      "tests": [
+        {
+          "name": "userAndSocialProfileResolveToSameTarget",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "duplicateHasOneWinner",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "通報者ごとに直近24時間5件、6件目で待機秒付き429。匿名化・失敗・重複は件数に含めない。",
+      "tests": [
+        {
+          "name": "quotaAndDuplicatesAreIndependent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "expiredReportsDoNotConsumeQuota",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "concurrentQuotaHasOneWinner",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "anonymizedIntakeDoesNotConsumeQuota",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "failedIntakeDoesNotConsumeQuota",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "現役SYSTEM_ADMINだけが運営案件を処理でき、当事者本人や所属先向け案件は運営一覧にも含めない。",
+      "tests": [
+        {
+          "name": "ordinaryUserCannotAccessInbox",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "unauthenticatedInboxIsUnauthorized",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "revokedAdminIsRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "participantsAndTenantIdsAreExcluded",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "実機・権限別の直アクセス",
+          "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "一覧は最大50件。0件・同一時刻・非公開列に対応し、表示名を一括解決する。",
+      "tests": [
+        {
+          "name": "emptyInboxIsEmptyPage",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "pagingIsBoundedStableAndPrivate",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "結果更新は冪等で、異なる結果・履歴失敗・退会との同時進行でも、確定結果と履歴が整合する。",
+      "tests": [
+        {
+          "name": "outcomeIsIdempotentAndPrivate",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "competingOutcomesHaveOneWinner",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "failedHistoryRollsBackOutcome",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "platformOutcomeBeforeParticipantWithdrawal",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "participantWithdrawalBeforePlatformOutcome",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "退会時に双方の紐付け・理由・補足を消し、対応結果を残す。受付と退会の両順序で個人情報が残らない。",
+      "tests": [
+        {
+          "name": "targetWithdrawalPreservesOutcomeOnly",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "reporterWithdrawalClosesOpenReport",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "platformReportBeforeWithdrawal",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PersonReportHttpContractIT.java"
+        },
+        {
+          "name": "withdrawalBeforePlatformReport",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PersonReportHttpContractIT.java"
+        },
+        {
+          "name": "実機・退会時の消去と対応結果保持",
+          "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "閉鎖時に公開プロフィールは維持し、人通報の入口と保護APIは閉じる。運営の通常導線を確認する。",
+      "tests": [
+        {
+          "name": "closureKeepsProfilePublicAndRejectsPlatformReportApis",
+          "evidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+        },
+        {
+          "name": "実機・閉鎖時の画面と直接アクセス",
+          "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "モバイル幅の6言語で明示的に運営を選べ、送信に必要な入力をキーボードで操作できる。",
+      "tests": [
+        {
+          "name": "PersonReportDialog",
+          "evidence": "frontend/app/components/person-report/PersonReportDialog.spec.ts"
+        },
+        {
+          "name": "実機・モバイル6言語",
+          "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50542398229,
+      "note": "Backend — CI (PR Check)"
+    },
+    {
+      "runId": 50542398209,
+      "note": "Frontend — CI (PR Check)"
+    },
+    {
+      "runId": 50542398172,
+      "note": "Frontend — E2E (PR Check)"
+    },
+    {
+      "runId": 50542398165,
+      "note": "OpenAPI Drift Check"
+    },
+    {
+      "runId": 50542398167,
+      "note": "ER Diagram Drift Check"
+    },
+    {
+      "runId": 50542398180,
+      "note": "API Drift — Check (PR)"
+    },
+    {
+      "runId": 50542398118,
+      "note": "PR 軽量検査"
+    },
+    {
+      "runId": 50542398156,
+      "note": "Lighthouse CI"
+    },
+    {
+      "runId": 50542398138,
+      "note": "型定義自動生成チェック"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6037"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260929-2235-stage2-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/observations/cmp2235-stage2-20261220/resident-observations.json"
+    }
+  },
+  "regressions": [
+    {
+      "description": "実装前の運営宛て受付は404となった。並行受付も両方404となり、1件の受付と重複拒否を確認できなかった。",
+      "test": "acceptsWithoutSharedMembership / duplicateHasOneWinner",
+      "redEvidence": "docs/evidence/CMP-260929-2235-stage2.md",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/moderation/PlatformPersonReportHttpContractIT.java"
+    }
+  ]
+}

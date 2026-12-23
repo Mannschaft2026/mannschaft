@@ -6,7 +6,9 @@ import com.mannschaft.app.common.duplicatename.DuplicateNameNormalizer;
 import com.mannschaft.app.common.duplicatename.DuplicateNameScopeKind;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
+import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
+import org.springframework.dao.DataIntegrityViolationException;
 import com.mannschaft.app.common.util.SlugValidator;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
@@ -50,6 +52,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -123,6 +126,10 @@ public class OrganizationService {
         PlatformAccountAffiliationPolicy.assertJudgedAffiliatable(userId);
         OrganizationEntity.OrgType orgType = parseOrgType(req.getOrgType());
 
+        // CMP-261021-0838: 作成者 user と ADMIN 定義行のロックは、同名確認の FOR UPDATE（name_trimmed 索引の
+        // 間隙ロックを持つ）より先に取る。後から取ると、同時作成の一方がこのロックを待ちながら間隙ロックを持ち、
+        // もう一方の organizations への INSERT がその間隙を待ってデッドロックする（名前が違っても起きる）。
+        Optional<Long> adminRole = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId);
         // CMP-260901-1538 柱③-A: 組織名の重複は一律ブロックせず、同名候補があれば
         // 409（候補一覧＋fingerprint）で確認を求める二段方式に切り替える（ORG_002 一律ブロックは撤去）。
         // 検分 P1-2 是正: 「候補再計算 → 作成」の全体をアドバイザリロック保持中に実行する
@@ -154,9 +161,19 @@ public class OrganizationService {
                             .parentOrganizationId(req.getParentOrganizationId())
                             .supporterEnabled(false)
                             .build();
-                    Long adminRoleId = adminRoleMutationLockService.lockAdminRoleIdForCreation(userId)
-                            .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_005));
-                    organizationRepository.save(org);
+                    Long adminRoleId = adminRole.orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_005));
+                    try {
+                        organizationRepository.save(org);
+                    } catch (DataIntegrityViolationException e) {
+                        // 並行作成で採番直後に同じ slug を取られた場合。同一トランザクションは破棄されるため同一 TX 内の再採番は
+                        // できない（REQUIRES_NEW で組織だけ別コミットすると後続失敗で孤児組織が残り原子性が崩れる）。
+                        // 500 ではなく 409 で再試行を促す。指定 slug の衝突は ORG_062、自動採番分の競合は ORG_071。
+                        if (SlugAllocator.isUniqueViolation(e, "uq_organizations_slug")) {
+                            boolean userSpecified = SlugValidator.isProvided(req.getSlug());
+                            throw new BusinessException(userSpecified ? OrgErrorCode.ORG_062 : OrgErrorCode.ORG_071);
+                        }
+                        throw e;
+                    }
 
                     // 作成者をADMINロールで紐付ける
                     UserRoleEntity userRole = UserRoleEntity.builder()
@@ -478,24 +495,27 @@ public class OrganizationService {
     /**
      * 組織名から一意スラッグを生成する。
      *
-     * <p>ベーススラッグが既に使用中の場合は数値サフィックス (-1, -2, ...) を付与して一意化する。
-     * 100 回試行しても一意にならない場合はタイムスタンプベースのサフィックスを使用する。</p>
+     * <p>ベーススラッグが使用済み（現役・論理削除済み・履歴予約。論理削除済みは永久予約）の場合は
+     * 数値サフィックス (-1, -2, ...)、それでも埋まっていればランダムサフィックスで一意化する。
+     * 日本語名など固定の {@code "team"} に落ちる名称は同時作成の衝突を避けるためランダムサフィックスを先に使う。
+     * 採番を諦める場合は {@code ORG_071}（409）で、500 にしない。</p>
      *
      * @param name 組織名
      * @return 一意なスラッグ
+     * @throws BusinessException 採番できなかった場合（ORG_071）
      */
     public String createUniqueSlug(String name) {
-        String base = SlugGenerator.generate(name);
-        if (!organizationRepository.existsBySlugAndDeletedAtIsNull(base)) {
-            return base;
-        }
-        for (int i = 1; i <= 100; i++) {
-            String candidate = SlugGenerator.withSuffix(base, i);
-            if (!organizationRepository.existsBySlugAndDeletedAtIsNull(candidate)) {
-                return candidate;
-            }
-        }
-        return SlugGenerator.withSuffix(base, (int) (System.currentTimeMillis() % 10000));
+        return SlugAllocator.allocate(SlugGenerator.generate(name), this::isSlugReserved, OrgErrorCode.ORG_071);
+    }
+
+    /**
+     * slug が使用不可か判定する（現役・論理削除済み・PROVISIONED の使用中 slug、および他組織の履歴予約）。
+     *
+     * <p>論理削除済み組織の slug は DB の一意索引（{@code uq_organizations_slug}）に残り、永久予約として再利用しない。</p>
+     */
+    private boolean isSlugReserved(String slug) {
+        return organizationRepository.existsBySlugIncludingDeleted(slug)
+                || organizationSlugHistoryRepository.existsByOldSlug(slug);
     }
 
     /**
@@ -540,7 +560,16 @@ public class OrganizationService {
                             .supporterEnabled(false)
                             .lifecycleStatus(OrganizationEntity.LifecycleStatus.PROVISIONED)
                             .build();
-                    organizationRepository.save(org);
+                    try {
+                        organizationRepository.save(org);
+                    } catch (DataIntegrityViolationException e) {
+                        // 並行作成で採番直後に同じ slug を取られた場合。同一トランザクションは破棄されるため再採番はできないが、
+                        // 500 ではなく 409（ORG_071）で再試行を促す。
+                        if (SlugAllocator.isUniqueViolation(e, "uq_organizations_slug")) {
+                            throw new BusinessException(OrgErrorCode.ORG_071);
+                        }
+                        throw e;
+                    }
                     return org.getId();
                 });
     }
@@ -629,7 +658,8 @@ public class OrganizationService {
         if (SlugValidator.isReserved(slug)) {
             throw new BusinessException(OrgErrorCode.ORG_061);
         }
-        if (organizationRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済み・PROVISIONED を含めて弾く（永久予約。uq_organizations_slug の一意制約違反で 500 になるのを防ぐ）
+        if (organizationRepository.existsBySlugIncludingDeleted(slug)) {
             throw new BusinessException(OrgErrorCode.ORG_062);
         }
         // F01.2 §5.9.5: 他組織の過去 slug（履歴予約）は恒久 301 を壊さないため使用不可。
@@ -658,7 +688,8 @@ public class OrganizationService {
         if (SlugValidator.isReserved(slug)) {
             return new SlugAvailabilityResponse(false, "SLUG_RESERVED");
         }
-        if (organizationRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済みの slug も使用中として返す（永久予約）
+        if (organizationRepository.existsBySlugIncludingDeleted(slug)) {
             return new SlugAvailabilityResponse(false, "SLUG_ALREADY_TAKEN");
         }
         // F01.2 §5.9.5: 他組織の過去 slug（履歴予約）は使用不可（恒久 301 保全）
@@ -729,7 +760,8 @@ public class OrganizationService {
         if (SlugValidator.isReserved(slug)) {
             throw new BusinessException(OrgErrorCode.ORG_061);
         }
-        if (organizationRepository.existsBySlugAndDeletedAtIsNull(slug)) {
+        // 論理削除済み・PROVISIONED を含めて弾く（永久予約。uq_organizations_slug の一意制約違反で 500 になるのを防ぐ）
+        if (organizationRepository.existsBySlugIncludingDeleted(slug)) {
             throw new BusinessException(OrgErrorCode.ORG_062);
         }
         // 他組織の履歴に予約済みなら不可。自組織の過去 slug への戻しは許可（orgId 除外）。
@@ -768,18 +800,30 @@ public class OrganizationService {
     }
 
     /**
-     * 組織を更新する。
+     * 組織を更新する（{@code PATCH /organizations/{slug}}）。
+     *
+     * <p>CMP-261010-1127 E1: 組織行を {@code FOR UPDATE} で取り（ロック後に未アーカイブを確認）、要求の {@code version} を
+     * 行の版と照合する。不一致は楽観ロック競合（409 {@code COMMON_003}）で、どの項目も変えない。照合は項目を問わず要求全体に
+     * 当てる（お気に入りからの名前の変更を含む）。値が変わる場合だけ版が進み、応答の {@code metadata.version} は flush して
+     * 確定した版を返す（応答の版で続けて更新できる。チームの {@code TeamVisibilityTransitionFacade} と同じ作法）。</p>
+     *
+     * <p>組織行のロックは自己登録の関所（{@code SupporterSelfRegistrationGuard} の組織行の {@code FOR SHARE}）と直列化され、
+     * 公開範囲・受け入れの変更と同時に届いた自己登録が変更前の値で成り立つ窓を閉じる。本メソッドは users を取らないので、
+     * 関所のロック順（users → 組織行）と循環しない。</p>
      */
     @Transactional
     @CacheEvict(value = "org-detail", allEntries = true)
     public ApiResponse<OrganizationResponse> updateOrganization(Long orgId, UpdateOrganizationRequest req) {
-        OrganizationEntity org = findOrganizationOrThrow(orgId);
+        OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)
+                .orElseThrow(() -> new BusinessException(OrgErrorCode.ORG_001));
         checkNotArchived(org);
+        if (!java.util.Objects.equals(req.getVersion(), org.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(OrganizationEntity.class, orgId);
+        }
 
         // 直接ミューテートで UPDATE を発行する（PR #1643 と同型）。
         // toBuilder().build()→save は継承フィールド id を引き継がず INSERT 化し、
         // slug 一意制約違反で 500 になるため使わない。enum 解決は本層の責務。
-        // 楽観ロック用バージョンチェックはJPAの@Versionで自動処理。
         OrganizationEntity.Visibility visibility = req.getVisibility() != null
                 ? EnumInputParser.parse(OrganizationEntity.Visibility.class, req.getVisibility(), "visibility")
                 : null;
@@ -796,7 +840,8 @@ public class OrganizationService {
                 visibility,
                 hierarchyVisibility,
                 req.getSupporterEnabled());
-        organizationRepository.save(org);
+        // flush して楽観ロックの版の加算を確定させ、応答に更新後の版を入れる（値が変わらなければ UPDATE は出ず版も進まない）
+        organizationRepository.saveAndFlush(org);
 
         int memberCount = (int) userRoleRepository.countByOrganizationId(orgId);
         log.info("組織更新完了: orgId={}", orgId);

@@ -16,12 +16,13 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else ROOT / 'gitleaks'
-# PR差分スキャンは軽量PR検査（pr-light-checks.yml）、main push差分と週次全履歴は secret-scan.yml が持つ。
+# PR差分スキャンは pr-light-checks.yml の独立ジョブ secret-scan（必須チェック「Secret Scan (gitleaks)」）、
+# main push差分と週次全履歴は secret-scan.yml が持つ。
 # 3経路それぞれが読む workflow と job を対応づけ、すべてを検証対象に保つ。
 PR_WORKFLOW = (ROOT / '.github/workflows/pr-light-checks.yml').read_text(encoding='utf-8')
 SCAN_WORKFLOW = (ROOT / '.github/workflows/secret-scan.yml').read_text(encoding='utf-8')
 SCAN_SOURCES = {
-    'pr-diff': (PR_WORKFLOW, 'light-checks'),
+    'pr-diff': (PR_WORKFLOW, 'secret-scan'),
     'push-diff': (SCAN_WORKFLOW, 'diff-scan'),
     'full-history': (SCAN_WORKFLOW, 'full-history-scan'),
 }

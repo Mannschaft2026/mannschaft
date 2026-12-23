@@ -3,6 +3,7 @@ package com.mannschaft.app.supportaccess;
 import com.mannschaft.app.admin.service.FeatureFlagService;
 import com.mannschaft.app.advertising.dto.SpotlightContentResponse;
 import com.mannschaft.app.advertising.repository.AdEntityRepository;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
 import com.mannschaft.app.advertising.service.AdClickService;
 import com.mannschaft.app.advertising.service.AdImpressionService;
 import com.mannschaft.app.advertising.service.SpotlightServingService;
@@ -66,9 +67,13 @@ class SupportAccessSpotlightSkipTest {
         given(teamPlanService.hasAnyActivePaidPlan(anyList())).willReturn(false);
         given(valueOps.increment(anyString())).willReturn(1L);
 
+        // main #6161（CMP-261216-1823）で予約バナー・運用型の配信に年齢の確認が入った。本テストは 18 歳以上と確定した利用者を前提にする。
+        AdAgeEligibilityService adAgeEligibilityService = mock(AdAgeEligibilityService.class);
+        given(adAgeEligibilityService.isEligible(USER_ID)).willReturn(true);
+
         service = new SpotlightServingService(featureFlagService, teamPlanService, mock(RoleService.class),
                 membershipService, mock(AdEntityRepository.class), mock(AdImpressionService.class),
-                mock(AdClickService.class), redisTemplate);
+                mock(AdClickService.class), redisTemplate, adAgeEligibilityService);
         ReflectionTestUtils.setField(service, "em", entityManagerWithOneOperationalAd());
     }
 

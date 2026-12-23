@@ -65,6 +65,7 @@ public class BlogPostController {
     private final BlogReactionService reactionService;
     /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
     private final BlogPostScopeSlugResolver scopeSlugResolver;
+    private final com.mannschaft.app.cms.service.BlogWithdrawnUserIdMasker withdrawnUserIdMasker;
 
 
     /**
@@ -129,6 +130,10 @@ public class BlogPostController {
         BlogScopeAccessGuard.ResolvedScope scope =
                 scopeAccessGuard.resolveVisibleScopeForDetail(teamId, organizationId, currentUserId);
         Long personalUserId = scopeAccessGuard.parsePersonalUserId(userId);
+        if (scope.teamId() == null && scope.organizationId() == null && personalUserId != null) {
+            // 個人ブログの持ち主が退会者・不存在なら記事不存在と同一の 404（CMP-261218-1621。取引の外で確認する）
+            scopeAccessGuard.assertPersonalBlogOwnerExists(personalUserId);
+        }
         BlogPostResponse response = postService.getBySlug(
                 scope.teamId(), scope.organizationId(), personalUserId, slug);
         // リアクション情報（みたよ！）を付与する
@@ -275,7 +280,7 @@ public class BlogPostController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<com.mannschaft.app.cms.dto.RevisionResponse>>> listRevisions(
             @PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.of(postService.listRevisions(id)));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnUserIdMasker.maskRevisions(postService.listRevisions(id))));
     }
 
     /**

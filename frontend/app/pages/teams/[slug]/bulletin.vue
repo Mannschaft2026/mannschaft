@@ -103,7 +103,7 @@ onMounted(() => { void loadPermissionsAndThread() })
       <div class="mb-4 flex gap-2 border-b border-surface-200 dark:border-surface-700">
         <button
           type="button"
-          class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex min-h-[44px] items-center border-b-2 px-3 py-2 text-sm font-medium transition-colors"
           :class="activeTab === 'threads' ? 'border-primary text-primary' : 'border-transparent text-surface-500 hover:text-surface-700'"
           @click="onSwitchTab('threads')"
         >
@@ -111,7 +111,7 @@ onMounted(() => { void loadPermissionsAndThread() })
         </button>
         <button
           type="button"
-          class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors"
+          class="-mb-px inline-flex min-h-[44px] items-center border-b-2 px-3 py-2 text-sm font-medium transition-colors"
           :class="activeTab === 'archive' ? 'border-primary text-primary' : 'border-transparent text-surface-500 hover:text-surface-700'"
           @click="onSwitchTab('archive')"
         >

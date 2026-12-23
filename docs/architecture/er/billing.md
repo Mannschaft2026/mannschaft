@@ -481,6 +481,9 @@ erDiagram
 | `billing_cycle_anchor_at` | `datetime(6)` | YES | NULL |  |
 | `cancel_scheduled_at` | `datetime(6)` | YES | NULL |  |
 | `version` | `bigint` | NO | `0` |  |
+| `price_reconcile_reason` | `varchar(64)` | YES | NULL |  |
+| `price_reconcile_checked_at` | `datetime(6)` | YES | NULL |  |
+| `price_reconcile_requested_at` | `datetime(6)` | YES | NULL |  |
 
 ### `billing_customers`
 
@@ -661,6 +664,9 @@ erDiagram
 | `updated_at` | `datetime(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
 | `deleted_at` | `datetime(6)` | YES | NULL |  |
 | `future_reservation_key` | `varchar(200)` | YES | NULL |  |
+| `provision_heartbeat_at` | `datetime(6)` | YES | NULL |  |
+| `multiple_future_allowed` | `tinyint(1)` | NO | `0` |  |
+| `future_start_key` | `datetime(6)` | YES | NULL |  |
 
 ### `billing_quotes`
 

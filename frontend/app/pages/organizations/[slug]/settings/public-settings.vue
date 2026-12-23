@@ -77,6 +77,8 @@ watch(orgSlug, loadSettings)
 
 <template>
   <div class="mx-auto max-w-2xl space-y-6 p-4">
+    <!-- ハブ（設定一覧）から入る画面。ブックマーク等で直接開いても戻れるよう固定リンクにする。 -->
+    <BackButton :to="`/organizations/${orgSlug}/admin/settings`" />
     <h1 class="text-2xl font-bold">
       {{ t('public.publicSettings.title') }}
     </h1>

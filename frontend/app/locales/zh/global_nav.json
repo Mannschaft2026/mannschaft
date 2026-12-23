@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "自动收起中"
-    }
+    },
+    "ariaLabel": "全局导航"
   }
 }

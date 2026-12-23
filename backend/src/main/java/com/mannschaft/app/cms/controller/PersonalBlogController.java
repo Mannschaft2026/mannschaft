@@ -7,13 +7,10 @@ import com.mannschaft.app.cms.dto.BlogSettingsResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
-import com.mannschaft.app.cms.dto.SharePostRequest;
-import com.mannschaft.app.cms.dto.SharePostResponse;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogReactionService;
-import com.mannschaft.app.cms.service.BlogShareTargetGuard;
 import com.mannschaft.app.cms.service.UserBlogSettingsService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -40,11 +37,11 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 
 /**
- * 個人ブログコントローラー。個人ブログ記事CRUD・共有・セルフレビュー設定APIを提供する。
+ * 個人ブログコントローラー。個人ブログ記事CRUD・セルフレビュー設定APIを提供する。
  */
 @RestController
 @RequestMapping("/api/v1/users")
-@Tag(name = "個人ブログ", description = "F06.1 個人ブログ記事CRUD・共有・セルフレビュー設定")
+@Tag(name = "個人ブログ", description = "F06.1 個人ブログ記事CRUD・セルフレビュー設定")
 @RequiredArgsConstructor
 public class PersonalBlogController {
 
@@ -54,8 +51,8 @@ public class PersonalBlogController {
     private final BlogReactionService reactionService;
     /** 記事応答のスコープ slug の付与。BlogPostService の取引の外で他ドメインの slug を引く（D-3T）。 */
     private final BlogPostScopeSlugResolver scopeSlugResolver;
-    /** 共有先（チーム・組織）の存在と作者の所属の門。BlogPostShareService の取引の外で他ドメインを引く（D-3T）。 */
-    private final BlogShareTargetGuard shareTargetGuard;
+    /** 個人ブログの持ち主の実在確認（CMP-261218-1621。BlogPostService の取引の外で auth を引く・D-3T）。 */
+    private final com.mannschaft.app.cms.service.BlogScopeAccessGuard scopeAccessGuard;
 
 
     /**
@@ -68,6 +65,8 @@ public class PersonalBlogController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
+        // 退会者（users 行なし・論理削除済み・ID 0）と不存在ユーザーは同一の 404（CMP-261218-1621 裁可 3）
+        scopeAccessGuard.assertPersonalBlogOwnerExists(userId);
         Page<BlogPostResponse> result = postService.listByUser(userId, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -83,6 +82,8 @@ public class PersonalBlogController {
     public ResponseEntity<ApiResponse<BlogPostResponse>> getUserPost(
             @PathVariable Long userId,
             @PathVariable String slug) {
+        // 退会者（users 行なし・論理削除済み・ID 0）と不存在ユーザーは同一の 404（CMP-261218-1621 裁可 3）
+        scopeAccessGuard.assertPersonalBlogOwnerExists(userId);
         BlogPostResponse response = postService.getBySlug(null, null, userId, slug);
         // リアクション情報（みたよ！）を付与する
         Long currentUserId = SecurityUtils.getCurrentUserIdOrNull();
@@ -175,37 +176,6 @@ public class PersonalBlogController {
                 SupportAccessContextHolder.isActive())
                 .orElseGet(() -> postService.changeStatus(id, actor, request));
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
-    }
-
-    /**
-     * 個人ブログ記事をチーム/組織に共有する（実名記事のみ）。
-     */
-    @PostMapping("/me/blog/posts/{id}/share")
-    @Operation(summary = "個人ブログ記事共有")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "共有成功")
-    @AuthorizedInService // BlogShareTargetGuard が共有先の存在と作者の所属（MEMBER 以上）を、BlogPostShareService#sharePost が個人記事であること（チーム・組織記事は不存在と同一の404 CMS_001。CMP-261202-1740）と書込の門（BlogPostViewAccessGuard#assertWritableOrHide）が投稿者本人のみ（個人記事にスコープADMINは無い）を検証する（閲覧不可は不存在と同一の404）
-    public ResponseEntity<ApiResponse<SharePostResponse>> sharePost(
-            @PathVariable Long id,
-            @Valid @RequestBody SharePostRequest request) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        // 共有先が実在し作者が正式メンバー以上で所属することを、記事の門より先に確かめる（CMP-261202-1737）。
-        shareTargetGuard.assertShareable(userId, request.getTeamId(), request.getOrganizationId());
-        SharePostResponse response = postService.sharePost(id, userId, request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
-    }
-
-    /**
-     * 共有を取り消す。
-     */
-    @DeleteMapping("/me/blog/posts/{id}/shares/{shareId}")
-    @Operation(summary = "共有取消")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "取消成功")
-    @AuthorizedInService // BlogPostShareService#revokeShare の書込の門（BlogPostViewAccessGuard#assertWritableOrHide）で書込可を検証する（個人記事は投稿者本人、チーム・組織の記事はスコープ ADMIN・MANAGE_CONTENT を持つ DEPUTY_ADMIN。閲覧不可は不存在と同一の404）
-    public ResponseEntity<Void> revokeShare(
-            @PathVariable Long id,
-            @PathVariable Long shareId) {
-        postService.revokeShare(id, shareId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.noContent().build();
     }
 
     /**

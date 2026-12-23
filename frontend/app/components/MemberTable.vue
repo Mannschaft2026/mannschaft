@@ -132,6 +132,9 @@ const selectedReturnStayPlan = ref<TeamReturnStayPlan | null>(null)
 const returnStayDetailVisible = ref(false)
 const returnStayDetailFocus = ref<HTMLButtonElement | null>(null)
 let returnStayRequestSequence = 0
+// 帰省は範囲外（先行リリース A4-5 T5）。閉鎖・未取得・取得失敗（fail-closed）では列を描かず、一括取得も呼ばない。
+// 開放が確定したら（取得済みのメンバーに対して）取り直し、閉鎖になったら旧結果を捨てる。
+const scopeOpen = useExtendedScopeOpen()
 let memberRequestSequence = 0
 let memberController: AbortController | null = null
 function openReturnStayDetail(plan: TeamReturnStayPlan) {
@@ -149,7 +152,7 @@ function returnStayLocation(plan: TeamReturnStayPlan): string {
 }
 async function loadReturnStayPlans() {
   const sequence = ++returnStayRequestSequence
-  if (props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
+  if (!scopeOpen.value || props.scopeType !== 'team' || members.value.length === 0) { returnStayPlans.value = new Map(); returnStayLoadError.value = false; returnStayLoading.value = false; return }
   returnStayLoadError.value = false
   returnStayLoading.value = true
   try {
@@ -232,7 +235,7 @@ async function onChangeRole(userId: number, roleId: number) {
       method: 'PATCH',
       body: { roleId },
     })
-    notification.success('ロールを変更しました')
+    notification.success(t('member.roleChanged'))
     await loadMembers()
     await awaitLatestMembersLoad()
     emit('roleChanged')
@@ -241,7 +244,7 @@ async function onChangeRole(userId: number, roleId: number) {
     // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
-    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : 'ロール変更に失敗しました')
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : t('member.roleChangeFailed'))
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -250,17 +253,17 @@ async function onChangeRole(userId: number, roleId: number) {
 
 async function onRemoveMember(userId: number, displayName: string) {
   if (removingMemberId.value !== null) return
-  if (!confirm(`${displayName} をメンバーから除外しますか？`)) return
+  if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
   removingMemberId.value = userId
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}`, { method: 'DELETE' })
-    notification.success('メンバーを除外しました')
+    notification.success(t('member.removed'))
     await loadMembers()
     emit('memberRemoved')
   }
   catch {
-    notification.error('メンバー除外に失敗しました')
+    notification.error(t('member.removeFailed'))
   }
   finally {
     removingMemberId.value = null
@@ -310,6 +313,11 @@ watch(
   () => [props.scopeType, props.scopeId],
   () => loadMembers(),
 )
+watch(scopeOpen, (open) => {
+  // 閉鎖になったら、開いている詳細ダイアログも選択済みの予定も捨てる（列の外のダイアログが帰省先・期間を出し続けない）
+  if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
+  void loadReturnStayPlans()
+})
 onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
@@ -327,7 +335,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     data-key="userId"
     @page="onPage"
   >
-    <Column header="メンバー" field="displayName">
+    <Column :header="$t('member.columns.name')" field="displayName">
       <template #body="{ data }">
         <div class="flex items-center gap-3">
           <Avatar
@@ -344,7 +352,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column header="ロール" field="roleName" style="width: 160px">
+    <Column :header="$t('member.columns.role')" field="roleName" style="min-width: 160px">
       <template #body="{ data }">
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
@@ -366,7 +374,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column :header="t('schedule.memberColor.column')" style="width: 170px">
+    <Column :header="t('schedule.memberColor.column')" header-class="whitespace-nowrap" style="min-width: 170px">
       <template #body="{ data }">
         <div class="flex items-center gap-2">
           <span
@@ -398,12 +406,12 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column header="参加日" field="joinedAt" style="width: 120px">
+    <Column :header="$t('member.columns.joinedAt')" field="joinedAt" style="min-width: 120px">
       <template #body="{ data }">
         {{ formatMemberDate(data.joinedAt) }}
       </template>
     </Column>
-    <Column v-if="scopeType === 'team'" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
+    <Column v-if="scopeType === 'team' && scopeOpen" :header="$t('returnStayPlan.memberPill.title')" style="min-width: 180px">
       <template #body="{ data }">
         <div v-if="returnStayLoading" class="text-xs text-surface-400">{{ $t('button.loading') }}</div>
         <div v-else-if="returnStayLoadError" class="flex items-center gap-1 text-xs text-surface-400">
@@ -417,7 +425,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         </div>
       </template>
     </Column>
-    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" header="操作" style="width: 140px">
+    <Column v-if="canChangeRole || canRemove || canAssignPermissionGroups" :header="$t('member.columns.actions')" style="min-width: 140px">
       <template #body="{ data }">
         <div class="flex gap-1">
           <Button
@@ -438,7 +446,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             text
             rounded
             size="small"
-            :aria-label="`${data.displayName}をメンバーから除外`"
+            :aria-label="$t('member.removeAria', { name: data.displayName })"
             :data-testid="`member-remove-${data.userId}`"
             :disabled="removingMemberId !== null"
             :loading="removingMemberId === data.userId"
@@ -449,7 +457,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
     </Column>
     <template #empty>
       <div class="p-4 text-center text-surface-500">
-        メンバーはまだいません
+        {{ $t('member.empty') }}
       </div>
     </template>
   </DataTable>

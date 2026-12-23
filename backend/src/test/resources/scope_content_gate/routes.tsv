@@ -42,6 +42,7 @@ R-aud-16	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#list
 R-aud-17	AUD	listActiveMemberIds	com.mannschaft.app.corkboard.ws.CorkboardStompAccess#filterPermitted	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-aud-18	AUD	findUserIdsByScope	com.mannschaft.app.role.service.RoleService#restrictToTeamContentAudience	宛先	PR-N	TeamContentAudienceEquivalenceIT	移行済み
 R-aud-19	AUD	listActiveMemberIds	com.mannschaft.app.common.ScopeContentAccessGate#listActiveTeamStaffIds	対象外	PR-N	TeamContentAudienceCoverageTest	移行済み
+R-aud-20	AUD	listActiveMemberIds	com.mannschaft.app.common.ScopeContentAccessGate#filterOrganizationMembersWithoutExemption	対象外	PR-N	TeamContentAudienceCoverageTest	移行済み
 R-auth-1	HTTP	GET /api/v1/teams/{teamId}/audit-logs	com.mannschaft.app.auth.controller.AuditLogScopeController#getTeamAuditLogs	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-billing-1	HTTP	GET /api/v1/teams/{teamId}/entitlements	com.mannschaft.app.billing.api.BillingEntitlementSummaryController#team	対象外	PR-Z4	BillingApiRuntimeAuthorizationTest	移行済み
 R-billing-2	HTTP	GET /api/v1/system-admin/billing/teams/{teamId}/parent-organizations	com.mannschaft.app.billing.api.SystemAdminBillingController#teamParentOrganizations	対象外	PR-Z4	BillingAuthorizationAnnotationTest	移行済み
@@ -72,7 +73,7 @@ R-chart-11	HTTP	GET /api/v1/teams/{teamId}/charts/staff-candidates	com.mannschaf
 R-circulation-1	HTTP	GET /api/v1/teams/{teamId}/circulations/{documentId}	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getDocument	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-2	HTTP	GET /api/v1/teams/{teamId}/circulations/stats	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#getStats	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-circulation-3	HTTP	GET /api/v1/teams/{teamId}/circulations	com.mannschaft.app.circulation.controller.TeamCirculationDocumentController#listDocuments	門	PR-D3	CirculationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-cms-1	HTTP	GET /api/v1/teams/{teamId}/blog/settings	com.mannschaft.app.cms.controller.BlogScopeSettingsController#getTeamBlogSettings	対象外	PR-Z4	BlogScopeSettingsAccessGuardTest	移行済み
+R-cms-1	HTTP	GET /api/v1/teams/{teamId}/blog/settings	com.mannschaft.app.cms.controller.BlogScopeSettingsController#getTeamBlogSettings	門	PR-ALIC-BE	AlicizationBeScopeContentAccessMatrixIT	移行済み
 R-contact-1	HTTP	GET /api/v1/teams/{teamId}/members/contactable	com.mannschaft.app.contact.controller.ContactableMemberController#getTeamContactableMembers	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-corkboard-1	HTTP	GET /api/v1/teams/{teamId}/corkboards/{id}	com.mannschaft.app.corkboard.controller.TeamCorkboardController#getBoard	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
 R-corkboard-2	HTTP	GET /api/v1/teams/{teamId}/corkboards	com.mannschaft.app.corkboard.controller.TeamCorkboardController#listBoards	門	PR-D4	CorkboardScopeContentAccessMatrixIT	移行済み
@@ -147,7 +148,7 @@ R-gamification-6	HTTP	GET /api/v1/teams/{teamId}/gamification/points/me	com.mann
 R-gamification-7	HTTP	GET /api/v1/teams/{teamId}/gamification/point-rules	com.mannschaft.app.gamification.controller.GamificationPointRuleController#list	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
 R-gamification-8	HTTP	GET /api/v1/teams/{teamId}/gamification/rankings	com.mannschaft.app.gamification.controller.GamificationRankingController#getRanking	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
 R-gamification-9	HTTP	GET /api/v1/teams/{teamId}/gamification/settings/me	com.mannschaft.app.gamification.controller.GamificationSettingController#getMySetting	門	PR-W6	GamificationScopeContentAccessMatrixIT	移行済み
-R-joinrequest-1	HTTP	GET /api/v1/teams/{teamId}/join-requests	com.mannschaft.app.joinrequest.controller.JoinRequestController#listForTeam	対象外	PR-Z4	JoinRequestReviewerScopeContractIT	移行済み
+R-joinrequest-1	HTTP	GET /api/v1/teams/{teamId}/join-requests	com.mannschaft.app.joinrequest.controller.JoinRequestController#listForTeam	門	PR-ALIC-BE	AlicizationBeScopeContentAccessMatrixIT	移行済み
 R-joinrequest-2	HTTP	GET /api/v1/teams/{teamId}/join-requests/me	com.mannschaft.app.joinrequest.controller.JoinRequestController#listMineForTeam	対象外	PR-Z4	JoinRequestScopeContractIT	移行済み
 R-knowledgebase-1	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/favorites	com.mannschaft.app.knowledgebase.controller.KbFavoriteController#getFavorites	門	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-knowledgebase-2	HTTP	GET /api/v1/teams/{teamId}/knowledge-base/pages/{pageId}	com.mannschaft.app.knowledgebase.controller.KbPageController#getPage	門	PR-D3	KnowledgebaseScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -205,8 +206,8 @@ R-notification-4	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications	com.m
 R-notification-5	HTTP	GET /api/v1/teams/{teamId}/confirmable-notification-settings	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationSettingsController#getSettings	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-6	HTTP	GET /api/v1/teams/{teamId}/confirmable-notification-templates	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController#list	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-notification-7	HTTP	GET /api/v1/teams/{teamId}/confirmable-recipient-groups	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController#list	門	PR-W7	NotificationScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
-R-notification-8	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#get	対象外	PR-W7	NotificationScopeContentAccessMatrixIT#下書きは本人分だけで門の対象外	移行済み
-R-notification-9	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#list	対象外	PR-W7	NotificationScopeContentAccessMatrixIT#下書きは本人分だけで門の対象外	移行済み
+R-notification-8	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts/{draftId}	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#get	門	PR-ALIC2	NotificationScopeContentAccessMatrixIT	移行済み
+R-notification-9	HTTP	GET /api/v1/teams/{teamId}/confirmable-notifications/drafts	com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationDraftController#list	門	PR-ALIC2	NotificationScopeContentAccessMatrixIT	移行済み
 R-onboarding-1	HTTP	GET /api/v1/teams/{teamId}/onboarding/progresses	com.mannschaft.app.onboarding.controller.TeamOnboardingProgressController#list	門	PR-Z2	OnboardingScopeContentAccessMatrixIT	移行済み
 R-onboarding-2	HTTP	GET /api/v1/teams/{teamId}/onboarding/templates	com.mannschaft.app.onboarding.controller.TeamOnboardingTemplateController#list	門	PR-Z2	OnboardingScopeContentAccessMatrixIT	移行済み
 R-parking-1	HTTP	GET /api/v1/teams/{teamId}/parking/applications	com.mannschaft.app.parking.controller.TeamParkingApplicationController#list	門	PR-W1	ParkingScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
@@ -375,8 +376,8 @@ R-resident-6	HTTP	GET /api/v1/teams/{teamId}/dwelling-units/{unitId}/residents	c
 R-resident-7	HTTP	GET /api/v1/teams/{teamId}/residents/{residentId}/documents	com.mannschaft.app.resident.controller.TeamResidentDocumentController#list	門	PR-W1	ResidentScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-returnstayplan-1	HTTP	GET /api/v1/teams/{slug}/members/{memberId}/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMember	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
 R-returnstayplan-2	HTTP	GET /api/v1/teams/{slug}/members/return-stay-plans	com.mannschaft.app.returnstayplan.controller.ReturnStayPlanTeamController#listForMembers	門	PR-Z4	ClosingZ4ScopeContentAccessMatrixIT	移行済み
-R-role-1	HTTP	GET /api/v1/teams/{slug}/transfer-ownership-offers/pending	com.mannschaft.app.role.controller.OwnershipTransferOfferController#listPendingTeamOffers	対象外	PR-Z4	OwnershipTransferOfferScopeContractIT	移行済み
-R-role-2	HTTP	GET /api/v1/teams/{slug}/invite-reissue-requests	com.mannschaft.app.role.controller.InviteReissueRequestController#listForTeam	対象外	PR-Z4	InviteReissueRequestContractIT	移行済み
+R-role-1	HTTP	GET /api/v1/teams/{slug}/transfer-ownership-offers/pending	com.mannschaft.app.role.controller.OwnershipTransferOfferController#listPendingTeamOffers	門	PR-ALIC-BE	AlicizationBeScopeContentAccessMatrixIT	移行済み
+R-role-2	HTTP	GET /api/v1/teams/{slug}/invite-reissue-requests	com.mannschaft.app.role.controller.InviteReissueRequestController#listForTeam	門	PR-ALIC-BE	AlicizationBeScopeContentAccessMatrixIT	移行済み
 R-schedule-1	HTTP	GET /api/v1/teams/{teamId}/attendance-stats/export	com.mannschaft.app.schedule.controller.ScheduleCommonController#exportTeamAttendanceStats	門	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-2	HTTP	GET /api/v1/teams/{teamId}/attendance-stats	com.mannschaft.app.schedule.controller.ScheduleCommonController#getTeamAttendanceStats	門	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-3	HTTP	GET /api/v1/teams/{teamId}/schedule-invitations	com.mannschaft.app.schedule.controller.ScheduleInvitationController#listTeamInvitations	門	PR-D2	ScheduleScopeContentAccessMatrixIT#受信招待一覧は上限を越える在籍者に返さない	移行済み
@@ -391,7 +392,7 @@ R-schedule-11	HTTP	GET /api/v1/teams/{teamPublicId}/schedules/{scheduleId}/activ
 R-schedule-12	HTTP	GET /api/v1/teams/{teamPublicId}/schedules	com.mannschaft.app.schedule.controller.TeamScheduleController#listSchedules	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT#予定一覧は上限を越える閲覧者に1件も返さない	移行済み
 R-schedule-13	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps/{keepId}	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#get	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
 R-schedule-14	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps/by-schedule/{scheduleId}	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#getByConvertedSchedule	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
-R-schedule-15	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#list	Resolver	PR-D2	ScheduleScopeContentAccessMatrixIT	移行済み
+R-schedule-15	HTTP	GET /api/v1/teams/{teamPublicId}/schedule-keeps	com.mannschaft.app.schedule.controller.TeamScheduleKeepController#list	門	PR-ALIC-BE	ScheduleScopeContentAccessMatrixIT	移行済み
 R-school-1	HTTP	GET /api/v1/teams/{teamId}/attendance/requirements/evaluations/{evaluationId}/disclosure-history	com.mannschaft.app.school.controller.AttendanceDisclosureController#getDisclosureHistory	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-school-2	HTTP	GET /api/v1/teams/{teamId}/attendance/locations	com.mannschaft.app.school.controller.AttendanceLocationController#getTeamLocations	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-school-3	HTTP	GET /api/v1/teams/{teamId}/attendance/permissions	com.mannschaft.app.school.controller.AttendancePermissionController#getPermissions	門	PR-W3	SchoolScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み

@@ -5,6 +5,7 @@ import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -561,4 +562,15 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
             @Param("villageId") UUID villageId,
             @Param("fromInclusive") java.time.LocalDateTime fromInclusive,
             @Param("toExclusive") java.time.LocalDateTime toExclusive);
+
+    /**
+     * 退会30日後の強匿名化: 本人の投稿の本名スナップショットを固定文字列へ上書きする（論理削除行も対象）。
+     * ネイティブクエリで @SQLRestriction を回避し、updated_at は変えない。作者 ID は孤児 ID のまま残す。
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE timeline_posts SET author_real_name_snapshot = :label, updated_at = updated_at "
+            + "WHERE user_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
+    int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("label") String label);
 }

@@ -402,6 +402,12 @@ com.mannschaft.app.cms.PostStatus#REJECTED
 com.mannschaft.app.cms.PostStatus#UNPUBLISHED
 com.mannschaft.app.cms.PostType#ANNOUNCEMENT
 com.mannschaft.app.cms.PostType#BLOG
+# CMP-261207-0834 PublicationRequestStatus初回5定数: 新設表 blog_post_publication_requests.status のみ（V301）。旧mainのEntityは表を写像せず読取経路なし。本番未構築のため第1段階・第2段階の展開記録は初回本番展開の手順へ委ねる。配布済みの証明ではない。
+com.mannschaft.app.cms.PublicationRequestStatus#APPROVED
+com.mannschaft.app.cms.PublicationRequestStatus#CANCELLED
+com.mannschaft.app.cms.PublicationRequestStatus#PENDING
+com.mannschaft.app.cms.PublicationRequestStatus#REJECTED
+com.mannschaft.app.cms.PublicationRequestStatus#WITHDRAWN
 com.mannschaft.app.cms.Visibility#ADMINS_AND_ABOVE
 com.mannschaft.app.cms.Visibility#CUSTOM
 com.mannschaft.app.cms.Visibility#CUSTOM_TEMPLATE
@@ -2296,3 +2302,17 @@ com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#CONFIRMED
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#PENDING
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REGISTERING
 com.mannschaft.app.notification.credit.entity.SavedCardLifecycle$State#REVOKED
+# CMP-261215-0852: 読取り互換先行。新表2件のみで書込みは後続配備。配布済みの証明ではない。
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#FAILED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#RESERVED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SENDING
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUBMITTED
+com.mannschaft.app.payment.entity.MemberRefundAttemptEntity$Status#SUCCEEDED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#READY
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REFUND_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_DISPATCHED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$PayerDispatchStage#REVERSAL_VERIFIED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#COMPLETED
+com.mannschaft.app.payment.escrow.EscrowRefundAttempt$Status#RESERVED
+com.mannschaft.app.payment.escrow.FeeBearer#PAYEE
+com.mannschaft.app.payment.escrow.FeeBearer#PAYER

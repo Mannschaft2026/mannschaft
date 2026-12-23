@@ -26,7 +26,8 @@ public class EffortTemplateSettingsService {
 
     /** 現在の指標設定を返す（activity の現定義へ同期した現行 revision）。 */
     public EffortTemplateSettingsResponse get(Long userId, Long teamId, Long templateId) {
-        teamAccess.requireTemplateManager(userId, teamId);
+        // CMP-261124-0159 PR-ALIC-BE: 読み取りは親チーム上限を AND（ロールだけ残った元管理者は部外者と同じ 403）
+        teamAccess.requireTemplateManagerForRead(userId, teamId);
         EffortTeamDefinitionTxService.Current current = teamDefinitions.sync(teamId, templateId);
         return new EffortTemplateSettingsResponse(current.version(), current.snapshot());
     }

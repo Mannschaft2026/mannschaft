@@ -16,7 +16,7 @@ const { team, state, error, load } = useTeamAccessGate(teamSlug)
 
 <template>
   <div>
-    <div class="mb-4"><PageHeader title="ファイル共有" /></div>
+    <div class="mb-4"><PageHeader :title="$t('file_sharing.teamPageTitle')" /></div>
     <template v-if="state === 'ok' && team && team.numericId != null">
       <!--
         scope-id には**数値 ID の string 表現**を渡す（slug では 404 になる）。

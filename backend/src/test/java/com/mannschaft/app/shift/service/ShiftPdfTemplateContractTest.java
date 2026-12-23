@@ -38,6 +38,7 @@ class ShiftPdfTemplateContractTest {
     private static final Long USER_ID = 7L;
 
     private ShiftPdfService service;
+    private ShiftPdfService.TeamPdfNames names;
 
     @BeforeEach
     void setUp() {
@@ -75,6 +76,8 @@ class ShiftPdfTemplateContractTest {
         when(scheduleService.getSchedule(SCHEDULE_ID, true)).thenReturn(schedule);
         when(slotService.listSlots(SCHEDULE_ID, true)).thenReturn(List.of(slot));
 
+        names = new ShiftPdfService.TeamPdfNames(java.util.Map.of(1L, "青葉クラブ"),
+                java.util.Map.of(USER_ID, "山田 太郎", 8L, "鈴木 花子"));
         service = new ShiftPdfService(scheduleService, slotService, new PdfGeneratorService(engine, fontConfig));
     }
 
@@ -91,7 +94,7 @@ class ShiftPdfTemplateContractTest {
     @Test
     @DisplayName("チーム全体表: タイトル・期間・枠の日付/時刻/ポジション名/必要人数が PDF に出る")
     void teamPdfContainsNestedDtoValues() throws Exception {
-        String text = extractText(service.generateTeamPdf(SCHEDULE_ID, USER_ID, true));
+        String text = extractText(service.generateTeamPdf(service.loadTeamPdfSource(SCHEDULE_ID, true), names, USER_ID));
 
         assertThat(text)
                 .contains("十月前半シフト")
@@ -102,7 +105,7 @@ class ShiftPdfTemplateContractTest {
                 .contains("17:45")
                 .contains("レジ担当");
         // 枠の行は「日付 開始 終了 ポジション名 必要人数 メンバー」の並び。日付・時刻と衝突しない必要人数(6)を行単位で検証する
-        assertThat(normalize(text)).contains("2026-10-03 09:30 17:45 レジ担当 6 7, 8");
+        assertThat(normalize(text)).contains("2026-10-03 09:30 17:45 レジ担当 6 山田 太郎, 鈴木 花子");
     }
 
     @Test

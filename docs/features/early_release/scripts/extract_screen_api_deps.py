@@ -27,6 +27,7 @@ BE の Controller（@RequestMapping 系の連結）→ パッケージ（範囲�
 - composable は関数単位で絞る（画面側が名前を使った関数と、その関数が同じファイル内で呼ぶ関数だけを数える）。
   名前の衝突（list・create 等）で過大に拾うことはあるが、取りこぼしよりは安全側に倒す。
 - 先頭が未解決の変数（`${base}/x` で base がファイル内の文字列で解けないもの）は数えず、件数だけ出す。
+- HTTP メソッドは呼び出しの引数の中だけで決める（陣 A4-5 T1。以前は URL の後ろ 300 文字を見て次の関数のメソッドを拾っていた）。
 """
 import os
 import re
@@ -142,6 +143,70 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中は公開イベントのタブを出さず取得しない（public-pages-closure.spec.ts）",
     ("pages/public/organizations/[slug]/index.vue", "GET", "/api/v1/public/organizations/{slug}/faqs"):
         "閉鎖中は FAQ 節と FAQPage JSON-LD を出さず取得しない（public-pages-closure.spec.ts）",
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。チームのお知らせ画面は閉鎖中に枠もスケルトンも出さず取得しない。
+    ("pages/teams/[slug]/announcements.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠もスケルトンも出さず取得しない（announcements.spotlightClosure.spec.ts）",
+    # 求人のチェックイン待ち行列は範囲外（陣 A4-5 T8）。プラグインは閉鎖中（未取得・取得失敗を含む）に起動時・再接続時・
+    # 開放確定時のどの経路でも送らず、開放が確定したらオンラインのときだけ再送する。
+    ("plugins/jobCheckInOnlineFlush.client.ts", "POST", "/api/v1/jobs/check-ins"):
+        "閉鎖中は求人チェックインの待ち行列を送らず保持する（tests/unit/plugins/jobCheckInOnlineFlush.spec.ts）",
+    ("pages/settings/seals.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
+}
+# 範囲内画面から部品・composable を経て「閉鎖キーが開いているときだけ」呼ぶ API（陣 A4-5 T1 で新設。Codex P2-7）。
+# (閉鎖判定を持つ部品・composable の FE 相対パス, メソッド, BE のパス): 理由。CLOSURE_GUARDED_CALLS が画面単位なのに対し、
+# こちらは**呼び出し経路単位**で外す: 画面からその部品を切った経路でもなお API に届く画面（判定の無い経路が残る画面）では外さない。
+# 部品は閉鎖判定（下の印）を使っていなければならない（使っていなければ抽出を止める）。どの画面の経路も外さなくなった行
+# （陳腐化）も抽出を止める。閉鎖中に呼ばないことは部品の vitest が固める。各陣（A4-5 の T2〜T9）が部品を直すときに足す。
+CLOSURE_GUARDED_SOURCES = {
+    # 広告枠 Spotlight は範囲外（陣 A4-5 T2）。ダッシュボードの 2 部品は閉鎖中（未取得・取得失敗を含む）に枠を描かず取得しない。
+    ("components/ScopeDashboard.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（ScopeDashboard.spotlightClosure.spec.ts）",
+    ("components/dashboard/DashboardPersonalPanel.vue", "GET", "/api/v1/spotlight/content"):
+        "閉鎖中は広告枠を描かず取得しない（DashboardPersonalPanel.spotlightClosure.spec.ts）",
+    # 広告のケバブ（広告主の非表示）は閉鎖中は出さず、広告設定を取得・更新しない（Q4。SpotlightSlot.closure.spec.ts）。
+    ("components/spotlight/SpotlightSlot.vue", "GET", "/api/v1/me/ad-preferences"):
+        "閉鎖中は広告主の非表示メニューを出さず広告設定を取得しない（SpotlightSlot.closure.spec.ts）",
+    # お気に入りは範囲外（陣 A4-5 T3）。トグルボタンは閉鎖中（未取得・取得失敗を含む）に描かず、状態取得・登録・解除を呼ばない。
+    ("components/favorites/FavoriteToggleButton.vue", "GET", "/api/v1/me/favorites/check"):
+        "閉鎖中はお気に入りボタンを描かず状態を取得しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "POST", "/api/v1/me/favorites"):
+        "閉鎖中はお気に入りボタンを描かず登録しない（FavoriteToggleButton.closure.spec.ts）",
+    ("components/favorites/FavoriteToggleButton.vue", "DELETE", "/api/v1/me/favorites/{favoriteId}"):
+        "閉鎖中はお気に入りボタンを描かず解除しない（FavoriteToggleButton.closure.spec.ts）",
+    # LINE 連携は範囲外機能（陣 A4-5 T4）。account.vue・linked-accounts.vue は composable 経由で LINE の状態取得・解除を呼ぶが、
+    # 閉鎖中（未取得・取得失敗を含む）は呼ばない。OAuth の取得・解除は範囲内で、LINE とは独立に呼ぶ。
+    ("composables/useAccountLinkedAccounts.ts", "GET", "/api/v1/users/me/line/status"):
+        "閉鎖中は LINE の状態を取得しない（useAccountLinkedAccounts.closure.spec.ts）",
+    ("composables/useAccountLinkedAccounts.ts", "DELETE", "/api/v1/users/me/line/link"):
+        "閉鎖中は LINE の連携を解除しない（useAccountLinkedAccounts.closure.spec.ts）",
+    # 連携節は emit 名 `unlinkLine` が API 関数名と衝突して account.vue から DELETE に届くと数えられる（名前の衝突）。節自体は API を呼ばず、
+    # 閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）。
+    ("components/settings/SettingsLinkedAccountsSection.vue", "DELETE", "/api/v1/users/me/line/link"):
+        "名前の衝突（emit 名）。閉鎖中は LINE の節を描かない（SettingsLinkedAccountsSection.closure.spec.ts）",
+    # 帰省は範囲外（陣 A4-5 T5）。メンバー表は閉鎖中（未取得・取得失敗を含む）に帰省の列を描かず、一括取得を呼ばない。
+    ("components/MemberTable.vue", "GET", "/api/v1/teams/{slug}/members/return-stay-plans"):
+        "閉鎖中は帰省の列を描かず一括取得しない（MemberTable.closure.spec.ts）",
+    # 試合は範囲外（陣 A4-5 T6）。予定詳細の「この試合を記録」は閉鎖中（未取得・取得失敗を含む）に描かず、
+    # 組織解決・既存試合の照会（by-schedule）・作成（POST matches）を呼ばない（EventDetailPanel.matchClosure.spec.ts）。
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+        "閉鎖中は試合記録の UI を描かず既存試合を照会しない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
+        "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
+    # ロイヤルティは範囲外（陣 A4-5 T8）。SYSTEM_ADMIN 兼任の導線判定は、閉鎖中（未取得・取得失敗を含む）にチーム取得も
+    # カタログ取得も行わず、開放が確定したら取り直す。
+    ("composables/useLoyaltyStaffAccess.ts", "GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog"):
+        "閉鎖中はロイヤルティの導線判定でカタログを取得しない（useLoyaltyStaffAccess.closure.spec.ts）",
+    ("composables/useAccountSeals.ts", "GET", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 一覧と別に取り、閉鎖中・未取得・失敗は既定を取得しない（useAccountSeals.spec.ts・settings-seals-closure.spec.ts）",
+    ("composables/useAccountSeals.ts", "PUT", "/api/v1/users/{userId}/seals/scope-defaults"):
+        "陣 A4-5 T9: 既定の保存は閉鎖中は描かない「デフォルト設定」タブからだけ呼ぶ（settings-seals-closure.spec.ts）",
+    ("components/settings/SettingsSealSection.vue", "GET", "/api/v1/users/{userId}/stamps"):
+        "陣 A4-5 T9: 閉鎖中は押印履歴タブ（StampLog）を描かず取得しない（settings-seals-closure.spec.ts）",
 }
 CLOSURE_GUARD_MARKS = ("useExtendedScope(", "useExtendedScopeOpen(")
 CLOSURE_GUARD_MARK = " / ".join(CLOSURE_GUARD_MARKS)
@@ -178,6 +243,33 @@ EXPORT_RES = [
     re.compile(r"\bexport\s+(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)"),
 ]
 IMPORT_RE = re.compile(r"""import\s+(?:type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]""")
+IMPORT_CLAUSE_RE = re.compile(r"""import\s+(?P<type>type\s+)?(?:(?P<clause>[^'";]*?)\s+from\s+)?['"](?P<spec>[^'"]+)['"]""")
+
+
+def _is_type_only_import(m):
+    clause = m.group("clause")
+    if m.group("type"):
+        return True
+    if clause and "{" in clause:
+        head, _, rest = clause.partition("{")
+        members = [x.strip() for x in rest.rpartition("}")[0].split(",") if x.strip()]
+        return not head.strip().strip(",") and bool(members) and all(re.match(r"type\s", x) for x in members)
+    return False
+
+
+def value_import_specs(text):
+    """値の import の指定子（型だけの import は含めない。陣 A4-5 T5）。型だけの import は実行時に何も束縛せず、
+    その先のファイルへの到達を作らない: `import type ...`、および `import { type A, type B } from`（全指定子が type）。
+    副作用 import（`import 'x'`）は値として数える。"""
+    return [m.group("spec") for m in IMPORT_CLAUSE_RE.finditer(text) if not _is_type_only_import(m)]
+
+
+def strip_type_only_imports(text):
+    """型だけの import 文を取り除いた本文。.vue の識別子は素の本文から拾うので、型の import の指定子の文字列
+    （`~/composables/useXxxApi` の `useXxxApi` など）が識別子として到達を作らないようにする。"""
+    return IMPORT_CLAUSE_RE.sub(lambda m: " " if _is_type_only_import(m) else m.group(0), text)
+
+
 IDENT_RE = re.compile(r"[A-Za-z_$][\w$]*")
 TAG_RE = re.compile(r"<([A-Za-z][\w-]*)")
 CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\s*\(")
@@ -289,7 +381,14 @@ def expression_end(masked, start):
             depth -= 1
             if depth < 0:
                 return k
-        elif depth == 0 and ch in "\n;":
+        elif depth == 0 and ch == ";":
+            return k
+        elif depth == 0 and ch == "\n":
+            # 次の行が三項・メソッド連鎖・論理演算の続き（`? a` / `: b` / `.x` / `&&` / `||`）なら式は続く
+            # （`(o, t) => o === null\n ? `/api/v1/teams/..`\n : `/api/v1/organizations/..``。useMatchApi の base。陣 A4-5 T1）
+            nxt = masked[k + 1:k + 200].lstrip(" \t\r\n")
+            if nxt[:1] in ("?", ":", ".") or nxt[:2] in ("&&", "||"):
+                continue
             return k
     return len(masked)
 
@@ -307,14 +406,17 @@ def match_brace(masked, open_idx):
     return len(masked) - 1
 
 
-def functions(masked):
-    """名前付き関数の (name, start, end)。end は本体の閉じ括弧（式本体の矢印関数は行末）。"""
+def functions(masked, expr=None):
+    """名前付き関数の (name, start, end)。end は本体の閉じ括弧（式本体の矢印関数は行末）。
+    expr（集合）を渡すと、式本体の矢印関数の (name, start) をそこへ足す（三項式を返す基底パス関数の解決に使う）。"""
     fns = []
     seen = set()
-    for rx in FN_DEF_RES:
+    for i_rx, rx in enumerate(FN_DEF_RES):
         for m in rx.finditer(masked):
             name = m.group(1)
-            if name in KEYWORDS:
+            # get / set は getter・setter の構文と紛れるので外すが、`function get<T>(url)`・`const get = ...` の
+            # 明示の定義（先頭 3 つの規則）は関数として切り出す（useTeamLoyaltyApi のラッパー。陣 A4-5 T1）
+            if name in KEYWORDS and not (i_rx < 3 and name in ("get", "set")):
                 continue
             # 本体の始まり: シグネチャ直後の { か、=> の後
             k = m.end()
@@ -334,6 +436,8 @@ def functions(masked):
                     if key not in seen:
                         seen.add(key)
                         fns.append((name, m.start(), expression_end(masked, k3)))
+                        if expr is not None:
+                            expr.add(key)
                     continue
             else:
                 # 引数リストを飛ばして { / => を探す
@@ -369,6 +473,8 @@ def functions(masked):
                     if key not in seen:
                         seen.add(key)
                         fns.append((name, m.start(), -k2))
+                        if expr is not None:
+                            expr.add(key)
                     continue
                 body_open = k2
             end = match_brace(masked, body_open)
@@ -379,30 +485,56 @@ def functions(masked):
     return fns
 
 
-class Src:
-    """FE の 1 ファイル。"""
+def template_text(text):
+    """.vue のテンプレート部（最初の `<template` から最後の `</template>` まで）。無ければ空。
+    タグ名（自動 import のコンポーネント）はここからだけ拾う。`<script>` の型引数（`ref<EventDetail>()`）を
+    タグと誤認すると、使っていないコンポーネントの API まで画面から届くことになる（陣 A4-5 T1。calendar.vue）。"""
+    i = text.find("<template")
+    if i < 0:
+        return ""
+    j = text.rfind("</template>")
+    return text[i:j] if j > i else text[i:]
 
-    def __init__(self, path):
+
+class Src:
+    """FE の 1 ファイル。fe は rel の基準（既定は実リポジトリの FE）。text を渡すとファイルを読まない（試験用）。"""
+
+    def __init__(self, path, fe=None, text=None):
         self.path = path
-        self.rel = os.path.relpath(path, FE).replace(os.sep, "/")
-        text = rd(path)
+        self.rel = os.path.relpath(path, FE if fe is None else fe).replace(os.sep, "/")
+        text = rd(path) if text is None else text
         self.is_vue = path.endswith(".vue")
         self.text = text
         self.masked, self.lits = lex(text)
-        self.fns = [] if self.is_vue else functions(self.masked)
+        self.expr_fns = set()
+        self.fns = [] if self.is_vue else functions(self.masked, self.expr_fns)
         self.exports = set()
         for rx in EXPORT_RES:
             self.exports.update(rx.findall(self.masked))
-        self.imports = [m.group(1) for m in IMPORT_RE.finditer(text)]
+        self.imports = value_import_specs(text)
         # .vue はテンプレートの属性値（文字列）にも識別子が出るので素の本文から拾う
-        self.idents = set(IDENT_RE.findall(text if self.is_vue else self.masked))
-        self.tags = set(TAG_RE.findall(text)) if self.is_vue else set()
+        self.idents = set(IDENT_RE.findall(strip_type_only_imports(text) if self.is_vue else self.masked))
+        self.tags = set(TAG_RE.findall(template_text(text))) if self.is_vue else set()
         self.layout = None
         if self.is_vue:
             m = re.search(r"layout\s*:\s*['\"]([\w-]+)['\"]", text)
             self.layout = m.group(1) if m else None
-        self.api_calls = []  # (owner or None, normalized path, method or None)
+        self.api_calls = []  # (owner or None, normalized path, method or None, hits)
+        self.unresolved = 0
         self._fn_ids = {}
+        self._wrapper = {}
+
+    @classmethod
+    def from_text(cls, text, rel):
+        """本文から作る（試験用。rel は FE からの相対パス）。"""
+        return cls(os.path.join(FE, rel), text=text)
+
+    def owner_span(self, pos):
+        best = None
+        for name, s, e in self.fns:
+            if s <= pos <= e and (best is None or (e - s) < (best[2] - best[1])):
+                best = (name, s, e)
+        return best
 
     def owner_of(self, pos):
         best = None
@@ -410,6 +542,29 @@ class Src:
             if s <= pos <= e and (best is None or (e - s) < (best[2] - best[1])):
                 best = (name, s, e)
         return best[0] if best else None
+
+    def wrapper_method(self, name):
+        """同じファイルの関数 name が、引数の URL をそのまま API 呼び出しに渡すラッパー（`get<T>(url)` 等）なら、
+        その呼び出しのメソッド。ラッパーでない・メソッドが一つに決まらなければ None。"""
+        if name not in self._wrapper:
+            self._wrapper[name] = None  # 再帰の止め
+            self._wrapper[name] = self._wrapper_method(name)
+        return self._wrapper[name]
+
+    def _wrapper_method(self, name):
+        found = set()
+        for n, s, e in self.fns:
+            if n != name:
+                continue
+            sig_end = self.masked.find("(", s)
+            params = self.masked[sig_end:self.masked.find(")", sig_end) + 1] if sig_end >= 0 else ""
+            for m in WRAPPED_CALL_RE.finditer(self.masked, s, e + 1):
+                if m.group(1) in KEYWORDS or not re.search(r"\b%s\b" % re.escape(m.group(2)), params):
+                    continue
+                if m.group(1) == name:
+                    continue
+                found.add(call_method(self, m.end(1) + self.masked[m.end(1):m.end()].index("(")))
+        return found.pop() if len(found) == 1 else None
 
     def fn_idents(self, name):
         if name not in self._fn_ids:
@@ -442,10 +597,106 @@ class Src:
 
 API_PREFIX = "/api/v1/"
 METHOD_RE = re.compile(r"method\s*:\s*['\"`](GET|POST|PUT|PATCH|DELETE)['\"`]", re.I)
+# 第 1 引数の URL だけで呼ぶと GET になる呼び出し（useApi の api・$fetch など）
+API_CALLEES = {"api", "$fetch", "fetch", "apiFetch", "useFetch", "useLazyFetch", "request"}
+# ラッパー関数の本体で、引数の識別子を第 1 引数にして API を呼ぶ形（`api<{ data: T }>(url, ...)`）
+# 型引数（入れ子 2 段まで。`<` と `>` の釣り合いを取り、`Promise<X> { ... api<Y>(` のように型と呼び出しを跨がない）
+TYPE_ARGS = r"<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>"
+BOUND_ARG_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:%s)?\(\s*([A-Za-z_$][\w$]*)" % TYPE_ARGS)
+WRAPPED_CALL_RE = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:%s)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]" % TYPE_ARGS)
 
 
-def literal_bases(src):
-    """ファイル内で名前に束縛された API パスの文字列（const X = '/api/v1/..'、関数 X が返す '/api/v1/..'）。"""
+def match_paren(masked, open_idx):
+    depth = 0
+    for k in range(open_idx, len(masked)):
+        ch = masked[k]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return k
+    return len(masked) - 1
+
+
+def callee_of(masked, open_idx):
+    """呼び出しの開き括弧の直前の関数名（型引数 `<...>` は飛ばす）。名前でなければ None。"""
+    j = open_idx - 1
+    while j >= 0 and masked[j] in " \t\r\n":
+        j -= 1
+    if j >= 0 and masked[j] == ">":
+        depth = 0
+        while j >= 0:
+            if masked[j] == ">":
+                depth += 1
+            elif masked[j] == "<":
+                depth -= 1
+                if depth == 0:
+                    break
+            j -= 1
+        j -= 1
+        while j >= 0 and masked[j] in " \t\r\n":
+            j -= 1
+    e = j + 1
+    while j >= 0 and (masked[j].isalnum() or masked[j] in "_$"):
+        j -= 1
+    name = masked[j + 1:e]
+    return name if IDENT_RE.fullmatch(name or "-") else None
+
+
+def literal_call(src, st):
+    """文字列リテラル（開始位置 st）が呼び出しの第 1 引数なら、その呼び出しの開き括弧の位置。違えば None。"""
+    k = st - 1
+    while k >= 0 and src.masked[k] in " \t\r\n":
+        k -= 1
+    return k if k >= 0 and src.masked[k] == "(" else None
+
+
+def call_method(src, open_idx):
+    """呼び出し（開き括弧 open_idx）の HTTP メソッド。判定は**その呼び出しの引数の中だけ**で行う（陣 A4-5 T1）。
+    以前は URL の後ろ 300 文字から `method:` を探しており、次の関数の別の呼び出しのメソッドを拾っていた
+    （例: useSealApi の一覧 GET の直後の createSeal の POST）。
+    - 引数に `method: '<METHOD>'` があればそれ。`method` が変数・短縮記法なら決めない（None）。
+    - 無ければ、API_CALLEES の呼び出しは GET、同じファイルのラッパー関数ならラッパーの中の呼び出しのメソッド。"""
+    if open_idx is None:
+        return None
+    close = match_paren(src.masked, open_idx)
+    mm = METHOD_RE.search(src.text, open_idx, close)
+    if mm:
+        return mm.group(1).upper()
+    if re.search(r"\bmethod\b", src.masked[open_idx:close]):
+        return None
+    callee = callee_of(src.masked, open_idx)
+    if callee is None:
+        return None
+    if callee in API_CALLEES:
+        return "GET"
+    return src.wrapper_method(callee)
+
+
+TERNARY_ARM_RE = re.compile(r"(?:\?|(?:^|[^\w$])\s*:)\s*$")
+
+
+def returns_directly(masked, fn_start, pos):
+    """式本体の矢印関数（fn_start から）の本体が、pos の文字列を括弧の外（深さ 0）に置く＝戻り値そのものの三項式か。
+    `() => api(flag ? '/a' : '/b')` のように呼び出しの引数の中の三項は基底パスではない（Codex #5934 所見 2）。"""
+    arrow = masked.find("=>", fn_start, pos)
+    if arrow < 0:
+        return False
+    depth = 0
+    for ch in masked[arrow + 2:pos]:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+    return depth == 0
+
+
+def literal_bases(src, bound_pos=None):
+    """ファイル内で名前に束縛された API パスの文字列（const X = '/api/v1/..'、関数 X が返す '/api/v1/..'）。
+    式本体の矢印関数が三項式で返す 2 通り（`const base = (o, t) => o === null ? `/api/v1/teams/..` : `/api/v1/organizations/..``）も
+    関数 X の候補に入れる（陣 A4-5 T1。useMatchApi の by-schedule が抜けていた）。
+    bound_pos（集合）を渡すと、束縛に使われた文字列リテラルの開始位置をそこへ足す（束縛そのものは呼び出しとして数えない）。"""
     bases = {}
     for (s, e, v) in src.lits:
         if API_PREFIX not in v and not v.startswith("/api/v1"):
@@ -454,12 +705,23 @@ def literal_bases(src):
         m = re.search(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]{0,80})?=\s*(?:computed\(\s*\(\)\s*=>\s*)?$", head)
         if m:
             bases.setdefault(m.group(1), set()).add(v)
+            if bound_pos is not None:
+                bound_pos.add(s)
             continue
         m = re.search(r"\breturn\s*$|=>\s*$", head)
         if m:
             owner = src.owner_of(s)
             if owner:
                 bases.setdefault(owner, set()).add(v)
+                if bound_pos is not None:
+                    bound_pos.add(s)
+            continue
+        if TERNARY_ARM_RE.search(head):
+            span = src.owner_span(s)
+            if span and (span[0], span[1]) in getattr(src, "expr_fns", ()) and returns_directly(src.masked, span[1], s):
+                bases.setdefault(span[0], set()).add(v)
+                if bound_pos is not None:
+                    bound_pos.add(s)
     return bases
 
 
@@ -551,8 +813,10 @@ def expand_inner(v, owner, alts, depth=0):
 
 def normalize(v):
     """'/api/v1/teams/\\x00id\\x01/x?y' → セグメントごとの正規表現片のタプル。"""
-    v = v.split("?", 1)[0].split("#", 1)[0]
+    # 埋め込み式を先に伏せてからクエリを切る（`stamps${qs ? `?${qs}` : ''}` の式の中の `?` で切ると、
+    # パスの末尾が消えて別の API に当たる。陣 A4-5 T1。GET /users/{userId}/stamps が抜けていた）
     v = re.sub(r"\x00[^\x01]*\x01", "\x00", v)
+    v = v.split("?", 1)[0].split("#", 1)[0]
     segs = [s for s in v.split("/") if s]
     return tuple(segs)
 
@@ -635,21 +899,31 @@ def match_endpoints(segs, method, eps_by_len):
             continue
         ok = True
         score = 0
+        crossed = 0  # FE の変数だけのセグメントが BE の固定語に当たった数（少ないほど確か）
+        swapped = 0  # FE の固定語が BE のパス変数に当たった数
         for be, rx, fe in zip(ep["segs"], rxs, segs):
             if be.startswith("{") and be.endswith("}"):
                 if "\x00" not in fe and not fe:
                     ok = False
                     break
+                if "\x00" not in fe:
+                    swapped += 1
                 continue
             if not rx.match(be):
                 ok = False
                 break
             if "\x00" not in fe:
                 score += 1
-        if ok:
-            cands.append((score, ep))
+            elif fe == "\x00":
+                crossed += 1
+        # FE の変数が BE の固定語に当たり、かつ FE の固定語が BE のパス変数に当たる「たすき掛け」は別の API
+        # （`/timeline/posts/${id}/edits` が `/{scopeType}/{scopeId}/form-submissions/{submissionId}` に当たっていた。陣 A4-5 T1）
+        if ok and not (crossed and swapped):
+            cands.append(((score, -crossed), ep))
     if not cands:
         return []
+    # 固定語の一致が多い順、同点なら FE の変数を BE のパス変数に当てたもの（陣 A4-5 T1）。`/files/${id}` が
+    # `/files/{fileId}` と `/files/folders` に同点で当たり、変数が固定語に化けて別の API を拾っていた。
     top = max(s for s, _ in cands)
     return [ep for s, ep in cands if s == top]
 
@@ -658,16 +932,90 @@ def match_endpoints(segs, method, eps_by_len):
 # 画面→API の到達
 # ---------------------------------------------------------------------------------------------
 
-def load_fe():
+def file_api_calls(s, eps_by_len):
+    """ファイル s の API 呼び出し（展開・正規化・照合済み）の [(所属関数, セグメント, メソッド, 当たった BE)]。
+    先頭の変数が解けず数えなかった `/api/v1` 入りの文字列の数を s.unresolved に入れる。
+
+    - 文字列は `/api/v1` を含むものに加え、先頭の `${X}` / `${X(...)}` がファイル内の束縛（基底パス文字列・基底パス関数）で
+      `/api/v1/...` に解けるものも数える（陣 A4-5 T1。`${team(id)}/operation-catalog` が丸ごと抜けていた）。
+    - メソッドは呼び出し単位で決める（call_method）。"""
+    out = []
+    s.unresolved = 0
+    bound_pos = set()
+    bases = literal_bases(s, bound_pos)
+    alts = alt_bindings(s)
+    for (st, en, v) in s.lits:
+        if "/api/v1" in v:
+            cands = expand(v, bases)
+            if cands is None:
+                s.unresolved += 1
+                continue
+        elif v.startswith("\x00"):
+            cands = expand(v, bases)
+            if cands is None:
+                continue  # API のパスかどうか分からない文字列（数えない）
+        else:
+            continue
+        if st in bound_pos:
+            continue  # 束縛そのもの（const BASE = '/api/v1/x'、関数が返す基底パス）は呼び出しとして数えない
+        cands = [x for c in cands for x in narrow_first_var(c, s)]
+        method = call_method(s, literal_call(s, st))
+        owner = s.owner_of(st)
+        cands = [x for c in cands for x in expand_inner(c, owner, alts)]
+        for c in cands:
+            segs = normalize(c)
+            hits = match_endpoints(segs, method, eps_by_len)
+            if not hits and method:
+                hits = match_endpoints(segs, None, eps_by_len)
+            out.append((owner, segs, method, hits))
+    # 束縛した名前をそのまま第 1 引数に渡す呼び出し（`api(base(orgId, teamId), { method: 'POST' })`・`api(URL)`）。
+    # 呼び出し先は API_CALLEES かラッパー関数に限る（陣 A4-5 T1。試合の作成 POST が抜けていた）
+    for m in BOUND_ARG_RE.finditer(s.masked):
+        callee, name = m.group(1), m.group(2)
+        if name not in bases:
+            continue
+        # get / set は KEYWORDS だが、明示定義のラッパー（wrapper_method が決まる）なら除外しない（Codex #5934 所見 3）
+        if callee in KEYWORDS and not (callee in ("get", "set") and s.wrapper_method(callee) is not None):
+            continue
+        open_idx = s.masked.index("(", m.start(1) + len(callee))
+        k = m.end(2)
+        while k < len(s.masked) and s.masked[k] in " \t\r\n":
+            k += 1
+        if s.masked.startswith(".value", k):
+            k += len(".value")
+        elif k < len(s.masked) and s.masked[k] == "(":
+            k = match_paren(s.masked, k) + 1
+        while k < len(s.masked) and s.masked[k] in " \t\r\n":
+            k += 1
+        if k >= len(s.masked) or s.masked[k] not in ",)":
+            continue
+        if callee not in API_CALLEES and s.wrapper_method(callee) is None:
+            continue
+        method = call_method(s, open_idx)
+        owner = s.owner_of(m.start())
+        cands = [x for b in sorted(bases[name]) for x in (expand(b, bases) or [])]
+        cands = [x for c in cands for x in narrow_first_var(c, s)]
+        cands = [x for c in cands for x in expand_inner(c, owner, alts)]
+        for c in cands:
+            segs = normalize(c)
+            hits = match_endpoints(segs, method, eps_by_len)
+            if not hits and method:
+                hits = match_endpoints(segs, None, eps_by_len)
+            out.append((owner, segs, method, hits))
+    return out
+
+
+def load_fe(fe=None):
+    fe = FE if fe is None else fe
     files = {}
-    for dp, _, fs in os.walk(FE):
+    for dp, _, fs in os.walk(fe):
         if "/types" in dp.replace(os.sep, "/") or "/locales" in dp.replace(os.sep, "/"):
             continue
         for f in fs:
             if not (f.endswith(".vue") or f.endswith(".ts")) or ".spec." in f or f.endswith(".d.ts"):
                 continue
             p = os.path.join(dp, f)
-            files[p] = Src(p)
+            files[p] = Src(p, fe=fe)
     return files
 
 
@@ -813,91 +1161,52 @@ def page_scope_verdicts():
     return verdicts, pi.route_pattern
 
 
-def analyze():
-    page_v, route_pattern = page_scope_verdicts()
-    files = load_fe()
-    eps = be_endpoints()
-    route_words = out_route_words(eps)
-    eps_by_len = {}
-    for ep in eps:
-        eps_by_len.setdefault(len(ep["segs"]), []).append(ep)
+class Graph:
+    """FE のファイル群の到達（画面 → コンポーネント → composable / utils / stores の関数 → API 呼び出し）。"""
 
-    comp_by_name = component_index(files)
-    auto_dirs = [os.path.join(FE, d) for d in ("composables", "composables/jobs", "composables/wallet-group-show",
-                                                "composables/match", "composables/returnStayPlan", "utils", "stores")]
-    export_index = {}
-    for p, s in files.items():
-        if p.endswith(".ts") and (os.path.dirname(p) in auto_dirs or "/stores/" in p.replace(os.sep, "/")
-                                  or "/composables/" in p.replace(os.sep, "/") or "/utils/" in p.replace(os.sep, "/")):
-            for e in s.exports:
-                export_index.setdefault(e, set()).add(p)
+    def __init__(self, files, fe=None):
+        self.files = files
+        self.fe = FE if fe is None else fe
+        self.comp_by_name = component_index(files)
+        auto_dirs = [os.path.join(self.fe, d) for d in ("composables", "composables/jobs", "composables/wallet-group-show",
+                                                         "composables/match", "composables/returnStayPlan", "utils", "stores")]
+        self.export_index = {}
+        for p, s in files.items():
+            if p.endswith(".ts") and (os.path.dirname(p) in auto_dirs or "/stores/" in p.replace(os.sep, "/")
+                                      or "/composables/" in p.replace(os.sep, "/") or "/utils/" in p.replace(os.sep, "/")):
+                for e in s.exports:
+                    self.export_index.setdefault(e, set()).add(p)
+        self._resolve = {}
 
-    # 各ファイルの API 呼び出し（展開・正規化・照合済み）
-    unresolved = 0
-    for p, s in files.items():
-        bases = literal_bases(s)
-        alts = alt_bindings(s)
-        bound = set()
-        for vs in bases.values():
-            bound |= vs
-        for (st, en, v) in s.lits:
-            if "/api/v1" not in v:
-                continue
-            cands = expand(v, bases)
-            if cands is None:
-                unresolved += 1
-                continue
-            cands = [x for c in cands for x in narrow_first_var(c, s)]
-            # 束縛そのもの（const BASE = '/api/v1/x'）は、それが呼び出しにも使われる場合だけ数える
-            is_binding = v in bound and re.search(r"(=|return|=>)\s*(computed\(\s*\(\)\s*=>\s*)?$",
-                                                    s.masked[max(0, st - 80):st]) is not None
-            if is_binding:
-                continue
-            win = s.masked[en:en + 300]
-            nxt = win.find("/api/v1")
-            mm = METHOD_RE.search(s.text[en:en + (nxt if nxt > 0 else 300)])
-            method = mm.group(1).upper() if mm else None
-            # 呼び出し直後に method 指定が無く、api(...) / $fetch の第 1 引数であれば GET
-            pre = s.masked[max(0, st - 120):st]
-            if method is None and re.search(r"(api|\$fetch|fetch|apiFetch|useFetch|useLazyFetch|request)\s*(<[^()]*>)?\(\s*$",
-                                            pre, re.S):
-                method = "GET"
-            owner = s.owner_of(st)
-            cands = [x for c in cands for x in expand_inner(c, owner, alts)]
-            for c in cands:
-                segs = normalize(c)
-                hits = match_endpoints(segs, method, eps_by_len)
-                if not hits and method:
-                    hits = match_endpoints(segs, None, eps_by_len)
-                s.api_calls.append((owner, segs, method, hits))
+    def resolve(self, spec, src_path):
+        key = (spec, os.path.dirname(src_path))
+        if key not in self._resolve:
+            self._resolve[key] = _resolve_import(spec, src_path, fe=self.fe)
+        return self._resolve[key]
 
-    # 画面
-    screens = []
-    for dp, _, fs in os.walk(FE_PAGES):
-        for f in fs:
-            if f.endswith(".vue"):
-                screens.append(os.path.join(dp, f))
-    shell = [os.path.join(FE, "app.vue")] + [os.path.join(FE, "layouts", f) for f in os.listdir(os.path.join(FE, "layouts"))
-                                              if f.endswith(".vue")]
-    shell += [os.path.join(FE, "plugins", f) for f in os.listdir(os.path.join(FE, "plugins"))
-              if f.endswith(".ts") and ".spec." not in f]
-    shell += [os.path.join(FE, "middleware", f) for f in os.listdir(os.path.join(FE, "middleware"))
-              if f.endswith(".global.ts")]
-
-    def reach(entry, skip_widgets=False, seen_out=None):
-        """entry から到達する API 呼び出し。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
+    def reach(self, entry, skip_widgets=False, seen_out=None, cut=None):
+        """entry から到達する API 呼び出しの [(ファイル, 呼び出し)]。skip_widgets ならダッシュボードのウィジェット（components/widgets/ と
         Widget で始まるコンポーネント）を辿らない（ウィジェット経由だけで叩く API を見分けるため）。
-        seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。"""
-        vue_seen, names, ts_seen = walk_components(entry, files.get, comp_by_name, resolve_import,
-                                                   skip=is_widget if skip_widgets else None)
+        seen_out を渡すと、到達した .vue をそこへ足す（部品表の部品が範囲内画面から静的に届かないことの確認用）。
+        cut（ファイルの絶対パス、またはその集合）を渡すと、それらを通らない経路だけを辿る（CLOSURE_GUARDED_SOURCES の経路判定）。"""
+        files = self.files
+
+        cuts = set() if cut is None else ({cut} if isinstance(cut, str) else set(cut))
+
+        def skip(p):
+            return p in cuts or (skip_widgets and is_widget(p))
+
+        vue_seen, names, ts_seen = walk_components(entry, files.get, self.comp_by_name, self.resolve,
+                                                   skip=skip if (skip_widgets or cut) else None)
+        ts_seen -= cuts
         # ts の到達（名前の集合が増えなくなるまで）
         included = {}  # ts path -> set(owner names included)
         changed = True
         while changed:
             changed = False
             for name in list(names):
-                for p in export_index.get(name, ()):
-                    if p not in ts_seen:
+                for p in self.export_index.get(name, ()):
+                    if p not in ts_seen and p not in cuts:
                         ts_seen.add(p)
                         changed = True
             for p in list(ts_seen):
@@ -905,8 +1214,9 @@ def analyze():
                 if s is None:
                     continue
                 for spec in s.imports:
-                    r = resolve_import(spec, p)
-                    if r and r.endswith(".ts") and r not in ts_seen and (set(files[r].exports) & names if r in files else False):
+                    r = self.resolve(spec, p)
+                    if (r and r.endswith(".ts") and r not in ts_seen and r not in cuts
+                            and (set(files[r].exports) & names if r in files else False)):
                         ts_seen.add(r)
                         changed = True
                 inc = included.setdefault(p, set())
@@ -939,11 +1249,103 @@ def analyze():
                     calls.append((p, c))
         return calls
 
+
+def call_keys(calls):
+    """到達した呼び出しの (メソッド, BE のパス) の集合（集計のキー）。"""
+    return {(ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+            for _, (owner, segs, method, hits) in calls for ep in hits}
+
+
+def apply_guarded_sources(screens, full, registry, graph, fe=None):
+    """CLOSURE_GUARDED_SOURCES（registry）を呼び出し経路単位で当てる（陣 A4-5 T1、Codex P2-7）。
+    screens は [(画面の表示名, 入口の絶対パス)]、full は 画面 → graph.reach(入口) の結果。
+    API ごとに、その API に登録した部品をまとめて切った経路（graph.reach(入口, cut=部品の集合)）でもなお届く画面では
+    外さない（判定の無い経路が残っている）。まとめて切ると届かなくなる画面でだけ外す。
+    戻り値は ({画面: 外した (メソッド, パス) の集合}, 1 画面以上で外した登録の集合)。"""
+    fe = FE if fe is None else fe
+    excluded, used = {}, set()
+    by_api = {}
+    for (comp, m, path) in registry:
+        by_api.setdefault((m, path), []).append(comp)
+    if not by_api:
+        return excluded, used
+    for screen, entry in screens:
+        keys = call_keys(full[screen])
+        cut_cache = {}
+
+        def keys_without(comps):
+            k = frozenset(os.path.normpath(os.path.join(fe, c)) for c in comps)
+            if k not in cut_cache:
+                cut_cache[k] = call_keys(graph.reach(entry, cut=k))
+            return cut_cache[k]
+
+        for api_key, comps in by_api.items():
+            if api_key not in keys:
+                continue
+            # API ごとに登録済みの部品をまとめて切る。片方ずつ切ると、並んだ別の判定済み部品から届いて外れない（Codex #5934 所見 1）
+            if api_key in keys_without(comps):
+                continue  # 判定の無い経路が残っている
+            excluded.setdefault(screen, set()).add(api_key)
+            for comp in comps:
+                # その部品を経て届く（他の登録部品をすべて切っても届く）ものを使われた登録とする
+                if api_key in keys_without([c for c in comps if c != comp]):
+                    used.add((comp,) + api_key)
+    return excluded, used
+
+
+def check_guarded_sources(registry, used, fe=None):
+    """CLOSURE_GUARDED_SOURCES の整合の問題の一覧（空なら整合）。部品が実在し閉鎖判定の印を持つこと（登録漏れ＝印なしの拒否）、
+    画面そのものでないこと（画面は CLOSURE_GUARDED_CALLS）、1 画面以上の経路を外していること（陳腐化の検出）。"""
+    fe = FE if fe is None else fe
+    problems = []
+    for key in sorted(registry):
+        comp = key[0]
+        path = os.path.join(fe, comp)
+        if comp.startswith("pages/"):
+            problems.append(f"CLOSURE_GUARDED_SOURCES に画面そのものは載せない（画面は CLOSURE_GUARDED_CALLS へ）: {key}")
+        elif not os.path.isfile(path) or not any(m in rd(path) for m in CLOSURE_GUARD_MARKS):
+            problems.append(f"CLOSURE_GUARDED_SOURCES の部品が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {key}")
+        elif key not in used:
+            problems.append(f"CLOSURE_GUARDED_SOURCES の行が、どの範囲内画面の経路も外していない（陳腐化。消すこと）: {key}")
+    return problems
+
+
+def analyze():
+    page_v, route_pattern = page_scope_verdicts()
+    files = load_fe()
+    eps = be_endpoints()
+    route_words = out_route_words(eps)
+    eps_by_len = {}
+    for ep in eps:
+        eps_by_len.setdefault(len(ep["segs"]), []).append(ep)
+
+    # 各ファイルの API 呼び出し（展開・正規化・照合済み）
+    unresolved = 0
+    for p, s in files.items():
+        s.api_calls = file_api_calls(s, eps_by_len)
+        unresolved += s.unresolved
+    graph = Graph(files)
+    reach = graph.reach
+
+    # 画面
+    screens = []
+    for dp, _, fs in os.walk(FE_PAGES):
+        for f in fs:
+            if f.endswith(".vue"):
+                screens.append(os.path.join(dp, f))
+    shell = [os.path.join(FE, "app.vue")] + [os.path.join(FE, "layouts", f) for f in os.listdir(os.path.join(FE, "layouts"))
+                                              if f.endswith(".vue")]
+    shell += [os.path.join(FE, "plugins", f) for f in os.listdir(os.path.join(FE, "plugins"))
+              if f.endswith(".ts") and ".spec." not in f]
+    shell += [os.path.join(FE, "middleware", f) for f in os.listdir(os.path.join(FE, "middleware"))
+              if f.endswith(".global.ts")]
+
     def page_dir(rel_page):
         parts = rel_page.split("/")
         return parts[0] if len(parts) > 1 else None
 
-    results = []  # (screen_rel, scope_class, calls)
+    results = []  # (screen_rel, scope_class, calls, direct)
+    entries = {}  # screen_rel -> 入口の絶対パス
     in_static_vue = set()  # 範囲内画面・共通シェルから静的に届く .vue
     for sp in sorted(screens):
         rel = os.path.relpath(sp, FE_PAGES).replace(os.sep, "/")
@@ -975,12 +1377,14 @@ def analyze():
         else:
             cls = "in"
         results.append(("pages/" + rel, cls, calls, direct))
+        entries["pages/" + rel] = sp
         if cls == "in":
             in_static_vue.update(seen)
     for sp in shell:
         calls = reach(sp, seen_out=in_static_vue)
         direct = {(ep["method"], ep["path"]) for _, c in reach(sp, skip_widgets=True) for ep in c[3]}
         results.append((os.path.relpath(sp, FE).replace(os.sep, "/"), "in", calls, direct))
+        entries[os.path.relpath(sp, FE).replace(os.sep, "/")] = sp
 
     for rel in OUT_SCREENS:
         if not os.path.isfile(os.path.join(FE, "pages", rel[len("pages/"):])):
@@ -990,8 +1394,17 @@ def analyze():
         if not os.path.isfile(sp) or not any(m in rd(sp) for m in CLOSURE_GUARD_MARKS):
             raise SystemExit(f"CLOSURE_GUARDED_CALLS の画面が実在しないか、閉鎖判定（{CLOSURE_GUARD_MARK}）を使っていない: {screen}")
 
-    # 範囲内画面 → API の集計
+    # 閉鎖判定を持つ部品・composable 経由の経路（CLOSURE_GUARDED_SOURCES。呼び出し経路単位）
+    in_results = [(screen, calls) for screen, cls, calls, _ in results if cls == "in"]
+    guarded_excluded, guarded_sources_used = apply_guarded_sources(
+        [(screen, entries[screen]) for screen, _ in in_results], dict(in_results), CLOSURE_GUARDED_SOURCES, graph)
+    source_problems = check_guarded_sources(CLOSURE_GUARDED_SOURCES, guarded_sources_used)
+    if source_problems:
+        raise SystemExit("\n".join(source_problems))
+
+    # 範囲内画面 → API の集計（api_raw は閉鎖判定による除外の前。抽出の回帰を除外と切り分けて確かめるため）
     api = {}  # (method, path) -> dict
+    api_raw = {}  # (method, path) -> 範囲内画面の集合
     guarded_hits = set()
     for screen, cls, calls, direct in results:
         if cls != "in":
@@ -999,6 +1412,9 @@ def analyze():
         for src_path, (owner, segs, method, hits) in calls:
             for ep in hits:
                 key = (ep["method"] if ep["method"] != "*" else (method or "*"), ep["path"])
+                api_raw.setdefault(key, set()).add(screen)
+                if key in guarded_excluded.get(screen, ()):
+                    continue
                 if (screen,) + key in CLOSURE_GUARDED_CALLS:
                     guarded_hits.add((screen,) + key)
                     continue
@@ -1026,7 +1442,8 @@ def analyze():
     stale = set(CLOSURE_GUARDED_CALLS) - guarded_hits
     if stale:
         raise SystemExit(f"CLOSURE_GUARDED_CALLS に、画面から呼ばれなくなった行がある（消すこと）: {sorted(stale)}")
-    return dict(results=results, api=api, unresolved=unresolved, n_eps=len(eps), n_files=len(files), gated=gated)
+    return dict(results=results, api=api, api_raw=api_raw, unresolved=unresolved, n_eps=len(eps), n_files=len(files),
+                gated=gated, guarded_sources_used=guarded_sources_used)
 
 
 def annex_of(ep):
@@ -1104,7 +1521,13 @@ def emit_section(d):
     o.append("- 範囲内 Controller のメソッド単位の閉鎖（[`scope-in-method-closures.txt`](scope-in-method-closures.txt)、陣 A3-2）"
              "に載るメソッドの API は閉鎖側（範囲外）として数える。範囲内画面が閉鎖キーの開いているときだけ呼ぶ API"
              "（`CLOSURE_GUARDED_CALLS`。画面は `useExtendedScope` で分岐し、vitest で閉鎖中に呼ばないことを固める）は本節から外す: "
-             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。")
+             + "、".join(f"`{m} {pa}`（`{sc}`）" for (sc, m, pa) in sorted(CLOSURE_GUARDED_CALLS)) + "。"
+             "部品・composable が閉鎖判定を持つものは `CLOSURE_GUARDED_SOURCES`（呼び出し経路単位。部品を切った経路でも届く画面では外さない）で外す"
+             + (": " + "、".join(f"`{m} {pa}`（`{c}`）" for (c, m, pa) in sorted(CLOSURE_GUARDED_SOURCES)) if CLOSURE_GUARDED_SOURCES else "（現在 0 件）")
+             + "。")
+    o.append("- メソッドは呼び出しの引数の中だけで判定する（`method:` が無ければ `api`・`$fetch` 等は GET、同じファイルのラッパー関数はその中の呼び出しのメソッド）。"
+             "先頭が `${X}`・`${X(...)}` の文字列はファイル内の基底パス（定数・関数・三項式を返す関数）で解き、束縛名を第 1 引数に渡す呼び出しも数える。"
+             "タグ名は `.vue` のテンプレート部からだけ拾う。照合は FE の変数を BE のパス変数に優先して当て、変数と固定語のたすき掛けは捨てる（陣 A4-5 T1）。")
     o.append(f"- 照合: FE {d['n_files']} ファイル、BE エンドポイント {d['n_eps']}。先頭の変数が解けず数えなかった API 文字列 {d['unresolved']}。"
              "名前の衝突で過大に拾うことはある（取りこぼしより安全側）。")
     o.append("- 陣: 陣立て書（2026-12-06）の割り当てを規則で付ける（`CAMP_RULES`）。committee → A3-1、payment・billing・receipt → A3-2、"

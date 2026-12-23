@@ -168,10 +168,11 @@ export interface PublicPostDetail {
  */
 export interface PublicPostComment {
   commentId: string
-  authorId: number
   authorDisplayName: string
   content: string
   createdAt: string
+  /** 閲覧者が有効な投稿者本人なら true（CMP-261218-1621: 作者のユーザー ID は返さない） */
+  mine: boolean
 }
 
 // ─── F19.1 Phase 4: 公開チーム・組織検索 API 型 ───
@@ -224,7 +225,8 @@ export interface NameDisclosureChangeLogResponse {
   oldMode: NameDisclosureMode
   newMode: NameDisclosureMode
   confirmed: boolean
-  changedBy: number
+  /** 変更者のユーザーID。変更者が退会して強匿名化された履歴では null。 */
+  changedBy: number | null
   changedAt: string
 }
 

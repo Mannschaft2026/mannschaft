@@ -658,7 +658,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
   } catch (error) {
     fieldErrors.value = getFieldErrors(error)
     if (Object.keys(fieldErrors.value).length === 0)
-      handleApiError(error, isEdit.value ? 'スケジュール更新' : 'スケジュール作成')
+      handleApiError(error, t(isEdit.value ? 'schedule.operation.update' : 'schedule.operation.create'))
   } finally {
     submitting.value = false
   }
@@ -788,9 +788,10 @@ watch(
         }
         else {
           const content = (data.content as Record<string, unknown>) ?? {}
+          const detail = (data.detail as Record<string, unknown>) ?? {}
           const time = (data.time as Record<string, unknown>) ?? {}
           form.value.title = (content.title as string) ?? ''
-          form.value.description = (content.description as string) ?? ''
+          form.value.description = (detail.description as string) ?? ''
           form.value.location = (content.location as string) ?? ''
           form.value.allDay = (time.allDay as boolean) ?? false
           form.value.attendanceRequired = (content.attendanceRequired as boolean) ?? false

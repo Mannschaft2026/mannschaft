@@ -64,7 +64,7 @@ ROUTE_RULES = [
     ("/my", IN, "保留確定: マイページのトップ（範囲外ウィジェットは A3-3 で非表示）"),
     ("/my/join-requests", IN, "参加申請（joinrequest）。村の参加申請の併記は範囲外側で閉じる"),
     # --- 個人設定 ---
-    ("/settings/seals", OUT, "電子印鑑（seal）は範囲外"),
+    ("/settings/seals", IN, "A4-5 Q1 裁可: 印鑑の一覧・再生成のみ範囲内。既定・押印履歴は画面内で閉鎖中に隠す"),
     ("/settings/billing", OUT, "課金（billing）は範囲外"),
     ("/settings/ad-preferences", OUT, "広告（advertising）は範囲外"),
     ("/settings/**", IN, "個人設定（auth・user・notification など）。facade の巻き込みで範囲外 API が混ざる"),
@@ -164,5 +164,5 @@ CONCRETE_OUT = [
     ("/use-cases/salon", "/use-cases/*", "範囲外事例: 主機能（予約・サービス履歴・シフト）が範囲外"),
     ("/use-cases/gym", "/use-cases/*", "範囲外事例: 主機能（予約・決済・シフト）が範囲外"),
     ("/use-cases/restaurant", "/use-cases/*", "範囲外事例: 主機能（シフト・順番待ち・予約）が範囲外"),
-    ("/use-cases/mansion", "/use-cases/*", "範囲外事例: 主機能（住民台帳・駐車場・共用施設予約・電子印鑑）が範囲外"),
+    ("/use-cases/mansion", "/use-cases/*", "範囲外事例: 主機能（住民台帳・駐車場・共用施設予約）が範囲外"),
 ]

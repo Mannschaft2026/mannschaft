@@ -94,7 +94,7 @@ describe('ScheduleListRow', () => {
 
       const text = wrapper.text()
       // LA 壁時計（09:00〜10:30、8/4 (Tue)）が表示されること
-      expect(text).toContain('8/4')
+      expect(text).toContain('Aug 4')
       expect(text).toContain('09:00')
       expect(text).toContain('10:30')
 

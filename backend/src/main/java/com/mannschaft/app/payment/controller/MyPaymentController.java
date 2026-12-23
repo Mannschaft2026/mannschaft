@@ -3,9 +3,9 @@ package com.mannschaft.app.payment.controller;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.payment.dto.MemberPaymentResponse;
+import com.mannschaft.app.payment.dto.MyPaymentListResponse;
+import com.mannschaft.app.payment.service.MyPaymentReadFacade;
 import com.mannschaft.app.payment.dto.PaymentRequirementResponse;
-import com.mannschaft.app.payment.service.MemberPaymentService;
 import com.mannschaft.app.payment.service.PaymentRequirementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,8 +35,8 @@ import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 @RequiredArgsConstructor
 public class MyPaymentController {
 
-    private final MemberPaymentService memberPaymentService;
     private final PaymentRequirementService paymentRequirementService;
+    private final MyPaymentReadFacade myPaymentReadFacade;
 
 
     /**
@@ -46,10 +46,10 @@ public class MyPaymentController {
             + "リクエストに他ユーザーの識別子を指定する項目が無い（listMyPayments メソッド本体）")
     @GetMapping("/payments")
     @Operation(summary = "自分の支払い状況一覧")
-    public ResponseEntity<PagedResponse<MemberPaymentResponse>> listMyPayments(
+    public ResponseEntity<PagedResponse<MyPaymentListResponse>> listMyPayments(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<MemberPaymentResponse> result = memberPaymentService.listMyPayments(
+        Page<MyPaymentListResponse> result = myPaymentReadFacade.listMyPayments(
                 SecurityUtils.getCurrentUserId(), PageRequest.of(page, Math.min(size, 100)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());

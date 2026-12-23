@@ -120,7 +120,8 @@ class TeamVisibilityTransitionFacadeTest {
                 .willReturn(new MembersOnlyTransitionMembershipService.Result(List.of(21L, 22L, 23L), List.of(31L)));
         given(roleTransition.cleanUpForMembersOnlyTransition(eq(TEAM_ID), any()))
                 .willReturn(new MembersOnlyTransitionRoleService.Result(List.of(31L), 1));
-        given(teamRepository.countLiveMembers(TEAM_ID)).willReturn(5L);
+        // 公開範囲の書き換え前に数えるので、遷移先の公開範囲を明示して数える（PR-ALIC-BE）
+        given(teamRepository.countLiveMembersAs(TEAM_ID, "MEMBERS_AND_ABOVE")).willReturn(5L);
         given(supporterTransition.rejectPendingApplications(TEAM_ID)).willReturn(2);
         UpdateTeamRequest req = request("MEMBERS_AND_ABOVE", true, 3L);
         given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
@@ -180,9 +181,29 @@ class TeamVisibilityTransitionFacadeTest {
 
         assertThat(facade.updateTeam(TEAM_ID, nameOnly, ACTOR).getData().getVisibilityTransition()).isNull();
         assertThat(facade.updateTeam(TEAM_ID, toPublic, ACTOR).getData().getVisibilityTransition()).isNull();
+        // 在籍数の再集計は公開範囲がメンバー限定の境界をまたいだ 1 回だけ（名前だけの更新では数えない）
+        verify(teamRepository, times(1)).countLiveMembersAs(eq(TEAM_ID), any());
 
         verifyNoInteractions(membershipTransition, roleTransition, supporterTransition, sharedFileLinkService,
                 signageAccessTokenService, eventPublisher);
+    }
+
+    @Test
+    @DisplayName("PR-ALIC-BE: 非公開→公開は、遷移先の公開範囲で在籍数を数え直す（非公開の間に除いたロールだけの人を戻す）")
+    void 再公開は遷移先の公開範囲で在籍数を数え直す() {
+        given(teamRepository.findByIdForUpdate(TEAM_ID))
+                .willReturn(Optional.of(team(TeamEntity.Visibility.MEMBERS_AND_ABOVE, 3L)));
+        given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(team(TeamEntity.Visibility.PUBLIC, 4L)));
+        given(teamRepository.countLiveMembersAs(TEAM_ID, "PUBLIC")).willReturn(6L);
+        UpdateTeamRequest req = request("PUBLIC", null, 3L);
+        given(teamService.updateTeam(TEAM_ID, req)).willReturn(response());
+
+        facade.updateTeam(TEAM_ID, req, ACTOR);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(teamService, teamRepository);
+        order.verify(teamRepository).setMemberCount(TEAM_ID, 6L);
+        order.verify(teamService).updateTeam(TEAM_ID, req);
+        verifyNoInteractions(membershipTransition, roleTransition, supporterTransition, eventPublisher);
     }
 
     @Test

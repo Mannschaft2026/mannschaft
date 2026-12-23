@@ -244,9 +244,13 @@ public class StripeBillingPayloadParser {
 
         BigDecimal quantity = new BigDecimal(l.path("quantity").asLong(1L)).setScale(3, java.math.RoundingMode.UNNECESSARY);
         JsonNode parent = l.path("parent");
+        String parentType = parent.path("type").asText();
         boolean proration = parent.isObject()
-                ? parent.path(parent.path("type").asText()).path("proration").asBoolean(false)
+                ? parent.path(parentType).path("proration").asBoolean(false)
                 : l.path("proration").asBoolean(false);
+        String legacyPrice = text(l.path("price"), "id");
+        String pricingPrice = text(l.path("pricing").path("price_details"), "price");
+        String priceRef = legacyPrice == null ? pricingPrice : legacyPrice;
         return new InvoiceLineView(
                 text(l, "id"),
                 text(l, "description"),
@@ -258,9 +262,12 @@ public class StripeBillingPayloadParser {
                 proration,
                 basisPoints,
                 taxName,
-                l.path("price").path("id").isMissingNode() ? null : text(l.path("price"), "id"),
+                priceRef,
                 longOrNull(l.path("period"), "start"),
-                longOrNull(l.path("period"), "end"));
+                longOrNull(l.path("period"), "end"),
+                l.path("amount").isIntegralNumber() && l.path("amount").canConvertToLong()
+                        && l.path("quantity").isIntegralNumber() && l.path("quantity").canConvertToLong(),
+                "subscription_item_details".equals(parentType) || "subscription".equals(text(l, "type")));
     }
 
     private long sumAmounts(JsonNode arrayNode) {

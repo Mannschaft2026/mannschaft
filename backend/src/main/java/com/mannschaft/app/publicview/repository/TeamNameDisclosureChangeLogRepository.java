@@ -2,6 +2,9 @@ package com.mannschaft.app.publicview.repository;
 
 import com.mannschaft.app.publicview.entity.TeamNameDisclosureChangeLogEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.UUID;
@@ -21,4 +24,13 @@ public interface TeamNameDisclosureChangeLogRepository extends JpaRepository<Tea
      * @return 変更履歴リスト（降順）
      */
     List<TeamNameDisclosureChangeLogEntity> findByTeamIdOrderByChangedAtDesc(Long teamId);
+
+    /**
+     * 退会の確定（強匿名化）で、その利用者が切り替えた履歴の {@code changed_by} を NULL にする。冪等。
+     *
+     * @return 更新した行数
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE team_name_disclosure_change_logs SET changed_by = NULL WHERE changed_by = :userId", nativeQuery = true)
+    int anonymizeChangedBy(@Param("userId") Long userId);
 }

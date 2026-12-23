@@ -54,7 +54,7 @@ public enum PriceRevisionErrorCode implements ErrorCode {
     /** productKey/taxCode が空文字・空白のみ・64文字超 → 400。AC-36。 */
     INVALID_FIELD_LENGTH("PRICE_REVISION_012", "文字列項目の長さが不正です", Severity.WARN),
 
-    /** 同一 (productKind, productKey, scopeKind) に既に future が1件存在する状態での2本目の create → 409（第6版・単一future制限）。AC-176。 */
+    /** 同一開始日時の future または単一予約モードでの2本目 → 409。 */
     FUTURE_REVISION_ALREADY_EXISTS("PRICE_REVISION_013", "既に未来日程の価格改定が存在します", Severity.WARN),
 
     /** ACTIVE 側の区間重なり判定違反 → 409。AC-46/AC-49。 */
@@ -92,7 +92,10 @@ public enum PriceRevisionErrorCode implements ErrorCode {
     /** band の税 snapshot が stripeTaxCode キーを持たない旧形式（2026-09-24 の修正前に作成）→ band を
      *  PROVISION_FAILED に隔離する専用コード（provision/retry/reconcile 共通・fail-closed）。決定8により
      *  マスタから再導出しないため、回復は取り消し（cancel）→作り直し。 */
-    TAX_SNAPSHOT_LEGACY_FORMAT("PRICE_REVISION_022", "価格帯の税情報が旧形式です。取り消して作り直してください", Severity.WARN);
+    TAX_SNAPSHOT_LEGACY_FORMAT("PRICE_REVISION_022", "価格帯の税情報が旧形式です。取り消して作り直してください", Severity.WARN),
+
+    /** 先行未確定、確定済み予約より前への差し込み → 409。 */
+    REVISION_ORDER_CONFLICT("PRICE_REVISION_023", "先行する価格改定を先に確定または取り消してください。確定済みの予約より前には追加できません", Severity.WARN);
 
     private final String code;
     private final String message;

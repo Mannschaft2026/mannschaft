@@ -6,8 +6,11 @@
  * 更新は差分更新（PATCH）。触っていない項目は送らず、明示クリアしたい項目だけ空文字で送る。
  */
 import type { ReceiptIssuerSettings } from '~/types/receipt'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+import { useAdminScopeUnsavedGuard } from '~/composables/useAdminScopeUnsavedGuard'
 
-definePageMeta({ middleware: 'auth' })
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const { t } = useI18n()
 const { success, error: showError } = useNotification()
@@ -69,15 +72,20 @@ const loading = ref(true)
 const saving = ref(false)
 const isFirstTime = ref(true)
 const nextReceiptNumber = ref<number | null>(null)
-const dirty = ref(false)
+// 未保存の変更があるか。読み込み・保存の時点のフォーム（読み込み前は初期値）を基準値にして比べる。
+// 以前は watch(form) で dirty を立てていたが、読み込み直後に dirty を下ろしても watch の遅延実行で立て直され、
+// 未編集でも離脱確認が出ていた（AC-7 Codex4 P2 の回帰テストで判明）。
+const savedFormSnapshot = ref(JSON.stringify(form.value))
+const dirty = computed(() => JSON.stringify(form.value) !== savedFormSnapshot.value)
+function markFormSaved() {
+  savedFormSnapshot.value = JSON.stringify(form.value)
+}
 
 // バリデーションエラー（入力欄直下に表示。§9.2）
 const issuerNameError = ref<string | null>(null)
 const registrationNumberError = ref<string | null>(null)
 
 const REGISTRATION_NUMBER_PATTERN = /^T\d{13}$/
-
-watch(form, () => { dirty.value = true }, { deep: true })
 
 function applyResponse(data: ReceiptIssuerSettings) {
   form.value = {
@@ -97,7 +105,7 @@ function applyResponse(data: ReceiptIssuerSettings) {
   logoUrl.value = data.logoUrl ?? null
   nextReceiptNumber.value = data.nextReceiptNumber ?? 1
   isFirstTime.value = false
-  dirty.value = false
+  markFormSaved()
 }
 
 /** BE の構造化エラーから errorCode を取り出す（AC-31 の RECEIPT_001 判定用）。 */
@@ -129,7 +137,7 @@ async function load() {
       logoUrl.value = null
       nextReceiptNumber.value = null
       isFirstTime.value = true
-      dirty.value = false
+      markFormSaved()
     } else if (extractStatus(err) === 403) {
       showError(t('receipt.settings.toast.forbidden'))
     } else {
@@ -280,12 +288,12 @@ async function handleDeleteLogo() {
 }
 
 // 未保存の変更があるまま離脱しようとした場合に確認する（ADHD 配慮・§9.5）
-onBeforeRouteLeave(() => {
-  if (dirty.value && !window.confirm(t('receipt.settings.hint.unsavedChanges'))) {
-    return false
-  }
-  return true
-})
+function confirmDiscardUnsaved(): boolean {
+  return window.confirm(t('receipt.settings.hint.unsavedChanges'))
+}
+// 離脱と、同じ画面のままのスコープ変更（ページキーでフォームが作り直され入力が失われる）の両方で確認する。
+// 確認は 1 回の遷移につき 1 回（vue-router 本体のガードを使う理由は useAdminScopeUnsavedGuard）。
+useAdminScopeUnsavedGuard({ isDirty: dirty, confirm: confirmDiscardUnsaved })
 </script>
 
 <template>
