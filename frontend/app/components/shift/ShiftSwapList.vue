@@ -230,9 +230,10 @@ onMounted(load)
         v-for="swap in swaps"
         :key="swap.id"
         :data-testid="`swap-row-${swap.id}`"
-        class="flex items-center gap-3 rounded-lg border border-surface-300 p-3 dark:border-surface-600"
+        class="flex flex-col gap-2 rounded-lg border border-surface-300 p-3 md:flex-row md:items-center md:gap-3 dark:border-surface-600"
       >
-        <div class="min-w-0 flex-1">
+        <!-- md 未満は本文を全幅にし、ステータスとボタンを下へ回す（横並びだと本文列が潰れる） -->
+        <div class="min-w-0 md:flex-1">
           <p class="text-sm">
             <span class="font-medium">{{ requesterLabel(swap) }}</span>
             <span class="text-surface-500"> → </span>
@@ -244,6 +245,7 @@ onMounted(load)
             :data-testid="`swap-recipient-${swap.id}`"
             :value="recipientLabel(swap) ?? undefined"
             severity="secondary"
+            class="max-w-full"
           />
           <p v-if="swap.reason" class="text-xs text-surface-400">
             {{ t('shift.swap.list.reason', { reason: swap.reason }) }}
@@ -256,56 +258,59 @@ onMounted(load)
             {{ t('shift.swap.list.approveBlockedNotDesignated') }}
           </p>
         </div>
-        <Tag
-          :value="statusLabel(swap.status)"
-          :severity="statusConfig[swap.status]?.severity ?? 'secondary'"
-          rounded
-        />
-        <div class="flex gap-1">
-          <Button
-            v-if="canAccept(swap)"
-            :data-testid="`swap-accept-${swap.id}`"
-            :label="t('shift.swap.accept')"
-            icon="pi pi-check"
-            severity="success"
-            text
+        <div class="flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap md:gap-3">
+          <Tag
+            :value="statusLabel(swap.status)"
+            :severity="statusConfig[swap.status]?.severity ?? 'secondary'"
             rounded
-            size="small"
-            @click="accept(swap.id)"
+            class="whitespace-nowrap"
           />
-          <Button
-            v-if="canApprove(swap)"
-            :data-testid="`swap-approve-${swap.id}`"
-            :label="t('shift.swap.approve')"
-            icon="pi pi-verified"
-            severity="success"
-            text
-            rounded
-            size="small"
-            @click="approve(swap.id)"
-          />
-          <Button
-            v-if="canResolve(swap)"
-            :data-testid="`swap-reject-${swap.id}`"
-            :label="t('shift.swap.reject')"
-            icon="pi pi-times"
-            severity="danger"
-            text
-            rounded
-            size="small"
-            @click="reject(swap.id)"
-          />
-          <Button
-            v-if="canCancel(swap)"
-            :data-testid="`swap-cancel-${swap.id}`"
-            :label="t('shift.swap.list.cancel')"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            rounded
-            size="small"
-            @click="cancel(swap.id)"
-          />
+          <div class="ms-auto flex flex-wrap gap-1">
+            <Button
+              v-if="canAccept(swap)"
+              :data-testid="`swap-accept-${swap.id}`"
+              :label="t('shift.swap.accept')"
+              icon="pi pi-check"
+              severity="success"
+              text
+              rounded
+              size="small"
+              @click="accept(swap.id)"
+            />
+            <Button
+              v-if="canApprove(swap)"
+              :data-testid="`swap-approve-${swap.id}`"
+              :label="t('shift.swap.approve')"
+              icon="pi pi-verified"
+              severity="success"
+              text
+              rounded
+              size="small"
+              @click="approve(swap.id)"
+            />
+            <Button
+              v-if="canResolve(swap)"
+              :data-testid="`swap-reject-${swap.id}`"
+              :label="t('shift.swap.reject')"
+              icon="pi pi-times"
+              severity="danger"
+              text
+              rounded
+              size="small"
+              @click="reject(swap.id)"
+            />
+            <Button
+              v-if="canCancel(swap)"
+              :data-testid="`swap-cancel-${swap.id}`"
+              :label="t('shift.swap.list.cancel')"
+              icon="pi pi-undo"
+              severity="secondary"
+              text
+              rounded
+              size="small"
+              @click="cancel(swap.id)"
+            />
+          </div>
         </div>
       </div>
     </div>
