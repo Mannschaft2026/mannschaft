@@ -328,7 +328,7 @@ GET	/api/v1/dashboard/organization/{orgPublicId}	in	dashboard	DashboardControlle
 GET	/api/v1/dashboard/organization/{orgPublicId}/action-required	in	dashboard	DashboardController		1
 GET	/api/v1/dashboard/organization/{orgPublicId}/widget-visibility	in	dashboard	DashboardWidgetVisibilityController		5
 PUT	/api/v1/dashboard/organization/{orgPublicId}/widget-visibility	in	dashboard	DashboardWidgetVisibilityController		5
-GET	/api/v1/dashboard/organization/{orgSlug}/admin-action-required	in	dashboard	AdminActionRequiredController		5
+GET	/api/v1/dashboard/organization/{orgSlug}/admin-action-required	in	dashboard	AdminActionRequiredController		3
 GET	/api/v1/dashboard/organization/{orgSlug}/admin-business-alert	in	dashboard	AdminLensSummaryController		1
 GET	/api/v1/dashboard/organization/{orgSlug}/admin-member-stats	in	dashboard	AdminLensSummaryController		1
 GET	/api/v1/dashboard/scope-tabs	in	dashboard	DashboardScopeTabController		2
@@ -337,7 +337,7 @@ GET	/api/v1/dashboard/team/{teamPublicId}	in	dashboard	DashboardController		1
 GET	/api/v1/dashboard/team/{teamPublicId}/action-required	in	dashboard	DashboardController		1
 GET	/api/v1/dashboard/team/{teamPublicId}/widget-visibility	in	dashboard	DashboardWidgetVisibilityController		5
 PUT	/api/v1/dashboard/team/{teamPublicId}/widget-visibility	in	dashboard	DashboardWidgetVisibilityController		5
-GET	/api/v1/dashboard/team/{teamSlug}/admin-action-required	in	dashboard	AdminActionRequiredController		5
+GET	/api/v1/dashboard/team/{teamSlug}/admin-action-required	in	dashboard	AdminActionRequiredController		3
 GET	/api/v1/dashboard/team/{teamSlug}/admin-business-alert	in	dashboard	AdminLensSummaryController		1
 GET	/api/v1/dashboard/team/{teamSlug}/admin-member-stats	in	dashboard	AdminLensSummaryController		1
 GET	/api/v1/dashboard/todos	in	dashboard	DashboardController		1
@@ -873,7 +873,7 @@ POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		15
-GET	/api/v1/teams/{slug}	in	team	TeamController		56
+GET	/api/v1/teams/{slug}	in	team	TeamController		54
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		16
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -897,7 +897,7 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/organizations	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
+GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		4
 POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
@@ -1011,12 +1011,6 @@ GET	/api/v1/committees/{committeeId}/members	out	committee	CommitteeController	A
 GET	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
 POST	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
 DELETE	/api/v1/system-admin/template-wallpapers/{id}	out	family	SystemAdminWallpaperController	A4	11
-POST	/api/v1/loyalty/award-requests/{requestId}/cancel/me	out	loyalty	LoyaltyController	A4	2
-GET	/api/v1/teams/{teamId}/loyalty/award-requests	out	loyalty	LoyaltyController	A4	2
-GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	out	loyalty	LoyaltyController	A4	2
-POST	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}/reject	out	loyalty	LoyaltyController	A4	2
-POST	/api/v1/teams/{teamId}/loyalty/scan-previews	out	loyalty	LoyaltyController	A4	2
-GET	/api/v1/teams/{teamId}/loyalty/settings	out	loyalty	LoyaltyController	A4	4
 GET	/api/v1/system-admin/moderation/dashboard	out	moderation	SystemAdminModerationController	A4	11
 GET	/api/v1/system-admin/moderation/settings	out	moderation	SystemAdminModerationController	A4	11
 GET	/api/v1/system-admin/moderation/settings/history	out	moderation	SystemAdminModerationController	A4	11
