@@ -57,6 +57,8 @@ public class ReservationSlotService {
     /** 予約閲覧の view ゲート（会員 or 公開）。予約作成・グリッドと同一述語（§6 単一述語）。 */
     private final ReservationViewAccessGuard viewAccessGuard;
     private final TeamTimezoneResolver teamTimezoneResolver;
+    /** 担当スタッフの検証（CMP-261216-1048。判定はカルテ・施術記録と同じ）。 */
+    private final ReservationStaffValidator staffValidator;
 
     /**
      * スロット削除ガードで「予約が紐づいている」と見なす active ステータス。
@@ -155,6 +157,8 @@ public class ReservationSlotService {
         // F03.4.2: ライン軸（lineId・任意）。指定時は当該チームのラインであることを検証する
         // （FK は「行の存在」しか守れず他チームのラインを掴めるため、チーム帰属はアプリ層で担保する）。
         validateLineBelongsToTeam(teamId, request.getLineId());
+        // CMP-261216-1048: 担当スタッフは担当者になれる人だけ（既存の入力検証の後。null は担当なし）
+        staffValidator.requireAssignable(teamId, request.getStaffUserId());
 
         ReservationSlotEntity entity = ReservationSlotEntity.builder()
                 .teamId(teamId)
@@ -197,12 +201,20 @@ public class ReservationSlotService {
         // dirty checking（＋明示 save）で確実に永続化する。
         ReservationSlotEntity entity = findSlotOrThrow(teamId, slotId);
 
+        // 検証を先に済ませ、通ってから行を変える（CMP-261216-1048。判定の順: 404 → ライン 001 → 時刻 007/022 → 担当 057）。
+        // F03.4.2: ライン軸の変更（null = 据え置き・部分更新）。チーム帰属を検証する。
+        validateLineBelongsToTeam(teamId, request.getLineId());
+        boolean changeTime = request.getStartTime() != null && request.getEndTime() != null;
+        if (changeTime) {
+            validateTimeRange(request.getStartTime(), request.getEndTime());
+        }
+        // 担当スタッフ: null = 据え置き。指定があれば、変えていなくても毎回検証する（担当者になれなくなった人を残さない）。
+        staffValidator.requireAssignable(teamId, request.getStaffUserId());
+
         if (request.getStaffUserId() != null) {
             entity.changeStaffUser(request.getStaffUserId());
         }
-        // F03.4.2: ライン軸の変更（null = 据え置き・部分更新）。チーム帰属を検証する。
         if (request.getLineId() != null) {
-            validateLineBelongsToTeam(teamId, request.getLineId());
             entity.changeLine(request.getLineId());
         }
         if (request.getTitle() != null) {
@@ -211,8 +223,7 @@ public class ReservationSlotService {
         if (request.getSlotDate() != null) {
             entity.changeSlotDate(request.getSlotDate());
         }
-        if (request.getStartTime() != null && request.getEndTime() != null) {
-            validateTimeRange(request.getStartTime(), request.getEndTime());
+        if (changeTime) {
             entity.changeTimeRange(request.getStartTime(), request.getEndTime());
         }
         if (request.getPrice() != null) {

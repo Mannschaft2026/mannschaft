@@ -187,6 +187,11 @@ public class ReservationSlotTemplateEntity extends UuidV7Entity {
         this.staffUserId = staffUserId;
     }
 
+    /** 担当スタッフを外す（PATCH の clearStaffUserId=true。CMP-261216-1048）。 */
+    public void clearStaffUser() {
+        this.staffUserId = null;
+    }
+
     /** 生成枠タイトルを変更する（部分更新）。 */
     public void changeTitle(String title) {
         this.title = title;

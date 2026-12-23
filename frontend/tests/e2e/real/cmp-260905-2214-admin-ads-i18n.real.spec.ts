@@ -16,87 +16,26 @@
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-admin-ads-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { loginViaApi } from '../fixtures/auth'
-import { waitForHydration } from '../helpers/wait'
+import { expect, test } from '@playwright/test'
+import {
+  BE, LANGS, button, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+} from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(600_000)
 
-const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
-const PASSWORD = 'TestPass2026!'
 const AFFILIATE_API = '/api/v1/system-admin/affiliate-configs'
-const OPERATOR = 'e2e-operator@test.mannschaft.local'
-const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
-type Lang = (typeof LANGS)[number]
-const LANGUAGE_OPTION: Record<Lang, string> = {
-  ja: '日本語', en: 'English', zh: '中文（简体）', ko: '한국어', es: 'Español', de: 'Deutsch',
-}
-const KANA = /[぀-ヺー-ヿ]/
-const KANA_OR_KANJI = /[぀-ヺー-ヿ一-鿿]/
-
-type Messages = Record<string, Record<string, string>>
-const load = (lang: Lang, file: string) =>
-  JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, file), 'utf-8')) as Record<string, Messages>
-const ads = (lang: Lang) => load(lang, 'admin_ads.json').admin_ads!
-const button = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).button!
-
-async function open(page: Page, path: string, lang: Lang): Promise<void> {
-  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
-  await waitForHydration(page)
-  await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${lang}`), { timeout: 60_000 })
-}
-
-async function switchLanguage(page: Page, from: Lang, to: Lang): Promise<void> {
-  await open(page, '/settings/language', from)
-  if (from === to) return
-  await page.locator('.p-select').first().click()
-  await page.getByRole('option', { name: LANGUAGE_OPTION[to], exact: true }).click()
-  const [put] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/v1/users/me') && r.request().method() === 'PUT'),
-    page.getByRole('button', { name: button(from).save!, exact: true }).click(),
-  ])
-  expect(put.status()).toBeLessThan(300)
-  await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${to}`), { timeout: 60_000 })
-}
-
-/** 一覧のうち、利用者が入力した値が入るセル（会社名・申請理由など）。操作ボタンの列と空の一覧の文言は含めない。 */
-const DATA_CELLS = 'tbody tr:not(.p-datatable-empty-message) td:not(:has(button))'
-
-/**
- * 画面の文言に未解決のキーが無く、ja 以外では日本語も無い（zh は漢字を使うため仮名だけを見る）。
- * DATA_CELLS の値は翻訳の対象ではないので除く。
- */
-async function expectTranslated(page: Page, target: string | Locator, lang: Lang): Promise<void> {
-  const region = typeof target === 'string' ? page.locator(target).first() : target
-  const placeholders = await region
-    .locator('input, textarea')
-    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('placeholder') ?? ''))
-  const toLines = (texts: string[]) => texts.flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
-  const data = new Set(toLines(await region.locator(DATA_CELLS).allInnerTexts()))
-  const lines = toLines([await region.innerText(), ...placeholders]).filter((l) => !data.has(l))
-  expect(lines.filter((l) => /admin_ads\.|^(button|label)\.\w+$/.test(l))).toEqual([])
-  if (lang !== 'ja') expect(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l))).toEqual([])
-}
-
-async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
-  const path = info.outputPath(`${name}.png`)
-  await page.screenshot({ path })
-  await info.attach(name, { path, contentType: 'image/png' })
-}
 
 test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る', async ({ page }, info) => {
-  await loginViaApi(page, { email: OPERATOR, password: PASSWORD }, { apiBaseUrl: BE })
+  await loginAsOperator(page)
   let current: Lang = 'ja'
   let createdId: number | null = null
   try {
     for (const lang of LANGS) {
       await switchLanguage(page, current, lang)
       current = lang
-      const m = ads(lang)
+      const m = messages(lang, 'admin_ads')
       const b = button(lang)
 
       for (const [path, ns] of [
@@ -173,28 +112,10 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
   }
 })
 
-for (const [role, email] of [
-  ['一般ユーザー', 'e2e-user@test.mannschaft.local'],
-  ['チーム ADMIN', 'e2e-dummy-1@test.mannschaft.local'],
-  ['未ログイン', null],
-] as const) {
-  test(`${role}: 4画面へ URL 直打ちしても入れない`, async ({ page }) => {
-    if (email) await loginViaApi(page, { email, password: PASSWORD }, { apiBaseUrl: BE })
-    for (const path of ['advertiser-accounts', 'ad-credit-limit-requests', 'affiliate-settings', 'campaigns']) {
-      await page.goto(`/admin/${path}`, { waitUntil: 'domcontentloaded', timeout: 180_000 })
-      await page.waitForURL(email ? /\/dashboard/ : /\/login/, { timeout: 60_000 })
-      await expect(page.getByRole('heading', { name: titleOf(path), exact: true })).toHaveCount(0)
-    }
-  })
-}
-
-function titleOf(path: string): string {
-  const m = ads('ja')
-  const ns = {
-    'advertiser-accounts': 'advertiser_accounts',
-    'ad-credit-limit-requests': 'credit_limit_requests',
-    'affiliate-settings': 'affiliate_settings',
-    campaigns: 'discount_campaigns',
-  }[path]!
-  return m[ns]!.title!
-}
+const ja = messages('ja', 'admin_ads')
+denyDirectAccess({
+  '/admin/advertiser-accounts': ja.advertiser_accounts!.title!,
+  '/admin/ad-credit-limit-requests': ja.credit_limit_requests!.title!,
+  '/admin/affiliate-settings': ja.affiliate_settings!.title!,
+  '/admin/campaigns': ja.discount_campaigns!.title!,
+})

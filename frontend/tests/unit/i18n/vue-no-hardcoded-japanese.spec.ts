@@ -10,6 +10,7 @@ import {
   findHardcodedJapanese,
   lowerBaseline,
   serializeBaseline,
+  staleWarning,
   type Counts,
   type HardcodedAllowEntry,
   type HardcodedJapanese,
@@ -18,7 +19,9 @@ import {
 /**
  * `.vue` の日本語直書きを増やさない番人（CMP-260905-2214）。
  * ファイル別・template/script 別の件数を vue-hardcoded-japanese-baseline.json と比べ、
- * 増えたら赤、減ったのに基準値を下げていなくても赤にする。基準値に無いファイルは0件とみなす。
+ * 増えたら赤にする。基準値に無いファイルは0件とみなす。
+ * 減ったのに基準値を下げていないとき（と許容リストの未使用行）は、赤にせず警告を出す。
+ * 番人を知らない PR が直書きを減らして main に入ると、無関係な PR まで赤になるため（#6186 の実例）。
  * 判定基準と直し方は FRONTEND_CODING_CONVENTION.md §15。
  *
  * 減らしたときの基準値の更新（増えた分は取り込まない）:
@@ -67,11 +70,9 @@ describe('本物の app 配下', () => {
     ).toEqual([])
   })
 
-  it('直書きが減ったファイルの基準値を下げてある', () => {
-    expect(
-      decreased,
-      '基準値を下げてください: HARDCODED_JA_BASELINE_LOWER=1 npx vitest run tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts',
-    ).toEqual([])
+  it('下げ忘れと許容リストの未使用行を警告する（失敗にはしない）', () => {
+    const warning = staleWarning(decreased, unused, process.env.GITHUB_ACTIONS === 'true')
+    if (warning) console.warn(warning)
   })
 
   it('基準値は1ファイル1行・パス昇順で、0件の行が無い', () => {
@@ -79,9 +80,8 @@ describe('本物の app 配下', () => {
     expect(Object.entries(baseline).filter(([, c]) => c.template + c.script === 0)).toEqual([])
   })
 
-  it('許容リストの全行が理由を持ち、未使用の行が無い', () => {
+  it('許容リストの全行が理由を持つ', () => {
     expect(allowlist.filter((entry) => !entry.reason?.trim())).toEqual([])
-    expect(unused).toEqual([])
   })
 })
 
@@ -163,6 +163,23 @@ describe('基準値の比較と更新の自己検査', () => {
       increased: ['a.vue (template): 2 → 3', 'c.vue (script): 0 → 1'],
       decreased: ['a.vue (script): 1 → 0', 'b.vue (template): 1 → 0'],
     })
+  })
+
+  it('下げ忘れと許容リストの未使用行は警告文になり、どちらも無ければ警告しない', () => {
+    const stale = { file: 'a.vue', text: '中文', reason: '自称' }
+    expect(staleWarning([], [], false)).toBeNull()
+    const text = staleWarning(['a.vue (template): 2 → 1'], [stale], false)
+    expect(text).toContain('a.vue (template): 2 → 1')
+    expect(text).toContain('HARDCODED_JA_BASELINE_LOWER=1')
+    expect(text).toContain('a.vue: 中文')
+    expect(staleWarning([], [stale], false)).not.toContain('HARDCODED_JA_BASELINE_LOWER')
+  })
+
+  it('GitHub Actions では、改行と % をエスケープした1行の注釈にする', () => {
+    const text = staleWarning(['100%.vue (script): 2 → 1'], [], true)
+    expect(text).toMatch(/^::warning title=[^:]+::/)
+    expect(text).toContain('100%25.vue (script): 2 → 1%0A')
+    expect(text).not.toContain('\n')
   })
 
   it('template から script へ移しただけでも増加として出る', () => {
