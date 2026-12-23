@@ -17,7 +17,7 @@ import { joinDeputy } from './helpers/cmp261125-2114-world'
  * - 上限を設ける前に登録された超過行の表示・訂正、保存失敗後の再試行、ロール横断。
  *
  * 金額欄は fill() を使わず 1 文字ずつ打鍵する（PrimeVue の欄は打鍵とカーソル位置で値を組み立てるため）。
- * 保存値は必ず API と DB で照合する。page.route は失敗（500）の注入にだけ使う（成功応答は差し替えない）。
+ * 保存値は必ず API と DB で照合する。保存失敗は、開いている間に権限を外して実 BE の 403 を起こす。
  *
  * 実行（cd frontend。BE 8123・FE 3043）:
  *   BASE_URL=http://localhost:3043 API_BASE_URL=http://localhost:8123 \
@@ -45,6 +45,8 @@ interface World {
   otherAdmin: Actor
   sysAdmin: Actor
   team: Scope
+  /** MANAGE_SHIFTS を持つ権限グループ（付け外しで実際の 403 を起こす）。 */
+  shiftGroupId: number
 }
 let W: World
 const sessions = new Map<string, { context: BrowserContext; page: Page }>()
@@ -191,7 +193,7 @@ test.beforeAll(async () => {
   // チームロールの無い SYSTEM_ADMIN（付与する画面も API も無いので SQL）
   sql(`INSERT INTO user_roles (user_id, role_id, team_id, organization_id, created_at, updated_at) VALUES (${sysAdmin.id}, 1, NULL, NULL, NOW(), NOW());`)
   await refreshActorToken(sysAdmin)
-  W = { admin, depMng, depView, member, otherAdmin, sysAdmin, team }
+  W = { admin, depMng, depView, member, otherAdmin, sysAdmin, team, shiftGroupId: group.data.id }
 })
 
 test.afterAll(async () => {
@@ -465,35 +467,28 @@ test('AC-12: 既存の上限超過の時給は一覧・履歴・欄に元額で�
   }
 })
 
-test('AC-13: 保存が 500 で失敗してもダイアログと入力値が残り、再試行で保存できる', async ({ browser }) => {
-  const page = await sessionOf(browser, W.admin)
+test('AC-13: 保存が失敗してもダイアログと入力値が残り、再試行で保存できる', async ({ browser }) => {
+  const page = await sessionOf(browser, W.depMng)
   seedRate(null)
   await openDialog(page)
   await amountOf(page).click()
   await typeKeys(page, '1200')
 
-  // 失敗の注入。CORS ヘッダが無いと通信断扱いになるので付ける
-  const matcher = (url: URL) => url.origin === new URL(API).origin && url.pathname === RATE_PATH
-  await page.route(matcher, async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback()
-    await route.fulfill({
-      status: 500,
-      contentType: 'application/json',
-      headers: { 'access-control-allow-origin': new URL(FE).origin, 'access-control-allow-credentials': 'true' },
-      body: JSON.stringify({ error: { code: 'COMMON_999', message: 'injected failure' } }),
-    })
-  })
+  // ダイアログを開いている間に MANAGE_SHIFTS を外し、実 BE に拒否させる
+  const assignGroups = (groupIds: number[]) =>
+    must(W.admin, 'PUT', `/api/v1/teams/${W.team.slug}/members/${W.depMng.id}/permission-groups`, { groupIds })
+  await assignGroups([])
   try {
     const failed = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === RATE_PATH)
     await page.getByTestId('hourly-rate-save-btn').click()
-    expect((await failed).status()).toBe(500)
+    expect((await failed).status()).toBe(403)
     await expect(page.getByText('時給の保存に失敗しました').first()).toBeVisible()
     await expect(amountOf(page)).toHaveValue(/^[¥￥]1,200$/)
     await expect(page.locator('#hourly-rate-effective-from-input')).toHaveValue(TODAY)
     await shot(page, 'ac13-failed')
     expect(dbRates()).toEqual([])
   } finally {
-    await page.unroute(matcher)
+    await assignGroups([W.shiftGroupId])
   }
   await save(page, 1200, TODAY)
 })
