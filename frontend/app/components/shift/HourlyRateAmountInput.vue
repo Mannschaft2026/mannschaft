@@ -5,7 +5,22 @@
  * <h2>値をクランプしない【重要】</h2>
  * `InputNumber` に `min` を置かない。`:min="1"` を置くと 0 を入力した時点で黙って ¥1 に
  * 丸められ、検証を素通りして「時給 1 円」が保存されてしまう（実機で再現した欠陥）。
- * 入力値はそのまま保持し、保存時に弾いて理由をここに表示する。
+ * 上限の `max` も置かない。入力値はそのまま保持し、画面側で弾いて理由をここに表示する。
+ *
+ * <h2>打鍵中の値は欄の中だけで持つ【重要】（CMP-261223-1612）</h2>
+ * 内側の InputText は `value` に最後に確定した値を持つため、打鍵中に再描画が起きると
+ * （案内の解除で `invalid` や `aria-describedby` が変わる）打った内容が確定値へ巻き戻る。
+ * 打鍵ごとに `draft` を追随させて防ぐ。親の v-model は従来どおり確定時にだけ更新する。
+ *
+ * <h2>欄を離れた時点の検証は commit で行う【重要】</h2>
+ * PrimeVue は `blur` を emit した後に `v-model` を更新するため、`blur` で読む値は古い。
+ * 確定値が届く `update:model-value`（欄を離れる・Enter）で `commit` を上げる。
+ *
+ * <h2>欄に入るクリック・タップでは全選択する（CMP-261223-1612）</h2>
+ * 選ばずに打つと既存の金額の途中に数字が挟まる（¥1,150 に 1200 と打つと ¥11,120,050）。
+ * `highlightOnFocus` はフォーカス時に選ぶだけで、直後の mouseup とクリック時のカーソル移動
+ * （PrimeVue の initCursor）で選択が外れるため、欄の外からのクリックが終わった後（click）に選ぶ。
+ * フォーカス済みの欄のクリックとドラッグ選択には手を出さない。Tab はブラウザ標準で全選択になる。
  *
  * <h2>aria-describedby は Pass Through で内側の input に渡す【重要】</h2>
  * PrimeVue の `InputNumber` は `inheritAttrs: false` であり、未定義の属性は内側の
@@ -20,7 +35,7 @@
  * 打鍵ごとに発火する `input` イベント（primevue の emits: ['input','focus','blur']）で
  * `clear-error` を上げる。
  */
-defineProps<{
+const props = defineProps<{
   /** 入力中の時給。未入力は null。 */
   modelValue: number | null
   /** 表示中の検証エラー文言。null ならエラー無し。 */
@@ -31,20 +46,52 @@ defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: number | null]
+  /** 欄の値が確定した（欄を離れた・Enter）。 */
+  commit: [value: number | null]
   /** 利用者が値を直し始めたので、表示中のエラーを解除してよい。 */
   'clear-error': []
 }>()
 
+/** InputNumber に渡す値。打鍵中は欄の内容、それ以外は親の値と同じ。 */
+const draft = ref(props.modelValue)
+watch(() => props.modelValue, (value) => {
+  draft.value = value
+})
+
+function onInput(event: { value: string | number | undefined }) {
+  // PrimeVue の型は string を含むが、実際に届くのは解析済みの数値か null（空欄）
+  draft.value = typeof event.value === 'number' ? event.value : null
+  emit('clear-error')
+}
+
 function onModelUpdate(value: number | null) {
+  draft.value = value
   emit('update:modelValue', value)
+  emit('commit', value)
+}
+
+/** このクリックで欄に入ろうとしているか（タップも mousedown を経る）。 */
+let enteringByPointer = false
+
+function onPointerDown(event: MouseEvent) {
+  enteringByPointer = event.target instanceof HTMLInputElement && event.target !== document.activeElement
+}
+
+function onClick(event: MouseEvent) {
+  const input = event.target
+  if (!enteringByPointer || !(input instanceof HTMLInputElement)) return
+  enteringByPointer = false
+  // 範囲があるのは利用者がドラッグで選んだとき。上書きしない
+  if (input.selectionStart === input.selectionEnd) input.select()
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <!-- クリックは内側の input から上がってくるものを受ける（PrimeVue のカーソル移動より後に走る） -->
+  <div class="flex flex-col gap-2" @mousedown="onPointerDown" @click="onClick">
     <InputNumber
       id="hourly-rate-input"
-      :model-value="modelValue"
+      :model-value="draft"
       mode="currency"
       currency="JPY"
       locale="ja-JP"
@@ -53,7 +100,7 @@ function onModelUpdate(value: number | null) {
       :pt="{ pcInputText: { root: { 'aria-describedby': errorMessage !== null ? errorId : undefined } } }"
       data-testid="hourly-rate-input"
       @update:model-value="onModelUpdate"
-      @input="emit('clear-error')"
+      @input="onInput"
     />
     <small
       v-if="errorMessage"
