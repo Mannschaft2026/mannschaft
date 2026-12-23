@@ -49,7 +49,9 @@
       "closed_at": "Fecha de cierre",
       "close": "Cerrar",
       "create_failed": "No se pudo crear la actualización anual",
-      "close_failed": "No se pudo cerrar la actualización anual"
+      "close_failed": "No se pudo cerrar la actualización anual",
+      "target_year_invalid": "Introduzca un año entre 2000 y 2200",
+      "deadline_invalid": "Elija hoy o una fecha posterior"
     },
     "visits": {
       "empty": "No hay datos (introduce el ID del comité y busca)",

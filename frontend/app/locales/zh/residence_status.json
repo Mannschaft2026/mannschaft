@@ -49,7 +49,9 @@
       "closed_at": "关闭时间",
       "close": "关闭",
       "create_failed": "无法创建年度更新",
-      "close_failed": "无法关闭年度更新"
+      "close_failed": "无法关闭年度更新",
+      "target_year_invalid": "请输入2000至2200之间的公历年份",
+      "deadline_invalid": "请选择今天或之后的日期"
     },
     "visits": {
       "empty": "暂无数据（请输入委员会 ID 后搜索）",

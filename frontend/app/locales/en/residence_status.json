@@ -49,7 +49,9 @@
       "closed_at": "Closed at",
       "close": "Close",
       "create_failed": "Could not create the annual review",
-      "close_failed": "Could not close the annual review"
+      "close_failed": "Could not close the annual review",
+      "target_year_invalid": "Enter a year between 2000 and 2200",
+      "deadline_invalid": "Choose today or a later date"
     },
     "visits": {
       "empty": "No data (enter a committee ID and search)",

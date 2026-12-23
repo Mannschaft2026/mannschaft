@@ -32,11 +32,36 @@ const showCreateDialog = ref(false)
 const currentYear = () => String(dayjs().tz(userTimezone.value).year())
 const reviewYearInput = ref<string>(currentYear())
 const deadlineDateInput = ref<string>('')
-// 締切は過去にできないため、日付入力の下限はユーザーTZの今日
-const todayStr = computed(() => dayjs().tz(userTimezone.value).format('YYYY-MM-DD'))
-// 空欄は Number('') = 0 になるため、4桁の整数であることを送信前に確かめる
+// 締切は過去にできないため、日付入力の下限はユーザーTZの今日。
+// 開いたまま日付をまたぐことがあるので、入力のたびと送信の直前に取り直す
+const todayInUserTz = () => dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
+const today = ref(todayInUserTz())
+function refreshToday() {
+  today.value = todayInUserTz()
+}
+watch([showCreateDialog, deadlineDateInput, userTimezone], refreshToday)
+
+// DB の CHECK 制約と同じ年度の範囲
+const MIN_REVIEW_YEAR = 2000
+const MAX_REVIEW_YEAR = 2200
+function isValidReviewYear(value: string): boolean {
+  return /^\d{4}$/.test(value) && Number(value) >= MIN_REVIEW_YEAR && Number(value) <= MAX_REVIEW_YEAR
+}
+// 実在する暦日（年は4桁）で、今日以降
+function isValidDeadline(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && dayjs(value).format('YYYY-MM-DD') === value
+    && value >= today.value
+}
+// 理由は入力があるときだけ出す。空欄は作成ボタンが無効になるだけ
+const reviewYearInvalid = computed(
+  () => reviewYearInput.value !== '' && !isValidReviewYear(reviewYearInput.value),
+)
+const deadlineInvalid = computed(
+  () => deadlineDateInput.value !== '' && !isValidDeadline(deadlineDateInput.value),
+)
 const canCreateReview = computed(
-  () => /^[1-9]\d{3}$/.test(reviewYearInput.value) && deadlineDateInput.value !== '',
+  () => isValidReviewYear(reviewYearInput.value) && isValidDeadline(deadlineDateInput.value),
 )
 const submittingCreate = ref(false)
 const closingReviewId = ref<string | null>(null)
@@ -105,6 +130,10 @@ async function fetchReviews() {
 
 // 年次更新作成。失敗したときはダイアログと入力を残す
 async function handleCreateReview() {
+  // ボタンの loading は同じ tick の連打を止めないため、ここで二重送信を防ぐ
+  if (submittingCreate.value) return
+  refreshToday()
+  if (!canCreateReview.value) return
   submittingCreate.value = true
   try {
     await createReview(orgSlug.value, {
@@ -114,7 +143,8 @@ async function handleCreateReview() {
     showCreateDialog.value = false
     reviewYearInput.value = currentYear()
     deadlineDateInput.value = ''
-    await fetchReviews()
+    // どちらも失敗を自分で扱うため、作成の失敗としては通知されない
+    await Promise.all([fetchReviews(), fetchDashboard()])
   }
   catch (e) {
     handleApiError(e, 'residence-status:create-annual-review', t('residence_status.annual_review.create_failed'))
@@ -126,10 +156,11 @@ async function handleCreateReview() {
 
 // 年次更新クローズ
 async function handleCloseReview(reviewId: string) {
+  if (closingReviewId.value !== null) return
   closingReviewId.value = reviewId
   try {
     await closeReview(orgSlug.value, reviewId)
-    await fetchReviews()
+    await Promise.all([fetchReviews(), fetchDashboard()])
   }
   catch (e) {
     handleApiError(e, 'residence-status:close-annual-review', t('residence_status.annual_review.close_failed'))
@@ -286,7 +317,7 @@ onMounted(async () => {
           <DataTable
             v-else
             :value="reviews"
-            class="w-full"
+            class="w-full whitespace-nowrap"
           >
             <template #empty>
               <div class="text-center py-8 text-gray-400">
@@ -342,7 +373,7 @@ onMounted(async () => {
                   :label="$t('residence_status.annual_review.close')"
                   size="small"
                   severity="secondary"
-                  :disabled="Boolean(data.closedAt) || closingReviewId === data.id"
+                  :disabled="Boolean(data.closedAt) || closingReviewId !== null"
                   :loading="closingReviewId === data.id"
                   @click="handleCloseReview(data.id)"
                 />
@@ -364,16 +395,30 @@ onMounted(async () => {
               <InputText
                 v-model="reviewYearInput"
                 type="number"
+                :min="MIN_REVIEW_YEAR"
+                :max="MAX_REVIEW_YEAR"
                 :placeholder="$t('residence_status.annual_review.target_year_placeholder')"
+                :invalid="reviewYearInvalid"
+                :aria-invalid="reviewYearInvalid || undefined"
+                :aria-describedby="reviewYearInvalid ? 'annual-review-year-error' : undefined"
               />
+              <small v-if="reviewYearInvalid" id="annual-review-year-error" class="text-sm text-red-600" role="alert">
+                {{ $t('residence_status.annual_review.target_year_invalid') }}
+              </small>
             </div>
             <div class="flex flex-col gap-1">
               <label class="text-sm font-medium">{{ $t('residence_status.annual_review.deadline') }}</label>
               <InputText
                 v-model="deadlineDateInput"
                 type="date"
-                :min="todayStr"
+                :min="today"
+                :invalid="deadlineInvalid"
+                :aria-invalid="deadlineInvalid || undefined"
+                :aria-describedby="deadlineInvalid ? 'annual-review-deadline-error' : undefined"
               />
+              <small v-if="deadlineInvalid" id="annual-review-deadline-error" class="text-sm text-red-600" role="alert">
+                {{ $t('residence_status.annual_review.deadline_invalid') }}
+              </small>
             </div>
           </div>
           <template #footer>

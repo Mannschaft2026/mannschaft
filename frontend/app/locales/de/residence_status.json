@@ -49,7 +49,9 @@
       "closed_at": "Abgeschlossen am",
       "close": "Abschließen",
       "create_failed": "Die Jahreserhebung konnte nicht erstellt werden",
-      "close_failed": "Die Jahreserhebung konnte nicht abgeschlossen werden"
+      "close_failed": "Die Jahreserhebung konnte nicht abgeschlossen werden",
+      "target_year_invalid": "Geben Sie ein Jahr zwischen 2000 und 2200 ein",
+      "deadline_invalid": "Wählen Sie heute oder ein späteres Datum"
     },
     "visits": {
       "empty": "Keine Daten (bitte Ausschuss-ID eingeben und suchen)",

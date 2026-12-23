@@ -49,7 +49,9 @@
       "closed_at": "クローズ日時",
       "close": "クローズ",
       "create_failed": "年次更新を作成できませんでした",
-      "close_failed": "年次更新をクローズできませんでした"
+      "close_failed": "年次更新をクローズできませんでした",
+      "target_year_invalid": "2000〜2200の西暦で入力してください",
+      "deadline_invalid": "今日以降の日付を選んでください"
     },
     "visits": {
       "empty": "データがありません（委員会IDを入力して検索してください）",
