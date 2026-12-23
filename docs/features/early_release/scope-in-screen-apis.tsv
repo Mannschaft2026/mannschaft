@@ -984,10 +984,6 @@ GET	/api/v1/users/me/todo-status-labels	in	todo	UserTodoStatusLabelController		7
 POST	/api/v1/users/me/todo-status-labels	in	todo	UserTodoStatusLabelController		3
 DELETE	/api/v1/users/me/todo-status-labels/{labelId}	in	todo	UserTodoStatusLabelController		3
 PUT	/api/v1/users/me/todo-status-labels/{labelId}	in	todo	UserTodoStatusLabelController		3
-GET	/api/v1/organizations/{orgId}/translations	in	translation	ContentTranslationController		1
-GET	/api/v1/organizations/{orgId}/translations/dashboard	in	translation	ContentTranslationController		1
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	in	translation	ContentTranslationController		1
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	in	translation	ContentTranslationController		1
 GET	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 POST	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 DELETE	/api/v1/visibility-templates/{id}	in	visibility	VisibilityTemplateController		1

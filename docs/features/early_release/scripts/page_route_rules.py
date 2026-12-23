@@ -100,6 +100,7 @@ ROUTE_RULES = [
     ("/public/organizations/*", IN, "公開ページ（publicview）。FAQ 欄は A4 で外す（A1 裁可 11-5）"),
     ("/public/users/*", IN, "公開プロフィール（publicview）。人への通報の入口は画面内で閉じる"),
     # --- 範囲外の機能（API を呼ばない／範囲内 API と混在するもの）---
+    ("/organizations/*/translations", OUT, "マスター裁可 2026-12-18: 翻訳管理の機能は不要。組織の翻訳管理画面を閉じる（機能の撤去は別起票。CMP-261217-2355）"),
     ("/teams/*/admin/person-reports", OUT, "人への通報（moderation）は範囲外"),
     ("/organizations/*/admin/person-reports", OUT, "人への通報（moderation）は範囲外"),
     ("/teams/*/webhooks", OUT, "Webhook（webhook）は範囲外"),
