@@ -19,10 +19,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
-import org.awaitility.Awaitility;
+import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEvent;
+import org.springframework.context.PayloadApplicationEvent;
+import org.springframework.context.support.AbstractApplicationContext;
+import org.springframework.transaction.event.TransactionalApplicationListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -33,13 +36,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Executor;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
@@ -63,7 +65,21 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
     @Autowired private StorageQuotaService storageQuotaService;
     @Autowired private StorageService realStorageService;
     @Autowired private S3ObjectDeleteEventListener deleteListener;
-    @Autowired @Qualifier("event-pool") private Executor eventPool;
+    @Autowired private ApplicationContext applicationContext;
+
+    /** 実体削除のリスナーへ配送されたイベントのキー（配送の直前に呼び出し元のスレッドで記録する）。 */
+    private final List<String> dispatchedKeys = new CopyOnWriteArrayList<>();
+    private final TransactionalApplicationListener.SynchronizationCallback dispatchRecorder =
+            new TransactionalApplicationListener.SynchronizationCallback() {
+                @Override
+                public void preProcessEvent(ApplicationEvent event) {
+                    if (event instanceof PayloadApplicationEvent<?> payload
+                            && payload.getPayload() instanceof S3ObjectDeleteEvent deleteEvent) {
+                        dispatchedKeys.addAll(deleteEvent.s3Keys());
+                    }
+                }
+            };
+    private String lastKey;
 
     // 構成キーを増やさないため（番人 CMP-261111-0508）MockitoSpyBean を使わず、実 Bean の中の協力者を差し替える
     private final StorageService storageService = mock(StorageService.class);
@@ -82,11 +98,15 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
         threadIds.add(threadId);
         BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", ownerId);
         ReflectionTestUtils.setField(listenerTarget(), "storageService", storageService);
+        deleteListenerAdapter().addCallback(dispatchRecorder);
     }
 
     @AfterEach
     void cleanUp() {
         ReflectionTestUtils.setField(listenerTarget(), "storageService", realStorageService);
+        // 共有コンテキストのリスナーに記録用の callback を残さない（追加はできるが削除の API が無い）
+        Object callbacks = ReflectionTestUtils.getField(deleteListenerAdapter(), "callbacks");
+        ((List<?>) callbacks).remove(dispatchRecorder);
         ReflectionTestUtils.setField(serviceTarget(), "storageQuotaService", storageQuotaService);
         attachmentIds.forEach(id -> jdbc.update("DELETE FROM bulletin_attachments WHERE id = ?", id));
         threadIds.forEach(id -> jdbc.update("DELETE FROM bulletin_threads WHERE id = ?", id));
@@ -104,7 +124,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
 
         assertThat(rowCount(id)).isEqualTo(1);
         assertThat(usageLogCount()).isZero();
-        assertNoDeletionAfterAsyncPoolDrained();
+        assertDeletionNeverDispatched(lastKey);
     }
 
     @Test
@@ -130,7 +150,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
                 Long.class, ownerId)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions "
                 + "WHERE scope_type = 'PERSONAL' AND scope_id = ?", Long.class, ownerId)).isEqualTo(1048576L);
-        assertNoDeletionAfterAsyncPoolDrained();
+        assertDeletionNeverDispatched(lastKey);
     }
 
     @Test
@@ -141,21 +161,38 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
         service.deleteAttachment(id, ownerId);
 
         assertThat(rowCount(id)).isZero();
-        verify(storageService, timeout(5000)).deleteAll(anyList());
+        // 配送はコミットの完了処理で同期的に決まり、実体削除は event-pool で後から走る。キーまで一致させる
+        assertThat(dispatchedKeys).as("コミットした取引のイベントはリスナーへ配送される").contains(lastKey);
+        verify(storageService, timeout(5000)).deleteAll(List.of(lastKey));
     }
 
     /**
-     * 実体削除（{@code S3ObjectDeleteEventListener}）は {@code AFTER_COMMIT} で {@code event-pool} へ投入される非同期処理なので、
-     * 呼び出し直後の {@code never()} では後から走る分を捉えられない。投入は呼び出し元のスレッドでコミット時に行われ、
-     * {@code deleteAttachment} が戻る（例外を投げる）前に済んでいるので、戻った後に {@code event-pool} が空になる
-     * （実行中 0・待ち行列 0）まで待ってから、実体削除が一度も呼ばれていないことを確かめる。
+     * 対象のイベント（この試験の添付のキー）について、実体削除のリスナーが<b>一度も呼び出されなかった</b>ことを確かめる。
+     *
+     * <p>{@code S3ObjectDeleteEventListener} は {@code @TransactionalEventListener(AFTER_COMMIT)} ＋ {@code @Async("event-pool")}。
+     * コミットした取引の完了処理で、呼び出し元のスレッドがリスナーの非同期プロキシを呼び、そこで初めて {@code event-pool} へ投入される。
+     * その直前に同じスレッドで {@link TransactionalApplicationListener.SynchronizationCallback#preProcessEvent} が呼ばれるので、
+     * {@code deleteAttachment} が戻った（例外を投げた）時点で、対象のイベントが配送されたかどうかは確定している。
+     * プールの空きを待つ方式（実行中 0 と待ち行列 0 は不可分に読めない）と違い、イベント単位で決定的に判定できる。
+     * あわせて、実体削除の呼び出しにこのキーが渡っていないことも確かめる。</p>
      */
-    private void assertNoDeletionAfterAsyncPoolDrained() {
-        ThreadPoolTaskExecutor pool = (ThreadPoolTaskExecutor) eventPool;
-        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> pool.getActiveCount() == 0
-                && pool.getThreadPoolExecutor().getQueue().isEmpty());
-        verify(storageService, never()).deleteAll(anyList());
-        verify(storageService, never()).delete(anyString());
+    private void assertDeletionNeverDispatched(String key) {
+        assertThat(dispatchedKeys).as("ロールバックした取引のイベントはリスナーへ配送されない").doesNotContain(key);
+        verify(storageService, never()).deleteAll(argThat(keys -> keys != null && keys.contains(key)));
+        verify(storageService, never()).delete(key);
+    }
+
+    /** 実体削除のリスナー（AFTER_COMMIT の配送口）を、コンテキストに登録されたリスナーから引く。 */
+    private TransactionalApplicationListener<?> deleteListenerAdapter() {
+        List<TransactionalApplicationListener<?>> found = ((AbstractApplicationContext) applicationContext)
+                .getApplicationListeners().stream()
+                .filter(TransactionalApplicationListener.class::isInstance)
+                .map(listener -> (TransactionalApplicationListener<?>) listener)
+                .filter(listener -> listener.getListenerId().contains(
+                        S3ObjectDeleteEventListener.class.getName() + ".handleS3Delete"))
+                .toList();
+        assertThat(found).as("実体削除のリスナーがちょうど 1 つ登録されている").hasSize(1);
+        return found.get(0);
     }
 
     private S3ObjectDeleteEventListener listenerTarget() {
@@ -168,6 +205,7 @@ class BulletinAttachmentDeleteRollbackIT extends AbstractMySqlIntegrationTest {
 
     private Long attachment(boolean claimed) {
         String storedPath = "bulletin/ac31/" + UUID.randomUUID() + ".png";
+        lastKey = storedPath;
         Long id = attachmentRepository.save(BulletinAttachmentEntity.builder()
                 .targetType(TargetType.THREAD).targetId(threadId).fileKey(storedPath)
                 .originalFilename("ac31.png").fileSize(128L).contentType("image/png")
