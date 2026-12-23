@@ -43281,6 +43281,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -43515,6 +43525,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSlotTemplateSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -43978,6 +43998,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReservationLineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -100506,6 +100536,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -100593,6 +100633,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSlotTemplateSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する。clearStaffUserId\u003dtrue のときは検証せずに外す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -101087,6 +101137,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReservationLineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -194713,6 +194773,31 @@
           "startTime"
         ]
       },
+      "CommonErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CommonErrorDetail"
+          }
+        }
+      },
       "ApiResponseReservationSlotResponse": {
         "type": "object",
         "properties": {
@@ -200597,31 +200682,6 @@
           "endDate",
           "startDate"
         ]
-      },
-      "CommonErrorDetail": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldError"
-            }
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/CommonErrorDetail"
-          }
-        }
       },
       "ApiResponseEmergencyClosureResponse": {
         "type": "object",
@@ -227754,6 +227814,10 @@
           },
           "clearLineId": {
             "type": "boolean"
+          },
+          "clearStaffUserId": {
+            "type": "boolean",
+            "description": "true で担当スタッフを外す。staffUserId より優先し、同時に送られた staffUserId は検証しない"
           },
           "dayOfWeek": {
             "type": "string",
