@@ -25,8 +25,9 @@ const candidates = ref<TransferCandidateResponse[]>([])
 const candidatesLoading = ref(false)
 /** 取得失敗は「候補なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const candidatesLoadFailed = ref(false)
-const selectedCandidateIds = ref<number[]>([])
-const divisions = ref<TournamentDivision[]>([])
+// 同じチームが両方向の候補に居ても連動しないよう、選択は方向ごとに持つ
+const selectedPromotionIds = ref<number[]>([])
+const selectedRelegationIds = ref<number[]>([])
 
 // 昇格ダイアログ用
 const showPromoteDialog = ref(false)
@@ -47,6 +48,8 @@ const inboundLoadFailed = ref(false)
 
 // 承認ダイアログ用
 const showApproveDialog = ref(false)
+/** 承認先（配属先）の大会。次シーズンの大会なので送り出し用の一覧とは別に持つ。 */
+const approveTournaments = ref<TournamentResponse[]>([])
 const approveTarget = ref<LeagueTransferResponse | null>(null)
 const approveTournamentId = ref<number | null>(null)
 const approveDivisionId = ref<number | null>(null)
@@ -56,37 +59,65 @@ const approveSaving = ref(false)
 // アクティブタブ
 const activeTab = ref<'dispatch' | 'inbound'>('dispatch')
 
+// --- 大会の選択肢 ---
+/** 大会名は content.name。無いときも空欄にせず ID で識別できるようにする。 */
+function toTournamentOptions(list: TournamentResponse[]) {
+  return list.map(item => ({ id: item.id, label: item.content?.name || `#${item.id}` }))
+}
+const tournamentOptions = computed(() => toTournamentOptions(tournaments.value))
+const approveTournamentOptions = computed(() => toTournamentOptions(approveTournaments.value))
+
 // --- 大会一覧ロード ---
 async function loadTournaments() {
   try {
     const res = await getTournaments(orgSlug, { status: 'COMPLETED' })
     tournaments.value = res.data ?? []
   } catch {
-    notification.error(t('tournament.transfer.select_tournament'))
+    notification.error(t('tournament.transfer.tournaments_load_error'))
+  }
+}
+
+/** 配属先になり得ない大会の状態。 */
+const UNASSIGNABLE_STATUSES = new Set<string>(['CANCELLED', 'ARCHIVED'])
+
+async function loadApproveTournaments() {
+  approveTournaments.value = []
+  try {
+    const res = await getTournaments(orgSlug)
+    approveTournaments.value = (res.data ?? []).filter(
+      item => !UNASSIGNABLE_STATUSES.has(item.structure?.status ?? ''),
+    )
+  } catch {
+    notification.error(t('tournament.transfer.tournaments_load_error'))
   }
 }
 
 // --- 候補チーム取得 ---
 async function loadCandidates() {
-  if (!selectedTournamentId.value) {
+  const tId = selectedTournamentId.value
+  selectedPromotionIds.value = []
+  selectedRelegationIds.value = []
+  if (!tId) {
     candidates.value = []
     return
   }
   candidatesLoading.value = true
   candidatesLoadFailed.value = false
-  selectedCandidateIds.value = []
   try {
-    const res = await leagueTransfer.getCandidates(selectedTournamentId.value)
-    candidates.value = res.data ?? []
-    // ディビジョン一覧も取得（承認時に使用）
-    const divRes = await getDivisions(orgSlug, selectedTournamentId.value)
-    divisions.value = divRes.data ?? []
+    const [promotion, relegation] = await Promise.all([
+      leagueTransfer.getCandidates(tId, 'PROMOTION'),
+      leagueTransfer.getCandidates(tId, 'RELEGATION'),
+    ])
+    // 取得中に大会が切り替わった場合、古い大会の候補は捨てる
+    if (tId !== selectedTournamentId.value) return
+    candidates.value = [...(promotion.data ?? []), ...(relegation.data ?? [])]
   } catch {
-    notification.error(t('tournament.transfer.empty_candidates'))
+    if (tId !== selectedTournamentId.value) return
+    notification.error(t('tournament.transfer.candidates_load_error'))
     candidates.value = []
     candidatesLoadFailed.value = true
   } finally {
-    candidatesLoading.value = false
+    if (tId === selectedTournamentId.value) candidatesLoading.value = false
   }
 }
 
@@ -98,7 +129,7 @@ async function loadInbound() {
     const res = await leagueTransfer.getInboundTransfers()
     inboundTransfers.value = res.data ?? []
   } catch {
-    notification.error(t('tournament.transfer.empty_inbound'))
+    notification.error(t('tournament.transfer.inbound_load_error'))
     inboundTransfers.value = []
     inboundLoadFailed.value = true
   } finally {
@@ -114,21 +145,20 @@ function openPromoteDialog() {
 }
 
 async function doPromote() {
-  if (!selectedTournamentId.value || selectedCandidateIds.value.length === 0) return
+  if (!selectedTournamentId.value || selectedPromotionIds.value.length === 0) return
   promoteSaving.value = true
   try {
     await leagueTransfer.promote(selectedTournamentId.value, {
-      teamIds: selectedCandidateIds.value,
+      teamIds: selectedPromotionIds.value,
       targetOrganizationId: promoteTargetOrgId.value ?? undefined,
       message: promoteMessage.value || undefined,
     })
-    notification.success(t('tournament.transfer.promote'))
+    notification.success(t('tournament.transfer.promote_success'))
     showPromoteDialog.value = false
-    selectedCandidateIds.value = []
     await loadCandidates()
     await loadInbound()
   } catch {
-    notification.error(t('tournament.transfer.promote'))
+    notification.error(t('tournament.transfer.promote_error'))
   } finally {
     promoteSaving.value = false
   }
@@ -141,20 +171,19 @@ function openRelegateDialog() {
 }
 
 async function doRelegate() {
-  if (!selectedTournamentId.value || selectedCandidateIds.value.length === 0) return
+  if (!selectedTournamentId.value || selectedRelegationIds.value.length === 0) return
   relegationSaving.value = true
   try {
     await leagueTransfer.relegate(selectedTournamentId.value, {
-      teamIds: selectedCandidateIds.value,
+      teamIds: selectedRelegationIds.value,
       message: relegateMessage.value || undefined,
     })
-    notification.success(t('tournament.transfer.relegate'))
+    notification.success(t('tournament.transfer.relegate_success'))
     showRelegateDialog.value = false
-    selectedCandidateIds.value = []
     await loadCandidates()
     await loadInbound()
   } catch {
-    notification.error(t('tournament.transfer.relegate'))
+    notification.error(t('tournament.transfer.relegate_error'))
   } finally {
     relegationSaving.value = false
   }
@@ -167,18 +196,22 @@ async function openApproveDialog(transfer: LeagueTransferResponse) {
   approveDivisionId.value = null
   approveDivisions.value = []
   showApproveDialog.value = true
+  await loadApproveTournaments()
 }
 
 async function onApproveTournamentChange() {
-  if (!approveTournamentId.value) {
-    approveDivisions.value = []
-    return
-  }
+  // 前の大会の部を選んだまま承認できないようにする
+  approveDivisionId.value = null
+  approveDivisions.value = []
+  const tId = approveTournamentId.value
+  if (!tId) return
   try {
-    const res = await getDivisions(orgSlug, approveTournamentId.value)
+    const res = await getDivisions(orgSlug, tId)
+    if (tId !== approveTournamentId.value) return
     approveDivisions.value = res.data ?? []
   } catch {
-    approveDivisions.value = []
+    if (tId !== approveTournamentId.value) return
+    notification.error(t('tournament.transfer.divisions_load_error'))
   }
 }
 
@@ -191,11 +224,11 @@ async function doApprove() {
       approveDivisionId.value,
       approveTarget.value.id,
     )
-    notification.success(t('tournament.transfer.approve'))
+    notification.success(t('tournament.transfer.approve_success'))
     showApproveDialog.value = false
     await loadInbound()
   } catch {
-    notification.error(t('tournament.transfer.approve'))
+    notification.error(t('tournament.transfer.approve_error'))
   } finally {
     approveSaving.value = false
   }
@@ -206,10 +239,10 @@ async function doDecline(transfer: LeagueTransferResponse) {
   if (!transfer.id) return
   try {
     await leagueTransfer.decline(transfer.id)
-    notification.success(t('tournament.transfer.decline'))
+    notification.success(t('tournament.transfer.decline_success'))
     await loadInbound()
   } catch {
-    notification.error(t('tournament.transfer.decline'))
+    notification.error(t('tournament.transfer.decline_error'))
   }
 }
 
@@ -218,10 +251,10 @@ async function doCancel(transfer: LeagueTransferResponse) {
   if (!transfer.id) return
   try {
     await leagueTransfer.cancel(transfer.id)
-    notification.success(t('tournament.transfer.cancel'))
+    notification.success(t('tournament.transfer.cancel_success'))
     await loadInbound()
   } catch {
-    notification.error(t('tournament.transfer.cancel'))
+    notification.error(t('tournament.transfer.cancel_error'))
   }
 }
 
@@ -253,18 +286,18 @@ function directionLabel(direction?: string): string {
 }
 
 // --- 選択チェックボックス ---
-function toggleCandidate(teamId: number | undefined) {
+function toggleCandidate(selected: number[], teamId: number | undefined) {
   if (teamId === undefined) return
-  const idx = selectedCandidateIds.value.indexOf(teamId)
+  const idx = selected.indexOf(teamId)
   if (idx >= 0) {
-    selectedCandidateIds.value.splice(idx, 1)
+    selected.splice(idx, 1)
   } else {
-    selectedCandidateIds.value.push(teamId)
+    selected.push(teamId)
   }
 }
 
-function isCandidateSelected(teamId: number | undefined): boolean {
-  return teamId !== undefined && selectedCandidateIds.value.includes(teamId)
+function isCandidateSelected(selected: number[], teamId: number | undefined): boolean {
+  return teamId !== undefined && selected.includes(teamId)
 }
 
 // 昇格候補と降格候補を分類
@@ -326,8 +359,8 @@ watch(selectedTournamentId, loadCandidates)
         <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.select_tournament') }}</label>
         <Select
           v-model="selectedTournamentId"
-          :options="tournaments"
-          option-label="title"
+          :options="tournamentOptions"
+          option-label="label"
           option-value="id"
           :placeholder="$t('tournament.transfer.select_tournament')"
           class="w-full max-w-sm"
@@ -360,9 +393,9 @@ watch(selectedTournamentId, loadCandidates)
               class="flex items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
             >
               <Checkbox
-                :model-value="isCandidateSelected(c.teamId)"
+                :model-value="isCandidateSelected(selectedPromotionIds, c.teamId)"
                 binary
-                @change="toggleCandidate(c.teamId)"
+                @change="toggleCandidate(selectedPromotionIds, c.teamId)"
               />
               <div class="flex-1">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
@@ -377,7 +410,7 @@ watch(selectedTournamentId, loadCandidates)
             :label="$t('tournament.transfer.promote')"
             icon="pi pi-arrow-up"
             severity="success"
-            :disabled="selectedCandidateIds.length === 0"
+            :disabled="selectedPromotionIds.length === 0"
             @click="openPromoteDialog"
           />
         </div>
@@ -397,9 +430,9 @@ watch(selectedTournamentId, loadCandidates)
               class="flex items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
             >
               <Checkbox
-                :model-value="isCandidateSelected(c.teamId)"
+                :model-value="isCandidateSelected(selectedRelegationIds, c.teamId)"
                 binary
-                @change="toggleCandidate(c.teamId)"
+                @change="toggleCandidate(selectedRelegationIds, c.teamId)"
               />
               <div class="flex-1">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
@@ -414,7 +447,7 @@ watch(selectedTournamentId, loadCandidates)
             :label="$t('tournament.transfer.relegate')"
             icon="pi pi-arrow-down"
             severity="warning"
-            :disabled="selectedCandidateIds.length === 0"
+            :disabled="selectedRelegationIds.length === 0"
             @click="openRelegateDialog"
           />
         </div>
@@ -605,8 +638,8 @@ watch(selectedTournamentId, loadCandidates)
           <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.select_tournament') }}</label>
           <Select
             v-model="approveTournamentId"
-            :options="tournaments"
-            option-label="title"
+            :options="approveTournamentOptions"
+            option-label="label"
             option-value="id"
             :placeholder="$t('tournament.transfer.select_tournament')"
             class="w-full"

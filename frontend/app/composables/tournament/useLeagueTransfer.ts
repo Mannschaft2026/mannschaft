@@ -1,12 +1,13 @@
 // リーグ昇降格移籍（LeagueTransfer）APIを担当
 // 送り出し側: getCandidates / promote / relegate
 // 受け入れ側: getInboundTransfers / approve / decline / cancel
-import type { components } from '~/types/generated/index'
+import type { components, operations } from '~/types/generated/index'
 
 export type LeagueTransferResponse = components['schemas']['LeagueTransferResponse']
 export type TransferCandidateResponse = components['schemas']['TransferCandidateResponse']
 export type PromoteRequest = components['schemas']['PromoteRequest']
 export type RelegateRequest = components['schemas']['RelegateRequest']
+export type LeagueTransferDirection = operations['getTransferCandidates']['parameters']['query']['direction']
 
 export function useLeagueTransfer(orgId: string) {
   const api = useApi()
@@ -14,11 +15,12 @@ export function useLeagueTransfer(orgId: string) {
 
   /**
    * 昇降格候補チーム一覧取得（送り出し側 ADMIN のみ）
-   * GET /organizations/{orgId}/tournaments/{tId}/transfer-candidates
+   * GET /organizations/{orgId}/tournaments/{tId}/transfer-candidates?direction=
+   * direction は BE の必須パラメータ。
    */
-  async function getCandidates(tId: number) {
+  async function getCandidates(tId: number, direction: LeagueTransferDirection) {
     return api<{ data: TransferCandidateResponse[] }>(
-      `${b}/tournaments/${tId}/transfer-candidates`,
+      `${b}/tournaments/${tId}/transfer-candidates?direction=${direction}`,
     )
   }
 

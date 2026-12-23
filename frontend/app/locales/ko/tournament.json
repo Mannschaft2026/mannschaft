@@ -116,7 +116,22 @@
       "empty_history": "이적 이력이 없습니다",
       "target_org_id_hint": "(보낼 조직 ID)",
       "message_optional": "메시지(선택)",
-      "rank_value": "{rank}위"
+      "rank_value": "{rank}위",
+      "promote_success": "승격 송출이 완료되었습니다",
+      "promote_error": "승격 송출에 실패했습니다",
+      "relegate_success": "강등 송출이 완료되었습니다",
+      "relegate_error": "강등 송출에 실패했습니다",
+      "approve_success": "이적을 승인·배정했습니다",
+      "approve_error": "이적 승인·배정에 실패했습니다",
+      "decline_success": "이적을 거절했습니다",
+      "decline_error": "이적 거절에 실패했습니다",
+      "cancel_success": "이적을 취소했습니다",
+      "cancel_error": "이적 취소에 실패했습니다",
+      "tournaments_load_error": "대회 목록을 불러오지 못했습니다",
+      "candidates_load_error": "후보 팀을 불러오지 못했습니다",
+      "inbound_load_error": "수신함을 불러오지 못했습니다",
+      "divisions_load_error": "배정 디비전을 불러오지 못했습니다",
+      "history_load_error": "이적 이력을 불러오지 못했습니다"
     },
     "roster": {
       "load_match": "불러오기",

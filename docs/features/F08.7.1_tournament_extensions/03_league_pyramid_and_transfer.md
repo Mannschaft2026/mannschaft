@@ -214,6 +214,11 @@ DISPATCHED ──┬─ approve ─→ PLACED      （受け入れ側 org が承
 - `approve` で作成する `tournament_participant` は `target_division_id` のものに限定（指定外ディビジョンへの混入防止）。
 - チーム側 API（`GET /teams/{teamId}/league-transfers`）は**閲覧のみ**。承認・拒否はあくまで org（主催者）が行う＝対称モデルの徹底。
 
+### 6.1 組織画面（`/organizations/{slug}/league-transfers`）の挙動
+
+- **送り出し**: 大会の選択肢は状態 `COMPLETED` の大会。候補は `direction=PROMOTION` と `direction=RELEGATION` の両方を取得して併せて表示し、片方でも失敗した場合は「候補なし」ではなくエラー状態を出す。チームの選択は昇格・降格で別々に持つ。
+- **承認・配属先の大会**: 配属先は次シーズンの大会のため、状態を指定せずに取得し、`CANCELLED` / `ARCHIVED` だけを除く。大会を選び直すとディビジョンの選択は解除する。
+
 ---
 
 ## 7. 認可・セキュリティ
@@ -281,6 +286,7 @@ DISPATCHED ──┬─ approve ─→ PLACED      （受け入れ側 org が承
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-23 | **組織画面の不具合修正（FE）**: 候補取得に必須の `direction` を送り両方向を併せて表示、大会名を `content.name` から表示、承認・配属先の大会を送り出し用と分けて取得（§6.1）。通知文言を成功・失敗で分離。 |
 | 2026-06-01 | **実装完了（BE）**: `league_transfer` テーブル（Flyway `V9.20260601150000`・UUIDv7・UNIQUE(team_id,season,direction)・from/to/team index）／`LeagueTransferEntity`／`LeagueTransferRepository`／`LeagueTransferService`（状態機械・境界枠独自判定・送り先解決＝祖先/子孫 ASSOCIATION 限定・0件/複数不明は `LEAGUE_TRANSFER_TARGET_NOT_RESOLVABLE` で例外化）／`LeagueTransferController`＋`TeamLeagueTransferController`（§6 全 EP）／`TournamentErrorCode` に TOUR_038〜045 追加。隊0 の `OrganizationHierarchyService.isAncestorOf/isDescendantOf` を利用。承認時 `tournament_participant` は `status=REGISTERED` で作成（Y-4）。test-first `LeagueTransferServiceTest` 28 件（状態遷移・境界枠・送り先解決・認可役割分離・他org操作404・チーム横取り不可・二重起票）green。**残**: 通知（F04.3/タイムライン）連結は別 Phase（イベントリスナー）／§8 集計クエリ org 非依存検証は別途。 |
 | 2026-05-31 | **検分1周目の指摘を根治反映**: O-1（`OrganizationHierarchyService` に org→org 真偽判定の新規公開メソッド `isAncestorOf`/`isDescendantOf` が必要と明記・「既存で解決可能」を訂正）／O-2（`getPromotionPreview` は境界部の枠を返さないため、組織またぎの昇降格枠は `league_transfer` 側で `promotion_slots`/`relegation_slots`＋standings から独自判定と訂正）／O-4（`initiated_by`/`responded_by` は証跡保持＝強匿名化対象外）／Y-4（`league_transfer.status=PLACED` は transfer の状態・participant は REGISTERED で作成）。 |
 | 2026-05-31 | **全面改訂**: 旧「昇格＝プル型招待 / 降格＝プッシュ送り出し」の非対称モデルを破棄し、**昇格・降格とも「プッシュ＋承認」の対称モデル**（手放す側 org が DISPATCHED 起票・受け入れ側 org が承認して PLACED）に統一。状態機械を両方向共通（DISPATCHED→PLACED/DECLINED/CANCELLED）に。API を `promote`/`relegate`（送り出し）・`inbound-transfers`（受信箱）・`approve`/`decline`/`cancel`（応答）に再設計。認可を「送り出し=手放す側 org ADMIN・承認=受け入れ側 org ADMIN」＋親子検証に置換。 |

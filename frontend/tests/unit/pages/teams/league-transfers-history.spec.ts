@@ -19,6 +19,8 @@ mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied }))
 vi.mock('~/composables/tournament/useTeamLeagueTransfer', () => ({ useTeamLeagueTransfer: () => ({ getTeamTransfers }) }))
 
 const errorState = '[data-testid="league-transfer-history-error-state"]'
+/** 「移籍履歴がありません」の空状態（文言は表示言語で変わるためアイコンで判定する）。 */
+const emptyState = '.pi-arrow-right-arrow-left'
 
 async function mountPage() {
   const wrapper = await mountSuspended(TeamTransfersPage)
@@ -38,7 +40,7 @@ describe('pages/teams/[slug]/league-transfers.vue', () => {
     const w = await mountPage()
 
     expect(w.find(errorState).exists()).toBe(true)
-    expect(w.text()).not.toContain('移籍履歴がありません')
+    expect(w.find(emptyState).exists()).toBe(false)
     expect(notify.error).toHaveBeenCalledWith('tournament.transfer.history_load_error')
   })
 
@@ -50,7 +52,7 @@ describe('pages/teams/[slug]/league-transfers.vue', () => {
 
     expect(getTeamTransfers).toHaveBeenCalledTimes(2)
     expect(w.find(errorState).exists()).toBe(false)
-    expect(w.text()).toContain('移籍履歴がありません')
+    expect(w.find(emptyState).exists()).toBe(true)
   })
 
   it('403/404 は従来どおり「見つかりません」へ流し、通知もエラー状態も出さない', async () => {

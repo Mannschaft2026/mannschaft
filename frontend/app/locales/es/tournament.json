@@ -116,7 +116,22 @@
       "empty_history": "No hay historial de ascensos y descensos",
       "target_org_id_hint": "(ID de la organización de destino)",
       "message_optional": "Mensaje (opcional)",
-      "rank_value": "{rank}.º"
+      "rank_value": "{rank}.º",
+      "promote_success": "Ascenso enviado",
+      "promote_error": "No se pudo enviar el ascenso",
+      "relegate_success": "Descenso enviado",
+      "relegate_error": "No se pudo enviar el descenso",
+      "approve_success": "Transferencia aprobada y asignada",
+      "approve_error": "No se pudo aprobar y asignar la transferencia",
+      "decline_success": "Transferencia rechazada",
+      "decline_error": "No se pudo rechazar la transferencia",
+      "cancel_success": "Transferencia cancelada",
+      "cancel_error": "No se pudo cancelar la transferencia",
+      "tournaments_load_error": "No se pudieron cargar los torneos",
+      "candidates_load_error": "No se pudieron cargar los equipos candidatos",
+      "inbound_load_error": "No se pudo cargar la bandeja de entrada",
+      "divisions_load_error": "No se pudieron cargar las divisiones de destino",
+      "history_load_error": "No se pudo cargar el historial de ascensos y descensos"
     },
     "roster": {
       "load_match": "Cargar",
