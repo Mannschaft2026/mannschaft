@@ -228,6 +228,41 @@ public final class MembershipTestHelper {
     }
 
     /**
+     * 任意のスコープ・対象ロールの権限グループを新規に作り、指定の Permission 群を含めて利用者に割り当てる
+     * （CMP-261216-1048。担当スタッフの権限 SERVE_AS_STAFF の総当たり用）。
+     *
+     * <p>{@code permissions} 行が無ければ作る（{@code ddl-auto=create} の統合テストでは権限カタログが空のため）。
+     * {@code teamId} と {@code organizationId} はどちらか一方だけを渡す。{@code userId} が null なら割り当てない。</p>
+     *
+     * @return 作成した権限グループの ID
+     */
+    public static Long assignPermissionGroup(EntityManager em, Long userId, Long teamId, Long organizationId,
+                                             String targetRole, String... permissionNames) {
+        String groupName = "test-pg-" + java.util.UUID.randomUUID();
+        em.createNativeQuery("INSERT INTO permission_groups (team_id, organization_id, target_role, name, "
+                        + "created_at, updated_at) VALUES (:tid, :oid, :role, :name, NOW(), NOW())")
+                .setParameter("tid", teamId).setParameter("oid", organizationId)
+                .setParameter("role", targetRole).setParameter("name", groupName).executeUpdate();
+        Long groupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
+                .setParameter("name", groupName).getSingleResult()).longValue();
+        for (String permissionName : permissionNames) {
+            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                            + "SELECT :pn, :pn, 'TEAM', NOW(), NOW() FROM DUAL "
+                            + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :pn)")
+                    .setParameter("pn", permissionName).executeUpdate();
+            em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                            + "SELECT :gid, p.id, NOW() FROM permissions p WHERE p.name = :pn")
+                    .setParameter("gid", groupId).setParameter("pn", permissionName).executeUpdate();
+        }
+        if (userId != null) {
+            em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) "
+                            + "VALUES (:uid, :gid, NOW())")
+                    .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+        }
+        return groupId;
+    }
+
+    /**
      * 組織の DEPUTY_ADMIN に、権限グループ経由で指定の Permission を付与する
      * （{@link #grantTeamDeputyPermission} の組織版）。
      *
