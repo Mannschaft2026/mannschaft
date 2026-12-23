@@ -1,5 +1,7 @@
 package com.mannschaft.app.shiftbudget;
 
+import com.mannschaft.app.budget.dto.ShiftBudgetCorrectionOverlay;
+import com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
 import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
@@ -120,7 +122,9 @@ class ShiftBudgetEndToEndIntegrationTest {
                 allocationRepository, consumptionRepository, todoBudgetLinkRepository,
                 alertRepository, featureService, accessControlService, scopeContentAccessGate);
         summaryService = new ShiftBudgetSummaryFacade(featureService,
-                new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), calculationService);
+                new ShiftBudgetSummaryAccessPolicy(accessControlService, scopeContentAccessGate), calculationService,
+                org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY),
+                new com.mannschaft.app.shiftbudget.service.ShiftBudgetCorrectionConsistentRead(org.mockito.Mockito.mock(ShiftBudgetCorrectionQueryService.class, invocation -> invocation.getMethod().getReturnType() == java.util.Map.class ? java.util.Map.of() : ShiftBudgetCorrectionOverlay.EMPTY)));
 
         allocation = ShiftBudgetAllocationEntity.builder()
                 .organizationId(ORG_ID).teamId(TEAM_ID)

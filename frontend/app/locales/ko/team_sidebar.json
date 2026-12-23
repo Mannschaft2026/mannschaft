@@ -65,5 +65,22 @@
       "signage": "디지털 사이니지",
       "blogSettings": "블로그 설정"
     }
+  },
+  "teamDetail": {
+    "name": "팀 이름",
+    "nameKana": "팀 이름 (가나)",
+    "nickname1": "별명 1",
+    "nickname2": "별명 2",
+    "genre": "분야",
+    "location": "소재지",
+    "unset": "미설정",
+    "visibility": "공개 설정",
+    "memberCount": "멤버 수",
+    "supporterFeature": "서포터 기능",
+    "enabled": "활성화",
+    "disabled": "비활성화",
+    "description": "설명",
+    "peopleCount": "{count}명 | {count}명 | {count}명",
+    "teamsCount": "{count}팀 | {count}팀 | {count}팀"
   }
 }

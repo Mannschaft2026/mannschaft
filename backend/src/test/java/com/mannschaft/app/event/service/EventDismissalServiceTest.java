@@ -11,7 +11,7 @@ import com.mannschaft.app.event.event.EventDismissalNotificationEvent;
 import com.mannschaft.app.event.entity.EventVisibility;
 import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventRepository;
-import com.mannschaft.app.event.repository.EventRepository.DismissalReminderTargetProjection;
+import com.mannschaft.app.event.repository.DismissalReminderTargetProjection;
 import com.mannschaft.app.event.repository.EventRsvpResponseRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;

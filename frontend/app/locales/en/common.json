@@ -925,6 +925,7 @@
       "tags": "Tags",
       "relatedPosts": "Related posts",
       "noPost": "No posts yet",
+      "blogNotFound": "This blog could not be found",
       "createFirst": "Write your first post",
       "settings": "Blog settings",
       "selfReview": "Self review",
@@ -3976,5 +3977,43 @@
     "publishAccepted": "Delivery accepted. Check its status",
     "createRejected": "Creation was rejected. Check your input",
     "checkList": "Close and check list"
+  },
+  "scope_settings": {
+    "visibility": {
+      "label": "Visibility",
+      "save": "Change visibility",
+      "saved": "Visibility updated",
+      "confirmToPrivate": {
+        "title": "Make this organization restricted?",
+        "body": "If restricted, people who do not belong will no longer see the organization details or find it in search. Members, existing supporters and guests can still view it. Memberships and pending applications do not change."
+      },
+      "confirmToPublic": {
+        "title": "Make this public?",
+        "body": "If public, anyone can view the organization details and find it in search."
+      }
+    },
+    "supporter": {
+      "label": "Supporter feature",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "saved": "Supporter setting updated",
+      "disableConfirm": {
+        "title": "Stop accepting supporters",
+        "body": "New supporter registrations will stop. Current supporters and pending applications are kept."
+      }
+    },
+    "conflictReload": "Someone else updated this first. Loading the latest state.",
+    "savedButReloadFailed": "Saved, but the display could not be refreshed.",
+    "reloadFailedAfterConflict": "Could not load the latest state.",
+    "reloadRetry": "Reload",
+    "permissionLost": "You no longer have permission to make this change.",
+    "versionMissing": "The version needed for this update is missing. Please reload and try again.",
+    "memberCount": "{count} member | {count} members",
+    "supporterCount": "{count} supporter | {count} supporters",
+    "applications": {
+      "loadMore": "Show more",
+      "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
+      "loadFailed": "Could not load the application list. The list shown may be out of date."
+    }
   }
 }

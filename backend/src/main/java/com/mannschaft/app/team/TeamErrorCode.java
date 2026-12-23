@@ -112,7 +112,10 @@ public enum TeamErrorCode implements ErrorCode {
     TEAM_073("TEAM_073", "メンバー限定のチームにはサポーターを追加できません", Severity.WARN),
 
     /** 公開範囲をメンバー限定にするには、サポーターとゲストが外れることの確認が必要です（409。CMP-261124-0159） */
-    TEAM_074("TEAM_074", "公開範囲をメンバー限定にするには、サポーターとゲストが外れることの確認が必要です", Severity.WARN);
+    TEAM_074("TEAM_074", "公開範囲をメンバー限定にするには、サポーターとゲストが外れることの確認が必要です", Severity.WARN),
+
+    /** slug を自動採番できなかった（候補が尽きた／同時作成で競合した）。slug を指定して再試行する（409） */
+    TEAM_075("TEAM_075", "スラッグを自動採番できませんでした。スラッグを指定して再試行してください", Severity.WARN);
 
     private final String code;
     private final String message;

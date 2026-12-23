@@ -34,6 +34,8 @@ public class BlogPostPreviewService {
     private final PaymentGateService paymentGateService;
     private final BlogBodyMediaResolver bodyMediaResolver;
     private final ContentGateAccessService contentGateAccessService;
+    /** 退会者の作者 ID を応答から外す実在照会（CMP-261218-1621。本クラスは取引を持たないので auth を直接呼べる）。 */
+    private final com.mannschaft.app.auth.service.UserStatusLookupService userStatusLookupService;
 
     /** 本文や署名を作らず最新実在・実 scope・F00・strict 課金を確認する。 */
     public PreviewMetadata getPreviewMetadata(Long id, Long viewerId) {
@@ -94,7 +96,9 @@ public class BlogPostPreviewService {
         BlogPostEntity entity = find(id);
         PreviewMetadata metadata = metadata(entity, viewerId, delegatedRole);
         if (!metadata.scopeType().equals(scopeType) || !Objects.equals(metadata.scopeId(), scopeId)) throw notFound();
-        BlogPostResponse dto = cmsMapper.toBlogPostResponse(entity).withAccessState(metadata.accessState());
+        // 退会者（users 行なし・論理削除済み・ID 0）の scope.authorId は返さない（CMP-261218-1621。照会の例外は伝播）
+        BlogPostResponse dto = BlogPostWithdrawnUserIds.hide(userStatusLookupService,
+                List.of(cmsMapper.toBlogPostResponse(entity).withAccessState(metadata.accessState()))).get(0);
         var content = dto.getContent();
         if ("LOCKED".equals(metadata.accessState())) {
             BlogPostResponse locked = content == null ? dto : dto.toBuilder().content(

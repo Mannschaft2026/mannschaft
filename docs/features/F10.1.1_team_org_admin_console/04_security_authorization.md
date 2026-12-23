@@ -35,6 +35,8 @@
 
 ### 2.1 SYSTEM_ADMIN の扱い（FE トグル表示と BE 認可の食い違い解消）【C・SYSTEM_ADMIN 整合 根治】
 
+> **2026-11-27 更新（戦役 Z-A PR5）**: 運営アカウントはテナントに所属せず、表示ロール（`roleName`）は実ロールのみで SYSTEM_ADMIN を返さない。設定ハブの SYSTEM_ADMIN 兼任確認（`getAdminActionRequired` による追加確認）は削除し、`isScopeAdmin` または `roleName==='DEPUTY_ADMIN'` だけで判定する。以下は経緯の記録。
+
 > **2026-10-16 現行契約との照合**: `EffectivePermissionsResponse.roleName` は表示用の最強ロールで、`AccessControlService.resolveEffectiveRoleName` は SYSTEM_ADMIN を優先する。したがって、従来の「`me/permissions` は常に scope 内ロールを返す」という説明だけでは兼任者を正しく扱えない。スコープ ADMIN の割当は応答の `scopeAdmin`（BE の `AccessControlService.isAdmin` と同じ判定）で明示され、FE の既存 `useRoleAccess.isScopeAdmin` がこれを参照する。
 
 **確定ポリシー**: 管理集約API・管理者レンズ・設定ハブ（管理メニュー）は、SYSTEM_ADMINでもscope内ADMIN/DEPUTYの割当を必要とする。SYSTEM_ADMIN は運営管理専用でテナントの設定には入れない（2026-12-11 マスター決定。`docs/security/03_role_authority_model.md` §3.6）。旧方針にあった「FAQ・公開設定に限る SYSTEM_ADMIN 例外の案内」は廃止済みで、ハブは SYSTEM_ADMIN を理由に項目を出さない（兼任のスコープ管理者だけが対象）。
@@ -70,7 +72,10 @@
 | ロール変更 | ✅ | 不可（ADMIN 専用） |
 | 設定変更（faq/public/shift 等） | ✅ | 各設定に対応する権限グループ保有時のみ |
 | モジュール ON/OFF | ✅ | 不可（ADMIN 専用） |
+| 公開範囲・サポーター受け入れ（CMP-261010-1127） | ✅ | ✅ 常に可（例外。下の注） |
 | ポイントカード押印（組織） | ✅ | `POINT_CARD_STAMP_ISSUE` 保有時（既存） |
+
+> **例外（CMP-261010-1127・マスター御裁可 2026-12-22 の B1）**: チーム・組織の公開範囲と supporterEnabled（サポーター受け入れ）の変更、およびサポーター申請の管理は、「設定変更は権限グループ保有時のみ」の原則の例外として、ADMIN と DEPUTY_ADMIN の全員に許す（BE は `checkAdminOrAbove`。SYSTEM_ADMIN 単独は含まない）。理由はチームの公開範囲（F01.2 AC-0159-60）と揃えるため。委任制への寄せ直しは別行で検討する。
 
 ### 4.2 実装ゲート
 

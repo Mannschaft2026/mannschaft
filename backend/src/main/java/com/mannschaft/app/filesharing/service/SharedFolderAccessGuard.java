@@ -122,6 +122,71 @@ public class SharedFolderAccessGuard {
     }
 
     /**
+     * 共有ファイルの書き込み（アップロード URL 発行・作成・版の追加・名前変更・移動・削除）の認可（CMP-261222-1336）。
+     *
+     * <p>判定はフォルダ実体のスコープで行う（リクエストが申告したスコープは使わない）。</p>
+     * <ul>
+     *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN は許可（docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、
+     *       user_roles のみの管理者を越境と誤判定しないよう在籍判定より先に見る）。それ以外は、そのスコープの中身を見られるか
+     *       （{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}。書き込みなので SYSTEM_ADMIN の免除なし）を確かめ、
+     *       見られない者（非所属者・他チーム／他組織の利用者・チームロールの無い SYSTEM_ADMIN・在籍の無いゲスト・
+     *       非公開チームのサポーター）は {@code concealCode}（不在 ID と同一の 404。閲覧の {@link #authorizeFileView} の秘匿と同じ）。
+     *       見られる者は MANAGE_FILES を持つ MEMBER だけ許可し、それ以外（MANAGE_FILES の無い MEMBER・サポーター）は
+     *       既存の {@link FileSharingErrorCode#INSUFFICIENT_PERMISSION}。</li>
+     *   <li>PERSONAL: 所有者本人だけ。他人は {@code concealCode}（他人の個人フォルダ・ファイルは存在を漏らさない）。</li>
+     *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 呼び出し側が {@link FolderScopeAccessGuard} の投稿認可を通しているため何もしない。</li>
+     * </ul>
+     *
+     * <p>以前は {@code SharedFileService} と {@code SharedFileVersionService} に同じ判定の写しがあり、実効ロールが MEMBER のときだけ
+     * MANAGE_FILES を確かめ、ロールが無い・SUPPORTER・GUEST を素通しさせ、PERSONAL は無条件に通していた
+     * （CMP-261217-0206 の試練 AC-28a/b で発見）。判定は本メソッドの 1 か所に置く。{@code @Transactional} を持たない本クラスに
+     * 置くのは、取引の入口（作成・削除などの public メソッド）の到達範囲を変えずに判定を一本化するため（番人 D-3T）。
+     * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
+     *
+     * @param folder      書き込み先（ファイル起点の操作ではファイルの属するフォルダ）
+     * @param userId      操作者
+     * @param concealCode 中身を見られない者への応答。フォルダ ID 起点は {@code FOLDER_NOT_FOUND}、ファイル ID 起点は
+     *                    {@code FILE_NOT_FOUND}（それぞれ不在 ID への応答と同一）
+     */
+    void authorizeFileWrite(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
+        String scopeType;
+        Long scopeId;
+        switch (folder.getScopeType()) {
+            case TEAM -> {
+                scopeType = "TEAM";
+                scopeId = folder.getTeamId();
+            }
+            case ORGANIZATION -> {
+                scopeType = "ORGANIZATION";
+                scopeId = folder.getOrganizationId();
+            }
+            case PERSONAL -> {
+                if (userId == null || !userId.equals(folder.getUserId())) {
+                    throw new BusinessException(concealCode);
+                }
+                return;
+            }
+            default -> {
+                return;
+            }
+        }
+        if (userId == null) {
+            throw new BusinessException(concealCode);
+        }
+        if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+            return;
+        }
+        if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
+            throw new BusinessException(concealCode);
+        }
+        if ("MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
+                && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES")) {
+            return;
+        }
+        throw new BusinessException(FileSharingErrorCode.INSUFFICIENT_PERMISSION);
+    }
+
+    /**
      * ファイル ID 経路の基本認可。大会系は {@link FolderScopeAccessGuard#checkFolderViewByFileId} に寄せ、
      * 閲覧権なしがファイル不在と同一の {@code FILE_SHARING_002} になるようにする
      * （フォルダ ID 経路の {@code FILE_SHARING_001} を返すとファイル ID の存在オラクルになる）。

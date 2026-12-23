@@ -7,6 +7,8 @@ import com.mannschaft.app.common.storage.quota.entity.StorageUsageLogEntity;
 import com.mannschaft.app.common.storage.quota.repository.StoragePlanRepository;
 import com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRepository;
 import com.mannschaft.app.common.storage.quota.repository.StorageUsageLogRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,8 @@ public class StorageQuotaService {
     private final StorageSubscriptionRepository subscriptionRepository;
     private final StorageUsageLogRepository usageLogRepository;
     private final StorageSubscriptionProvisioningService subscriptionProvisioningService;
+    /** 契約行をロックした後の読み直し（{@code refresh(PESSIMISTIC_WRITE)}）に使う（CMP-261217-0206 S-1）。 */
+    private final EntityManager entityManager;
 
     /**
      * アップロード前のクォータチェック。
@@ -88,18 +92,7 @@ public class StorageQuotaService {
             }
             total = Math.addExact(total, upload.fileSizeBytes());
         }
-        // 契約の存在を先に保証してから悲観ロックを取る。未作成のまま FOR UPDATE すると、REPEATABLE READ では一意索引の
-        // 隙間にロックが掛かり、REQUIRES_NEW の自動作成（同じキーの INSERT）がこの取引のロック解放を待って
-        // タイムアウトする（CMP-261207-0834 検分 P1。存在確認はロックの無い読み取りなので隙間ロックを取らない）。
-        // 存在確認は exists で行い、契約の Entity をこの取引の永続化コンテキストへ載せない。載せてしまうと後続の
-        // findForUpdate はロックを取っても管理中の同じインスタンス（ロック前に読んだ古い使用量）を返し、待機中に
-        // 他の取引がコミットした加算を上書きで失う（契約に @Version は無い。再検分 P1）。自動作成は別 Bean の
-        // REQUIRES_NEW（別の永続化コンテキスト）で行うので、作った Entity もこの取引の永続化コンテキストには載らない
-        if (!subscriptionRepository.existsByScopeTypeAndScopeId(scopeType.name(), scopeId)) {
-            subscriptionProvisioningService.getOrCreateDefault(scopeType, scopeId);
-        }
-        StorageSubscriptionEntity locked = subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
-                .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
+        StorageSubscriptionEntity locked = lockSubscription(scopeType, scopeId);
         assertWithinQuota(scopeType, scopeId, locked, total);
         long running = locked.getUsedBytes() != null ? locked.getUsedBytes() : 0L;
         locked.applyDelta(total, uploads.size());
@@ -135,7 +128,13 @@ public class StorageQuotaService {
 
         long used = subscription.getUsedBytes() != null ? subscription.getUsedBytes() : 0L;
         long included = plan.getIncludedBytes() != null ? plan.getIncludedBytes() : 0L;
-        long projected = used + fileSizeBytes;
+        long projected;
+        try {
+            projected = Math.addExact(used, fileSizeBytes);
+        } catch (ArithmeticException e) {
+            // 使用量との加算が long をあふれる要求は、どの上限にも収まらないので容量超過として拒否する（CMP-261217-0206 S-3）
+            throw new StorageQuotaExceededException(scopeType, scopeId, fileSizeBytes, used, included);
+        }
 
         // included_bytes 内なら必ず許可
         if (projected <= included) {
@@ -154,26 +153,62 @@ public class StorageQuotaService {
     }
 
     /**
-     * アップロード完了後の使用量加算。
+     * アップロード完了後の使用量加算（<b>上限を判定しない</b>）。
      *
      * <p>同一トランザクション内で {@code storage_subscriptions.used_bytes} と
-     * {@code storage_usage_logs} を更新する。</p>
+     * {@code storage_usage_logs} を更新する。上限を判定しないので、新しい呼び出し元は
+     * {@link #recordUploadWithinQuota} を使うこと（呼び出し元は番人
+     * {@code StorageQuotaUncheckedUploadCallerArchTest} の許可リストで限っている。CMP-261217-0206）。</p>
      */
     @Transactional
     public void recordUpload(StorageScopeType scopeType, Long scopeId,
                               long fileSizeBytes, StorageFeatureType featureType,
                               String referenceType, Long referenceId, Long actorId) {
         applyDelta(scopeType, scopeId, fileSizeBytes, +1, featureType,
-                referenceType, referenceId, null, actorId, StorageActionType.UPLOAD);
+                referenceType, referenceId, null, actorId, StorageActionType.UPLOAD, false);
     }
 
-    /** UUID主キーを持つコンテンツのアップロード使用量を記録する。 */
+    /**
+     * 契約行をロックしてから、ロック後の使用量で容量を判定し、1 ファイル分の使用量を加算する（CMP-261217-0206 S-4）。
+     *
+     * <p>判定と加算を同じ行ロックの中で行うので、並行する加算と合わせて上限を超えることがない（{@link #checkQuota} →
+     * {@link #recordUpload} のように判定と加算が分かれていると、その間に割り込まれる）。判定の式は {@link #checkQuota} と
+     * 同じ。0 バイトも 1 件として数え、判定も通す。</p>
+     *
+     * @throws StorageQuotaExceededException ロック後の使用量に足すと上限を超えるとき（桁あふれも含む）
+     * @throws IllegalArgumentException      サイズが負のとき（ロックを取る前に拒否する）
+     */
+    @Transactional
+    public void recordUploadWithinQuota(StorageScopeType scopeType, Long scopeId,
+                                        long fileSizeBytes, StorageFeatureType featureType,
+                                        String referenceType, Long referenceId, Long actorId) {
+        requireNonNegative(fileSizeBytes);
+        applyDelta(scopeType, scopeId, fileSizeBytes, +1, featureType,
+                referenceType, referenceId, null, actorId, StorageActionType.UPLOAD, true);
+    }
+
+    /**
+     * {@link #recordUploadWithinQuota} の UUID 主キー版（CMP-261217-0206 S-4）。使用量ログには {@code reference_uuid} を残す。
+     *
+     * @throws StorageQuotaExceededException ロック後の使用量に足すと上限を超えるとき（桁あふれも含む）
+     * @throws IllegalArgumentException      サイズが負のとき（ロックを取る前に拒否する）
+     */
+    @Transactional
+    public void recordUuidUploadWithinQuota(StorageScopeType scopeType, Long scopeId,
+                                            long fileSizeBytes, StorageFeatureType featureType,
+                                            String referenceType, UUID referenceUuid, Long actorId) {
+        requireNonNegative(fileSizeBytes);
+        applyDelta(scopeType, scopeId, fileSizeBytes, +1, featureType,
+                referenceType, null, referenceUuid, actorId, StorageActionType.UPLOAD, true);
+    }
+
+    /** UUID主キーを持つコンテンツのアップロード使用量を記録する（<b>上限を判定しない</b>。{@link #recordUpload} と同じ注意）。 */
     @Transactional
     public void recordUuidUpload(StorageScopeType scopeType, Long scopeId,
                                  long fileSizeBytes, StorageFeatureType featureType,
                                  String referenceType, UUID referenceUuid, Long actorId) {
         applyDelta(scopeType, scopeId, fileSizeBytes, +1, featureType,
-                referenceType, null, referenceUuid, actorId, StorageActionType.UPLOAD);
+                referenceType, null, referenceUuid, actorId, StorageActionType.UPLOAD, false);
     }
 
     /**
@@ -184,7 +219,7 @@ public class StorageQuotaService {
                                 long fileSizeBytes, StorageFeatureType featureType,
                                 String referenceType, Long referenceId, Long actorId) {
         applyDelta(scopeType, scopeId, -fileSizeBytes, -1, featureType,
-                referenceType, referenceId, null, actorId, StorageActionType.DELETE);
+                referenceType, referenceId, null, actorId, StorageActionType.DELETE, false);
     }
 
     /** UUID主キーを持つコンテンツの削除使用量を記録する。 */
@@ -193,7 +228,7 @@ public class StorageQuotaService {
                                    long fileSizeBytes, StorageFeatureType featureType,
                                    String referenceType, UUID referenceUuid, Long actorId) {
         applyDelta(scopeType, scopeId, -fileSizeBytes, -1, featureType,
-                referenceType, null, referenceUuid, actorId, StorageActionType.DELETE);
+                referenceType, null, referenceUuid, actorId, StorageActionType.DELETE, false);
     }
 
     // ---- Internal ----
@@ -202,12 +237,12 @@ public class StorageQuotaService {
                             long deltaBytes, int deltaCount,
                             StorageFeatureType featureType,
                             String referenceType, Long referenceId, UUID referenceUuid, Long actorId,
-                            StorageActionType action) {
-        StorageSubscriptionEntity subscription = ensureSubscription(scopeType, scopeId);
-        // 悲観ロックで取り直す（lost update 防止）
-        StorageSubscriptionEntity locked = subscriptionRepository
-                .findForUpdate(scopeType.name(), scopeId)
-                .orElse(subscription);
+                            StorageActionType action, boolean withinQuota) {
+        StorageSubscriptionEntity locked = lockSubscription(scopeType, scopeId);
+        if (withinQuota) {
+            assertWithinQuota(scopeType, scopeId, locked, deltaBytes);
+        }
+        // 正の加算が long をあふれたら ArithmeticException で取引ごと巻き戻す（0 への丸めにしない。S-3）
         locked.applyDelta(deltaBytes, deltaCount);
         StorageSubscriptionEntity saved = subscriptionRepository.save(locked);
 
@@ -228,8 +263,44 @@ public class StorageQuotaService {
                 scopeType, scopeId, deltaBytes, saved.getUsedBytes(), featureType, action);
     }
 
+    private static void requireNonNegative(long fileSizeBytes) {
+        if (fileSizeBytes < 0) {
+            throw new IllegalArgumentException("fileSizeBytes must be >= 0");
+        }
+    }
+
     /**
-     * サブスクリプションを取得し、未存在ならデフォルトプランで自動作成する。
+     * 使用量を変える全 API の入口: 契約の存在を保証し、契約行をロックして、ロック後の最新の値に読み直す（CMP-261217-0206 S-1）。
+     *
+     * <ol>
+     *   <li>存在確認は {@code exists}（Entity をこの取引の永続化コンテキストへ載せない）。{@code findByScopeTypeAndScopeId}
+     *       で先に読むと、後続の {@code findForUpdate} がロックを取っても管理中の古いインスタンスを返し、待機中に他の取引が
+     *       コミットした増減を上書きで失う（契約に {@code @Version} は無い）。</li>
+     *   <li>無ければ別 Bean の {@code REQUIRES_NEW}（別の永続化コンテキスト）で自動作成する。戻り値は使わない。
+     *       未作成のまま FOR UPDATE すると、REPEATABLE READ では一意索引の隙間にロックが掛かり、自動作成の INSERT が
+     *       この取引のロック解放を待ってタイムアウトする（CMP-261207-0834）。</li>
+     *   <li>{@code findForUpdate} で行ロックを取る。見つからなければ {@code SUBSCRIPTION_NOT_FOUND}（ロックの無い
+     *       Entity で進まない）。</li>
+     *   <li>{@code refresh(PESSIMISTIC_WRITE)} で、ロックを掛けた読み取りとして最新の値に読み直す。同じ取引の
+     *       {@link #checkQuota} などで Entity が先に永続化コンテキストに載っていても、古い値で増減しない。
+     *       refresh は未 flush の変更を捨てるが、同じ取引で続けて呼ぶ場合も、先の {@code exists}・{@code findForUpdate}
+     *       （同じ表への JPQL）が FlushMode AUTO で先に flush するので消えない。この前提を崩す変更（native の exists 等）を
+     *       するなら、refresh の前に {@code entityManager.flush()} を明示すること。</li>
+     * </ol>
+     */
+    private StorageSubscriptionEntity lockSubscription(StorageScopeType scopeType, Long scopeId) {
+        if (!subscriptionRepository.existsByScopeTypeAndScopeId(scopeType.name(), scopeId)) {
+            subscriptionProvisioningService.getOrCreateDefault(scopeType, scopeId);
+        }
+        StorageSubscriptionEntity locked = subscriptionRepository.findForUpdate(scopeType.name(), scopeId)
+                .orElseThrow(() -> new BusinessException(StorageQuotaErrorCode.SUBSCRIPTION_NOT_FOUND));
+        entityManager.refresh(locked, LockModeType.PESSIMISTIC_WRITE);
+        return locked;
+    }
+
+    /**
+     * サブスクリプションを取得し、未存在ならデフォルトプランで自動作成する（{@link #checkQuota} の目安の判定専用。
+     * 使用量を変える経路では使わない）。
      *
      * <p>存在確認（読み取り）は本メソッド内で行い、<b>未存在時の作成は
      * {@link StorageSubscriptionProvisioningService#getOrCreateDefault} に委譲する</b>。

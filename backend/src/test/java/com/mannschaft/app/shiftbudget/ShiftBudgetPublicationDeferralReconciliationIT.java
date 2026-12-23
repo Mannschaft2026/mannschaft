@@ -251,7 +251,7 @@ class ShiftBudgetPublicationDeferralReconciliationIT extends AbstractMySqlIntegr
 
     private ShiftBudgetConsumptionService.CancelOutcome reconcile() {
         return service.cancelReservedDeferralInCurrentTransaction(schedule, GENERATION, Set.of(organization),
-                Set.of(new ReservedAssignee(slot, ASSIGNED)));
+                Set.of(new ReservedAssignee(slot, ASSIGNED)), com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.EMPTY);
     }
 
     private long correctionCount() {

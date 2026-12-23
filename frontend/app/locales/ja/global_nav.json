@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "自動収縮中"
-    }
+    },
+    "ariaLabel": "グローバルナビゲーション"
   }
 }

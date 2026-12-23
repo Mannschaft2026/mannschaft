@@ -112,6 +112,9 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     @Autowired private ShiftBudgetFeatureService feature;
     @Autowired private ShiftBudgetRateQueryRepository rateQueries;
     @Autowired private ShiftPublicationBudgetRateApi hourlyRateApi;
+    @Autowired private com.mannschaft.app.budget.service.ShiftBudgetCorrectionQueryService correctionQueries;
+    @Autowired private com.mannschaft.app.shiftbudget.service.ShiftBudgetCorrectionDeltaReader correctionDeltaReader;
+    @Autowired private com.mannschaft.app.shiftbudget.service.ShiftBudgetCorrectionConsistentRead correctionConsistentRead;
     @PersistenceContext private EntityManager em;
 
     private long scheduleId;
@@ -490,7 +493,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             throw new IllegalStateException("失敗行の記録後・予算確定前に停止");
         }).when(interruptedFailureService).recordFailureInCurrentTransaction(anyLong(), any(), anyLong(),
                 anyMap(), anyString());
-        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper);
+        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper,
+                correctionQueries, correctionDeltaReader, correctionConsistentRead);
 
         assertThatThrownBy(() -> interrupted.execute(key, teamId,
                 date -> Optional.of(new Input(allocationId, organizationId, null))))
@@ -604,7 +608,8 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
             throw new IllegalStateException("勤務枠の予算確定前に停止");
         }).when(interruptedFailureService).recordPublicationRateFailureInCurrentTransaction(
                 any(), anyLong(), anyLong(), anyLong(), any(), anyLong(), anyLong(), any());
-        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper);
+        var interrupted = new ShiftBudgetReservedPublicationRecord(coordinator, budget, interruptedFailureService, mapper,
+                correctionQueries, correctionDeltaReader, correctionConsistentRead);
         assertThatThrownBy(() -> interrupted.executeSlot(key, teamId, (date, users) -> Optional.of(rates)))
                 .isInstanceOf(IllegalStateException.class).hasMessage("勤務枠の予算確定前に停止");
         assertThat(usersRecordedInCurrentGeneration()).isEmpty();
@@ -941,7 +946,7 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
     private ShiftBudgetConsumptionService.RecordResult recordReservedConsumption() {
         return budget.recordReservedConsumptionInCurrentTransaction(
                 allocationId, scheduleId, slotId, ACTOR, new BigDecimal("100.00"), new BigDecimal("8.00"),
-                SLOT_DATE, GENERATION);
+                SLOT_DATE, GENERATION, com.mannschaft.app.budget.dto.ShiftBudgetSlotCorrectionState.EMPTY);
     }
 
     private long currentGenerationConsumptionCount() {

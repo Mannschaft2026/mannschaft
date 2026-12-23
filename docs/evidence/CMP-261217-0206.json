@@ -1,0 +1,471 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-0206",
+  "scope": "app",
+  "implementation": {
+    "pr": 6153,
+    "sha": "be6cb0406c51d97bcee9ec4aa0c99c08693de7e8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1・2・3",
+      "description": "先読み無し／同じ取引で checkQuota 済み／UUID 版の加算が、契約行のロック待ちの間にコミットされた加算を失わない（ロック後の最新値に加算する）",
+      "tests": [
+        {
+          "name": "StorageQuotaConcurrentDeltaIT（決定的な並行 IT）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentDeltaIT.java"
+        },
+        {
+          "name": "実機 結果1（部長と山田さんの同時アップロード 480 件で used_bytes が成功分の合計と一致。修正前は食い違う）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4・5・41",
+      "description": "減算（Long・UUID）も待機中の増減を失わない",
+      "tests": [
+        {
+          "name": "StorageQuotaConcurrentDeltaIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentDeltaIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6・7・8・10",
+      "description": "within-quota はロック待ちの後の値で判定する（超過拒否・ちょうど上限は許可・UUID 版）",
+      "tests": [
+        {
+          "name": "StorageQuotaConcurrentDeltaIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentDeltaIT.java"
+        },
+        {
+          "name": "実機 結果2（残り 1 件分への同時アップロードで片方だけ成功し、used_bytes が上限ちょうど）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-39a〜d",
+      "description": "先読みしたうえでの within-quota（単発・UUID・既存の一括）も最新値で判定する",
+      "tests": [
+        {
+          "name": "StorageQuotaConcurrentDeltaIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentDeltaIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-36a・36b",
+      "description": "契約 0 件のスコープへの同時の初回加算で、両方成功／上限で片方だけ拒否となり、一意制約違反や UnexpectedRollbackException を漏らさない",
+      "tests": [
+        {
+          "name": "StorageQuotaConcurrentDeltaIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaConcurrentDeltaIT.java"
+        },
+        {
+          "name": "StorageSubscriptionProvisioningServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageSubscriptionProvisioningServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9a〜c",
+      "description": "超過課金ありのプラン（max_bytes・NULL）の判定",
+      "tests": [
+        {
+          "name": "StorageQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11・30・31・40",
+      "description": "契約の自動作成とロック待ちの時間切れなし／巻き戻り／自動作成後の外側の巻き戻り／同じ取引での連続増減（+40・+60・-20）",
+      "tests": [
+        {
+          "name": "StorageQuotaSubscriptionLockIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaSubscriptionLockIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12・27",
+      "description": "findForUpdate が空なら SUBSCRIPTION_NOT_FOUND。使用量を変える API は exists → findForUpdate → refresh の順",
+      "tests": [
+        {
+          "name": "StorageQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13a〜d",
+      "description": "0 バイト・ハードブロック・負のサイズ、共有ファイル窓口の 0 以下は何もしない",
+      "tests": [
+        {
+          "name": "StorageQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaServiceTest.java"
+        },
+        {
+          "name": "SharedFileQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14a〜c",
+      "description": "一括 API の null・空・負の値",
+      "tests": [
+        {
+          "name": "StorageQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-38a〜c",
+      "description": "桁あふれ（判定・合計・Entity の加算）を 0 への丸めにせず拒否する",
+      "tests": [
+        {
+          "name": "StorageQuotaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaServiceTest.java"
+        },
+        {
+          "name": "StorageSubscriptionEntityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageSubscriptionEntityTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15・16",
+      "description": "ブログ画像・動画の確定時に上限を判定する（超過は CMS_023）",
+      "tests": [
+        {
+          "name": "BlogMediaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogMediaServiceTest.java"
+        },
+        {
+          "name": "BlogMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogMediaQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果1・2（ブログ画像の同時完了確認、上限際は 409 CMS_023）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17・32・42b・42c",
+      "description": "ブログ複製は一括 within-quota を 1 回 → copyObject、補償削除",
+      "tests": [
+        {
+          "name": "BlogMediaCopyServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogMediaCopyServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18・19・44c",
+      "description": "スケジュール画像・動画の確定時の判定、別スケジュールでの確定は 404",
+      "tests": [
+        {
+          "name": "ScheduleMediaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMediaServiceTest.java"
+        },
+        {
+          "name": "ScheduleMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMediaQuotaCallerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-22b・22c・22u",
+      "description": "タイムラインの添付の合計が long をあふれる要求は容量 API を呼ばずに 409、ちょうど Long.MAX_VALUE は上限の判定で 409（何も残らない）",
+      "tests": [
+        {
+          "name": "TimelinePostServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelinePostServiceTest.java"
+        },
+        {
+          "name": "TimelineQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelineQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果4（Long.MAX_VALUE + 1 とちょうど Long.MAX_VALUE が 409 で DB・ACL 不変）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20a〜d・21a〜c・22・32",
+      "description": "タイムラインの一括 within-quota（対象の選別・下書き・超過で投稿ごと巻き戻り）",
+      "tests": [
+        {
+          "name": "TimelinePostServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelinePostServiceTest.java"
+        },
+        {
+          "name": "TimelineQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelineQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果1・2（タイムラインの添付つき投稿の同時投稿、上限際は 409 で投稿・添付が残らない）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-23・24",
+      "description": "共有ファイルの作成・版の追加の確定時の判定（FILE_SHARING_016）とロック順序",
+      "tests": [
+        {
+          "name": "SharedFileServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileServiceTest.java"
+        },
+        {
+          "name": "SharedFileVersionServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileVersionServiceTest.java"
+        },
+        {
+          "name": "SharedFileQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果1・2・結果5（API と画面）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-25・26",
+      "description": "共有ファイル作成が契約行のロックを待ち、最新値で加算／超過拒否",
+      "tests": [
+        {
+          "name": "SharedFileQuotaConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaConcurrentIT.java"
+        },
+        {
+          "name": "実機 結果1・2",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-28a・28b",
+      "description": "非所属者の他チームのフォルダへの作成・ファイルの削除は存在しない ID と同じ 404（FILE_SHARING_001／FILE_SHARING_002）で拒否され容量不変",
+      "tests": [
+        {
+          "name": "SharedFileQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果4（ロール横断と DB 不変）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-29",
+      "description": "部外者の complete は 404 STORAGE_005、容量不変",
+      "tests": [
+        {
+          "name": "BlogMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogMediaQuotaCallerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-33",
+      "description": "画像の確定では R2 の呼び出しがすべて within-quota より前",
+      "tests": [
+        {
+          "name": "BlogMediaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/service/BlogMediaServiceTest.java"
+        },
+        {
+          "name": "ScheduleMediaServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMediaServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-35a〜d",
+      "description": "文書（storage_quota.md §4 と確定時の上限判定・ロック順序の節、F04.1、F05.5）",
+      "tests": [
+        {
+          "name": "storage_quota.md",
+          "evidence": "docs/cross-cutting/storage_quota.md"
+        },
+        {
+          "name": "F04.1_timeline.md",
+          "evidence": "docs/features/F04.1_timeline.md"
+        },
+        {
+          "name": "F05.5_file_sharing.md",
+          "evidence": "docs/features/F05.5_file_sharing.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-37a・37b",
+      "description": "フォルダ削除×作成、版の追加×ファイル削除がデッドロックせず容量が一致",
+      "tests": [
+        {
+          "name": "SharedFileLockOrderConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileLockOrderConcurrentIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-43a・43b",
+      "description": "動画のロック待ち後の超過で abort 1 回、abort 失敗は補償台帳",
+      "tests": [
+        {
+          "name": "BlogMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogMediaQuotaCallerIT.java"
+        },
+        {
+          "name": "ScheduleMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMediaQuotaCallerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-44a・44b",
+      "description": "両方に所属する人のスコープ取り違え（pending キーの流用は ACL_NOT_FOUND、権限のない版の追加は既存の 400 FILE_SHARING_015）で容量不変",
+      "tests": [
+        {
+          "name": "SharedFileQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaCallerIT.java"
+        },
+        {
+          "name": "実機 結果3・結果4（MANAGE_FILES の無い部員は 400 FILE_SHARING_015 で DB 不変）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-44d",
+      "description": "大会・ディビジョンのフォルダの容量は主催 ORGANIZATION の契約だけに計上",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-45a・45b・45c",
+      "description": "SQL 回数（ブログ複製・タイムラインは件数で増えない、1 件ごとの経路は増分一定）",
+      "tests": [
+        {
+          "name": "BlogMediaQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogMediaQuotaCallerIT.java"
+        },
+        {
+          "name": "TimelineQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelineQuotaCallerIT.java"
+        },
+        {
+          "name": "StorageQuotaPerItemUploadSqlCountIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/quota/StorageQuotaPerItemUploadSqlCountIT.java"
+        },
+        {
+          "name": "SharedFileQuotaCallerIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaCallerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-47a・47b",
+      "description": "版の追加・ファイル削除がファイル行のロックを待つ間に別チームのフォルダへの移動がコミットされたら 409 COMMON_003 で中止し、版・ACL・移動元と移動先の容量が不変",
+      "tests": [
+        {
+          "name": "SharedFileLockOrderConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileLockOrderConcurrentIT.java"
+        },
+        {
+          "name": "実機 結果3（移動との競合で 409 COMMON_003 を 11 回観測、DB 不変）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-47c・47d",
+      "description": "移動元のチームに所属しない人の版の追加・削除が移動と競合しても、存在しない ID と同じ 404 FILE_SHARING_002 で、版・ACL・両チームの容量は不変",
+      "tests": [
+        {
+          "name": "SharedFileLockOrderConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileLockOrderConcurrentIT.java"
+        },
+        {
+          "name": "実機 結果3（佐藤さん・野球部の部長・SYSTEM_ADMIN の 252 件がすべて 404 FILE_SHARING_002、DB 不変）",
+          "evidence": "docs/evidence/CMP-261217-0206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-48a・48b",
+      "description": "フォルダ削除がファイル作成を待った場合・ファイル削除が版の追加を待った場合も、新しい版を含む全版の ACL が解放される",
+      "tests": [
+        {
+          "name": "SharedFileLockOrderConcurrentIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileLockOrderConcurrentIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-46a・46b",
+      "description": "番人: 上限を判定しない加算（recordUpload・recordUuidUpload）を呼べるクラスを許可リストに限る、と対照試験",
+      "tests": [
+        {
+          "name": "StorageQuotaUncheckedUploadCallerArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/StorageQuotaUncheckedUploadCallerArchTest.java"
+        },
+        {
+          "name": "StorageQuotaUncheckedUploadCallerGuardConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/StorageQuotaUncheckedUploadCallerGuardConditionTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51086271653
+    },
+    {
+      "runId": 51086271373
+    },
+    {
+      "runId": 51086271645
+    },
+    {
+      "runId": 51086271492
+    },
+    {
+      "runId": 51086271655
+    },
+    {
+      "runId": 51086271454
+    },
+    {
+      "runId": 51086271534
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6153"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-0206-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-0206-exploratory.md"
+    }
+  },
+  "regressions": []
+}

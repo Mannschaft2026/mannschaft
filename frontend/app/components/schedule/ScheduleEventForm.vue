@@ -658,7 +658,7 @@ async function submit(updateScope?: 'THIS_ONLY' | 'THIS_AND_FOLLOWING') {
   } catch (error) {
     fieldErrors.value = getFieldErrors(error)
     if (Object.keys(fieldErrors.value).length === 0)
-      handleApiError(error, isEdit.value ? 'スケジュール更新' : 'スケジュール作成')
+      handleApiError(error, t(isEdit.value ? 'schedule.operation.update' : 'schedule.operation.create'))
   } finally {
     submitting.value = false
   }
