@@ -3,6 +3,8 @@ package com.mannschaft.app.auth.event;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.entity.AuditLogEntity;
 import com.mannschaft.app.auth.repository.AuditLogRepository;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.event.ScopeInactivityArchivedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,8 @@ public class ScopeInactivityArchivedAuditListener {
         this.audit = audit;
     }
 
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "専用の停止フラグはなく、休止が確定する取引と同時にその監査を記録する")
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(ScopeInactivityArchivedEvent event) {
