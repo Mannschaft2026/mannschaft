@@ -35,6 +35,7 @@ const {
 const { showSuccess, showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { t } = useI18n()
+const confirm = useConfirm()
 const authStore = useAuthStore()
 
 const thread = ref<BulletinThreadResponse | null>(null)
@@ -158,7 +159,20 @@ async function onLock() {
   }
 }
 
-async function onDelete() {
+/** スレッドの削除は取り消せないので、確認を通してから送る。 */
+function onDelete() {
+  confirm.require({
+    header: t('bulletin.thread.deleteConfirmHeader'),
+    message: t('bulletin.thread.deleteConfirmMessage'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptClass: 'p-button-danger',
+    acceptLabel: t('bulletin.thread.deleteAccept'),
+    rejectLabel: t('bulletin.thread.deleteCancel'),
+    accept: () => doDeleteThread(),
+  })
+}
+
+async function doDeleteThread() {
   try {
     await deleteThread(props.threadId)
     showSuccess('スレッドを削除しました')
