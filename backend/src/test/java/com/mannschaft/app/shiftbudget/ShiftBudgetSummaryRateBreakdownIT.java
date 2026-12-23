@@ -9,6 +9,7 @@ import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
+import com.mannschaft.app.shiftbudget.entity.BudgetThresholdAlertEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -38,6 +39,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 
 /** CMP-260910-1559: 実DB・実Securityによる記録時給別内訳と組織権限の契約。 */
 @AutoConfigureMockMvc
@@ -123,7 +127,8 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     void 消化0件なら空配列() throws Exception {
         grant(false, true);
         summary(userId, organizationId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.by_user").isEmpty());
+                .andExpect(jsonPath("$.data.by_user", hasSize(0)))
+                .andExpect(jsonPath("$.data.flags", hasSize(0)));
     }
 
     @Test
@@ -140,13 +145,12 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void SYSの実組織閲覧権限で人別を返し記録時給を出さない() throws Exception {
+    void SYSでも実組織の閲覧権限だけなら人別を返さない() throws Exception {
         grant(true, false);
         record("1200", "1", ShiftBudgetConsumptionStatus.PLANNED, false);
         summary(userId, organizationId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.flags").isEmpty())
-                .andExpect(jsonPath("$.data.by_user[0].user_id").value(userId))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath());
+                .andExpect(jsonPath("$.data.flags", contains("BY_USER_HIDDEN")))
+                .andExpect(jsonPath("$.data.by_user", hasSize(0)));
     }
 
     @Test
@@ -158,23 +162,37 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 通常の閲覧者は二人の勤務日と時間と金額を取得できる() throws Exception {
+    void 閲覧者には人別内訳と利用者IDを返さず合計と警告は返す() throws Exception {
         grant(false, false);
-        recordForUser(userId, "1000", "3", ShiftBudgetConsumptionStatus.PLANNED, false);
-        recordForUser(userId + 1, "1000", "3", ShiftBudgetConsumptionStatus.CONFIRMED, false);
+        recordForUser(userId + 1, "1000", "3", ShiftBudgetConsumptionStatus.PLANNED, false);
+        recordForUser(userId + 2, "1000", "3", ShiftBudgetConsumptionStatus.CONFIRMED, false);
+        em.persist(BudgetThresholdAlertEntity.builder().allocationId(allocationId).thresholdPercent(80)
+                .triggeredAt(LocalDateTime.of(2026, 6, 20, 9, 0)).consumedAmountAtTrigger(new BigDecimal("40000"))
+                .notifiedUserIds("[" + (userId + 1) + "]")
+                .acknowledgedAt(LocalDateTime.of(2026, 6, 21, 9, 0)).acknowledgedBy(userId + 3).build());
+        String body = summary(userId, organizationId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.flags", contains("BY_USER_HIDDEN")))
+                .andExpect(jsonPath("$.data.by_user", hasSize(0)))
+                .andExpect(jsonPath("$.data.allocated_amount").value(50000))
+                .andExpect(jsonPath("$.data.consumed_amount").value(9600))
+                .andExpect(jsonPath("$.data.confirmed_amount").value(3000))
+                .andExpect(jsonPath("$.data.planned_amount").value(6600))
+                .andExpect(jsonPath("$.data.remaining_amount").value(40400))
+                .andExpect(jsonPath("$.data.alerts[0].threshold_percent").value(80))
+                .andExpect(jsonPath("$.data.alerts[0].consumed_amount_at_trigger").value(40000))
+                .andExpect(jsonPath("$.data.alerts[0].acknowledged_at").exists())
+                .andExpect(jsonPath("$.data.alerts[0].acknowledged_by").value(nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(body).doesNotContain("user_id", "work_date", "hourly_rate", "\"hours\"",
+                String.valueOf(userId + 1), String.valueOf(userId + 2), String.valueOf(userId + 3));
+    }
+
+    @Test
+    void 閲覧者は消化0件でも隠したことが分かる() throws Exception {
+        grant(false, false);
         summary(userId, organizationId).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.flags").isEmpty())
-                .andExpect(jsonPath("$.data.by_user.length()").value(2))
-                .andExpect(jsonPath("$.data.by_user[0].user_id").value(userId))
-                .andExpect(jsonPath("$.data.by_user[1].user_id").value(userId + 1))
-                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-01"))
-                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].work_date").value("2026-06-01"))
-                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].hours").value(3))
-                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].hours").value(3))
-                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(3000))
-                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].amount").value(3000))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.by_user[1].rate_breakdown").doesNotHaveJsonPath());
+                .andExpect(jsonPath("$.data.flags", contains("BY_USER_HIDDEN")))
+                .andExpect(jsonPath("$.data.by_user", hasSize(0)));
     }
 
     @Test

@@ -110,7 +110,7 @@ class ShiftBudgetSummaryRateBreakdownTest {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         JsonNode users = mapper.readTree(mapper.writerWithView(BudgetView.BudgetViewer.class)
-                .writeValueAsString(service.getConsumptionSummary(1L, 42L, false))).path("by_user");
+                .writeValueAsString(service.getConsumptionSummary(1L, 42L, true))).path("by_user");
         assertThat(users.size()).isEqualTo(2);
         assertThat(users.get(0).path("user_id").longValue()).isEqualTo(6L);
         assertThat(users.get(0).path("currency").isNull()).isTrue();

@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -16,9 +17,9 @@ import java.util.List;
  *
  * <p>レスポンスの形状:</p>
  * <ul>
- *   <li>{@code by_user} は組織の予算閲覧権限に対し、常に配列として利用者 ID と勤務日による消化内訳を返す。
- *       記録時給別の内訳は予算管理権限を持つ場合に返す</li>
- *   <li>{@code flags} は常に配列</li>
+ *   <li>{@code by_user} は常に配列。予算管理権限を持つ場合に利用者別・勤務日別・記録時給別の内訳を返し、
+ *       持たない閲覧者には空配列を返す（仕様 AC-D05）</li>
+ *   <li>{@code flags} は常に配列。内訳を隠した場合は {@code BY_USER_HIDDEN} を含む</li>
  *   <li>{@code alerts} は当該 allocation の警告全件 ({@code triggered_at DESC})、承認済 / 未承認 ともに含める</li>
  * </ul>
  *
@@ -84,7 +85,27 @@ public record ConsumptionSummaryResponse(
 
         @JsonView(BudgetView.BudgetViewer.class)
         @JsonProperty("by_user")
-        @Schema(description = "人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。")
+        @Schema(description = "人別・勤務日別・記録時給別の消化。予算管理権限を持たない閲覧者には空配列を返し、"
+                + "flags に BY_USER_HIDDEN を入れる。")
         List<UserConsumptionDto> byUser
 ) {
+
+    /** 人別内訳を隠したことを示すフラグ。 */
+    public static final String BY_USER_HIDDEN = "BY_USER_HIDDEN";
+
+    /**
+     * 予算管理者でない閲覧者向けの応答にする（仕様 AC-D05）。{@code by_user} を空にして
+     * {@link #BY_USER_HIDDEN} を立て、警告の確認者 ID も外して応答に利用者 ID を残さない。合計の値は変えない。
+     */
+    public ConsumptionSummaryResponse withByUserHidden() {
+        List<String> hiddenFlags = new ArrayList<>(flags);
+        if (!hiddenFlags.contains(BY_USER_HIDDEN)) {
+            hiddenFlags.add(BY_USER_HIDDEN);
+        }
+        return toBuilder()
+                .flags(List.copyOf(hiddenFlags))
+                .alerts(alerts.stream().map(AlertResponse::withoutAcknowledger).toList())
+                .byUser(List.of())
+                .build();
+    }
 }
