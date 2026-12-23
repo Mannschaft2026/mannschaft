@@ -46,6 +46,7 @@ mockNuxtImport('useActivitySnapshotApi', () => () => ({ getDashboard: api.getDas
 mockNuxtImport('useAnnualReviewApi', () => () => ({ listReviews: api.listReviews, createReview: vi.fn(), closeReview: vi.fn() }))
 mockNuxtImport('useMonitoringVisitApi', () => () => ({ listVisitsByCommittee: api.listVisitsByCommittee, listVisitsByResident: vi.fn(), createVisit: vi.fn() }))
 mockNuxtImport('useOrgWideSafetyCheckApi', () => () => ({ triggerSafetyCheck: vi.fn() }))
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 
 const messages = {
   ja: { ...commonJa, ...ja }, en: { ...commonEn, ...en }, zh: { ...commonZh, ...zh },
@@ -113,8 +114,8 @@ beforeEach(() => {
     highRiskCount: 1, midRiskCount: 2, lowRiskCount: 3, unresponsiveCount: 4, totalResidents: 10, openAnnualReviewCount: 1, generatedAt: '2026-12-01T00:00:00Z',
   } })
   api.listReviews.mockResolvedValue({ data: [
-    { id: 'a', targetYear: 2026, title: 'A', deadlineDate: '2026-12-31', responseCount: 0, status: 'OPEN', closedAt: null },
-    { id: 'b', targetYear: 2025, title: 'B', deadlineDate: '2025-12-31', responseCount: 5, status: 'CLOSED', closedAt: '2026-01-01T00:00:00Z' },
+    { id: 'a', reviewYear: 2026, deadlineAt: '2026-12-31T23:59:59+09:00', responseCount: 0, closedAt: null },
+    { id: 'b', reviewYear: 2025, deadlineAt: '2025-12-31T23:59:59+09:00', responseCount: 5, closedAt: '2026-01-01T00:00:00Z' },
   ] })
   api.listVisitsByCommittee.mockResolvedValue({ data: visits })
 })
@@ -132,8 +133,8 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
   it('ダッシュボード: 集計・年次更新の状態・接触結果', async () => {
     const { wrapper } = render(Dashboard, locale)
     await flushPromises()
-    // 委員会ID の入力は、年次更新ダイアログの3つの入力の次
-    await search(wrapper, searchLabel[locale], 3)
+    // 委員会ID の入力は、年次更新ダイアログの2つの入力の次
+    await search(wrapper, searchLabel[locale], 2)
     expectTranslated(wrapper.html(), locale)
     expect(wrapper.text()).toContain(text.dashboard.unresponsive)
     // 表の行順（受付中 → クローズ）で、状態と訳の取り違えを見る

@@ -41,15 +41,15 @@
       "dialog_title": "Jahreserhebung erstellen",
       "target_year": "Bezugsjahr",
       "target_year_placeholder": "z. B. 2026",
-      "name": "Titel",
-      "name_placeholder": "z. B. Erhebung zur Wohnsituation 2026",
       "deadline": "Frist",
       "response_count": "Antworten",
       "status": "Status",
       "status_open": "Offen",
       "status_closed": "Abgeschlossen",
       "closed_at": "Abgeschlossen am",
-      "close": "Abschließen"
+      "close": "Abschließen",
+      "create_failed": "Die Jahreserhebung konnte nicht erstellt werden",
+      "close_failed": "Die Jahreserhebung konnte nicht abgeschlossen werden"
     },
     "visits": {
       "empty": "Keine Daten (bitte Ausschuss-ID eingeben und suchen)",

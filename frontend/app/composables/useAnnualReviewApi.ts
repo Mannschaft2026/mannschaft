@@ -46,8 +46,8 @@ export function useAnnualReviewApi() {
     body: AnnualReviewResponseSubmitRequest,
   ) {
     return api<{ data: AnnualReviewResponseItem }>(
-      `/api/v1/organizations/${orgId}/residence-status/annual-reviews/${reviewId}/responses/my`,
-      { method: 'POST', body },
+      `/api/v1/organizations/${orgId}/residence-status/annual-reviews/${reviewId}/responses/me`,
+      { method: 'PUT', body },
     )
   }
 
