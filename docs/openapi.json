@@ -131700,9 +131700,9 @@
           "404": {
             "description": "入口資格なし（不在の slug と同一の応答）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -142136,9 +142136,9 @@
           "404": {
             "description": "入口資格なし（不在の slug と同一の応答）",
             "content": {
-              "*/*": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

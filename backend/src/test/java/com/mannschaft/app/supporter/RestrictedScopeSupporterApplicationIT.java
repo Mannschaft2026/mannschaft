@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -487,9 +489,64 @@ class RestrictedScopeSupporterApplicationIT extends RestrictedSupporterItSupport
         }
         assertThat(befores.get(2)).as("承認前の一括判定は 2 件と 4 件で同じ本数・同じ形（件数に比例しない）")
                 .isEqualTo(befores.get(1));
-        int joinGrowth = splitAtBulkMembershipLookup(bulk4Sqls).get(1).size()
-                - splitAtBulkMembershipLookup(bulk2Sqls).get(1).size();
-        assertThat(bulk4Sqls.size() - bulk2Sqls.size()).as("件数による増分は join のループ側だけ").isEqualTo(joinGrowth);
+        // 後半（join のループと書き込み）は、既存の join 1 件あたりの種類別の本数（下の表）× 件数 ＋ 件数によらない書き込み
+        // （申請の APPROVED への更新。JDBC のバッチで 1 本）に一致する。
+        // 一括の在籍判定の後に申請者ごとの memberships の単件 SELECT などを足すと、ここで種類別の本数がずれて赤になる。
+        Map<String, Long> perJoin = joinStatementsPerApplicant(scope);
+        for (int k = 0; k < all.size(); k++) {
+            int applicants = applicantCounts.get(k);
+            Map<String, Long> expected = new TreeMap<>(Map.of("update supporter_applications", 1L));
+            perJoin.forEach((kind, n) -> expected.merge(kind, n * applicants, Long::sum));
+            assertThat(statementKinds(splitAtBulkMembershipLookup(all.get(k)).get(1)))
+                    .as("join のループ以降の種類別の本数（%d 件 = 1 件あたり %s × %d ＋ 申請の更新 1 本）", applicants, perJoin,
+                            applicants)
+                    .isEqualTo(expected);
+        }
+    }
+
+    /**
+     * 既存の {@code MembershipService#join}（SUPPORTER の入会）が申請者 1 人あたりに発行する SQL の種類別の本数
+     * （2026-12-23 の実測で固定。join を変えたらここを見直す）。種類は「文の種別 + 主の表」。
+     */
+    private static Map<String, Long> joinStatementsPerApplicant(Scope scope) {
+        Map<String, Long> m = new TreeMap<>();
+        m.put("select users", 1L); // 本人の users 行の取り直し（FOR UPDATE）
+        m.put("select memberships", 2L); // 在籍の有無・過去行の確認
+        m.put("insert memberships", 1L);
+        m.put("insert role_permission_cache_generations", 1L);
+        m.put("select role_permission_cache_generations", 1L);
+        if (scope == Scope.TEAM) {
+            m.put("select teams", 3L); // 0159 の判定（FOR SHARE）・slug の解決・人数の更新前のロック
+            m.put("select (subquery)", 1L); // 人数の数え直し
+            m.put("update teams", 1L); // member_count
+        } else {
+            m.put("select organizations", 1L); // slug の解決
+        }
+        return m;
+    }
+
+    private static final java.util.regex.Pattern MAIN_TABLE = java.util.regex.Pattern.compile(
+            "^(select)\\b.*?\\bfrom\\s+(\\(|[a-z_]+)|^(insert)\\s+into\\s+([a-z_]+)|^(update)\\s+([a-z_]+)|^(delete)\\s+from\\s+([a-z_]+)",
+            java.util.regex.Pattern.DOTALL);
+
+    /** SQL を「文の種別 + 主の表」で数える。 */
+    private static Map<String, Long> statementKinds(List<String> sqls) {
+        Map<String, Long> kinds = new TreeMap<>();
+        for (String sql : sqls) {
+            java.util.regex.Matcher m = MAIN_TABLE.matcher(sql.strip());
+            String kind = "other: " + sql;
+            if (m.find()) {
+                for (int g = 1; g < m.groupCount(); g += 2) {
+                    if (m.group(g) != null) {
+                        String table = m.group(g + 1);
+                        kind = m.group(g) + " " + ("(".equals(table) ? "(subquery)" : table);
+                        break;
+                    }
+                }
+            }
+            kinds.merge(kind, 1L, Long::sum);
+        }
+        return kinds;
     }
 
     @ParameterizedTest(name = "{0}")

@@ -397,7 +397,9 @@ public class TeamController {
                     + "1 時間 30 回まで（超過は 429）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "入口資格あり")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
-            description = "入口資格なし（不在の slug と同一の応答）")
+            description = "入口資格なし（不在の slug と同一の応答）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
             description = "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
             headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"),

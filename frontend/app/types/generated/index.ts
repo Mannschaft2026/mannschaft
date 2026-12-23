@@ -168458,7 +168458,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
@@ -174358,7 +174358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
