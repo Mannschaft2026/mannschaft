@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { computed, defineComponent, h } from 'vue'
+import { computed, defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType, type RouteLocationNormalized } from 'vue-router'
 import { flushPromises } from '@vue/test-utils'
 import orgRoleGuard from '~/middleware/org-role-guard'
@@ -16,13 +16,23 @@ import { useScopeNotFound } from '~/composables/useScopeNotFound'
  * 組織 A の再判定（承認後の force 遷移）の応答待ちに組織 B へ移り、B が拒否と確定した後で A の応答が届く。
  */
 type LoadResult = { ok: true } | { ok: false, error: unknown }
-const pending = vi.hoisted(() => [] as { slug: string, resolve: (v: unknown) => void }[])
-mockNuxtImport('useRoleAccess', () => (_type: string, slug: string) => ({
-  loadPermissions: () => new Promise(resolve => pending.push({ slug, resolve })),
-  isAdmin: computed(() => slug === 'admin-of'),
-  isScopeAdmin: computed(() => slug === 'admin-of'),
-  canManageConfirmable: computed(() => slug === 'admin-of'),
-}))
+/** 出ている権限要求。結果（成否と権限の有無）は要求ごとに試験が決める。 */
+const pending = vi.hoisted(() => [] as { slug: string, resolve: (result: unknown, allowed?: boolean) => void }[])
+mockNuxtImport('useRoleAccess', () => (_type: string, slug: string) => {
+  const allowed = ref(false)
+  return {
+    loadPermissions: () => new Promise(resolve => pending.push({
+      slug,
+      resolve: (result, allow = false) => {
+        allowed.value = allow
+        resolve(result)
+      },
+    })),
+    isAdmin: computed(() => allowed.value),
+    isScopeAdmin: computed(() => allowed.value),
+    canManageConfirmable: computed(() => allowed.value),
+  }
+})
 
 type Guard = (to: RouteLocationNormalized, from: RouteLocationNormalized) => unknown
 
@@ -108,15 +118,16 @@ describe.each([
     await flushPromises()
     const newer = router.push({ path: A, query: { r: '2' } })
     await flushPromises()
-    // 後発（2 件目）を先に解決する。権限は slug で決まるので、許可は ok:true かつ後発の要求を後ろから取る
-    pending.pop()!.resolve({ ok: true })
+    // 後発（2 件目の要求）を先に許可で解決し、先発はその後で拒否にする
+    expect(pending).toHaveLength(2)
+    pending.pop()!.resolve({ ok: true }, true)
     await flushPromises()
-    await newer
+    expect(await newer).toBeUndefined()
     const state = useScopeNotFound()
-    state.setRouteDenied(A, false)
+    expect(state.isRouteDenied(A)).toBe(false)
 
     await respond('a', failed(403))
-    await older
+    expect(isNavigationFailure(await older, NavigationFailureType.cancelled)).toBe(true)
 
     expect(state.isRouteDenied(A)).toBe(false)
   })
