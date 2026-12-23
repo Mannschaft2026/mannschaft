@@ -157,12 +157,12 @@ class SharedFileCommentServiceTest {
                     COMMENT_ID, FILE_ID, USER_ID, UPDATED_BODY,
                     LocalDateTime.now(), LocalDateTime.now());
 
-            given(commentRepository.findById(COMMENT_ID)).willReturn(Optional.of(entity));
+            given(commentRepository.findByIdAndFileId(COMMENT_ID, FILE_ID)).willReturn(Optional.of(entity));
             given(commentRepository.save(entity)).willReturn(entity);
             given(fileSharingMapper.toCommentResponse(entity)).willReturn(updatedResponse);
 
             // When
-            CommentResponse result = sharedFileCommentService.updateComment(COMMENT_ID, request);
+            CommentResponse result = sharedFileCommentService.updateComment(FILE_ID, COMMENT_ID, request);
 
             // Then
             assertThat(result.getBody()).isEqualTo(UPDATED_BODY);
@@ -174,10 +174,10 @@ class SharedFileCommentServiceTest {
         void コメント更新_コメント不在_FILE_SHARING_006例外() {
             // Given
             UpdateCommentRequest request = new UpdateCommentRequest(UPDATED_BODY);
-            given(commentRepository.findById(COMMENT_ID)).willReturn(Optional.empty());
+            given(commentRepository.findByIdAndFileId(COMMENT_ID, FILE_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> sharedFileCommentService.updateComment(COMMENT_ID, request))
+            assertThatThrownBy(() -> sharedFileCommentService.updateComment(FILE_ID, COMMENT_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FILE_SHARING_006"));
@@ -197,11 +197,11 @@ class SharedFileCommentServiceTest {
         void コメント削除_正常_論理削除実行() {
             // Given
             SharedFileCommentEntity entity = createCommentEntity();
-            given(commentRepository.findById(COMMENT_ID)).willReturn(Optional.of(entity));
+            given(commentRepository.findByIdAndFileId(COMMENT_ID, FILE_ID)).willReturn(Optional.of(entity));
             given(commentRepository.save(entity)).willReturn(entity);
 
             // When
-            sharedFileCommentService.deleteComment(COMMENT_ID);
+            sharedFileCommentService.deleteComment(FILE_ID, COMMENT_ID);
 
             // Then
             assertThat(entity.getDeletedAt()).isNotNull();
@@ -212,10 +212,10 @@ class SharedFileCommentServiceTest {
         @DisplayName("異常系: コメントが存在しないでFILE_SHARING_006例外")
         void コメント削除_コメント不在_FILE_SHARING_006例外() {
             // Given
-            given(commentRepository.findById(COMMENT_ID)).willReturn(Optional.empty());
+            given(commentRepository.findByIdAndFileId(COMMENT_ID, FILE_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> sharedFileCommentService.deleteComment(COMMENT_ID))
+            assertThatThrownBy(() -> sharedFileCommentService.deleteComment(FILE_ID, COMMENT_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FILE_SHARING_006"));

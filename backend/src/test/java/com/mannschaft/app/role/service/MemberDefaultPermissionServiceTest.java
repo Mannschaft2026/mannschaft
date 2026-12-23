@@ -12,6 +12,7 @@ import com.mannschaft.app.role.repository.PermissionRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.RolePermissionRepository;
 import com.mannschaft.app.role.repository.TeamRolePermissionRepository;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,8 @@ class MemberDefaultPermissionServiceTest {
     @Mock private TeamRolePermissionRepository teamRolePermissionRepository;
     @Mock private RolePermissionCacheGenerationService cacheGenerationService;
     @Mock private AccessControlService accessControlService;
+    /** 陣 A4-7 T3a: 表示版（範囲外機能の開閉）。未スタブの isClosed() は false（開放状態）。拒否型試験（Z-A PR3 の固定対象）の指紋に入る @BeforeEach は変えない。閉鎖中は S5b の IT が扱う。 */
+    @Mock private ExtendedScopeView extendedScopeView;
     @InjectMocks private MemberDefaultPermissionService service;
 
     private RoleEntity memberRole;
