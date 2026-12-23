@@ -1,0 +1,92 @@
+/**
+ * 管理画面の i18n を実機で確かめる spec の共通部分（CMP-260905-2214）。
+ */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { loginViaApi } from '../../fixtures/auth'
+import { waitForHydration } from '../../helpers/wait'
+
+export const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
+export const PASSWORD = 'TestPass2026!'
+export const OPERATOR = 'e2e-operator@test.mannschaft.local'
+export const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
+export type Lang = (typeof LANGS)[number]
+const LANGUAGE_OPTION: Record<Lang, string> = {
+  ja: '日本語', en: 'English', zh: '中文（简体）', ko: '한국어', es: 'Español', de: 'Deutsch',
+}
+const KANA = /[぀-ヺー-ヿ]/
+const KANA_OR_KANJI = /[぀-ヺー-ヿ一-鿿]/
+
+type Messages = Record<string, Record<string, string>>
+const load = (lang: Lang, file: string) =>
+  JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, file), 'utf-8')) as Record<string, Messages>
+/** 名前空間1つ分の文言。 */
+export const messages = (lang: Lang, file: string) => load(lang, `${file}.json`)[file]!
+export const button = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).button!
+
+export async function open(page: Page, path: string, lang: Lang): Promise<void> {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
+  await waitForHydration(page)
+  await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${lang}`), { timeout: 60_000 })
+}
+
+export async function switchLanguage(page: Page, from: Lang, to: Lang): Promise<void> {
+  await open(page, '/settings/language', from)
+  if (from === to) return
+  await page.locator('.p-select').first().click()
+  await page.getByRole('option', { name: LANGUAGE_OPTION[to], exact: true }).click()
+  const [put] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/v1/users/me') && r.request().method() === 'PUT'),
+    page.getByRole('button', { name: button(from).save!, exact: true }).click(),
+  ])
+  expect(put.status()).toBeLessThan(300)
+  await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${to}`), { timeout: 60_000 })
+}
+
+/** 一覧のうち、登録された値が入るセル（会社名・説明など）。ボタン・スイッチ・タグのある列と空の一覧の文言は含めない。 */
+const DATA_CELLS = 'tbody tr:not(.p-datatable-empty-message) td:not(:has(button, input, .p-tag))'
+
+/**
+ * 画面の文言に未解決のキーが無く、ja 以外では日本語も無い（zh は漢字を使うため仮名だけを見る）。
+ * DATA_CELLS の値は翻訳の対象ではないので除く。
+ */
+export async function expectTranslated(page: Page, target: string | Locator, lang: Lang): Promise<void> {
+  const region = typeof target === 'string' ? page.locator(target).first() : target
+  const placeholders = await region
+    .locator('input, textarea')
+    .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('placeholder') ?? ''))
+  const toLines = (texts: string[]) => texts.flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
+  const data = new Set(toLines(await region.locator(DATA_CELLS).allInnerTexts()))
+  const lines = toLines([await region.innerText(), ...placeholders]).filter((l) => !data.has(l))
+  expect(lines.filter((l) => /admin_[a-z]+\.|^(button|label)\.\w+$/.test(l))).toEqual([])
+  if (lang !== 'ja') expect(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l))).toEqual([])
+}
+
+export async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
+  const path = info.outputPath(`${name}.png`)
+  await page.screenshot({ path })
+  await info.attach(name, { path, contentType: 'image/png' })
+}
+
+/** ロール横断: SYSTEM_ADMIN 以外は URL を直接開いても入れない。titles は path → ja の見出し。 */
+export function denyDirectAccess(titles: Record<string, string>): void {
+  for (const [role, email] of [
+    ['一般ユーザー', 'e2e-user@test.mannschaft.local'],
+    ['チーム ADMIN', 'e2e-dummy-1@test.mannschaft.local'],
+    ['未ログイン', null],
+  ] as const) {
+    test(`${role}: URL 直打ちしても入れない`, async ({ page }) => {
+      if (email) await loginViaApi(page, { email, password: PASSWORD }, { apiBaseUrl: BE })
+      for (const [path, title] of Object.entries(titles)) {
+        await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
+        await page.waitForURL(email ? /\/dashboard/ : /\/login/, { timeout: 60_000 })
+        await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(0)
+      }
+    })
+  }
+}
+
+export async function loginAsOperator(page: Page): Promise<void> {
+  await loginViaApi(page, { email: OPERATOR, password: PASSWORD }, { apiBaseUrl: BE })
+}
