@@ -125,11 +125,19 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
         assertThat(postSigned(mapper.writeValueAsString(finalized))).isEqualTo(200);
         assertThat(invoices.findByPspInvoiceRef(INVOICE).orElseThrow().getStatus()).isEqualTo("OPEN");
 
+        var failed = ((ObjectNode) finalized.deepCopy());
+        failed.put("id", "evt_approved_renewal_failed_it").put("type", "invoice.payment_failed");
+        assertThat(postSigned(mapper.writeValueAsString(failed))).isEqualTo(200);
+        assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
+                .isEqualTo(ContractStatus.PAST_DUE);
+
         assertThat(postSigned(paid)).isEqualTo(200);
         var invoice = invoices.findByPspInvoiceRef(INVOICE).orElseThrow();
         assertThat(invoice.getContractId()).isEqualTo(contract.getId());
         assertThat(invoice.getStatus()).isEqualTo("PAID");
         assertThat(invoice.getTotalAmount()).isEqualTo(MONTHLY_AMOUNT);
+        assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
+                .isEqualTo(ContractStatus.ACTIVE);
         assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getCurrentPeriodEnd())
                 .isEqualTo(end.toLocalDateTime());
         assertThat(events.findByEventId(PAID_EVENT).orElseThrow().getProcessStatus())

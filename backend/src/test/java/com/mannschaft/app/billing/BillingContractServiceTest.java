@@ -455,7 +455,7 @@ class BillingContractServiceTest {
         var start = java.time.LocalDateTime.of(2027, 1, 1, 0, 0);
         var end = start.plusMonths(1);
         var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
-        contract.setPspSubscriptionRef("sub_fixed"); contract.setCurrentPeriodEnd(start);
+        contract.setPspSubscriptionRef("sub_fixed"); contract.setCurrentPeriodEnd(start); contract.setStatus(ContractStatus.PAST_DUE);
         var entitlement = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
                 .featureKey("MATCH").sourceKind(EntitlementSourceKind.PLAN).sourceRefId(id)
                 .validFrom(start.minusDays(12)).validUntil(start).build();
@@ -465,6 +465,7 @@ class BillingContractServiceTest {
         service.completeApprovedFirstRenewal(id, "sub_fixed", start, end);
         assertThat(entitlement.getValidUntil()).isNull();
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(end);
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
         service.completeApprovedFirstRenewal(id, "sub_fixed", start, end);
         assertThat(entitlement.getValidUntil()).isNull();
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(end);

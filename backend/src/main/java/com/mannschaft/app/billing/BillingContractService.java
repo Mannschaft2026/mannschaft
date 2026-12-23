@@ -751,7 +751,8 @@ public class BillingContractService {
         }
         BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
                 .orElseThrow(() -> new IllegalStateException("継続する契約が見つかりません"));
-        if (contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
+        if ((contract.getStatus() != ContractStatus.ACTIVE && contract.getStatus() != ContractStatus.PAST_DUE)
+                || contract.getCancelledAt() != null
                 || !Objects.equals(subscriptionId, contract.getPspSubscriptionRef())
                 || !(Objects.equals(periodStart, contract.getCurrentPeriodEnd())
                     || Objects.equals(periodEnd, contract.getCurrentPeriodEnd()))) {
@@ -775,6 +776,7 @@ public class BillingContractService {
             entitlementRepository.saveAll(rows);
         }
         contract.setCurrentPeriodEnd(periodEnd);
+        contract.setStatus(ContractStatus.ACTIVE);
         billingContractRepository.save(contract);
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(),
                 rows.stream().map(EntitlementEntity::getFeatureKey).toList());
