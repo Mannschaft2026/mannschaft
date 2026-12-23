@@ -1,5 +1,7 @@
 package com.mannschaft.app.shift;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shift.dto.HourlyRateResponse;
 import com.mannschaft.app.shift.dto.ShiftPositionResponse;
@@ -377,6 +379,39 @@ class ShiftMapperTest {
                     .userId(1L).teamId(1L).hourlyRate(new BigDecimal("1000"))
                     .effectiveFrom(LocalDate.of(2026, 1, 1)).build();
             assertThat(mapper.toHourlyRateResponseList(List.of(e))).hasSize(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("toSwapResponse の targetUserIds")
+    class SwapTargetUserIds {
+
+        private List<Long> targetUserIdsOf(String json) {
+            return mapper.toSwapResponse(ShiftSwapRequestEntity.builder()
+                    .slotId(1L).requesterId(2L).recipientMode("SPECIFIC").targetUserIds(json)
+                    .build()).getTargetUserIds();
+        }
+
+        @ParameterizedTest(name = "targetUserIds={0}")
+        @ValueSource(strings = {"[123.9]", "[123.0]", "[1e2]", "[\"123\"]", "[true]", "[123, 1.5]",
+                "[123, {}]", "[9223372036854775808]", "[123] x", "not-json", "{\"a\":1}"})
+        @DisplayName("整数以外を含む・壊れた値は空リスト（承諾資格の解析と同じ）")
+        void 壊れた値は空リスト(String json) {
+            assertThat(targetUserIdsOf(json)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("整数の配列はそのまま返し、null 要素は除く")
+        void 整数の配列() {
+            assertThat(targetUserIdsOf("[123, 456]")).containsExactly(123L, 456L);
+            assertThat(targetUserIdsOf("[null, 123]")).containsExactly(123L);
+        }
+
+        @Test
+        @DisplayName("宛先が未保存（null・空文字）なら null")
+        void 未保存はnull() {
+            assertThat(targetUserIdsOf(null)).isNull();
+            assertThat(targetUserIdsOf("")).isNull();
         }
     }
 }

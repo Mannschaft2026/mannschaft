@@ -696,6 +696,38 @@ class ShiftSwapServiceTest {
             verify(swapRepository, never()).save(any());
         }
 
+        @ParameterizedTest(name = "targetUserIds={0}")
+        @ValueSource(strings = {"[%d.9]", "[%d.0]", "[%de0]", "[\"%d\"]", "[%d, true]", "[%d, 1e2]",
+                "[%d, {}]", "[%d, [1]]", "[%d, 9223372036854775808]", "[%d] x"})
+        @DisplayName("CMP-261223-1753: 整数以外を含む宛先は壊れた値で、切り捨てや型変換で指名扱いにしない（404）")
+        void 整数以外を含む宛先は誰も承諾できない(String template) {
+            ShiftSwapRequestEntity entity =
+                    createPendingSwapTo("SPECIFIC", false, String.format(template, ACCEPTER_ID));
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "targetUserIds={0}")
+        @ValueSource(strings = {"[%d]", "[null, %d]"})
+        @DisplayName("CMP-261223-1753: 整数の宛先に含まれる人は承諾できる（null 要素は除いて読む・対照）")
+        void 整数の宛先は承諾できる(String template) {
+            ShiftSwapRequestEntity entity =
+                    createPendingSwapTo("SPECIFIC", false, String.format(template, ACCEPTER_ID));
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+            given(swapRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toSwapResponse(entity)).willReturn(createSwapResponse());
+
+            swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID);
+
+            assertThat(entity.getAccepterId()).isEqualTo(ACCEPTER_ID);
+        }
+
         @Test
         @DisplayName("CMP-261223-1753: 閲覧できる指名外（当該チームの ADMIN）の承諾は 403 COMMON_002 で、書き込みをしない")
         void 指名外の管理者は403() {
