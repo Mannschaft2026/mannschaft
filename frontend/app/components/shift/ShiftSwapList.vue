@@ -98,6 +98,19 @@ function isAddressedTo(swap: SwapRequestResponse, userId: number): boolean {
   return false
 }
 
+/**
+ * カードに出す宛先の文言。指名の依頼が全体募集と区別でき、指名された本人が自分宛てだと分かるようにする。
+ * 指名された人の名前は応答に無いので出さない。募集モードが分からない行には何も出さない。
+ */
+function recipientLabel(swap: SwapRequestResponse): string | null {
+  if (swap.recipientMode === 'OPEN_CALL') return t('shift.swap.list.recipientOpenCall')
+  if (swap.recipientMode !== 'SPECIFIC') return null
+  const me = currentUserId.value
+  return me != null && isAddressedTo(swap, me)
+    ? t('shift.swap.list.recipientMe')
+    : t('shift.swap.list.recipientSpecific')
+}
+
 /** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。却下ボタンはこの条件で出す。 */
 function canResolve(swap: SwapRequestResponse): boolean {
   return props.canManage === true && swap.status === 'ACCEPTED'
@@ -110,6 +123,19 @@ function canResolve(swap: SwapRequestResponse): boolean {
  */
 function canApprove(swap: SwapRequestResponse): boolean {
   return canResolve(swap) && swap.accepterId != null && isAddressedTo(swap, swap.accepterId)
+}
+
+/**
+ * 承認ボタンが無い理由を出す条件。指名外の人が受諾した依頼に限る
+ * （受諾者未確定・募集モード不明の行に「指名されていない人が引き受けた」と出すと事実と違うため）。
+ */
+function isAcceptedByUndesignated(swap: SwapRequestResponse): boolean {
+  return (
+    canResolve(swap) &&
+    swap.recipientMode === 'SPECIFIC' &&
+    swap.accepterId != null &&
+    !isAddressedTo(swap, swap.accepterId)
+  )
 }
 
 /** 申請者本人は PENDING の自分の依頼を取り下げられる。 */
@@ -213,8 +239,21 @@ onMounted(load)
             <span class="font-medium">{{ accepterLabel(swap) }}</span>
           </p>
           <p class="text-xs text-surface-500">{{ slotLabel(swap) }}</p>
+          <Tag
+            v-if="recipientLabel(swap)"
+            :data-testid="`swap-recipient-${swap.id}`"
+            :value="recipientLabel(swap) ?? undefined"
+            severity="secondary"
+          />
           <p v-if="swap.reason" class="text-xs text-surface-400">
             {{ t('shift.swap.list.reason', { reason: swap.reason }) }}
+          </p>
+          <p
+            v-if="isAcceptedByUndesignated(swap)"
+            :data-testid="`swap-approve-blocked-${swap.id}`"
+            class="text-xs text-red-600 dark:text-red-400"
+          >
+            {{ t('shift.swap.list.approveBlockedNotDesignated') }}
           </p>
         </div>
         <Tag
