@@ -149,41 +149,106 @@ public class SharedFolderAccessGuard {
      *                    {@code FILE_NOT_FOUND}（それぞれ不在 ID への応答と同一）
      */
     void authorizeFileWrite(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
-        String scopeType;
-        Long scopeId;
-        switch (folder.getScopeType()) {
-            case TEAM -> {
-                scopeType = "TEAM";
-                scopeId = folder.getTeamId();
-            }
-            case ORGANIZATION -> {
-                scopeType = "ORGANIZATION";
-                scopeId = folder.getOrganizationId();
-            }
-            case PERSONAL -> {
-                if (userId == null || !userId.equals(folder.getUserId())) {
-                    throw new BusinessException(concealCode);
-                }
-                return;
-            }
-            default -> {
-                return;
-            }
-        }
-        if (userId == null) {
-            throw new BusinessException(concealCode);
-        }
-        if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+        if (isTournamentScope(folder)) {
             return;
         }
-        if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
-            throw new BusinessException(concealCode);
-        }
-        if ("MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
-                && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES")) {
+        if (canWriteFiles(folder, userId)) {
             return;
+        }
+        if (folder.getScopeType() == FileScopeType.PERSONAL || userId == null
+                || !scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, writeScopeId(folder),
+                        folder.getScopeType().name())) {
+            throw new BusinessException(concealCode);
         }
         throw new BusinessException(FileSharingErrorCode.INSUFFICIENT_PERMISSION);
+    }
+
+    /**
+     * 共有ファイルを書ける人（管理者）か（CMP-261222-1602。{@link #authorizeFileWrite} の判定本体）。
+     *
+     * <ul>
+     *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN、または中身を見られる（SYSTEM_ADMIN の免除なし）MANAGE_FILES を持つ MEMBER。</li>
+     *   <li>PERSONAL: 所有者本人。</li>
+     *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 偽（大会は {@link FolderScopeAccessGuard} の投稿認可で判定する）。</li>
+     * </ul>
+     *
+     * <p>付帯機能（他人のタグ・コメントの削除、ファイル権限の管理）の「管理者」も同じ範囲とする（マスター裁定 Q3）。
+     * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
+     */
+    boolean canWriteFiles(SharedFolderEntity folder, Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        return switch (folder.getScopeType()) {
+            case PERSONAL -> userId.equals(folder.getUserId());
+            case TEAM, ORGANIZATION -> {
+                Long scopeId = writeScopeId(folder);
+                String scopeType = folder.getScopeType().name();
+                // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、user_roles のみの管理者を越境と誤判定しないよう
+                // 在籍判定より先に管理者を見る
+                if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                    yield true;
+                }
+                yield scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)
+                        && "MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
+                        && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES");
+            }
+            case TOURNAMENT, TOURNAMENT_DIVISION -> false;
+        };
+    }
+
+    /**
+     * ファイル単位の閲覧認可を、見られない者への応答を指定して当てる（CMP-261222-1602。付帯機能の前段）。
+     *
+     * <p>{@link #authorizeFileView} と同じ判定（基本認可 ＋ B: 実効最低可視ロール）で、見られない者（非所属者・他チーム／他組織の
+     * 利用者・チームロールの無い SYSTEM_ADMIN・他人の個人フォルダ）への応答だけを {@code concealCode} にする
+     * （権限 ID 起点の操作では、権限の不在と同一の {@code PERMISSION_NOT_FOUND} にするため）。最低可視ロール未満の所属者は
+     * 従来どおり 403 {@code COMMON_002}。大会系は呼ばない（呼び出し側が {@link FolderScopeAccessGuard} で判定する）。</p>
+     */
+    void authorizeFileViewConcealed(SharedFolderEntity folder, SharedFileEntity file, Long userId,
+                                    FileSharingErrorCode concealCode) {
+        concealUnlessBaseView(folder, userId, concealCode);
+        applyMinVisibleRole(folder, effectiveMinRole(file, folder), userId);
+    }
+
+    /**
+     * フォルダ単位の閲覧認可を、見られない者への応答を指定して当てる（CMP-261222-1602。フォルダのファイル権限の前段）。
+     *
+     * <p>{@link #authorizeView} は非所属者に 403 を返すが、ファイル権限の対象フォルダは不在と同一の 404 で秘匿する。
+     * 最低可視ロール未満の所属者は 403 {@code COMMON_002}。大会系は呼ばない。</p>
+     */
+    void authorizeFolderViewConcealed(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
+        concealUnlessBaseView(folder, userId, concealCode);
+        applyMinVisibleRole(folder, folder.getMinVisibleRole(), userId);
+    }
+
+    private void concealUnlessBaseView(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
+        switch (folder.getScopeType()) {
+            case PERSONAL -> {
+                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
+                    throw new BusinessException(concealCode);
+                }
+            }
+            case TEAM, ORGANIZATION -> {
+                if (!scopeContentAccessGate.canAccessScopeContent(userId, writeScopeId(folder),
+                        folder.getScopeType().name())) {
+                    throw new BusinessException(concealCode);
+                }
+            }
+            case TOURNAMENT, TOURNAMENT_DIVISION -> throw new IllegalStateException(
+                    "大会系のフォルダは FolderScopeAccessGuard で判定する: folderId=" + folder.getId());
+        }
+    }
+
+    /** 大会系（連絡スペース認可へ委譲する）スコープか。 */
+    static boolean isTournamentScope(SharedFolderEntity folder) {
+        return folder.getScopeType() == FileScopeType.TOURNAMENT
+                || folder.getScopeType() == FileScopeType.TOURNAMENT_DIVISION;
+    }
+
+    /** TEAM / ORGANIZATION のスコープ ID。 */
+    private static Long writeScopeId(SharedFolderEntity folder) {
+        return folder.getScopeType() == FileScopeType.TEAM ? folder.getTeamId() : folder.getOrganizationId();
     }
 
     /**
