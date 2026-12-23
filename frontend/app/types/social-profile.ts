@@ -1,7 +1,10 @@
+import type { components } from '~/types/generated'
+
 export type FollowTargetType = 'USER' | 'SOCIAL_PROFILE' | 'TEAM' | 'ORGANIZATION'
 
 export interface SocialProfile {
   id: number
+  userId: number | null
   handle: string
   displayName: string
   avatarUrl: string | null
@@ -19,15 +22,8 @@ export interface CreateSocialProfileRequest {
   bio?: string
 }
 
-export interface FollowRecord {
-  id: number
-  followedType: FollowTargetType
-  followedId: number
-  displayName: string
-  handle?: string
-  avatarUrl: string | null
-  createdAt: string
-}
+/** 一覧専用の公開表示契約は公式生成型を正本にする。 */
+export type FollowRecord = components['schemas']['FollowListResponse']
 
 export interface FollowCheckResponse {
   isFollowing: boolean

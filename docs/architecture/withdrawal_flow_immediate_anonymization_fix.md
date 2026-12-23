@@ -798,6 +798,8 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 
 **実装（ブログ・お知らせ本文プレビュー・公開記事。PR2）:** ブログの記事応答は `BlogPostScopeSlugResolver`（Controller 層・cms の取引の外）と非取引の `BlogPostPreviewService` が、auth の窓口 `UserStatusLookupService#filterExisting` を返却ページ単位で1回呼んで `scope.authorId`・`scope.userId` を null にする（照会の例外は伝播）。個人ブログの持ち主の実在確認は `BlogScopeAccessGuard#assertPersonalBlogOwnerExists`。公開記事は作者のユーザー行が引けなければ退会者として扱う。公開コメント（PR1）・検索／版の履歴／シリーズ（PR3）は別 PR。詳細は F06.1「退会者の ID を API で返さない」。
 
+**実装（お知らせ。CMP-261218-1643）:** 上記の決定を `social/announcement` に適用した。対象は `AnnouncementFeedItemDto.authorId`（チーム・組織の一覧／作成／ピン留め、`/announcements/me`）、`TemplateResponseDto.createdBy`（チーム・組織の一覧／作成／更新）、お知らせ本文プレビューの掲示板投稿者 `bulletinThread.author.id`（通常・委任閲覧。掲示板本体の詳細 API は変えない）。照会は取引を持たない `AnnouncementWithdrawnAuthorIds` が `UserStatusLookupService#filterExisting` を返却ページ単位で1回呼ぶ。書き込み系は「権限・帰属などの事前判定（`AnnouncementWritePrecheck`・`AnnouncementRangeTemplatePrecheck`）→ 取引の外で作者照会 → 書き込み取引」の順にし、照会が失敗したら 500 で何も書かない。認可は変えていない。詳細は F02.6・F02.8。
+
 ---
 
 ## 関連ドキュメント
