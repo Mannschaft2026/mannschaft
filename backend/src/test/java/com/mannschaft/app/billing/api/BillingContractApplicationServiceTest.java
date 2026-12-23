@@ -190,31 +190,20 @@ class BillingContractApplicationServiceTest {
     }
 
     @Test
-    @DisplayName("AC-32: 価格設定済みの契約 POST は checkoutUrl 返却・PENDING・entitlements 未発行")
-    void ac32_priced_checkoutFlow() {
-        UUID id = UUID.randomUUID();
+    @DisplayName("旧有料契約は本人確認を要求し、決済と権利発行を行わない")
+    void pricedPlanRequiresApproval() {
         given(idempotencyService.findStoredContractId(9L, "idem-paid")).willReturn(null);
         given(priceResolver.resolveMonthlyPriceJpy(
                 EntitlementScopeKind.USER, 9L, ContractKind.PLAN, "FULL", null)).willReturn(2000);
-        ContractResult pending = new ContractResult(id, EntitlementScopeKind.USER, 9L,
-                ContractKind.PLAN, "FULL", null, ContractStatus.PENDING, null, null, 2000,
-                LocalDateTime.now(), null, null, List.of(), List.of());
-        given(checkoutService.startPaidContract(
-                EntitlementScopeKind.USER, 9L, null, ContractKind.PLAN, "FULL", null, 2000, 9L))
-                .willReturn(new com.mannschaft.app.billing.BillingCheckoutService.PaidCheckoutResult(
-                        pending, "https://checkout.stripe.com/c/cs_test"));
 
-        ContractResponse resp = appService.create(EntitlementScopeKind.USER, 9L, 9L,
-                new CreateContractRequest("PLAN", "FULL", null), "idem-paid");
-
-        assertThat(resp.getStatus()).isEqualTo("PENDING");
-        assertThat(resp.getCheckoutUrl()).isEqualTo("https://checkout.stripe.com/c/cs_test");
-        assertThat(resp.getPriceJpySnapshot()).isEqualTo(2000);
-        // ★PENDING 時点では entitlements 未発行（grantedFeatureKeys 空）。
-        assertThat(resp.getGrantedFeatureKeys()).isEmpty();
-        // 無償フロー（即発行）は呼ばれない。
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> appService.create(
+                EntitlementScopeKind.USER, 9L, 9L,
+                new CreateContractRequest("PLAN", "FULL", null), "idem-paid"))
+                .isInstanceOfSatisfying(com.mannschaft.app.common.BusinessException.class,
+                        error -> assertThat(error.getErrorCode())
+                                .isEqualTo(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED));
+        verify(checkoutService, never()).startPaidContract(any(), any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(), any());
         verify(billingContractService, never()).createContract(any(), any(), any(), any(), any(), any(), any());
-        // 冪等キーには PENDING 契約 ID を保存（再送吸収）。
-        verify(idempotencyService).store(9L, "idem-paid", id);
+        verify(idempotencyService, never()).store(any(), any(), any());
     }
 }

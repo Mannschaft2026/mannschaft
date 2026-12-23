@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingContractRepository;
@@ -7,7 +9,6 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,7 +36,7 @@ class BillingCheckoutSubscriptionBindingService {
         try {
             var snapshot = mapper.readTree(a.getQuoteSnapshot());
             var monthly = snapshot.path("monthly");
-            Instant expectedEnd = a.getNextStartAt().atZone(ZoneId.of("Asia/Tokyo")).plusMonths(1).toInstant();
+            Instant expectedEnd = a.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant();
             var terms = new BillingApprovedCheckoutStripeGateway.Terms(a.getId(), a.getContractId(), a.getQuoteId(), a.getApprovalId(),
                     snapshot.path("scopeKind").asText(), snapshot.path("scopeId").asLong(), a.getStripeCustomerRef(), a.getStripePriceRef(),
                     snapshot.path("stripeTaxRate").asText(), monthly.path("taxName").asText(), monthly.path("taxRateBasisPoints").asInt(),
@@ -59,7 +60,7 @@ class BillingCheckoutSubscriptionBindingService {
                     || !Objects.equals(c.getBillingCustomerId().toString(), snapshot.path("customerId").asText())
                     || !Objects.equals(c.getScopeKind().name(), snapshot.path("scopeKind").asText())
                     || !Objects.equals(c.getScopeId(), snapshot.path("scopeId").asLong())
-                    || c.getCurrentPeriodEnd() == null || c.getCurrentPeriodEnd().isBefore(a.getNextStartAt().atZone(ZoneId.of("Asia/Tokyo")).toLocalDateTime())
+                    || c.getCurrentPeriodEnd() == null || c.getCurrentPeriodEnd().isBefore(a.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime())
                     || (a.getStripeSubscriptionRef() != null && !a.getStripeSubscriptionRef().equals(e.subscriptionId()))
                     || (c.getPspSubscriptionRef() != null && !c.getPspSubscriptionRef().equals(e.subscriptionId()))) throw retry();
             a.attachSubscription(e.subscriptionId(), clock.instant());

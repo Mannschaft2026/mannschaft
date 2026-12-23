@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,7 +12,6 @@ import com.mannschaft.app.billing.invoice.StripeInvoiceRetriever;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import java.math.BigDecimal;
-import java.time.ZoneId;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -116,7 +117,7 @@ public class BillingCheckoutFirstRenewalInvoiceDispatcher {
         if (snapshot == null) throw retry();
         var monthly = snapshot.path("monthly");
         long expectedStart = attempt.getNextStartAt().getEpochSecond();
-        long expectedEnd = attempt.getNextStartAt().atZone(ZoneId.of("Asia/Tokyo")).plusMonths(1).toEpochSecond();
+        long expectedEnd = attempt.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toEpochSecond();
         if (line == null || line.quantity() == null || !attempt.getStripePriceRef().equals(line.priceRef())
                 || line.quantity().compareTo(BigDecimal.ONE) != 0 || line.amount() != official.total()
                 || line.discountAmount() != 0 || line.proration() || !line.taxInclusive()

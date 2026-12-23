@@ -1,12 +1,13 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingContractService;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -45,7 +46,7 @@ class BillingCheckoutActivationService {
                     || !"PAID".equals(invoice.getStatus()) || invoice.getPaidAt() == null || invoice.getPspSubscriptionRef() != null
                     || !"JPY".equalsIgnoreCase(invoice.getCurrency()) || !Objects.equals(invoice.getTotalAmount(), a.getInitialAmount())))
                 || contract.getStatus() != ContractStatus.PENDING) throw retry();
-        var periodEnd = LocalDateTime.ofInstant(a.getNextStartAt(), ZoneId.of("Asia/Tokyo"));
+        var periodEnd = LocalDateTime.ofInstant(a.getNextStartAt(), UserZoneLocalDateTimeParser.SERVER_ZONE);
         var result = billing.activateApprovedCheckout(a.getContractId(), a.getStripeCustomerRef(), periodEnd);
         if (result == null || result.status() != ContractStatus.ACTIVE || !Objects.equals(result.contractId(), a.getContractId())) throw retry();
         a.markActive(clock.instant());

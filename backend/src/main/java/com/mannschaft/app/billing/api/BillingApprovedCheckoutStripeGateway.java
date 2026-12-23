@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+
 import com.stripe.exception.StripeException;
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
@@ -15,7 +17,6 @@ import com.stripe.param.TaxRateListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -100,7 +101,7 @@ class BillingApprovedCheckoutStripeGateway {
                 || t.initialAmount() < 0 || t.monthlyAmount() <= 0 || !"JPY".equalsIgnoreCase(t.currency()) || t.nextStart() == null
                 || t.expiresAt() == null || !t.expiresAt().isBefore(t.nextStart()))
             throw new IllegalArgumentException("invalid approved checkout terms");
-        var start = t.nextStart().atZone(ZoneId.of("Asia/Tokyo"));
+        var start = t.nextStart().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE);
         if (start.getDayOfMonth() != 1 || !start.toLocalTime().equals(java.time.LocalTime.MIDNIGHT))
             throw new IllegalArgumentException("invalid billing start");
     }

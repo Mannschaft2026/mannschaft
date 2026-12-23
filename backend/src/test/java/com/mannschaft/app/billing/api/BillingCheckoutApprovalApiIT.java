@@ -17,12 +17,11 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.stripe.model.checkout.Session;
+import org.mockito.MockedStatic;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mockStatic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,7 +32,6 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
     @Autowired AuthTokenService tokens;
     @Autowired BillingQuoteRepository quotes;
     @Autowired @Qualifier("wallClock") Clock wallClock;
-    @MockitoBean BillingStripeCheckoutGateway checkoutGateway;
     private UUID quoteId;
     private String token;
 
@@ -59,8 +57,6 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
                 now.minusSeconds(1), null, "a".repeat(64), now.plusSeconds(600), null, 0L);
         quoteId = quotes.save(snapshot).quoteId();
         token = tokens.issueAccessToken(userId, List.of("USER"));
-        when(checkoutGateway.createSubscription(any())).thenReturn(new BillingStripeCheckoutResult(
-                "cs_approval_test", "https://checkout.stripe.com/c/pay/cs_approval_test", now.plusSeconds(600)));
     }
 
     @AfterEach
@@ -76,16 +72,18 @@ class BillingCheckoutApprovalApiIT extends AbstractBillingPlanChangeApiIT {
 
     @Test
     void 未承認の見積り実行は契約予約とStripe起票の前に拒否する() throws Exception {
-        mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
-                        .header("Authorization", "Bearer " + token)
-                        .header("Idempotency-Key", UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"quoteId\":\"" + quoteId + "\"}"))
-                .andExpect(status().is4xxClientError())
-                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
-        assertThat(quotes.findById(quoteId)).get().extracting(BillingQuoteSnapshot::consumedAt).isNull();
-        assertThat(billingContractRepository.findAll().stream()
-                .filter(contract -> userId.equals(contract.getScopeId())).toList()).isEmpty();
-        verifyNoInteractions(checkoutGateway);
+        try (MockedStatic<Session> sessions = mockStatic(Session.class)) {
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                            .header("Authorization", "Bearer " + token)
+                            .header("Idempotency-Key", UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quoteId\":\"" + quoteId + "\"}"))
+                    .andExpect(status().is4xxClientError())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+            assertThat(quotes.findById(quoteId)).get().extracting(BillingQuoteSnapshot::consumedAt).isNull();
+            assertThat(billingContractRepository.findAll().stream()
+                    .filter(contract -> userId.equals(contract.getScopeId())).toList()).isEmpty();
+            sessions.verifyNoInteractions();
+        }
     }
 }
