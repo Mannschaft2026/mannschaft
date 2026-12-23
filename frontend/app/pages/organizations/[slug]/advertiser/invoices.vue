@@ -5,6 +5,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const orgSlug = String(route.params.slug)
 const advertiserApi = useAdvertiserApi()
+const { t } = useI18n()
 
 const invoices = ref<InvoiceSummaryResponse[]>([])
 const loading = ref(true)
@@ -14,13 +15,13 @@ const statusFilter = ref<InvoiceStatus | null>(null)
 /** 取得失敗は「請求書なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
 
-const statusOptions = [
-  { label: 'すべて', value: null },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '発行済み', value: 'ISSUED' },
-  { label: '支払済み', value: 'PAID' },
-  { label: '期限超過', value: 'OVERDUE' },
-]
+const statusOptions = computed(() => [
+  { label: t('advertising.teams_page.invoices.status_all'), value: null },
+  { label: t('advertising.teams_page.invoices.status_draft'), value: 'DRAFT' },
+  { label: t('advertising.teams_page.invoices.status_issued'), value: 'ISSUED' },
+  { label: t('advertising.teams_page.invoices.status_paid'), value: 'PAID' },
+  { label: t('advertising.teams_page.invoices.status_overdue'), value: 'OVERDUE' },
+])
 
 async function loadInvoices() {
   loading.value = true
@@ -72,8 +73,8 @@ onMounted(loadInvoices)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="請求書" />
-      <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" placeholder="ステータス" class="w-40" />
+      <PageHeader :title="t('advertising.teams_page.invoices.title')" />
+      <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" :placeholder="t('advertising.teams_page.invoices.status_filter_placeholder')" class="w-40" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-10"><LoadingBounce /></div>
@@ -85,17 +86,17 @@ onMounted(loadInvoices)
     />
 
     <DataTable v-else :value="invoices" striped-rows @row-click="(e: { data: InvoiceSummaryResponse }) => viewDetail(e.data)">
-      <Column field="invoiceNumber" header="請求書番号" />
-      <Column field="invoiceMonth" header="対象月" />
-      <Column field="totalWithTax" header="税込合計">
+      <Column field="invoiceNumber" :header="t('advertising.teams_page.invoices.column_invoice_number')" />
+      <Column field="invoiceMonth" :header="t('advertising.teams_page.invoices.column_invoice_month')" />
+      <Column field="totalWithTax" :header="t('advertising.teams_page.invoices.column_total_with_tax')">
         <template #body="{ data }">¥{{ data.totalWithTax.toLocaleString() }}</template>
       </Column>
-      <Column field="status" header="ステータス">
+      <Column field="status" :header="t('advertising.teams_page.invoices.column_status')">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column field="dueDate" header="支払期限" />
+      <Column field="dueDate" :header="t('advertising.teams_page.invoices.column_due_date')" />
       <Column header="">
         <template #body="{ data }">
           <Button icon="pi pi-download" text size="small" @click.stop="downloadPdf(data.id)" />
@@ -104,31 +105,31 @@ onMounted(loadInvoices)
     </DataTable>
 
     <!-- 詳細ダイアログ -->
-    <Dialog v-model:visible="showDetail" header="請求書詳細" :style="{ width: '700px' }" modal>
+    <Dialog v-model:visible="showDetail" :header="t('advertising.teams_page.invoices.detail_title')" :style="{ width: '700px' }" modal>
       <div v-if="selectedInvoice">
         <div class="mb-4 grid grid-cols-2 gap-2 text-sm">
-          <div><span class="text-surface-500">請求書番号:</span> {{ selectedInvoice.invoiceNumber }}</div>
-          <div><span class="text-surface-500">対象月:</span> {{ selectedInvoice.invoiceMonth }}</div>
-          <div><span class="text-surface-500">ステータス:</span> <Tag :value="selectedInvoice.status" :severity="statusSeverity(selectedInvoice.status)" /></div>
-          <div><span class="text-surface-500">支払期限:</span> {{ selectedInvoice.dueDate || '-' }}</div>
+          <div><span class="text-surface-500">{{ t('advertising.teams_page.invoices.detail_invoice_number') }}</span> {{ selectedInvoice.invoiceNumber }}</div>
+          <div><span class="text-surface-500">{{ t('advertising.teams_page.invoices.detail_invoice_month') }}</span> {{ selectedInvoice.invoiceMonth }}</div>
+          <div><span class="text-surface-500">{{ t('advertising.teams_page.invoices.detail_status') }}</span> <Tag :value="selectedInvoice.status" :severity="statusSeverity(selectedInvoice.status)" /></div>
+          <div><span class="text-surface-500">{{ t('advertising.teams_page.invoices.detail_due_date') }}</span> {{ selectedInvoice.dueDate || '-' }}</div>
         </div>
         <DataTable :value="selectedInvoice.items" striped-rows class="mb-4">
-          <Column field="campaignName" header="キャンペーン" />
-          <Column field="pricingModel" header="課金" />
-          <Column field="impressions" header="imp">
+          <Column field="campaignName" :header="t('advertising.teams_page.invoices.detail_column_campaign')" />
+          <Column field="pricingModel" :header="t('advertising.teams_page.invoices.detail_column_pricing_model')" />
+          <Column field="impressions" :header="t('advertising.teams_page.invoices.detail_column_impressions')">
             <template #body="{ data }">{{ data.impressions.toLocaleString() }}</template>
           </Column>
-          <Column field="clicks" header="click">
+          <Column field="clicks" :header="t('advertising.teams_page.invoices.detail_column_clicks')">
             <template #body="{ data }">{{ data.clicks.toLocaleString() }}</template>
           </Column>
-          <Column field="subtotal" header="小計">
+          <Column field="subtotal" :header="t('advertising.teams_page.invoices.detail_column_subtotal')">
             <template #body="{ data }">¥{{ data.subtotal.toLocaleString() }}</template>
           </Column>
         </DataTable>
         <div class="text-right">
-          <p>小計: ¥{{ selectedInvoice.totalAmount.toLocaleString() }}</p>
-          <p>消費税（{{ selectedInvoice.taxRate }}%）: ¥{{ selectedInvoice.taxAmount.toLocaleString() }}</p>
-          <p class="text-xl font-bold">合計: ¥{{ selectedInvoice.totalWithTax.toLocaleString() }}</p>
+          <p>{{ t('advertising.teams_page.invoices.subtotal_label') }} ¥{{ selectedInvoice.totalAmount.toLocaleString() }}</p>
+          <p>{{ t('advertising.teams_page.invoices.tax_label', { rate: selectedInvoice.taxRate }) }} ¥{{ selectedInvoice.taxAmount.toLocaleString() }}</p>
+          <p class="text-xl font-bold">{{ t('advertising.teams_page.invoices.total_label') }} ¥{{ selectedInvoice.totalWithTax.toLocaleString() }}</p>
         </div>
       </div>
     </Dialog>

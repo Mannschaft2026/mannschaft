@@ -111,6 +111,10 @@
       "communication": "Comunicación y contenido compartido",
       "results_members": "Resultados y miembros"
     },
+    "scope_blog_link": {
+      "team": "Blog del equipo",
+      "organization": "Blog de la organización"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "Recordatorio de aviso de disolución",
       "notices": "Avisos",

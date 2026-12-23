@@ -940,3 +940,17 @@ regexes = [
   '''^nCD_cO9V0KmZ5MrMOBkwrpOHSR2BuVfEPmbOnWlDNnU$''',
   '''^BKGYkrtdmfmO6QSbTG0JG6llhjoTMQwikXafvMrRhO4$''',
 ]
+
+# CMP-261014-1426: commit e4c8d00a の実機E2E台本の使い方コメントにある検証用 Docker コンテナ名。
+# 環境変数名 N1P1_VALKEY_CONTAINER の「KEY」に generic-api-key が反応した偽陽性で、秘密ではない。
+# base..head の各 commit が走査されるためコメントを直しても消えず、値と path の AND で許可する。
+[[allowlists]]
+description = "CMP-261014-1426: 実機E2E台本の実行例にある検証用 Valkey コンテナ名"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/e2e/real/cmp-261014-1426-hourly-rate-committee\.real\.spec\.ts$''',
+]
+regexes = [
+  '''^cmp1426-valkey$''',
+]

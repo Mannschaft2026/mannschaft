@@ -111,6 +111,10 @@
       "communication": "Kommunikation und Austausch",
       "results_members": "Ergebnisse und Mitglieder"
     },
+    "scope_blog_link": {
+      "team": "Teamblog",
+      "organization": "Blog der Organisation"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "Erinnerung an Auflösungsbenachrichtigung",
       "notices": "Mitteilungen",
