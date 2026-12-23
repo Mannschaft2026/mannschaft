@@ -1,0 +1,12 @@
+{
+  "id": "C-107ccd98-16e6-434f-bfbb-92e05fbbeaf3",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/e2e/real/helpers/admin-i18n.ts",
+    "frontend/tests/e2e/real/cmp-260905-2214-admin-ads-i18n.real.spec.ts"
+  ],
+  "summary": "セッションA: admin の i18n 実機 spec の共通部分を helper へ切り出す",
+  "claimedAt": "2026-12-23T08:32:42.060Z",
+  "reviewAt": "2026-12-24T08:32:42.060Z"
+}
