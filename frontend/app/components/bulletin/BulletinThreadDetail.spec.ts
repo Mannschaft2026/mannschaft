@@ -13,14 +13,14 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
 const mocks = vi.hoisted(() => ({
   getThread: vi.fn(), getReplies: vi.fn(), listThreadAttachments: vi.fn(), markRead: vi.fn(),
   getThreads: vi.fn(), getCategories: vi.fn(), getArchiveThreads: vi.fn(), getArchiveFolderTree: vi.fn(),
-  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(),
+  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
 }))
 vi.mock('~/composables/useBulletinApi', () => ({ useBulletinApi: () => mocks }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: vi.fn() }) }))
 vi.mock('~/composables/useRelativeTime', () => ({ useRelativeTime: () => ({ relativeTime: () => '先ほど' }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirmRequire }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }) }))
 
 function thread(displayName: string | null = null, body = '<p>消えてはならない本文</p>'): BulletinThreadResponse {
@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.stubGlobal('useRelativeTime', () => ({ relativeTime: () => '先ほど' }))
   vi.stubGlobal('useUndoToast', () => ({ showUndoToast: vi.fn() }))
   vi.stubGlobal('useAuthStore', () => ({ currentUser: { id: 1 } }))
-  vi.stubGlobal('useConfirm', () => ({ require: vi.fn() }))
+  vi.stubGlobal('useConfirm', () => ({ require: mocks.confirmRequire }))
   vi.stubGlobal('useI18n', () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }))
   mocks.getThread.mockResolvedValue({ data: thread() })
   mocks.getReplies.mockResolvedValue({ data: [] })
@@ -340,8 +340,7 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
 /** スレッドの削除は取り消せないので確認を通す（CMP-261216-0922。本人にも削除ボタンを出すようにしたため）。 */
 describe('掲示板詳細のスレッド削除の確認', () => {
   it.each(['TEAM', 'ORGANIZATION'] as const)('%s: キャンセルでは削除を送らず、承認で送る', async (scopeType) => {
-    const confirmRequire = vi.fn()
-    vi.stubGlobal('useConfirm', () => ({ require: confirmRequire }))
+    const confirmRequire = mocks.confirmRequire
     mocks.deleteThread.mockResolvedValue({})
     mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null } } })
     const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { stubs } })
