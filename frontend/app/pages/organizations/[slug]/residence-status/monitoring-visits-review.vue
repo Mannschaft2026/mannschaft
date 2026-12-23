@@ -132,11 +132,12 @@ function handleBackToDashboard() {
     <!-- フィルターパネル -->
     <div class="border rounded p-4 bg-white dark:bg-surface-800 flex flex-col gap-4">
       <!-- モード切替 -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <span class="text-sm font-medium">{{ $t('residence_status.visits_review.search_mode') }}</span>
         <div class="flex gap-2">
           <Button
             :label="$t('residence_status.common.committee_id')"
+            class="shrink-0 whitespace-nowrap"
             :severity="filterMode === 'committee' ? 'primary' : 'secondary'"
             size="small"
             :outlined="filterMode !== 'committee'"
@@ -144,6 +145,7 @@ function handleBackToDashboard() {
           />
           <Button
             :label="$t('residence_status.visits_review.mode_resident')"
+            class="shrink-0 whitespace-nowrap"
             :severity="filterMode === 'resident' ? 'primary' : 'secondary'"
             size="small"
             :outlined="filterMode !== 'resident'"

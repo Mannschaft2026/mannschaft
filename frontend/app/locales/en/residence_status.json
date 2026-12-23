@@ -14,7 +14,7 @@
       "MET": "Met in person",
       "NO_RESPONSE": "No response",
       "MAILBOX_ABNORMAL": "Mailbox issue",
-      "METER_ABNORMAL": "Meter issue",
+      "METER_ABNORMAL": "Utility meter issue",
       "NEIGHBOR_INFO": "Information from neighbors",
       "REFUSED": "Refused",
       "OTHER": "Other"
@@ -64,7 +64,7 @@
       "submit": "Start"
     },
     "committee": {
-      "title": "Watch committee management",
+      "title": "Resident watch committee management",
       "risk_summary": "Risk distribution summary",
       "high_risk_residents": "High-risk residents",
       "mid_risk_residents": "Medium-risk residents",
@@ -77,7 +77,7 @@
       "view_visits": "View visit history",
       "view_visits_help": "Enter a committee ID to view its visit history",
       "create_visit": "Create a visit record",
-      "create_visit_help": "Register a new record of a visit made by a watch committee member"
+      "create_visit_help": "Register a new record of a visit made by a resident watch committee member"
     },
     "visit_form": {
       "title": "Register a visit record",

@@ -2,8 +2,8 @@
   "residence_status": {
     "common": {
       "no_data": "Keine Daten verfügbar",
-      "committee_id": "Komitee-ID",
-      "committee_id_placeholder": "Komitee-ID eingeben",
+      "committee_id": "Ausschuss-ID",
+      "committee_id_placeholder": "Ausschuss-ID eingeben",
       "resident_registry_id": "Bewohnerregister-ID",
       "visited_at": "Besuchszeitpunkt",
       "next_visit": "Empfohlener nächster Besuch",
@@ -14,7 +14,7 @@
       "MET": "Persönlich angetroffen",
       "NO_RESPONSE": "Keine Reaktion",
       "MAILBOX_ABNORMAL": "Auffälliger Briefkasten",
-      "METER_ABNORMAL": "Auffälliger Zähler",
+      "METER_ABNORMAL": "Auffälliger Verbrauchszähler",
       "NEIGHBOR_INFO": "Hinweis aus der Nachbarschaft",
       "REFUSED": "Abgelehnt",
       "OTHER": "Sonstiges"
@@ -28,43 +28,43 @@
       "last_seen": "Letzte Aktivität: {date}"
     },
     "dashboard": {
-      "title": "Verwaltung der Wohnsitznachweise",
+      "title": "Verwaltung der Wohnsituation",
       "tab_dashboard": "Dashboard",
-      "tab_annual_review": "Jährliche Aktualisierung",
+      "tab_annual_review": "Jahreserhebung",
       "tab_visits": "Besuchsprotokolle",
       "unresponsive": "Ohne Rückmeldung",
-      "open_annual_reviews": "Offene jährliche Aktualisierungen",
+      "open_annual_reviews": "Offene Jahreserhebungen",
       "generated_at": "Daten erstellt am"
     },
     "annual_review": {
       "create": "Neu erstellen",
-      "dialog_title": "Jährliche Aktualisierung erstellen",
+      "dialog_title": "Jahreserhebung erstellen",
       "target_year": "Bezugsjahr",
       "target_year_placeholder": "z. B. 2026",
       "name": "Titel",
-      "name_placeholder": "z. B. Wohnsitzerhebung 2026",
+      "name_placeholder": "z. B. Erhebung zur Wohnsituation 2026",
       "deadline": "Frist",
       "response_count": "Antworten",
       "status": "Status",
       "status_open": "Offen",
-      "status_closed": "Geschlossen",
-      "closed_at": "Geschlossen am",
-      "close": "Schließen"
+      "status_closed": "Abgeschlossen",
+      "closed_at": "Abgeschlossen am",
+      "close": "Abschließen"
     },
     "visits": {
-      "empty": "Keine Daten (bitte Komitee-ID eingeben und suchen)",
+      "empty": "Keine Daten (bitte Ausschuss-ID eingeben und suchen)",
       "result": "Ergebnis",
       "memo": "Notizen"
     },
     "safety_check": {
-      "trigger": "Organisationsweite Sicherheitsabfrage starten",
-      "description": "Es wird eine Sicherheitsabfrage für die gesamte Organisation gestartet. Bitte Grund eingeben.",
+      "trigger": "Organisationsweiten Sicherheitscheck starten",
+      "description": "Es wird ein Sicherheitscheck für die gesamte Organisation gestartet. Bitte Grund eingeben.",
       "reason": "Grund",
-      "reason_placeholder": "z. B. Sicherheitsabfrage wegen eines nahenden Taifuns",
+      "reason_placeholder": "z. B. Sicherheitscheck wegen eines nahenden Taifuns",
       "submit": "Starten"
     },
     "committee": {
-      "title": "Verwaltung des Betreuungskomitees",
+      "title": "Verwaltung des Nachbarschaftshilfe-Ausschusses",
       "risk_summary": "Übersicht der Risikoverteilung",
       "high_risk_residents": "Bewohner mit hohem Risiko",
       "mid_risk_residents": "Bewohner mit mittlerem Risiko",
@@ -73,11 +73,11 @@
       "sample_name_1": "Beispielbewohner A",
       "sample_name_2": "Beispielbewohner B",
       "sample_name_3": "Beispielbewohner C",
-      "operations": "Komitee-Aktionen",
+      "operations": "Ausschuss-Aktionen",
       "view_visits": "Besuchsverlauf anzeigen",
-      "view_visits_help": "Komitee-ID eingeben, um den Besuchsverlauf anzuzeigen",
+      "view_visits_help": "Ausschuss-ID eingeben, um den Besuchsverlauf anzuzeigen",
       "create_visit": "Besuchsprotokoll erstellen",
-      "create_visit_help": "Einen neuen Besuch eines Mitglieds des Betreuungskomitees erfassen"
+      "create_visit_help": "Einen neuen Besuch eines Mitglieds des Nachbarschaftshilfe-Ausschusses erfassen"
     },
     "visit_form": {
       "title": "Besuch erfassen",

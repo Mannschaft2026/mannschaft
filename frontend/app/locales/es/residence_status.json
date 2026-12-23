@@ -57,10 +57,10 @@
       "memo": "Notas"
     },
     "safety_check": {
-      "trigger": "Iniciar comprobación de seguridad general",
-      "description": "Se iniciará una comprobación de seguridad para toda la organización. Introduce el motivo.",
+      "trigger": "Iniciar verificación de seguridad general",
+      "description": "Se iniciará una verificación de seguridad para toda la organización. Introduce el motivo.",
       "reason": "Motivo",
-      "reason_placeholder": "Ej.: Comprobación por la llegada de un tifón",
+      "reason_placeholder": "Ej.: Verificación por la llegada de un tifón",
       "submit": "Iniciar"
     },
     "committee": {

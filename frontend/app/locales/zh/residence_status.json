@@ -15,7 +15,7 @@
       "NO_RESPONSE": "无应答",
       "MAILBOX_ABNORMAL": "信箱异常",
       "METER_ABNORMAL": "仪表异常",
-      "NEIGHBOR_INFO": "邻里信息",
+      "NEIGHBOR_INFO": "邻居提供信息",
       "REFUSED": "拒绝",
       "OTHER": "其他"
     },
@@ -44,7 +44,7 @@
       "name": "标题",
       "name_placeholder": "例如：2026年度居住实况调查",
       "deadline": "截止日期",
-      "response_count": "回答数",
+      "response_count": "回复数",
       "status": "状态",
       "status_open": "受理中",
       "status_closed": "已关闭",
@@ -57,14 +57,14 @@
       "memo": "备注"
     },
     "safety_check": {
-      "trigger": "发起全组织安否确认",
-      "description": "将对整个组织发起安否确认。请输入发起理由。",
+      "trigger": "发起全组织安全确认",
+      "description": "将对整个组织发起安全确认。请输入发起理由。",
       "reason": "发起理由",
-      "reason_placeholder": "例如：因台风临近进行安否确认",
+      "reason_placeholder": "例如：因台风临近进行安全确认",
       "submit": "发起"
     },
     "committee": {
-      "title": "守护委员会管理",
+      "title": "居民关怀委员会管理",
       "risk_summary": "风险分布概览",
       "high_risk_residents": "高风险居民数",
       "mid_risk_residents": "中风险居民数",
@@ -77,7 +77,7 @@
       "view_visits": "查看走访历史",
       "view_visits_help": "输入委员会 ID 即可查看走访历史",
       "create_visit": "新建走访记录",
-      "create_visit_help": "登记守护委员所进行走访的新记录"
+      "create_visit_help": "登记居民关怀委员所进行走访的新记录"
     },
     "visit_form": {
       "title": "登记走访记录",

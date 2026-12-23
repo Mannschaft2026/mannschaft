@@ -57,10 +57,10 @@
       "memo": "메모"
     },
     "safety_check": {
-      "trigger": "조직 전체 안부 확인 발동",
-      "description": "조직 전체를 대상으로 안부 확인을 발동합니다. 발동 사유를 입력해 주세요.",
+      "trigger": "조직 전체 안전 확인 발동",
+      "description": "조직 전체를 대상으로 안전 확인을 발동합니다. 발동 사유를 입력해 주세요.",
       "reason": "발동 사유",
-      "reason_placeholder": "예: 태풍 접근에 따른 안부 확인",
+      "reason_placeholder": "예: 태풍 접근에 따른 안전 확인",
       "submit": "발동하기"
     },
     "committee": {
