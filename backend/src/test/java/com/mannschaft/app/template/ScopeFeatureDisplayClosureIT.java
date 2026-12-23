@@ -10,13 +10,13 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
-import com.mannschaft.app.role.entity.RoleEntity;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.template.entity.ScopeFeatureDisplayPolicyEntity;
 import com.mannschaft.app.template.repository.ScopeFeatureDisplayPolicyRepository;
@@ -83,12 +83,8 @@ class ScopeFeatureDisplayClosureIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void fixture() {
-        String[] names = {"SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST"};
-        for (int i = 0; i < names.length; i++) {
-            if (roles.findByName(names[i]).isEmpty()) {
-                roles.saveAndFlush(RoleEntity.builder().name(names[i]).displayName(names[i])
-                        .priority(i + 1).isSystem(true).build());
-            }
+        for (String name : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST")) {
+            RoleSeedSupport.ensureCanonical(entityManager, name);
         }
         admin = newUser();
         member = newUser();
