@@ -8,6 +8,8 @@ import com.mannschaft.app.billing.ContractKind;
 import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.invoice.StripeWebhookPayloadFixture;
+import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
+import com.mannschaft.app.billing.invoice.StripeInvoiceRetriever;
 import com.mannschaft.app.payment.StripeWebhookEventRepository;
 import com.mannschaft.app.payment.WebhookProcessStatus;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -60,9 +62,11 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
     @Autowired private BillingInvoiceJpaRepository invoices;
     @Autowired private BillingInvoiceLineJpaRepository lines;
     @Autowired private StripeWebhookEventRepository events;
+    @Autowired private StripeBillingPayloadParser invoiceParser;
     @Autowired @Qualifier("wallClock") private Clock clock;
     @Value("${mannschaft.stripe.webhook-secret}") private String webhookSecret;
     @MockitoBean private BillingApprovedCheckoutStripeGateway stripe;
+    @MockitoBean private StripeInvoiceRetriever stripeInvoices;
 
     @Test
     void 翌月請求は契約の紐付けまで確定せず同じ署名通知の再送で一度だけ投影する() throws Exception {
@@ -98,6 +102,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 MONTHLY_AMOUNT, "JPY", start.toInstant(), start.toInstant().minusSeconds(60), "商品", null, null);
         var metadata = BillingApprovedCheckoutStripeGateway.metadataOf(terms);
         String paid = paidEvent(metadata, start.toEpochSecond(), end.toEpochSecond());
+        given(stripeInvoices.retrieve(INVOICE)).willReturn(invoiceParser.parseInvoice(paid));
 
         assertThat(postSigned(paid)).isBetween(500, 599);
         assertThat(events.findByEventId(PAID_EVENT)).isEmpty();
@@ -140,7 +145,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
         var invoice = (ObjectNode) mapper.readTree(StripeWebhookPayloadFixture.invoiceObject(
                 INVOICE, CUSTOMER, SUBSCRIPTION, "paid", "jpy", MONTHLY_AMOUNT, 0, 300, MONTHLY_AMOUNT, line));
         invoice.put("billing_reason", "subscription_create").put("amount_paid", MONTHLY_AMOUNT)
-                .put("amount_remaining", 0).put("period_start", start).put("period_end", end);
+                .put("amount_remaining", 0).put("period_start", start).put("period_end", start);
         invoice.putObject("subscription_details").set("metadata", mapper.valueToTree(metadata));
         var invoiceLine = (ObjectNode) invoice.path("lines").path("data").get(0);
         invoiceLine.putObject("price").put("id", PRICE);

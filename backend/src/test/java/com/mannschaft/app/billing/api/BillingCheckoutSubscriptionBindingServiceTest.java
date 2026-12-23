@@ -11,12 +11,15 @@ import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BillingCheckoutSubscriptionBindingServiceTest {
-    @Test void 保存済みScheduleと最初の期間が一致する場合だけSubscriptionを一度結ぶ() {
+    @ParameterizedTest
+    @ValueSource(longs = {852, 0})
+    void 保存済みScheduleと最初の期間が一致する場合だけSubscriptionを一度結ぶ(long initialAmount) {
         var attempts = mock(BillingCheckoutAttemptRepository.class); var contracts = mock(BillingContractRepository.class);
         var service = new BillingCheckoutSubscriptionBindingService(attempts, contracts, new ObjectMapper(),
                 Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC));
@@ -24,9 +27,9 @@ class BillingCheckoutSubscriptionBindingServiceTest {
         Instant start = Instant.parse("2026-12-31T15:00:00Z"), end = Instant.parse("2027-01-31T15:00:00Z");
         var attempt = BillingCheckoutAttemptEntity.builder().contractId(contractId).quoteId(quoteId).approvalId(approvalId)
                 .stripeSessionRef("cs_fixed").stripeCustomerRef("cus_fixed").stripeScheduleRef("sched_fixed")
-                .stripeInitialInvoiceRef("in_fixed").stripeInitialIntentRef("pi_fixed").verifiedCheckoutEventRef("evt_fixed")
+                .stripeInitialInvoiceRef(initialAmount == 0 ? null : "in_fixed").stripeInitialIntentRef(initialAmount == 0 ? "seti_fixed" : "pi_fixed").verifiedCheckoutEventRef("evt_fixed")
                 .stripePaymentMethodRef("pm_fixed").stripePriceRef("price_fixed").stripeLivemode(false)
-                .initialAmount(852L).monthlyAmount(3300L).currency("JPY").nextStartAt(start)
+                .initialAmount(initialAmount).monthlyAmount(3300L).currency("JPY").nextStartAt(start)
                 .quoteSnapshot("{\"scopeKind\":\"TEAM\",\"scopeId\":42,\"customerId\":\""+customerId+"\",\"stripeTaxRate\":\"txr_fixed\",\"monthly\":{\"taxName\":\"消費税\",\"taxRateBasisPoints\":1000}}")
                 .status(BillingCheckoutAttemptStatus.ACTIVE).build(); attempt.setId(attemptId);
         var contract = BillingContractEntity.builder().billingCustomerId(customerId).scopeKind(EntitlementScopeKind.TEAM).scopeId(42L)
@@ -35,7 +38,7 @@ class BillingCheckoutSubscriptionBindingServiceTest {
         when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt)); when(contracts.findByIdForUpdate(contractId)).thenReturn(Optional.of(contract));
         var metadata = Map.ofEntries(Map.entry("billingCheckoutAttemptId", attemptId.toString()), Map.entry("billingContractId", contractId.toString()),
                 Map.entry("billingQuoteId", quoteId.toString()), Map.entry("billingApprovalId", approvalId.toString()), Map.entry("scopeKind", "TEAM"),
-                Map.entry("scopeId", "42"), Map.entry("initialAmount", "852"), Map.entry("monthlyAmount", "3300"),
+                Map.entry("scopeId", "42"), Map.entry("initialAmount", Long.toString(initialAmount)), Map.entry("monthlyAmount", "3300"),
                 Map.entry("nextStart", Long.toString(start.getEpochSecond())), Map.entry("stripePrice", "price_fixed"),
                 Map.entry("stripeTaxRate", "txr_fixed"), Map.entry("taxBasisPoints", "1000"), Map.entry("taxName", "消費税"));
         var e = new BillingCheckoutSubscriptionBindingService.Evidence("sub_fixed", "sched_fixed", "cus_fixed", "pm_fixed", "cus_fixed",

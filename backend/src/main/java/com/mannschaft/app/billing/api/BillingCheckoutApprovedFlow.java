@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 class BillingCheckoutApprovedFlow {
-    private final BillingCheckoutAttemptTransactionService transactions;
+    private final BillingCheckoutActorOperations transactions;
     private final BillingCheckoutReturnUrlService returnUrls;
     private final BillingApprovedCheckoutStripeGateway stripe;
     @Qualifier("wallClock") private final Clock clock;
@@ -70,7 +70,8 @@ class BillingCheckoutApprovedFlow {
     private void verifySession(BillingCheckoutAttemptTransactionService.Dispatch d, String id, Session s,
             BillingCheckoutReturnUrlService.Urls urls) {
         if (s == null || !Objects.equals(id, s.getId()) || !"open".equals(s.getStatus())
-                || !Objects.equals(d.stripeCustomer(), s.getCustomer()) || !"jpy".equalsIgnoreCase(s.getCurrency())
+                || !Objects.equals(d.stripeCustomer(), s.getCustomer())
+                || (s.getCurrency() == null ? d.initialAmount() != 0 : !"jpy".equalsIgnoreCase(s.getCurrency()))
                 || !Objects.equals(d.expiresAt().getEpochSecond(), s.getExpiresAt()) || !d.expiresAt().isAfter(clock.instant())
                 || blank(s.getUrl()) || !expectedMetadata(d).equals(s.getMetadata())
                 || !Objects.equals(s.getSuccessUrl(), urls.success()) || !Objects.equals(s.getCancelUrl(), urls.cancel())

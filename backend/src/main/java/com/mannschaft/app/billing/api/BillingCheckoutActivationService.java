@@ -26,24 +26,27 @@ class BillingCheckoutActivationService {
     /** 呼出元は attempt 行をロック済みで、invoice/Schedule 更新と同一 DB 取引内。 */
     @Transactional(propagation = Propagation.MANDATORY)
     void activateIfReady(BillingCheckoutAttemptEntity a) {
-        if (a.getStatus() == BillingCheckoutAttemptStatus.ACTIVE || a.getInitialAmount() == null || a.getInitialAmount() <= 0
-                || a.getStatus() != BillingCheckoutAttemptStatus.SCHEDULED || blank(a.getStripeScheduleRef())
-                || blank(a.getStripeInitialInvoiceRef())) return;
-        var invoice = invoices.findByPspInvoiceRef(a.getStripeInitialInvoiceRef()).orElse(null);
-        if (invoice == null) return; // invoice と Schedule はいずれが先着してもよい。
+        if (a.getStatus() == BillingCheckoutAttemptStatus.ACTIVE || a.getInitialAmount() == null
+                || a.getStatus() != BillingCheckoutAttemptStatus.SCHEDULED || blank(a.getStripeScheduleRef())) return;
+        if (a.getInitialAmount() < 0) throw retry();
+        boolean paid = a.getInitialAmount() > 0;
+        if (paid && blank(a.getStripeInitialInvoiceRef())) return;
+        if (!paid && a.getStripeInitialInvoiceRef() != null) throw retry();
+        var invoice = paid ? invoices.findByPspInvoiceRef(a.getStripeInitialInvoiceRef()).orElse(null) : null;
+        if (paid && invoice == null) return; // invoice と Schedule はいずれが先着してもよい。
         var contract = contracts.findByIdForUpdate(a.getContractId()).orElseThrow(this::retry);
         if (a.getStripeLivemode() == null || blank(a.getStripeSessionRef()) || blank(a.getStripeInitialIntentRef())
-                || blank(a.getStripePaymentMethodRef()) || blank(a.getStripeCustomerRef())
+                || blank(a.getStripePaymentMethodRef()) || blank(a.getStripeCustomerRef()) || blank(a.getVerifiedCheckoutEventRef())
                 || a.getNextStartAt() == null || !a.getNextStartAt().isAfter(clock.instant())
                 || !Objects.equals(a.getStripeSessionRef(), contract.getStripeCheckoutSessionRef())
-                || !Objects.equals(a.getContractId(), invoice.getContractId())
-                || !Objects.equals(invoice.getBillingCustomerId(), contract.getBillingCustomerId())
-                || !Objects.equals(invoice.getScopeKind(), contract.getScopeKind()) || !Objects.equals(invoice.getScopeId(), contract.getScopeId())
-                || !"PAID".equals(invoice.getStatus()) || invoice.getPaidAt() == null || invoice.getPspSubscriptionRef() != null
-                || !"JPY".equalsIgnoreCase(invoice.getCurrency()) || !Objects.equals(invoice.getTotalAmount(), a.getInitialAmount())
+                || (paid && (!Objects.equals(a.getContractId(), invoice.getContractId())
+                    || !Objects.equals(invoice.getBillingCustomerId(), contract.getBillingCustomerId())
+                    || !Objects.equals(invoice.getScopeKind(), contract.getScopeKind()) || !Objects.equals(invoice.getScopeId(), contract.getScopeId())
+                    || !"PAID".equals(invoice.getStatus()) || invoice.getPaidAt() == null || invoice.getPspSubscriptionRef() != null
+                    || !"JPY".equalsIgnoreCase(invoice.getCurrency()) || !Objects.equals(invoice.getTotalAmount(), a.getInitialAmount())))
                 || contract.getStatus() != ContractStatus.PENDING) throw retry();
         var periodEnd = LocalDateTime.ofInstant(a.getNextStartAt(), ZoneId.of("Asia/Tokyo"));
-        var result = billing.activatePaidContract(a.getContractId(), a.getStripeCustomerRef(), null, periodEnd);
+        var result = billing.activateApprovedCheckout(a.getContractId(), a.getStripeCustomerRef(), periodEnd);
         if (result == null || result.status() != ContractStatus.ACTIVE || !Objects.equals(result.contractId(), a.getContractId())) throw retry();
         a.markActive(clock.instant());
     }

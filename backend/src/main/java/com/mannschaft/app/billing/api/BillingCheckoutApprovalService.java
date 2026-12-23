@@ -76,9 +76,22 @@ public class BillingCheckoutApprovalService {
     }
 
     private Resolved resolve(long userId, String session, UUID quoteId, boolean requireTaxRate) {
+        BillingQuoteSnapshot quote = quotes.findById(quoteId).filter(found -> found.actorId() == userId)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.QUOTE_EXPIRED));
+        guard.check(userId, quote.scopeKind(), quote.scopeId());
+        int currentMembers = memberCount.countActiveMembers(quote.scopeKind(), quote.scopeId());
+        return resolveWithMemberCount(userId, session, quoteId, requireTaxRate,
+                quote.scopeKind(), quote.scopeId(), currentMembers);
+    }
+
+    Resolved resolveWithMemberCount(long userId, String session, UUID quoteId, boolean requireTaxRate,
+                                    EntitlementScopeKind expectedKind, long expectedScopeId, int currentMembers) {
         Instant now = clock.instant();
         BillingQuoteSnapshot q = quotes.findById(quoteId).filter(found -> found.actorId() == userId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.QUOTE_EXPIRED));
+        if (q.scopeKind() != expectedKind || q.scopeId() != expectedScopeId) {
+            throw new BusinessException(EntitlementErrorCode.QUOTE_EXPIRED);
+        }
         guard.check(userId, q.scopeKind(), q.scopeId());
         var row = quoteRows.findByIdAndDeletedAtIsNull(quoteId)
                 .orElseThrow(() -> new BusinessException(PaymentApprovalErrorCode.REQUIRED));
@@ -114,7 +127,6 @@ public class BillingCheckoutApprovalService {
                 .filter(b -> q.nextMonthlyTotal().amountExcludingTax() == b.getAmountExcludingTax())
                 .filter(b -> q.nextMonthlyTotal().taxAmount() == b.getTaxAmount())
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.PRICE_NOT_SELLABLE));
-        int currentMembers = memberCount.countActiveMembers(q.scopeKind(), q.scopeId());
         if ((q.scopeKind() != EntitlementScopeKind.USER && (q.memberCount() == null || q.memberCount() != currentMembers))
                 || currentMembers < band.getMinMembers()
                 || (band.getMaxMembers() != null && currentMembers > band.getMaxMembers())) {

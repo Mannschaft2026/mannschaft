@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -584,6 +585,21 @@ public class BillingContractService {
     @Transactional
     public ContractResult activatePaidContract(
             UUID contractId, String pspCustomerRef, String pspSubscriptionRef, LocalDateTime currentPeriodEnd) {
+        return activatePaidContract(contractId, pspCustomerRef, pspSubscriptionRef, currentPeriodEnd, null);
+    }
+
+    /** 承認済み初月の権利は、継続請求が確認されるまで翌月初で終了する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ContractResult activateApprovedCheckout(UUID contractId, String customerRef, LocalDateTime periodEnd) {
+        if (periodEnd == null) {
+            throw new IllegalArgumentException("初月の終了日時が必要です");
+        }
+        return activatePaidContract(contractId, customerRef, null, periodEnd, periodEnd);
+    }
+
+    private ContractResult activatePaidContract(UUID contractId, String pspCustomerRef,
+                                                String pspSubscriptionRef, LocalDateTime currentPeriodEnd,
+                                                LocalDateTime entitlementEnd) {
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId).orElse(null);
         if (contract == null) {
             return null; // 対象なし（他テナント/削除済み）は呼び出し側が no-op ログ。
@@ -606,7 +622,7 @@ public class BillingContractService {
         List<String> grantedKeys = resolveFeatureKeys(contract);
         entitlementIssuanceService.issue(contract.getScopeKind(), contract.getScopeId(),
                 contract.getOrganizationId(), grantedKeys, toSourceKind(contract.getContractKind()),
-                contract.getId(), null);
+                contract.getId(), entitlementEnd);
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(), grantedKeys);
 
         return new ContractResult(contract.getId(), contract.getScopeKind(), contract.getScopeId(),
@@ -721,6 +737,47 @@ public class BillingContractService {
             contract.setStatus(ContractStatus.ACTIVE);
         }
         billingContractRepository.save(contract);
+    }
+
+    /** 初回継続請求を照合した同じ取引内で、対象契約の初月権利を継続権利へ引き継ぐ。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void completeApprovedFirstRenewal(UUID contractId, String subscriptionId,
+                                             LocalDateTime periodStart, LocalDateTime periodEnd) {
+        if (contractId == null || subscriptionId == null || subscriptionId.isBlank()
+                || periodStart == null || periodEnd == null || periodStart.getDayOfMonth() != 1
+                || !periodStart.toLocalTime().equals(java.time.LocalTime.MIDNIGHT)
+                || !periodStart.plusMonths(1).equals(periodEnd)) {
+            throw new IllegalArgumentException("初回継続請求の対象期間が不正です");
+        }
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
+                .orElseThrow(() -> new IllegalStateException("継続する契約が見つかりません"));
+        if (contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
+                || !Objects.equals(subscriptionId, contract.getPspSubscriptionRef())
+                || !(Objects.equals(periodStart, contract.getCurrentPeriodEnd())
+                    || Objects.equals(periodEnd, contract.getCurrentPeriodEnd()))) {
+            throw new IllegalStateException("継続請求と契約が一致しません");
+        }
+        List<EntitlementEntity> rows = entitlementRepository
+                .findBySourceKindAndSourceRefIdAndRevokedAtIsNull(toSourceKind(contract.getContractKind()), contractId);
+        for (EntitlementEntity row : rows) {
+            if (!Objects.equals(row.getScopeKind(), contract.getScopeKind())
+                    || !Objects.equals(row.getScopeId(), contract.getScopeId())
+                    || row.getDeletedAt() != null
+                    || !(Objects.equals(row.getValidUntil(), periodStart)
+                        || (Objects.equals(contract.getCurrentPeriodEnd(), periodEnd) && row.getValidUntil() == null))) {
+                throw new IllegalStateException("初月の権利と継続請求が一致しません");
+            }
+        }
+        for (EntitlementEntity row : rows) {
+            row.setValidUntil(null);
+        }
+        if (!rows.isEmpty()) {
+            entitlementRepository.saveAll(rows);
+        }
+        contract.setCurrentPeriodEnd(periodEnd);
+        billingContractRepository.save(contract);
+        evictAfterCommit(contract.getScopeKind(), contract.getScopeId(),
+                rows.stream().map(EntitlementEntity::getFeatureKey).toList());
     }
 
     /**

@@ -24,7 +24,7 @@ class BillingCheckoutActivationServiceTest {
                 Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC));
         UUID id = UUID.randomUUID(), customer = UUID.randomUUID();
         var a = BillingCheckoutAttemptEntity.builder().contractId(id).stripeCustomerRef("cus_fixed").stripeInitialInvoiceRef("in_fixed")
-                .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("pi_fixed")
+                .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("pi_fixed").verifiedCheckoutEventRef("evt_fixed")
                 .stripePaymentMethodRef("pm_fixed").stripeLivemode(false).initialAmount(852L).currency("JPY").nextStartAt(Instant.parse("2026-12-31T15:00:00Z"))
                 .status(BillingCheckoutAttemptStatus.SCHEDULED).build();
         when(invoices.findByPspInvoiceRef("in_fixed")).thenReturn(Optional.empty());
@@ -41,13 +41,42 @@ class BillingCheckoutActivationServiceTest {
         verifyNoInteractions(billing);
         invoice.setTotalAmount(852L);
         var result = mock(BillingContractService.ContractResult.class); when(result.status()).thenReturn(ContractStatus.ACTIVE); when(result.contractId()).thenReturn(id);
-        when(billing.activatePaidContract(eq(id), eq("cus_fixed"), isNull(), any())).thenReturn(result);
+        when(billing.activateApprovedCheckout(eq(id), eq("cus_fixed"), any())).thenReturn(result);
         service.activateIfReady(a);
-        verify(billing).activatePaidContract(eq(id), eq("cus_fixed"), isNull(), any());
+        verify(billing).activateApprovedCheckout(eq(id), eq("cus_fixed"), eq(java.time.LocalDateTime.of(2027, 1, 1, 0, 0)));
         assertThat(a.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
-        service.activateIfReady(a); verify(billing, times(1)).activatePaidContract(any(), any(), any(), any());
+        service.activateIfReady(a); verify(billing, times(1)).activateApprovedCheckout(any(), any(), any());
         var zero = BillingCheckoutAttemptEntity.builder().contractId(UUID.randomUUID()).initialAmount(0L)
                 .status(BillingCheckoutAttemptStatus.SCHEDULED).build();
-        service.activateIfReady(zero); verify(billing, times(1)).activatePaidContract(any(), any(), any(), any());
+        service.activateIfReady(zero); verify(billing, times(1)).activateApprovedCheckout(any(), any(), any());
+    }
+
+    @Test void 初回0円はカード登録とScheduleが確認された後に期限付き権利を発行する() {
+        var invoices = mock(BillingInvoiceJpaRepository.class); var contracts = mock(BillingContractRepository.class);
+        var billing = mock(BillingContractService.class);
+        var service = new BillingCheckoutActivationService(invoices, contracts, billing,
+                Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), ZoneOffset.UTC));
+        UUID id = UUID.randomUUID();
+        var a = BillingCheckoutAttemptEntity.builder().contractId(id).stripeCustomerRef("cus_fixed")
+                .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("seti_fixed")
+                .stripePaymentMethodRef("pm_fixed").stripeLivemode(false).initialAmount(0L).currency("JPY")
+                .nextStartAt(Instant.parse("2026-12-31T15:00:00Z"))
+                .status(BillingCheckoutAttemptStatus.SCHEDULED).build();
+        var contract = BillingContractEntity.builder().stripeCheckoutSessionRef("cs_fixed").status(ContractStatus.PENDING).build();
+        contract.setId(id); when(contracts.findByIdForUpdate(id)).thenReturn(Optional.of(contract));
+        assertThatThrownBy(() -> service.activateIfReady(a)).isInstanceOf(RuntimeException.class);
+        verifyNoInteractions(billing);
+        var verified = BillingCheckoutAttemptEntity.builder().contractId(id).stripeCustomerRef("cus_fixed")
+                .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("seti_fixed")
+                .stripePaymentMethodRef("pm_fixed").stripeLivemode(false).initialAmount(0L).currency("JPY")
+                .nextStartAt(Instant.parse("2026-12-31T15:00:00Z")).verifiedCheckoutEventRef("evt_fixed")
+                .status(BillingCheckoutAttemptStatus.SCHEDULED).build();
+        var result = mock(BillingContractService.ContractResult.class);
+        when(result.status()).thenReturn(ContractStatus.ACTIVE); when(result.contractId()).thenReturn(id);
+        when(billing.activateApprovedCheckout(eq(id), eq("cus_fixed"), any())).thenReturn(result);
+        service.activateIfReady(verified);
+        verify(billing).activateApprovedCheckout(id, "cus_fixed", java.time.LocalDateTime.of(2027, 1, 1, 0, 0));
+        verifyNoInteractions(invoices);
+        assertThat(verified.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
     }
 }

@@ -430,4 +430,59 @@ class BillingContractServiceTest {
             return true;
         });
     }
+
+    @Test
+    void 承認済み初月は契約の期末を上限とする権利を発行する() {
+        UUID id = UUID.randomUUID();
+        var end = java.time.LocalDateTime.of(2027, 1, 1, 0, 0);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setStatus(ContractStatus.PENDING);
+        given(billingContractRepository.findByIdAndDeletedAtIsNull(id)).willReturn(Optional.of(contract));
+        given(planFeatureRepository.findByPlanKey("FULL")).willReturn(List.of(pf("FULL", FeatureKeys.ADS_HIDE)));
+        service.activateApprovedCheckout(id, "cus_fixed", end);
+        ArgumentCaptor<List<EntitlementEntity>> issued = ArgumentCaptor.forClass(List.class);
+        verify(entitlementRepository).saveAll(issued.capture());
+        assertThat(issued.getValue()).singleElement().satisfies(row -> {
+            assertThat(row.getSourceRefId()).isEqualTo(id);
+            assertThat(row.getValidUntil()).isEqualTo(end);
+        });
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(end);
+    }
+
+    @Test
+    void 初回継続請求は同じ契約の未取消権利だけを継続し重複しても一度の結果に収束する() {
+        UUID id = UUID.randomUUID();
+        var start = java.time.LocalDateTime.of(2027, 1, 1, 0, 0);
+        var end = start.plusMonths(1);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef("sub_fixed"); contract.setCurrentPeriodEnd(start);
+        var entitlement = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .featureKey("MATCH").sourceKind(EntitlementSourceKind.PLAN).sourceRefId(id)
+                .validFrom(start.minusDays(12)).validUntil(start).build();
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
+                .willReturn(List.of(entitlement));
+        service.completeApprovedFirstRenewal(id, "sub_fixed", start, end);
+        assertThat(entitlement.getValidUntil()).isNull();
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(end);
+        service.completeApprovedFirstRenewal(id, "sub_fixed", start, end);
+        assertThat(entitlement.getValidUntil()).isNull();
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(end);
+    }
+
+    @Test
+    void 異なる契約の請求と期末解約済みの契約では権利を延長しない() {
+        UUID id = UUID.randomUUID();
+        var start = java.time.LocalDateTime.of(2027, 1, 1, 0, 0);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef("sub_fixed"); contract.setCurrentPeriodEnd(start);
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_other", start, start.plusMonths(1)))
+                .isInstanceOf(IllegalStateException.class);
+        contract.setCancelledAt(start.minusDays(1));
+        assertThatThrownBy(() -> service.completeApprovedFirstRenewal(id, "sub_fixed", start, start.plusMonths(1)))
+                .isInstanceOf(IllegalStateException.class);
+        verify(entitlementRepository, never()).findBySourceKindAndSourceRefIdAndRevokedAtIsNull(any(), any());
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(start);
+    }
 }

@@ -4,11 +4,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingSubscriptionWebhookService;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
+import com.mannschaft.app.billing.invoice.StripeInvoiceRetriever;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingSubscriptionWebhookEventInfo;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 
@@ -30,8 +37,9 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
     private final BillingCheckoutAttemptRepository attempts = mock(BillingCheckoutAttemptRepository.class);
     private final BillingContractRepository contracts = mock(BillingContractRepository.class);
     private final BillingSubscriptionWebhookService billing = mock(BillingSubscriptionWebhookService.class);
+    private final StripeInvoiceRetriever invoices = mock(StripeInvoiceRetriever.class);
     private final BillingCheckoutFirstRenewalInvoiceDispatcher dispatcher =
-            new BillingCheckoutFirstRenewalInvoiceDispatcher(stripe, attempts, contracts, billing, new ObjectMapper());
+            new BillingCheckoutFirstRenewalInvoiceDispatcher(stripe, attempts, contracts, billing, invoices, new ObjectMapper());
 
     @Test
     void 先着なら処理を確定せず紐付け後の同じイベントだけを既存処理へ渡す() {
@@ -48,10 +56,79 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
         when(contracts.findByIdAndDeletedAtIsNull(CONTRACT_ID)).thenReturn(Optional.of(contract));
         when(contract.getPspSubscriptionRef()).thenReturn("sub_renewal");
         when(contract.getPspCustomerRef()).thenReturn("cus_billing");
-        when(billing.handleSubscriptionEventIfBilling(payload, SIGNATURE)).thenReturn(true);
+        InvoiceView official = invoice();
+        when(invoices.retrieve("in_first_paid")).thenReturn(Optional.of(official));
+        when(billing.handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END))
+                .thenReturn(true);
 
         assertThat(dispatcher.handle(payload, SIGNATURE)).isTrue();
-        verify(billing).handleSubscriptionEventIfBilling(payload, SIGNATURE);
+        verify(billing).handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END);
+    }
+
+    @Test
+    void Basilの最初の請求が先着したら汎用請求へ渡さず再送を求める() {
+        String payload = basilPaidInvoice();
+        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(
+                new BillingSubscriptionWebhookEventInfo(
+                        "evt_first_paid", "invoice.paid", false, null, null, null, null, null, null));
+        registeredAttempt();
+
+        assertThatThrownBy(() -> dispatcher.handle(payload, SIGNATURE))
+                .isInstanceOf(StripeWebhookRetryableException.class);
+        verifyNoInteractions(billing);
+    }
+
+    @Test
+    void Basilの紐付け後は正本の明細期間で同じ請求を投影する() {
+        String payload = basilPaidInvoice();
+        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(
+                new BillingSubscriptionWebhookEventInfo("evt_first_paid", "invoice.paid", false,
+                        null, null, null, null, null, null));
+        var attempt = registeredAttempt();
+        when(attempt.getStripeSubscriptionRef()).thenReturn("sub_renewal");
+        var contract = mock(BillingContractEntity.class);
+        when(contracts.findByIdAndDeletedAtIsNull(CONTRACT_ID)).thenReturn(Optional.of(contract));
+        when(contract.getPspSubscriptionRef()).thenReturn("sub_renewal");
+        when(contract.getPspCustomerRef()).thenReturn("cus_billing");
+        InvoiceView official = invoice();
+        when(invoices.retrieve("in_first_paid")).thenReturn(Optional.of(official));
+        when(billing.handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END))
+                .thenReturn(true);
+
+        assertThat(dispatcher.handle(payload, SIGNATURE)).isTrue();
+        verify(billing).handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END);
+    }
+
+    @Test
+    void Stripe正本の額税価格または期間が異なる場合は投影しない() {
+        String payload = basilPaidInvoice();
+        signed(payload);
+        var attempt = registeredAttempt();
+        when(attempt.getStripeSubscriptionRef()).thenReturn("sub_renewal");
+        var contract = mock(BillingContractEntity.class);
+        when(contracts.findByIdAndDeletedAtIsNull(CONTRACT_ID)).thenReturn(Optional.of(contract));
+        when(contract.getPspSubscriptionRef()).thenReturn("sub_renewal");
+        when(contract.getPspCustomerRef()).thenReturn("cus_billing");
+        for (var bad : List.of(
+                line(3301, 300, "price_monthly", START, END),
+                line(3300, 299, "price_monthly", START, END),
+                line(3300, 300, "price_other", START, END),
+                line(3300, 300, "price_monthly", START, END - 1))) {
+            var mismatched = invoiceWith(bad);
+            when(invoices.retrieve("in_first_paid")).thenReturn(Optional.of(mismatched));
+            assertThatThrownBy(() -> dispatcher.handle(payload, SIGNATURE))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+        }
+        verifyNoInteractions(billing);
+    }
+
+    @Test
+    void Basilの親種別が矛盾した場合は他の請求に委ねない() {
+        String payload = basilPaidInvoice().replace("\"type\": \"subscription_details\"", "\"type\": \"other\"");
+        signed(payload);
+        assertThatThrownBy(() -> dispatcher.handle(payload, SIGNATURE))
+                .isInstanceOf(StripeWebhookRetryableException.class);
+        verifyNoInteractions(attempts, contracts, billing);
     }
 
     @Test
@@ -117,7 +194,32 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
         when(attempt.getContractId()).thenReturn(CONTRACT_ID);
         when(attempt.getStripeCustomerRef()).thenReturn("cus_billing");
         when(attempt.getStripeLivemode()).thenReturn(false);
+        when(attempt.getStatus()).thenReturn(BillingCheckoutAttemptStatus.ACTIVE);
+        when(attempt.getMonthlyAmount()).thenReturn(3300L);
+        when(attempt.getNextStartAt()).thenReturn(Instant.ofEpochSecond(START));
+        when(attempt.getStripePriceRef()).thenReturn("price_monthly");
+        when(attempt.getStripeScheduleRef()).thenReturn("schedule");
+        when(attempt.getStripePaymentMethodRef()).thenReturn("payment_method");
+        when(attempt.getVerifiedCheckoutEventRef()).thenReturn("evt_initial");
+        when(attempt.getQuoteSnapshot()).thenReturn("{\"monthly\":{\"taxName\":\"消費税\",\"taxRateBasisPoints\":1000}}");
         return attempt;
+    }
+
+    private static final long START = Instant.parse("2027-01-01T00:00:00+09:00").getEpochSecond();
+    private static final long END = Instant.ofEpochSecond(START).atZone(ZoneId.of("Asia/Tokyo")).plusMonths(1).toEpochSecond();
+
+    private InvoiceView invoice() {
+        return invoiceWith(line(3300, 300, "price_monthly", START, END));
+    }
+
+    private InvoiceLineView line(long amount, long tax, String price, long start, long end) {
+        return new InvoiceLineView("il_first", "月額", BigDecimal.ONE, amount, 0, tax,
+                true, false, 1000, "消費税", price, start, end);
+    }
+
+    private InvoiceView invoiceWith(InvoiceLineView line) {
+        return new InvoiceView("in_first_paid", "cus_billing", "sub_renewal", "paid", "subscription_create",
+                "jpy", 3300, 0, 300, 3300, START, START, null, null, null, List.of(line), true);
     }
 
     private String paidInvoice(String reason, String metadata) {
@@ -131,11 +233,34 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
                         "id": "in_first_paid",
                         "object": "invoice",
                         "billing_reason": "%s",
+                        "status": "paid", "currency": "jpy", "amount_paid": 3300, "total": 3300,
                         "subscription": "sub_renewal",
                         "customer": "cus_billing",
                         "subscription_details": {"metadata": {%s}}
                     }}
                 }
                 """.formatted(reason, metadata);
+    }
+
+    private String basilPaidInvoice() {
+        return """
+                {
+                    "id": "evt_first_paid",
+                    "type": "invoice.paid",
+                    "api_version": "2025-07-30.basil",
+                    "livemode": false,
+                    "created": 1798761600,
+                    "data": {"object": {
+                        "id": "in_first_paid",
+                        "object": "invoice",
+                        "billing_reason": "subscription_create",
+                        "status": "paid", "currency": "jpy", "amount_paid": 3300, "total": 3300,
+                        "customer": "cus_billing",
+                        "parent": {"type": "subscription_details", "subscription_details": {
+                            "subscription": "sub_renewal", "metadata": {%s}
+                        }}
+                    }}
+                }
+                """.formatted(METADATA);
     }
 }

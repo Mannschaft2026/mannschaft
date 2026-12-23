@@ -26,4 +26,11 @@ class BillingCheckoutScopeGuard implements BillingCheckoutAccessGuard {
             throw new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN);
         }
     }
+
+    @Override
+    public void checkWithPermissionLock(long actorId, EntitlementScopeKind scopeKind, long scopeId) {
+        if (!billingAccessGuard.canManageByActorIdWithPermissionLock(actorId, scopeKind, scopeId)) {
+            throw new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN);
+        }
+    }
 }

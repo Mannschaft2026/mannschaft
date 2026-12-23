@@ -189,6 +189,23 @@ public class BillingSubscriptionWebhookService {
         });
     }
 
+    /** 承認済み新規契約の初回更新を、署名原文と Stripe の完全な請求書から投影する。 */
+    @Transactional
+    public boolean handleApprovedFirstRenewal(String payload, String sigHeader, InvoiceView invoice,
+                                               UUID contractId, String subscriptionId, long periodStart, long periodEnd) {
+        BillingSubscriptionWebhookEventInfo signed = stripePaymentProvider.constructBillingSubscriptionEvent(payload, sigHeader);
+        if (!INVOICE_PAID.equals(signed.type()) || signed.eventId() == null || signed.eventId().isBlank()
+                || contractId == null || subscriptionId == null || subscriptionId.isBlank() || periodEnd <= periodStart
+                || invoice == null || !subscriptionId.equals(invoice.subscriptionRef())
+                || (signed.subscriptionId() != null && !subscriptionId.equals(signed.subscriptionId()))) {
+            throw new StripeWebhookRetryableException("署名済み初回更新と請求書が一致しません");
+        }
+        var event = new BillingSubscriptionWebhookEventInfo(signed.eventId(), signed.type(), signed.livemode(),
+                signed.sessionId(), signed.billingContractId(), subscriptionId, signed.customerId(), periodEnd,
+                signed.billingOperationId());
+        return handleInvoiceEventIfBilling(payload, event, Optional.of(invoice), contractId, periodStart);
+    }
+
     /**
      * {@code invoice.*} を処理する（F20.1 PR5）。
      *
@@ -273,11 +290,21 @@ public class BillingSubscriptionWebhookService {
     }
 
     private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event) {
-        Optional<InvoiceView> invoiceView = invoiceProjectionService.readInvoice(payload);
+        return handleInvoiceEventIfBilling(payload, event, invoiceProjectionService.readInvoice(payload), null, 0L);
+    }
+
+    private boolean handleInvoiceEventIfBilling(String payload, BillingSubscriptionWebhookEventInfo event,
+                                                 Optional<InvoiceView> invoiceView, UUID approvedContractId,
+                                                 long approvedPeriodStart) {
         Optional<BillingInvoiceOwner> owner = invoiceView.flatMap(invoiceProjectionService::resolveOwner);
         Optional<BillingContractEntity> bySubscription = event.subscriptionId() == null
                 ? Optional.empty()
                 : billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(event.subscriptionId());
+
+        if (approvedContractId != null && (owner.isEmpty()
+                || !approvedContractId.equals(owner.get().contractId()))) {
+            throw new StripeWebhookRetryableException("初回更新の請求先と契約が一致しません");
+        }
 
         if (owner.isEmpty() && bySubscription.isEmpty()) {
             // どちらの経路でも自分のものだと言えない → 未消費のまま F08.9 会費側へフォールバック（AC-7）。
@@ -325,6 +352,11 @@ public class BillingSubscriptionWebhookService {
                                     : PaymentFailureDisposition.KEEP_PENDING;
                     invoiceProjectionService.project(
                             invoiceView.get(), resolved, event.type(), envelope.createdEpochSec());
+                    if (approvedContractId != null) {
+                        billingContractService.completeApprovedFirstRenewal(approvedContractId, event.subscriptionId(),
+                                toLdt(approvedPeriodStart), toLdt(event.currentPeriodEndEpochSec()));
+                        return WebhookProcessStatus.PROCESSED;
+                    }
                     return applyContractTransition(event, invoiceRef,
                             payloadParser.eventRequestIdempotencyKey(payload), true, resolvedPlanChange, paymentFailure);
                 });

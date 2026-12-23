@@ -50,6 +50,13 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         return transactionTemplate.execute(status -> insertPendingContract(quote, actorId, organizationId));
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public UUID reservePendingContractWithResolvedOrganization(BillingQuoteSnapshot quote, long actorId,
+                                                                 Long organizationId) {
+        return insertPendingContract(quote, actorId, organizationId);
+    }
+
     private UUID insertPendingContract(BillingQuoteSnapshot quote, long actorId, Long organizationId) {
         ContractKind contractKind = quote.productKind() == BillingProductKind.ADDON
                 ? ContractKind.ADDON : ContractKind.PLAN;

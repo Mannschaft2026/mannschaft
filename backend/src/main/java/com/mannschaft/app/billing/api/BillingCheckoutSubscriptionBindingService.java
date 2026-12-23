@@ -41,9 +41,11 @@ class BillingCheckoutSubscriptionBindingService {
                     snapshot.path("stripeTaxRate").asText(), monthly.path("taxName").asText(), monthly.path("taxRateBasisPoints").asInt(),
                     a.getInitialAmount(), a.getMonthlyAmount(), a.getCurrency(), a.getNextStartAt(), a.getNextStartAt().minusSeconds(60), "binding", null, null);
             if (e == null || blank(e.subscriptionId()) || a.getStatus() != BillingCheckoutAttemptStatus.ACTIVE
-                    || a.getInitialAmount() == null || a.getInitialAmount() <= 0 || a.getStripeLivemode() == null
+                    || a.getInitialAmount() == null || a.getInitialAmount() < 0 || a.getStripeLivemode() == null
                     || blank(a.getStripeScheduleRef()) || blank(a.getStripeSessionRef()) || blank(a.getStripeCustomerRef())
-                    || blank(a.getStripeInitialInvoiceRef()) || blank(a.getStripeInitialIntentRef()) || blank(a.getVerifiedCheckoutEventRef())
+                    || (a.getInitialAmount() > 0 && blank(a.getStripeInitialInvoiceRef()))
+                    || (a.getInitialAmount() == 0 && a.getStripeInitialInvoiceRef() != null)
+                    || blank(a.getStripeInitialIntentRef()) || blank(a.getVerifiedCheckoutEventRef())
                     || blank(a.getStripePaymentMethodRef()) || blank(a.getStripePriceRef()) || blank(e.scheduleId())
                     || !Objects.equals(a.getStripeLivemode(), e.livemode()) || !Objects.equals(a.getStripeScheduleRef(), e.scheduleId())
                     || !Objects.equals(a.getStripeCustomerRef(), e.customer()) || !Objects.equals(e.customer(), e.paymentMethodCustomer())

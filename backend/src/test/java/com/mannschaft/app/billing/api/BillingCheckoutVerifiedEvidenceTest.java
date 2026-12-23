@@ -2,7 +2,6 @@ package com.mannschaft.app.billing.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
-import com.mannschaft.app.billing.ScopeMemberCountService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -18,7 +17,7 @@ class BillingCheckoutVerifiedEvidenceTest {
         var tx = new BillingCheckoutAttemptTransactionService(mock(BillingQuoteJpaRepository.class), mock(BillingQuoteRepository.class), attempts,
                 mock(BillingCheckoutApprovalService.class), mock(PaymentApprovalService.class), mock(BillingCheckoutContractRepository.class),
                 mock(BillingCheckoutAccessGuard.class), mock(BillingCheckoutCustomerRepository.class), mock(BillingCheckoutPriceRepository.class),
-                mock(ScopeMemberCountService.class), new ObjectMapper(), Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), java.time.ZoneOffset.UTC),
+                new ObjectMapper(), Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), java.time.ZoneOffset.UTC),
                 mock(BillingCheckoutActivationService.class));
         UUID id = UUID.randomUUID(), contract = UUID.randomUUID(), quote = UUID.randomUUID(), approval = UUID.randomUUID();
         Instant next = Instant.parse("2026-12-31T15:00:00Z");
@@ -39,6 +38,10 @@ class BillingCheckoutVerifiedEvidenceTest {
                 "in_fixed", metadata, metadata, "pm_fixed", "cus_other");
         assertThatThrownBy(() -> tx.acceptVerifiedCheckout(id, bad)).isInstanceOf(RuntimeException.class);
         assertThat(attempt.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.CHECKOUT_READY);
+        var missingPaidCurrency = new BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence("evt", false, "cs_fixed", "complete", "payment", "paid",
+                "cus_fixed", null, 852L, "pi_fixed", "succeeded", "cus_fixed", "off_session", "jpy", 852L,
+                "in_fixed", metadata, metadata, "pm_fixed", "cus_fixed");
+        assertThatThrownBy(() -> tx.acceptVerifiedCheckout(id, missingPaidCurrency)).isInstanceOf(RuntimeException.class);
         var good = new BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence("evt", false, "cs_fixed", "complete", "payment", "paid",
                 "cus_fixed", "jpy", 852L, "pi_fixed", "succeeded", "cus_fixed", "off_session", "jpy", 852L,
                 "in_fixed", metadata, metadata, "pm_fixed", "cus_fixed");
@@ -63,8 +66,12 @@ class BillingCheckoutVerifiedEvidenceTest {
         zero.setId(id); when(attempts.findByIdForUpdate(id)).thenReturn(Optional.of(zero));
         var zeroMetadata = new java.util.HashMap<>(metadata); zeroMetadata.put("initialAmount", "0");
         var zeroEvidence = new BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence("evt_zero", false, "cs_zero", "complete", "setup", "no_payment_required",
-                "cus_fixed", "jpy", 0L, "seti_fixed", "succeeded", "cus_fixed", "off_session", null, null,
+                "cus_fixed", null, null, "seti_fixed", "succeeded", "cus_fixed", "off_session", null, null,
                 null, zeroMetadata, zeroMetadata, "pm_fixed", "cus_fixed");
+        var wrongCurrency = new BillingCheckoutAttemptTransactionService.VerifiedCheckoutEvidence("evt_zero", false, "cs_zero", "complete", "setup", "no_payment_required",
+                "cus_fixed", "usd", null, "seti_fixed", "succeeded", "cus_fixed", "off_session", null, null,
+                null, zeroMetadata, zeroMetadata, "pm_fixed", "cus_fixed");
+        assertThatThrownBy(() -> tx.acceptVerifiedCheckout(id, wrongCurrency)).isInstanceOf(RuntimeException.class);
         tx.acceptVerifiedCheckout(id, zeroEvidence);
         assertThat(zero.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.INITIAL_VERIFIED);
         assertThat(zero.getStripeInitialInvoiceRef()).isNull();

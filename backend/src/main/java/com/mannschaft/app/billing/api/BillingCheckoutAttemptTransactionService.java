@@ -6,7 +6,6 @@ import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
-import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
 import java.time.Clock;
@@ -18,6 +17,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Isolation;
 
 /**
  * Checkout 用の耐久予約と状態遷移。外部 Stripe I/O は transaction に入れない。
@@ -35,7 +36,6 @@ class BillingCheckoutAttemptTransactionService {
     private final BillingCheckoutAccessGuard guard;
     private final BillingCheckoutCustomerRepository customers;
     private final BillingCheckoutPriceRepository prices;
-    private final ScopeMemberCountService memberCount;
     private final ObjectMapper mapper;
     @Qualifier("wallClock") private final Clock clock;
     private final BillingCheckoutActivationService activation;
@@ -64,24 +64,28 @@ class BillingCheckoutAttemptTransactionService {
     record ScheduleDispatch(BillingApprovedCheckoutStripeGateway.Terms terms, String paymentMethod,
                             boolean livemode, String existingSchedule) { }
 
-    @Transactional
-    Reservation reserve(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    Reservation reserve(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey,
+                        BillingCheckoutActorOperations.ScopeSnapshot scope) {
         if (session == null || session.isBlank() || quoteId == null || approvalId == null
                 || !approvalId.toString().equals(idempotencyKey)) throw required();
+        guard.checkWithPermissionLock(actorId, scope.kind(), scope.scopeId());
         // 同じ quote の新規作成・再送を直列化。unique も DB で保証する。
         quoteRows.findByIdForUpdate(quoteId).orElseThrow(this::required);
         var existing = attempts.findByQuoteId(quoteId);
         if (existing.isPresent()) {
             var attempt = existing.get();
             requireOwner(attempt, actorId, session, approvalId);
-            verifyCurrentQuoteForReplay(attempt, actorId);
+            verifyCurrentQuoteForReplay(attempt, actorId, scope);
             return new Reservation(attempt.getId(), attempt.getContractId(), attempt.getStatus(), true);
         }
-        var resolved = approvalDetails.resolve(actorId, session, quoteId);
+        var resolved = approvalDetails.resolveWithMemberCount(actorId, session, quoteId, true,
+                scope.kind(), scope.scopeId(), scope.memberCount());
         BillingQuoteSnapshot q = resolved.quote();
+        requireScope(q, scope);
         // Valkey の消費と DB commit は別資源。以後 DB が失敗したら再承認する。
         approvals.consume(approvalId, resolved.binding());
-        UUID contractId = contracts.reservePendingContract(q, actorId);
+        UUID contractId = contracts.reservePendingContractWithResolvedOrganization(q, actorId, scope.organizationId());
         Instant now = clock.instant();
         if (quotes.consumeIfUnchanged(quoteId, actorId, q.version(), now) != 1) throw required();
         var attempt = BillingCheckoutAttemptEntity.builder().quoteId(quoteId).approvalId(approvalId)
@@ -104,22 +108,26 @@ class BillingCheckoutAttemptTransactionService {
         contracts.attachStripeSession(attempt.getContractId(), sessionId);
     }
 
-    @Transactional
-    void attachCheckout(UUID attemptId, String sessionId, long actorId, String session, UUID approvalId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    void attachCheckout(UUID attemptId, String sessionId, long actorId, String session, UUID approvalId,
+                        BillingCheckoutActorOperations.ScopeSnapshot scope) {
         if (sessionId == null || sessionId.isBlank()) throw conflict();
+        guard.checkWithPermissionLock(actorId, scope.kind(), scope.scopeId());
         var attempt = lock(attemptId);
         requireOwner(attempt, actorId, session, approvalId);
-        verifyCurrentQuoteForReplay(attempt, actorId);
+        verifyCurrentQuoteForReplay(attempt, actorId, scope);
         attempt.attachSession(sessionId, clock.instant());
         contracts.attachStripeSession(attempt.getContractId(), sessionId);
     }
 
     /** 起票直前の現権限・顧客・価格・保存見積を再照合し、I/O 用の不変値を返す。 */
-    @Transactional
-    Dispatch dispatch(UUID attemptId, long actorId, String session, UUID approvalId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    Dispatch dispatch(UUID attemptId, long actorId, String session, UUID approvalId,
+                      BillingCheckoutActorOperations.ScopeSnapshot scope) {
+        guard.checkWithPermissionLock(actorId, scope.kind(), scope.scopeId());
         var attempt = lock(attemptId);
         requireOwner(attempt, actorId, session, approvalId);
-        verifyCurrentQuoteForReplay(attempt, actorId);
+        verifyCurrentQuoteForReplay(attempt, actorId, scope);
         if (attempt.getStatus() != BillingCheckoutAttemptStatus.RESERVED
                 && attempt.getStatus() != BillingCheckoutAttemptStatus.CHECKOUT_READY) throw required();
         BillingQuoteSnapshot q = quotes.findById(attempt.getQuoteId()).orElseThrow(this::required);
@@ -146,7 +154,7 @@ class BillingCheckoutAttemptTransactionService {
                 || !Objects.equals(e.sessionId(), attempt.getStripeSessionRef())
                 || !"complete".equals(e.sessionStatus())
                 || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
-                || !attempt.getCurrency().equalsIgnoreCase(e.currency())
+                || (e.currency() == null ? paid : !attempt.getCurrency().equalsIgnoreCase(e.currency()))
                 || !Objects.equals(e.intentCustomer(), attempt.getStripeCustomerRef())
                 || !Objects.equals(e.paymentMethodCustomer(), attempt.getStripeCustomerRef())
                 || !checkoutMetadata(attempt).equals(e.sessionMetadata()) || !checkoutMetadata(attempt).equals(e.intentMetadata())
@@ -232,16 +240,22 @@ class BillingCheckoutAttemptTransactionService {
         activation.activateIfReady(attempt);
     }
 
-    private void verifyCurrentQuoteForReplay(BillingCheckoutAttemptEntity attempt, long actorId) {
+    private void verifyCurrentQuoteForReplay(BillingCheckoutAttemptEntity attempt, long actorId,
+                                             BillingCheckoutActorOperations.ScopeSnapshot scope) {
         BillingQuoteSnapshot q = quotes.findById(attempt.getQuoteId())
                 .filter(found -> found.actorId() == actorId).orElseThrow(this::required);
-        guard.check(actorId, q.scopeKind(), q.scopeId());
+        requireScope(q, scope);
         BillingCheckoutCustomer customer = customers.findScopeOwnedActive(q.scopeKind(), q.scopeId(), q.billingCustomerId())
                 .filter(c -> "ACTIVE".equals(c.status())).orElseThrow(this::required);
         if (!prices.isExistingSellablePrice(q.priceBandVersionId(), q.stripePriceRef())
                 || (q.scopeKind() != EntitlementScopeKind.USER && (q.memberCount() == null
-                    || q.memberCount() != memberCount.countActiveMembers(q.scopeKind(), q.scopeId())))
+                    || q.memberCount() != scope.memberCount()))
                 || !jsonEquals(attempt.getQuoteSnapshot(), snapshotJson(q, customer))) throw required();
+    }
+
+    private void requireScope(BillingQuoteSnapshot q, BillingCheckoutActorOperations.ScopeSnapshot scope) {
+        if (scope == null || !Objects.equals(q.quoteId(), scope.quoteId())
+                || q.scopeKind() != scope.kind() || q.scopeId() != scope.scopeId()) throw required();
     }
 
     private void requireOwner(BillingCheckoutAttemptEntity attempt, long actorId, String session, UUID approvalId) {
