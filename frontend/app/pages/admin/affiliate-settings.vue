@@ -8,23 +8,23 @@ const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { formatDate, formatDateTime } = useDatetime()
 
-const PROVIDERS = [
+const PROVIDERS = computed(() => [
   { label: 'Amazon', value: 'AMAZON' },
-  { label: '楽天', value: 'RAKUTEN' },
-  { label: 'Yahoo!ショッピング', value: 'YAHOO' },
-  { label: 'その他', value: 'OTHER' },
-]
+  { label: t('admin_ads.affiliate_settings.provider_rakuten'), value: 'RAKUTEN' },
+  { label: t('admin_ads.affiliate_settings.provider_yahoo'), value: 'YAHOO' },
+  { label: t('admin_ads.affiliate_settings.provider_other'), value: 'OTHER' },
+])
 
 // F09.19.4 §10.6: 実 AdPlacement enum 準拠の 5 値に是正（幽霊値 INLINE_CONTENT / BELOW_HEADER を除去）。
 // 掲載面が未実装の 3 値はラベルに「（掲載面未実装）」を付けて選択可能のまま残す
 // （affiliate-settings は SYSTEM_ADMIN 専用のため将来分の事前設定を許容する）。
-const PLACEMENTS = [
-  { label: 'ダッシュボードタイル', value: 'DASHBOARD_TILE' },
-  { label: 'お知らせフィード内', value: 'IN_FEED' },
-  { label: 'サイドバー右（掲載面未実装）', value: 'SIDEBAR_RIGHT' },
-  { label: 'バナーフッター（掲載面未実装）', value: 'BANNER_FOOTER' },
-  { label: 'ヘッダーバナー（掲載面未実装）', value: 'BANNER_HEADER' },
-]
+const PLACEMENTS = computed(() => [
+  { label: t('admin_ads.affiliate_settings.placement_dashboard_tile'), value: 'DASHBOARD_TILE' },
+  { label: t('admin_ads.affiliate_settings.placement_in_feed'), value: 'IN_FEED' },
+  { label: t('admin_ads.affiliate_settings.placement_sidebar_right'), value: 'SIDEBAR_RIGHT' },
+  { label: t('admin_ads.affiliate_settings.placement_banner_footer'), value: 'BANNER_FOOTER' },
+  { label: t('admin_ads.affiliate_settings.placement_banner_header'), value: 'BANNER_HEADER' },
+])
 
 const configs = ref<AffiliateConfigResponse[]>([])
 const loading = ref(true)
@@ -54,7 +54,7 @@ async function load() {
     const res = await systemAdminApi.getAffiliateConfigs()
     configs.value = res.data
   } catch {
-    showError('アフィリエイト設定の取得に失敗しました')
+    showError(t('admin_ads.affiliate_settings.load_failed'))
   } finally {
     loading.value = false
   }
@@ -88,15 +88,15 @@ async function save() {
   try {
     if (editingItem.value) {
       await systemAdminApi.updateAffiliateConfig(editingItem.value.id, form.value)
-      success('アフィリエイト設定を更新しました')
+      success(t('admin_ads.affiliate_settings.updated'))
     } else {
       await systemAdminApi.createAffiliateConfig(form.value)
-      success('アフィリエイト設定を作成しました')
+      success(t('admin_ads.affiliate_settings.created'))
     }
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_ads.affiliate_settings.save_failed'))
   }
 }
 
@@ -104,28 +104,35 @@ async function toggle(item: AffiliateConfigResponse) {
   try {
     await systemAdminApi.toggleAffiliateConfig(item.id)
     item.isActive = !item.isActive
-    success(`${item.tagId} を${item.isActive ? '有効' : '無効'}にしました`)
+    success(
+      t(
+        item.isActive
+          ? 'admin_ads.affiliate_settings.enabled'
+          : 'admin_ads.affiliate_settings.disabled',
+        { tag: item.tagId },
+      ),
+    )
   } catch {
-    showError('切替に失敗しました')
+    showError(t('admin_ads.affiliate_settings.toggle_failed'))
   }
 }
 
 async function remove(id: number) {
   try {
     await systemAdminApi.deleteAffiliateConfig(id)
-    success('アフィリエイト設定を削除しました')
+    success(t('admin_ads.affiliate_settings.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_ads.affiliate_settings.delete_failed'))
   }
 }
 
 function providerLabel(value: string) {
-  return PROVIDERS.find((p) => p.value === value)?.label ?? value
+  return PROVIDERS.value.find((p) => p.value === value)?.label ?? value
 }
 
 function placementLabel(value: string) {
-  return PLACEMENTS.find((p) => p.value === value)?.label ?? value
+  return PLACEMENTS.value.find((p) => p.value === value)?.label ?? value
 }
 
 onMounted(load)
@@ -134,14 +141,14 @@ onMounted(load)
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="アフィリエイト設定" />
-      <Button label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('admin_ads.affiliate_settings.title')" />
+      <Button :label="$t('admin_ads.affiliate_settings.create_new')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PageLoading v-if="loading" />
 
     <div v-else-if="configs.length === 0" class="py-8 text-center text-surface-500">
-      アフィリエイト設定がありません
+      {{ $t('admin_ads.affiliate_settings.empty') }}
     </div>
 
     <div v-else class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -163,13 +170,13 @@ onMounted(load)
         </Message>
 
         <dl class="mb-2 space-y-1 text-sm [&_dd]:inline [&_dt]:inline [&_dt]:font-medium [&_dt]:text-surface-500">
-          <div><dt>タグID:</dt> <dd class="font-mono">{{ cfg.tagId }}</dd></div>
-          <div><dt>配置:</dt> <dd>{{ placementLabel(cfg.placement) }}</dd></div>
-          <div v-if="cfg.description"><dt>説明:</dt> <dd class="truncate">{{ cfg.description }}</dd></div>
-          <div><dt>優先度:</dt> <dd>{{ cfg.displayPriority }}</dd></div>
+          <div><dt>{{ $t('admin_ads.affiliate_settings.card_tag_id') }}</dt> <dd class="font-mono">{{ cfg.tagId }}</dd></div>
+          <div><dt>{{ $t('admin_ads.affiliate_settings.card_placement') }}</dt> <dd>{{ placementLabel(cfg.placement) }}</dd></div>
+          <div v-if="cfg.description"><dt>{{ $t('admin_ads.affiliate_settings.card_description') }}</dt> <dd class="truncate">{{ cfg.description }}</dd></div>
+          <div><dt>{{ $t('admin_ads.affiliate_settings.card_priority') }}</dt> <dd>{{ cfg.displayPriority }}</dd></div>
           <div v-if="cfg.activeFrom || cfg.activeUntil">
-            <dt>期間:</dt>
-            <dd class="text-xs">{{ cfg.activeFrom ? formatDate(cfg.activeFrom) : '---' }} 〜 {{ cfg.activeUntil ? formatDate(cfg.activeUntil) : '---' }}</dd>
+            <dt>{{ $t('admin_ads.affiliate_settings.card_period') }}</dt>
+            <dd class="text-xs">{{ $t('admin_ads.affiliate_settings.period_range', { from: cfg.activeFrom ? formatDate(cfg.activeFrom) : '---', until: cfg.activeUntil ? formatDate(cfg.activeUntil) : '---' }) }}</dd>
           </div>
         </dl>
 
@@ -205,14 +212,14 @@ onMounted(load)
     <!-- Create / Edit Dialog -->
     <Dialog
       v-model:visible="showDialog"
-      :header="editingItem ? 'アフィリエイト設定編集' : 'アフィリエイト設定作成'"
+      :header="editingItem ? $t('admin_ads.affiliate_settings.dialog_edit_title') : $t('admin_ads.affiliate_settings.dialog_create_title')"
       :style="{ width: '640px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">プロバイダー</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_provider') }}</label>
             <Select
               v-model="form.provider"
               :options="PROVIDERS"
@@ -222,7 +229,7 @@ onMounted(load)
             />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">配置</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_placement') }}</label>
             <Select
               v-model="form.placement"
               :options="PLACEMENTS"
@@ -234,47 +241,47 @@ onMounted(load)
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">タグID</label>
-          <InputText v-model="form.tagId" class="w-full" placeholder="例: mannschaft-22" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_tag_id') }}</label>
+          <InputText v-model="form.tagId" class="w-full" :placeholder="$t('admin_ads.affiliate_settings.tag_id_placeholder')" />
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">説明</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_description') }}</label>
           <InputText v-model="form.description" class="w-full" />
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">バナー画像URL</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_banner_url') }}</label>
           <InputText v-model="form.bannerImageUrl" class="w-full" placeholder="https://..." />
         </div>
 
         <div class="grid grid-cols-3 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">幅 (px)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_width') }}</label>
             <InputNumber v-model="form.bannerWidth" class="w-full" :min="0" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">高さ (px)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_height') }}</label>
             <InputNumber v-model="form.bannerHeight" class="w-full" :min="0" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">表示優先度</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_priority') }}</label>
             <InputNumber v-model="form.displayPriority" class="w-full" :min="0" />
           </div>
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">代替テキスト</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_alt_text') }}</label>
           <InputText v-model="form.altText" class="w-full" />
         </div>
 
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">開始日</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_start_date') }}</label>
             <InputText v-model="form.activeFrom" type="date" class="w-full" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">終了日</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.affiliate_settings.field_end_date') }}</label>
             <InputText v-model="form.activeUntil" type="date" class="w-full" />
           </div>
         </div>
@@ -282,14 +289,14 @@ onMounted(load)
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" @click="showDialog = false" />
-          <Button :label="editingItem ? '更新' : '作成'" @click="save" />
+          <Button :label="$t('button.cancel')" severity="secondary" @click="showDialog = false" />
+          <Button :label="editingItem ? $t('button.update') : $t('button.create')" @click="save" />
         </div>
       </template>
     </Dialog>
 
     <!-- Preview Dialog -->
-    <Dialog v-model:visible="showPreviewDialog" header="バナープレビュー" :style="{ width: '520px' }" modal>
+    <Dialog v-model:visible="showPreviewDialog" :header="$t('admin_ads.affiliate_settings.preview_title')" :style="{ width: '520px' }" modal>
       <template v-if="previewItem">
         <p class="mb-3 text-sm text-surface-500">{{ providerLabel(previewItem.provider) }} / {{ placementLabel(previewItem.placement) }}</p>
         <div
@@ -300,10 +307,10 @@ onMounted(load)
           <div v-else class="text-center text-surface-400">
             <i class="pi pi-image mb-2 text-3xl" />
             <p class="text-sm">{{ previewItem.bannerWidth }} x {{ previewItem.bannerHeight }}</p>
-            <p class="text-xs">画像未設定</p>
+            <p class="text-xs">{{ $t('admin_ads.affiliate_settings.no_image') }}</p>
           </div>
         </div>
-        <p class="mt-3 text-xs text-surface-400">タグID: <span class="font-mono">{{ previewItem.tagId }}</span></p>
+        <p class="mt-3 text-xs text-surface-400">{{ $t('admin_ads.affiliate_settings.card_tag_id') }} <span class="font-mono">{{ previewItem.tagId }}</span></p>
       </template>
     </Dialog>
   </div>
