@@ -74,6 +74,15 @@ class StripeWebhookServiceTest {
     }
 
     @Test
+    void 署名確認後のStripe再取得失敗は署名不正に置き換えず再送にする() {
+        var failedLookup = new StripeWebhookRetryableException("承認済み Checkout の照会失敗");
+        given(stripePaymentProvider.constructEvent("signed_payload", "sig")).willThrow(failedLookup);
+
+        assertThatThrownBy(() -> service.handleWebhook("signed_payload", "sig")).isSameAs(failedLookup);
+        verifyNoInteractions(approvedCheckoutWebhooks, billingSubscriptionWebhookService);
+    }
+
+    @Test
     void 既存のBasil請求は追加のStripe照会なしで既存Billingへ渡す() {
         var initial = mock(BillingCheckoutInitialInvoiceDispatcher.class);
         var renewal = mock(BillingCheckoutFirstRenewalInvoiceDispatcher.class);
