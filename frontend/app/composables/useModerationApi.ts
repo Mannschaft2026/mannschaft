@@ -1,8 +1,10 @@
 import type {
   UserViolation,
   ModerationAppeal,
+  AppealStatus,
   AuditLogResponse,
 } from '~/types/moderation'
+import type { PageMeta } from '~/types/api'
 
 export function useModerationApi() {
   const api = useApi()
@@ -21,13 +23,11 @@ export function useModerationApi() {
   }
 
   // === Appeals ===
-  async function getAppeals(params?: Record<string, unknown>) {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
-    return api<{ data: ModerationAppeal[] }>(`/api/v1/system-admin/appeals?${q}`)
+  /** page は0始まり。status を省くと全件。 */
+  async function getAppeals(params: { status?: AppealStatus; page: number; size: number }) {
+    const q = new URLSearchParams({ page: String(params.page), size: String(params.size) })
+    if (params.status) q.set('status', params.status)
+    return api<{ data: ModerationAppeal[]; meta: PageMeta }>(`/api/v1/system-admin/appeals?${q}`)
   }
   async function reviewAppeal(appealId: number, body: Record<string, unknown>) {
     return api(`/api/v1/system-admin/appeals/${appealId}/review`, { method: 'PATCH', body })

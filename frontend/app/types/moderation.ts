@@ -31,14 +31,21 @@ export interface UserViolation {
   createdAt: string
 }
 
+export type AppealStatus = 'INVITED' | 'PENDING' | 'ACCEPTED' | 'REJECTED'
+
 export interface ModerationAppeal {
   id: number
-  violationId: number
   userId: number
-  displayName: string
-  appealText: string
-  status: 'PENDING' | 'ACCEPTED' | 'REJECTED'
+  /** 退会者は null */
+  displayName: string | null
+  reportId: number
+  actionId: number
+  status: AppealStatus
+  /** INVITED（申立て待ち）は null */
+  appealReason: string | null
+  reviewedBy: number | null
   reviewNote: string | null
+  reviewedAt: string | null
   createdAt: string
 }
 
