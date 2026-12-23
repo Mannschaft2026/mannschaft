@@ -85,7 +85,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "cancellation-policies.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"policies\""] },
   "budget.vue": { api: ["/teams/a/budget/fiscal-years"], ui: ["budget-guide-modal-stub"] },
   "charts.vue": { api: ["/teams/a/me/permissions","/teams/a/charts"], ui: ["chart-list-stub"] },
-  "coin-toss.vue": { ui: ["section-card-stub","コイントス履歴"] },
+  "coin-toss.vue": { ui: ["section-card-stub","familyTeam.coin_toss.history_title"] },
   "direct-mail.vue": { api: ["/teams/a/direct-mails"] },
   "duties.vue": { api: ["/teams/a/me/permissions","/teams/a/duties","/teams/a/duties/today"] },
   "equipment.vue": { api: ["/teams/a/me/permissions"], ui: ["equipment-list-stub","equipment-trending-stub"] },
