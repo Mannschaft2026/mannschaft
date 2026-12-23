@@ -276,7 +276,7 @@ GET	/api/v1/blog/posts/{id}/edit-source	in	cms	BlogPostController		1
 DELETE	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
 POST	/api/v1/blog/posts/{id}/preview-token	in	cms	BlogPostController		1
 PATCH	/api/v1/blog/posts/{id}/public-visible	in	cms	BlogPostController		1
-PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		4
+PATCH	/api/v1/blog/posts/{id}/publish	in	cms	BlogPostController		3
 DELETE	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 POST	/api/v1/blog/posts/{postId}/reactions	in	cms	BlogReactionController		2
 GET	/api/v1/blog/posts/{slug}	in	cms	BlogPostController		2
@@ -815,8 +815,6 @@ POST	/api/v1/organizations/{orgId}/broadcast/audience-preview	in	social	Announce
 GET	/api/v1/organizations/{scopeId}/announcements/{feedId}/preview	in	social	AnnouncementPreviewController		2
 DELETE	/api/v1/social/follows	in	social	FollowController		2
 POST	/api/v1/social/follows	in	social	FollowController		2
-GET	/api/v1/social/follows/followers	in	social	FollowController		1
-GET	/api/v1/social/follows/following	in	social	FollowController		1
 POST	/api/v1/social/profiles	in	social	SocialProfileController		5
 GET	/api/v1/social/profiles/handle/{handle}	in	social	SocialProfileController		1
 DELETE	/api/v1/social/profiles/me	in	social	SocialProfileController		2
@@ -852,6 +850,8 @@ GET	/api/v1/teams/{teamId}/friends/pending	in	social	TeamFriendPendingFollowCont
 GET	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
 PUT	/api/v1/users/me/follow-list-visibility	in	social	UserFollowController		1
 GET	/api/v1/users/{userId}/follow-state	in	social	UserFollowController		2
+GET	/api/v1/users/{userId}/followers	in	social	UserFollowController		1
+GET	/api/v1/users/{userId}/following	in	social	UserFollowController		1
 POST	/api/v1/surveys/{surveyId}/remind	in	survey	SurveyResultController		1
 POST	/api/v1/surveys/{surveyId}/responses	in	survey	SurveyResponseController		2
 GET	/api/v1/surveys/{surveyId}/responses/me	in	survey	SurveyResponseController		6

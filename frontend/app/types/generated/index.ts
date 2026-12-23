@@ -33263,7 +33263,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 権限グループメンバー解除 */
+        /**
+         * 権限グループメンバー解除
+         * @description 指定したグループの割当だけを外す（ほかの割当は変えない）。割り当てていなければ何もしない（200）。他スコープ・存在しないグループは 404 ROLE_006。
+         */
         patch: operations["unassignMember"];
         trace?: never;
     };
@@ -33280,7 +33283,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** 権限グループメンバー割当 */
+        /**
+         * 権限グループメンバー割当
+         * @description 指定したグループを 1 件だけ追加する（ほかの割当は変えない）。割当済みなら何もしない（200）。他スコープ・存在しないグループは 404 ROLE_006。範囲外機能の閉鎖中に範囲外の権限を含むグループを新しく付けると 403 FEATURE_GATE_001。
+         */
         patch: operations["assignMember"];
         trace?: never;
     };
@@ -40725,6 +40731,26 @@ export interface paths {
          * @description 基準日時点で有効な時給を、チーム全員ぶん 1 レスポンスで返す。時給が未設定のメンバーは含まれない。
          */
         get: operations["listTeamEffectiveHourlyRates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shifts/hourly-rates/upcoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チーム適用開始前時給一括取得（認可はチーム時給一括取得と同じ）
+         * @description 基準日より後に適用が始まる時給のうち最も近いものを、チーム全員ぶん 1 レスポンスで返す。基準日当日の時給は含まない。未来の時給が無いメンバーは含まれない。
+         */
+        get: operations["listTeamUpcomingHourlyRates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -59761,6 +59787,8 @@ export interface components {
             id?: number;
             name?: string;
             permissions?: string[];
+            restrictedByExtendedScope?: boolean;
+            retainedByExtendedScope?: string[];
             targetRole?: string;
         };
         MemberPermissionUpdateItem: {
@@ -63456,6 +63484,14 @@ export interface components {
             startTime: string;
             title?: string;
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
         };
@@ -65572,14 +65608,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime?: string;
             subject?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseEmergencyClosureResponse: {
             data?: components["schemas"]["EmergencyClosureResponse"];
@@ -75321,6 +75349,8 @@ export interface components {
             /** Format: int32 */
             capacity?: number;
             clearLineId?: boolean;
+            /** @description true で担当スタッフを外す。staffUserId より優先し、同時に送られた staffUserId は検証しない */
+            clearStaffUserId?: boolean;
             /** @enum {string} */
             dayOfWeek?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
             /** @example 14:30:00 */
@@ -77613,7 +77643,7 @@ export interface components {
             };
             upcoming_items?: components["schemas"]["RepairPlanUpcomingItemDto"][];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
             yearly_balances?: {
                 [key: string]: Record<string, never>;
@@ -78215,8 +78245,25 @@ export interface components {
             /** Format: int64 */
             stampLogId?: number;
         };
-        ApiResponseListFollowResponse: {
-            data?: components["schemas"]["FollowResponse"][];
+        CursorPagedResponseFollowListResponse: {
+            data?: components["schemas"]["FollowListResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        FollowListResponse: {
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string | null;
+            /** Format: int64 */
+            followedId: number;
+            followedType: string;
+            /** Format: int64 */
+            followerId: number;
+            followerType: string;
+            handle: string | null;
+            /** Format: int64 */
+            id: number;
+            slug: string | null;
         };
         ApiResponseFollowStateResponse: {
             data?: components["schemas"]["FollowStateResponse"];
@@ -78473,6 +78520,9 @@ export interface components {
             ipAddress?: string;
             method?: string;
             userAgent?: string;
+        };
+        ApiResponseListFollowResponse: {
+            data?: components["schemas"]["FollowResponse"][];
         };
         ApiResponseFollowListVisibilityResponse: {
             data?: components["schemas"]["FollowListVisibilityResponse"];
@@ -89022,7 +89072,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };
@@ -89111,7 +89161,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };
@@ -97724,7 +97774,10 @@ export interface operations {
     assignUserPermissionGroups: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
                 userId: number;
@@ -97742,6 +97795,20 @@ export interface operations {
                 headers: {
                     /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
                     "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -100886,7 +100953,10 @@ export interface operations {
     assignUserPermissionGroups_1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
                 userId: number;
@@ -100904,6 +100974,20 @@ export interface operations {
                 headers: {
                     /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
                     "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -106778,7 +106862,10 @@ export interface operations {
     updatePermissionGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 id: number;
             };
@@ -106800,6 +106887,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -106968,7 +107069,10 @@ export interface operations {
                 scopeType: string;
                 scopeId: number;
             };
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path?: never;
             cookie?: never;
         };
@@ -106988,6 +107092,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseMemberPermissionsResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -115129,6 +115247,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     joinWaitlist: {
@@ -115269,6 +115396,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -115564,6 +115700,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -122686,7 +122831,10 @@ export interface operations {
     createPermissionGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -122708,6 +122856,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -129984,7 +130146,10 @@ export interface operations {
     createPermissionGroup_1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -130006,6 +130171,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -146999,7 +147178,10 @@ export interface operations {
                 scopeType: string;
                 scopeId: number;
             };
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path?: never;
             cookie?: never;
         };
@@ -147020,12 +147202,29 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
             };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     duplicatePermissionGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 id: number;
             };
@@ -147043,6 +147242,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -150066,6 +150279,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteTemplate_10: {
@@ -150114,6 +150336,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する。clearStaffUserId=true のときは検証せずに外す） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -150404,6 +150635,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -152650,7 +152890,10 @@ export interface operations {
     updatePermissionGroup_1: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
                 groupId: number;
@@ -152673,6 +152916,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -155709,7 +155966,10 @@ export interface operations {
     updatePermissionGroup_2: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
                 groupId: number;
@@ -155732,6 +155992,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponsePermissionGroupResponse"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -160596,7 +160870,10 @@ export interface operations {
                 scopeType: string;
                 scopeId: number;
             };
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 id: number;
                 userId: number;
@@ -160605,7 +160882,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 解除成功 */
+            /** @description 解除成功（未割当を含む） */
             200: {
                 headers: {
                     /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
@@ -160615,6 +160892,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseVoid"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -160624,7 +160915,10 @@ export interface operations {
                 scopeType: string;
                 scopeId: number;
             };
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 id: number;
                 userId: number;
@@ -160633,7 +160927,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 割当成功 */
+            /** @description 割当成功（割当済みを含む） */
             200: {
                 headers: {
                     /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
@@ -160643,6 +160937,20 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseVoid"];
                 };
+            };
+            /** @description 表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -162382,6 +162690,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -162397,7 +162706,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -162406,7 +162715,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -162415,6 +162724,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -162430,7 +162740,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -162439,7 +162749,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171071,6 +171381,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171084,7 +171395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171093,6 +171404,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171106,7 +171418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171378,6 +171690,38 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListHourlyRateResponse"];
+                };
+            };
+        };
+    };
+    listTeamUpcomingHourlyRates: {
+        parameters: {
+            query: {
+                teamId: number;
+                date: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListHourlyRateResponse"];
+                };
+            };
+            /** @description 当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない（チームロールの無い SYSTEM_ADMIN を含む） */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

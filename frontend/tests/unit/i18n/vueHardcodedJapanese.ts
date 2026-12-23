@@ -137,7 +137,7 @@ export function countByFile(found: Map<string, HardcodedJapanese[]>): Counts {
 
 const NONE: AreaCounts = { template: 0, script: 0 }
 
-/** 基準値との差。increased は直書きの追加、decreased は基準値の下げ忘れ。 */
+/** 基準値との差。increased は直書きの追加（失敗）、decreased は基準値の下げ忘れ（警告）。 */
 export function compareCounts(
   actual: Counts,
   baseline: Counts,
@@ -176,4 +176,40 @@ export function serializeBaseline(counts: Counts): string {
       return `  ${JSON.stringify(file)}: { "template": ${template}, "script": ${script} }`
     })
   return lines.length > 0 ? `{\n${lines.join(',\n')}\n}\n` : '{}\n'
+}
+
+export const LOWER_COMMAND =
+  'cd frontend && HARDCODED_JA_BASELINE_LOWER=1 npx vitest run tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts'
+
+/**
+ * 基準値の下げ忘れと許容リストの未使用行を知らせる警告文。無ければ null。
+ * annotate が true のときは GitHub Actions の注釈（1行）にし、PR と実行結果の画面に出るようにする。
+ */
+export function staleWarning(
+  decreased: string[],
+  unused: HardcodedAllowEntry[],
+  annotate: boolean,
+): string | null {
+  if (decreased.length + unused.length === 0) return null
+  const lines: string[] = []
+  if (decreased.length > 0) {
+    lines.push(
+      '直書きが減っています。基準値を下げてください（失敗にはしません）:',
+      ...decreased.map((d) => `  ${d}`),
+      `  ${LOWER_COMMAND}`,
+    )
+  }
+  if (unused.length > 0) {
+    lines.push(
+      '許容リストに使われていない行があります。消してください（失敗にはしません）:',
+      ...unused.map((u) => `  ${u.file}: ${u.text}`),
+    )
+  }
+  if (!annotate) return lines.join('\n')
+  const body = lines
+    .join('\n')
+    .replaceAll('%', '%25')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A')
+  return `::warning title=日本語直書きの番人::${body}`
 }
