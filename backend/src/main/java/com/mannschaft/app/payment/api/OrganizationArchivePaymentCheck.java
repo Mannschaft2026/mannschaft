@@ -1,11 +1,11 @@
 package com.mannschaft.app.payment.api;
 
+import java.sql.Connection;
 import java.time.LocalDate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.NamedInterface;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 組織休止の確定取引で、有効な支払いがあれば組織を保護する。 */
 @Component
@@ -19,10 +19,16 @@ public class OrganizationArchivePaymentCheck {
 
     /**
      * 支払項目と支払記録の索引範囲を現在読取で確保する。
-     * REPEATABLE READ の呼び出し側取引が確定するまで、新規行や状態変更を待たせる。
+     * 休止を所有する呼び出し元の確定取引上で読み取り、支払い領域では取引を開始せず状態も変更しない。
+     * REPEATABLE READ の取引が確定するまで、新規行や状態変更を待たせる。
      */
-    @Transactional(propagation = Propagation.MANDATORY)
     public boolean hasValidPayment(long organizationId, LocalDate businessDate) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                || !Integer.valueOf(Connection.TRANSACTION_REPEATABLE_READ)
+                        .equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+            throw new IllegalStateException("支払い保護の判定には主DBの REPEATABLE READ 書込み取引が必要です");
+        }
         var items = jdbc.query("""
                 SELECT id, deleted_at IS NULL, COALESCE(grace_period_days, 0)
                 FROM payment_items FORCE INDEX (idx_pi_organization_id)
