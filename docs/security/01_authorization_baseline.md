@@ -247,7 +247,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - それ以外の拒否（閲覧権なし・スペース不在・大会／ディビジョン不在・大会とディビジョンの帰属不一致）は不在と完全一致の 404 とする。スコープ系 EP は `TOUR_029`、子リソース ID 指定系は子の不在コード（掲示板 `BULLETIN_002`/`003`/`007`/`025`、ファイル共有 `FILE_SHARING_001`/`002`）。旧 403 `TOUR_030`（閲覧権なし）は欠番とし送出しない。
 - 閲覧権の基準はスペース種別ごと（掲示板・フォルダは掲示板スペース、チャットはチャットスペースの `is_public`）。投稿権を持つ者は閲覧判定を経ずに通す。投稿後に資格を失った本人も、閲覧権がなければ自分の投稿を含め不在扱いとする。
 - 判定は**トランザクションの外**で行い、判定部品は例外の catch で分岐せず、Repository と `AccessControlService` の真偽値で決める（tx 内で例外を握ると rollback-only で 500 になるため）。tx 内の `checkPost` は多層防御として残す。
-- 子リソース ID を直接指定するファイル共有 EP（コメント・タグ・リンク・権限の ID 指定の更新／削除）は未是正で、派生戦役の対象。
+- 子リソース ID を直接指定するファイル共有 EP のうち、タグ・コメントの ID 指定の更新／削除は、パスの `fileId` で閲覧認可を当て、子をその `fileId` に縛って解決するよう是正済み（CMP-261222-1602。TEAM / ORGANIZATION / PERSONAL の認可欠落も同戦役で是正）。権限の ID 指定の削除は従来どおり権限の対象で投稿認可を当てる。リンクの ID 指定の削除の `fileId` 不照合は未是正で、別戦役の対象。
 
 **委員会（F04.10）への適用（CMP-261125-2349・実装済み）**: 委員会のスコープは**委員会**（`committee_members` の現役行）であり、親組織の所属とは別軸のため、`ScopeConcealingAccessGate` の判定順（生存確認 → `isAdminOrAbove` → 個別条件 → 所属判定）に準拠して委員会側の判定（`CommitteeAccessGuard` の `requireVisible`（読取）・`requireWritable`（書込の入口）・`requireInvitationCanceller`（招集状 ID 指定）を拡張）を置く。別の Guard は新設しない。**判定順の 2 段目「SYSTEM_ADMIN は通す」は委員会では置かない**（戦役Z・[03_role_authority_model.md §3.6](03_role_authority_model.md)。マスター追加決定 2026-12-02）。組織に所属しない SYSTEM_ADMIN は他テナントと同じ扱い＝不在と等価の 404。共通の `ScopeConcealingAccessGate` 本体の SYSTEM_ADMIN 段は本件では変えていない（別戦役）。
 

@@ -350,7 +350,8 @@ class CallUnitExtractionTest(unittest.TestCase):
         for path in ("/api/v1/users/{userId}/seals",
                      "/api/v1/users/{userId}/stamps",
                      "/api/v1/me/ad-preferences",
-                     "/api/v1/teams/{teamId}/loyalty/operation-catalog",
+                     # /api/v1/teams/{teamId}/loyalty/operation-catalog は、範囲内画面から呼ぶ唯一の経路
+                     # （useLoyaltyStaffAccess の SYSTEM_ADMIN 救済分岐）を戦役 Z-A PR5 で撤去したため実リポジトリの検出例から外した。
                      "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}",
                      "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
             with self.subTest(path=path):

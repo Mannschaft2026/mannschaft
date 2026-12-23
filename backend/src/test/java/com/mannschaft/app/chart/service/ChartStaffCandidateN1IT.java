@@ -102,4 +102,57 @@ class ChartStaffCandidateN1IT extends AbstractMySqlIntegrationTest {
         System.out.printf("担当者候補 SQL: 1人=%d 21人=%d%n", small.totalSql(), large.totalSql());
         assertThat(large.totalSql()).as("候補者数に比例して SQL が増えない").isEqualTo(small.totalSql());
     }
+
+    /** チームに MEMBER 種別で在籍し、チームの MEMBER 向け権限グループで SERVE_AS_STAFF を持つ利用者（CMP-261216-1048）。 */
+    private Long staffMember(Long teamId, int groups) {
+        Long id = user("STAFF_MEMBER", UserEntity.UserStatus.ACTIVE);
+        MembershipTestHelper.insertMembership(em, id, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        for (int g = 0; g < groups; g++) {
+            MembershipTestHelper.assignPermissionGroup(em, id, teamId, null, "MEMBER", "SERVE_AS_STAFF");
+        }
+        return id;
+    }
+
+    /** 管理者・副管理者・権限を持つ MEMBER を混ぜて {@code size} 人の候補者を作る（先頭は ADMIN の操作者）。 */
+    private List<Long> mixedCandidates(Long teamId, int size) {
+        List<Long> ids = new ArrayList<>(List.of(staff(teamId, "ADMIN", UserEntity.UserStatus.ACTIVE)));
+        for (int i = 1; i < size; i++) {
+            ids.add(switch (i % 3) {
+                case 0 -> staff(teamId, "DEPUTY_ADMIN", UserEntity.UserStatus.ACTIVE);
+                case 1 -> staffMember(teamId, 1);
+                default -> staffMember(teamId, 2);
+            });
+        }
+        // 候補にならない人（権限を含まないグループの MEMBER・権限を持つ SUPPORTER・凍結中の権限を持つ MEMBER）
+        Long plainGroupMember = user("PLAIN", UserEntity.UserStatus.ACTIVE);
+        MembershipTestHelper.insertMembership(em, plainGroupMember, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.assignPermissionGroup(em, plainGroupMember, teamId, null, "MEMBER", "MANAGE_FILES");
+        Long supporter = user("SUPPORTER", UserEntity.UserStatus.ACTIVE);
+        MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        MembershipTestHelper.assignPermissionGroup(em, supporter, teamId, null, "MEMBER", "SERVE_AS_STAFF");
+        Long frozen = user("FROZEN", UserEntity.UserStatus.FROZEN);
+        MembershipTestHelper.insertMembership(em, frozen, ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        MembershipTestHelper.assignPermissionGroup(em, frozen, teamId, null, "MEMBER", "SERVE_AS_STAFF");
+        return ids;
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 AC1-4: 担当スタッフの権限を持つ MEMBER を混ぜた候補者 5 人と 20 人で、担当者候補 API の SQL 総数が同じ")
+    void sqlCountDoesNotGrowWithStaffPermissionMembers() {
+        Long smallTeam = team();
+        List<Long> smallExpected = mixedCandidates(smallTeam, 5);
+        Long largeTeam = team();
+        List<Long> largeExpected = mixedCandidates(largeTeam, 20);
+
+        facade.listStaffCandidates(smallTeam, smallExpected.get(0));
+        Measured small = measure(smallTeam, smallExpected.get(0));
+        Measured large = measure(largeTeam, largeExpected.get(0));
+
+        assertThat(small.candidates()).extracting(ChartStaffCandidateResponse::getUserId)
+                .containsExactlyElementsOf(smallExpected.stream().sorted().toList());
+        assertThat(large.candidates()).extracting(ChartStaffCandidateResponse::getUserId)
+                .containsExactlyElementsOf(largeExpected.stream().sorted().toList());
+        System.out.printf("担当者候補 SQL（権限を持つ MEMBER 混在）: 5人=%d 20人=%d%n", small.totalSql(), large.totalSql());
+        assertThat(large.totalSql()).as("候補者数に比例して SQL が増えない").isEqualTo(small.totalSql());
+    }
 }

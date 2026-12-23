@@ -662,9 +662,13 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
+        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
+            // 一覧も管理者の形にならず 403（CMP-260903-0701: ShiftSwapFacade の旧認可表の「200(全件)」を訂正した根拠）。
+            mockMvc.perform(get("/api/v1/shifts/swap-requests").param("teamId", teamAId.toString()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(

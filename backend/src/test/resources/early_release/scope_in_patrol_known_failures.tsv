@@ -6,9 +6,6 @@ GET	/api/v1/system-admin/affiliate-configs	FEATURE_GATE_001	A4	範囲内画面�
 GET	/api/v1/system-admin/billing/price-revisions	FEATURE_GATE_001	A3-2	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（billing）
 GET	/api/v1/committees/{committeeId}/members	FEATURE_GATE_001	A3-1	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（committee）
 GET	/api/v1/system-admin/template-wallpapers	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（family）
-GET	/api/v1/teams/{teamId}/loyalty/award-requests	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
-GET	/api/v1/teams/{teamId}/loyalty/award-requests/{requestId}	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
-GET	/api/v1/teams/{teamId}/loyalty/settings	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（loyalty）
 GET	/api/v1/system-admin/moderation/dashboard	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（moderation）
 GET	/api/v1/system-admin/moderation/settings	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（moderation）
 GET	/api/v1/system-admin/moderation/settings/history	FEATURE_GATE_001	A4	範囲内画面に残る範囲外機能への依存（陣 A4-6: 範囲外 API 依存の追加洗い出し分。A4-5 T1 の抽出是正で検出）（moderation）

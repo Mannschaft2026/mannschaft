@@ -5,7 +5,6 @@ import com.mannschaft.app.filesharing.dto.CreateTagRequest;
 import com.mannschaft.app.filesharing.dto.TagResponse;
 import com.mannschaft.app.filesharing.entity.SharedFileTagEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileTagRepository;
-import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileTagService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -39,8 +38,6 @@ class SharedFileTagServiceTest {
     @Mock
     private FileSharingMapper fileSharingMapper;
 
-    @Mock
-    private FolderScopeAccessGuard folderScopeAccessGuard;
 
     @InjectMocks
     private SharedFileTagService sharedFileTagService;
@@ -165,10 +162,10 @@ class SharedFileTagServiceTest {
         void タグ削除_正常_削除実行() {
             // Given
             SharedFileTagEntity entity = createTagEntity();
-            given(tagRepository.findById(TAG_ID)).willReturn(Optional.of(entity));
+            given(tagRepository.findByIdAndFileId(TAG_ID, FILE_ID)).willReturn(Optional.of(entity));
 
             // When
-            sharedFileTagService.removeTag(TAG_ID);
+            sharedFileTagService.removeTag(FILE_ID, TAG_ID);
 
             // Then
             verify(tagRepository).delete(entity);
@@ -178,10 +175,10 @@ class SharedFileTagServiceTest {
         @DisplayName("異常系: タグが存在しないでFILE_SHARING_008例外")
         void タグ削除_タグ不在_FILE_SHARING_008例外() {
             // Given
-            given(tagRepository.findById(TAG_ID)).willReturn(Optional.empty());
+            given(tagRepository.findByIdAndFileId(TAG_ID, FILE_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> sharedFileTagService.removeTag(TAG_ID))
+            assertThatThrownBy(() -> sharedFileTagService.removeTag(FILE_ID, TAG_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FILE_SHARING_008"));

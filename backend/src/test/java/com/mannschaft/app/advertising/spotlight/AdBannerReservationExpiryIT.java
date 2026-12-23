@@ -46,7 +46,7 @@ class AdBannerReservationExpiryIT extends AbstractSpotlightIT {
     @BeforeEach
     void setUp() {
         setUpCommon();
-        viewerId = insertUser("resv-viewer@example.com");
+        viewerId = insertAdultUser("resv-viewer@example.com");
         creatorId = insertUser("resv-owner@example.com");
         advOrgId = insertOrganization("F09193 予約広告主組織");
         advAccountId = insertAdvertiserAccount(advOrgId, "F09193 予約広告主");

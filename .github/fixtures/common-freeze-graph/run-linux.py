@@ -228,7 +228,7 @@ def main():
         gradle = shutil.which('gradle')
         require(gradle is not None, 'Gradle配布なし')
         version = execute([gradle, '--version'], ROOT, env, EVIDENCE / 'gradle-version', time.monotonic() + 20)
-        require(version['exit'] == 0 and re.search(r'^Gradle 8\.14\.4$', (EVIDENCE / 'gradle-version/stdout.log').read_text(), re.M), 'Gradle版不一致')
+        require(version['exit'] == 0 and re.search(r'^Gradle 9\.9\.4$', (EVIDENCE / 'gradle-version/stdout.log').read_text(), re.M), 'Gradle版不一致')
         java = execute([str(Path(env['JAVA_HOME']) / 'bin/java'), '-version'], ROOT, env, EVIDENCE / 'java-version', time.monotonic() + 10)
         require(java['exit'] == 0 and 'version "21' in (EVIDENCE / 'java-version/stderr.log').read_text(), 'Java21版不一致')
         projects.mkdir()

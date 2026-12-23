@@ -1,5 +1,5 @@
 {
-  "gradleVersion": "8.14.4",
+  "gradleVersion": "9.9.4",
   "javaMajor": 21,
   "fixtureSHA256": {
     "fixture.build.gradle": "602E4E14683FF3EA89CB53F2958532B3BDD44E5690051752930531234163737C",

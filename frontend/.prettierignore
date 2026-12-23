@@ -4,3 +4,5 @@ dist/
 node_modules/
 types/generated/
 scripts/fixtures/ranch-development-clips-export-manifest.json
+# 1ファイル1行の形式を番人（vue-no-hardcoded-japanese.spec.ts）が検査するため、整形で折り返させない
+tests/unit/i18n/vue-hardcoded-japanese-baseline.json

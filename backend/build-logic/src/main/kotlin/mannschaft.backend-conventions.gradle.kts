@@ -828,8 +828,10 @@ tasks.register("verifyShardCoverage") {
         "コンパイル済み.classファイルの生パスと全shardIndexへ直接適用し、4プロファイルで取りこぼし・重複・" +
         "ネスト分断が無いことを検証する"
     dependsOn(tasks.named("testClasses"))
+    // 実行時の Task.project 参照は非推奨（Gradle 10 でエラー）のため、プロパティは構成時に Provider として受け取る。
+    val shardTotalProperty = providers.gradleProperty("shard.total")
     doLast {
-        val total = (project.findProperty("shard.total") as String?)?.toIntOrNull() ?: 8
+        val total = shardTotalProperty.orNull?.toIntOrNull() ?: 8
         require(total > 1) { "shard.total は 2 以上を指定すること（現在: $total）" }
 
         // コンパイル済み .class ファイル全件の「生の相対パス」（posix "/" 区切り、".class" 付き）を集める。
