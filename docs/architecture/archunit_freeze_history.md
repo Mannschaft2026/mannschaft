@@ -1108,3 +1108,14 @@ CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マ�
 | D-3（f14374b1） | `UserBlockService.<init>` | auth（1）・chat（1）・contact（2） | 4 |
 
 付け替えは PR の検分でオーナーの裁可を得ること。裁可が無い場合は差し戻し、コンストラクタを変えない代替設計を軍議に諮る（監査済み例外の鍵が `FollowService.follow`・`UserBlockService.block` なので、両入口が直接ロック・ブロック判定へ届く必要がある）。D-1・D-1 API 境界・D-3T・UUID・`stored.rules` は変更していない。
+
+## 2026-12-22 CMP-261010-1128 サポーター承認の署名の付け替え（要オーナー裁可）
+
+CMP-261010-1128 PR-1（限定公開へのサポーター申請）。承認・一括承認が、Controller が取引の外で取ったスコープ絞りの申請者の投影（`ApplicantProjection`）を受け取るよう引数を 1 つ足した（陣立て書 §2.3。運営アカウントの判定に使った申請者と承認する申請者を同じにする）。到達する Repository は従来と同じ（`membershipService.join` 経由の `auth.repository.UserRepository`・`membership.repository.MembershipRepository`）で、D-3T の 4 行の署名だけを付け替えた。件数は変えず、新しい依存先・入口は 0、refreeze はしない。
+
+| ストア | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `SupporterService.approve(Long, String, Long)` | auth・membership の各 Repository（2） | 署名末尾に `ApplicantProjection` を追加 |
+| D-3T（296295dd） | `SupporterService.bulkApprove(BulkApproveRequest, String, Long)` | 同上（2） | 同上 |
+
+申請者の在籍の判定（一括でも 1 本）は membership の公開窓口 `MembershipService#findActiveRoleKinds`（値は `membership.dto.MembershipUserRoleKind` の record）で読み、Repository の射影 IF を supporter の取引から触らない。承認の共通手順（private）は membership に触れない手順 1〜4 だけに切り出し、入会は公開の 2 メソッドに置いた（クラス宣言の `@Transactional` で private メソッドも入口に数えられるため、共通手順が新しい入口の行を生まないようにした）。D-1・D-3・D-5・D-1 API 境界・UUID・`stored.rules` は変更していない。付け替えは PR の検分でオーナーの裁可を得ること。

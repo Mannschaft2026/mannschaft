@@ -56,6 +56,9 @@ import com.mannschaft.app.supporter.dto.SupporterSettingsResponse;
 import com.mannschaft.app.supporter.dto.UpdateSupporterSettingsRequest;
 import com.mannschaft.app.supporter.service.SupporterApplicationListFacade;
 import com.mannschaft.app.supporter.service.SupporterService;
+import com.mannschaft.app.supporter.service.ApplicantProjection;
+import com.mannschaft.app.supporter.dto.SupporterEntryResponse;
+import com.mannschaft.app.common.SupporterEntryAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -98,6 +101,8 @@ public class TeamController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    /** サポーター申請の入口の門（CMP-261010-1128。slug から入口資格までを固定の問い合わせで判定する）。 */
+    private final SupporterEntryAccessGate supporterEntryAccessGate;
     private final SupporterApplicationListFacade supporterApplicationListFacade;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（team / supporter の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
@@ -381,6 +386,26 @@ public class TeamController {
     // フォロー（SUPPORTER）
     // ========================================
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーターは範囲外（CMP-261010-1128 の入口もメソッド単位で閉じる）
+    @GetMapping("/{slug}/supporter-entry")
+    @Operation(summary = "チームサポーター申請の入口（CMP-261010-1128）",
+            description = "チームを閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC のチームなら名前と本人の申請状態だけを返す。"
+                    + "資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず"
+                    + "不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で"
+                    + "1 時間 30 回まで（超過は 429）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "入口資格あり")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            description = "入口資格なし（不在の slug と同一の応答）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "申請・入口の回数の上限超過")
+    public ResponseEntity<ApiResponse<SupporterEntryResponse>> getSupporterEntry(@PathVariable String slug) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        // slug の解決から入口資格の判定までを門の固定の問い合わせ 1 本で行う（Controller で slug を解決しない。G3）
+        SupporterEntryAccessGate.SupporterEntryTarget target =
+                supporterEntryAccessGate.requireEntry(SCOPE_TYPE, slug, userId);
+        String followStatus = supporterService.getFollowStatus(userId, SCOPE_TYPE, target.scopeId()).getData().status();
+        return ResponseEntity.ok(ApiResponse.of(new SupporterEntryResponse(SCOPE_TYPE, target.name(), followStatus)));
+    }
+
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @PostMapping("/{slug}/follow")
     @Operation(summary = "チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
@@ -392,11 +417,14 @@ public class TeamController {
     public ResponseEntity<ApiResponse<FollowStatusResponse>> followTeam(@PathVariable String slug) {
         Long id = teamService.resolveTeamId(slug);
         Long userId = SecurityUtils.getCurrentUserId();
-        // F00 正準: サポーター自己登録は「当該チームを閲覧できる利用者」に限る。
-        // 兄弟 EP getTeam / getMembers と同じ visibility ラダーへ委譲し、独自述語を作らない。
-        contentVisibilityChecker.assertCanView(ReferenceType.TEAM, id, userId);
-        // 運営者が受け入れを無効化しているチームへの自己登録は拒否する。
-        teamService.assertSupporterEnabled(id);
+        // F00 正準: サポーター自己登録は「当該チームを閲覧できる利用者」、または CMP-261010-1128 の入口資格（受け入れ ON の
+        // 限定公開）のある利用者に限る。閲覧の判定は兄弟 EP と同じ visibility ラダーへ委譲し、どちらでもなければ従来どおり 403。
+        // 入口資格での申請は受け入れ ON を門が確かめ済み。ブロック・公開範囲の最終判定は Service の関所がロックして読んだ値で行う。
+        if (supporterEntryAccessGate.requireViewerOrEntryEligible(SCOPE_TYPE, id, userId)
+                == SupporterEntryAccessGate.ApplicantAccess.VIEWER) {
+            // 運営者が受け入れを無効化しているチームへの閲覧者の自己登録は拒否する（従来どおり MEMBERSHIP_SUPPORTER_DISABLED）。
+            teamService.assertSupporterEnabled(id);
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(PlatformAccountAffiliationPolicy.callJudged(
                         platformAccountAffiliationPolicy.judge(List.of(userId)),
@@ -483,9 +511,12 @@ public class TeamController {
             @PathVariable String slug, @PathVariable Long applicationId) {
         Long id = teamService.resolveTeamId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261010-1128 §2.3: スコープで絞った (applicationId, userId) の投影を取引の外で 1 回だけ取り、その申請者で運営アカウントを
+        // 判定し、同じ投影を承認へ渡す（判定した申請者と処理する申請者を構成上一致させる）。
+        ApplicantProjection projection = supporterService.findApplicantProjection(List.of(applicationId), SCOPE_TYPE, id);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
-                () -> supporterService.approve(applicationId, SCOPE_TYPE, id));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.approve(applicationId, SCOPE_TYPE, id, projection));
         return ResponseEntity.noContent().build();
     }
 
@@ -509,10 +540,12 @@ public class TeamController {
             @PathVariable String slug, @Valid @RequestBody BulkApproveRequest request) {
         Long id = teamService.resolveTeamId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261010-1128 §2.3: 個別承認と同じく、投影を 1 回だけ取り、判定と処理に同じ投影を使う。
+        ApplicantProjection projection = supporterService.findApplicantProjection(
+                request.getApplicationIds(), SCOPE_TYPE, id);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(
-                        supporterService.findApplicantUserIds(request.getApplicationIds())),
-                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id, projection));
         return ResponseEntity.noContent().build();
     }
 

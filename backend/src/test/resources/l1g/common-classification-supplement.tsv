@@ -59,3 +59,8 @@ com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowCon
 com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
 # CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
 com.mannschaft.app.common.util.SlugAllocator	kernel
+# CMP-261010-1128: 限定公開へのサポーター申請。自己登録の関所の判定結果（変換は SupporterService#follow）と、入口 API・申請の事前検査の門（slug から資格を固定の問い合わせで判定し、資格なしは不在と同じ例外）。いずれもチーム・組織の業務状態を返す。
+com.mannschaft.app.common.MembersOnlyTeamEntryGuard$SelfRegistrationDecision	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate$ApplicantAccess	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate$SupporterEntryTarget	業務返却

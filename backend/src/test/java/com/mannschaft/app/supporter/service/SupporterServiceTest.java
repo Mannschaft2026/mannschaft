@@ -87,6 +87,16 @@ class SupporterServiceTest {
     @InjectMocks
     private SupporterService service;
 
+    /**
+     * CMP-261010-1128: 自己登録の関所は判定結果（enum）を返す。既定は PUBLIC × ON の許可（従来の「関所が何もしない」モックに相当）。
+     * 個別の試験は given(...) で上書きする。
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void allowSelfRegistrationByDefault() {
+        org.mockito.Mockito.lenient().when(membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(any(), any(), any()))
+                .thenReturn(MembersOnlyTeamEntryGuard.SelfRegistrationDecision.ALLOW_PUBLIC);
+    }
+
 
     // ============================================================
     // follow()
@@ -168,9 +178,9 @@ class SupporterServiceTest {
         void selfRegistrationGuardRejects_noWrites() {
             given(membershipRepository.existsActiveByUserAndScope(10L, ScopeType.ORGANIZATION, 20L))
                     .willReturn(false);
-            org.mockito.BDDMockito.willThrow(new BusinessException(
-                            com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001))
-                    .given(membersOnlyTeamEntryGuard).lockUsersThenAssertSelfRegistrationAllowed("ORGANIZATION", 20L, 10L);
+            // CMP-261010-1128: 関所は例外を投げず判定結果を返す（限定公開 × OFF の拒否 → follow が 403 VISIBILITY_001 に変換）
+            given(membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed("ORGANIZATION", 20L, 10L))
+                    .willReturn(MembersOnlyTeamEntryGuard.SelfRegistrationDecision.DISABLED_RESTRICTED);
 
             assertThatThrownBy(() -> judged(general(10L), () -> service.follow(10L, "ORGANIZATION", 20L)))
                     .isInstanceOf(BusinessException.class)
@@ -394,12 +404,10 @@ class SupporterServiceTest {
         void normalApprove() {
             SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app, "id", 1L);
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
-            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
-                    .willReturn(Optional.of(app));
+            stubLockRead(List.of(1L), "TEAM", 20L, app);
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
-            service.approve(1L, "TEAM", 20L);
+            run(general(10L), () -> service.approve(1L, "TEAM", 20L, ApplicantProjection.of(java.util.Map.of(1L, 10L))));
 
             assertThat(app.getStatus()).isEqualTo(SupporterApplicationStatus.APPROVED);
 
@@ -445,11 +453,9 @@ class SupporterServiceTest {
         void ロック順はusersからteams() {
             SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app, "id", 1L);
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
-            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
-                    .willReturn(Optional.of(app));
+            stubLockRead(List.of(1L), "TEAM", 20L, app);
 
-            service.approve(1L, "TEAM", 20L);
+            run(general(10L), () -> service.approve(1L, "TEAM", 20L, ApplicantProjection.of(java.util.Map.of(1L, 10L))));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
             order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 10L);
@@ -477,11 +483,10 @@ class SupporterServiceTest {
         void 組織は判定しない() {
             SupporterApplicationEntity app = pendingApp(10L, "ORGANIZATION", 30L);
             ReflectionTestUtils.setField(app, "id", 1L);
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
-            given(applicationRepository.findByIdAndScopeTypeAndScopeId(1L, app.getScopeType(), app.getScopeId()))
-                    .willReturn(Optional.of(app));
+            stubLockRead(List.of(1L), "ORGANIZATION", 30L, app);
 
-            service.approve(1L, "ORGANIZATION", 30L);
+            run(general(10L), () -> service.approve(1L, "ORGANIZATION", 30L,
+                    ApplicantProjection.of(java.util.Map.of(1L, 10L))));
 
             verify(membersOnlyTeamEntryGuard, never()).lockUsersThenAssertSupporterEntryAllowed(any(), any(Long[].class));
         }
@@ -503,15 +508,14 @@ class SupporterServiceTest {
             ReflectionTestUtils.setField(app1, "id", 1L);
             ReflectionTestUtils.setField(app2, "id", 2L);
 
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
-            given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
-            given(applicationRepository.findAllByIdInAndScopeTypeAndScopeId(List.of(1L, 2L), "TEAM", 20L)).willReturn(List.of(app1, app2));
+            stubLockRead(List.of(1L, 2L), "TEAM", 20L, app1, app2);
             given(membershipService.join(any(MembershipCreateRequest.class))).willReturn(null);
 
             BulkApproveRequest req = new BulkApproveRequest();
             ReflectionTestUtils.setField(req, "applicationIds", List.of(1L, 2L));
 
-            service.bulkApprove(req, "TEAM", 20L);
+            run(general(10L, 11L), () -> service.bulkApprove(req, "TEAM", 20L,
+                    ApplicantProjection.of(java.util.Map.of(1L, 10L, 2L, 11L))));
 
             verify(membersOnlyTeamEntryGuard, org.mockito.Mockito.times(1)).lockUsersThenAssertSupporterEntryAllowed(20L, 10L, 11L);
             ArgumentCaptor<MembershipCreateRequest> captor =
@@ -560,14 +564,13 @@ class SupporterServiceTest {
             SupporterApplicationEntity app2 = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app1, "id", 1L);
             ReflectionTestUtils.setField(app2, "id", 2L);
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app1));
-            given(applicationRepository.findById(2L)).willReturn(Optional.of(app2));
-            given(applicationRepository.findAllByIdInAndScopeTypeAndScopeId(List.of(1L, 2L), "TEAM", 20L)).willReturn(List.of(app1, app2));
+            stubLockRead(List.of(1L, 2L), "TEAM", 20L, app1, app2);
 
             BulkApproveRequest req = new BulkApproveRequest();
             ReflectionTestUtils.setField(req, "applicationIds", List.of(1L, 2L));
 
-            service.bulkApprove(req, "TEAM", 20L);
+            run(general(10L, 11L), () -> service.bulkApprove(req, "TEAM", 20L,
+                    ApplicantProjection.of(java.util.Map.of(1L, 11L, 2L, 10L))));
 
             org.mockito.InOrder order = org.mockito.Mockito.inOrder(membersOnlyTeamEntryGuard, membershipService);
             order.verify(membersOnlyTeamEntryGuard).lockUsersThenAssertSupporterEntryAllowed(20L, 11L, 10L);
@@ -602,9 +605,15 @@ class SupporterServiceTest {
         void normalReject() {
             SupporterApplicationEntity app = pendingApp(10L, "TEAM", 20L);
             ReflectionTestUtils.setField(app, "id", 1L);
-            given(applicationRepository.findById(1L)).willReturn(Optional.of(app));
+            given(applicationRepository.findApplicantsByIdInAndScope(List.of(1L), "TEAM", 20L))
+                    .willReturn(List.of(applicantView(1L, 10L)));
+            stubLockRead(List.of(1L), "TEAM", 20L, app);
 
             service.reject(1L, "TEAM", 20L);
+
+            // CMP-261010-1128: 却下は申請者の users 行だけをロックし、メンバー限定の承認拒否（チーム行の判定）はかけない
+            verify(membersOnlyTeamEntryGuard).lockUsersInIdOrder(10L);
+            verify(membersOnlyTeamEntryGuard, never()).lockUsersThenAssertSupporterEntryAllowed(any(), any(Long[].class));
 
             assertThat(app.getStatus()).isEqualTo(SupporterApplicationStatus.REJECTED);
             verify(membershipService, never()).join(any());
@@ -631,6 +640,26 @@ class SupporterServiceTest {
         verify(membersOnlyTeamEntryGuard, never()).lockUsersInIdOrder(any(Long[].class));
         verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         verify(membersOnlyTeamEntryGuard, never()).lockAndCheckMembersOnly(any());
+    }
+
+    /** CMP-261010-1128: 申請行のロック読み（IN の 1 本）が返す行を置く。 */
+    private void stubLockRead(List<Long> ids, String scopeType, Long scopeId, SupporterApplicationEntity... apps) {
+        given(applicationRepository.lockAllByIdInAndScope(ids, scopeType, scopeId)).willReturn(List.of(apps));
+    }
+
+    /** CMP-261010-1128: 申請の {@code (id, userId)} の投影の 1 行。 */
+    private static com.mannschaft.app.supporter.repository.SupporterApplicantView applicantView(Long id, Long userId) {
+        return new com.mannschaft.app.supporter.repository.SupporterApplicantView() {
+            @Override
+            public Long getId() {
+                return id;
+            }
+
+            @Override
+            public Long getUserId() {
+                return userId;
+            }
+        };
     }
 
     private static SupporterSettingsEntity settingsEntity(boolean autoApprove) {
