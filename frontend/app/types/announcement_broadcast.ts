@@ -130,12 +130,6 @@ export interface BroadcastResponse {
   createdAt: string
 }
 
-/** 範囲テンプレートの作成者情報 */
-export interface TemplateCreatedBy {
-  id: number
-  displayName: string
-}
-
 /** 範囲テンプレートアイテム（GET レスポンス） */
 export interface AnnouncementTemplate {
   id: number
@@ -147,7 +141,8 @@ export interface AnnouncementTemplate {
   includeUnassigned?: boolean
   preferredChannel: BroadcastChannel | null
   isDefault: boolean
-  createdBy: TemplateCreatedBy | null
+  /** 作成者のユーザー ID。作成者が退会者の場合は null */
+  createdBy: number | null
   createdAt: string
 }
 

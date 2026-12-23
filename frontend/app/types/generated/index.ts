@@ -52464,8 +52464,11 @@ export interface components {
         AuthorDto: {
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            id?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             */
+            id: number | null;
         };
         BulletinThreadResponse: {
             /** Format: uuid */
@@ -55961,8 +55964,11 @@ export interface components {
         TemplateResponseDto: {
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者の場合は null
+             */
+            createdBy: number | null;
             /** Format: int64 */
             id?: number;
             includeUnassigned?: boolean;
@@ -66464,8 +66470,11 @@ export interface components {
         };
         AnnouncementFeedItemDto: {
             accessState: string;
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 作者のユーザー ID。作者が退会者の場合は null
+             */
+            authorId: number | null;
             contentPreviewAvailable: boolean;
             createdAt?: string;
             excerptCache: string;
