@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -53,17 +54,19 @@ public class TemplateService {
             return new ArrayList<>();
         }
         Map<Long, List<TemplateModuleEntity>> modulesByTemplate = templateModuleRepository
-                .findByTemplateIdIn(templates.stream().map(TeamTemplateEntity::getId).toList()).stream()
+                .findByTemplateIdIn(templates.stream().map(TeamTemplateEntity::getId)
+                        .collect(Collectors.toCollection(ArrayList::new))).stream()
                 .collect(Collectors.groupingBy(TemplateModuleEntity::getTemplateId));
         Map<Long, ModuleDefinitionEntity> definitions = definitionsOf(
-                modulesByTemplate.values().stream().flatMap(List::stream).toList());
+                modulesByTemplate.values().stream().flatMap(List::stream)
+                        .collect(Collectors.toCollection(ArrayList::new)));
         return templates.stream()
                 .map(template -> new TemplateCatalogEntry(
                         template.getId(),
                         template.getName(),
                         template.getSlug(),
                         template.getCategory(),
-                        modulesByTemplate.getOrDefault(template.getId(), List.of()).stream()
+                        modulesByTemplate.getOrDefault(template.getId(), new ArrayList<>()).stream()
                                 .map(tm -> definitions.get(tm.getModuleId()))
                                 .filter(m -> m != null)
                                 .map(ModuleDefinitionEntity::getSlug)
@@ -112,9 +115,11 @@ public class TemplateService {
 
     /** 構成の行が指すモジュール定義を 1 回で読む（モジュールごとの {@code findById} をしない）。 */
     private Map<Long, ModuleDefinitionEntity> definitionsOf(List<TemplateModuleEntity> templateModules) {
-        List<Long> moduleIds = templateModules.stream().map(TemplateModuleEntity::getModuleId).distinct().toList();
+        // issue #2544: キャッシュ値を組む経路の中なので、不変コレクション（toList・List.of・Map.of）を作らない（番人の判定は経路全体）。
+        List<Long> moduleIds = templateModules.stream().map(TemplateModuleEntity::getModuleId).distinct()
+                .collect(Collectors.toCollection(ArrayList::new));
         if (moduleIds.isEmpty()) {
-            return Map.of();
+            return new HashMap<>();
         }
         return moduleDefinitionRepository.findAllById(moduleIds).stream()
                 .collect(Collectors.toMap(ModuleDefinitionEntity::getId, Function.identity()));
