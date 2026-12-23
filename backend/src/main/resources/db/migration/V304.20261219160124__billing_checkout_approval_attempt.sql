@@ -5,7 +5,7 @@ CREATE TABLE billing_checkout_approval_attempts (
     quote_id BINARY(16) NOT NULL,
     approval_id BINARY(16) NOT NULL,
     contract_id BINARY(16) NOT NULL,
-    actor_id BIGINT NOT NULL,
+    actor_id BIGINT UNSIGNED NOT NULL,
     session_hash CHAR(64) NOT NULL,
     quote_snapshot JSON NOT NULL,
     stripe_customer_ref VARCHAR(255) NOT NULL,

@@ -7,6 +7,7 @@ import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.api.dto.BillingQuoteResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +21,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +60,10 @@ class BillingCheckoutControllerAuthorizationTest {
     private static final UUID QUOTE_ID = UUID.fromString("01999d74-5130-7000-8000-000000000020");
     private static final String QUOTE_BODY =
             "{\"scopeKind\":\"TEAM\",\"scopeId\":91,\"productKind\":\"PLAN\",\"productKey\":\"PRO\"}";
-    private static final String CHECKOUT_BODY = "{\"quoteId\":\"" + QUOTE_ID + "\"}";
+    private static final String TOKEN_ID = "checkout-authorization-test";
+    private static final UUID APPROVAL_ID = UUID.fromString("01999d74-5130-7000-8000-000000000022");
+    private static final String CHECKOUT_BODY =
+            "{\"quoteId\":\"" + QUOTE_ID + "\",\"approvalId\":\"" + APPROVAL_ID + "\"}";
 
     @Autowired
     private MockMvc mockMvc;
@@ -127,7 +131,7 @@ class BillingCheckoutControllerAuthorizationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isForbidden());
 
-        verify(checkoutApplicationService, never()).create(anyLong(), any(), any());
+        verify(checkoutApplicationService, never()).validateBeforeCheckout(anyLong(), any());
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -152,10 +156,11 @@ class BillingCheckoutControllerAuthorizationTest {
     void createCheckoutSession_scope権限なし_403() throws Exception {
         authenticate("100", "ROLE_USER");
         willThrow(new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN))
-                .given(checkoutApplicationService).create(eq(100L), any(), eq("checkout-forbidden"));
+                .given(checkoutApplicationService).validateBeforeCheckout(100L, QUOTE_ID);
 
         mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
                         .header("Idempotency-Key", "checkout-forbidden")
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isForbidden());
     }
@@ -179,20 +184,17 @@ class BillingCheckoutControllerAuthorizationTest {
     }
 
     @Test
-    @DisplayName("Checkout 作成: 認証済みはメソッドに到達し 201・actor は認証主体から解決される")
-    void createCheckoutSession_認証済み_201() throws Exception {
+    @DisplayName("Checkout 作成: 現セッションの承認を検証し、未照合の起票を停止する")
+    void createCheckoutSession_現セッションの承認を照合する() throws Exception {
         authenticate("100", "ROLE_USER");
-        given(checkoutApplicationService.create(eq(100L), any(), eq("checkout-ok")))
-                .willReturn(new BillingCheckoutApplicationService.CheckoutSessionResponse(
-                        "https://checkout.stripe.test/c/cs_test_1",
-                        Instant.parse("2028-02-11T02:59:00Z")));
 
         mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
                         .header("Idempotency-Key", "checkout-ok")
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
-                .andExpect(status().isCreated());
+                .andExpect(status().isBadGateway());
 
-        verify(checkoutApplicationService).create(eq(100L), any(), eq("checkout-ok"));
+        verify(checkoutApplicationService).validateBeforeCheckout(100L, QUOTE_ID);
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -208,7 +210,7 @@ class BillingCheckoutControllerAuthorizationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isBadRequest());
 
-        verify(checkoutApplicationService, never()).create(anyLong(), any(), any());
+        verify(checkoutApplicationService, never()).validateBeforeCheckout(anyLong(), any());
     }
 
     private BillingQuoteResponse quoteResponse() {
@@ -235,7 +237,13 @@ class BillingCheckoutControllerAuthorizationTest {
     private void authenticate(String userId, String... roles) {
         List<SimpleGrantedAuthority> auths = Arrays.stream(roles)
                 .map(SimpleGrantedAuthority::new).toList();
-        Authentication auth = new UsernamePasswordAuthenticationToken(userId, null, auths);
+        var auth = new UsernamePasswordAuthenticationToken(userId, null, auths);
+        auth.setDetails(Map.of("jti", TOKEN_ID));
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
+
+    private VerifiedAccessToken verifiedToken() {
+        return new VerifiedAccessToken(100L, TOKEN_ID, 2_000_000_000L);
+    }
+
 }
