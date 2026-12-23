@@ -24,7 +24,7 @@ dayjs.extend(timezone)
 
 const api = vi.hoisted(() => ({
   presenceStatus: vi.fn(), presenceHistory: vi.fn(), presenceStats: vi.fn(), goingOut: vi.fn(), goHome: vi.fn(),
-  toss: vi.fn(), coinHistory: vi.fn(), share: vi.fn(),
+  create: vi.fn(), toss: vi.fn(), coinHistory: vi.fn(), share: vi.fn(),
   anniversaries: vi.fn(), upcoming: vi.fn(), deleteAnniversary: vi.fn(),
   duties: vi.fn(), todayDuties: vi.fn(), deleteDuty: vi.fn(),
   lists: vi.fn(), items: vi.fn(), createItem: vi.fn(), checkItem: vi.fn(), deleteItem: vi.fn(), deleteChecked: vi.fn(), deleteList: vi.fn(),
@@ -41,10 +41,10 @@ mockNuxtImport('usePresenceApi', () => () => ({
   getStatus: api.presenceStatus, getHistory: api.presenceHistory, getStats: api.presenceStats, goingOut: api.goingOut, goHome: api.goHome,
 }))
 mockNuxtImport('useCoinTossApi', () => () => ({ toss: api.toss, getHistory: api.coinHistory, shareToChat: api.share }))
-mockNuxtImport('useAnniversaryApi', () => () => ({ listAnniversaries: api.anniversaries, getUpcoming: api.upcoming, deleteAnniversary: api.deleteAnniversary }))
-mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, deleteDuty: api.deleteDuty }))
+mockNuxtImport('useAnniversaryApi', () => () => ({ listAnniversaries: api.anniversaries, getUpcoming: api.upcoming, createAnniversary: api.create, deleteAnniversary: api.deleteAnniversary }))
+mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, createDuty: api.create, deleteDuty: api.deleteDuty }))
 mockNuxtImport('useShoppingListApi', () => () => ({
-  listShoppingLists: api.lists, listItems: api.items, createItem: api.createItem, checkItem: api.checkItem,
+  createShoppingList: api.create, listShoppingLists: api.lists, listItems: api.items, createItem: api.createItem, checkItem: api.checkItem,
   deleteItem: api.deleteItem, deleteCheckedItems: api.deleteChecked, deleteShoppingList: api.deleteList,
 }))
 
@@ -63,8 +63,8 @@ function text(locale: Locale, key: string, values: Record<string, string | numbe
   return Object.entries(values).reduce((s, [name, value]) => s.replace(`{${name}}`, String(value)), found)
 }
 
-const passthrough = defineComponent({
-  inheritAttrs: false,
+const passthrough = (name: string) => defineComponent({
+  name, inheritAttrs: false, emits: ['update:modelValue'],
   setup: (_, { attrs, slots }) => () => h('div', {
     ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'value', 'icon'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
     ...(Array.isArray(attrs.options) ? { 'data-options': JSON.stringify(attrs.options) } : {}),
@@ -80,7 +80,7 @@ const modelStub = (name: string, attr: string) => defineComponent({
 async function render(component: Parameters<typeof mount>[0], locale: Locale) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
   const names = ['PageHeader', 'SectionCard', 'Button', 'Select', 'Column', 'Dialog', 'InputText', 'InputNumber', 'Checkbox', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'Tag', 'DataTable', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound']
-  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button') }
+  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough(n)])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button') }
   const wrapper = mount(component, { global: { plugins: [i18n], stubs } })
   await flushPromises()
   return { wrapper, i18n }
@@ -101,6 +101,15 @@ function expectTexts(wrapper: Wrapper, locale: Locale, keys: string[]) {
 const tags = (wrapper: Wrapper) => wrapper.findAll('[data-value]').map(e => e.attributes('data-value'))
 const clickIcon = async (wrapper: Wrapper, icon: string) => {
   await wrapper.find(`[data-icon="pi ${icon}"]`).trigger('click')
+  await flushPromises()
+}
+
+const buttonLabel = (wrapper: Wrapper, icon: string) => wrapper.find(`[data-icon="pi ${icon}"]`).attributes('data-label')
+/** ラベルと、その入力欄の入力例の組（画面の並び順）。隣の欄との取り違えを検出する。 */
+const fields = (wrapper: Wrapper) => wrapper.findAll('label').map(l => [l.text(), l.element.parentElement?.querySelector('[data-placeholder]')?.getAttribute('data-placeholder') ?? null])
+const common = (locale: Locale, key: string) => ((messages[locale].button as Tree)[key] as string)
+const footer = async (wrapper: Wrapper, label: string) => {
+  await wrapper.findAll(`[data-label="${label}"]`).at(-1)!.trigger('click')
   await flushPromises()
 }
 
@@ -153,6 +162,75 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
     const numbers = wrapper.findAll('p.text-2xl').map(p => `${p.element.previousElementSibling?.textContent}=${p.text()}`)
     expect(numbers).toEqual([['total', 11], ['going_out', 6], ['home', 5], ['overdue', 2]].map(([k, v]) => `${text(locale, `presence.stats.${k}`)}=${v}`))
     expectTexts(wrapper, locale, ['by_member', 'user_id', 'going_out_count', 'home_count', 'overdue_count'].map(k => `presence.stats.${k}`))
+  })
+
+  it('ボタンと入力欄の並び（取り違えの検出）', async () => {
+    const f = (g: string, ...keys: (string | [string, string])[]) => keys.map(k => typeof k === 'string' ? [text(locale, `${g}.${k}`), null] : k.map(x => text(locale, `${g}.${x}`)))
+    const presence = (await render(Presence, locale)).wrapper
+    expect(buttonLabel(presence, 'pi-sign-out')).toBe(text(locale, 'presence.go_out'))
+    expect(buttonLabel(presence, 'pi-home')).toBe(text(locale, 'presence.go_home'))
+    expect(fields(presence)).toEqual(f('presence.form', ['destination', 'destination_placeholder'], 'expected_return', ['message', 'message_placeholder']))
+    presence.findComponent({ name: 'Tabs' }).vm.$emit('update:value', 2)
+    await flushPromises()
+    expect(presence.findAll('[data-header]').map(e => e.attributes('data-header')).slice(0, 4)).toEqual(['user_id', 'going_out_count', 'home_count', 'overdue_count'].map(k => text(locale, `presence.stats.${k}`)))
+    const coin = (await render(CoinToss, locale)).wrapper
+    expect(buttonLabel(coin, 'pi-history')).toBe(text(locale, 'coin_toss.history'))
+    expect(fields(coin)).toEqual(f('coin_toss', 'mode_label', ['question', 'question_placeholder']))
+    const anniversaries = (await render(Anniversaries, locale)).wrapper
+    expect(fields(anniversaries)).toEqual(f('anniversary.form', ['name', 'name_placeholder'], 'date', 'repeat', 'notify_days'))
+    const duties = (await render(Duties, locale)).wrapper
+    expect(fields(duties)).toEqual(f('duty.form', ['name', 'name_placeholder'], 'rotation_type', 'start_date', 'icon', 'enabled'))
+    const shopping = (await render(ShoppingLists, locale)).wrapper
+    expect(fields(shopping)).toEqual(f('shopping.form', ['name', 'name_placeholder'], 'save_as_template'))
+    for (const page of [anniversaries, duties, shopping]) {
+      const labels = () => page.findAll('[data-label]').map(e => e.attributes('data-label')).slice(-2)
+      expect(labels()).toEqual([common(locale, 'cancel'), common(locale, 'create')])
+      await clickIcon(page, 'pi-pencil')
+      expect(labels()).toEqual([common(locale, 'cancel'), common(locale, 'update')])
+    }
+  })
+
+  it('保存・共有・品物の操作の失敗と、空の表示', async () => {
+    for (const fn of [api.create, api.share, api.createItem, api.checkItem, api.deleteItem, api.deleteList]) fn.mockRejectedValue(new Error('x'))
+    const last = () => showError.mock.lastCall?.[0]
+    for (const page of [Anniversaries, Duties, ShoppingLists]) {
+      showError.mockClear()
+      await footer((await render(page, locale)).wrapper, common(locale, 'create'))
+      expect(last()).toBe(text(locale, 'common.save_failed'))
+    }
+    const { wrapper } = await render(ShoppingLists, locale)
+    wrapper.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'I')
+    await wrapper.findAll('[data-icon="pi pi-plus"]')[1]!.trigger('click')
+    await flushPromises()
+    expect(last()).toBe(text(locale, 'shopping.item_add_failed'))
+    wrapper.findComponent({ name: 'Checkbox' }).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(last()).toBe(text(locale, 'common.update_failed'))
+    await clickIcon(wrapper, 'pi-times')
+    expect(last()).toBe(text(locale, 'common.delete_failed'))
+    await clickIcon(wrapper, 'pi-trash')
+    expect(confirmMock).toHaveBeenLastCalledWith(text(locale, 'common.delete_confirm', { name: 'N' }))
+    api.lists.mockResolvedValue({ data: [] })
+    expectTexts((await render(ShoppingLists, locale)).wrapper, locale, ['shopping.select_prompt'])
+
+    api.presenceStatus.mockResolvedValue({ data: [] })
+    api.presenceHistory.mockResolvedValue({ data: [] })
+    api.coinHistory.mockResolvedValue({ data: [] })
+    const presence = (await render(Presence, locale)).wrapper
+    expectTexts(presence, locale, ['presence.empty', 'common.history_empty'])
+    const coin = (await render(CoinToss, locale)).wrapper
+    expectTexts(coin, locale, ['common.history_empty'])
+    vi.useFakeTimers()
+    try {
+      await coin.find(`[data-label="${text(locale, 'coin_toss.action.COIN')}"]`).trigger('click')
+      await vi.advanceTimersByTimeAsync(1100)
+      await coin.find('[data-icon="pi pi-share-alt"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(10)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+    expect(last()).toBe(text(locale, 'coin_toss.share_failed'))
   })
 
   it('在席: 失敗の通知', async () => {
@@ -270,6 +348,15 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
     expect(showError).toHaveBeenLastCalledWith(text(locale, 'shopping.items_load_failed'))
     expectTexts(wrapper, locale, ['shopping.items_empty'])
   })
+})
+
+it('日本語の文言は直書きだったときのまま', () => {
+  const expected = {
+    'presence.go_out': '外出する', 'presence.go_home': '帰宅する', 'presence.stats.overdue': '超過',
+    'coin_toss.side.heads': '表', 'coin_toss.side.tails': '裏', 'coin_toss.action.COIN': 'トス！', 'coin_toss.action.DICE': '振る！', 'coin_toss.action.CUSTOM': '決定！',
+    'anniversary.days_left': 'あと{count}日', 'anniversary.notify_before': '{count}日前に通知', 'duty.title': '当番管理', 'shopping.title': '買い物リスト',
+  }
+  for (const [key, value] of Object.entries(expected)) expect(text('ja', key), key).toBe(value)
 })
 
 it('表示中に言語を変えると選択肢も変わる', async () => {

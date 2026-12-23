@@ -12,8 +12,8 @@
       "title": "Anwesenheit",
       "load_failed": "Anwesenheitsdaten konnten nicht geladen werden",
       "stats_load_failed": "Statistiken konnten nicht geladen werden",
-      "going_out_failed": "Weggehen konnte nicht eingetragen werden",
-      "home_failed": "Rückkehr konnte nicht eingetragen werden",
+      "going_out_failed": "Eintrag „Weggehen“ fehlgeschlagen",
+      "home_failed": "Eintrag „Rückkehr“ fehlgeschlagen",
       "status": {
         "HOME": "Zu Hause",
         "GOING_OUT": "Unterwegs",
@@ -37,9 +37,9 @@
         "overdue": "Überfällig",
         "by_member": "Statistik nach Mitglied",
         "user_id": "Benutzer-ID",
-        "going_out_count": "Anzahl Weggänge",
-        "home_count": "Anzahl Rückkehren",
-        "overdue_count": "Anzahl Überschreitungen",
+        "going_out_count": "Wie oft weggegangen",
+        "home_count": "Wie oft zurückgekehrt",
+        "overdue_count": "Wie oft überfällig",
         "loading": "Statistiken werden geladen..."
       },
       "form": {
@@ -57,7 +57,7 @@
       "mode": {
         "COIN": "Münze",
         "DICE": "Würfel",
-        "CUSTOM": "Eigene Auswahl"
+        "CUSTOM": "Eigene"
       },
       "action": {
         "COIN": "Werfen!",
