@@ -7,6 +7,7 @@ import com.mannschaft.app.advertising.campaign.enums.AdSegmentType;
 import com.mannschaft.app.advertising.campaign.enums.EstimatedReachRange;
 import com.mannschaft.app.advertising.campaign.repository.AdAudienceSegmentRepository;
 import com.mannschaft.app.advertising.campaign.service.evaluator.AdSegmentEvaluator;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
 import com.mannschaft.app.advertising.campaign.service.evaluator.UnsupportedSegmentException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,13 +46,20 @@ class AdAudienceResolverTest {
     /** evaluator は List で注入する。テストでは inline で組み立てる。 */
     private final List<AdSegmentEvaluator> evaluators = new ArrayList<>();
 
+    /** 年齢判定の窓口。本テストはセグメント演算を見るので、既定は全員成人（入力をそのまま返す）。 */
+    @Mock
+    private AdAgeEligibilityService adAgeEligibilityService;
+
     private AdAudienceResolver resolver;
 
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
         // List<AdSegmentEvaluator> は @Mock の自動注入対象外なので、手動でインスタンス化する
         evaluators.clear();
-        resolver = new AdAudienceResolver(segmentRepository, evaluators);
+        resolver = new AdAudienceResolver(segmentRepository, evaluators, adAgeEligibilityService);
+        org.mockito.Mockito.lenient()
+                .when(adAgeEligibilityService.filterEligible(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> new HashSet<>(inv.<java.util.Collection<Long>>getArgument(0)));
     }
 
     // ------------------------------------------------------------------
@@ -168,22 +176,22 @@ class AdAudienceResolverTest {
     }
 
     @Test
-    @DisplayName("countCandidates: INCLUDE 1件・EXCLUDE無しの高速経路では resolveUserIds を一度も呼ばない")
-    void countCandidates_singleInclude_neverResolvesUserIds() {
+    @DisplayName("countCandidates: INCLUDE 1件でも COUNT クエリを使わず、年齢判定の窓口で絞った件数を返す")
+    void countCandidates_singleInclude_countsAfterAgeGate() {
         UUID campaignId = UUID.randomUUID();
         AdAudienceSegment seg = segment(campaignId, AdSegmentType.LOCALE, AdSegmentInclusionMode.INCLUDE);
         given(segmentRepository.findByCampaignId(campaignId)).willReturn(List.of(seg));
+        given(adAgeEligibilityService.filterEligible(Set.of(1L, 2L, 3L))).willReturn(Set.of(1L, 3L));
 
         AdSegmentEvaluator evaluator = org.mockito.Mockito.mock(AdSegmentEvaluator.class);
         org.mockito.Mockito.when(evaluator.supports(AdSegmentType.LOCALE)).thenReturn(true);
-        org.mockito.Mockito.when(evaluator.countUserIds(seg)).thenReturn(42L);
+        org.mockito.Mockito.when(evaluator.resolveUserIds(seg)).thenReturn(Set.of(1L, 2L, 3L));
         evaluators.add(evaluator);
 
         long count = resolver.countCandidates(campaignId);
 
-        assertThat(count).isEqualTo(42L);
-        org.mockito.Mockito.verify(evaluator, org.mockito.Mockito.never()).resolveUserIds(org.mockito.ArgumentMatchers.any());
-        org.mockito.Mockito.verify(evaluator, org.mockito.Mockito.times(1)).countUserIds(seg);
+        assertThat(count).isEqualTo(2L);
+        org.mockito.Mockito.verify(evaluator, org.mockito.Mockito.never()).countUserIds(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -212,7 +220,7 @@ class AdAudienceResolverTest {
     }
 
     @Test
-    @DisplayName("countCandidates: INCLUDE + EXCLUDE がある場合は高速経路を使わず正しい差集合件数を返す")
+    @DisplayName("countCandidates: INCLUDE + EXCLUDE がある場合は正しい差集合件数を返す")
     void countCandidates_includeAndExclude_usesResolveUserIds() {
         UUID campaignId = UUID.randomUUID();
         AdAudienceSegment localeInclude = segment(campaignId, AdSegmentType.LOCALE, AdSegmentInclusionMode.INCLUDE);
