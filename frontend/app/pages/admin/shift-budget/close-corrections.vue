@@ -21,7 +21,7 @@ import type {
   CorrectionRow,
   OriginalLineSource,
 } from '~/utils/shiftBudgetCorrection'
-import type { ClosePeriodResponse } from '~/types/shiftBudget'
+import type { AllocationClosePeriodResponse } from '~/types/shiftBudget'
 
 /**
  * CMP-260909-2152 締めと訂正の履歴（`/admin/shift-budget/close-corrections?allocationId={id}&month={YYYY-MM}`。F08.7 §6.8）。
@@ -71,7 +71,7 @@ type Status = 'loading' | 'invalid' | 'notClosed' | 'error' | 'unstable' | 'bloc
 const status = ref<Status>('loading')
 const loadError = shallowRef<unknown>(null)
 const currency = ref('')
-const periods = ref<ClosePeriodResponse[]>([])
+const periods = ref<AllocationClosePeriodResponse[]>([])
 const periodKey = ref('')
 const data = shallowRef<PeriodData | null>(null)
 /** BUDGET_025 / 033: この締め期間の操作をすべて止める理由。 */

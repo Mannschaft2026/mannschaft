@@ -1,6 +1,7 @@
 import type {
   AlertAcknowledgeRequest,
   AlertResponse,
+  AllocationClosePeriodListResponse,
   AllocationCreateRequest,
   AllocationOptionKind,
   AllocationOptionsResponse,
@@ -351,8 +352,8 @@ export function useShiftBudgetApi() {
   async function listAllocationClosePeriods(
     organizationId: number,
     allocationId: number,
-  ): Promise<ClosePeriodListResponse> {
-    const res = await api<{ data: ClosePeriodListResponse }>(
+  ): Promise<AllocationClosePeriodListResponse> {
+    const res = await api<{ data: AllocationClosePeriodListResponse }>(
       `${BASE}/allocations/${allocationId}/close-periods`,
       { headers: orgHeaders(organizationId) },
     )
