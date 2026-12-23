@@ -98,6 +98,7 @@ type Responder = () => unknown
 let listResponder: Responder
 let createResponder: Responder
 let closeResponder: Responder
+let dashboardResponder: Responder
 
 function fail(statusCode: number, code: string, message: string) {
   return () => { throw Object.assign(new Error(message), { statusCode, data: { error: { code, message } } }) }
@@ -110,13 +111,14 @@ beforeEach(() => {
   listResponder = () => ({ data: [openReview, closedReview] })
   createResponder = () => ({ data: openReview })
   closeResponder = () => ({ data: closedReview })
+  dashboardResponder = () => ({ data: null })
   http.mockImplementation(async (url: string, options?: { method?: string, body?: Record<string, unknown> }) => {
     const method = options?.method ?? 'GET'
     calls.push({ method, url, body: options?.body })
     if (url === BASE && method === 'GET') return listResponder()
     if (url === BASE && method === 'POST') return createResponder()
     if (url.endsWith('/close')) return closeResponder()
-    if (url.endsWith('/dashboard')) return { data: null }
+    if (url.endsWith('/dashboard')) return dashboardResponder()
     return { data: null }
   })
 })
@@ -130,7 +132,7 @@ type Locale = keyof typeof messages
 const locales = Object.keys(messages) as Locale[]
 const raw = (locale: Locale) => JSON.parse(
   readFileSync(resolve(process.cwd(), `app/locales/${locale}/residence_status.json`), 'utf8'),
-).residence_status as { annual_review: Record<string, string>, common: Record<string, string> }
+).residence_status as { annual_review: Record<string, string>, common: Record<string, string>, dashboard: Record<string, string> }
 const rawCommon = (locale: Locale) => JSON.parse(
   readFileSync(resolve(process.cwd(), `app/locales/${locale}/common.json`), 'utf8'),
 ) as { button: { create: string }, dialog: { error: string } }
@@ -202,7 +204,7 @@ const submitButton = (wrapper: Wrapper) => dialog(wrapper).findAll('button').fin
 const row = (wrapper: Wrapper, id: string) => wrapper.find(`[data-row="${id}"]`)
 const closeButton = (wrapper: Wrapper, id: string) => row(wrapper, id).find<HTMLButtonElement>('button')
 
-async function openDialog(wrapper: Wrapper, year = '2027', date = '2027-06-30') {
+async function openDialog(wrapper: Wrapper, year = '2027', date = '2099-06-30') {
   await button(wrapper, text.annual_review.create!).trigger('click')
   await yearInput(wrapper).setValue(year)
   await dateInput(wrapper).setValue(date)
@@ -230,7 +232,7 @@ describe('年次更新の作成', () => {
     expect(call!.url).toBe(BASE)
     expect(operationFor('POST', call!.url)).toBeDefined()
     expectMatchesSchema(call!.body!, 'CreateAnnualReviewRequest')
-    expect(call!.body).toEqual({ reviewYear: 2027, deadlineAt: '2027-06-30T23:59:59+09:00' })
+    expect(call!.body).toEqual({ reviewYear: 2027, deadlineAt: '2099-06-30T23:59:59+09:00' })
     expect(dialog(wrapper).exists()).toBe(false)
     expect(calls.filter(c => c.url === BASE && c.method === 'GET')).toHaveLength(2)
     expect(notify.error).not.toHaveBeenCalled()
@@ -244,12 +246,12 @@ describe('年次更新の作成', () => {
   })
 
   it.each([
-    ['年度が空', '', '2027-06-30', true],
-    ['年度が3桁', '202', '2027-06-30', true],
-    ['年度が5桁', '20270', '2027-06-30', true],
-    ['年度が小数', '2027.5', '2027-06-30', true],
+    ['年度が空', '', '2099-06-30', true],
+    ['年度が3桁', '202', '2099-06-30', true],
+    ['年度が5桁', '20270', '2099-06-30', true],
+    ['年度が小数', '2027.5', '2099-06-30', true],
     ['締切日が空', '2027', '', true],
-    ['両方そろう', '2027', '2027-06-30', false],
+    ['両方そろう', '2027', '2099-06-30', false],
   ])('%s のとき作成ボタンの無効は %s / %s → %s', async (_, year, date, disabled) => {
     const wrapper = await render()
     await openDialog(wrapper, year, date)
@@ -268,7 +270,7 @@ describe('年次更新の作成', () => {
     expect(notify.error).toHaveBeenCalledTimes(1)
     expect(notify.error).toHaveBeenCalledWith(common.dialog.error, message)
     expect(yearInput(wrapper).element.value).toBe('2027')
-    expect(dateInput(wrapper).element.value).toBe('2027-06-30')
+    expect(dateInput(wrapper).element.value).toBe('2099-06-30')
   })
 
   it.each(locales)('通信断では作成失敗の文言を通知する（%s）', async (locale) => {
@@ -276,7 +278,7 @@ describe('年次更新の作成', () => {
     const wrapper = await render(locale)
     await button(wrapper, raw(locale).annual_review.create!).trigger('click')
     await yearInput(wrapper).setValue('2027')
-    await dateInput(wrapper).setValue('2027-06-30')
+    await dateInput(wrapper).setValue('2099-06-30')
     await dialog(wrapper).findAll('button').find(b => b.text() === rawCommon(locale).button.create)!.trigger('click')
     await flushPromises()
 
@@ -284,6 +286,156 @@ describe('年次更新の作成', () => {
     expect(message).toBeTruthy()
     expect(notify.error).toHaveBeenCalledWith(rawCommon(locale).dialog.error, message)
     expect(dialog(wrapper).exists()).toBe(true)
+  })
+})
+
+describe('年次更新の二重送信', () => {
+  it('作成ボタンを続けて押しても POST は1回', async () => {
+    const wrapper = await render()
+    await openDialog(wrapper)
+    const target = submitButton(wrapper)
+    // await せずに続けて押す（再描画で loading/disabled が反映される前の連打）
+    await Promise.all([target.trigger('click'), target.trigger('click'), target.trigger('click')])
+    await flushPromises()
+
+    expect(postCalls()).toHaveLength(1)
+  })
+
+  it('締め切りボタンを続けて押しても POST は1回', async () => {
+    const wrapper = await render()
+    const target = closeButton(wrapper, OPEN_ID)
+    await Promise.all([target.trigger('click'), target.trigger('click'), target.trigger('click')])
+    await flushPromises()
+
+    expect(postCalls()).toHaveLength(1)
+  })
+})
+
+describe('年次更新の操作後のダッシュボード集計', () => {
+  const dashboardData = (openAnnualReviewCount: number) => () => ({ data: {
+    organizationId: 1, totalResidents: 10, highRiskCount: 0, midRiskCount: 0, lowRiskCount: 0,
+    unresponsiveCount: 0, openAnnualReviewCount, generatedAt: '2026-12-01T00:00:00+09:00',
+  } })
+  const openCount = (wrapper: Wrapper) => wrapper.findAll('div')
+    .find(d => d.text() === text.dashboard.open_annual_reviews)!.element.nextElementSibling!.textContent!.trim()
+  const operations: Array<[string, (wrapper: Wrapper) => Promise<void>, string]> = [
+    ['作成', async (wrapper) => { await openDialog(wrapper); await submit(wrapper) }, text.annual_review.create_failed!],
+    ['締切', async (wrapper) => { await closeButton(wrapper, OPEN_ID).trigger('click'); await flushPromises() }, text.annual_review.close_failed!],
+  ]
+
+  it.each(operations)('%sに成功したら集計も取り直す', async (_, operate) => {
+    dashboardResponder = dashboardData(1)
+    const wrapper = await render()
+    expect(openCount(wrapper)).toBe('1')
+
+    dashboardResponder = dashboardData(7)
+    await operate(wrapper)
+    expect(openCount(wrapper)).toBe('7')
+  })
+
+  it.each(operations)('%sに成功して集計の再取得に失敗しても、操作の失敗とは通知しない', async (_, operate, failureMessage) => {
+    const wrapper = await render()
+    dashboardResponder = networkDown
+    await operate(wrapper)
+
+    expect(calls.filter(c => c.url.endsWith('/dashboard'))).toHaveLength(2)
+    expect(notify.error).not.toHaveBeenCalledWith(common.dialog.error, failureMessage)
+  })
+})
+
+describe('年次更新の入力の検証', () => {
+  const today = () => dayjs().tz('Asia/Tokyo').format('YYYY-MM-DD')
+  const yesterday = () => dayjs().tz('Asia/Tokyo').subtract(1, 'day').format('YYYY-MM-DD')
+
+  /** 欄が aria-invalid になり、aria-describedby の先に理由が出ていること（message が null ならどちらも無い） */
+  function expectReason(wrapper: Wrapper, input: ReturnType<typeof yearInput>, message: string | null) {
+    const describedBy = input.attributes('aria-describedby')
+    if (message === null) {
+      expect(input.attributes('aria-invalid')).not.toBe('true')
+      expect(describedBy).toBeUndefined()
+      return
+    }
+    expect(input.attributes('aria-invalid')).toBe('true')
+    expect(describedBy).toBeTruthy()
+    expect(dialog(wrapper).find(`[id="${describedBy}"]`).text()).toBe(message)
+  }
+
+  it.each([
+    ['1999', false],
+    ['2000', true],
+    ['2200', true],
+    ['2201', false],
+    ['9999', false],
+  ])('年度 %s の有効性は %s', async (year, valid) => {
+    const wrapper = await render()
+    await openDialog(wrapper, year)
+    expect(submitButton(wrapper).element.hasAttribute('disabled')).toBe(!valid)
+    expectReason(wrapper, yearInput(wrapper), valid ? null : text.annual_review.target_year_invalid ?? '(文言なし)')
+  })
+
+  it('年度の入力欄に範囲を持たせる', async () => {
+    const wrapper = await render()
+    await openDialog(wrapper)
+    expect(yearInput(wrapper).attributes()).toMatchObject({ min: '2000', max: '2200' })
+  })
+
+  it.each([
+    ['昨日', yesterday, false],
+    ['今日', today, true],
+  ])('締切日が%sのときの有効性は %s', async (_, date, valid) => {
+    const wrapper = await render()
+    await openDialog(wrapper, '2027', date())
+    expect(submitButton(wrapper).element.hasAttribute('disabled')).toBe(!valid)
+    expectReason(wrapper, dateInput(wrapper), valid ? null : text.annual_review.deadline_invalid ?? '(文言なし)')
+  })
+
+  it.each(['61222-02-02', '2027-02-30'])('締切日 %s は無効', async (value) => {
+    const wrapper = await render()
+    await openDialog(wrapper)
+    // happy-dom の date 入力はこの値を捨てるため、入力欄の更新イベントとして渡す（実ブラウザは5桁以上の年を受け付ける）
+    wrapper.findAllComponents(InputText).find(c => c.attributes('type') === 'date')!.vm.$emit('update:modelValue', value)
+    await flushPromises()
+
+    expect(submitButton(wrapper).element.hasAttribute('disabled')).toBe(true)
+    expectReason(wrapper, dateInput(wrapper), text.annual_review.deadline_invalid ?? '(文言なし)')
+  })
+
+  it('空欄には理由を出さない', async () => {
+    const wrapper = await render()
+    await openDialog(wrapper, '', '')
+    expectReason(wrapper, yearInput(wrapper), null)
+    expectReason(wrapper, dateInput(wrapper), null)
+  })
+
+  it('開いたまま日付をまたいで締切日が過去になったら、送らずに理由を出す', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-23T23:59:00+09:00'))
+      const wrapper = await render()
+      await openDialog(wrapper, '2027', '2026-12-23')
+      vi.setSystemTime(new Date('2026-12-24T00:01:00+09:00'))
+      await submit(wrapper)
+
+      expect(postCalls()).toHaveLength(0)
+      expectReason(wrapper, dateInput(wrapper), text.annual_review.deadline_invalid ?? '(文言なし)')
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(locales)('理由の文言を出す（%s）', async (locale) => {
+    const wrapper = await render(locale)
+    await button(wrapper, raw(locale).annual_review.create!).trigger('click')
+    await yearInput(wrapper).setValue('1999')
+    await dateInput(wrapper).setValue(yesterday())
+
+    const { target_year_invalid: yearMessage, deadline_invalid: dateMessage } = raw(locale).annual_review
+    expect(yearMessage).toBeTruthy()
+    expect(dateMessage).toBeTruthy()
+    expectReason(wrapper, yearInput(wrapper), yearMessage!)
+    expectReason(wrapper, dateInput(wrapper), dateMessage!)
+    if (locale !== 'ja') expect(`${yearMessage}${dateMessage}`).not.toMatch(/[ぁ-んァ-ヶ]/)
   })
 })
 
