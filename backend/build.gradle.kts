@@ -164,6 +164,14 @@ dependencyCheck {
         delay = 4000
     }
 
+    // NVD データベースの置き場所を明示する。
+    // 週次 CI (.github/workflows/security-scan.yml) の actions/cache はこのディレクトリ
+    // （backend/.gradle/dependency-check-data）を保存・復元するため、両者を必ず一致させること。
+    // 既定値（Gradle ユーザーホーム配下）のままだとキャッシュが一度も当たらない（CMP-261223-1441）。
+    data {
+        directory = layout.projectDirectory.dir(".gradle/dependency-check-data").asFile.absolutePath
+    }
+
     // テスト専用ライブラリはスキャン対象から除外（本番デプロイされないため）
     scanConfigurations = listOf("runtimeClasspath")
 

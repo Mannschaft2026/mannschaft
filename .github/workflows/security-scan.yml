@@ -50,6 +50,8 @@ jobs:
       # NVD データベースキャッシュ（CVE データのダウンロードを削減）
       # キャッシュキーを週単位にすることで、毎週月曜に新しい CVE データを取得しつつ
       # 同週内の再実行ではキャッシュを使用する
+      # path は backend/build.gradle.kts の dependencyCheck.data.directory と必ず一致させること
+      # （プラグイン既定の Gradle ユーザーホーム配下のままだとキャッシュが当たらない。CMP-261223-1441）
       - name: 週番号を取得
         id: date
         run: echo "week=$(date +%Y-W%V)" >> $GITHUB_OUTPUT
