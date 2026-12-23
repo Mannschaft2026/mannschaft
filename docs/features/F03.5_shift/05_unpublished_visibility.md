@@ -433,7 +433,8 @@ DTO から判定できるが、**DTO は `status` が `null` でも組み立て�
 SUPPORTER は希望一覧・提出サマリー・履歴・影響件数・作成（変更依頼・交代申請）とも全状態で 403、変更依頼一覧は未公開 404・公開側 200。
 ADMIN・`MANAGE_SHIFTS` 付き DEPUTY_ADMIN は全状態で従来どおり（影響件数は状態不一致なら 409）。
 run 詳細（`/assignment-runs/{runId}`）は管理者以外に状態に依らず 404 `SHIFT_024`、`?teamId=` 指定の一覧（シフト表一覧・交代一覧）と
-`/my/*` は個別 ID を入力に取らないため対象外（前者は一般メンバーに未公開を含めない。交代一覧は v1.5 から §3.7.4）。
+`/my/*` は個別 ID を入力に取らないため対象外（前者は一般メンバーに未公開を含めない。交代一覧は v1.5 から §3.7.4。
+本人の希望・交代申請履歴は未公開でも返す。B-3）。
 
 #### 3.7.2 変更依頼の既存データ（未公開になったシフト表に残っている依頼）
 
@@ -517,8 +518,10 @@ NON_VIEWER、公開済みなら UNCHECKED）を返し、後段の `requireViewOr
   （403 や 200 との差で実在を読ませない）。判定は Facade で、scope（swap→枠→シフト表）の解決は 1 回のまま。秘匿ゲートが評価した `ViewAccess` を
   後段の `requireManageOrConceal`（prior 付き）へ渡し、canManage を 2 回評価しない（変更依頼の審査と同じ作法）。
 - 申請者本人の経路（自己承諾の 400・権限不足の 403・取消の 204）は親の状態に依存しない（本人は作成時に実在を知っているので新しいオラクルにならない）。
-- 管理者向けのダッシュボード（承認待ち件数・プレビュー）は閲覧権限のある人だけが見るので対象外。`ShiftSwapService#listMySwapRequests` は
-  呼び出す EP が無い（B-3）。
+- 管理者向けのダッシュボード（承認待ち件数・プレビュー）は閲覧権限のある人だけが見るので対象外。
+- **本人の交代申請履歴**（`GET /my/swap-requests`。CMP-260903-0653、B-3）は、上表の `?teamId` 一覧と違い、未公開の枠の申請も返す。
+  返すのは本人が保存した値だけで、枠の日時（`slotDate`・`startTime`・`endTime`）も氏名も補完しないので、上の一覧で除く理由（未公開の
+  シフト表の骨格を出さない）は崩れない。表示専用で操作は置かない。
 - 検査: `ShiftSwapUnpublishedConcealmentContractIT`（主体 × 6 状態 × 担当/担当外の作成、閲覧切替 OFF/ON、既存データの一覧・承諾・承認/却下・取消）、
   `ShiftUnpublishedReadConcealmentFacadeTest`（status=null の fail-closed、scope 解決 1 回、拒否時に tx 本体へ入らない）、
   `ShiftTxFacadeRaceAndQueryIT` AC-18d（SQL 本数と scope 解決 1 回）、`ShiftSwapCreationEligibilityContractIT`（公開を経ない ARCHIVED、公開の競合で 201）。

@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3863);   // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
+                .isEqualTo(3864);   // 3864 = 3863 + CMP-260903-0653 本人の交代申請履歴 GET /api/v1/shifts/my/swap-requests 1本
+                                    //   （ShiftMyController はクラス単位の閉鎖キーで宣言済み。0|1 → 0|2）。
+                                    // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
                                     // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
                                     //   5本ともクラス単位の閉鎖キーで宣言済み（0|2・0|3）。
                                     // 3855 = 3851 + CMP-260929-2235 運営宛ての人通報受付・管理の4本

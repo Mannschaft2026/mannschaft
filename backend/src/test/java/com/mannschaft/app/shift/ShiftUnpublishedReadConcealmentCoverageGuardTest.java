@@ -85,6 +85,9 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
         // 本人スコープ（自分が出したもの・自分の割当だけ。未公開の扱いは 05_unpublished_visibility.md §8 B-1・B-3 の別件）
         EXCLUDED.put("GET " + SHIFTS + "/my/requests", "本人の希望履歴（@SelfScopedEndpoint。B-3）");
         EXCLUDED.put("GET " + SHIFTS + "/my/confirmed-slots", "本人の確定シフト（@SelfScopedEndpoint。B-1）");
+        EXCLUDED.put("GET " + SHIFTS + "/my/swap-requests",
+                "本人の交代申請の保存履歴（@SelfScopedEndpoint。B-3）。裁可により未公開でも本人の記録は返す。"
+                        + "枠の日時・親の内容を返さないことは ShiftOwnHistoryContractIT が固定");
     }
 
     @Test
