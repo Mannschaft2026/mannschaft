@@ -20,6 +20,7 @@ const { featureVisible, reorderAll } = vi.hoisted(() => ({ featureVisible: vi.fn
 const widgetKeys = ref(['timeline', 'chat', 'blog'])
 const individuallyHidden = ref<string[]>([])
 const displayGrid = ref(false)
+const widgetsReady = ref(true)
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   isVisible: featureVisible, ready: ref(true), loading: ref(false), error: ref(null), refresh: vi.fn(),
 }))
@@ -29,7 +30,7 @@ mockNuxtImport('useDashboardWidgets', () => () => ({
   isVisible: vi.fn(),
   toggleWidget: vi.fn(),
   reorder: reorderAll,
-  ready: ref(true),
+  ready: widgetsReady,
 }))
 mockNuxtImport('useSpotlightApi', () => () => ({ fetchContent: vi.fn() }))
 
@@ -79,7 +80,11 @@ function mountDashboard(
             '<aside data-testid="public-hint"><slot /><button data-testid="dismiss" @click="$emit(\'close\')" /></aside>',
         },
         Button: true,
-        DashboardScopeAccordion: { props: ['widgets'], template: '<div><slot :widgets="widgets" /></div>' },
+        GuardedLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+        DashboardScopeAccordion: {
+          props: ['widgets'],
+          template: '<div data-testid="scope-dashboard-accordion"><slot :widgets="widgets" /></div>',
+        },
         DashboardWidgetCard: { template: '<article><slot /></article>' },
         DashboardConfigDialog: true,
       },
@@ -87,8 +92,20 @@ function mountDashboard(
   })
 }
 
+beforeEach(() => {
+  setActivePinia(createPinia())
+  useFeatureFlagStore().closureState = 'open'
+  useFeatureFlagStore().flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
+  localStorage.clear()
+  featureVisible.mockReset().mockReturnValue(true)
+  reorderAll.mockReset()
+  widgetKeys.value = ['timeline', 'chat', 'blog']
+  individuallyHidden.value = []
+  displayGrid.value = false
+  widgetsReady.value = true
+})
+
 describe('ScopeDashboard 公開閲覧者案内', () => {
-  beforeEach(() => { setActivePinia(createPinia()); useFeatureFlagStore().closureState = 'open'; useFeatureFlagStore().flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true])); localStorage.clear(); featureVisible.mockReset().mockReturnValue(true); reorderAll.mockReset(); widgetKeys.value = ['timeline', 'chat', 'blog']; individuallyHidden.value = []; displayGrid.value = false })
 
   it.each(Object.keys(locales) as (keyof typeof locales)[])(
     '%s: 組織の案内を実翻訳で表示する',
@@ -162,5 +179,52 @@ describe('ScopeDashboard 公開閲覧者案内', () => {
         .exists(),
     ).toBe(true)
     expect(mountDashboard('team').find('[data-testid="public-hint"]').exists()).toBe(true)
+  })
+})
+
+describe('ScopeDashboard ブログへの導線', () => {
+  const link = '[data-testid="scope-blog-shortcut"]'
+
+  beforeEach(() => {
+    displayGrid.value = true
+  })
+
+  it.each([
+    { scopeType: 'team', path: '/teams/selected-scope/blog', label: 'チームブログ' },
+    { scopeType: 'organization', path: '/organizations/selected-scope/blog', label: '組織ブログ' },
+  ] as const)('$labelのカード全体をウィジェットの外にリンクとして表示する', ({ scopeType, path, label }) => {
+    const wrapper = mountDashboard(scopeType, { scopeId: 'selected-scope', viewerRole: 'MEMBER' })
+    const shortcut = wrapper.get(link)
+
+    expect(shortcut.attributes('href')).toBe(path)
+    expect(shortcut.get('article').get('h3').text()).toBe(label)
+    expect(wrapper.get('[data-testid="scope-dashboard-accordion"]').find(link).exists()).toBe(false)
+  })
+
+  it('個人ダッシュボードに表示しない', () => {
+    const wrapper = mountDashboard('personal', { viewerRole: 'MEMBER' })
+
+    expect(wrapper.find(link).exists()).toBe(false)
+  })
+
+  it('ブログの表示が許可されない場合はリンクを表示しない', () => {
+    featureVisible.mockImplementation(key => key !== 'blog')
+    const wrapper = mountDashboard('organization', { viewerRole: 'PUBLIC' })
+
+    expect(wrapper.find(link).exists()).toBe(false)
+  })
+
+  it('ブログウィジェットを非表示にしている場合はリンクを表示しない', () => {
+    individuallyHidden.value = ['blog']
+    const wrapper = mountDashboard('team', { viewerRole: 'MEMBER' })
+
+    expect(wrapper.find(link).exists()).toBe(false)
+  })
+
+  it('ウィジェット一覧が未確定の場合はリンクを表示しない', () => {
+    widgetsReady.value = false
+    const wrapper = mountDashboard('team', { viewerRole: 'MEMBER' })
+
+    expect(wrapper.find(link).exists()).toBe(false)
   })
 })

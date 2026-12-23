@@ -52464,8 +52464,11 @@ export interface components {
         AuthorDto: {
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            id?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             */
+            id: number | null;
         };
         BulletinThreadResponse: {
             /** Format: uuid */
@@ -55961,8 +55964,11 @@ export interface components {
         TemplateResponseDto: {
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者の場合は null
+             */
+            createdBy: number | null;
             /** Format: int64 */
             id?: number;
             includeUnassigned?: boolean;
@@ -63484,6 +63490,14 @@ export interface components {
             startTime: string;
             title?: string;
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
         };
@@ -65601,14 +65615,6 @@ export interface components {
             startTime?: string;
             subject?: string;
         };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
-        };
         ApiResponseEmergencyClosureResponse: {
             data?: components["schemas"]["EmergencyClosureResponse"];
         };
@@ -66464,8 +66470,11 @@ export interface components {
         };
         AnnouncementFeedItemDto: {
             accessState: string;
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 作者のユーザー ID。作者が退会者の場合は null
+             */
+            authorId: number | null;
             contentPreviewAvailable: boolean;
             createdAt?: string;
             excerptCache: string;
@@ -75349,6 +75358,8 @@ export interface components {
             /** Format: int32 */
             capacity?: number;
             clearLineId?: boolean;
+            /** @description true で担当スタッフを外す。staffUserId より優先し、同時に送られた staffUserId は検証しない */
+            clearStaffUserId?: boolean;
             /** @enum {string} */
             dayOfWeek?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
             /** @example 14:30:00 */
@@ -77641,7 +77652,7 @@ export interface components {
             };
             upcoming_items?: components["schemas"]["RepairPlanUpcomingItemDto"][];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
             yearly_balances?: {
                 [key: string]: Record<string, never>;
@@ -78243,8 +78254,25 @@ export interface components {
             /** Format: int64 */
             stampLogId?: number;
         };
-        ApiResponseListFollowResponse: {
-            data?: components["schemas"]["FollowResponse"][];
+        CursorPagedResponseFollowListResponse: {
+            data?: components["schemas"]["FollowListResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        FollowListResponse: {
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string | null;
+            /** Format: int64 */
+            followedId: number;
+            followedType: string;
+            /** Format: int64 */
+            followerId: number;
+            followerType: string;
+            handle: string | null;
+            /** Format: int64 */
+            id: number;
+            slug: string | null;
         };
         ApiResponseFollowStateResponse: {
             data?: components["schemas"]["FollowStateResponse"];
@@ -78501,6 +78529,9 @@ export interface components {
             ipAddress?: string;
             method?: string;
             userAgent?: string;
+        };
+        ApiResponseListFollowResponse: {
+            data?: components["schemas"]["FollowResponse"][];
         };
         ApiResponseFollowListVisibilityResponse: {
             data?: components["schemas"]["FollowListVisibilityResponse"];
@@ -89070,7 +89101,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };
@@ -89159,7 +89190,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };
@@ -115245,6 +115276,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     joinWaitlist: {
@@ -115385,6 +115425,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -115680,6 +115729,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -150250,6 +150308,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteTemplate_10: {
@@ -150298,6 +150365,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する。clearStaffUserId=true のときは検証せずに外す） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -150588,6 +150664,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -162634,6 +162719,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -162649,7 +162735,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -162658,7 +162744,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -162667,6 +162753,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -162682,7 +162769,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -162691,7 +162778,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171323,6 +171410,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171336,7 +171424,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171345,6 +171433,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171358,7 +171447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };

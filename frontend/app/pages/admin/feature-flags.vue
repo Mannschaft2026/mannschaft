@@ -3,6 +3,7 @@ import type { FeatureFlagResponse } from '~/types/system-admin'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
@@ -16,7 +17,7 @@ async function load() {
     const res = await systemAdminApi.getFeatureFlags()
     flags.value = res.data
   } catch {
-    showError('機能フラグの取得に失敗しました')
+    showError(t('admin_platform.feature_flags.load_failed'))
   } finally {
     loading.value = false
   }
@@ -26,9 +27,13 @@ async function toggle(flag: FeatureFlagResponse) {
   try {
     await systemAdminApi.updateFeatureFlag(flag.flagKey, { isEnabled: !flag.isEnabled })
     flag.isEnabled = !flag.isEnabled
-    success(`${flag.flagKey} を${flag.isEnabled ? '有効' : '無効'}にしました`)
+    success(
+      t(flag.isEnabled ? 'admin_platform.feature_flags.enabled' : 'admin_platform.feature_flags.disabled', {
+        key: flag.flagKey,
+      }),
+    )
   } catch {
-    showError('更新に失敗しました')
+    showError(t('admin_platform.feature_flags.update_failed'))
   }
 }
 
@@ -37,30 +42,30 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="機能フラグ管理" />
+    <PageHeader :title="$t('admin_platform.feature_flags.title')" />
 
     <PageLoading v-if="loading" />
 
     <DataTable v-else :value="flags" striped-rows data-key="id">
       <template #empty>
-        <div class="py-8 text-center text-surface-500">機能フラグがありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.feature_flags.empty') }}</div>
       </template>
-      <Column field="flagKey" header="フラグキー" />
-      <Column field="description" header="説明" />
-      <Column header="状態" style="width: 120px">
+      <Column field="flagKey" :header="$t('admin_platform.feature_flags.column_key')" />
+      <Column field="description" :header="$t('admin_platform.feature_flags.column_description')" />
+      <Column :header="$t('admin_platform.feature_flags.column_state')" style="width: 120px">
         <template #body="{ data }">
           <Tag
-            :value="data.isEnabled ? '有効' : '無効'"
+            :value="data.isEnabled ? $t('admin_platform.feature_flags.active') : $t('admin_platform.feature_flags.inactive')"
             :severity="data.isEnabled ? 'success' : 'secondary'"
           />
         </template>
       </Column>
-      <Column header="更新日" style="width: 160px">
+      <Column :header="$t('admin_platform.feature_flags.column_updated_at')" style="width: 160px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDateTime(data.updatedAt) }}</span>
         </template>
       </Column>
-      <Column header="切替" style="width: 100px">
+      <Column :header="$t('admin_platform.feature_flags.column_toggle')" style="width: 100px">
         <template #body="{ data }">
           <ToggleSwitch :model-value="data.isEnabled" @update:model-value="() => toggle(data)" />
         </template>

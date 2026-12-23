@@ -116,7 +116,6 @@
 /organizations/*/timeline-digest                                 # api: 機械判定
 /organizations/*/todos                                           # api: 機械判定
 /organizations/*/todos/*                                         # api: 機械判定
-/organizations/*/translations                                    # api: 機械判定
 /organizations/*/voting                                          # api: 機械判定
 /organizations/search                                            # rule: 組織検索（organization）
 /parental-consent/approve                                        # api: 機械判定
