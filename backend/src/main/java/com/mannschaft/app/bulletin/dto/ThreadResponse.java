@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -69,5 +70,11 @@ public class ThreadResponse {
     Long sourceId;
 
     /** 投稿者情報（ID・表示名・アバター URL）。 */
-    public record AuthorDto(Long id, String displayName, String avatarUrl) {}
+    public record AuthorDto(
+            @JsonInclude(JsonInclude.Include.ALWAYS)
+            @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null")
+            Long id,
+            String displayName,
+            String avatarUrl) {}
 }

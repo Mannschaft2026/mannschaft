@@ -52583,8 +52583,11 @@ export interface components {
         AuthorDto: {
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            id?: number;
+            /**
+             * Format: int64
+             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             */
+            id: number | null;
         };
         BulletinThreadResponse: {
             /** Format: uuid */
@@ -56080,8 +56083,11 @@ export interface components {
         TemplateResponseDto: {
             /** Format: date-time */
             createdAt?: string;
-            /** Format: int64 */
-            createdBy?: number;
+            /**
+             * Format: int64
+             * @description 作成者のユーザー ID。退会者の場合は null
+             */
+            createdBy: number | null;
             /** Format: int64 */
             id?: number;
             includeUnassigned?: boolean;
@@ -66634,8 +66640,11 @@ export interface components {
         };
         AnnouncementFeedItemDto: {
             accessState: string;
-            /** Format: int64 */
-            authorId?: number;
+            /**
+             * Format: int64
+             * @description 作者のユーザー ID。作者が退会者の場合は null
+             */
+            authorId: number | null;
             contentPreviewAvailable: boolean;
             createdAt?: string;
             excerptCache: string;
@@ -78462,8 +78471,25 @@ export interface components {
             /** Format: int64 */
             stampLogId?: number;
         };
-        ApiResponseListFollowResponse: {
-            data?: components["schemas"]["FollowResponse"][];
+        CursorPagedResponseFollowListResponse: {
+            data?: components["schemas"]["FollowListResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        FollowListResponse: {
+            avatarUrl: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string | null;
+            /** Format: int64 */
+            followedId: number;
+            followedType: string;
+            /** Format: int64 */
+            followerId: number;
+            followerType: string;
+            handle: string | null;
+            /** Format: int64 */
+            id: number;
+            slug: string | null;
         };
         ApiResponseFollowStateResponse: {
             data?: components["schemas"]["FollowStateResponse"];
@@ -78720,6 +78746,9 @@ export interface components {
             ipAddress?: string;
             method?: string;
             userAgent?: string;
+        };
+        ApiResponseListFollowResponse: {
+            data?: components["schemas"]["FollowResponse"][];
         };
         ApiResponseFollowListVisibilityResponse: {
             data?: components["schemas"]["FollowListVisibilityResponse"];
@@ -163085,6 +163114,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -163100,7 +163130,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -163109,7 +163139,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -163118,6 +163148,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -163133,7 +163164,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
             /** @description 閲覧権限なし（非公開設定） */
@@ -163142,7 +163173,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171799,6 +171830,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171812,7 +171844,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
@@ -171821,6 +171853,7 @@ export interface operations {
         parameters: {
             query?: {
                 size?: number;
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -171834,7 +171867,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFollowResponse"];
+                    "*/*": components["schemas"]["CursorPagedResponseFollowListResponse"];
                 };
             };
         };
