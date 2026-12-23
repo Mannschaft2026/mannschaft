@@ -22,9 +22,14 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * CMP-260905-1630（番人）: shift の参照系（全 GET）と変更依頼の作成が、未公開シフト表の存在秘匿の
- * 検査表（{@link ShiftUnpublishedReadConcealmentContractIT#Ep} と ID 起点の表）か、理由付きの除外表の
+ * CMP-260905-1630（番人）: shift の参照系（全 GET）と変更依頼の作成・交代申請の作成が、未公開シフト表の存在秘匿の
+ * 検査表（{@link ShiftUnpublishedReadConcealmentContractIT#Ep} と ID 起点の表、
+ * {@link ShiftSwapUnpublishedConcealmentContractIT#COVERED_ENDPOINTS}）か、理由付きの除外表の
  * <b>どちらかに必ず分類されている</b>ことを固定する（全件網羅方式）。
+ *
+ * <p>書込 EP のうち対象に含めるのは、一般メンバーが未公開シフト表（またはその枠）を入力に取れる作成の 2 本
+ * （{@value #CHANGE_REQUEST_CREATE}・{@value #SWAP_REQUEST_CREATE}。CMP-260903-0701 で交代申請の作成を追加）。
+ * 他の書込 EP は 05_unpublished_visibility.md §3.7.3 の「残存」のとおり本番人の対象外。</p>
  *
  * <p>Spring の文脈は起動せず、{@code com.mannschaft.app.shift.controller} の {@code @RestController} を
  * クラスパス走査し、クラスの {@code @RequestMapping} とメソッドのマッピングを連結した「METHOD path」を作る
@@ -42,6 +47,12 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
 
     private static final String CONTROLLER_PACKAGE = "com.mannschaft.app.shift.controller";
     private static final String SHIFTS = "/api/v1/shifts";
+    /** 変更依頼の作成（CMP-260905-1630）。 */
+    private static final String CHANGE_REQUEST_CREATE = "POST /api/v1/shifts/change-requests";
+    /** 交代申請の作成（CMP-260903-0701。変更依頼の作成と同じ扱い）。 */
+    private static final String SWAP_REQUEST_CREATE = "POST /api/v1/shifts/swap-requests";
+    /** 交代申請の一覧（teamId 指定。閲覧権限の無い人に未公開の枠の依頼を含めないことを交代申請の秘匿 IT が検査する）。 */
+    private static final String SWAP_REQUEST_LIST = "GET /api/v1/shifts/swap-requests";
 
     /** 秘匿の検査対象外とする EP と、その理由（別の IT が固定している・未公開のシフト表を入力に取らない等）。 */
     static final Map<String, String> EXCLUDED = new LinkedHashMap<>();
@@ -64,12 +75,11 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
         // teamId 直接指定（隠蔽対象の ID を入力に取らない。未公開は一覧から除外）
         EXCLUDED.put("GET " + SHIFTS + "/schedules",
                 "teamId 指定の一覧。越境も不在も 403、一般メンバーには未公開を含めない（ShiftUnpublishedScheduleVisibilityContractIT）");
-        EXCLUDED.put("GET " + SHIFTS + "/swap-requests",
-                "teamId 指定の交代一覧。シフト表 ID を入力に取らない（ShiftSwapScopeContractIT）");
         EXCLUDED.put("GET " + SHIFTS + "/positions", "teamId 指定のポジション一覧。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/availability", "本人の勤務可能時間。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/hourly-rate", "時給。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/hourly-rates", "チームの時給一括。シフト表に依存しない");
+        EXCLUDED.put("GET " + SHIFTS + "/hourly-rates/upcoming", "チームの適用開始前の時給一括。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints", "勤務制約。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints/members/{userId}", "勤務制約。シフト表に依存しない");
         EXCLUDED.put("GET " + SHIFTS + "/teams/{teamId}/work-constraints/default", "勤務制約の既定。シフト表に依存しない");
@@ -79,7 +89,7 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
     }
 
     @Test
-    @DisplayName("全 GET と変更依頼の作成が、検査表か除外表のどちらかに分類されている（未分類なし・重複なし・陳腐化なし）")
+    @DisplayName("全 GET と変更依頼・交代申請の作成が、検査表か除外表のどちらかに分類されている（未分類なし・重複なし・陳腐化なし）")
     void 全参照系が分類されている() throws Exception {
         Set<String> declared = declaredEndpoints();
         Set<String> covered = coveredByIt();
@@ -105,12 +115,20 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
     }
 
     @Test
-    @DisplayName("走査そのものが空振りしていない（既知の GET と変更依頼の作成を拾える）")
+    @DisplayName("走査そのものが空振りしていない（既知の GET と変更依頼・交代申請の作成を拾える）")
     void 走査が空振りしていない() throws Exception {
         assertThat(declaredEndpoints()).contains(
                 "GET " + SHIFTS + "/schedules/{scheduleId}/pdf",
                 "GET " + SHIFTS + "/requests",
-                "POST " + SHIFTS + "/change-requests");
+                CHANGE_REQUEST_CREATE,
+                SWAP_REQUEST_CREATE);
+    }
+
+    @Test
+    @DisplayName("CMP-260903-0701: 交代申請の作成と一覧は秘匿の検査表（交代申請の秘匿 IT）に載り、除外表には載らない")
+    void 交代申請の作成は検査表に分類されている() {
+        assertThat(coveredByIt()).contains(SWAP_REQUEST_CREATE, SWAP_REQUEST_LIST);
+        assertThat(EXCLUDED).doesNotContainKeys(SWAP_REQUEST_CREATE, SWAP_REQUEST_LIST);
     }
 
     @Test
@@ -144,10 +162,11 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
             covered.add(ep.method + " " + ep.path);
         }
         covered.addAll(ShiftUnpublishedReadConcealmentContractIT.ID_BASED_ENDPOINTS);
+        covered.addAll(ShiftSwapUnpublishedConcealmentContractIT.COVERED_ENDPOINTS);
         return covered;
     }
 
-    /** 対象: 全 GET と、変更依頼の作成（POST /change-requests）。 */
+    /** 対象: 全 GET と、変更依頼の作成（POST /change-requests）・交代申請の作成（POST /swap-requests）。 */
     private static Set<String> declaredEndpoints() throws ClassNotFoundException {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
@@ -156,7 +175,7 @@ class ShiftUnpublishedReadConcealmentCoverageGuardTest {
             endpoints.addAll(endpointsOf(Class.forName(definition.getBeanClassName())));
         }
         return endpoints.stream()
-                .filter(e -> e.startsWith("GET ") || e.equals("POST " + SHIFTS + "/change-requests"))
+                .filter(e -> e.startsWith("GET ") || e.equals(CHANGE_REQUEST_CREATE) || e.equals(SWAP_REQUEST_CREATE))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 

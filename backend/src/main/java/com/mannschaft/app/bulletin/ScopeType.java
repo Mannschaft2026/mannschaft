@@ -1,5 +1,8 @@
 package com.mannschaft.app.bulletin;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+
 /**
  * スコープ種別。カテゴリ・スレッドの適用範囲を識別する。
  */
@@ -24,6 +27,20 @@ public enum ScopeType {
      * （{@code tournament_divisions.id}）を格納する。桁: "TOURNAMENT_DIVISION"=19字（VARCHAR(20) に収まる）。
      */
     TOURNAMENT_DIVISION;
+
+    /**
+     * スコープ付きパス（{@code /api/v1/{scopeType}/{scopeId}/bulletin/**}）の scopeType を変換する。
+     * 未知の値は 500 にせず 400 {@code COMMON_001}（CMP-261216-0926）。受理する形は {@link #fromPathSegment} と同じ。
+     *
+     * @throws BusinessException 対応する値が存在しない場合
+     */
+    public static ScopeType fromScopedPath(String pathSegment) {
+        try {
+            return fromPathSegment(pathSegment);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(CommonErrorCode.COMMON_001, e);
+        }
+    }
 
     /**
      * URL パスセグメント（複数形 or 単数形）から ScopeType を取得する。

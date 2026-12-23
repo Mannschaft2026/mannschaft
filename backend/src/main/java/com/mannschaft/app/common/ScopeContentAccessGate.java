@@ -56,9 +56,10 @@ import java.util.stream.Collectors;
  * {@link AccessControlService#isActiveUser} への委譲の AND で、新しい判定器は作らない。</p>
  *
  * <p>{@link #isActiveTeamStaff} も同じく対象者（カルテの担当者）を判定する（CMP-261206-1753）。上の在籍に加え、
- * MEMBER 種別であること（SUPPORTER 種別の在籍が無い）とチームの ADMIN / DEPUTY_ADMIN を AND する。条件は
+ * MEMBER 種別であること（SUPPORTER 種別の在籍が無い）と「チームの ADMIN / DEPUTY_ADMIN、またはチームの MEMBER 向け
+ * 権限グループで SERVE_AS_STAFF を持つ」を AND する（CMP-261216-1048）。条件は
  * {@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定）の 1 か所に置き、候補一覧
- * {@link #listActiveTeamStaffIds} と共有する（CMP-261207-0105）。</p>
+ * {@link #listActiveTeamStaffIds}・一括の {@link #filterActiveTeamStaff} と共有する（CMP-261207-0105）。</p>
  */
 @Component
 public class ScopeContentAccessGate {
@@ -399,6 +400,32 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * ADMIN、または指定 permission を<b>有効権限として持つ</b>か（{@link AccessControlService#isAdmin} と
+     * {@link AccessControlService#hasPermission} への委譲。判定は同一）。TEAM の非公開チームでは親チーム上限を AND する。
+     *
+     * <p>{@link #hasScopeAdminOrPermission} との違い: あちらの DEPUTY_ADMIN 経路は {@code role_permissions.is_default = 1}
+     * の既定権限も数えるため、本番 seed で DEPUTY_ADMIN に既定で付く権限（例: {@code MANAGE_CONTENT}）は権限グループの
+     * 付与が無くても通る。こちらは {@code RoleService#resolveEffectivePermissions} の解決どおりで、DEPUTY_ADMIN は
+     * <b>権限グループで明示的に付与された権限だけ</b>を持つ（F01.2）。掲示板のスレッド・返信の削除
+     * （{@code BulletinAccessGuard#requireManageContent}）と同じ判定を、{@code @Transactional} な入口から role の
+     * Repository へ越境せずに行うための照会（CMP-261216-0925・マスター裁定 D4）。</p>
+     *
+     * <p>親チーム上限は SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap}（区分 (b)）で AND する。</p>
+     */
+    public boolean hasScopeAdminOrEffectivePermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        boolean granted = accessControlService.isAdmin(userId, scopeId, scopeType)
+                || accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない。新しい経路で、しかも書き込み（削除）の
+        // 資格判定なので、SYSTEM_ADMIN を免除しない区分 (b) の上限を使う（docs/security/03 §3.6。免除付きの
+        // isBeyondTeamContentCapUnlessSystemAdmin も書き込みの要求では免除しないので、挙動は同じ）
+        return granted && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * 候補スコープのうち、閲覧者が ADMIN、または指定 permission を持つ DEPUTY_ADMIN で、かつ親チーム上限の内側にあるものを
      * 入力順で返す（{@link #hasScopeAdminOrPermission} の横断版。CMP-261124-0159 PR-SA）。
      *
@@ -571,7 +598,7 @@ public class ScopeContentAccessGate {
     }
 
     /**
-     * 利用者がチームの<b>管理者として在籍する有効な利用者</b>か（CMP-261206-1753。カルテの担当者の検証用）。
+     * 利用者がチームの<b>担当者になれる在籍中の有効な利用者</b>か（CMP-261206-1753。カルテ・施術記録の担当者の検証用）。
      *
      * <p>次のすべてを満たすとき true。条件は {@link TeamRecipientAccessQuery#findActiveTeamStaff}（一括判定）の 1 か所にあり、
      * 本メソッドはそこへ 1 件で委譲する（候補一覧 {@link #listActiveTeamStaffIds} と定義を共有する。CMP-261207-0105）。</p>
@@ -581,7 +608,8 @@ public class ScopeContentAccessGate {
      *       持つ人も除く（マスター裁可 (f)。顧客の判定 {@link #isActiveRegularTeamMember} とは意図的に異なる）。</li>
      *   <li>本人が未削除かつ ACTIVE（退会猶予中・凍結・アーカイブ済みを除く）。</li>
      *   <li>チームの ADMIN / DEPUTY_ADMIN（{@code user_roles}）。DEPUTY_ADMIN の permission（MANAGE_CHARTS 等）は問わない
-     *       （裁可 (a)）。組織だけの ADMIN はチームのロールでないので除く。</li>
+     *       （裁可 (a)）。組織だけの ADMIN はチームのロールでないので除く。<b>または</b>、削除されていないチームの MEMBER 向け
+     *       権限グループで担当スタッフの権限（SERVE_AS_STAFF）を持つ（CMP-261216-1048。組織の権限グループは数えない）。</li>
      * </ul>
      *
      * <p>利用者 ID・チーム ID が null なら照会せずに false。SYSTEM_ADMIN を特別扱いしない。
@@ -635,6 +663,20 @@ public class ScopeContentAccessGate {
             return List.of();
         }
         return teamRecipientAccessQuery.findActiveTeamStaff(teamId, members).stream().sorted().toList();
+    }
+
+    /**
+     * 指定した利用者のうち、チームに MEMBER 種別で在籍する有効な人（CMP-261216-1048。通知の宛先の在籍確認用）。
+     *
+     * <p>条件は {@link #filterActiveTeamStaff} からロール・権限の腕を除いたもの（在籍中・在籍のアーカイブなし・SUPPORTER 行なし・
+     * 未削除かつ ACTIVE）。{@link TeamRecipientAccessQuery#findActiveMemberKindMembers} へ 1 回で委譲する。
+     * チーム ID が null・利用者が空なら照会せずに空集合。トランザクションを開かない。</p>
+     */
+    public Set<Long> filterActiveMemberKindMembers(Long teamId, Collection<Long> userIds) {
+        if (teamId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
     }
 
     /**

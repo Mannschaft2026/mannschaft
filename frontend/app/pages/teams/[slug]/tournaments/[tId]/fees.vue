@@ -173,7 +173,7 @@ function isOverdue(fee: TournamentFeeResponse): boolean {
 
 onMounted(async () => {
   if (!orgId) {
-    notification.error('組織IDが指定されていません')
+    notification.error(t('tournament.fees.error_org_missing'))
     return
   }
   try {
@@ -214,7 +214,7 @@ onMounted(async () => {
                   v-if="isOverdue(fee)"
                   class="rounded bg-red-100 px-1.5 py-0.5 text-red-600"
                 >
-                  期限超過
+                  {{ $t('tournament.fees.overdue') }}
                 </span>
               </div>
             </div>

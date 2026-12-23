@@ -52,6 +52,7 @@ vi.mock('~/composables/useParentalConsentApi', () => ({
 }))
 
 const sampleProfile: SocialProfile = {
+  userId: 99,
   id: 1,
   handle: 'taro',
   displayName: '太郎',

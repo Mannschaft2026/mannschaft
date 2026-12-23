@@ -371,24 +371,25 @@ class BulletinTournamentScopeAccessGuardTest {
         }
 
         @Test
-        @DisplayName("添付削除は作成者本人なら isAuthor=true、BULLETIN_007 で要求する")
+        // CMP-261216-0925: 本人は参加資格を失っていても削除できるため、閲覧・投稿の門を通さない
+        @DisplayName("添付削除は作成者本人なら連絡スペースの判定をしない")
         void 添付削除は本人短絡() {
             BulletinAttachmentEntity attachment = BulletinAttachmentEntity.builder()
                     .targetType(TargetType.THREAD).targetId(THREAD_ID).createdBy(USER_ID).build();
             given(attachmentRepository.findById(ATTACHMENT_ID)).willReturn(Optional.of(attachment));
-            threadIs(thread(ScopeType.TOURNAMENT, OTHER_USER_ID, false));
+            given(threadRepository.findByIdIncludingDeleted(THREAD_ID))
+                    .willReturn(Optional.of(thread(ScopeType.TOURNAMENT, OTHER_USER_ID, false)));
 
             guard.checkAttachmentDelete(ATTACHMENT_ID, USER_ID);
 
-            verify(gate).requireAuthorOrPost(eq(ContactSpaceScopeType.TOURNAMENT), eq(SCOPE_ID),
-                    eq(ContactSpaceKind.BULLETIN), eq(USER_ID), eq(true), eq(BulletinErrorCode.ATTACHMENT_NOT_FOUND));
+            verifyNoInteractions(gate);
         }
 
         @Test
         @DisplayName("添付削除は添付対象（スレッド/返信の親）が欠落しても BULLETIN_007")
         void 対象欠落でも添付削除はBULLETIN007() {
             BulletinAttachmentEntity onThread = BulletinAttachmentEntity.builder()
-                    .targetType(TargetType.THREAD).targetId(THREAD_ID).createdBy(USER_ID).build();
+                    .targetType(TargetType.THREAD).targetId(THREAD_ID).createdBy(OTHER_USER_ID).build();
             given(attachmentRepository.findById(ATTACHMENT_ID)).willReturn(Optional.of(onThread));
             given(threadRepository.findById(THREAD_ID)).willReturn(Optional.empty());
 
@@ -397,7 +398,7 @@ class BulletinTournamentScopeAccessGuardTest {
                     .isEqualTo(BulletinErrorCode.ATTACHMENT_NOT_FOUND);
 
             BulletinAttachmentEntity onReply = BulletinAttachmentEntity.builder()
-                    .targetType(TargetType.REPLY).targetId(REPLY_ID).createdBy(USER_ID).build();
+                    .targetType(TargetType.REPLY).targetId(REPLY_ID).createdBy(OTHER_USER_ID).build();
             given(attachmentRepository.findById(301L)).willReturn(Optional.of(onReply));
             given(replyRepository.findById(REPLY_ID)).willReturn(Optional.empty());
 

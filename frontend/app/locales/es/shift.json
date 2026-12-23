@@ -554,6 +554,8 @@
       "description": "Registra la tarifa por hora de cada miembro. Los turnos de los miembros sin tarifa por hora no se reflejan en el consumo del presupuesto de turnos.",
       "missingWarning": "{count} miembro(s) no tienen tarifa por hora. Sus turnos no se reflejarán en el consumo del presupuesto al publicar el turno.",
       "unset": "Sin definir",
+      "upcoming": "Aún no vigente",
+      "upcomingNotice": "{count} miembro(s) tienen una tarifa por hora que aún no está vigente. Un turno vinculado al presupuesto anterior a la fecha de inicio no se puede publicar sin una tarifa válida en la fecha de trabajo.",
       "setButton": "Establecer",
       "perHour": "{amount} JPY/h",
       "saved": "Tarifa por hora guardada",
@@ -573,7 +575,8 @@
       },
       "validation": {
         "rateRequired": "Introduce una tarifa por hora",
-        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY"
+        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY",
+        "rateMax": "Introduce una tarifa por hora de 100.000 JPY como máximo"
       },
       "readOnlyNotice": "Solo puedes ver los salarios por hora. Registrarlos o modificarlos requiere el permiso \"Gestionar turnos\"."
     },

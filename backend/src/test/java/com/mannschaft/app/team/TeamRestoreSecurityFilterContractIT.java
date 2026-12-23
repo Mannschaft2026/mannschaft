@@ -169,12 +169,19 @@ class TeamRestoreSecurityFilterContractIT extends AbstractMySqlIntegrationTest {
         mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
                         .header("Authorization", bearer(outsiderId)))
                 .andExpect(status().isForbidden());
+        // 戦役 Z-C1（CMP-260902-0059 のマスター決定）: 復元後の孤児の予定は「チームの管理者が掃除する」。
+        // 旧テストは運営アカウントが既存の予定 API で掃除して 204 を期待していたが、素通しの除去で 403 になる
+        // （復元 PATCH /restore は運営業務のため残す）。掃除はチーム ADMIN が行う。
         mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
                         .header("Authorization", bearer(systemAdminId)).param("updateScope", "THIS_ONLY"))
-                .andExpect(status().isNoContent());
-        assertThat(inTransaction(() -> scheduleRepository.findById(scheduleId))).isEmpty();
+                .andExpect(status().isForbidden());
+        assertThat(inTransaction(() -> scheduleRepository.findById(scheduleId))).isPresent();
         mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug).header("Authorization", bearer(systemAdminId)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
+                        .header("Authorization", bearer(adminAId)).param("updateScope", "THIS_ONLY"))
+                .andExpect(status().isNoContent());
+        assertThat(inTransaction(() -> scheduleRepository.findById(scheduleId))).isEmpty();
         mockMvc.perform(get("/api/v1/my/calendar").header("Authorization", bearer(adminAId))
                         .param("from", from.toString()).param("to", to.toString()))
                 .andExpect(status().isOk())

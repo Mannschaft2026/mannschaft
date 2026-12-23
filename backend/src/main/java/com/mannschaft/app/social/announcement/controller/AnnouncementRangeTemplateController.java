@@ -4,8 +4,10 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.social.announcement.AnnouncementRangeTemplateAuthorizer;
 import com.mannschaft.app.social.announcement.AnnouncementRangeTemplateEntity;
+import com.mannschaft.app.social.announcement.AnnouncementRangeTemplatePrecheck;
 import com.mannschaft.app.social.announcement.AnnouncementRangeTemplateRequest;
 import com.mannschaft.app.social.announcement.AnnouncementRangeTemplateService;
+import com.mannschaft.app.social.announcement.AnnouncementWithdrawnAuthorIds;
 import com.mannschaft.app.social.announcement.audience.BroadcastAudienceResolver;
 import com.mannschaft.app.social.announcement.dto.TemplateResponseDto;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,9 +25,11 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * F02.8 告知ウィザード範囲テンプレートコントローラー。
@@ -56,6 +60,9 @@ public class AnnouncementRangeTemplateController {
     private final AnnouncementRangeTemplateService templateService;
     private final BroadcastAudienceResolver audienceResolver;
     private final AnnouncementRangeTemplateAuthorizer authorizer;
+    private final AnnouncementRangeTemplatePrecheck precheck;
+    /** 退会者の作成者 ID を応答から外す照会（取引の外で呼ぶ。CMP-261218-1643）。 */
+    private final AnnouncementWithdrawnAuthorIds withdrawnAuthorIds;
 
     // ═════════════════════════════════════════════════════════════
     // チームスコープ
@@ -78,7 +85,9 @@ public class AnnouncementRangeTemplateController {
         List<AnnouncementRangeTemplateEntity> entities =
                 templateService.findAll("TEAM", teamId, userId);
 
-        List<TemplateResponseDto> dtos = toResponses(entities);
+        // 一覧の作成者はまとめて1回だけ照会する
+        List<TemplateResponseDto> dtos = toResponses(entities, withdrawnAuthorIds.existingAmong(
+                entities.stream().map(AnnouncementRangeTemplateEntity::getCreatedBy).toList()));
 
         return ResponseEntity.ok(ApiResponse.of(dtos));
     }
@@ -102,6 +111,9 @@ public class AnnouncementRangeTemplateController {
             @Valid @RequestBody AnnouncementRangeTemplateRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
+        // 拒否判定 → 取引の外で作成者（要求者）の退会照会 → 書き込み取引。照会が失敗したら何も書かない
+        precheck.assertCreatable("TEAM", teamId, userId, req.hasGroupItems());
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(List.of(userId));
         AnnouncementRangeTemplateEntity entity =
                 // チームスコープの告知に「チームを選ぶ」は無い（宛先の解決も TEAM では無視する）ため、
                 // 検証済みのチームを載せない＝保存しない
@@ -111,7 +123,7 @@ public class AnnouncementRangeTemplateController {
                 teamId, req.getName(), userId);
 
         return ResponseEntity.status(201)
-                .body(ApiResponse.of(toResponse(entity)));
+                .body(ApiResponse.of(toResponse(entity, existing)));
     }
 
     /**
@@ -133,13 +145,16 @@ public class AnnouncementRangeTemplateController {
             @Valid @RequestBody AnnouncementRangeTemplateRequest req) {
 
         Long userId = SecurityUtils.getCurrentUserId();
+        // 拒否判定 → 取引の外で既存の作成者の退会照会 → 書き込み取引（作成者は更新者に置き換えない）
+        Long creatorId = precheck.assertUpdatable("TEAM", teamId, id, userId, req.hasGroupItems());
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(Collections.singletonList(creatorId));
         AnnouncementRangeTemplateEntity entity =
                 templateService.update("TEAM", teamId, id, userId, req);
 
         log.info("チームテンプレート更新 teamId={}, templateId={}, userId={}",
                 teamId, id, userId);
 
-        return ResponseEntity.ok(ApiResponse.of(toResponse(entity)));
+        return ResponseEntity.ok(ApiResponse.of(toResponse(entity, existing)));
     }
 
     /**
@@ -188,7 +203,9 @@ public class AnnouncementRangeTemplateController {
         List<AnnouncementRangeTemplateEntity> entities =
                 templateService.findAll("ORGANIZATION", orgId, userId);
 
-        List<TemplateResponseDto> dtos = toResponses(entities);
+        // 一覧の作成者はまとめて1回だけ照会する
+        List<TemplateResponseDto> dtos = toResponses(entities, withdrawnAuthorIds.existingAmong(
+                entities.stream().map(AnnouncementRangeTemplateEntity::getCreatedBy).toList()));
 
         return ResponseEntity.ok(ApiResponse.of(dtos));
     }
@@ -218,6 +235,9 @@ public class AnnouncementRangeTemplateController {
                 orgId, req.getTargetGroupIds(), req.getTargetGroupRange(), req.getIncludeUnassigned());
         // 「チームを選ぶ」のチームは slug で受け取り、認可の後で内部 ID へ写して検証する（存在を漏らさない順序）
         req.applyResolvedTeamIds(audienceResolver.resolveTemplateTeams(orgId, req.getTargetTeamIds()));
+        // 拒否判定 → 取引の外で作成者（要求者）の退会照会 → 書き込み取引
+        precheck.assertCreatable("ORGANIZATION", orgId, userId, req.hasGroupItems());
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(List.of(userId));
         AnnouncementRangeTemplateEntity entity =
                 templateService.create("ORGANIZATION", orgId, userId, req);
 
@@ -225,7 +245,7 @@ public class AnnouncementRangeTemplateController {
                 orgId, req.getName(), userId);
 
         return ResponseEntity.status(201)
-                .body(ApiResponse.of(toResponse(entity)));
+                .body(ApiResponse.of(toResponse(entity, existing)));
     }
 
     /**
@@ -251,13 +271,16 @@ public class AnnouncementRangeTemplateController {
         audienceResolver.validateTemplateGroupItems(
                 orgId, req.getTargetGroupIds(), req.getTargetGroupRange(), req.getIncludeUnassigned());
         req.applyResolvedTeamIds(audienceResolver.resolveTemplateTeams(orgId, req.getTargetTeamIds()));
+        // 拒否判定 → 取引の外で既存の作成者の退会照会 → 書き込み取引（作成者は更新者に置き換えない）
+        Long creatorId = precheck.assertUpdatable("ORGANIZATION", orgId, id, userId, req.hasGroupItems());
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(Collections.singletonList(creatorId));
         AnnouncementRangeTemplateEntity entity =
                 templateService.update("ORGANIZATION", orgId, id, userId, req);
 
         log.info("組織テンプレート更新 orgId={}, templateId={}, userId={}",
                 orgId, id, userId);
 
-        return ResponseEntity.ok(ApiResponse.of(toResponse(entity)));
+        return ResponseEntity.ok(ApiResponse.of(toResponse(entity, existing)));
     }
 
     /**
@@ -290,15 +313,16 @@ public class AnnouncementRangeTemplateController {
     // ─────────────────────────────────────────────────────────────
 
     /** テンプレート 1 件を応答にする（保存済みのチーム ID を slug へ写す）。 */
-    private TemplateResponseDto toResponse(AnnouncementRangeTemplateEntity entity) {
-        return toResponses(List.of(entity)).get(0);
+    private TemplateResponseDto toResponse(AnnouncementRangeTemplateEntity entity, Set<Long> existingCreatorIds) {
+        return toResponses(List.of(entity), existingCreatorIds).get(0);
     }
 
     /**
      * テンプレートの一覧を応答にする。保存済みのチーム ID（内部 ID）は API ではチームの slug で返す
      * （「チームを選ぶ」の入力と同じ識別子。slug 一本化）。slug の引き当ては一覧全体で 1 回にまとめる。
      */
-    private List<TemplateResponseDto> toResponses(List<AnnouncementRangeTemplateEntity> entities) {
+    private List<TemplateResponseDto> toResponses(List<AnnouncementRangeTemplateEntity> entities,
+                                                  Set<Long> existingCreatorIds) {
         List<Long> allTeamIds = entities.stream()
                 .map(TemplateResponseDto::storedTeamIds)
                 .filter(Objects::nonNull)
@@ -310,7 +334,8 @@ public class AnnouncementRangeTemplateController {
                 // 論理削除済みのチームも slug で返し、黙って落とさない（F01.2.1 §8.6。適用時に 400 BROADCAST_002 で
                 // 宛先を選び直させる。落とすと残りのチームだけで送れてしまう）
                 .map(entity -> TemplateResponseDto.from(entity, ids -> ids == null ? null
-                        : ids.stream().map(id -> BroadcastAudienceResolver.requireSlug(slugById, id)).toList()))
+                        : ids.stream().map(id -> BroadcastAudienceResolver.requireSlug(slugById, id)).toList(),
+                        existingCreatorIds))
                 .toList();
     }
 }

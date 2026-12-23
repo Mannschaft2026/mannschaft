@@ -258,6 +258,8 @@
     "supporterCount": "Seguidores",
     "following": "Siguiendo",
     "followers": "Seguidores",
+    "followTargetUnavailable": "Cuenta no disponible",
+    "followRemoved": "Se ha dejado de seguir",
     "followListVisibility": "Visibilidad de la lista de seguidos",
     "visibilityPublic": "Público",
     "visibilityFriendsOnly": "Solo mutuos",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "No se pudieron comprobar tus permisos, por lo que las acciones no se muestran",
     "refresh": "Actualizar",
     "detail": {
       "back": "Volver",
@@ -1087,7 +1090,14 @@
       "restoreFailed": "No se pudo deshacer",
       "bulkStatusSuccess": "Se cambió el estado de {count} tareas",
       "bulkStatusPartial": "Se cambiaron {changedCount}; se omitieron {skippedCount} tareas bloqueadas. Los elementos omitidos siguen seleccionados",
-      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas"
+      "bulkStatusAllLocked": "No se hicieron cambios: las {count} tareas están bloqueadas. Siguen seleccionadas",
+      "selectedCount": "Seleccionadas: {count}",
+      "selectedCountWithHidden": "Seleccionadas: {count} ({hidden} no visibles)",
+      "bulkComplete": "Marcar como completadas",
+      "clearSelection": "Quitar selección",
+      "bulkLimit": "Los cambios en lote admiten hasta {max} elementos",
+      "bulkConfirmHeader": "Completar en lote",
+      "bulkConfirmMessage": "¿Marcar como completada la selección? Seleccionadas: {count} ({hidden} no visibles)."
     },
     "field": {
       "status": "Estado",

@@ -554,6 +554,8 @@
       "description": "登记每位成员的时薪。未设置时薪的成员的班次不会计入班次预算的消耗金额。",
       "missingWarning": "有 {count} 名成员尚未设置时薪。这样即使发布班次，也不会计入预算的消耗金额。",
       "unset": "未设置",
+      "upcoming": "尚未生效",
+      "upcomingNotice": "有 {count} 名成员的时薪尚未生效。生效日期之前的预算联动班次，如果工作当天没有有效的时薪，将无法发布。",
       "setButton": "设置",
       "perHour": "{amount}日元/小时",
       "saved": "已保存时薪",
@@ -573,7 +575,8 @@
       },
       "validation": {
         "rateRequired": "请输入时薪",
-        "ratePositive": "时薪请输入不少于 1 日元的金额"
+        "ratePositive": "时薪请输入不少于 1 日元的金额",
+        "rateMax": "时薪请输入不超过 100,000 日元的金额"
       },
       "readOnlyNotice": "您只能查看时薪。登记或更改时薪需要“管理排班”权限。"
     },

@@ -79,6 +79,12 @@
       "loadFailed": "Error al cargar los archivos adjuntos",
       "limitExceeded": "Puedes adjuntar hasta 5 archivos",
       "sizeLimitExceeded": "\"{name}\" supera el límite de 10 MB"
+    },
+    "thread": {
+      "deleteConfirmHeader": "Eliminar hilo",
+      "deleteConfirmMessage": "¿Eliminar este hilo? Sus respuestas dejarán de mostrarse. Esta acción no se puede deshacer.",
+      "deleteAccept": "Eliminar",
+      "deleteCancel": "Cancelar"
     }
   }
 }

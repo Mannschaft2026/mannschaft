@@ -258,6 +258,8 @@
     "supporterCount": "Supporters",
     "following": "Following",
     "followers": "Followers",
+    "followTargetUnavailable": "Unavailable account",
+    "followRemoved": "Unfollowed successfully",
     "followListVisibility": "Follow List Visibility",
     "visibilityPublic": "Public",
     "visibilityFriendsOnly": "Friends Only",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Could not check your permissions, so actions are hidden",
     "refresh": "Refresh",
     "detail": {
       "back": "Back",
@@ -1087,7 +1090,14 @@
       "restoreFailed": "Could not undo",
       "bulkStatusSuccess": "Changed the status of {count} TODOs",
       "bulkStatusPartial": "Changed {changedCount}; skipped {skippedCount} locked TODOs. Skipped items remain selected",
-      "bulkStatusAllLocked": "No changes made: all {count} TODOs are locked. They remain selected"
+      "bulkStatusAllLocked": "No changes made: all {count} TODOs are locked. They remain selected",
+      "selectedCount": "{count} selected",
+      "selectedCountWithHidden": "{count} selected ({hidden} not shown)",
+      "bulkComplete": "Mark as completed",
+      "clearSelection": "Clear selection",
+      "bulkLimit": "Bulk changes are limited to {max} items",
+      "bulkConfirmHeader": "Complete selected TODOs",
+      "bulkConfirmMessage": "Mark the selection as completed? {count} selected ({hidden} not shown)."
     },
     "field": {
       "status": "Status",

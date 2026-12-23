@@ -48,6 +48,7 @@
 | GET | `/api/v1/shifts/hourly-rate` | 必要 | 自分の時給設定取得 |
 | POST | `/api/v1/shifts/hourly-rate` | 必要 | 管理者によるメンバーの時給登録・訂正（Service 側 upsert 動作） |
 | GET | `/api/v1/shifts/hourly-rates` | 必要 | チームメンバーの有効時給を一括取得（ADMIN/DEPUTY_ADMIN 用・CMP-260912-1525 で実装） |
+| GET | `/api/v1/shifts/hourly-rates/upcoming` | 必要 | チームメンバーの適用開始前の時給を一括取得（認可は `/hourly-rates` と同じ・CMP-261014-1426） |
 | PUT | `/api/v1/shifts/hourly-rates/{userId}` | 必要 | メンバーの時給設定（管理者用） **【v2 計画、現状未実装】** |
 | POST | `/api/v1/shifts/schedules/{id}/auto-assign` | 必要 | **【v2】自動割当を実行（PROPOSED 状態で shift_assignments にドラフト書き込み）** |
 | POST | `/api/v1/shifts/schedules/{id}/auto-assign/confirm` | 必要 | **【v2】自動割当の提案を確定（PROPOSED → CONFIRMED、shift_slots.assigned_user_ids を更新）** |
@@ -1185,7 +1186,7 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 | 閲覧者 | 見える範囲 |
 |---|---|
 | 当該チームの管理者の形（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・閲覧切替 ON の DEPUTY_ADMIN。SYSTEM_ADMIN は特別扱いしない） | 当該チームの**全件** |
-| 当該チームの一般メンバー（SUPPORTER を除く） | **自分に関係する依頼のみ**（① `recipient_mode=SPECIFIC` かつ `target_user_ids` に自分が含まれる ② `recipient_mode=OPEN_CALL`（指名なし。誰でも承諾できる） ③ 自分が申請した ④ 自分が承諾済み） |
+| 当該チームの一般メンバー（SUPPORTER を除く） | **自分に関係する依頼のみ**（① `recipient_mode=SPECIFIC` かつ `target_user_ids` に自分が含まれる ② `recipient_mode=OPEN_CALL`（指名なし。誰でも承諾できる） ③ 自分が申請した ④ 自分が承諾済み）。**ただし未公開シフト表（DRAFT・公開を経ない ARCHIVED）の枠の依頼は、自分の申請でも返さない**（CMP-260903-0701。[05 §3.7.4](05_unpublished_visibility.md)） |
 | SUPPORTER / チーム外 | 403 |
 
 - **是正の背景**: 従来この API は ADMIN 限定であり、一般メンバーは 403 で一覧を引けなかった。
@@ -1250,8 +1251,8 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 |-----------|------|
 | 400 | `is_open_call=true` かつ `target_user_id` 指定（排他違反） |
 | 403 | スコープ認可で拒否（SUPPORTER等は`COMMON_002`）/ 本人外・未割当（`SHIFT_019`） |
-| 404 | スロットが存在しない・越境（`SHIFT_002`）/ 親スケジュールが存在しない（`SHIFT_001`）/ 指名した `target_user_id` がチームメンバーではない（既存設計条件、本件では未変更・未検証） |
-| 409 | `PUBLISHED` 以外のステータス（`SHIFT_012`）/ 同一枠・同一申請者に未決依頼が既存（`SHIFT_013`） |
+| 404 | スロットが存在しない・越境・親スケジュールが存在しない（いずれも `SHIFT_002`。CMP-260903-0657 で親の不在も入力枠の不在コードへ畳んだ）/ **閲覧権限の無い人（一般メンバー・閲覧切替 OFF の権限なし DEPUTY_ADMIN）が未公開シフト表（DRAFT・公開を経ない ARCHIVED）の枠を指定（`SHIFT_002`。不在の枠と status・本文・Content-Type が一致。担当・担当外とも。CMP-260903-0701）** / 指名した `target_user_id` がチームメンバーではない（既存設計条件、本件では未変更・未検証） |
+| 409 | `PUBLISHED` 以外のステータス（`SHIFT_012`。未公開シフト表の枠は閲覧権限のある人だけがここへ届く）/ 同一枠・同一申請者に未決依頼が既存（`SHIFT_013`） |
 | 429 | **【v2.1】** オープンコール月間上限（3件/月/ユーザー）超過 |
 
 **検証範囲（CMP-261021-0647）**: 本件は作成者の状態・担当資格とスコープ境界を検証した。指名対象のチーム所属条件、400の既存条件、429の月間上限は変更・検証していない別条件として保持する。上記ボディの `target_user_id` / `is_open_call` は既存設計の記述であり、現DTOの `targetUserIds` / `openCall` との乖離も本件では変更しない。
@@ -1281,8 +1282,8 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 | ステータス | 条件 |
 |-----------|------|
 | 400 | 依頼者本人は引き受け不可 |
-| 403 | チームメンバーではない |
-| 404 | 交代リクエストが存在しない |
+| 403 | SUPPORTER・在籍の無い所属者（`COMMON_002`） |
+| 404 | 交代リクエストが存在しない・越境（`SHIFT_005`）/ **依頼者本人以外で閲覧権限の無い人に対し、親シフト表が未公開（`SHIFT_005`。不在と同一。CMP-260903-0701、[05 §3.7.4](05_unpublished_visibility.md)）** |
 | 409 | `PENDING` 以外のステータス |
 
 ---
@@ -1301,6 +1302,9 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
   小文字（`approve` / `reject`）を送ると必ず失敗する（CMP-260908-2116 で FE の小文字送信を是正）。
 - 対象は **`ACCEPTED` の依頼のみ**。`PENDING` の依頼は承認・却下できない
   （UI もこの契約に合わせ、承認・却下ボタンは管理者かつ `ACCEPTED` の行にだけ出す）。
+- **未公開シフト表の枠の依頼（CMP-260903-0701）**: 依頼者本人以外で閲覧権限の無い人（一般メンバー・閲覧切替 OFF の権限なし DEPUTY_ADMIN）には、
+  存在しない依頼と同じ 404 `SHIFT_005`（公開側は従来どおり 403 `COMMON_002`）。管理者は却下でき、承認は PUBLISHED 以外なので 409 `SHIFT_012`
+  （[05 §3.7.4](05_unpublished_visibility.md)）。
 
 #### 【旧】`PATCH /api/v1/shifts/swap-requests/{id}/approve`
 
@@ -1375,8 +1379,8 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 403 | 依頼者本人ではない |
-| 404 | 交代リクエストが存在しない |
+| 403 | 依頼者本人ではなく、管理操作の権限も無い（`COMMON_002`） |
+| 404 | 交代リクエストが存在しない・越境（`SHIFT_005`）/ **依頼者本人以外で閲覧権限の無い人に対し、親シフト表が未公開（`SHIFT_005`。不在と同一。CMP-260903-0701、[05 §3.7.4](05_unpublished_visibility.md)）** |
 | 409 | `APPROVED` / `REJECTED` / `CANCELLED` は取り下げ不可（既に ACCEPTED/CLAIMED は取下可） |
 
 ---
@@ -1526,18 +1530,26 @@ status を既定の `PENDING` のままにしており、`OPEN_CALL` へ遷移�
 
 管理者が対象メンバーの時給を登録・訂正する。本人による閲覧は引き続き可能だが、一般メンバーの自己登録・自己訂正は許可しない（CMP-261021-0659）。
 
+**クエリパラメータ**
+| パラメータ | 型 | 必須 | 説明 |
+|-----------|---|------|------|
+| `teamId` | Long | 必須 | チーム ID |
+
 **リクエストボディ**
 ```json
 {
-  "team_id": 5,
-  "hourly_rate": 1200.00,
-  "effective_from": "2026-04-01"
+  "userId": 12,
+  "hourlyRate": 1200.00,
+  "effectiveFrom": "2026-04-01"
 }
 ```
 
-- `hourly_rate`: 必須。1〜999999.99
-- `effective_from`: 必須。未来日も過去日も指定可能（過去日指定で「入社時の時給を遡って登録」に対応）
-- 同一 `effective_from` のレコードが既存の場合は上書き更新
+- `userId`: 必須。時給を設定する対象メンバー
+- `hourlyRate`: 必須。正の数（0 と負数は不可）で、上限は 100,000 円/時（ちょうどは可。CMP-261223-1612）
+- `effectiveFrom`: 必須。未来日も過去日も指定可能（過去日指定で「入社時の時給を遡って登録」に対応）
+- 同一 `effectiveFrom` のレコードが既存の場合は上書き更新
+- 上限を超える値は 400（`COMMON_001`）で、`fieldErrors` の `hourlyRate` に利用者の言語で上限額入りの文言が付く。何も登録・変更しない
+- 上限を設ける前に登録された超過額の行は書き換えない。読み取りも給与概算などの計算も元の額のまま扱う（同日訂正する場合は上限以下の額にする）
 
 **レスポンス（201 Created）**: 設定した時給を単票（`HourlyRateResponse`）で返却
 
@@ -1551,7 +1563,7 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 **エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 400 | バリデーションエラー |
+| 400 | バリデーションエラー（`COMMON_001`。時給の上限超過を含む） |
 | 401 | 未認証 |
 | 403 | 当該チームの管理権限がない（本人への登録・訂正を含む） / 対象ユーザーが当該チームの非メンバー |
 
@@ -1613,6 +1625,37 @@ CMP-261125-2114 で SYSTEM_ADMIN の短絡と「DEPUTY_ADMIN 一律許可」を�
 | ステータス | 条件 |
 |-----------|------|
 | 403 | 当該チームの ADMIN でも `MANAGE_SHIFTS` を持つ DEPUTY_ADMIN でもない（時給閲覧切替 ON の DEPUTY_ADMIN は閲覧のみ可） |
+
+---
+
+#### `GET /api/v1/shifts/hourly-rates/upcoming`（CMP-261014-1426 で実装）
+
+在籍中のメンバーごとに、**基準日より後（`effective_from > date`）で最も近い 1 行**を一括で取得する。
+時給設定画面が、現在の時給が無く未来の時給だけがある人を「未設定」ではなく「適用開始前」と表示するための経路。
+`/hourly-rates` の「含まれない＝基準日時点で有効な時給が無い」契約は変えない。
+
+**クエリパラメータ**
+| パラメータ | 型 | 必須 | 説明 |
+|-----------|---|------|------|
+| `teamId` | Long | 必須 | チーム ID |
+| `date` | LocalDate (ISO) | 必須 | 基準日。この日より後に適用が始まる時給を返す（当日は含まない） |
+
+**レスポンス（200 OK）** — `/hourly-rates` と同じ `HourlyRateResponse` の配列。
+未来の時給が複数ある人は、適用開始日が最も近い 1 行だけ。未来の時給が無い人は含まれない。在籍者が 0 人なら空配列。
+現在の時給と未来の時給の両方がある人も含まれる（どちらを表示するかは画面側が決める）。
+時給設定画面は、現在の時給が無い人だけに「適用開始前」と金額・開始日を出し、「編集」を開くとその金額と開始日が入る（保存すると同じ日の訂正になる）。
+
+**認可**は `/hourly-rates` と同じ（`ShiftHourlyRateFacade` が `ShiftManageAccessGate#requireHourlyRateViewOrDeny` で判定し、
+`AccessControlService#listActiveMemberIds` の在籍中メンバーに対象を限る。脱退した元メンバー・他チームの時給は返さない）。
+時給の取得は在籍者 ID の取得とは別の 1 クエリ（`ShiftHourlyRateRepository#findUpcomingRatesByTeam`）で、
+在籍者が 0 人なら実行しない。索引は `idx_shr_team_user_from` を使う（DB 変更なし）。
+
+**エラーレスポンス**
+| ステータス | 条件 |
+|-----------|------|
+| 400 | `teamId`・`date` の欠落、`date` の形式不正 |
+| 401 | 未認証 |
+| 403 | `/hourly-rates` と同じ（一般メンバー、時給閲覧切替 OFF の権限なし DEPUTY_ADMIN、他チームの ADMIN、脱退済みの管理者、チームロールの無い SYSTEM_ADMIN） |
 
 ---
 

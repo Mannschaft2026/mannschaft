@@ -554,6 +554,8 @@
       "description": "Hinterlegen Sie den Stundensatz für jedes Mitglied. Schichten von Mitgliedern ohne Stundensatz werden im verbrauchten Schichtbudget nicht berücksichtigt.",
       "missingWarning": "{count} Mitglied(er) haben keinen Stundensatz. Ihre Schichten werden bei Veröffentlichung des Schichtplans nicht im verbrauchten Budget berücksichtigt.",
       "unset": "Nicht festgelegt",
+      "upcoming": "Noch nicht gültig",
+      "upcomingNotice": "Bei {count} Mitglied(ern) gilt der Stundensatz noch nicht. Ein budgetgebundener Schichtplan vor dem Startdatum kann ohne einen am Arbeitstag gültigen Stundensatz nicht veröffentlicht werden.",
       "setButton": "Festlegen",
       "perHour": "{amount} JPY/Std.",
       "saved": "Stundensatz gespeichert",
@@ -573,7 +575,8 @@
       },
       "validation": {
         "rateRequired": "Bitte geben Sie einen Stundensatz ein",
-        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein"
+        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein",
+        "rateMax": "Bitte geben Sie einen Stundensatz von höchstens 100.000 JPY ein"
       },
       "readOnlyNotice": "Sie dürfen Stundenlöhne nur einsehen. Zum Erfassen oder Ändern ist die Berechtigung „Schichten verwalten“ erforderlich."
     },

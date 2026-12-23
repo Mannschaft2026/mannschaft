@@ -693,7 +693,8 @@ public class BulletinThreadService {
     public ThreadResponse changePriorityGlobal(Long threadId, Long userId, String priority) {
         BulletinThreadEntity entity = findThreadByIdOrThrow(threadId);
         requireModeration(entity, userId);
-        Priority p = priority != null ? Priority.valueOf(priority) : entity.getPriority();
+        Priority p = priority != null
+                ? EnumInputParser.parse(Priority.class, priority, "priority") : entity.getPriority();
         entity.update(entity.getTitle(), entity.getBody(), p);
         BulletinThreadEntity saved = threadRepository.save(entity);
         log.info("スレッド優先度変更: threadId={}, priority={}", threadId, saved.getPriority());

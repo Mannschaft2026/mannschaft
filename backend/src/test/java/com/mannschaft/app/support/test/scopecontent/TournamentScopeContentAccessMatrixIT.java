@@ -168,14 +168,20 @@ class TournamentScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixI
         }
         setTeamVisibility("MEMBERS_AND_ABOVE");
         for (ScopeContentMatrixTable.Route route : routes) {
-            assertThat(isRejection(perform(route, Actor.OUTSIDER))).as("非公開チーム %s は部外者を拒否", route.path()).isTrue();
-            assertThat(perform(route, Actor.SYSTEM_ADMIN).status())
-                    .as("%s SYSTEM_ADMIN は従来どおり 200（結果を変えない）", route.path()).isEqualTo(200);
+            Response outsider = perform(route, Actor.OUTSIDER);
+            assertThat(isRejection(outsider)).as("非公開チーム %s は部外者を拒否", route.path()).isTrue();
+            // Z-C1: main #5590 が StandingsController に足した SYSTEM_ADMIN の上限免除を撤去。非所属の SYSTEM_ADMIN は部外者と同一応答。
+            Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+            assertThat(sameAsOutsider(sysAdmin, outsider))
+                    .as("%s 非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", route.path(), sysAdmin, outsider)
+                    .isTrue();
+            assertThat(objectMapper.readTree(sysAdmin.body())).as("%s 本文も部外者と完全一致", route.path())
+                    .isEqualTo(objectMapper.readTree(outsider.body()));
         }
     }
 
     @Test
-    @DisplayName("AC-0159-25: 在籍を失いロールだけが残った ADMIN は、非公開チームのリーグ移籍を部外者と同一応答で拒否される（SYSTEM_ADMIN は従来どおり）")
+    @DisplayName("AC-0159-25: 在籍を失いロールだけが残った ADMIN は、非公開チームのリーグ移籍を部外者と同一応答で拒否される（Z-C1: 非所属の SYSTEM_ADMIN も同一応答）")
     void 在籍なしロール残存の管理者はリーグ移籍を読めない() throws Exception {
         ScopeContentMatrixTable.Route route = adhoc("/api/v1/teams/{teamId}/league-transfers");
         Long roleOnly = createRoleOnlyTeamAdmin(fixture.teamId);
@@ -183,7 +189,12 @@ class TournamentScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixI
         assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
         assertThat(sameAsOutsider(performAsUser(route, roleOnly), outsider))
                 .as("ロールだけ残った ADMIN は部外者と同一応答").isTrue();
-        assertThat(perform(route, Actor.SYSTEM_ADMIN).status()).as("SYSTEM_ADMIN は従来どおり 200").isEqualTo(200);
+        // Z-C1: main #5590 が TeamLeagueTransferController に足した SYSTEM_ADMIN の上限免除を撤去。非所属の SYSTEM_ADMIN は部外者と同一応答。
+        Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+        assertThat(sameAsOutsider(sysAdmin, outsider))
+                .as("非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", sysAdmin, outsider).isTrue();
+        assertThat(objectMapper.readTree(sysAdmin.body())).as("本文も部外者と完全一致")
+                .isEqualTo(objectMapper.readTree(outsider.body()));
         setTeamVisibility("SUPPORTERS_AND_ABOVE");
         assertThat(performAsUser(route, roleOnly).status()).as("公開チームでは従来どおり 200").isEqualTo(200);
     }

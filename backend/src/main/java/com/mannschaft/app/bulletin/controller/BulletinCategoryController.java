@@ -48,7 +48,7 @@ public class BulletinCategoryController {
     public ResponseEntity<ApiResponse<List<CategoryResponse>>> listCategories(
             @PathVariable String scopeType,
             @PathVariable String scopeId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         List<CategoryResponse> categories = categoryService.listCategories(type, resolvedScopeId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(categories));
@@ -64,7 +64,7 @@ public class BulletinCategoryController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long categoryId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         CategoryResponse response = categoryService.getCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -80,7 +80,7 @@ public class BulletinCategoryController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @Valid @RequestBody CreateCategoryRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         CategoryResponse response = categoryService.createCategory(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
@@ -97,7 +97,7 @@ public class BulletinCategoryController {
             @PathVariable String scopeId,
             @PathVariable Long categoryId,
             @Valid @RequestBody UpdateCategoryRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         CategoryResponse response = categoryService.updateCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -116,7 +116,7 @@ public class BulletinCategoryController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long categoryId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         DeleteCategoryResponse response = categoryService.deleteCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
