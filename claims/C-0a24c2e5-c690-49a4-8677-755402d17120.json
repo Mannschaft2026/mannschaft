@@ -1,0 +1,13 @@
+{
+  "id": "C-0a24c2e5-c690-49a4-8677-755402d17120",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts",
+    "frontend/tests/unit/i18n/vueHardcodedJapanese.ts",
+    "frontend/FRONTEND_CODING_CONVENTION.md"
+  ],
+  "summary": "セッションA: 番人の「減少」を失敗から警告に変える",
+  "claimedAt": "2026-12-23T09:11:53.961Z",
+  "reviewAt": "2026-12-24T09:11:53.961Z"
+}
