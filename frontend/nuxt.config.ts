@@ -325,6 +325,14 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
+        // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
+        // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
+        {
+          urlPattern: /\/api\/v1\/public\/blog-posts\/[^/?#]+\/comments(?=[/?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // ─────────────────────────────────────────────────────────────────
         // API キャッシュポリシー（セキュリティ上重要）
         //
@@ -335,6 +343,7 @@ export default defineNuxtConfig({
         // 限定し、それ以外は必ず NetworkOnly（キャッシュ禁止）とする。
         //
         // workbox は先勝ちマッチのため、以下の順序が重要:
+        //   0. 公開コメント一覧（閲覧者ごとに mine が変わる）→ NetworkOnly（共有キャッシュ禁止）
         //   1. /api/v1/public/** → NetworkFirst（公開コンテンツ・鮮度優先）
         //   2. /api/v1/recruitment-categories → SWR（静的マスタ・鮮度不要）
         //   3. その他 /api/v1/** → NetworkOnly（セーフガード）
@@ -547,6 +556,7 @@ export default defineNuxtConfig({
           'ja/timeline_digest.json',
           'ja/translation.json',
           'ja/equipment.json',
+          'ja/facility_booking.json',
           'ja/friends.json',
           'ja/contact.json',
           'ja/announcement.json',
@@ -578,6 +588,7 @@ export default defineNuxtConfig({
           'ja/org_member_teams.json',
           'ja/team_affiliations.json',
           'ja/repair_plan.json',
+          'ja/residence_status.json',
           'ja/succession.json',
           'ja/wallet.json',
           'ja/village.json',
@@ -603,6 +614,8 @@ export default defineNuxtConfig({
           'ja/system_admin_incident_banner.json',
           'ja/provisioning.json',
           'ja/admin_console.json',
+          'ja/admin_ads.json',
+          'ja/admin_platform.json',
           'ja/feedback.json',
           'ja/circulation.json',
           'ja/parental-consent.json',
@@ -635,6 +648,7 @@ export default defineNuxtConfig({
           'en/timeline_digest.json',
           'en/translation.json',
           'en/equipment.json',
+          'en/facility_booking.json',
           'en/friends.json',
           'en/contact.json',
           'en/announcement.json',
@@ -666,6 +680,7 @@ export default defineNuxtConfig({
           'en/org_member_teams.json',
           'en/team_affiliations.json',
           'en/repair_plan.json',
+          'en/residence_status.json',
           'en/succession.json',
           'en/wallet.json',
           'en/village.json',
@@ -691,6 +706,8 @@ export default defineNuxtConfig({
           'en/system_admin_incident_banner.json',
           'en/provisioning.json',
           'en/admin_console.json',
+          'en/admin_ads.json',
+          'en/admin_platform.json',
           'en/feedback.json',
           'en/circulation.json',
           'en/parental-consent.json',
@@ -723,6 +740,7 @@ export default defineNuxtConfig({
           'zh/timeline_digest.json',
           'zh/translation.json',
           'zh/equipment.json',
+          'zh/facility_booking.json',
           'zh/friends.json',
           'zh/contact.json',
           'zh/announcement.json',
@@ -754,6 +772,7 @@ export default defineNuxtConfig({
           'zh/org_member_teams.json',
           'zh/team_affiliations.json',
           'zh/repair_plan.json',
+          'zh/residence_status.json',
           'zh/succession.json',
           'zh/wallet.json',
           'zh/village.json',
@@ -779,6 +798,8 @@ export default defineNuxtConfig({
           'zh/system_admin_incident_banner.json',
           'zh/provisioning.json',
           'zh/admin_console.json',
+          'zh/admin_ads.json',
+          'zh/admin_platform.json',
           'zh/feedback.json',
           'zh/circulation.json',
           'zh/parental-consent.json',
@@ -811,6 +832,7 @@ export default defineNuxtConfig({
           'ko/timeline_digest.json',
           'ko/translation.json',
           'ko/equipment.json',
+          'ko/facility_booking.json',
           'ko/friends.json',
           'ko/contact.json',
           'ko/announcement.json',
@@ -842,6 +864,7 @@ export default defineNuxtConfig({
           'ko/org_member_teams.json',
           'ko/team_affiliations.json',
           'ko/repair_plan.json',
+          'ko/residence_status.json',
           'ko/succession.json',
           'ko/wallet.json',
           'ko/village.json',
@@ -867,6 +890,8 @@ export default defineNuxtConfig({
           'ko/system_admin_incident_banner.json',
           'ko/provisioning.json',
           'ko/admin_console.json',
+          'ko/admin_ads.json',
+          'ko/admin_platform.json',
           'ko/feedback.json',
           'ko/circulation.json',
           'ko/parental-consent.json',
@@ -899,6 +924,7 @@ export default defineNuxtConfig({
           'es/timeline_digest.json',
           'es/translation.json',
           'es/equipment.json',
+          'es/facility_booking.json',
           'es/friends.json',
           'es/contact.json',
           'es/announcement.json',
@@ -930,6 +956,7 @@ export default defineNuxtConfig({
           'es/org_member_teams.json',
           'es/team_affiliations.json',
           'es/repair_plan.json',
+          'es/residence_status.json',
           'es/succession.json',
           'es/wallet.json',
           'es/village.json',
@@ -955,6 +982,8 @@ export default defineNuxtConfig({
           'es/system_admin_incident_banner.json',
           'es/provisioning.json',
           'es/admin_console.json',
+          'es/admin_ads.json',
+          'es/admin_platform.json',
           'es/feedback.json',
           'es/circulation.json',
           'es/parental-consent.json',
@@ -987,6 +1016,7 @@ export default defineNuxtConfig({
           'de/timeline_digest.json',
           'de/translation.json',
           'de/equipment.json',
+          'de/facility_booking.json',
           'de/friends.json',
           'de/contact.json',
           'de/announcement.json',
@@ -1018,6 +1048,7 @@ export default defineNuxtConfig({
           'de/org_member_teams.json',
           'de/team_affiliations.json',
           'de/repair_plan.json',
+          'de/residence_status.json',
           'de/succession.json',
           'de/wallet.json',
           'de/village.json',
@@ -1043,6 +1074,8 @@ export default defineNuxtConfig({
           'de/system_admin_incident_banner.json',
           'de/provisioning.json',
           'de/admin_console.json',
+          'de/admin_ads.json',
+          'de/admin_platform.json',
           'de/feedback.json',
           'de/circulation.json',
           'de/parental-consent.json',
@@ -1138,6 +1171,8 @@ export default defineNuxtConfig({
         'marked',
         'zod',
         'vee-validate',
+        // 請求画面の初回表示中に Stripe の遅延依存を検出して再読み込みしないようにする。
+        '@stripe/stripe-js',
       ],
     },
   },

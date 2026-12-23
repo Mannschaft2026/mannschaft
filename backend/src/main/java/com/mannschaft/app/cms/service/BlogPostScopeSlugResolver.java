@@ -1,5 +1,6 @@
 package com.mannschaft.app.cms.service;
 
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPostResponse.BlogPostScopeDto;
 import com.mannschaft.app.organization.service.OrganizationService;
@@ -24,6 +25,10 @@ import java.util.Set;
  * 本クラスは {@code @Transactional} を持たず、Controller から {@link BlogPostService} の取引の外で呼ぶ
  * （ドメイン境界原則5・D-3T: cms の取引の中から他ドメインを呼ばない）。論理削除済みのチーム・組織は
  * 通常の slug 解決に倣って null のまま返す。</p>
+ *
+ * <p>あわせて、退会者（users 行なし・論理削除済み・ID 0）の {@code scope.userId}・{@code scope.authorId} を null にする
+ * （CMP-261218-1621。DB の孤児 ID を API から外す）。照会は auth の窓口 {@link UserStatusLookupService} で返却ページ単位に
+ * 1回だけ行い、例外は伝播する（{@link BlogPostWithdrawnUserIds}）。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -31,6 +36,8 @@ public class BlogPostScopeSlugResolver {
 
     private final TeamService teamService;
     private final OrganizationService organizationService;
+    /** 退会者の ID を外すための実在照会（CMP-261218-1621）。 */
+    private final UserStatusLookupService userStatusLookupService;
 
     /**
      * 1件の記事応答にスコープの slug を付与する。
@@ -46,7 +53,8 @@ public class BlogPostScopeSlugResolver {
     }
 
     /**
-     * 複数の記事応答にスコープの slug を付与する。チーム・組織それぞれ1回の一括取得で解決する。
+     * 複数の記事応答にスコープの slug を付与し、退会者の {@code userId}・{@code authorId} を null にする。
+     * チーム・組織・ユーザーそれぞれ1回の一括取得で解決する。
      *
      * @param posts 記事応答の一覧
      * @return slug を付与した記事応答の一覧（順序は入力と同じ）
@@ -72,7 +80,7 @@ public class BlogPostScopeSlugResolver {
         Map<Long, String> teamSlugs = teamIds.isEmpty() ? Map.of() : teamService.getSlugsByIds(teamIds);
         Map<Long, String> organizationSlugs =
                 organizationIds.isEmpty() ? Map.of() : organizationService.getSlugsByIds(organizationIds);
-        return posts.stream()
+        return BlogPostWithdrawnUserIds.hide(userStatusLookupService, posts).stream()
                 .map(post -> {
                     BlogPostScopeDto scope = post.getScope();
                     if (scope == null) {

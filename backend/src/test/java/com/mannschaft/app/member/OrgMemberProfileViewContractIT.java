@@ -37,7 +37,9 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -58,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  *
  * <p>ロール: OUT=組織B の MEMBER で組織A 未所属、SUP=組織A の SUPPORTER、MEM=組織A の MEMBER、
- * DEP=組織A の DEPUTY_ADMIN、ADM=組織A の ADMIN、SYS=所属のない SYSTEM_ADMIN。</p>
+ * DEP=組織A の DEPUTY_ADMIN、ADM=組織A の ADMIN、SYS=所属のない SYSTEM_ADMIN（Z-C1: 部外者と同じ扱い）。</p>
  *
  * <p>注意（既知の地雷・{@link MemberScopeContractIT}:121）: isAdminOrAbove は user_roles、isMember は
  * memberships を見る別系統のため、ADMIN/DEPUTY_ADMIN にも memberships 行を張る。</p>
@@ -172,6 +174,8 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         assertThat(accessControlService.hasRoleOrAbove(supId, orgAId, "ORGANIZATION", "MEMBER")).isFalse();
         assertThat(accessControlService.hasRoleOrAbove(memId, orgAId, "ORGANIZATION", "MEMBER")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(depId, orgAId, "ORGANIZATION")).isTrue();
+        // この fixture は権限グループを割り当てていない。副管理者の実効権限はグループから解決される。
+        assertThat(accessControlService.hasPermission(depId, orgAId, "ORGANIZATION", "MANAGE_CONTENT")).isFalse();
         assertThat(accessControlService.isAdminOrAbove(admId, orgAId, "ORGANIZATION")).isTrue();
         assertThat(accessControlService.isAdminOrAbove(admId, orgBId, "ORGANIZATION")).isFalse();
     }
@@ -458,31 +462,34 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-10 DEP V1 DRAFT: 200")
-        void AC10_DEP_V1_200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V1 年度下書き: 404")
+        void AC10_DEP_V1_権限なし404() throws Exception {
             setAuth(depId);
-            getPage(drAId).andExpect(status().isOk());
+            getPage(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V3 DRAFT: 200・非表示込みの全件（2件）")
-        void AC10_DEP_V3_全件() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V3 年度下書き: 404")
+        void AC10_DEP_V3_権限なし404() throws Exception {
             setAuth(depId);
-            listProfiles(drAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+            listProfiles(drAId).andExpect(status().isNotFound());
         }
 
         @Test
-        @DisplayName("AC-10 DEP V4 DRAFT: 非表示も 200")
-        void AC10_DEP_V4_非表示200() throws Exception {
+        @DisplayName("AC-10 DEP 権限なし V4 年度下書き: 404")
+        void AC10_DEP_V4_権限なし404() throws Exception {
             setAuth(depId);
-            getProfile(hidDrId).andExpect(status().isOk());
+            getProfile(hidDrId).andExpect(status().isNotFound());
         }
+
     }
 
     @Nested
-    @DisplayName("AC-11: 所属のない SYS は DRAFT・MEMBERS_ONLY・非表示のいずれでも 200")
+    @DisplayName("AC-11（Z-C1 で反転）: 所属のない SYS は DRAFT・MEMBERS_ONLY・非表示のいずれも 404(MEMBER_001)")
     class SystemAdminSeesEverything {
+
+        // 戦役 Z-C1: 旧テスト群は所属のない SYSTEM_ADMIN に DRAFT・MEMBERS_ONLY・非表示プロフィールを 200 で見せていた
+        // （TeamPageService の運営アカウント素通し）。除去後は部外者と同じ 404(MEMBER_001)（不在と同一応答）。
 
         @BeforeEach
         void auth() {
@@ -490,34 +497,33 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11 V1 DRAFT: 200")
-        void AC11_V1_下書き200() throws Exception {
-            getPage(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V1 DRAFT: 404(MEMBER_001)")
+        void AC11_V1_下書き404() throws Exception {
+            expect404(getPage(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V1 MEMBERS_ONLY: 200")
-        void AC11_V1_会員限定200() throws Exception {
-            getPage(moAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V1 MEMBERS_ONLY: 404(MEMBER_001)")
+        void AC11_V1_会員限定404() throws Exception {
+            expect404(getPage(moAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V2 DRAFT: 200")
-        void AC11_V2_下書き200() throws Exception {
-            listSections(drAId).andExpect(status().isOk());
+        @DisplayName("AC-11 V2 DRAFT: 404(MEMBER_001)")
+        void AC11_V2_下書き404() throws Exception {
+            expect404(listSections(drAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V3 MEMBERS_ONLY: 200・全件（2件）")
-        void AC11_V3_全件() throws Exception {
-            listProfiles(moAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(2));
+        @DisplayName("AC-11 V3 MEMBERS_ONLY: 404(MEMBER_001)")
+        void AC11_V3_会員限定404() throws Exception {
+            expect404(listProfiles(moAId), "MEMBER_001");
         }
 
         @Test
-        @DisplayName("AC-11 V4 非表示: 200")
-        void AC11_V4_非表示200() throws Exception {
-            getProfile(hidMoId).andExpect(status().isOk());
+        @DisplayName("AC-11 V4 会員限定ページ配下の非表示プロフィール: ページ判定で 404(MEMBER_001)")
+        void AC11_V4_非表示404() throws Exception {
+            expect404(getProfile(hidMoId), "MEMBER_001");
         }
     }
 
@@ -702,11 +708,12 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-17 SYS: 全件（5件）")
-        void AC17_SYS_全件() throws Exception {
+        @DisplayName("AC-17 SYS（Z-C1 で反転）: 所属のない SYS は非会員と同じ（既定サブタブ MEMBER なら 403 COMMON_002）")
+        void AC17_SYS_既定_403() throws Exception {
+            // 戦役 Z-C1: 旧テストは SYSTEM_ADMIN の素通しで全件（5件）を返していた。除去後は AC17_OUT_既定_403 と同じ。
             setAuth(sysId);
-            listPages(orgAId).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.length()").value(5));
+            listPages(orgAId).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
@@ -750,6 +757,63 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("組織の年度下書きへの書き込みは、閲覧と同じ明示委任を要する")
+    class 下書きへの書き込み {
+
+        @BeforeEach
+        void seedDefaultGrant() {
+            // 本番シード（V70.017）と同じ、DEPUTY_ADMIN への MANAGE_CONTENT 既定付与。これだけでは明示委任にならない。
+            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                    + "SELECT 'MANAGE_CONTENT', 'コンテンツ管理', 'TEAM', NOW(), NOW() FROM DUAL "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'MANAGE_CONTENT')").executeUpdate();
+            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                    + "SELECT r.id, p.id, 1, NOW() FROM roles r JOIN permissions p ON p.name = 'MANAGE_CONTENT' "
+                    + "WHERE r.name = 'DEPUTY_ADMIN' AND NOT EXISTS (SELECT 1 FROM role_permissions rp "
+                    + "WHERE rp.role_id = r.id AND rp.permission_id = p.id)").executeUpdate();
+        }
+
+        @Test
+        @DisplayName("委任の無い DEP: 状態変更・トークン発行・コピー先ほか全操作が 404(MEMBER_001) で DB 不変")
+        void 委任なしは404() throws Exception {
+            setAuth(depId);
+            long before = countProfiles(drAId);
+
+            expect404(publish(drAId), "MEMBER_001");
+            expect404(mockMvc.perform(post("/api/v1/team/pages/{id}/preview-token", drAId)), "MEMBER_001");
+            expect404(mockMvc.perform(delete("/api/v1/team/pages/{id}/preview-token", drAId)), "MEMBER_001");
+            expect404(mockMvc.perform(delete("/api/v1/team/pages/{id}", drAId)), "MEMBER_001");
+            expect404(copy(drAId, pubAId), "MEMBER_001");
+            expect404(copy(pubAId, drAId), "MEMBER_001");
+            expect404(lookup(drAId, "ORGV", 10), "MEMBER_001");
+
+            em.flush();
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT status, preview_token, deleted_at FROM team_pages WHERE id = :id")
+                    .setParameter("id", drAId).getSingleResult();
+            assertThat(row).containsExactly("DRAFT", null, null);
+            assertThat(countProfiles(drAId)).isEqualTo(before);
+        }
+
+        @Test
+        @DisplayName("明示委任された DEP: トークン発行・コピー先・状態変更が 200")
+        void 委任ありは200() throws Exception {
+            MembershipTestHelper.assignPermissionGroup(
+                    em, depId, null, orgAId, "DEPUTY_ADMIN", "MANAGE_CONTENT");
+            setAuth(depId);
+
+            mockMvc.perform(post("/api/v1/team/pages/{id}/preview-token", drAId)).andExpect(status().isOk());
+            copy(drAId, pubAId).andExpect(status().isOk());
+            publish(drAId).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PUBLISHED"));
+        }
+
+        private ResultActions publish(Long pageId) throws Exception {
+            return mockMvc.perform(patch("/api/v1/team/pages/{id}/publish", pageId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("status", "PUBLISHED"))));
+        }
+    }
 
     private ResultActions getPage(Long pageId) throws Exception {
         return mockMvc.perform(get("/api/v1/team/pages/{id}", pageId));
@@ -827,25 +891,25 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'ORGV', 'テスト', 'ORGV テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'ORGV', 'テスト', 'ORGV テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertOrganization(String name) {

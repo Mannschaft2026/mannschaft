@@ -129,7 +129,7 @@
 
 ### 現状と未整備の点
 
-- `nuxt.config.ts` は SSR を全体で有効にしたままで、`ssr: false` を指定しているのは `/activities/**` と未公開機能のパスだけである。ログイン後の画面は、サーバが枠だけを返し、中身をブラウザ側で描いている。設定でページ種別ごとの描画方式を明示することは未実施（設計は `docs/refactoring/proposals/` の提案 P6 で行う。台帳 CMP-261117-1026）
+- `nuxt.config.ts` は SSR を有効にし、`/activities/**` など一部の経路に `ssr: false` を指定する。チームの請求設定は Nitro で閉鎖状態と旧 slug のリダイレクトを判定し、ブラウザ側で描画する（CMP-261221-0954）。ページ種別ごとの全体方針は `docs/refactoring/proposals/` の提案 P6 で扱う（台帳 CMP-261117-1026）
 - 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
 
@@ -629,6 +629,31 @@ date.toLocaleDateString(locale.value, { weekday: 'short' })
 | 範囲の区切りを画面で出す必要がある場合 | i18n キー（例: `emergency_closure.label.range_separator`）。直書きしない |
 
 足りない書式は画面に自前実装せず、共通側（`utils/localDate.ts` の純関数 + `useDatetime` の薄いラッパ）に足す。
+
+### 日本語の直書きを増やさない番人
+
+`tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts` が、`app/` 配下の全 `.vue` の日本語直書きを数え、`vue-hardcoded-japanese-baseline.json`（1ファイル1行、template と script は別の列）と比べる。**増えたら赤**。減ったのに基準値を下げていないときは、赤にせず警告を出す（番人を知らない PR が直書きを減らして main に入ると、無関係な PR まで赤になるため）。基準値に無いファイルは0件とみなすので、新しい画面に直書きは入れられない。画面ごとの直書き検査を新たに作らない。
+
+| 項目 | 基準 |
+|---|---|
+| 数える単位 | 仮名・漢字を含むテキストノード、静的属性、文字列リテラル、テンプレートリテラルをそれぞれ1箇所とする。行数ではない |
+| template | 本文、属性（`label` / `placeholder` / `aria-label` 等の種類を問わない）、`{{ }}` とディレクティブの式の中の文字列 |
+| script | トースト・選択肢・確認文言・例外の文言など、すべての文字列。文言を template から script へ移しても増加として出る |
+| 数えない | コメント、`<style>`、`console.*` と `captureQuiet` の引数（開発者向けログ）、`handleApiError` の第2引数（報告用の context。画面に出る第3引数は数える）、「・」「〜」など記号だけの文字列 |
+| 正当な日本語 | `vue-hardcoded-japanese-allowlist.json` に、ファイル・文字列・理由を1件ずつ載せる（例: 言語の自称「日本語」）。未翻訳の文言は載せない。使われなくなった行は警告が出るので消す |
+| 対象外 | `.ts`（composable・utils 等）の文言。`$t()` を使う規則は同じなので、レビューで見る |
+
+- **赤（増えた）**: 表示された行の文言をロケールファイルへ移す。基準値を手で上げない。
+- **警告（減った）**: 次を実行し、基準値の差分を同じ PR に含める。この更新は下げるだけで、増えた分は取り込まない。自分が減らしていないファイルが混ざってもよい。下げ忘れの間は、その件数までの直書きの戻りを検出できない。
+
+```bash
+HARDCODED_JA_BASELINE_LOWER=1 npx vitest run tests/unit/i18n/vue-no-hardcoded-japanese.spec.ts
+```
+
+- 基準値の JSON が main と競合したら、main の版を採ってから上のコマンドを実行し直す。
+- この番人は merge queue では走らない。下げ忘れの残るファイルに、片方の PR が直書きを足し、もう片方が基準値を下げると、両方入った後の main が赤になりうる。赤になったら、足した側の文言をロケールへ移す。
+- `.vue` を改名・移動したときだけ、基準値の行のパスを手で書き換える（件数は変えない）。
+- 件数が同じままの文言の差し替え（1つ消して1つ足す）は検出できない。レビューで見る。
 
 ### i18n ファイル追加時のガードレール
 

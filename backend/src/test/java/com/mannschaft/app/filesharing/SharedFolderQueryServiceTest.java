@@ -606,6 +606,59 @@ class SharedFolderQueryServiceTest {
     @DisplayName("deleteFolder — 認可委譲・カスケード・容量戻し")
     class DeleteFolder {
 
+        /**
+         * CMP-261217-0206 S-6: 部分木のフォルダ行を id 昇順で FOR UPDATE、配下のファイルはロックを掛けた読み取りで取り直す。
+         */
+        private void givenLocked(List<SharedFolderEntity> folders, List<SharedFileEntity> files) {
+            given(folderRepository.findAllByIdInForUpdateOrderByIdAsc(org.mockito.ArgumentMatchers.anyCollection()))
+                    .willReturn(folders);
+            given(fileRepository.findByFolderIdInForUpdate(org.mockito.ArgumentMatchers.anyCollection()))
+                    .willReturn(files);
+        }
+
+        @Test
+        @DisplayName("CMP-261217-0206 S-6 B7: 部分木の全フォルダ行を id 昇順でロック → 配下のファイルをロック付きで読む → 減算の順。素の一覧読み取りはしない")
+        void B7_部分木のフォルダを先にロックしてからファイルをロック付きで読み減算する() {
+            SharedFolderEntity root = personalFolder(USER_ID);
+            SharedFolderEntity subFolder = sub(101L, FOLDER_ID);
+            SharedFileEntity f1 = file(201L, FOLDER_ID, 10L);
+            SharedFileEntity nested = file(301L, 101L, 30L);
+            given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(root));
+            given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of(subFolder));
+            given(folderRepository.findByParentIdOrderByNameAsc(101L)).willReturn(List.of());
+            givenLocked(List.of(root, subFolder), List.of(f1, nested));
+
+            service.deleteFolder(FOLDER_ID, USER_ID);
+
+            org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(folderRepository, fileRepository, sharedFileQuotaService);
+            inOrder.verify(folderRepository).findAllByIdInForUpdateOrderByIdAsc(List.of(FOLDER_ID, 101L));
+            inOrder.verify(fileRepository).findByFolderIdInForUpdate(
+                    org.mockito.ArgumentMatchers.argThat(ids -> Set.copyOf(ids).equals(Set.of(FOLDER_ID, 101L))));
+            inOrder.verify(sharedFileQuotaService).recordFileDeletion(root, 201L, 10L, USER_ID);
+            inOrder.verify(sharedFileQuotaService).recordFileDeletion(subFolder, 301L, 30L, USER_ID);
+            verify(fileRepository, never()).findByFolderIdOrderByNameAsc(anyLong());
+            assertThat(root.getDeletedAt()).isNotNull();
+            assertThat(subFolder.getDeletedAt()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("CMP-261217-0206 S-6 B7: ロックを取った時点で根のフォルダが消えていれば FOLDER_NOT_FOUND で、何も削除・減算しない")
+        void B7_ロック後に根が消えていれば何もしない() {
+            SharedFolderEntity root = personalFolder(USER_ID);
+            given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(root));
+            given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of());
+            given(folderRepository.findAllByIdInForUpdateOrderByIdAsc(org.mockito.ArgumentMatchers.anyCollection()))
+                    .willReturn(List.of());
+
+            assertThatThrownBy(() -> service.deleteFolder(FOLDER_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(folderRepository, never()).save(any());
+            verify(fileRepository, never()).save(any());
+            verify(sharedFileQuotaService, never()).recordFileDeletion(any(), anyLong(), anyLong(), anyLong());
+        }
+
         private SharedFolderEntity sub(Long id, Long parentId) {
             return SharedFolderEntity.builder()
                     .id(id).scopeType(FileScopeType.PERSONAL).userId(USER_ID)
@@ -629,16 +682,15 @@ class SharedFolderQueryServiceTest {
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(root));
             given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of(subFolder));
             given(folderRepository.findByParentIdOrderByNameAsc(101L)).willReturn(List.of());
-            given(fileRepository.findByFolderIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of(f1, f2));
-            given(fileRepository.findByFolderIdOrderByNameAsc(101L)).willReturn(List.of());
+            givenLocked(List.of(root, subFolder), List.of(f1, f2));
             SharedFileVersionEntity v1 = SharedFileVersionEntity.builder().fileId(201L)
                     .versionNumber(1).fileKey("k201").fileSize(10L).build();
             ReflectionTestUtils.setField(v1, "id", 301L);
             SharedFileVersionEntity v2 = SharedFileVersionEntity.builder().fileId(202L)
                     .versionNumber(1).fileKey("k202").fileSize(20L).build();
             ReflectionTestUtils.setField(v2, "id", 302L);
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(201L)).willReturn(List.of(v1));
-            given(versionRepository.findByFileIdOrderByVersionNumberDesc(202L)).willReturn(List.of(v2));
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(201L)).willReturn(List.of(v1));
+            given(versionRepository.findByFileIdForShareOrderByVersionNumberDesc(202L)).willReturn(List.of(v2));
 
             service.deleteFolder(FOLDER_ID, USER_ID);
 
@@ -667,7 +719,7 @@ class SharedFolderQueryServiceTest {
             SharedFolderEntity root = teamFolder();
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(root));
             given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of());
-            given(fileRepository.findByFolderIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of());
+            givenLocked(List.of(root), List.of());
 
             service.deleteFolder(FOLDER_ID, USER_ID);
 
@@ -738,8 +790,7 @@ class SharedFolderQueryServiceTest {
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(root));
             given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of(subFolder));
             given(folderRepository.findByParentIdOrderByNameAsc(101L)).willReturn(List.of());
-            given(fileRepository.findByFolderIdOrderByNameAsc(FOLDER_ID)).willReturn(List.of());
-            given(fileRepository.findByFolderIdOrderByNameAsc(101L)).willReturn(List.of(nested));
+            givenLocked(List.of(root, subFolder), List.of(nested));
 
             service.deleteFolder(FOLDER_ID, USER_ID);
 

@@ -100,6 +100,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * HTTP をテストトランザクションで包まず、拒否後の DB 再読取で rollback を確認する。</p>
  * <p>越境本文を既存不在本文へ揃える期待は RED 用、許可・既存 403/409・公開 ID の保存は
  * characterization。全16領域、応答時間の同一性、ログイン機能自体は保証しない。</p>
+ * <p>{@code @Nested} は外側の {@code @DirtiesContext(AFTER_CLASS)} を継承し、入れ子ごとにコンテキストを閉じて
+ * 作り直す（CMP-261223-0004）。そのため P/S/B/C は検証内容を変えずに外側へ平らにし、区切りはコメントで残した。
+ * 固有の fixture（{@code @BeforeEach}・フィールド）を持つ M だけを入れ子のまま残し、読み込みはクラス全体で 1 回になる。</p>
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
@@ -220,278 +223,266 @@ class OracleWave1HttpContractIT extends AbstractMySqlIntegrationTest {
         assertThat(receiptSnapshot(payment)).isEqualTo(before);
     }
 
-    @Nested
-    @DisplayName("P: 会費領収書（ReceiptController#getReceipt/downloadReceiptPdf）")
-    class PaymentReceipt {
-        @ParameterizedTest
-        @MethodSource("com.mannschaft.app.common.security.OracleWave1HttpContractIT#receiptDenialCases")
-        void P1_第三者と不在_言語別本文同値とDB不変(String suffix, String actorKind, String locale) throws Exception {
-            Long actor = switch (actorKind) {
-                case "sameScopeAdmin" -> admin;
-                case "otherScopeAdmin" -> foreignAdmin;
-                case "outsider" -> outsider;
-                default -> throw new IllegalArgumentException(actorKind);
-            };
-            // 当該fixtureの初回HTTPより前にDB localeを確定する。実locale filterは迂回しない。
-            inTx(() -> { em.createNativeQuery("UPDATE users SET locale = :locale WHERE id = :id")
-                    .setParameter("locale", locale).setParameter("id", actor).executeUpdate(); return null; });
-            MemberPaymentEntity payment = payment(PaymentStatus.PAID, BigDecimal.TEN);
-            Map<String, String> before = receiptSnapshot(payment);
-            MvcResult actual = http(actor, "GET", receiptPath(payment.getId(), suffix), null)
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("PAYMENT_029")).andReturn();
-            MvcResult missing = http(actor, "GET", receiptPath(MISSING_ID, suffix), null)
-                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("PAYMENT_029")).andReturn();
-            assertThat(actual.getRequest().getAttribute("com.mannschaft.app.common.i18n.UserLocaleFilter.RESOLVED_LOCALE"))
-                    .isEqualTo(Locale.forLanguageTag(locale));
-            assertThat(missing.getRequest().getAttribute("com.mannschaft.app.common.i18n.UserLocaleFilter.RESOLVED_LOCALE"))
-                    .isEqualTo(Locale.forLanguageTag(locale));
-            assertThat(mapper.readTree(actual.getResponse().getContentAsByteArray()).get("error"))
-                    .isEqualTo(mapper.readTree(missing.getResponse().getContentAsByteArray()).get("error"));
-            // 言語別の期待本文（ja は ErrorCode 既定文言、他言語は messages_*.properties の error.payment.029）。
-            assertThat(mapper.readTree(actual.getResponse().getContentAsByteArray()).at("/error/message").asText())
-                    .isEqualTo(RECEIPT_NOT_FOUND_BY_LOCALE.get(locale));
-            assertThat(receiptSnapshot(payment)).isEqualTo(before);
-        }
+    // ===== P: 会費領収書（ReceiptController#getReceipt/downloadReceiptPdf）（旧 @Nested PaymentReceipt） =====
+    @ParameterizedTest
+    @MethodSource("com.mannschaft.app.common.security.OracleWave1HttpContractIT#receiptDenialCases")
+    void P1_第三者と不在_言語別本文同値とDB不変(String suffix, String actorKind, String locale) throws Exception {
+        Long actor = switch (actorKind) {
+            case "sameScopeAdmin" -> admin;
+            case "otherScopeAdmin" -> foreignAdmin;
+            case "outsider" -> outsider;
+            default -> throw new IllegalArgumentException(actorKind);
+        };
+        // 当該fixtureの初回HTTPより前にDB localeを確定する。実locale filterは迂回しない。
+        inTx(() -> { em.createNativeQuery("UPDATE users SET locale = :locale WHERE id = :id")
+                .setParameter("locale", locale).setParameter("id", actor).executeUpdate(); return null; });
+        MemberPaymentEntity payment = payment(PaymentStatus.PAID, BigDecimal.TEN);
+        Map<String, String> before = receiptSnapshot(payment);
+        MvcResult actual = http(actor, "GET", receiptPath(payment.getId(), suffix), null)
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("PAYMENT_029")).andReturn();
+        MvcResult missing = http(actor, "GET", receiptPath(MISSING_ID, suffix), null)
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("PAYMENT_029")).andReturn();
+        assertThat(actual.getRequest().getAttribute("com.mannschaft.app.common.i18n.UserLocaleFilter.RESOLVED_LOCALE"))
+                .isEqualTo(Locale.forLanguageTag(locale));
+        assertThat(missing.getRequest().getAttribute("com.mannschaft.app.common.i18n.UserLocaleFilter.RESOLVED_LOCALE"))
+                .isEqualTo(Locale.forLanguageTag(locale));
+        assertThat(mapper.readTree(actual.getResponse().getContentAsByteArray()).get("error"))
+                .isEqualTo(mapper.readTree(missing.getResponse().getContentAsByteArray()).get("error"));
+        // 言語別の期待本文（ja は ErrorCode 既定文言、他言語は messages_*.properties の error.payment.029）。
+        assertThat(mapper.readTree(actual.getResponse().getContentAsByteArray()).at("/error/message").asText())
+                .isEqualTo(RECEIPT_NOT_FOUND_BY_LOCALE.get(locale));
+        assertThat(receiptSnapshot(payment)).isEqualTo(before);
+    }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"", "/pdf"})
-        void P2_非paid及び非正額は本人にも絶対029(String suffix) throws Exception {
-            for (PaymentStatus state : PaymentStatus.values()) {
-                if (state != PaymentStatus.PAID) {
-                    MemberPaymentEntity payment = payment(state, BigDecimal.TEN);
-                    Map<String, String> before = receiptSnapshot(payment);
-                    denial(http(member, "GET", receiptPath(payment.getId(), suffix), null), "PAYMENT_029", "会費支払い記録が見つかりません");
-                    assertThat(receiptSnapshot(payment)).isEqualTo(before);
-                }
-            }
-            for (BigDecimal amount : List.of(BigDecimal.ZERO, BigDecimal.ONE.negate())) {
-                MemberPaymentEntity payment = payment(PaymentStatus.PAID, amount);
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/pdf"})
+    void P2_非paid及び非正額は本人にも絶対029(String suffix) throws Exception {
+        for (PaymentStatus state : PaymentStatus.values()) {
+            if (state != PaymentStatus.PAID) {
+                MemberPaymentEntity payment = payment(state, BigDecimal.TEN);
                 Map<String, String> before = receiptSnapshot(payment);
                 denial(http(member, "GET", receiptPath(payment.getId(), suffix), null), "PAYMENT_029", "会費支払い記録が見つかりません");
                 assertThat(receiptSnapshot(payment)).isEqualTo(before);
             }
         }
+        for (BigDecimal amount : List.of(BigDecimal.ZERO, BigDecimal.ONE.negate())) {
+            MemberPaymentEntity payment = payment(PaymentStatus.PAID, amount);
+            Map<String, String> before = receiptSnapshot(payment);
+            denial(http(member, "GET", receiptPath(payment.getId(), suffix), null), "PAYMENT_029", "会費支払い記録が見つかりません");
+            assertThat(receiptSnapshot(payment)).isEqualTo(before);
+        }
+    }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"", "/pdf"})
-        void P3_払い手受益者及び削除済み会費項目の領収書履歴は保持する(String suffix) throws Exception {
-            MemberPaymentEntity payment = payment(PaymentStatus.PAID, BigDecimal.TEN);
-            inTx(() -> { items.findById(payment.getPaymentItemId()).orElseThrow().softDelete(); return null; });
-            for (Long actor : List.of(member, payer)) {
-                MvcResult response = http(actor, "GET", receiptPath(payment.getId(), suffix), null)
-                        .andExpect(status().isOk()).andReturn();
-                if (suffix.isEmpty()) {
-                    assertThat(mapper.readTree(response.getResponse().getContentAsByteArray()).at("/data/memberPaymentId").asLong())
-                            .isEqualTo(payment.getId());
-                } else {
-                    assertThat(response.getResponse().getContentType()).startsWith("application/pdf");
-                    byte[] bytes = response.getResponse().getContentAsByteArray();
-                    assertThat(new String(bytes, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
-                    try (var document = Loader.loadPDF(bytes)) {
-                        assertThat(document.getNumberOfPages()).isGreaterThan(0);
-                        assertThat(new PDFTextStripper().getText(document))
-                                .contains("MP-" + payment.getId(), ownTeam.getName(), "¥10");
-                    }
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/pdf"})
+    void P3_払い手受益者及び削除済み会費項目の領収書履歴は保持する(String suffix) throws Exception {
+        MemberPaymentEntity payment = payment(PaymentStatus.PAID, BigDecimal.TEN);
+        inTx(() -> { items.findById(payment.getPaymentItemId()).orElseThrow().softDelete(); return null; });
+        for (Long actor : List.of(member, payer)) {
+            MvcResult response = http(actor, "GET", receiptPath(payment.getId(), suffix), null)
+                    .andExpect(status().isOk()).andReturn();
+            if (suffix.isEmpty()) {
+                assertThat(mapper.readTree(response.getResponse().getContentAsByteArray()).at("/data/memberPaymentId").asLong())
+                        .isEqualTo(payment.getId());
+            } else {
+                assertThat(response.getResponse().getContentType()).startsWith("application/pdf");
+                byte[] bytes = response.getResponse().getContentAsByteArray();
+                assertThat(new String(bytes, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+                try (var document = Loader.loadPDF(bytes)) {
+                    assertThat(document.getNumberOfPages()).isGreaterThan(0);
+                    assertThat(new PDFTextStripper().getText(document))
+                            .contains("MP-" + payment.getId(), ownTeam.getName(), "¥10");
                 }
             }
         }
     }
 
-    @Nested
-    @DisplayName("S: SkillCategoryController/SkillController の個別 ID")
-    class Skill {
-        @ParameterizedTest
-        @ValueSource(strings = {"PUT", "DELETE"})
-        void S1_カテゴリ越境と不在は絶対001(String method) throws Exception {
-            SkillCategoryEntity foreign = category(foreignTeam.getId());
-            for (long id : List.of(foreign.getId(), MISSING_ID)) {
-                denial(http(admin, method, categoryPath(id), method.equals("PUT") ? Map.of("name", "更新") : null),
-                        "SKILL_001", "カテゴリが見つかりません");
-            }
-            assertThat(inTx(() -> categories.findById(foreign.getId()).orElseThrow().getName())).isEqualTo("試練カテゴリ");
+    // ===== S: SkillCategoryController/SkillController の個別 ID（旧 @Nested Skill） =====
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "DELETE"})
+    void S1_カテゴリ越境と不在は絶対001(String method) throws Exception {
+        SkillCategoryEntity foreign = category(foreignTeam.getId());
+        for (long id : List.of(foreign.getId(), MISSING_ID)) {
+            denial(http(admin, method, categoryPath(id), method.equals("PUT") ? Map.of("name", "更新") : null),
+                    "SKILL_001", "カテゴリが見つかりません");
         }
+        assertThat(inTx(() -> categories.findById(foreign.getId()).orElseThrow().getName())).isEqualTo("試練カテゴリ");
+    }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"GET", "PUT", "DELETE", "VERIFY", "CERTIFICATE"})
-        void S2_資格越境と不在は絶対002(String operation) throws Exception {
-            MemberSkillEntity foreign = skill(foreignTeam.getId());
-            for (long id : List.of(foreign.getId(), MISSING_ID)) {
-                denial(skillHttp(admin, operation, id), "SKILL_002", "資格が見つかりません");
-            }
-            assertThat(inTx(() -> skills.findById(foreign.getId()).orElseThrow().getName())).isEqualTo("試練資格");
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "PUT", "DELETE", "VERIFY", "CERTIFICATE"})
+    void S2_資格越境と不在は絶対002(String operation) throws Exception {
+        MemberSkillEntity foreign = skill(foreignTeam.getId());
+        for (long id : List.of(foreign.getId(), MISSING_ID)) {
+            denial(skillHttp(admin, operation, id), "SKILL_002", "資格が見つかりません");
         }
+        assertThat(inTx(() -> skills.findById(foreign.getId()).orElseThrow().getName())).isEqualTo("試練資格");
+    }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
-        void S3_同team一覧で既知のIDの他人詳細は403_COMMON_002(String operation) throws Exception {
-            // CMP-261010-2226: 同一チームの所属者には秘匿せず 403 COMMON_002。
-            // denial() は 404 固定のため、S3 専用に 403 の status・code・message を検証する。
-            // CMP-261012-0313: 資格検索は ADMIN / MANAGE_MEMBER を持つ DEPUTY_ADMIN / SYSTEM_ADMIN に絞った
-            // （F07.5 §2）。一般メンバーの検索は 403 になり、個別 ID の 403 契約はそのまま維持する。
-            MemberSkillEntity own = skill(ownTeam.getId());
-            http(payer, "GET", skillPath("search"), null).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            http(admin, "GET", skillPath("search"), null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data[0].memberSkillId").value(own.getId()));
-            skillHttp(payer, operation, own.getId())
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"))
-                    .andExpect(jsonPath("$.error.message").value("この操作を行う権限がありません"));
-            assertThat(inTx(() -> skills.findById(own.getId()).map(MemberSkillEntity::getName).orElse(null)))
-                    .isEqualTo("試練資格");
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
+    void S3_同team一覧で既知のIDの他人詳細は403_COMMON_002(String operation) throws Exception {
+        // CMP-261010-2226: 同一チームの所属者には秘匿せず 403 COMMON_002。
+        // denial() は 404 固定のため、S3 専用に 403 の status・code・message を検証する。
+        // CMP-261012-0313: 資格検索は ADMIN / MANAGE_MEMBER を持つ DEPUTY_ADMIN / SYSTEM_ADMIN に絞った
+        // （F07.5 §2）。一般メンバーの検索は 403 になり、個別 ID の 403 契約はそのまま維持する。
+        MemberSkillEntity own = skill(ownTeam.getId());
+        http(payer, "GET", skillPath("search"), null).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        http(admin, "GET", skillPath("search"), null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].memberSkillId").value(own.getId()));
+        skillHttp(payer, operation, own.getId())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"))
+                .andExpect(jsonPath("$.error.message").value("この操作を行う権限がありません"));
+        assertThat(inTx(() -> skills.findById(own.getId()).map(MemberSkillEntity::getName).orElse(null)))
+                .isEqualTo("試練資格");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
+    void S6_資格個別操作の未認証は実在IDでも401(String operation) throws Exception {
+        // CMP-261010-2226 AC-9: 実 SecurityFilterChain で、実在 ID への未認証アクセスは 401（副作用なし）。
+        MemberSkillEntity own = skill(ownTeam.getId());
+        skillHttp(null, operation, own.getId()).andExpect(status().isUnauthorized());
+        assertThat(inTx(() -> skills.findById(own.getId()).map(MemberSkillEntity::getName).orElse(null)))
+                .isEqualTo("試練資格");
+    }
+
+    @Test
+    void S4_論理削除済み資格カテゴリは不在で本人管理許可は維持する() throws Exception {
+        SkillCategoryEntity category = category(ownTeam.getId());
+        MemberSkillEntity skill = skill(ownTeam.getId());
+        http(member, "GET", skillPath(skill.getId()), null).andExpect(status().isOk());
+        http(admin, "PUT", categoryPath(category.getId()), Map.of("name", "合法更新")).andExpect(status().isOk());
+        inTx(() -> { categories.findById(category.getId()).orElseThrow().softDelete(); skills.findById(skill.getId()).orElseThrow().softDelete(); return null; });
+        for (String method : List.of("PUT", "DELETE")) {
+            denial(http(admin, method, categoryPath(category.getId()), method.equals("PUT") ? Map.of("name", "更新") : null),
+                    "SKILL_001", "カテゴリが見つかりません");
         }
-
-        @ParameterizedTest
-        @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
-        void S6_資格個別操作の未認証は実在IDでも401(String operation) throws Exception {
-            // CMP-261010-2226 AC-9: 実 SecurityFilterChain で、実在 ID への未認証アクセスは 401（副作用なし）。
-            MemberSkillEntity own = skill(ownTeam.getId());
-            skillHttp(null, operation, own.getId()).andExpect(status().isUnauthorized());
-            assertThat(inTx(() -> skills.findById(own.getId()).map(MemberSkillEntity::getName).orElse(null)))
-                    .isEqualTo("試練資格");
-        }
-
-        @Test
-        void S4_論理削除済み資格カテゴリは不在で本人管理許可は維持する() throws Exception {
-            SkillCategoryEntity category = category(ownTeam.getId());
-            MemberSkillEntity skill = skill(ownTeam.getId());
-            http(member, "GET", skillPath(skill.getId()), null).andExpect(status().isOk());
-            http(admin, "PUT", categoryPath(category.getId()), Map.of("name", "合法更新")).andExpect(status().isOk());
-            inTx(() -> { categories.findById(category.getId()).orElseThrow().softDelete(); skills.findById(skill.getId()).orElseThrow().softDelete(); return null; });
-            for (String method : List.of("PUT", "DELETE")) {
-                denial(http(admin, method, categoryPath(category.getId()), method.equals("PUT") ? Map.of("name", "更新") : null),
-                        "SKILL_001", "カテゴリが見つかりません");
-            }
-            for (String operation : List.of("GET", "PUT", "DELETE", "VERIFY", "CERTIFICATE")) {
-                denial(skillHttp(admin, operation, skill.getId()), "SKILL_002", "資格が見つかりません");
-            }
-        }
-
-        @Test
-        void S5_非法payloadは入力400を保持する() throws Exception {
-            http(admin, "POST", "/api/v1/teams/" + ownTeam.getId() + "/skill-categories", Map.of("name", ""))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COMMON_001"));
+        for (String operation : List.of("GET", "PUT", "DELETE", "VERIFY", "CERTIFICATE")) {
+            denial(skillHttp(admin, operation, skill.getId()), "SKILL_002", "資格が見つかりません");
         }
     }
 
-    @Nested
-    @DisplayName("B: 保管庫の4 caller と rollback")
-    class BulletinArchive {
-        @ParameterizedTest
-        @ValueSource(strings = {"CREATE", "ARCHIVE", "LIST", "MOVE"})
-        void B1_4callerの越境と不在は絶対016かつDB変更なし(String operation) throws Exception {
-            BulletinArchiveFolderEntity foreign = folder(foreignTeam.getId());
-            BulletinThreadEntity thread = thread(operation.equals("MOVE"));
-            List<MvcResult> deniedResponses = new ArrayList<>();
-            for (UUID id : List.of(foreign.getId(), MISSING_FOLDER)) {
-                ResultActions response = folderHttp(admin, operation, thread.getId(), id);
-                denial(response, "BULLETIN_016", "保管庫フォルダが見つかりません");
-                deniedResponses.add(response.andReturn());
-                BulletinThreadEntity reloaded = inTx(() -> threads.findById(thread.getId()).orElseThrow());
-                assertThat(reloaded.getIsArchived()).isEqualTo(operation.equals("MOVE"));
-                assertThat(reloaded.getArchiveFolderId()).isNull();
-                assertThat(inTx(() -> folders.countByScopeTypeAndScopeId(
-                        com.mannschaft.app.bulletin.ScopeType.TEAM, ownTeam.getId()))).isZero();
-            }
-            assertThat(mapper.readTree(deniedResponses.get(0).getResponse().getContentAsByteArray()).get("error"))
-                    .isEqualTo(mapper.readTree(deniedResponses.get(1).getResponse().getContentAsByteArray()).get("error"));
-        }
+    @Test
+    void S5_非法payloadは入力400を保持する() throws Exception {
+        http(admin, "POST", "/api/v1/teams/" + ownTeam.getId() + "/skill-categories", Map.of("name", ""))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
 
-        @Test
-        void B2_削除済みfolderと入力境界と未分類を維持する() throws Exception {
-            BulletinArchiveFolderEntity folder = folder(ownTeam.getId());
-            inTx(() -> { folders.findById(folder.getId()).orElseThrow().softDelete(); return null; });
-            denial(folderHttp(admin, "LIST", 0L, folder.getId()), "BULLETIN_016", "保管庫フォルダが見つかりません");
-            http(member, "GET", archivePath() + "/threads", null).andExpect(status().isOk());
-            http(member, "GET", archivePath() + "/threads?folder_id=all", null).andExpect(status().isOk());
-            http(member, "GET", archivePath() + "/threads?folder_id=not-a-uuid", null)
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    // ===== B: 保管庫の4 caller と rollback（旧 @Nested BulletinArchive） =====
+    @ParameterizedTest
+    @ValueSource(strings = {"CREATE", "ARCHIVE", "LIST", "MOVE"})
+    void B1_4callerの越境と不在は絶対016かつDB変更なし(String operation) throws Exception {
+        BulletinArchiveFolderEntity foreign = folder(foreignTeam.getId());
+        BulletinThreadEntity thread = thread(operation.equals("MOVE"));
+        List<MvcResult> deniedResponses = new ArrayList<>();
+        for (UUID id : List.of(foreign.getId(), MISSING_FOLDER)) {
+            ResultActions response = folderHttp(admin, operation, thread.getId(), id);
+            denial(response, "BULLETIN_016", "保管庫フォルダが見つかりません");
+            deniedResponses.add(response.andReturn());
+            BulletinThreadEntity reloaded = inTx(() -> threads.findById(thread.getId()).orElseThrow());
+            assertThat(reloaded.getIsArchived()).isEqualTo(operation.equals("MOVE"));
+            assertThat(reloaded.getArchiveFolderId()).isNull();
+            assertThat(inTx(() -> folders.countByScopeTypeAndScopeId(
+                    com.mannschaft.app.bulletin.ScopeType.TEAM, ownTeam.getId()))).isZero();
         }
+        assertThat(mapper.readTree(deniedResponses.get(0).getResponse().getContentAsByteArray()).get("error"))
+                .isEqualTo(mapper.readTree(deniedResponses.get(1).getResponse().getContentAsByteArray()).get("error"));
+    }
 
-        @Test
-        void B3_正当管理者と一般memberの管理拒否を維持する() throws Exception {
-            http(admin, "POST", archivePath() + "/folders", Map.of("name", "合法作成"))
-                    .andExpect(status().isCreated());
-            http(member, "POST", archivePath() + "/folders", Map.of("name", "不許可"))
-                    .andExpect(status().isForbidden());
+    @Test
+    void B2_削除済みfolderと入力境界と未分類を維持する() throws Exception {
+        BulletinArchiveFolderEntity folder = folder(ownTeam.getId());
+        inTx(() -> { folders.findById(folder.getId()).orElseThrow().softDelete(); return null; });
+        denial(folderHttp(admin, "LIST", 0L, folder.getId()), "BULLETIN_016", "保管庫フォルダが見つかりません");
+        http(member, "GET", archivePath() + "/threads", null).andExpect(status().isOk());
+        http(member, "GET", archivePath() + "/threads?folder_id=all", null).andExpect(status().isOk());
+        http(member, "GET", archivePath() + "/threads?folder_id=not-a-uuid", null)
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("COMMON_001"));
+    }
+
+    @Test
+    void B3_正当管理者と一般memberの管理拒否を維持する() throws Exception {
+        http(admin, "POST", archivePath() + "/folders", Map.of("name", "合法作成"))
+                .andExpect(status().isCreated());
+        http(member, "POST", archivePath() + "/folders", Map.of("name", "不許可"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void B4_同scopeの4callerとnull及び解除時のfolder無視を維持する() throws Exception {
+        BulletinArchiveFolderEntity own = folder(ownTeam.getId());
+        BulletinArchiveFolderEntity foreign = folder(foreignTeam.getId());
+        BulletinThreadEntity thread = thread(false);
+        folderHttp(admin, "CREATE", thread.getId(), own.getId()).andExpect(status().isCreated());
+        folderHttp(admin, "ARCHIVE", thread.getId(), own.getId()).andExpect(status().isOk());
+        folderHttp(member, "LIST", thread.getId(), own.getId()).andExpect(status().isOk());
+        folderHttp(admin, "MOVE", thread.getId(), own.getId()).andExpect(status().isOk());
+        http(admin, "PATCH", archivePath() + "/threads/" + thread.getId() + "/folder", null).andExpect(status().isOk());
+        http(admin, "POST", "/api/v1/teams/" + ownTeam.getSlug() + "/bulletin/threads/" + thread.getId() + "/archive",
+                Map.of("isArchived", false, "archiveFolderId", foreign.getId())).andExpect(status().isOk());
+        assertThat(inTx(() -> threads.findById(thread.getId()).orElseThrow().getIsArchived())).isFalse();
+        assertThat(inTx(() -> threads.findById(thread.getId()).orElseThrow().getArchiveFolderId())).isNull();
+        http(admin, "PATCH", archivePath() + "/threads/" + thread.getId() + "/folder", Map.of("archiveFolderId", foreign.getId()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("BULLETIN_021"));
+    }
+
+    // ===== C: CommitteeMinutesController#confirmMinutes（旧 @Nested CommitteeMinutes） =====
+    @Test
+    void C1_別委員会及び非委員会recordと不在は絶対NOT_FOUNDで変更なし() throws Exception {
+        ActivityResultEntity foreign = record(ActivityScopeType.COMMITTEE, foreignCommittee.getId());
+        ActivityResultEntity otherType = record(ActivityScopeType.TEAM, ownTeam.getId());
+        List<MvcResult> deniedResponses = new ArrayList<>();
+        for (long id : List.of(foreign.getId(), otherType.getId(), MISSING_ID)) {
+            ResultActions response = http(admin, "PATCH", confirmPath(ownCommittee.getId(), id), null);
+            denial(response,
+                    "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
+            deniedResponses.add(response.andReturn());
         }
+        for (int index : List.of(0, 1)) {
+            assertThat(mapper.readTree(deniedResponses.get(index).getResponse().getContentAsByteArray()).get("error"))
+                    .isEqualTo(mapper.readTree(deniedResponses.get(2).getResponse().getContentAsByteArray()).get("error"));
+        }
+        assertThat(inTx(() -> records.findById(foreign.getId()).orElseThrow().getFieldValues())).isEqualTo("{}");
+        assertThat(inTx(() -> records.findById(otherType.getId()).orElseThrow().getFieldValues())).isEqualTo("{}");
+    }
 
-        @Test
-        void B4_同scopeの4callerとnull及び解除時のfolder無視を維持する() throws Exception {
-            BulletinArchiveFolderEntity own = folder(ownTeam.getId());
-            BulletinArchiveFolderEntity foreign = folder(foreignTeam.getId());
-            BulletinThreadEntity thread = thread(false);
-            folderHttp(admin, "CREATE", thread.getId(), own.getId()).andExpect(status().isCreated());
-            folderHttp(admin, "ARCHIVE", thread.getId(), own.getId()).andExpect(status().isOk());
-            folderHttp(member, "LIST", thread.getId(), own.getId()).andExpect(status().isOk());
-            folderHttp(admin, "MOVE", thread.getId(), own.getId()).andExpect(status().isOk());
-            http(admin, "PATCH", archivePath() + "/threads/" + thread.getId() + "/folder", null).andExpect(status().isOk());
-            http(admin, "POST", "/api/v1/teams/" + ownTeam.getSlug() + "/bulletin/threads/" + thread.getId() + "/archive",
-                    Map.of("isArchived", false, "archiveFolderId", foreign.getId())).andExpect(status().isOk());
-            assertThat(inTx(() -> threads.findById(thread.getId()).orElseThrow().getIsArchived())).isFalse();
-            assertThat(inTx(() -> threads.findById(thread.getId()).orElseThrow().getArchiveFolderId())).isNull();
-            http(admin, "PATCH", archivePath() + "/threads/" + thread.getId() + "/folder", Map.of("archiveFolderId", foreign.getId()))
-                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("BULLETIN_021"));
+    @Test
+    void C2_削除済みrecord及びparentは絶対NOT_FOUND() throws Exception {
+        ActivityResultEntity record = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
+        inTx(() -> { records.findById(record.getId()).orElseThrow().softDelete(); return null; });
+        denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), record.getId()), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
+        inTx(() -> { committees.findById(ownCommittee.getId()).orElseThrow().softDelete(); return null; });
+        denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), MISSING_ID), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
+    }
+
+    @Test
+    void C3_一般委員403とchairVice成功と既確定409を維持する() throws Exception {
+        ActivityResultEntity record = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
+        http(member, "PATCH", confirmPath(ownCommittee.getId(), record.getId()), null)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        for (Long actor : List.of(admin, vice)) {
+            ActivityResultEntity draft = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
+            http(actor, "PATCH", confirmPath(ownCommittee.getId(), draft.getId()), null).andExpect(status().isOk());
+            http(actor, "PATCH", confirmPath(ownCommittee.getId(), draft.getId()), null)
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("COMMITTEE_MINUTES_ALREADY_CONFIRMED"));
         }
     }
 
-    @Nested
-    @DisplayName("C: CommitteeMinutesController#confirmMinutes")
-    class CommitteeMinutes {
-        @Test
-        void C1_別委員会及び非委員会recordと不在は絶対NOT_FOUNDで変更なし() throws Exception {
-            ActivityResultEntity foreign = record(ActivityScopeType.COMMITTEE, foreignCommittee.getId());
-            ActivityResultEntity otherType = record(ActivityScopeType.TEAM, ownTeam.getId());
-            List<MvcResult> deniedResponses = new ArrayList<>();
-            for (long id : List.of(foreign.getId(), otherType.getId(), MISSING_ID)) {
-                ResultActions response = http(admin, "PATCH", confirmPath(ownCommittee.getId(), id), null);
-                denial(response,
-                        "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
-                deniedResponses.add(response.andReturn());
-            }
-            for (int index : List.of(0, 1)) {
-                assertThat(mapper.readTree(deniedResponses.get(index).getResponse().getContentAsByteArray()).get("error"))
-                        .isEqualTo(mapper.readTree(deniedResponses.get(2).getResponse().getContentAsByteArray()).get("error"));
-            }
-            assertThat(inTx(() -> records.findById(foreign.getId()).orElseThrow().getFieldValues())).isEqualTo("{}");
-            assertThat(inTx(() -> records.findById(otherType.getId()).orElseThrow().getFieldValues())).isEqualTo("{}");
-        }
-
-        @Test
-        void C2_削除済みrecord及びparentは絶対NOT_FOUND() throws Exception {
-            ActivityResultEntity record = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
-            inTx(() -> { records.findById(record.getId()).orElseThrow().softDelete(); return null; });
-            denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), record.getId()), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
-            inTx(() -> { committees.findById(ownCommittee.getId()).orElseThrow().softDelete(); return null; });
-            denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), MISSING_ID), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
-        }
-
-        @Test
-        void C3_一般委員403とchairVice成功と既確定409を維持する() throws Exception {
-            ActivityResultEntity record = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
-            http(member, "PATCH", confirmPath(ownCommittee.getId(), record.getId()), null)
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            for (Long actor : List.of(admin, vice)) {
-                ActivityResultEntity draft = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
-                http(actor, "PATCH", confirmPath(ownCommittee.getId(), draft.getId()), null).andExpect(status().isOk());
-                http(actor, "PATCH", confirmPath(ownCommittee.getId(), draft.getId()), null)
-                        .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("COMMITTEE_MINUTES_ALREADY_CONFIRMED"));
-            }
-        }
-
-        @Test
-        void C4_公開team記録GETは確定拒否後も不変でcommittee公開は開かない() throws Exception {
-            ActivityResultEntity publicRecord = inTx(() -> records.save(ActivityResultEntity.builder()
-                    .scopeType(ActivityScopeType.TEAM).scopeId(ownTeam.getId()).title("試練公開記録")
-                    .activityDate(LocalDate.now()).visibility(ActivityVisibility.PUBLIC).createdBy(admin).build()));
-            String publicPath = "/api/v1/public/activities/" + publicRecord.getId();
-            String before = http(null, "GET", publicPath, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), publicRecord.getId()), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
-            String after = http(null, "GET", publicPath, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(mapper.readTree(after).at("/data")).isEqualTo(mapper.readTree(before).at("/data"));
-            ActivityResultEntity committeeRecord = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
-            http(null, "GET", "/api/v1/public/activities/" + committeeRecord.getId(), null).andExpect(status().isNotFound());
-        }
+    @Test
+    void C4_公開team記録GETは確定拒否後も不変でcommittee公開は開かない() throws Exception {
+        ActivityResultEntity publicRecord = inTx(() -> records.save(ActivityResultEntity.builder()
+                .scopeType(ActivityScopeType.TEAM).scopeId(ownTeam.getId()).title("試練公開記録")
+                .activityDate(LocalDate.now()).visibility(ActivityVisibility.PUBLIC).createdBy(admin).build()));
+        String publicPath = "/api/v1/public/activities/" + publicRecord.getId();
+        String before = http(null, "GET", publicPath, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        denial(http(admin, "PATCH", confirmPath(ownCommittee.getId(), publicRecord.getId()), null), "COMMITTEE_NOT_FOUND", "委員会が見つかりません");
+        String after = http(null, "GET", publicPath, null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(mapper.readTree(after).at("/data")).isEqualTo(mapper.readTree(before).at("/data"));
+        ActivityResultEntity committeeRecord = record(ActivityScopeType.COMMITTEE, ownCommittee.getId());
+        http(null, "GET", "/api/v1/public/activities/" + committeeRecord.getId(), null).andExpect(status().isNotFound());
     }
 
     private static final Map<String, String> RECEIPT_NOT_FOUND_BY_LOCALE = Map.of(

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { getScopeAdminMenuItems, resolveScopeAdminMenuLink, type ScopeAdminMenuItem } from '~/composables/useScopeAdminMenuItems'
 import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 import type { SidebarItem } from '~/types/sidebar'
@@ -14,17 +13,19 @@ const props = defineProps<{
 const { t } = useI18n()
 const slug = computed(() => props.slug)
 const { roleName, isScopeAdmin: isAdmin, can, loadPermissions } = useRoleAccess(props.scopeType, slug)
-const { getAdminActionRequired } = useScopeTabApi()
 const flags = useFeatureFlagStore()
 const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
-const confirmedScopeManager = ref(false)
 const scopeManagerAccess = computed(
-  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN' || confirmedScopeManager.value,
+  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
 )
-// 運営（SYSTEM_ADMIN）にはテナントの設定を出さない（戦役 Z-A PR3）。兼任のスコープ管理者だけが対象。
+// 実ロールがスコープの ADMIN / DEPUTY_ADMIN の利用者だけが対象（運営専用アカウントは所属が無く出ない。戦役 Z-A PR3/PR5）。
 const hubAccess = computed(() => scopeManagerAccess.value)
+
+// 無断欠席・ペナルティ管理（/scopes/{TYPE}/{数値ID}/...）は共通定義（useScopeAdminMenuItems）の対象外の導線。
+// 機能別キー（募集。GATE_ROUTE_MAP に登録済み）・閉鎖先の判定は共通部品（isRouteAvailable）に任せる。
+const recruitmentScopeType = computed(() => (props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION'))
 
 // /admin/* 画面は useScopeStore().current で動くため、current をハブのスコープへ揃える（AC-7）。
 // 書き込みは権限取得が済んでスコープ管理者と確認できたときだけ。数値 ID が後から（別経路の所属一覧再取得でも）
@@ -112,6 +113,28 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
     }))
 })
 
+// 無断欠席・ペナルティ管理は BE の checkAdminOrAbove（ADMIN/DEPUTY_ADMIN）に合わせ、システム管理者の例外では出さない。
+// /scopes/{TYPE}/{id} の id には必ず数値 ID（確認済みの alignedNumericScopeId）を渡す
+// （slug を渡すと ScopeSlugIdConverter が TEAM として解決し別スコープを誤照会しうる）。
+const recruitmentItems = computed<AdminMenuCardItem[]>(() => {
+  const numericId = alignedNumericScopeId.value
+  if (!scopeManagerAccess.value || numericId === null) return []
+  // 公開フラグ未取得の間は募集の導線を出さない
+  if (!flags.publicLoaded) return []
+  // 注意: パスはテンプレートの先頭を `${...}` にしない（ページ棚卸し page_inventory.py が API の接尾辞リテラルと誤認し、範囲内外が混在して「要判断」になる）。
+  const scopeType = recruitmentScopeType.value
+  const entries: Array<{ key: AdminMenuCardItem['key'], labelKey: string, icon: string, to: string }> = [
+    { key: 'no-shows', labelKey: 'recruitment.noShow.adminPageTitle', icon: 'pi pi-user-minus', to: `/scopes/${scopeType}/${numericId}/no-shows` },
+    { key: 'penalty-settings', labelKey: 'recruitment.penalty.pageTitle', icon: 'pi pi-ban', to: `/scopes/${scopeType}/${numericId}/penalty-settings` },
+  ]
+  // 募集の機能別キー・閉鎖先が OFF の画面は案内しない（判定は共通部品に一本化）。
+  return entries
+    .filter(entry => isRouteAvailable(entry.to))
+    .map(entry => ({ ...entry, group: 'members' as const }))
+})
+
+const allMenuItems = computed<AdminMenuCardItem[]>(() => [...menuItems.value, ...recruitmentItems.value])
+
 type ModulesResult = { ok: true, slugs: ReadonlySet<string> } | { ok: false, error: unknown }
 
 async function fetchEnabledModules(requestedSlug: string): Promise<ModulesResult> {
@@ -133,29 +156,13 @@ async function loadPage() {
   const isCurrent = () => sequence === loadSequence && requestedSlug === props.slug
   loading.value = true
   loadError.value = null
-  confirmedScopeManager.value = false
   enabledModuleSlugs.value = new Set()
   modulesError.value = null
   try {
     const result = await loadPermissions()
     if (!isCurrent()) return
     if (!result.ok) throw result.error
-    if (roleName.value === 'SYSTEM_ADMIN' && !isAdmin.value) {
-      // 表示用ロールから兼任DEPUTYを推測せず、既存API入口の正準スコープ認可で確認する。
-      try {
-        await getAdminActionRequired(
-          props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION',
-          requestedSlug,
-          0,
-        )
-        if (!isCurrent()) return
-        confirmedScopeManager.value = true
-      } catch (error) {
-        if (!isCurrent()) return
-        if (getLoadErrorHttpStatus(error) !== 403) throw error
-      }
-    }
-    if (scopeManagerAccess.value && props.scopeType === 'team' && !flags.publicLoaded) {
+    if (scopeManagerAccess.value && !flags.publicLoaded) {
       await flags.loadPublicFlags()
       // 待機中に別スコープへ移った・破棄されたら、旧 slug のモジュール取得・現 slug の所属確認を始めない（AC-10 Codex6 P3）。
       if (!isCurrent()) return
@@ -203,7 +210,7 @@ onBeforeUnmount(() => {
       <div v-if="scopeListError !== null" data-testid="admin-settings-hub-scope-list-error">
         <DashboardErrorState :error="scopeListError" v-bind="scopeListErrorText" :show-retry="true" @retry="retryScopeList" />
       </div>
-      <AdminMenuCardGroups :items="menuItems" />
+      <AdminMenuCardGroups :items="allMenuItems" />
     </template>
   </div>
 </template>

@@ -211,8 +211,10 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
                     "DELETE FROM user_roles WHERE team_id = :tid")
                     .setParameter("tid", TEAM_ID).executeUpdate();
             // users（テスト固有メール）
-            em.createNativeQuery(
-                    "DELETE FROM users WHERE email LIKE 'matit55.%@example.com'")
+            var firstLookup = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "matit55.member1@example.com").lookup();
+            var secondLookup = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, "matit55.member2@example.com").lookup();
+            em.createNativeQuery("DELETE FROM users WHERE email_lookup IN (:first, :second)")
+                    .setParameter("first", firstLookup).setParameter("second", secondLookup)
                     .executeUpdate();
             return null;
         });
@@ -423,38 +425,37 @@ class ScheduleMaterializeIntegrationTest extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(em, email);
         // 冪等化: users はテスト間で email が固定文字列のため既存なら再利用する
         // （同一 email の重複INSERTは uq_users_email 制約違反になる。INSERT IGNORE は
         // 重複キー以外にもデータ切り詰め・NOT NULL違反等の異常を警告に格下げして黙って
         // 通してしまうため使用禁止。事前に SELECT で存在確認する）。
-        Number existingUserCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE email = :email")
-                .setParameter("email", email)
+        Number existingUserCount = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE email_lookup = :lookup")
+                .setParameter("lookup", columns.lookup())
                 .getSingleResult();
         if (existingUserCount.longValue() == 0) {
             em.createNativeQuery(
                     "INSERT INTO users ("
-                            + "email, last_name, first_name, display_name, status, "
+                            + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                             + "is_searchable, handle_searchable, contact_approval_required, "
                             + "online_visibility, dm_receive_from, encryption_key_version, "
                             + "locale, timezone, reporting_restricted, follow_list_visibility, "
                             + "care_notification_enabled, offline_only, "
                             + "created_at, updated_at) "
-                            + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                            + "VALUES (:email, :lookup, :ln, :fn, :dn, 'ACTIVE', "
                             + "1, 1, 1, "
                             + "'NOBODY', 'ANYONE', 1, "
                             + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                             + "1, 0, "
                             + "NOW(), NOW())")
-                    .setParameter("email", email)
+                    .setParameter("email", columns.ciphertext())
+                    .setParameter("lookup", columns.lookup())
                     .setParameter("ln", lastName)
                     .setParameter("fn", firstName)
                     .setParameter("dn", lastName + " " + firstName)
                     .executeUpdate();
         }
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private void insertUserRole(Long uid, Long roleId, Long teamIdParam, Long orgIdParam) {

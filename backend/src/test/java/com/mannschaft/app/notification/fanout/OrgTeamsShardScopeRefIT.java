@@ -118,15 +118,16 @@ class OrgTeamsShardScopeRefIT extends AbstractMySqlIntegrationTest {
 
     private long insertUser() {
         String email = "f0121-h32a-" + UUID.randomUUID() + "@example.test";
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, deleted_at, "
+        var columns = com.mannschaft.app.support.test.MembershipTestHelper.userEmailColumns(jdbc, email);
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, deleted_at, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'H32A', 'テスト', 'H32Aテスト', 'ACTIVE', NULL, "
+                        + "VALUES (?, ?, 'H32A', 'テスト', 'H32Aテスト', 'ACTIVE', NULL, "
                         + "1, 1, 1, 'NOBODY', 'ANYONE', 1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                columns.ciphertext(), columns.lookup());
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, columns.lookup());
     }
 
     /** テストダブルの受信者ソース。 */

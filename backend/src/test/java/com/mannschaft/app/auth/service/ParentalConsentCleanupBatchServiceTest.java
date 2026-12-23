@@ -53,6 +53,9 @@ class ParentalConsentCleanupBatchServiceTest {
     @Mock
     private DomainEventPublisher eventPublisher;
 
+    @Mock
+    private UserEmailRotationState userEmailRotationState;
+
     // ========================================
     // テストヘルパー
     // ========================================
@@ -109,6 +112,7 @@ class ParentalConsentCleanupBatchServiceTest {
             cleanupBatchService.execute();
 
             // then: ユーザー取得・メール送信は呼ばれない
+            verify(userEmailRotationState, never()).lockForWriter();
             verify(userRepository, never()).findByIdForUpdateIncludingDeleted(any());
             verify(emailOutboxService, never()).enqueue(any());
         }
@@ -133,6 +137,9 @@ class ParentalConsentCleanupBatchServiceTest {
             cleanupBatchService.execute();
 
             // then: リンクが REVOKED に更新されていること
+            var lockOrder = org.mockito.Mockito.inOrder(userEmailRotationState, userRepository);
+            lockOrder.verify(userEmailRotationState).lockForWriter();
+            lockOrder.verify(userRepository).findByIdForUpdateIncludingDeleted(childUserId);
             assertThat(expiredLink.getStatus()).isEqualTo(ParentalConsentLinkStatus.REVOKED);
             assertThat(expiredLink.getRevokedBy()).isNull(); // SYSTEM による自動失効
         }

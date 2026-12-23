@@ -64,7 +64,7 @@ class SpotlightMeasurementIT extends AbstractSpotlightIT {
     @BeforeEach
     void setUp() {
         setUpCommon();
-        viewerId = insertUser("measure-viewer@example.com");
+        viewerId = insertAdultUser("measure-viewer@example.com");
         creatorId = insertUser("measure-owner@example.com");
         advOrgId = insertOrganization("F09192計測 広告主組織");
         advAccountId = insertAdvertiserAccount(advOrgId, "F09192計測 広告主");
@@ -196,7 +196,7 @@ class SpotlightMeasurementIT extends AbstractSpotlightIT {
     @Test
     @DisplayName("ac2_9: 他ユーザーの ad_banner_deliveries.id を指定した view → 404 かつ当該行は未充足のまま")
     void ac2_9_他人の予約行viewは404_未充足() {
-        Long otherUser = insertUser("measure-other@example.com");
+        Long otherUser = insertAdultUser("measure-other@example.com");
         ReservationFixture othersReservation =
                 insertReservationBanner(advOrgId, advAccountId, otherUser, TILE, creatorId);
         em.flush();
@@ -255,7 +255,7 @@ class SpotlightMeasurementIT extends AbstractSpotlightIT {
         String sharedIp = "203.0.113.100";
         // 10 回は別ユーザー・別 creative で通す（各自 serve 証跡を与える）。11 回目で IP 上限超過
         for (int i = 0; i < 10; i++) {
-            Long u = insertUser("rl-user-" + i + "@example.com");
+            Long u = insertAdultUser("rl-user-" + i + "@example.com");
             Long c = insertServableHouseCandidate(advOrgId, advAccountId, TILE, UNIT_PRICE, "RL候補" + i);
             Long camp = campaignIdOfCreative(c);
             em.flush();
@@ -264,7 +264,7 @@ class SpotlightMeasurementIT extends AbstractSpotlightIT {
             visit(c, new SpotlightVisitRequest(TILE, null, camp, null, null), requestFromIp(sharedIp));
         }
 
-        Long u11 = insertUser("rl-user-11@example.com");
+        Long u11 = insertAdultUser("rl-user-11@example.com");
         Long c11 = insertServableHouseCandidate(advOrgId, advAccountId, TILE, UNIT_PRICE, "RL候補11");
         Long camp11 = campaignIdOfCreative(c11);
         em.flush();

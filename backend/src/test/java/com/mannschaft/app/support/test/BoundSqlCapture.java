@@ -1,6 +1,7 @@
 package com.mannschaft.app.support.test;
 
 import com.mysql.cj.MysqlConnection;
+import com.mysql.cj.jdbc.JdbcPreparedStatement;
 import com.mysql.cj.Query;
 import com.mysql.cj.interceptors.QueryInterceptor;
 import com.mysql.cj.log.Log;
@@ -28,7 +29,28 @@ import java.util.function.Supplier;
  */
 public class BoundSqlCapture implements QueryInterceptor {
 
-    private static final ThreadLocal<List<String>> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<Window> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<Pause> PAUSE = new ThreadLocal<>();
+
+    /** 指定スレッドの metadata 検索SQL直後に合成競合を挟む。 */
+    public static Pause pauseAfterEmailSnapshot(java.util.concurrent.CountDownLatch reached,
+            java.util.concurrent.CountDownLatch release) {
+        if (PAUSE.get() != null) throw new IllegalStateException("検索同期は入れ子にできません");
+        Pause pause = new Pause(reached, release);
+        PAUSE.set(pause);
+        return pause;
+    }
+
+    public static final class Pause implements AutoCloseable {
+        private final java.util.concurrent.CountDownLatch reached;
+        private final java.util.concurrent.CountDownLatch release;
+        private boolean used;
+        private Pause(java.util.concurrent.CountDownLatch reached, java.util.concurrent.CountDownLatch release) {
+            this.reached = reached;
+            this.release = release;
+        }
+        @Override public void close() { PAUSE.remove(); }
+    }
 
     /** 現在スレッドの測定窓を開く。入れ子は許可しない。 */
     public static Window open() {
@@ -36,13 +58,14 @@ public class BoundSqlCapture implements QueryInterceptor {
             throw new IllegalStateException("束縛値の捕捉は入れ子にできない");
         }
         Window window = new Window();
-        ACTIVE.set(window.statements);
+        ACTIVE.set(window);
         return window;
     }
 
     /** 測定窓。try-with-resources で閉じる。 */
     public static final class Window implements AutoCloseable {
         private final List<String> statements = new ArrayList<>();
+        private final List<BoundStatement> boundStatements = new ArrayList<>();
 
         private Window() {
         }
@@ -52,11 +75,19 @@ public class BoundSqlCapture implements QueryInterceptor {
             return List.copyOf(statements);
         }
 
+        /** ドライバが公開したbind型。単純Statement等で型を取得できない場合はUNKNOWNを記録する。 */
+        public List<BoundStatement> boundStatements() {
+            return List.copyOf(boundStatements);
+        }
+
         @Override
         public void close() {
             ACTIVE.remove();
         }
     }
+
+    /** 値を展開した実SQLと、Connector/Jが保持するパラメータ型の対応。 */
+    public record BoundStatement(String sql, List<String> parameterTypes, String queryClass) {}
 
     @Override
     public QueryInterceptor init(MysqlConnection conn, Properties props, Log log) {
@@ -65,9 +96,20 @@ public class BoundSqlCapture implements QueryInterceptor {
 
     @Override
     public <T extends Resultset> T preProcess(Supplier<String> sql, Query interceptedQuery) {
-        List<String> sink = ACTIVE.get();
-        if (sink != null) {
-            sink.add(sql.get());
+        Window window = ACTIVE.get();
+        if (window != null) {
+            String rendered = sql.get();
+            window.statements.add(rendered);
+            List<String> types = new ArrayList<>();
+            if (interceptedQuery instanceof JdbcPreparedStatement prepared) {
+                for (var value : prepared.getQueryBindings().getBindValues()) {
+                    types.add(value.getMysqlType() == null ? "UNKNOWN" : value.getMysqlType().name());
+                }
+            } else {
+                types.add("UNKNOWN");
+            }
+            window.boundStatements.add(new BoundStatement(rendered, List.copyOf(types),
+                    interceptedQuery == null ? "null" : interceptedQuery.getClass().getName()));
         }
         return null;
     }
@@ -85,6 +127,20 @@ public class BoundSqlCapture implements QueryInterceptor {
     @Override
     public <T extends Resultset> T postProcess(Supplier<String> sql, Query interceptedQuery, T originalResultSet,
                                                ServerSession serverSession) {
+        Pause pause = PAUSE.get();
+        if (pause != null && !pause.used && sql.get().toLowerCase(java.util.Locale.ROOT)
+                .contains("from user_email_key_metadata m left join users u")) {
+            pause.used = true;
+            pause.reached.countDown();
+            try {
+                if (!pause.release.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("メール照合試練の同期がタイムアウトしました");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("メール照合試練の同期が中断されました", e);
+            }
+        }
         return null;
     }
 }

@@ -73,9 +73,13 @@
       "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'."
     },
     "consumption": {
-      "openByUser": "Desglose por miembro",
+      "openSummary": "Desglose del consumo",
+      "byWorkDate": "Por día de trabajo",
+      "workDate": "Día de trabajo",
+      "workDateEmpty": "No hay detalles de consumo por día de trabajo",
+      "totalHours": "Total {hours} horas",
       "user": "ID de usuario: {id}",
-      "total": "Total {amount} {currency} / {hours} horas",
+      "total": "Total {amount} / {hours} horas",
       "recordedRate": "Tarifa horaria al registrar",
       "hours": "Horas",
       "zeroHistory": "Historial registrado con importe cero (revisar tarifa horaria)",
@@ -241,6 +245,44 @@
         "MONTHLY_CLOSE": "El cierre del período falló. No se reintenta automáticamente. Revise la configuración del día de cierre y el estado del período, y vuelva a ejecutar el cierre mensual. Si persiste, contacte con soporte indicando el ID.",
         "UNKNOWN": "Falló el procesamiento. Indique el ID al contactarnos."
       }
+    },
+    "correctionContent": {
+      "UNCOUNTED_SHIFT_ADD": "Adición de un turno no contabilizado tras el cierre"
+    },
+    "uncounted": {
+      "open": "Turnos no contabilizados tras el cierre",
+      "title": "Turnos no contabilizados tras el cierre",
+      "description": "Turnos de esta asignación que no se contabilizaron después del cierre mensual (incluidos los omitidos al republicar el horario). Use «Añadir tras el cierre» para contabilizarlos como una adición posterior al cierre.",
+      "empty": "No hay turnos sin contabilizar tras el cierre",
+      "user": "Trabajador",
+      "userLabel": "Usuario n.º {id}",
+      "workDate": "Fecha de trabajo",
+      "hours": "Horas",
+      "rate": "Tarifa por hora",
+      "add": "Añadir tras el cierre",
+      "close": "Cerrar",
+      "reason": {
+        "HOURLY_RATE_MISSING": "No se puede añadir: falta la tarifa por hora. Regístrela en la configuración del equipo.",
+        "USER_NOT_MEMBER": "No se puede añadir: el trabajador ha abandonado la organización.",
+        "PLANNED_EXISTS": "No se puede añadir: aún existe un consumo planificado.",
+        "UNKNOWN": "No se puede añadir."
+      },
+      "addTitle": "Añadir tras el cierre",
+      "addSummary": "Contabilizar el turno del usuario n.º {id} del {date} ({hours} horas) como una adición posterior al cierre.",
+      "rateLabel": "Tarifa por hora (JPY)",
+      "reasonLabel": "Motivo de la adición",
+      "reasonPlaceholder": "Ej.: turno omitido al republicar el horario",
+      "addNote": "Quedará en el historial como una adición a un mes ya cerrado. El cierre original no se modifica.",
+      "addConfirm": "Añadir",
+      "addSuccess": "Contabilizado como adición posterior al cierre",
+      "addError": "No se pudo añadir. Recargue la lista e inténtelo de nuevo.",
+      "loadError": "No se pudieron cargar los turnos no contabilizados tras el cierre",
+      "notClosed": "Este mes aún no se ha cerrado. Podrá revisar los turnos no contabilizados después del cierre mensual.",
+      "conflictRetry": "Otro administrador corrigió este período de cierre, así que se volvieron a cargar la lista y el número de corrección. Revise los datos y vuelva a añadir.",
+      "rateChanged": "La tarifa por hora predeterminada de este día de trabajo cambió a {rate} yenes. Compruebe si la tarifa que introdujo sigue siendo correcta antes de añadir.",
+      "conflictGone": "Este turno ya se contabilizó mediante otra operación, por lo que no se añadió.",
+      "monthLabel": "Mes cerrado",
+      "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado."
     },
     "closingDay": {
       "title": "Configuración del día de cierre",

@@ -58,12 +58,13 @@ class MatchingScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixIT 
     }
 
     @Test
-    @DisplayName("§3.6（戦役 Z-A PR3）: 非所属の SYSTEM_ADMIN はテンプレート一覧・NG チーム一覧を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
+    @DisplayName("§3.6（戦役 Z-A PR3・Z-C1）: 非所属の SYSTEM_ADMIN はテンプレート一覧・NG チーム一覧・レビュー一覧を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
     void 非所属のシステム管理者は部外者と同一() throws Exception {
         // main #5590 の canAccessScopeContentOrSystemAdmin（SYSTEM_ADMIN の無条件通過）を Z-A PR3 で撤去し、
         // canAccessScopeContent へ一本化した。SYSTEM_ADMIN はチーム・組織に入らない運用管理専用（マスター決定 2026-12-11）。
+        // チームのレビュー一覧（MatchReviewController の上限免除）は Z-C1 で撤去した。
         for (String path : java.util.List.of("/api/v1/teams/{teamId}/matching/templates",
-                "/api/v1/teams/{teamId}/matching/ng-teams")) {
+                "/api/v1/teams/{teamId}/matching/ng-teams", "/api/v1/teams/{teamId}/matching/reviews")) {
             Response outsider = perform(adhoc(path), Actor.OUTSIDER);
             Response sysAdmin = perform(adhoc(path), Actor.SYSTEM_ADMIN);
             assertThat(isRejection(outsider)).as("%s 部外者は拒否: %s", path, outsider).isTrue();
@@ -75,10 +76,4 @@ class MatchingScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixIT 
         }
     }
 
-    @Test
-    @DisplayName("SYSTEM_ADMIN のチームのレビュー一覧は MatchReviewController の個別の上限免除が残るため本 PR では 200 のまま（Z-C 第1陣で撤去）")
-    void システム管理者のレビュー一覧は後続の陣まで従来どおり() throws Exception {
-        assertThat(perform(adhoc("/api/v1/teams/{teamId}/matching/reviews"), Actor.SYSTEM_ADMIN).status())
-                .as("SYSTEM_ADMIN は後続の陣まで 200").isEqualTo(200);
-    }
 }

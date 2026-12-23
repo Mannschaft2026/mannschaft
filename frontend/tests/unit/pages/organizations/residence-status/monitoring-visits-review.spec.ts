@@ -30,6 +30,8 @@ mockNuxtImport('useMonitoringVisitApi', () => () => ({
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (d: string) => d, userTimezone: ref('Asia/Tokyo') }))
 
 beforeAll(async () => {
+  // ボタン名・0件文言を日本語で探すため、表示言語を固定する
+  await useNuxtApp().$i18n.setLocale('ja')
   const warmup = await mountSuspended(MonitoringVisitsReviewPage)
   warmup.unmount()
 })

@@ -276,7 +276,7 @@
 - 受諾の判定点は手順5のfresh primary readとする。操作時間が休止と重なり、開いている親を検証済みなら受諾先行として成立しうる（在籍commitが親の休止commitより後になる場合を含む）。休止完了後に開始したjoinは拒否する。user/token lockを保持したjoinでは親共有lockを取らない。
 - 休止・削除はその親の`closure_generation`を同じ親TXで進める。AFTER_COMMITで捕捉済み世代をrole専属新TXへ渡し、scope一致・`scope_closure_generation < 捕捉世代 AND revoked_at IS NULL`だけを`UTC_TIMESTAMP()`で失効する。期限/使用上限/宛先で除外せず、既失効日時は維持する。解除・復元後に同世代で新規発行したtokenは対象外とする。
 - イベント未配送・失効失敗は日次03:40 JSTの`invite-token-closure-cleanup`が、親専属primary readとrole専属失効TXを分けて回復する。失敗scopeは記録して次回へ残し、他scopeの処理を継続する。親欠落時は利用を拒否し、不明な世代を推測して一括失効しない。
-- 解除・復元は世代を戻さず旧tokenを復元しない。組織休止では所属team自身の状態・世代・個人招待・既存在籍を変更しない。月次の非活動休止実装は別課題#3915で追跡し、本件で実装済みとはしない。
+- 解除・復元は世代を戻さず旧tokenを復元しない。組織休止では所属team自身の状態・世代・個人招待・既存在籍を変更しない。月次の非活動休止は CMP-261016-0959 の処理に従う。
 
 ### 再招待依頼の受け手側フロー（CMP-261107-1833 PR3）
 
@@ -849,6 +849,13 @@ README 記載の 3 層制御は DEPUTY_ADMIN と MEMBER の両ロールに適用
 >
 > **`DELETE_OTHERS_CONTENT` の扱い**: DEPUTY_ADMIN / MEMBER 双方の天井に含める。いかなるデフォルト権限グループにも含めない。ADMIN が意図的に付与した場合のみ有効。
 
+**担当スタッフの権限 `SERVE_AS_STAFF`（表示名「担当スタッフになれる」。CMP-261216-1048・V308）**
+
+- カルテ・施術記録の担当者（`staff_user_id`）になれる資格を MEMBER に渡すための権限。新しいロールは作らない。V308 でカタログへ登録し、ADMIN にだけ `is_default=1` で既定付与する。DEPUTY_ADMIN・MEMBER には `role_permissions` 行（天井行を含む）を作らない（MEMBER に行を置くと `team_role_permissions` の上書きで、グループを持たないメンバー全員の `hasPermission` が真になり、担当者の判定とずれるため）。権限グループの作成・更新は `role_permissions` の天井を見ないので、行が無くても MEMBER 向け・DEPUTY_ADMIN 向けのグループに含められる。
+- ADMIN 専用（`ADMIN_ONLY_GRANTABLE_PERMISSIONS`）にはしない。DEPUTY_ADMIN も MEMBER 向けグループに含めて割り当てられる（マスター裁定 A）。DEPUTY_ADMIN 向けグループにも含められるが、DEPUTY_ADMIN は権限が無くても担当者になれるので画面で注記する（裁定 B）。組織のグループに含めても担当者の判定では数えない（画面で注記する）。
+- **担当者の判定で数えるのは、削除されていないチームの MEMBER 向け（`target_role='MEMBER'`）グループだけ**。判定の正本は `TeamRecipientAccessQuery#findActiveTeamStaff` で、在籍（アーカイブなし・SUPPORTER 行なし）と本人の有効（未削除かつ ACTIVE）も要求する。上の「権限解決ロジック」（実効権限）とは別の判定で、`hasPermission(SERVE_AS_STAFF)` とは一致しない（違いは `docs/security/03_role_authority_model.md`「担当スタッフの権限」）。
+- **MEMBER に一致するグループを割り当てると、既定の権限からグループの権限に切り替わる**（上の手順 6c・オーバーライドモデル。規則は変えない）。`SERVE_AS_STAFF` だけのグループを割り当てると、そのメンバーの既定の権限（MANAGE_SCHEDULES・MANAGE_FILES・MANAGE_POSTS と、チームの上書きで ON にした権限）は外れる。既定の権限も要るなら同じグループに含める。権限グループの作成・編集ダイアログは、対象ロールがメンバーのとき常にこの注記を出す。最後のグループを外すと既定に戻り、担当者にはなれなくなる（`ServeAsStaffPermissionIT`）。
+
 ### MEMBER 権限グループ設定フロー
 
 チーム・組織の権限グループは、同じパーミッションを保持したまま名前を変更できる。更新時の名前とパーミッション紐付けの差し替えは同じトランザクションで行い、途中で失敗した場合は両方を旧状態へ戻す。他スコープのグループには影響しない。
@@ -1039,98 +1046,19 @@ WHERE tom.organization_id IN (SELECT id FROM org_subtree)
 
 ### 自動アーカイブバッチ（チーム）
 
-**スケジュール**: 毎月1日 03:00 JST（Spring `@Scheduled(cron = "0 0 3 1 * *")`）
+`scope-inactivity-archive-monthly` は毎月1日 03:00 JST に ShedLock を取得して実行する。実行時に固定した JST の現在日時から12暦月を引き、対象メンバーの最終ログインの最大値がその境界より**前**の場合に非活動とする。ちょうど境界の場合は休止しない。ログイン記録がない場合とメンバーがいない場合は1970年相当として扱う。SUPPORTER / GUEST を含む全ロールが判定対象となる。チーム・組織とも、初回管理者の招待承諾前（PROVISIONED）、削除済み、休止済みのスコープは対象外とする。
 
-**アーカイブ判定条件**: チームに所属する全メンバー（任意ロール・`user_roles.team_id = 対象チームID`）の最終ログイン日時（`users.last_login_at`）のうち最大値が 12ヶ月以上前である場合にアーカイブ対象とする。
-
-> - `users.last_login_at` は F02 スコープのカラム。本バッチは F02 テーブルをクロスフィーチャーで参照する
-> - `last_login_at` が NULL のユーザー（ログイン記録なし）は `COALESCE(last_login_at, '1970-01-01')` で処理し、未ログインユーザーを最も古い日時として扱う
-> - SUPPORTER / GUEST を含む全ロールのメンバーを対象とする（「アクティブな関係者」の基準を広く取る）
-
-**バッチ SQL**（概略）:
-```sql
-UPDATE teams t
-SET archived_at = NOW()
-WHERE t.archived_at IS NULL
-  AND t.deleted_at IS NULL
-  AND (
-    SELECT COALESCE(MAX(u.last_login_at), '1970-01-01')
-    FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    WHERE ur.team_id = t.id
-  ) < DATE_SUB(NOW(), INTERVAL 12 MONTH);
-```
-
-**バッチフロー**:
-```
-1. 上記 SQL で対象チームを一括 UPDATE（archived_at = NOW()）
-2. 対象team自身の閉鎖世代を親休止と同じTXで進め、commit後に「個人招待の閉鎖世代契約」のstrict旧世代失効を行う
-3. audit_logs に TEAM_ARCHIVED（reason: AUTO_INACTIVE）を件数分 INSERT
-4. バッチ実行ログにアーカイブ件数を記録
-```
-
-> バッチの排他制御は ShedLock 等の分散ロックライブラリで保証する（複数インスタンス構成での二重実行を防止）
-
----
+チームを先に有限ページで処理し、対象ごとに条件を再確認して既存の休止処理を呼ぶ。チームの処理に失敗した場合は同フェーズの残りを処理したうえで失敗を記録し、組織フェーズを見送る。休止に伴う招待世代の更新・旧招待整理は既存の休止契約に従う。
 
 ### 自動アーカイブバッチ（組織）
 
-**スケジュール**: チームバッチと同一（毎月1日 03:00 JST）。チームバッチの完了後に実行する。
+チームフェーズ後、以下をすべて満たす組織を同じ固定基準日時で判定する。
 
-**アーカイブ判定条件**: 以下の**すべて**を満たす組織をアーカイブ対象とする。
+- **C1**: 直属メンバーの最終ログイン最大値が12暦月を超えて古い。
+- **C2**: ACTIVE 加盟チームの全メンバーの最終ログイン最大値も同じ境界より古い。PENDING 加盟と子組織は対象に含めない。
+- **C3**: F04 の有効な支払いがない。PAID の無期限・有効期限内・猶予期間内の支払いは保護し、論理削除済みの支払項目は除く。照会失敗は支払いなしと扱わない。
 
-| # | 条件 |
-|---|------|
-| C1 | 組織に**直接所属する全メンバー**（`user_roles.organization_id = 対象組織ID`）の最終ログイン最大値が 12ヶ月以上前 |
-| C2 | 組織に **ACTIVE 所属する全チーム**（`team_org_memberships.status = 'ACTIVE'`）の**全メンバー**の最終ログイン最大値が 12ヶ月以上前 |
-| C3 | 当該組織に関連する**有効な支払い**（`member_payments.valid_until >= CURDATE()` または `valid_until IS NULL`）が存在しない（F04 クロスフィーチャー参照）|
-
-> - C1・C2 の `last_login_at` NULL 処理は `COALESCE(last_login_at, '1970-01-01')` で統一
-> - 子組織（`parent_organization_id` で連なる下位組織）はカスケード対象外。子組織は独自の条件でバッチ判定される
-> - `member_payments` は F04 スコープ。F04 設計完了まで C3 はバッチに組み込まず、C1・C2 のみで先行実装可
-
-**バッチ SQL**（概略）:
-```sql
--- Step 1: 対象組織 ID リストを取得
-SELECT o.id FROM organizations o
-WHERE o.archived_at IS NULL
-  AND o.deleted_at IS NULL
-  -- C1: 直接所属メンバー全員が 12ヶ月超ログインなし
-  AND NOT EXISTS (
-    SELECT 1 FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    WHERE ur.organization_id = o.id
-      AND COALESCE(u.last_login_at, '1970-01-01') >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
-  )
-  -- C2: ACTIVE 所属チームの全メンバーも 12ヶ月超ログインなし
-  AND NOT EXISTS (
-    SELECT 1 FROM user_roles ur
-    JOIN users u ON u.id = ur.user_id
-    JOIN team_org_memberships tom
-      ON tom.team_id = ur.team_id AND tom.status = 'ACTIVE'
-    WHERE tom.organization_id = o.id
-      AND COALESCE(u.last_login_at, '1970-01-01') >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
-  )
-  -- C3: 有効な支払いなし（F04 確定後に追加）
-  -- AND NOT EXISTS (
-  --   SELECT 1 FROM member_payments mp
-  --   JOIN payment_items pi ON pi.id = mp.payment_item_id
-  --   WHERE pi.organization_id = o.id
-  --     AND mp.status = 'PAID'
-  --     AND (mp.valid_until IS NULL OR mp.valid_until >= CURDATE())
-  -- )
-;
-```
-
-**バッチフロー**:
-```
-1. 上記 SQL で対象組織 ID リストを取得
-2. organizations.archived_at = NOW() を一括 UPDATE
-3. 対象組織自身の閉鎖世代を親休止と同じTXで進め、commit後に「個人招待の閉鎖世代契約」のstrict旧世代失効を行う
-4. 加盟チームの archived_at・個人招待・既存在籍は変更しない
-5. audit_logs に ORGANIZATION_ARCHIVED（reason: AUTO_INACTIVE）を件数分 INSERT
-6. バッチ実行ログに組織のアーカイブ件数を記録
-```
+組織の休止は加盟チームの状態・個人招待・既存在籍を変更しない。各フェーズの対象・成功・除外・失敗の件数はアプリケーションログで確認する。SYSTEM_ADMIN はバッチ管理画面で `scope-inactivity-archive-monthly` の実行状況と正常実行時の休止件数を確認できる。対象の変更・世代更新・監査の重複を避け、失敗した対象は次回再評価する。
 
 ---
 
@@ -1336,5 +1264,52 @@ WHERE o.archived_at IS NULL
 - **AC-0159-60d**: 非公開チームの `/teams/{slug}/invites` のロール選択に SUPPORTER が出ない。`/teams/{slug}/members` のロール変更の選択肢に SUPPORTER・GUEST が出ない。API を直接叩いた場合は 403 `TEAM_073` がトーストに出る。公開チームの招待では従来どおり出る。
   - 現状（2026-12-12）: `/teams/{slug}/members` のロール変更の候補は、F4（#5673）で公開・非公開を問わず DEPUTY_ADMIN ⇔ MEMBER だけに絞ってある（降格が在籍の区分を変えない欠陥があったため）。BE の降格・昇格は PR-RC で在籍の区分とそろうよう直した（「ロール変更フロー」7a）。公開チームで SUPPORTER・GUEST への降格を UI に出し直すのは別の FE の変更で扱う（それまで公開チームでも出ない）。
 - **AC-0159-RC**（PR-RC）: 公開チームで MEMBER・DEPUTY_ADMIN を SUPPORTER に降格すると、在籍が SUPPORTER に付け替わり（旧在籍は TRANSFER で終了・user_roles 行なし）実効ロールが SUPPORTER になり、チームを非公開にすると中身を読めない。GUEST への降格は在籍を終え（user_roles は GUEST 行だけ）同様に読めない。非公開チームでは SUPPORTER・GUEST への変更が 403 `TEAM_073`（AC-0159-48）。所属だけのサポーターを MEMBER に昇格できる（MEMBER 行の作成・在籍の付け替え）。ロール行も在籍も無い利用者は ROLE_001 で何も作られない。いずれも認可キャッシュの世代が進み、`member_count` は在籍実勢と一致する。昇格は REMOVED を出さない。降格の途中で失敗すると、ロール・在籍・個人時間割のリンクがすべて元のまま残る。在籍の無い GUEST を同じチームで同時に昇格してもデッドロックしない（`RoleChangeMembershipKindIT`・`RoleServiceTest$ChangeRoleMembershipKind`・`MembershipServiceRoleKindTransferTest`）。ロール変更で作った GUEST は変更の直後から在籍が無い（`TeamVisibilityTransitionIT`）。
-- **AC-0159-60b**: 人数がすべて 0 の事前問い合わせ結果では確認ダイアログが「外れる人はいません」（`bodyNone`）になり、了承しないと `PATCH` は送られない。非公開の間、サポーター設定のスイッチは操作不可で `supporterSettingInactive` が出る。
+- **AC-0159-60b**: 人数がすべて 0 の事前問い合わせ結果では確認ダイアログが「外れる人はいません」（`bodyNone`）になり、了承しないと `PATCH` は送られない。非公開の間、サポーター設定のスイッチは操作不可で `supporterSettingInactive` が出る。（CMP-261010-1127 の注記: 閉鎖前の「スイッチは表示のみ」は 1127 で編集可能になった。操作不可の扱いは変わらない。サポーター関連は先行リリースの閉鎖中は出さない。）
 - **AC-0159-61**: 外されたサポーターがチーム画面・配下画面を URL 直打ちすると「見つかりません」（F00 §20.8。403 の理由表示は2026-11-27 マスター裁定で取り下げ）。「自分のチーム」一覧・フォロー中一覧にそのチームが出ない。サポーター数の表示が 0 になる（キャッシュ無効化）。
+
+### サポーター受け入れの切替と自己登録の関所（CMP-261010-1127・2026-12-22 マスター御裁可）
+
+> API は [02_api_design.md](02_api_design.md)「CMP-261010-1127」節。実装は BE コミット d815cdb3。
+
+#### supporterEnabled を OFF にする意味（C1''）
+
+- OFF は「新しい自己登録（follow）を止める」だけ。既存のサポーター・PENDING の申請・SUPPORTER 招待には触れない。
+- 開放中なら、OFF でも既存の PENDING の承認・却下、本人の解除・取消、既存の招待の承諾は従来どおりできる。管理タブと子ページは supporterEnabled に関係なく管理権限者に出す。
+- OFF ではヘッダのサポーター数を出さない（表示条件は `extendedScopeOpen && supporterEnabled` のまま）。ON に戻すと同じ人数が出る（データは保つ）。基本情報のメンバー数は変わらない。
+
+#### 自己登録の関所とロック順
+
+- `MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed`（`SupporterService#follow` から呼ぶ）。supporter ドメインから team・organization の Repository は使わず、ネイティブクエリで読む。
+- ロック順: 申請者の `users`（`FOR UPDATE`）→ `teams` / `organizations`（`WHERE id = ? AND deleted_at IS NULL FOR SHARE`）→ 申請・在籍の書き込み。組織でも users を先に取る。判定はロックして読んだ値だけで行う。
+- 判定順: 不在 404（`TEAM_001`／`ORG_001`）→ アーカイブ 403 `VISIBILITY_001` → チームのメンバー限定 403 `TEAM_073` → PUBLIC 以外 403 `VISIBILITY_001` → OFF 403 `MEMBERSHIP_SUPPORTER_DISABLED`。
+- follow 全体の順は、閲覧検査 → 受け入れ検査 → 運営アカウント → 既存在籍 409 `SUPPORTER_002`（関所より前。在籍付きの GUEST も 409）→ 関所。
+- 承認・一括承認・招待承諾には当てない（従来の 0159 の関所のみ）。これで OFF との競合、公開範囲の変更との競合、削除・アーカイブとの競合を閉じる。SQL は users の `FOR UPDATE` 1 本とスコープの `FOR SHARE` 1 本。実測の増分は自己登録 1 件あたり チーム +1・組織 +3（下の追補の在籍の再確認を含む）。
+
+#### 自己登録の取引と競合の扱い（追補・BE コミット 6743baa4 / 448d274c / c9174472 / 93d7e4ba）
+
+- **分離レベル**: `SupporterService#follow` の取引は READ COMMITTED。users 行のロック待ちより前の snapshot を持ち越さず、在籍・申請の INSERT を妨げるギャップロックも取らない（別利用者どうしの自己登録が同じ隙間へ INSERT して互いに待つデッドロックの回避。`VillageMembershipSlotService` と同じ方式）。
+- **在籍の再確認**: 関所（users `FOR UPDATE` → スコープ行 `FOR SHARE`）の**後**に、在籍を**非ロック読み**で読み直し、在籍済みなら 409 `SUPPORTER_002`（招待承諾との競合対策。在籍と PENDING を併存させない）。冒頭の在籍判定は users ロックより前の読みなので、それだけでは招待承諾のコミットを見落とす。在籍行をロック読みしないのは、行が無いと REPEATABLE READ ではギャップロックを取るため。この方式は、在籍を作る全経路（招待承諾・参加申請承認・承認・自己登録）が先に同じ users 行を `FOR UPDATE` で取ることを前提とする（取らない新経路を足すと破れる）。
+- **自動承認 OFF の重複判定**: 一意制約 `uq_supporter_app (scope_type, scope_id, user_id)` と同じ単位で、**ステータス不問**で既存の申請があれば 409 `SUPPORTER_001`。PENDING に限らず、REJECTED・APPROVED の行が残っている場合も 409（INSERT の一意制約違反による 500 を避ける）。却下後・承認後の解除の利用者の**再申請の扱いは未決**（台帳に別行。当面は再申請できない）。
+- **却下（reject）のロック順**: 申請者の users 行を先に `FOR UPDATE` で取ってから申請を更新する（`MembersOnlyTeamEntryGuard#lockUsersInIdOrder`）。ロック順は users → 申請で、自己登録・承認と同じ。自己登録が users を握った後に却下が PENDING → REJECTED をコミットして重複検査が PENDING を見失う競合を、直列化で閉じる。申請行は非ロックで読んで申請者を知るだけ（対象スコープの申請に限る）。
+- **SQL の増分**（自己登録 1 件あたり。AC-24 の試験が実測で固定）: チーム +1、組織 +3。
+
+#### 組織の公開範囲の遷移表（D1）
+
+| 現在 → 変更後 | 確認 | 後始末 |
+|---|---|---|
+| PUBLIC → PRIVATE | FE が確認ダイアログを出す | なし（既存のサポーター・申請・招待は残る。以後の自己登録だけが関所で 403 `VISIBILITY_001`） |
+| PRIVATE → PUBLIC | FE が確認ダイアログを出す | なし |
+| 同値（他項目だけの更新） | 不要 | なし |
+
+組織 PATCH は行を `FOR UPDATE` で取り、アーカイブ確認 → `version` 照合（不一致は 409 `COMMON_003`・何も変えない）→ `saveAndFlush` → 確定した版を応答する。チームは supporterEnabled を指定した要求で `version` を照合する。
+
+#### 認可（B1）
+
+公開範囲・supporterEnabled の変更とサポーター管理（一覧・承認・却下・設定）は、そのスコープの ADMIN と DEPUTY_ADMIN の全員に許す（`checkAdminOrAbove`）。F10.1.1 §4.1 の「設定変更は DEPUTY に権限グループ」の例外で、チームの公開範囲（AC-0159-60）と揃える。SYSTEM_ADMIN 単独は含まない。
+
+#### 受け入れ条件（要点）
+
+- **AC-1127-A**: OFF にしたスコープへの follow は 403 `MEMBERSHIP_SUPPORTER_DISABLED`。既存の在籍者は 409 `SUPPORTER_002`、閲覧資格の無い人は 403 `VISIBILITY_001`。いずれも行は作られない。
+- **AC-1127-B**: 限定公開（チームの SUPPORTERS_AND_ABOVE 等・組織の PRIVATE）への自己登録は、公開範囲の変更と同時に届いても作られない（関所で 403）。
+- **AC-1127-C**: 組織 PATCH で古い `version` は 409 `COMMON_003`（何も変えない）。成功時の応答の版は確定後の値。
+- **AC-1127-D**: 申請一覧は `status` で絞れ、不正値は 400 `COMMON_001`。並びは `created_at DESC, id DESC`。

@@ -111,6 +111,10 @@
       "communication": "联络与共享",
       "results_members": "成绩与成员"
     },
+    "scope_blog_link": {
+      "team": "团队博客",
+      "organization": "组织博客"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "解散通知提醒",
       "notices": "通知",
@@ -419,7 +423,9 @@
         "record": "去记录",
         "review": "回顾"
       }
-    }
+    },
+    "widgetExpand": "展开小组件",
+    "widgetCollapse": "折叠小组件"
   },
   "swipeWidgets": {
     "preview": {
@@ -502,5 +508,32 @@
       "bulletinEmpty": "暂无公告栏话题",
       "unread": "未读"
     }
+  },
+  "timelineDashboard": {
+    "empty": "暂无帖子",
+    "loadMore": "加载更多",
+    "pin": "置顶",
+    "unpin": "取消置顶",
+    "delete": "删除",
+    "edited": " · 已编辑",
+    "originalDeleted": "原帖已删除",
+    "readMore": "阅读更多",
+    "watchVideo": "观看视频",
+    "votes": "{count} 票",
+    "closed": " · 已结束",
+    "until": " · 截止于 {time}",
+    "repost": "转发",
+    "repostConfirm": "要转发此帖子吗？",
+    "cancel": "取消",
+    "repostAction": "转发",
+    "loadError": "加载时间线失败",
+    "bookmarkError": "收藏失败",
+    "unpinned": "已取消置顶",
+    "pinned": "已置顶",
+    "pinError": "置顶操作失败",
+    "deleted": "帖子已删除",
+    "deleteError": "删除失败",
+    "reposted": "已转发",
+    "repostError": "转发失败"
   }
 }

@@ -3,6 +3,7 @@ import type { ModuleResponse } from '~/types/system-admin'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 
@@ -17,7 +18,7 @@ async function load() {
     const res = await systemAdminApi.getModules()
     modules.value = res.data
   } catch {
-    showError('モジュール一覧の取得に失敗しました')
+    showError(t('admin_platform.modules.load_failed'))
   } finally {
     loading.value = false
   }
@@ -29,20 +30,20 @@ async function viewDetail(mod: ModuleResponse) {
     selectedModule.value = res.data
     showDetailDialog.value = true
   } catch {
-    showError('モジュール詳細の取得に失敗しました')
+    showError(t('admin_platform.modules.detail_load_failed'))
   }
 }
 
 async function updateLevelAvailability(moduleId: number, level: string, isAvailable: boolean) {
   try {
     await systemAdminApi.updateModuleLevelAvailability(moduleId, { level, isAvailable })
-    success('レベル別利用可否を更新しました')
+    success(t('admin_platform.modules.level_updated'))
     if (selectedModule.value) {
       const la = selectedModule.value.levelAvailability.find((l) => l.level === level)
       if (la) la.isAvailable = isAvailable
     }
   } catch {
-    showError('更新に失敗しました')
+    showError(t('admin_platform.modules.update_failed'))
   }
 }
 
@@ -51,10 +52,10 @@ async function togglePaidPlan(mod: ModuleResponse, value: boolean) {
   mod.requiresPaidPlan = value // 楽観更新
   try {
     await systemAdminApi.updateModulePaidPlan(mod.id, { requiresPaidPlan: value })
-    success(value ? '有料プラン必須に変更しました' : '有料プラン不要に変更しました')
+    success(value ? t('admin_platform.modules.paid_required') : t('admin_platform.modules.paid_not_required'))
   } catch {
     mod.requiresPaidPlan = previous // 失敗時は元に戻す
-    showError('有料プラン設定の更新に失敗しました')
+    showError(t('admin_platform.modules.paid_update_failed'))
   }
 }
 
@@ -63,10 +64,10 @@ async function toggleActive(mod: ModuleResponse, value: boolean) {
   mod.isActive = value // 楽観更新
   try {
     await systemAdminApi.updateModuleActive(mod.id, { isActive: value })
-    success(value ? 'モジュールを有効化しました' : 'モジュールを無効化しました')
+    success(value ? t('admin_platform.modules.enabled') : t('admin_platform.modules.disabled'))
   } catch {
     mod.isActive = previous // 失敗時は元に戻す
-    showError('状態の更新に失敗しました')
+    showError(t('admin_platform.modules.state_update_failed'))
   }
 }
 
@@ -75,79 +76,79 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="モジュール管理" />
+    <PageHeader :title="$t('admin_platform.modules.title')" />
 
     <PageLoading v-if="loading" />
 
     <DataTable v-else :value="modules" striped-rows data-key="id">
       <template #empty>
-        <div class="py-8 text-center text-surface-500">モジュールがありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.modules.empty') }}</div>
       </template>
-      <Column field="name" header="モジュール名" />
-      <Column field="slug" header="スラグ" />
-      <Column field="moduleType" header="タイプ" style="width: 100px" />
-      <Column header="番号" style="width: 80px">
+      <Column field="name" :header="$t('admin_platform.modules.name')" />
+      <Column field="slug" :header="$t('admin_platform.modules.slug')" />
+      <Column field="moduleType" :header="$t('admin_platform.modules.column_type')" style="width: 100px" />
+      <Column :header="$t('admin_platform.modules.column_number')" style="width: 80px">
         <template #body="{ data }">
           {{ data.moduleNumber }}
         </template>
       </Column>
-      <Column header="有料プラン" style="width: 120px">
+      <Column :header="$t('admin_platform.modules.column_paid_plan')" style="width: 120px">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <ToggleSwitch
               :model-value="data.requiresPaidPlan"
               @update:model-value="(v: boolean) => togglePaidPlan(data, v)"
             />
-            <span class="text-xs text-surface-500">{{ data.requiresPaidPlan ? '必要' : '不要' }}</span>
+            <span class="text-xs text-surface-500">{{ data.requiresPaidPlan ? $t('admin_platform.modules.required') : $t('admin_platform.modules.not_required') }}</span>
           </div>
         </template>
       </Column>
-      <Column header="状態" style="width: 120px">
+      <Column :header="$t('admin_platform.modules.column_state')" style="width: 120px">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <ToggleSwitch
               :model-value="data.isActive"
               @update:model-value="(v: boolean) => toggleActive(data, v)"
             />
-            <span class="text-xs text-surface-500">{{ data.isActive ? '有効' : '無効' }}</span>
+            <span class="text-xs text-surface-500">{{ data.isActive ? $t('admin_platform.modules.active') : $t('admin_platform.modules.inactive') }}</span>
           </div>
         </template>
       </Column>
-      <Column header="操作" style="width: 100px">
+      <Column :header="$t('label.actions')" style="width: 100px">
         <template #body="{ data }">
-          <Button label="詳細" size="small" severity="info" text @click="viewDetail(data)" />
+          <Button :label="$t('admin_platform.modules.detail')" size="small" severity="info" text @click="viewDetail(data)" />
         </template>
       </Column>
     </DataTable>
 
     <Dialog
       v-model:visible="showDetailDialog"
-      header="モジュール詳細"
+      :header="$t('admin_platform.modules.detail_title')"
       :style="{ width: '600px' }"
       modal
     >
       <div v-if="selectedModule" class="flex flex-col gap-4">
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <p class="text-xs text-surface-500">モジュール名</p>
+            <p class="text-xs text-surface-500">{{ $t('admin_platform.modules.name') }}</p>
             <p class="font-medium">{{ selectedModule.name }}</p>
           </div>
           <div>
-            <p class="text-xs text-surface-500">スラグ</p>
+            <p class="text-xs text-surface-500">{{ $t('admin_platform.modules.slug') }}</p>
             <p class="font-medium">{{ selectedModule.slug }}</p>
           </div>
           <div>
-            <p class="text-xs text-surface-500">説明</p>
+            <p class="text-xs text-surface-500">{{ $t('admin_platform.modules.description') }}</p>
             <p class="text-sm">{{ selectedModule.description || '-' }}</p>
           </div>
           <div>
-            <p class="text-xs text-surface-500">トライアル日数</p>
-            <p class="font-medium">{{ selectedModule.trialDays }}日</p>
+            <p class="text-xs text-surface-500">{{ $t('admin_platform.modules.trial_days') }}</p>
+            <p class="font-medium">{{ $t('admin_platform.modules.trial_days_value', { days: selectedModule.trialDays }) }}</p>
           </div>
         </div>
 
         <div v-if="selectedModule.levelAvailability?.length">
-          <h3 class="mb-2 text-sm font-semibold">レベル別利用可否</h3>
+          <h3 class="mb-2 text-sm font-semibold">{{ $t('admin_platform.modules.level_availability') }}</h3>
           <div class="space-y-2">
             <div
               v-for="la in selectedModule.levelAvailability"
@@ -169,7 +170,7 @@ onMounted(load)
         </div>
 
         <div v-if="selectedModule.recommendations?.length">
-          <h3 class="mb-2 text-sm font-semibold">推奨モジュール</h3>
+          <h3 class="mb-2 text-sm font-semibold">{{ $t('admin_platform.modules.recommendations') }}</h3>
           <div class="flex flex-wrap gap-2">
             <Tag
               v-for="rec in selectedModule.recommendations"

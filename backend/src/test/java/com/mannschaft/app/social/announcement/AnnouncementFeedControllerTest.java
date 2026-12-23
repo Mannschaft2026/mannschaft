@@ -99,6 +99,12 @@ class AnnouncementFeedControllerTest {
     @MockitoBean
     private AnnouncementScopedFeedVisibilityGuard visibilityGuard;
 
+    // CMP-261218-1643: 書き込みの事前判定と退会者照会はスライス外の部品なので差し替える
+    @MockitoBean
+    private AnnouncementWritePrecheck writePrecheck;
+    @MockitoBean
+    private AnnouncementWithdrawnAuthorIds withdrawnAuthorIds;
+
     // お知らせ化の元コンテンツ公開状態（N9）。入口判定の部品（AnnouncementSourcePublicationGuard）は本物を @Import し、
     // 元ドメインへの問い合わせ（cms・timeline の Service）だけを差し替える（認可型の部品を mock にしない）。
     @MockitoBean

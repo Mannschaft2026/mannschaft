@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
@@ -32,8 +35,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -96,6 +101,7 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     @Autowired private SharedFolderRepository folderRepository;
     @Autowired private SharedFileRepository fileRepository;
     @Autowired private SharedFileVersionRepository versionRepository;
+    @Autowired private StorageAclService storageAclService;
     @PersistenceContext private EntityManager em;
 
     private TournamentContactOracleFixture f;
@@ -222,9 +228,15 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("AC-12: 主催ADMIN・SYSTEM_ADMIN・参加チーム代表/一般はフォルダ一覧 200、主催ADMIN・参加チーム代表/副代表は作成 201")
+    @DisplayName("AC-12: 主催ADMIN・参加チーム代表/一般はフォルダ一覧 200、主催ADMIN・参加チーム代表/副代表は作成 201。"
+            + "Z-C1: SYSTEM_ADMIN は閲覧権なしとして不在と同一の 404")
     void ac12_正常系のフォルダ一覧と作成() throws Exception {
-        for (Long actor : List.of(f.orgAdminId, f.sysAdminId, f.pAdminId, f.pMemberId)) {
+        // 戦役 Z-C1: 旧テストは sysAdminId も一覧 200 としていた（運営アカウントの素通し）。除去後は部外者と同じ 404。
+        MvcResult saT = http(get("/api/v1/tournaments/{t}/folders", f.t1), f.sysAdminId);
+        assertThat(saT.getResponse().getStatus()).as(body(saT)).isEqualTo(404);
+        MvcResult saD = http(get("/api/v1/tournaments/{t}/divisions/{d}/folders", f.t1, f.d1), f.sysAdminId);
+        assertThat(saD.getResponse().getStatus()).as(body(saD)).isEqualTo(404);
+        for (Long actor : List.of(f.orgAdminId, f.pAdminId, f.pMemberId)) {
             MvcResult t = http(get("/api/v1/tournaments/{t}/folders", f.t1), actor);
             assertThat(t.getResponse().getStatus()).as("actor=" + actor + " " + body(t)).isEqualTo(200);
             assertThat(body(t)).contains(folderName("T1"));
@@ -380,9 +392,18 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     @Test
-    @DisplayName("AC-12: 閲覧可（参加チーム一般・主催ADMIN・SYSTEM_ADMIN）はファイル詳細・フォルダ詳細・コメント一覧を 200 で取得できる")
+    @DisplayName("AC-12: 閲覧可（参加チーム一般・主催ADMIN）はファイル詳細・フォルダ詳細・コメント一覧を 200 で取得できる。"
+            + "Z-C1: SYSTEM_ADMIN は不在と同一の 404")
     void ac12_閲覧可は閲覧系EPで200() throws Exception {
-        for (Long actor : List.of(f.pMemberId, f.orgAdminId, f.sysAdminId)) {
+        // 戦役 Z-C1: 旧テストは sysAdminId も 200 としていた（運営アカウントの素通し）。除去後は部外者と同じ 404。
+        for (MockHttpServletRequestBuilder req : List.of(
+                get("/api/v1/files/{id}", fileT1),
+                get("/api/v1/files/folders/{id}", folderT1),
+                get("/api/v1/files/{id}/comments", fileD1))) {
+            MvcResult r = http(req, f.sysAdminId);
+            assertThat(r.getResponse().getStatus()).as("actor=sysAdmin " + body(r)).isEqualTo(404);
+        }
+        for (Long actor : List.of(f.pMemberId, f.orgAdminId)) {
             for (MockHttpServletRequestBuilder req : List.of(
                     get("/api/v1/files/{id}", fileT1),
                     get("/api/v1/files/folders/{id}", folderT1),
@@ -610,8 +631,87 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     }
 
     // ========================================================================
+    // CMP-261217-0206 AC-44d: 大会・ディビジョンのフォルダの容量は主催 ORGANIZATION の契約だけに計上される
+    // ========================================================================
+
+    @Test
+    @DisplayName("CMP-261217-0206 AC-44d: 参加チーム代表が大会／ディビジョンのフォルダにファイルを作ると、主催組織の契約だけに計上され、チーム・個人の契約は変わらない")
+    void ac44d_大会フォルダの容量は主催組織の契約だけに計上() throws Exception {
+        List<Long> plans = new ArrayList<>();
+        List<Long> subs = new ArrayList<>();
+        try {
+            Long orgSub = quotaSubscription("ORGANIZATION", f.organizerOrgId, 0L, plans, subs);
+            Long teamSub = quotaSubscription("TEAM", f.participantTeamId, 0L, plans, subs);
+            Long personalSub = quotaSubscription("PERSONAL", f.pAdminId, 0L, plans, subs);
+
+            String tKey = tournamentPending(f.pAdminId, StorageAclScope.tournament(f.t1), folderT1);
+            MvcResult t = http(createFileRequest(folderT1, tKey, 70L), f.pAdminId);
+            assertThat(t.getResponse().getStatus()).as(body(t)).isEqualTo(201);
+
+            String dKey = tournamentPending(f.pAdminId, StorageAclScope.tournamentDivision(f.d1), folderD1);
+            MvcResult d = http(createFileRequest(folderD1, dKey, 30L), f.pAdminId);
+            assertThat(d.getResponse().getStatus()).as(body(d)).isEqualTo(201);
+
+            assertThat(usedBytes(orgSub)).as("主催組織の契約").isEqualTo(100L);
+            assertThat(usedBytes(teamSub)).as("参加チームの契約").isZero();
+            assertThat(usedBytes(personalSub)).as("参加チーム代表の個人契約").isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM storage_subscriptions WHERE (scope_type = 'ORGANIZATION' "
+                    + "AND scope_id = ?) OR (scope_type = 'TEAM' AND scope_id = ?) OR (scope_type = 'PERSONAL' AND scope_id = ?)",
+                    Integer.class, f.organizerOrgId, f.participantTeamId, f.pAdminId))
+                    .as("契約の自動作成が起きていない").isEqualTo(3);
+        } finally {
+            String subIds = idList(subs);
+            jdbc.update("DELETE FROM storage_usage_logs WHERE subscription_id IN (" + subIds + ")");
+            jdbc.update("DELETE FROM storage_subscriptions WHERE id IN (" + subIds + ")");
+            jdbc.update("DELETE FROM storage_plans WHERE id IN (" + idList(plans) + ")");
+        }
+    }
+
+    // ========================================================================
     // HTTP・seed
     // ========================================================================
+
+    private Long quotaSubscription(String scopeType, Long scopeId, long used, List<Long> plans, List<Long> subs) {
+        Long planId = insertReturningId("INSERT INTO storage_plans (name, scope_level, included_bytes, max_bytes, "
+                + "price_monthly, price_per_extra_gb, is_default, sort_order, created_at, updated_at) VALUES ('0206 AC-44d', '"
+                + scopeType + "', 1000000, NULL, 0, NULL, FALSE, 99, NOW(), NOW())");
+        plans.add(planId);
+        Long id = insertReturningId("INSERT INTO storage_subscriptions (scope_type, scope_id, plan_id, used_bytes, "
+                + "file_count, created_at, updated_at) VALUES ('" + scopeType + "', " + scopeId + ", " + planId + ", "
+                + used + ", 0, NOW(), NOW())");
+        subs.add(id);
+        return id;
+    }
+
+    private Long insertReturningId(String sql) {
+        org.springframework.jdbc.support.KeyHolder holder = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbc.update(c -> c.prepareStatement(sql, java.sql.Statement.RETURN_GENERATED_KEYS), holder);
+        return holder.getKey().longValue();
+    }
+
+    private long usedBytes(Long subscriptionId) {
+        Long used = jdbc.queryForObject("SELECT used_bytes FROM storage_subscriptions WHERE id = ?", Long.class,
+                subscriptionId);
+        return used == null ? 0L : used;
+    }
+
+    private String tournamentPending(Long ownerId, StorageAclScope scope, Long folderId) {
+        String key = "files/TOURNAMENT/0206/" + UUID.randomUUID() + ".txt";
+        new TransactionTemplate(txManager).executeWithoutResult(s -> storageAclService.registerPending(key, ownerId,
+                scope, "text/plain", Duration.ofMinutes(15),
+                new StorageAclContentReference("SHARED_FOLDER", folderId.toString())));
+        return key;
+    }
+
+    private MockHttpServletRequestBuilder createFileRequest(Long folderId, String key, long size) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("folderId", folderId);
+        body.put("name", "0206 大会資料 " + UUID.randomUUID() + ".txt");
+        body.put("fileKey", key);
+        body.put("fileSize", size);
+        body.put("contentType", "text/plain");
+        return post("/api/v1/files").contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body));
+    }
 
     private MvcResult http(MockHttpServletRequestBuilder request, Long actor) throws Exception {
         if (actor != null) {

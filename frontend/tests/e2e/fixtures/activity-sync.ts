@@ -1,5 +1,6 @@
 import { expect, type Page, type APIResponse } from '@playwright/test'
 import { createRequire } from 'node:module'
+import { authenticatedFixtureUserId } from './protected-user-identity'
 
 type FixtureRow = Record<string, unknown>
 interface Connection {
@@ -261,15 +262,11 @@ export class ActivitySyncFixture {
     let userId: number
     let permissionId: number
     try {
-      const [users] = await db.execute<FixtureRow[]>('SELECT id FROM users WHERE email = ?', [
-        SCHEDULE_EDITOR,
-      ])
+      userId = await authenticatedFixtureUserId(API, { email: SCHEDULE_EDITOR, password: PASSWORD })
       const [permissions] = await db.execute<FixtureRow[]>(
         "SELECT id FROM permissions WHERE name = 'MANAGE_SCHEDULES'",
       )
-      expect(users).toHaveLength(1)
       expect(permissions).toHaveLength(1)
-      userId = Number(users[0]!.id)
       permissionId = Number(permissions[0]!.id)
       const [groups] = await db.execute<FixtureRow[]>(
         'SELECT id FROM user_permission_groups WHERE user_id = ?',

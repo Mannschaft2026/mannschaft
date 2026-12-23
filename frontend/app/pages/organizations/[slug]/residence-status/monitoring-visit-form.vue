@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
-// TODO: i18n キーへの移行が必要
 import type { ContactResult, MonitoringVisitCreateRequest } from '~/types/residenceStatus'
 
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 
@@ -26,15 +26,18 @@ const committeeIdInput = ref<string>('')
 const submitting = ref(false)
 
 // ContactResult の選択肢
-const contactResultOptions: { label: string; value: ContactResult }[] = [
-  { label: '対面確認', value: 'MET' },
-  { label: '応答なし', value: 'NO_RESPONSE' },
-  { label: 'ポスト異常', value: 'MAILBOX_ABNORMAL' },
-  { label: 'メーター異常', value: 'METER_ABNORMAL' },
-  { label: '近隣情報', value: 'NEIGHBOR_INFO' },
-  { label: '拒否', value: 'REFUSED' },
-  { label: 'その他', value: 'OTHER' },
+const CONTACT_RESULTS: ContactResult[] = [
+  'MET',
+  'NO_RESPONSE',
+  'MAILBOX_ABNORMAL',
+  'METER_ABNORMAL',
+  'NEIGHBOR_INFO',
+  'REFUSED',
+  'OTHER',
 ]
+const contactResultOptions = computed(() =>
+  CONTACT_RESULTS.map(value => ({ label: t(`residence_status.contact_results.${value}`), value })),
+)
 
 // 送信処理
 async function handleSubmit() {
@@ -81,7 +84,6 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
 
 <template>
   <div class="flex flex-col gap-6 p-6 max-w-2xl mx-auto">
-    <!-- TODO: i18n -->
     <div class="flex items-center gap-4">
       <Button
         icon="pi pi-arrow-left"
@@ -90,14 +92,14 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
         @click="handleCancel"
       />
       <h1 class="text-2xl font-bold">
-        訪問記録の新規登録
+        {{ $t('residence_status.visit_form.title') }}
       </h1>
     </div>
 
     <div class="flex flex-col gap-5 border rounded p-6 bg-white dark:bg-surface-800">
       <!-- 訪問日時 -->
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">訪問日時 <span class="text-red-500">*</span></label>
+        <label class="text-sm font-medium">{{ $t('residence_status.common.visited_at') }} <span class="text-red-500">*</span></label>
         <DatePicker
           v-model="visitedAt"
           show-time
@@ -114,7 +116,7 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
 
       <!-- 接触結果 -->
       <div class="flex flex-col gap-2">
-        <label class="text-sm font-medium">接触結果 <span class="text-red-500">*</span></label>
+        <label class="text-sm font-medium">{{ $t('residence_status.common.contact_result') }} <span class="text-red-500">*</span></label>
         <div class="flex flex-wrap gap-2">
           <div
             v-for="option in contactResultOptions"
@@ -138,13 +140,13 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
 
       <!-- 考慮メモ（任意） -->
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">考慮メモ <span class="text-gray-400 text-xs">（任意・最大2000文字）</span></label>
+        <label class="text-sm font-medium">{{ $t('residence_status.visit_form.memo') }} <span class="text-gray-400 text-xs">{{ $t('residence_status.visit_form.memo_hint') }}</span></label>
         <Textarea
           v-model="considerationMemo"
           rows="4"
           :maxlength="2000"
           class="w-full"
-          placeholder="訪問時の状況や気になった点を記入してください"
+          :placeholder="$t('residence_status.visit_form.memo_placeholder')"
         />
         <div class="text-xs text-gray-400 text-right">
           {{ considerationMemo.length }} / 2000
@@ -153,7 +155,7 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
 
       <!-- 次回推奨訪問日（任意） -->
       <div class="flex flex-col gap-1">
-        <label class="text-sm font-medium">次回推奨訪問日 <span class="text-gray-400 text-xs">（任意）</span></label>
+        <label class="text-sm font-medium">{{ $t('residence_status.common.next_visit') }} <span class="text-gray-400 text-xs">{{ $t('residence_status.visit_form.optional') }}</span></label>
         <DatePicker
           v-model="nextVisitRecommendedAt"
           class="w-full"
@@ -170,33 +172,33 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <!-- 居住者台帳ID -->
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">居住者台帳ID <span class="text-red-500">*</span></label>
+          <label class="text-sm font-medium">{{ $t('residence_status.common.resident_registry_id') }} <span class="text-red-500">*</span></label>
           <InputText
             v-model="residentRegistryIdInput"
             type="number"
-            placeholder="例: 1001"
+            :placeholder="$t('residence_status.visit_form.resident_registry_id_placeholder')"
             class="w-full"
           />
         </div>
 
         <!-- 住戸ユニットID -->
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">住戸ユニットID <span class="text-red-500">*</span></label>
+          <label class="text-sm font-medium">{{ $t('residence_status.visit_form.dwelling_unit_id') }} <span class="text-red-500">*</span></label>
           <InputText
             v-model="dwellingUnitIdInput"
             type="number"
-            placeholder="例: 201"
+            :placeholder="$t('residence_status.visit_form.dwelling_unit_id_placeholder')"
             class="w-full"
           />
         </div>
 
         <!-- 委員会ID -->
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">委員会ID <span class="text-red-500">*</span></label>
+          <label class="text-sm font-medium">{{ $t('residence_status.common.committee_id') }} <span class="text-red-500">*</span></label>
           <InputText
             v-model="committeeIdInput"
             type="number"
-            placeholder="例: 5"
+            :placeholder="$t('residence_status.visit_form.committee_id_placeholder')"
             class="w-full"
           />
         </div>
@@ -206,13 +208,13 @@ const monitoringNextVisitDescription = datePickerInputDescription('monitoring-ne
     <!-- フォームアクション -->
     <div class="flex items-center justify-end gap-3">
       <Button
-        label="キャンセル"
+        :label="$t('button.cancel')"
         severity="secondary"
         outlined
         @click="handleCancel"
       />
       <Button
-        label="登録する"
+        :label="$t('residence_status.visit_form.submit')"
         icon="pi pi-check"
         :loading="submitting"
         :disabled="!residentRegistryIdInput || !dwellingUnitIdInput || !committeeIdInput"

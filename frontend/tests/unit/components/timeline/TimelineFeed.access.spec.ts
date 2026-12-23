@@ -36,7 +36,7 @@ describe('TimelineFeed の読取結果と拒否表示', () => {
     expect(wrapper.emitted('read-access')).toBeUndefined()
     request.resolve(emptyFeed()); await flushPromises()
     expect(wrapper.emitted('read-access')).toEqual([[true, 'TEAM', 101]])
-    expect(wrapper.text()).toContain('まだ投稿がありません')
+    expect(wrapper.text()).toContain('timelineDashboard.empty')
   })
 
   it.each([403, 404])('%i は空成功にせず永続拒否表示と false 通知にする', async statusCode => {
@@ -45,7 +45,7 @@ describe('TimelineFeed の読取結果と拒否表示', () => {
     expect(wrapper.emitted('read-access')).toEqual([[false, 'TEAM', 101]])
     expect(wrapper.find('[data-testid="timeline-access-error"]').exists()).toBe(true)
     expect(wrapper.text()).toContain(statusCode === 403 ? 'loadErrorState.states.forbidden.title' : 'loadErrorState.states.notFoundOrForbidden.title')
-    expect(wrapper.text()).not.toContain('まだ投稿がありません')
+    expect(wrapper.text()).not.toContain('timelineDashboard.empty')
   })
 
   it('成立後の transient500 は読取成立を取り消さない', async () => {

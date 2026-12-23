@@ -1,8 +1,11 @@
 package com.mannschaft.app.social.announcement.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mannschaft.app.social.announcement.AnnouncementRangeTemplateEntity;
+import com.mannschaft.app.social.announcement.AnnouncementWithdrawnAuthorIds;
 import com.mannschaft.app.social.announcement.audience.TargetGroupRange;
 import com.mannschaft.app.social.announcement.audience.TemplateGroupItemsCodec;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -10,6 +13,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -58,7 +62,10 @@ public class TemplateResponseDto {
     /** デフォルトテンプレートフラグ。 */
     private Boolean isDefault;
 
-    /** 作成者ユーザー ID。 */
+    /** 作成者ユーザー ID。作成者が退会者（受付中・パージ済み・ID 0）の場合は null。 */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED,
+            description = "作成者のユーザー ID。退会者の場合は null")
     private Long createdBy;
 
     /** 作成日時。 */
@@ -72,10 +79,12 @@ public class TemplateResponseDto {
      *
      * @param entity      テンプレートエンティティ
      * @param teamSlugsOf 内部のチーム ID を slug へ写す関数（null を渡せば null を返すこと）
+     * @param existingCreatorIds 未退会の作成者 ID の集合（退会者の createdBy は null。CMP-261218-1643）
      * @return レスポンス DTO
      */
     public static TemplateResponseDto from(AnnouncementRangeTemplateEntity entity,
-                                           Function<List<Long>, List<String>> teamSlugsOf) {
+                                           Function<List<Long>, List<String>> teamSlugsOf,
+                                           Set<Long> existingCreatorIds) {
         List<String> slugs = teamSlugsOf.apply(storedTeamIds(entity));
 
         return TemplateResponseDto.builder()
@@ -90,7 +99,7 @@ public class TemplateResponseDto {
                 .includeUnassigned(Boolean.TRUE.equals(entity.getIncludeUnassigned()))
                 .preferredChannel(entity.getPreferredChannel())
                 .isDefault(entity.getIsDefault())
-                .createdBy(entity.getCreatedBy())
+                .createdBy(AnnouncementWithdrawnAuthorIds.keepIfExisting(existingCreatorIds, entity.getCreatedBy()))
                 .createdAt(entity.getCreatedAt())
                 .build();
     }

@@ -91,9 +91,10 @@ erDiagram
     }
     users {
         bigint id PK
-        varchar email UK
         varchar contact_handle UK
         bigint account_created_by_watcher_user_id "ID参照"
+        varchar email_lookup UK
+        varchar email_lookup_next UK
     }
     webauthn_credentials {
         bigint id PK
@@ -141,6 +142,7 @@ erDiagram
 | [_unmapped](_unmapped.md) | `direct_mail_recipients_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `notifications_archive` | `user_id` | ID参照 | `users` |
 | [_unmapped](_unmapped.md) | `report_actions_archive` | `action_by` | ID参照 | `users` |
+| [_unmapped](_unmapped.md) | `shift_budget_publication_operations` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_daily_posts` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memo_tags` | `user_id` | ID参照 | `users` |
 | [actionmemo](actionmemo.md) | `action_memos` | `user_id` | ID参照 | `users` |
@@ -193,6 +195,10 @@ erDiagram
 | [billing](billing.md) | `billing_price_versions` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `entitlements` | `revoked_by` | ID参照 | `users` |
 | [budget](budget.md) | `budget_fiscal_years` | `created_by` | ID参照 | `users` |
+| [budget](budget.md) | `budget_monthly_close_corrections` | `actor_user_id` | ID参照 | `users` |
+| [budget](budget.md) | `budget_monthly_close_corrections` | `user_id` | ID参照 | `users` |
+| [budget](budget.md) | `budget_monthly_close_records` | `close_actor_user_id` | ID参照 | `users` |
+| [budget](budget.md) | `budget_monthly_close_records` | `original_recorded_by` | ID参照 | `users` |
 | [budget](budget.md) | `budget_reports` | `generated_by` | ID参照 | `users` |
 | [budget](budget.md) | `budget_transactions` | `recorded_by` | ID参照 | `users` |
 | [bulletin](bulletin.md) | `bulletin_archive_folders` | `created_by` | ID参照 | `users` |
@@ -429,9 +435,11 @@ erDiagram
 | [parking](parking.md) | `registered_vehicles` | `user_id` | ID参照 | `users` |
 | [parking](parking.md) | `stripe_connect_accounts` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `content_payment_gates` | `created_by` | ID参照 | `users` |
+| [payment](payment.md) | `escrow_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `recorded_by` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_refund_attempts` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_payer_withdrawal_cancellations` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_subscriptions` | `beneficiary_user_id` | ID参照 | `users` |
@@ -1056,7 +1064,6 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | 列名 | 型 | NULL | 既定値 | コメント |
 | --- | --- | --- | --- | --- |
 | `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
-| `email` | `varchar(255)` | NO | （なし） |  |
 | `password_hash` | `varchar(255)` | YES | NULL |  |
 | `last_name` | `text` | NO | （なし） | 姓（AES-256-GCM暗号化） |
 | `first_name` | `text` | NO | （なし） | 名（AES-256-GCM暗号化） |
@@ -1111,6 +1118,9 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `public_profile_enabled` | `tinyint(1)` | NO | `0` |  |
 | `birth_profile_version` | `bigint` | NO | `0` |  |
 | `email_verified_at` | `datetime(6)` | YES | NULL |  |
+| `email_ciphertext` | `text` | NO | （なし） |  |
+| `email_lookup` | `varchar(64)` | NO | （なし） |  |
+| `email_lookup_next` | `varchar(64)` | YES | NULL |  |
 
 ### `webauthn_credentials`
 

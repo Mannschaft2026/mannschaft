@@ -662,9 +662,13 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
+        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
+            // 一覧も管理者の形にならず 403（CMP-260903-0701: ShiftSwapFacade の旧認可表の「200(全件)」を訂正した根拠）。
+            mockMvc.perform(get("/api/v1/shifts/swap-requests").param("teamId", teamAId.toString()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
@@ -783,25 +787,12 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
-        em.createNativeQuery(
-                        "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
-                                + "is_searchable, handle_searchable, contact_approval_required, "
-                                + "online_visibility, dm_receive_from, encryption_key_version, "
-                                + "locale, timezone, reporting_restricted, follow_list_visibility, "
-                                + "care_notification_enabled, offline_only, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:email, 'WAVE6SWAP', 'テスト', 'WAVE6SWAP テスト', 'ACTIVE', "
-                                + "1, 1, 1, "
-                                + "'NOBODY', 'ANYONE', 1, "
-                                + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                                + "1, 0, "
-                                + "NOW(), NOW())")
-                .setParameter("email", email)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        com.mannschaft.app.auth.entity.UserEntity user = com.mannschaft.app.auth.entity.UserEntity.builder()
+                .email(email).lastName("WAVE6SWAP").firstName("テスト").displayName("WAVE6SWAP テスト")
+                .status(com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                .isSearchable(true).locale("ja").timezone("Asia/Tokyo").build();
+        em.persist(user);
+        return user.getId();
     }
 
     private Long insertTeam(String name) {

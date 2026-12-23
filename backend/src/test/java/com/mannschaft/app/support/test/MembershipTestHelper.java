@@ -1,5 +1,7 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.auth.entity.UserEmailConverter;
+import com.mannschaft.app.auth.service.UserEmailLookup;
 import com.mannschaft.app.common.visibility.RolePriority;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -7,6 +9,9 @@ import com.mannschaft.app.role.entity.PermissionGroupEntity;
 import com.mannschaft.app.role.entity.PermissionGroupPermissionEntity;
 import com.mannschaft.app.role.entity.UserPermissionGroupEntity;
 import jakarta.persistence.EntityManager;
+import org.hibernate.Session;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /**
  * 統合テスト用 memberships / user_roles INSERT ヘルパー。
@@ -57,25 +62,56 @@ public final class MembershipTestHelper {
                 .getSingleResult();
         if (existingCount.longValue() > 0) {
             Object row = em.createNativeQuery(
-                            "SELECT CONCAT_WS(' / ', status, deleted_at, email, display_name, created_at) FROM users WHERE id = :id")
+                            "SELECT CONCAT_WS(' / ', status, deleted_at, display_name, created_at) FROM users WHERE id = :id")
                     .setParameter("id", userId)
                     .getSingleResult();
             throw new IllegalStateException("認可契約の固定ユーザーが ACTIVE ではありません: userId=" + userId + " row=" + row);
         }
+        String email = "auth-contract-" + userId + "@example.com";
+        // 固定 ID は IDENTITY の JPA persist で指定できないため、同じ暗号化・照合 API を使う。
+        UserEmailColumns columns = userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "id, email, last_name, first_name, display_name, status, "
+                                + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, created_at, updated_at) "
-                                + "VALUES (:id, :email, '契約', 'テスト', :displayName, 'ACTIVE', "
+                                + "VALUES (:id, :ciphertext, :lookup, '契約', 'テスト', :displayName, 'ACTIVE', "
                                 + "1, 1, 1, 'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())")
                 .setParameter("id", userId)
-                .setParameter("email", "auth-contract-" + userId + "@example.com")
+                .setParameter("ciphertext", columns.ciphertext())
+                .setParameter("lookup", columns.lookup())
                 .setParameter("displayName", "認可契約" + userId)
                 .executeUpdate();
+    }
+
+    /** native INSERT 用に、製品と同じメール暗号列と照合列を生成する。 */
+    public static UserEmailColumns userEmailColumns(EntityManager em, String email) {
+        return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email), emailLookup(em, email));
+    }
+
+    /** JDBC フィクスチャ用。呼び出し側のトランザクションに紐づく接続を使う。 */
+    public static UserEmailColumns userEmailColumns(JdbcTemplate jdbc, String email) {
+        return new UserEmailColumns(new UserEmailConverter().convertToDatabaseColumn(email),
+                new UserEmailLookup(jdbc, com.mannschaft.app.auth.service.UserEmailKeySetHolder.get()).key(email));
+    }
+
+    public record UserEmailColumns(String ciphertext, String lookup) {
+    }
+
+    /** 論理削除済みも含め、メールに一致するユーザー ID を 1 件取得する。 */
+    public static Long findUserIdByEmail(EntityManager em, String email) {
+        String lookup = emailLookup(em, email);
+        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email_lookup = :lookup")
+                .setParameter("lookup", lookup).getSingleResult()).longValue();
+    }
+
+    private static String emailLookup(EntityManager em, String email) {
+        return em.unwrap(Session.class).doReturningWork(connection ->
+                new UserEmailLookup(new JdbcTemplate(new SingleConnectionDataSource(connection, true)),
+                        com.mannschaft.app.auth.service.UserEmailKeySetHolder.get()).key(email));
     }
 
     /**
@@ -189,6 +225,41 @@ public final class MembershipTestHelper {
         em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) "
                         + "VALUES (:uid, :gid, NOW())")
                 .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+    }
+
+    /**
+     * 任意のスコープ・対象ロールの権限グループを新規に作り、指定の Permission 群を含めて利用者に割り当てる
+     * （CMP-261216-1048。担当スタッフの権限 SERVE_AS_STAFF の総当たり用）。
+     *
+     * <p>{@code permissions} 行が無ければ作る（{@code ddl-auto=create} の統合テストでは権限カタログが空のため）。
+     * {@code teamId} と {@code organizationId} はどちらか一方だけを渡す。{@code userId} が null なら割り当てない。</p>
+     *
+     * @return 作成した権限グループの ID
+     */
+    public static Long assignPermissionGroup(EntityManager em, Long userId, Long teamId, Long organizationId,
+                                             String targetRole, String... permissionNames) {
+        String groupName = "test-pg-" + java.util.UUID.randomUUID();
+        em.createNativeQuery("INSERT INTO permission_groups (team_id, organization_id, target_role, name, "
+                        + "created_at, updated_at) VALUES (:tid, :oid, :role, :name, NOW(), NOW())")
+                .setParameter("tid", teamId).setParameter("oid", organizationId)
+                .setParameter("role", targetRole).setParameter("name", groupName).executeUpdate();
+        Long groupId = ((Number) em.createNativeQuery("SELECT id FROM permission_groups WHERE name = :name")
+                .setParameter("name", groupName).getSingleResult()).longValue();
+        for (String permissionName : permissionNames) {
+            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                            + "SELECT :pn, :pn, 'TEAM', NOW(), NOW() FROM DUAL "
+                            + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = :pn)")
+                    .setParameter("pn", permissionName).executeUpdate();
+            em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                            + "SELECT :gid, p.id, NOW() FROM permissions p WHERE p.name = :pn")
+                    .setParameter("gid", groupId).setParameter("pn", permissionName).executeUpdate();
+        }
+        if (userId != null) {
+            em.createNativeQuery("INSERT INTO user_permission_groups (user_id, group_id, created_at) "
+                            + "VALUES (:uid, :gid, NOW())")
+                    .setParameter("uid", userId).setParameter("gid", groupId).executeUpdate();
+        }
+        return groupId;
     }
 
     /**

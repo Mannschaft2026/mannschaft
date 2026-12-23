@@ -1,15 +1,11 @@
 package com.mannschaft.app.billing.api;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.BillingProductKind;
 import com.mannschaft.app.billing.EntitlementScopeKind;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,14 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 呼び出し元（controller / application service）は Stripe 呼び出しを跨ぐため境界を持てず、
  * 境界はアダプタ側の短いトランザクションに置く、という設計判断をここで固定する。</p>
  */
-@DataJpaTest(properties = {
-        "spring.flyway.enabled=false",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop"
-})
-@Import({BillingQuoteRepositoryAdapter.class, BillingReturnStateNonceRepositoryAdapter.class,
-        BillingApiIdempotencyRepositoryAdapter.class,
-        BillingCheckoutTransactionBoundaryDataJpaTest.ObjectMapperConfig.class})
+@BillingRepositoryJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DisplayName("PR4 Checkout: CAS 更新のトランザクション境界 DataJpaTest")
 class BillingCheckoutTransactionBoundaryDataJpaTest {
@@ -49,15 +38,6 @@ class BillingCheckoutTransactionBoundaryDataJpaTest {
     private static final long ACTOR_ID = 7L;
     private static final long SCOPE_ID = 91L;
 
-    /** {@code @DataJpaTest} は web 系の自動構成を載せないため ObjectMapper を明示供給する。 */
-    @TestConfiguration
-    static class ObjectMapperConfig {
-        @Bean
-        ObjectMapper objectMapper() {
-            return new ObjectMapper();
-        }
-    }
-
     @Autowired private BillingQuoteJpaRepository quoteJpaRepository;
     @Autowired private BillingReturnStateNonceJpaRepository nonceJpaRepository;
     @Autowired private BillingApiIdempotencyJpaRepository idempotencyJpaRepository;
@@ -65,6 +45,13 @@ class BillingCheckoutTransactionBoundaryDataJpaTest {
     @Autowired private BillingQuoteRepository quoteRepository;
     @Autowired private BillingReturnStateNonceRepository nonceRepository;
     @Autowired private BillingApiIdempotencyRepository idempotencyRepository;
+
+    @AfterEach
+    void deleteCommittedFixtures() {
+        quoteJpaRepository.deleteAll();
+        nonceJpaRepository.deleteAll();
+        idempotencyJpaRepository.deleteAll();
+    }
 
     @Test
     @DisplayName("BC-13: quote の CAS 消費は外側にトランザクションが無くても成立しコミットされる")

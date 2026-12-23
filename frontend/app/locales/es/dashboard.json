@@ -111,6 +111,10 @@
       "communication": "Comunicación y contenido compartido",
       "results_members": "Resultados y miembros"
     },
+    "scope_blog_link": {
+      "team": "Blog del equipo",
+      "organization": "Blog de la organización"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "Recordatorio de aviso de disolución",
       "notices": "Avisos",
@@ -419,7 +423,9 @@
         "record": "Registrar",
         "review": "Repasar"
       }
-    }
+    },
+    "widgetExpand": "Expandir widget",
+    "widgetCollapse": "Contraer widget"
   },
   "swipeWidgets": {
     "preview": {
@@ -502,5 +508,32 @@
       "bulletinEmpty": "No hay temas del tablón",
       "unread": "No leído"
     }
+  },
+  "timelineDashboard": {
+    "empty": "Todavía no hay publicaciones",
+    "loadMore": "Cargar más",
+    "pin": "Fijar",
+    "unpin": "Desfijar",
+    "delete": "Eliminar",
+    "edited": " · Editado",
+    "originalDeleted": "La publicación original se eliminó",
+    "readMore": "Leer más",
+    "watchVideo": "Ver vídeo",
+    "votes": "{count} voto | {count} votos",
+    "closed": " · Cerrada",
+    "until": " · Hasta {time}",
+    "repost": "Compartir",
+    "repostConfirm": "¿Compartir esta publicación?",
+    "cancel": "Cancelar",
+    "repostAction": "Compartir",
+    "loadError": "No se pudo cargar la cronología",
+    "bookmarkError": "No se pudo guardar",
+    "unpinned": "Se quitó la fijación",
+    "pinned": "Publicación fijada",
+    "pinError": "No se pudo cambiar la fijación",
+    "deleted": "Publicación eliminada",
+    "deleteError": "No se pudo eliminar",
+    "reposted": "Publicación compartida",
+    "repostError": "No se pudo compartir"
   }
 }

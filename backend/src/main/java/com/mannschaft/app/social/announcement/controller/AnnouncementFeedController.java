@@ -14,6 +14,8 @@ import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.social.announcement.AnnouncementScopedFeedVisibilityGuard;
 import com.mannschaft.app.social.announcement.AnnouncementSourceType;
+import com.mannschaft.app.social.announcement.AnnouncementWithdrawnAuthorIds;
+import com.mannschaft.app.social.announcement.AnnouncementWritePrecheck;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedItemDto;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedMetaDto;
 import com.mannschaft.app.social.announcement.dto.AnnouncementFeedResponseDto;
@@ -40,8 +42,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * チームスコープ お知らせウィジェット REST コントローラ（F02.6）。
@@ -77,6 +81,9 @@ public class AnnouncementFeedController {
     private final RoleResolver roleResolver;
     private final AnnouncementScopeAccessGate scopeAccessGate;
     private final AnnouncementSourcePublicationGuard publicationGuard;
+    private final AnnouncementWritePrecheck writePrecheck;
+    /** 退会者の作者 ID を応答から外す照会（取引の外で呼ぶ。CMP-261218-1643）。 */
+    private final AnnouncementWithdrawnAuthorIds withdrawnAuthorIds;
 
     // ═════════════════════════════════════════════════════════════
     // GET /api/v1/teams/{teamId}/announcements — 一覧取得
@@ -119,8 +126,11 @@ public class AnnouncementFeedController {
         AnnouncementFeedService.AnnouncementFeedResult result = announcementFeedService.getAnnouncementFeed(
                 AnnouncementScopeType.TEAM, teamId, userId, viewerRole.name(), cursorValue, limitValue);
 
+        // 返却ページの作者をまとめて1回だけ照会する（取引の外）
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(
+                result.data().stream().map(item -> item.feed().getAuthorId()).toList());
         List<AnnouncementFeedItemDto> items = result.data().stream()
-                .map(AnnouncementFeedItemDto::from)
+                .map(item -> AnnouncementFeedItemDto.from(item, existing))
                 .toList();
 
         AnnouncementFeedResponseDto response = AnnouncementFeedResponseDto.builder()
@@ -165,12 +175,16 @@ public class AnnouncementFeedController {
         // 以降のスコープ不一致・個人ブログ・作成資格なしも同じ ANNOUNCE_006 で返る（CMP-261202-1137）。
         publicationGuard.assertPublished(sourceType, request.getSourceId());
 
+        // 拒否判定 → 取引の外で作者（要求者）の退会照会 → 書き込み取引。照会が失敗したら何も書かない
+        writePrecheck.assertCreatable(AnnouncementScopeType.TEAM, teamId, sourceType, request.getSourceId(), userId);
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(List.of(userId));
+
         var entity = announcementFeedService.createAnnouncement(
                 AnnouncementScopeType.TEAM, teamId, sourceType, request.getSourceId(), userId);
 
         // 作成直後は isRead = false
         var item = new AnnouncementFeedService.AnnouncementFeedItem(entity, false);
-        AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item);
+        AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item, existing);
 
         return ResponseEntity
                 .created(URI.create("/api/v1/teams/" + teamId + "/announcements/" + entity.getId()))
@@ -233,11 +247,14 @@ public class AnnouncementFeedController {
         Long userId = SecurityUtils.getCurrentUserId();
         // 不在・越境・不可視は同一の 404（存在オラクル封じ）。Service の @Transactional の外で判定する
         visibilityGuard.requireVisible(AnnouncementScopeType.TEAM, teamId, announcementId, userId);
+        // 拒否判定 → 取引の外で作者の退会照会 → 書き込み取引。照会が失敗したら何も書かない
+        Long authorId = writePrecheck.assertPinnable(announcementId, userId);
+        Set<Long> existing = withdrawnAuthorIds.existingAmong(Collections.singletonList(authorId));
         var entity = announcementFeedService.togglePin(announcementId, userId);
 
         // togglePin 後は既読状態が変わらないため isRead = false として返す（ピン操作の結果のみ必要）
         var item = new AnnouncementFeedService.AnnouncementFeedItem(entity, false);
-        AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item);
+        AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item, existing);
 
         return ResponseEntity.ok(ApiResponse.of(dto));
     }

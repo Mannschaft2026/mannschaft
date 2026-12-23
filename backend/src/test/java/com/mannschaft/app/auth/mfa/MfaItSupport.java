@@ -194,6 +194,10 @@ public abstract class MfaItSupport extends AbstractMySqlIntegrationTest {
         return token;
     }
 
+    protected String emailOf(long userId) {
+        return userRepository.findById(userId).map(UserEntity::getEmail).orElseThrow();
+    }
+
     protected MvcResult login(String email) throws Exception {
         return mockMvc.perform(post(LOGIN_PATH).servletPath(LOGIN_PATH)
                         .header("User-Agent", USER_AGENT)

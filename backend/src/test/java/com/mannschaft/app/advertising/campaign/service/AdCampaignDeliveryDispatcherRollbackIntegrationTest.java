@@ -13,9 +13,13 @@ import com.mannschaft.app.advertising.campaign.repository.AdCampaignDeliveryClai
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignChannelRepository;
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignRepository;
 import com.mannschaft.app.advertising.campaign.repository.UserAdPreferenceRepository;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -89,6 +93,9 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private UserRepository userRepository;
+    @Autowired private UserLocaleCache userLocaleCache;
+    @Autowired private EncryptionService encryptionService;
+    @Autowired private AdAgeEligibilityService adAgeEligibilityService;
     @Autowired private UserAdPreferenceRepository preferenceRepository;
     @Autowired private AdMessagingCampaignRepository campaignRepository;
     @Autowired private AdMessagingCampaignChannelRepository channelRepository;
@@ -357,8 +364,9 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
         local.registerBean(AdBannerChannelService.class, () -> new AdBannerChannelService(bannerDeliveryRepository));
         local.registerBean(AdCampaignDeliveryDispatcher.class, () -> new AdCampaignDeliveryDispatcher(
                 local.getBean(UserAdPreferenceService.class), local.getBean(AdFrequencyCapService.class),
-                local.getBean(AdCampaignDeliveryClaimService.class), channelRepository, userRepository,
-                announcementTripwire, emailTripwire, pushTripwire, local.getBean(AdBannerChannelService.class)));
+                local.getBean(AdCampaignDeliveryClaimService.class), channelRepository, userLocaleCache,
+                announcementTripwire, emailTripwire, pushTripwire, local.getBean(AdBannerChannelService.class),
+                adAgeEligibilityService));
         local.refresh();
         dispatcher = local.getBean(AdCampaignDeliveryDispatcher.class);
         frequencyCapService = local.getBean(AdFrequencyCapService.class);
@@ -375,14 +383,15 @@ class AdCampaignDeliveryDispatcherRollbackIntegrationTest extends AbstractMySqlI
     }
 
     private Long insertUser(String email) {
-        jdbc.update("INSERT INTO users (email, last_name, first_name, display_name, status, is_searchable, "
+        var emailColumns = MembershipTestHelper.userEmailColumns(jdbc, email);
+        jdbc.update("INSERT INTO users (email_ciphertext, email_lookup, last_name, first_name, display_name, status, is_searchable, "
                         + "handle_searchable, contact_approval_required, online_visibility, dm_receive_from, "
                         + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
-                        + "care_notification_enabled, offline_only, created_at, updated_at) "
-                        + "VALUES (?, 'D3', '受信者', 'D3受信者', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
-                        + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, NOW(), NOW())",
-                email);
-        return jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+                        + "care_notification_enabled, offline_only, birth_year, birth_date, created_at, updated_at) "
+                        + "VALUES (?, ?, 'D3', '受信者', 'D3受信者', 'ACTIVE', 1, 1, 1, 'NOBODY', 'ANYONE', 1, "
+                        + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', 1, 0, 1990, ?, NOW(), NOW())",
+                emailColumns.ciphertext(), emailColumns.lookup(), encryptionService.encrypt("1990-01-01"));
+        return jdbc.queryForObject("SELECT id FROM users WHERE email_lookup = ?", Long.class, emailColumns.lookup());
     }
 
     private UserAdPreference savePreference(Long userId, boolean acceptBanner) {

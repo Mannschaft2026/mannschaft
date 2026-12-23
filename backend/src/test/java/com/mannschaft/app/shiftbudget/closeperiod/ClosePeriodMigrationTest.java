@@ -151,7 +151,12 @@ class ClosePeriodMigrationTest {
 
     /** 本番と同じ起動経路（事前検査 → repair → migrate）。 */
     private void startUp(String db) {
-        new FlywayRepairConfig().flywayMigrationStrategy().migrate(flyway(db, null));
+        startUp(db, null);
+    }
+
+    /** 本番と同じ起動経路を、指定の版までで止めて通す（target が null なら最新まで）。 */
+    private void startUp(String db, String target) {
+        com.mannschaft.app.config.PreflightTestSupport.migrate(flyway(db, target));
     }
 
     private long appliedAlpha(Connection c, String db) throws SQLException {
@@ -278,7 +283,9 @@ class ClosePeriodMigrationTest {
         List<MigrationInfo> alpha = alphaMigrations(db);
         assertThat(alpha.size()).as("α は複数ファイル（1ファイル1DDL）").isGreaterThanOrEqualTo(2);
         flyway(db, alpha.get(alpha.size() - 2).getVersion().getVersion()).migrate();
-        startUp(db);
+        // 試練134a（β 表なし）は「α の適用で β 表ができない」ことの検査なので、本番の起動経路を α の最終版で止める
+        // （β の migration は α より後の major。最新まで流すと β 表は当然あるため、α 時点の状態を検査する）。
+        startUp(db, alpha.get(alpha.size() - 1).getVersion().getVersion());
 
         try (Connection c = conn(db)) {
             assertThat(scalar(c, "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0")).isZero();
