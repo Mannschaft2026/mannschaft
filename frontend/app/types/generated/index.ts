@@ -63484,6 +63484,14 @@ export interface components {
             startTime: string;
             title?: string;
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
         };
@@ -65600,14 +65608,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime?: string;
             subject?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseEmergencyClosureResponse: {
             data?: components["schemas"]["EmergencyClosureResponse"];
@@ -75349,6 +75349,8 @@ export interface components {
             /** Format: int32 */
             capacity?: number;
             clearLineId?: boolean;
+            /** @description true で担当スタッフを外す。staffUserId より優先し、同時に送られた staffUserId は検証しない */
+            clearStaffUserId?: boolean;
             /** @enum {string} */
             dayOfWeek?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
             /** @example 14:30:00 */
@@ -115225,6 +115227,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     joinWaitlist: {
@@ -115365,6 +115376,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -115660,6 +115680,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -150230,6 +150259,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseReservationSlotResponse"];
                 };
             };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteTemplate_10: {
@@ -150278,6 +150316,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseSlotTemplateSaveResponse"];
+                };
+            };
+            /** @description 担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する。clearStaffUserId=true のときは検証せずに外す） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -150568,6 +150615,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseReservationLineResponse"];
+                };
+            };
+            /** @description 既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する） */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };

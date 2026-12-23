@@ -92,7 +92,8 @@ class ReservationLineServiceTest {
         // @InjectMocks は final Clock を mock で埋めるため、固定 Clock を明示注入して生成する。
         service = new ReservationLineService(
                 lineRepository, reservationMapper, templateRepository, reservationRepository,
-                slotRepository, menuLineRepository, FIXED_CLOCK, viewAccessGuard);
+                slotRepository, menuLineRepository, FIXED_CLOCK, viewAccessGuard,
+                org.mockito.Mockito.mock(com.mannschaft.app.reservation.service.ReservationStaffValidator.class));
     }
 
     private ReservationLineEntity createLineEntity() {
