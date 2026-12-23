@@ -129,6 +129,8 @@ async function selectFy(fy: FiscalYearResponse) {
     if (request === summaryRequest) summary.value = response.data
   } catch (error) {
     if (request !== summaryRequest) return
+    // 集計の 403/404 もシェルの共通「見つかりません」へ（トーストは出さない）。5xx はページ内で再試行する
+    if (markIfDenied(error)) return
     summaryError.value = error
     handleApiError(error, '予算集計の取得')
   } finally {

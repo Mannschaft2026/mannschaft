@@ -52,12 +52,13 @@ const mocks = vi.hoisted(() => ({
   },
   orgAdmin: { value: false },
   fiscalYears: vi.fn(),
+  fiscalSummary: vi.fn(),
   // この試験は Nuxt を立てない（happy-dom）ので、ミドルウェア・ログイン処理が使う Nuxt アプリは最小の形で与える
-  nuxtApp: { $i18n: { t: (key: string) => key }, $config: { public: {} }, isHydrating: false, payload: {}, runWithContext: (fn: () => unknown) => fn() },
+  nuxtApp: { $i18n: { t: (key: string) => key }, $config: { public: {} }, isHydrating: false, payload: {}, hook: () => () => {}, callHook: async () => {}, runWithContext: (fn: () => unknown) => fn() },
 }))
 mockNuxtImport('useNuxtApp', () => () => mocks.nuxtApp)
 mockNuxtImport('useRuntimeConfig', () => () => mocks.nuxtApp.$config)
-mockNuxtImport('useBudgetApi', () => () => ({ getFiscalYears: mocks.fiscalYears, getSummary: vi.fn(), createFiscalYear: vi.fn() }))
+mockNuxtImport('useBudgetApi', () => () => ({ getFiscalYears: mocks.fiscalYears, getSummary: mocks.fiscalSummary, createFiscalYear: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useLocale', () => () => ({ applyAccountLocale: vi.fn() }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
@@ -470,6 +471,23 @@ describe('チームの budget.vue: 本文 API だけの拒否（AC-1128-30・40�
       await settle()
 
       expect(mocks.fiscalYears).toHaveBeenCalledTimes(1)
+      expect(wrapper.find(q('scope-not-found')).exists()).toBe(true)
+      expect(wrapper.find(q('dashboard-error')).exists()).toBe(false)
+      expect(mocks.error).not.toHaveBeenCalled()
+      expect(mocks.notifyError).not.toHaveBeenCalled()
+      expect(apiCount(`${apiBase('teams', 'mine')}/supporter-entry`)).toBe(0)
+      expect(apiCount(`${apiBase('teams', 'mine')}/follow/status`)).toBe(0)
+      wrapper.unmount()
+    })
+
+    it(`ENT-M1: 会計年度 200・集計 ${status} → 共通の「見つかりません」。トースト・入口・状態なし`, async () => {
+      setRoute('teams', 'mine', 'budget')
+      mocks.fiscalYears.mockResolvedValue({ data: [{ id: 1, name: 'FY', startDate: '2026-04-01', endDate: '2027-03-31' }] })
+      mocks.fiscalSummary.mockRejectedValue(denied(status))
+      const wrapper = mountShell('teams', TeamBudgetPage)
+      await settle()
+
+      expect(mocks.fiscalSummary).toHaveBeenCalledTimes(1)
       expect(wrapper.find(q('scope-not-found')).exists()).toBe(true)
       expect(wrapper.find(q('dashboard-error')).exists()).toBe(false)
       expect(mocks.error).not.toHaveBeenCalled()
