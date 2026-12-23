@@ -1,0 +1,18 @@
+{
+  "id": "C-7c9943b6-f787-4272-9246-286d9806c05d",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/pages/teams/[slug]/tournaments/index.vue",
+    "frontend/app/pages/teams/[slug]/tournaments/[tId]/fees.vue",
+    "frontend/app/pages/teams/[slug]/matching.vue",
+    "frontend/app/pages/teams/[slug]/league-transfers.vue",
+    "frontend/app/pages/organizations/[slug]/tournaments/[tId]/index.vue",
+    "frontend/app/pages/organizations/[slug]/tournaments/[tId]/rosters.vue",
+    "frontend/app/pages/organizations/[slug]/league-transfers/index.vue",
+    "frontend/app/components/matching/MatchRequestList.vue"
+  ],
+  "summary": "大会・マッチング・リーグ移籍の7画面と募集一覧の部品の直書きを解消（tournament.json・matching.json に追記）",
+  "claimedAt": "2026-12-23T11:43:42.558Z",
+  "reviewAt": "2026-12-24T11:43:42.558Z"
+}
