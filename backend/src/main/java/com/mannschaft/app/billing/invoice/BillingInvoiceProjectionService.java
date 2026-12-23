@@ -120,6 +120,21 @@ public class BillingInvoiceProjectionService {
                 c.getOrganizationId()));
     }
 
+    /** 初回継続請求は、既に契約へ紐付いた Subscription と Customer を DB だけで照合する。 */
+    public Optional<BillingInvoiceOwner> resolveBoundOwner(InvoiceView invoice) {
+        if (invoice.customerRef() == null || invoice.subscriptionRef() == null) {
+            return Optional.empty();
+        }
+        var customer = billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
+        var contract = billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(invoice.subscriptionRef());
+        if (customer.isEmpty() || contract.isEmpty()) return Optional.empty();
+        var c = customer.get();
+        var ct = contract.get();
+        if (!sameScope(ct, c) || !Objects.equals(ct.getBillingCustomerId(), c.getId())
+                || !Objects.equals(ct.getPspCustomerRef(), invoice.customerRef())) return Optional.empty();
+        return Optional.of(new BillingInvoiceOwner(c.getId(), ct.getId(), c.getScopeKind(), c.getScopeId(), c.getOrganizationId()));
+    }
+
     /** 契約と Customer が同一 scope に属するか（他 scope の契約へぶら下げない）。 */
     private boolean sameScope(BillingContractEntity contract, BillingCustomerEntity customer) {
         return contract.getScopeKind() == customer.getScopeKind()

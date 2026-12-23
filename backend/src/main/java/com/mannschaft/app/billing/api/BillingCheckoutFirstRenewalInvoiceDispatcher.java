@@ -88,7 +88,7 @@ public class BillingCheckoutFirstRenewalInvoiceDispatcher {
             }
             InvoiceView official = invoices.retrieve(invoiceId).orElseThrow(this::retry);
             long periodEnd = verifyInvoice(attempt, invoice, official, invoiceId, customerId, subscriptionId);
-            if (!billing.handleApprovedFirstRenewal(payload, signature, official, contractId, subscriptionId,
+            if (!billing.handleApprovedFirstRenewal(payload, event, official, contractId, subscriptionId,
                     attempt.getNextStartAt().getEpochSecond(), periodEnd)) throw retry();
             return true;
         } catch (JsonProcessingException | IllegalArgumentException | DataAccessException e) {

@@ -1,0 +1,106 @@
+package com.mannschaft.app.billing;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
+import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
+import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
+import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
+import com.mannschaft.app.payment.WebhookIdempotencyService;
+import com.mannschaft.app.payment.WebhookProcessStatus;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingSubscriptionWebhookEventInfo;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class BillingApprovedFirstRenewalServiceTest {
+    private static final long START = 1_798_729_200L;
+    private static final long END = 1_801_407_600L;
+    private static final String PAYLOAD = """
+            {"id":"evt_renewal","type":"invoice.paid","livemode":false,"created":1798729210}
+            """;
+    private final UUID contractId = UUID.randomUUID();
+    private final UUID customerId = UUID.randomUUID();
+    private final Clock clock = Clock.fixed(Instant.ofEpochSecond(START), ZoneId.of("Asia/Tokyo"));
+    @Mock private StripePaymentProvider stripe;
+    @Mock private WebhookIdempotencyService idempotency;
+    @Mock private BillingContractService contracts;
+    @Mock private BillingContractRepository contractRows;
+    @Mock private BillingInvoiceProjectionService projection;
+    @Mock private BillingPayerHandoverService handover;
+    @Mock private BillingContractOperationRecoveryService recovery;
+    @Mock private BillingPlanChangeConfirmationService planChanges;
+    @Mock private InvoiceView invoice;
+    private StripeBillingPayloadParser parser;
+    private BillingSubscriptionWebhookService service;
+
+    @BeforeEach
+    void setup() {
+        parser = new StripeBillingPayloadParser(new ObjectMapper());
+        service = new BillingSubscriptionWebhookService(stripe, idempotency, contracts, contractRows,
+                projection, new BillingWebhookEventGate(idempotency, parser), parser, handover, recovery,
+                planChanges, clock);
+    }
+
+    private BillingSubscriptionWebhookEventInfo event(String id) {
+        return new BillingSubscriptionWebhookEventInfo(id, "invoice.paid", false,
+                null, null, "sub_renewal", null, null, null);
+    }
+
+    @Test
+    void 照合済みの通知は単一ゲートで正本請求と権利を一度だけ確定する() {
+        when(invoice.id()).thenReturn("in_renewal");
+        when(invoice.subscriptionRef()).thenReturn("sub_renewal");
+        var owner = new BillingInvoiceOwner(customerId, contractId, EntitlementScopeKind.USER, 123L, null);
+        when(projection.resolveBoundOwner(invoice)).thenReturn(Optional.of(owner));
+        when(idempotency.tryBegin("evt_renewal", "invoice.paid", false, parser.sha256(PAYLOAD),
+                "in_renewal", contractId, customerId)).thenReturn(true, false);
+
+        assertThat(service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice,
+                contractId, "sub_renewal", START, END)).isTrue();
+        assertThat(service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice,
+                contractId, "sub_renewal", START, END)).isTrue();
+
+        verify(projection).projectApprovedFirstRenewal(invoice, owner, 1_798_729_210L);
+        verify(contracts).completeApprovedFirstRenewal(contractId, "sub_renewal",
+                LocalDateTime.ofInstant(Instant.ofEpochSecond(START), clock.getZone()),
+                LocalDateTime.ofInstant(Instant.ofEpochSecond(END), clock.getZone()));
+        verify(idempotency).markProcessed("evt_renewal", WebhookProcessStatus.PROCESSED);
+        verifyNoInteractions(stripe, contractRows, planChanges, handover, recovery);
+    }
+
+    @Test
+    void 署名済み封筒とイベントIDが異なる場合はDBやゲートへ渡さない() {
+        when(invoice.subscriptionRef()).thenReturn("sub_renewal");
+        assertThatThrownBy(() -> service.handleApprovedFirstRenewal(PAYLOAD, event("evt_other"), invoice,
+                contractId, "sub_renewal", START, END)).isInstanceOf(StripeWebhookRetryableException.class);
+        verifyNoInteractions(idempotency, contracts, projection, stripe);
+    }
+
+    @Test
+    void 紐付け済みの請求先と契約が一致しない場合はゲートへ渡さない() {
+        when(invoice.subscriptionRef()).thenReturn("sub_renewal");
+        when(projection.resolveBoundOwner(invoice)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice,
+                contractId, "sub_renewal", START, END)).isInstanceOf(StripeWebhookRetryableException.class);
+        verify(idempotency, never()).markProcessed("evt_renewal", WebhookProcessStatus.PROCESSED);
+        verifyNoInteractions(contracts, stripe, planChanges);
+    }
+}

@@ -44,7 +44,7 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
     @Test
     void 先着なら処理を確定せず紐付け後の同じイベントだけを既存処理へ渡す() {
         String payload = paidInvoice("subscription_create", METADATA);
-        signed(payload);
+        var event = signed(payload);
         var attempt = registeredAttempt();
 
         assertThatThrownBy(() -> dispatcher.handle(payload, SIGNATURE))
@@ -58,11 +58,11 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
         when(contract.getPspCustomerRef()).thenReturn("cus_billing");
         InvoiceView official = invoice();
         when(invoices.retrieve("in_first_paid")).thenReturn(Optional.of(official));
-        when(billing.handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END))
+        when(billing.handleApprovedFirstRenewal(payload, event, official, CONTRACT_ID, "sub_renewal", START, END))
                 .thenReturn(true);
 
         assertThat(dispatcher.handle(payload, SIGNATURE)).isTrue();
-        verify(billing).handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END);
+        verify(billing).handleApprovedFirstRenewal(payload, event, official, CONTRACT_ID, "sub_renewal", START, END);
     }
 
     @Test
@@ -81,9 +81,9 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
     @Test
     void Basilの紐付け後は正本の明細期間で同じ請求を投影する() {
         String payload = basilPaidInvoice();
-        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(
-                new BillingSubscriptionWebhookEventInfo("evt_first_paid", "invoice.paid", false,
-                        null, null, null, null, null, null));
+        var event = new BillingSubscriptionWebhookEventInfo("evt_first_paid", "invoice.paid", false,
+                null, null, null, null, null, null);
+        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(event);
         var attempt = registeredAttempt();
         when(attempt.getStripeSubscriptionRef()).thenReturn("sub_renewal");
         var contract = mock(BillingContractEntity.class);
@@ -92,11 +92,11 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
         when(contract.getPspCustomerRef()).thenReturn("cus_billing");
         InvoiceView official = invoice();
         when(invoices.retrieve("in_first_paid")).thenReturn(Optional.of(official));
-        when(billing.handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END))
+        when(billing.handleApprovedFirstRenewal(payload, event, official, CONTRACT_ID, "sub_renewal", START, END))
                 .thenReturn(true);
 
         assertThat(dispatcher.handle(payload, SIGNATURE)).isTrue();
-        verify(billing).handleApprovedFirstRenewal(payload, SIGNATURE, official, CONTRACT_ID, "sub_renewal", START, END);
+        verify(billing).handleApprovedFirstRenewal(payload, event, official, CONTRACT_ID, "sub_renewal", START, END);
     }
 
     @Test
@@ -182,10 +182,11 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
         verifyNoInteractions(attempts, contracts, billing);
     }
 
-    private void signed(String payload) {
-        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(
-                new BillingSubscriptionWebhookEventInfo(
-                        "evt_first_paid", "invoice.paid", false, null, null, "sub_renewal", null, null, null));
+    private BillingSubscriptionWebhookEventInfo signed(String payload) {
+        var event = new BillingSubscriptionWebhookEventInfo(
+                "evt_first_paid", "invoice.paid", false, null, null, "sub_renewal", null, null, null);
+        when(stripe.constructBillingSubscriptionEvent(payload, SIGNATURE)).thenReturn(event);
+        return event;
     }
 
     private BillingCheckoutAttemptEntity registeredAttempt() {
