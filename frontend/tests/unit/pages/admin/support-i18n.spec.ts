@@ -68,7 +68,7 @@ describe('管理画面（異議申立て・フィードバック・ユーザー�
       data: ['PENDING', 'ACCEPTED', 'REJECTED'].map((status, i) => ({
         id: i + 1, userId: 9, displayName: 'U', reportId: 7, actionId: 3, status, appealReason: 'T', reviewedBy: null,
         reviewNote: null, reviewedAt: null,
-        createdAt: '2026-01-01T00:00:00',
+        createdAt: '2026-01-01T00:00:00Z',
       })),
       meta: { total: 3, page: 0, size: 20, totalPages: 1 },
     })

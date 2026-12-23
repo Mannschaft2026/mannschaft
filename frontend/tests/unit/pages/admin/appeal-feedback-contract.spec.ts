@@ -5,6 +5,7 @@ import Select from 'primevue/select'
 import AppealsPage from '~/pages/admin/appeals.vue'
 import FeedbacksPage from '~/pages/admin/feedbacks.vue'
 import SystemFeedbacksPage from '~/pages/system-admin/feedbacks.vue'
+import type { ModerationAppeal } from '~/types/moderation'
 
 /**
  * 異議申立て・フィードバック画面と BE の契約の回帰テスト。
@@ -17,10 +18,10 @@ mockNuxtImport('useAdminScopeGuard', () => () => ({ ready: ref(true) }))
 
 type Options = { method?: string; body?: Record<string, unknown> }
 
-const appeal = (over: Record<string, unknown> = {}) => ({
+const appeal = (over: Partial<ModerationAppeal> = {}): ModerationAppeal => ({
   id: 1, userId: 9, displayName: '山田太郎', reportId: 42, actionId: 77, status: 'PENDING',
   appealReason: '誤通報です', reviewedBy: null, reviewNote: null, reviewedAt: null,
-  createdAt: '2026-12-01T10:00:00', ...over,
+  createdAt: '2026-12-01T01:00:00Z', ...over,
 })
 const feedback = (over: Record<string, unknown> = {}) => ({
   id: 5, scopeType: 'TEAM', scopeId: 1, category: 'BUG', title: 'ログインできない', body: '本文', isAnonymous: false,
@@ -73,6 +74,13 @@ beforeEach(() => {
 })
 
 describe('異議申立て（/admin/appeals）', () => {
+  it('UTC の作成日時を JST で一覧に出す', async () => {
+    apiMock.mockResolvedValue(paged([appeal({ createdAt: '2026-12-01T01:00:00Z' })]))
+    const wrapper = await mount(AppealsPage)
+    expect(wrapper.find('tbody tr').text()).toContain('2026/12/01 10:00')
+    wrapper.unmount()
+  })
+
   it('通報番号・申請者名・理由が一覧とダイアログに出る', async () => {
     apiMock.mockResolvedValue(paged([appeal()]))
     const wrapper = await mount(AppealsPage)
