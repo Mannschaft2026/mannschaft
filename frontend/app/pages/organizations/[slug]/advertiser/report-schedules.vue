@@ -67,9 +67,9 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between gap-2">
       <PageHeader :title="t('advertising.teams_page.report_schedules.title')" />
-      <Button :label="t('advertising.teams_page.report_schedules.create_button')" icon="pi pi-plus" :disabled="schedules.length >= 3" @click="showCreate = true" />
+      <Button :label="t('advertising.teams_page.report_schedules.create_button')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" :disabled="schedules.length >= 3" @click="showCreate = true" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-10"><LoadingBounce /></div>

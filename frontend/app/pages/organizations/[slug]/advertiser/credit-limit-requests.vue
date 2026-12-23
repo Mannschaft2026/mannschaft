@@ -53,9 +53,9 @@ onMounted(load)
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between gap-2">
       <PageHeader :title="t('advertising.teams_page.credit_limit_requests.title')" />
-      <Button :label="t('advertising.teams_page.credit_limit_requests.create_button')" icon="pi pi-plus" @click="showCreate = true" />
+      <Button :label="t('advertising.teams_page.credit_limit_requests.create_button')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="showCreate = true" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-10"><LoadingBounce /></div>
