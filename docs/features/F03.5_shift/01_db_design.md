@@ -357,7 +357,7 @@ INDEX idx_availability_team (team_id, user_id)                        -- チー�
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK |
 | `user_id` | BIGINT UNSIGNED | NO | — | FK → users。ON DELETE CASCADE |
 | `team_id` | BIGINT UNSIGNED | NO | — | FK → teams。ON DELETE CASCADE |
-| `hourly_rate` | DECIMAL(10,2) | NO | — | 時給（円）。例: 1200.00 |
+| `hourly_rate` | DECIMAL(10,2) | NO | — | 時給（円）。例: 1200.00。登録・訂正の入力上限は 100,000（API の検証。DB 制約ではないので、上限導入前の超過行は残りうる） |
 | `effective_from` | DATE | NO | — | 適用開始日。時給改定時に新レコードを追加 |
 | `created_at` | DATETIME | NO | CURRENT_TIMESTAMP | |
 | `updated_at` | DATETIME | NO | CURRENT_TIMESTAMP ON UPDATE | |

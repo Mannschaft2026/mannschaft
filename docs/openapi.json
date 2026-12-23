@@ -209060,7 +209060,8 @@
             "format": "date"
           },
           "hourlyRate": {
-            "type": "number"
+            "type": "number",
+            "maximum": 100000
           },
           "userId": {
             "type": "integer",

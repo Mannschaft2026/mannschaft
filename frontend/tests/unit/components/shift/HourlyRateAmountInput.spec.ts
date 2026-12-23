@@ -25,6 +25,7 @@ const globalMountOptions = {
  *   HR-CLEAR-001: 打鍵の時点で clear-error を emit する（v-model は blur まで更新されないため、
  *                 v-model の watch では打鍵中にエラーを消せない）
  *   HR-CLEAR-002: その打鍵では v-model はまだ更新されない（上の前提そのものの実証）
+ *   HR-MAX-001: 上限超過の値も丸めず、欄を離れたときにそのまま確定値として渡す（CMP-261223-1612）
  */
 
 const ERROR_ID = 'hourly-rate-error'
@@ -63,5 +64,33 @@ describe('HourlyRateAmountInput', () => {
     await input.trigger('keypress', { key: '5', charCode: 53, which: 53, keyCode: 53 })
     expect(wrapper.emitted('clear-error')).toBeTruthy()
     expect(wrapper.emitted('update:modelValue')).toBeFalsy()
+  })
+
+  it('HR-MAX-001: 100001 と打って欄を離れると、丸めずに 100001 を渡し、欄の表示も変わらない', async () => {
+    const wrapper = mount(HourlyRateAmountInput, {
+      props: { modelValue: null, errorMessage: null, errorId: ERROR_ID },
+      global: globalMountOptions,
+    })
+    const input = wrapper.get('input')
+    await input.trigger('focus')
+    for (const key of '100001') await input.trigger('keypress', { key })
+    await input.trigger('blur')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[100001]])
+    expect((input.element as HTMLInputElement).value).toContain('100,001')
+  })
+
+  it('HR-NEG-001: 全選択して「-」から 1 文字ずつ打つと、負号を失わず -1200 を確定値として渡す', async () => {
+    const wrapper = mount(HourlyRateAmountInput, {
+      props: { modelValue: 1150, errorMessage: null, errorId: ERROR_ID },
+      global: globalMountOptions,
+    })
+    const input = wrapper.get('input')
+    const element = input.element as HTMLInputElement
+    await input.trigger('focus')
+    element.setSelectionRange(0, element.value.length)
+    for (const key of '-1200') await input.trigger('keypress', { key })
+    await input.trigger('blur')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[-1200]])
+    expect(element.value).toContain('-')
   })
 })
