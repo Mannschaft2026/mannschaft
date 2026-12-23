@@ -1,9 +1,10 @@
-package com.mannschaft.app.postal.job;
+package com.mannschaft.app.auth.job;
 
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.postal.importer.KenAllDownloadImportService;
+import com.mannschaft.app.auth.service.UserRegionCodeBackfillBatchService;
+import com.mannschaft.app.postal.KenAllDownloadImportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -11,7 +12,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 日本郵便 KEN_ALL（郵便番号→地方公共団体コード）の月次取り込み（CMP-261216-1824）。
+ * 日本郵便 KEN_ALL（郵便番号→地方公共団体コード）の月次取り込みと、利用者の地域コードへの反映
+ * （CMP-261216-1824）。反映先が users のため auth に置く（postal は他モジュールに依存しない）。
  *
  * <p>{@code postal.region.ken-all.cron}（既定: 毎月 5 日 03:00）で実行する。失敗時は ERROR ログを残して
  * 例外を送出し（バッチ履歴に失敗として残る）、{@code ./gradlew importPostalCodeRegions} か管理画面の
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class PostalCodeRegionImportScheduler {
 
     private final KenAllDownloadImportService importService;
+    private final UserRegionCodeBackfillBatchService backfillBatchService;
 
     /** 月次取り込みバッチ。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -34,6 +37,8 @@ public class PostalCodeRegionImportScheduler {
     public void runMonthlyImport() {
         try {
             importService.downloadAndImport();
+            // 取り込みはコミット済み。件数の増減によらず利用者の地域へ反映する。
+            backfillBatchService.execute();
         } catch (RuntimeException e) {
             log.error("KEN_ALL 月次取り込み失敗: {}", e.getMessage(), e);
             throw e;

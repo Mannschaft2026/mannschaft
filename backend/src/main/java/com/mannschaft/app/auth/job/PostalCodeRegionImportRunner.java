@@ -1,6 +1,7 @@
-package com.mannschaft.app.postal.job;
+package com.mannschaft.app.auth.job;
 
-import com.mannschaft.app.postal.importer.KenAllDownloadImportService;
+import com.mannschaft.app.auth.service.UserRegionCodeBackfillBatchService;
+import com.mannschaft.app.postal.KenAllDownloadImportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * {@code ./gradlew importPostalCodeRegions} 用のエントリーランナー（CMP-261216-1824）。
  *
- * <p>{@code postal-region-import} プロファイル時のみ起動し、取り込み後に JVM を終了する。</p>
+ * <p>{@code postal-region-import} プロファイル時のみ起動し、取り込みと利用者への反映の後に JVM を終了する。</p>
  */
 @Slf4j
 @Component
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component;
 public class PostalCodeRegionImportRunner implements ApplicationRunner {
 
     private final KenAllDownloadImportService importService;
+    private final UserRegionCodeBackfillBatchService backfillBatchService;
     private final ConfigurableApplicationContext context;
 
     @Override
@@ -30,6 +32,7 @@ public class PostalCodeRegionImportRunner implements ApplicationRunner {
         int exitCode = 0;
         try {
             importService.downloadAndImport();
+            backfillBatchService.execute();
         } catch (RuntimeException e) {
             log.error("PostalCodeRegionImportRunner 失敗: error={}", e.getMessage(), e);
             exitCode = 1;

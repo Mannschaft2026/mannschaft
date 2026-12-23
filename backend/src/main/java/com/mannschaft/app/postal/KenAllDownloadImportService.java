@@ -1,9 +1,8 @@
-package com.mannschaft.app.postal.importer;
+package com.mannschaft.app.postal;
 
-import com.mannschaft.app.postal.PostalCodeRegionImportedEvent;
+import com.mannschaft.app.postal.importer.PostalCodeRegionImportService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -23,11 +22,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * 日本郵便の公開 zip（utf_ken_all.zip）を取得して {@link PostalCodeRegionImportService} へ渡し、
- * 成功したら {@link PostalCodeRegionImportedEvent} を発行する（CMP-261216-1824）。
+ * 日本郵便の公開 zip（utf_ken_all.zip）を取得して {@link PostalCodeRegionImportService} へ渡す、
+ * postal モジュールの公開窓口（CMP-261216-1824）。
  *
- * <p>呼び出し元は月次ジョブ（{@link com.mannschaft.app.postal.job.PostalCodeRegionImportScheduler}）と
- * {@code ./gradlew importPostalCodeRegions}。取得元は {@code postal.region.ken-all.download-url}。</p>
+ * <p>呼び出し元はauth の月次ジョブと {@code ./gradlew importPostalCodeRegions}
+ * （取り込み後に利用者へ反映するため呼び出し側は auth に置く。postal は他モジュールに依存しない）。取得元は {@code postal.region.ken-all.download-url}。</p>
  */
 @Slf4j
 @Service
@@ -37,27 +36,24 @@ public class KenAllDownloadImportService {
     private static final int MIN_LINE_COUNT = 100_000;
 
     private final PostalCodeRegionImportService importService;
-    private final ApplicationEventPublisher eventPublisher;
     private final String downloadUrl;
 
     public KenAllDownloadImportService(
             PostalCodeRegionImportService importService,
-            ApplicationEventPublisher eventPublisher,
             @Value("${postal.region.ken-all.download-url:"
                     + "https://www.post.japanpost.jp/service/search/zipcode/download/utf/zip/utf_ken_all.zip}")
             String downloadUrl) {
         this.importService = importService;
-        this.eventPublisher = eventPublisher;
         this.downloadUrl = downloadUrl;
     }
 
     /**
      * zip を取得して取り込む。
      *
-     * @return 取り込み結果
+     * @return upsert した行数（取り込みはコミット済み）
      * @throws IllegalStateException 取得・展開の失敗、行数が下限未満、形式不正
      */
-    public PostalCodeRegionImportService.ImportResult downloadAndImport() {
+    public int downloadAndImport() {
         log.info("KEN_ALL 取り込み開始: url={}", downloadUrl);
         Path zip = null;
         try {
@@ -73,11 +69,8 @@ public class KenAllDownloadImportService {
             if (lines < MIN_LINE_COUNT) {
                 throw new IllegalStateException("KEN_ALL の行数が下限 " + MIN_LINE_COUNT + " 未満: " + lines);
             }
-            PostalCodeRegionImportService.ImportResult result = importService.importKenAll(new InputStreamReader(
-                    new ByteArrayInputStream(csv), StandardCharsets.UTF_8));
-            // 取り込みはここでコミット済み。件数の増減によらず利用者の地域へ反映させる。
-            eventPublisher.publishEvent(new PostalCodeRegionImportedEvent());
-            return result;
+            return importService.importKenAll(new InputStreamReader(
+                    new ByteArrayInputStream(csv), StandardCharsets.UTF_8)).upsertedRows();
         } catch (IOException e) {
             throw new IllegalStateException("KEN_ALL の取得に失敗", e);
         } catch (InterruptedException e) {

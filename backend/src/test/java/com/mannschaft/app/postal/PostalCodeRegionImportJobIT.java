@@ -1,19 +1,18 @@
 package com.mannschaft.app.postal;
 
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.auth.job.PostalCodeRegionImportScheduler;
 import com.mannschaft.app.auth.region.RegionTestFixture;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserRegionCodeBackfillBatchService;
 import com.mannschaft.app.common.EncryptionService;
-import com.mannschaft.app.postal.importer.KenAllDownloadImportService;
 import com.mannschaft.app.postal.importer.PostalCodeRegionImportService;
-import com.mannschaft.app.postal.job.PostalCodeRegionImportScheduler;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayOutputStream;
@@ -37,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PostalCodeRegionImportJobIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private PostalCodeRegionImportService importService;
-    @Autowired private ApplicationEventPublisher eventPublisher;
+    @Autowired private UserRegionCodeBackfillBatchService backfill;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private UserRepository userRepository;
     @Autowired private EncryptionService encryptionService;
@@ -76,7 +75,7 @@ class PostalCodeRegionImportJobIT extends AbstractMySqlIntegrationTest {
 
     private PostalCodeRegionImportScheduler scheduler(String url) {
         return new PostalCodeRegionImportScheduler(
-                new KenAllDownloadImportService(importService, eventPublisher, url));
+                new KenAllDownloadImportService(importService, url), backfill);
     }
 
     /** 行数の下限（10万行）を超える CSV。千代田区の1件以外は 9 始まりの架空番号。 */

@@ -1,7 +1,5 @@
 package com.mannschaft.app.admin.batch;
 
-import org.springframework.modulith.NamedInterface;
-
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -40,7 +38,6 @@ import java.lang.annotation.Target;
  * {@link com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy} の責務であり、
  * 両者は独立に付与する。</p>
  */
-@NamedInterface("batch-endpoint")
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.METHOD)
 public @interface BatchEndpoint {
