@@ -10,7 +10,7 @@ import ShiftSwapList from '~/components/shift/ShiftSwapList.vue'
  *          旧実装は `accepterId === 自分` を条件にしていたが、`accepterId` は承諾した瞬間に
  *          初めて確定するため承諾前は常に null であり、条件は誰に対しても成立しなかった
  *          （＝承諾ボタンが永久に出なかった）。その回帰防止。
- *   AC-9 : 承認・却下ボタンは「管理者かつ status=ACCEPTED」の行にだけ出る。
+ *   AC-9 : 承認・却下ボタンは「管理者かつ status=ACCEPTED」の行にだけ出る（承認は受諾者が指名内か全体募集のときだけ。CMP-261223-1753）。
  *          旧実装は PENDING 行に却下を出していたが BE は ACCEPTED しか受け付けない矛盾があった。
  *          さらに送信値は BE と同じ**大文字** APPROVE / REJECT であること（旧実装は小文字 'reject'
  *          を送っており、仮に押せても必ず失敗した）。
@@ -163,6 +163,70 @@ describe('ShiftSwapList.vue', () => {
     })
   })
 
+  /**
+   * CMP-261223-1753: 承認（APPROVE）は BE が指名を確かめ、指名外の受諾者がいる SPECIFIC の依頼は 403 COMMON_002 で拒む
+   * （修正前に指名外の人が承諾して ACCEPTED のまま残った依頼）。押しても必ず通らない承認ボタンは出さず、却下ボタンは従来どおり出す。
+   */
+  describe('CMP-261223-1753: 承認ボタンは指名された受諾者か全体募集だけ', () => {
+    it('指名外の人が受諾した ACCEPTED には承認ボタンを出さず、却下ボタンは出す', async () => {
+      const wrapper = await mount(
+        [swap({ id: 41, status: 'ACCEPTED', recipientMode: 'SPECIFIC', targetUserIds: [99], accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-row-41"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-approve-41"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="swap-reject-41"]').exists()).toBe(true)
+    })
+
+    it.each([
+      ['null', null],
+      ['空配列', []],
+    ])('宛先が %s の SPECIFIC が ACCEPTED でも承認ボタンは出さず、却下ボタンは出す', async (_label, targetUserIds) => {
+      const wrapper = await mount(
+        [swap({ id: 42, status: 'ACCEPTED', recipientMode: 'SPECIFIC', targetUserIds, accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-approve-42"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="swap-reject-42"]').exists()).toBe(true)
+    })
+
+    it('指名された人が受諾した ACCEPTED には承認・却下の両方を出す', async () => {
+      const wrapper = await mount(
+        [swap({ id: 43, status: 'ACCEPTED', recipientMode: 'SPECIFIC', targetUserIds: [99, 30], accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-approve-43"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-reject-43"]').exists()).toBe(true)
+    })
+
+    it('全体募集（OPEN_CALL）の ACCEPTED には承認・却下の両方を出す', async () => {
+      const wrapper = await mount(
+        [swap({ id: 44, status: 'ACCEPTED', recipientMode: 'OPEN_CALL', targetUserIds: undefined, accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-approve-44"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-reject-44"]').exists()).toBe(true)
+    })
+
+    it.each(['SPECIFIC', 'OPEN_CALL'])('受諾者（accepterId）が未確定の ACCEPTED（%s）には承認ボタンを出さない', async (recipientMode) => {
+      const wrapper = await mount(
+        [swap({ id: 45, status: 'ACCEPTED', recipientMode, targetUserIds: [30], accepterId: null })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-approve-45"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="swap-reject-45"]').exists()).toBe(true)
+    })
+
+    it('募集モードが分からない ACCEPTED には承認ボタンを出さない', async () => {
+      const wrapper = await mount(
+        [swap({ id: 46, status: 'ACCEPTED', recipientMode: null, targetUserIds: [30], accepterId: 30 })],
+        true,
+      )
+      expect(wrapper.find('[data-testid="swap-approve-46"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="swap-reject-46"]').exists()).toBe(true)
+    })
+  })
+
   it('AC-8: 承諾できる PENDING 行には承諾ボタンが実際に表示される', async () => {
     const wrapper = await mount([swap({ id: 1, requesterId: 10, status: 'PENDING' })])
 
@@ -193,7 +257,7 @@ describe('ShiftSwapList.vue', () => {
   it('AC-9: 管理者かつ ACCEPTED の行にだけ承認・却下ボタンが出る', async () => {
     const wrapper = await mount(
       [
-        swap({ id: 3, status: 'ACCEPTED', accepterId: 30 }),
+        swap({ id: 3, status: 'ACCEPTED', accepterId: 30, targetUserIds: [30] }),
         swap({ id: 4, status: 'PENDING' }),
       ],
       true,
@@ -207,14 +271,14 @@ describe('ShiftSwapList.vue', () => {
   })
 
   it('AC-9: 管理者でなければ ACCEPTED でも承認・却下ボタンは出ない', async () => {
-    const wrapper = await mount([swap({ id: 3, status: 'ACCEPTED', accepterId: 30 })], false)
+    const wrapper = await mount([swap({ id: 3, status: 'ACCEPTED', accepterId: 30, targetUserIds: [30] })], false)
     expect(wrapper.find('[data-testid="swap-approve-3"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="swap-reject-3"]').exists()).toBe(false)
   })
 
   it('AC-9: 承認・却下は大文字 APPROVE / REJECT を送る', async () => {
     mockResolveSwap.mockResolvedValue({})
-    const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30 })], true)
+    const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30, targetUserIds: [30] })], true)
 
     await wrapper.find('[data-testid="swap-approve-5"]').trigger('click')
     await flush()
@@ -333,7 +397,7 @@ describe('ShiftSwapList.vue', () => {
 
     it('承認が SHIFT_042 で失敗したら、重なる枠の日時入りの理由を出し、一覧を取り直す', async () => {
       mockResolveSwap.mockRejectedValue(overlapError)
-      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30 })], true)
+      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30, targetUserIds: [30] })], true)
       mockListSwapRequests.mockClear()
 
       await wrapper.find('[data-testid="swap-approve-5"]').trigger('click')
@@ -360,7 +424,7 @@ describe('ShiftSwapList.vue', () => {
 
     it('SHIFT_042 以外の失敗は従来の汎用文言のまま', async () => {
       mockResolveSwap.mockRejectedValue({ statusCode: 500, data: { error: { code: 'COMMON_999' } } })
-      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30 })], true)
+      const wrapper = await mount([swap({ id: 5, status: 'ACCEPTED', accepterId: 30, targetUserIds: [30] })], true)
 
       await wrapper.find('[data-testid="swap-approve-5"]').trigger('click')
       await flush()
