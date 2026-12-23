@@ -152,7 +152,7 @@
   "pages/admin/tax-settings.vue": { "template": 29, "script": 8 },
   "pages/admin/templates.vue": { "template": 16, "script": 5 },
   "pages/admin/users.vue": { "template": 22, "script": 4 },
-  "pages/blog/posts/[id]/edit.vue": { "template": 18, "script": 16 },
+  "pages/blog/posts/[id]/edit.vue": { "template": 12, "script": 11 },
   "pages/blog/posts/[slug].vue": { "template": 0, "script": 2 },
   "pages/committees/[id]/index.vue": { "template": 1, "script": 1 },
   "pages/contact-invite/[token].vue": { "template": 12, "script": 4 },

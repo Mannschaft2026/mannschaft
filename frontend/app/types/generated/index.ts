@@ -77643,7 +77643,7 @@ export interface components {
             };
             upcoming_items?: components["schemas"]["RepairPlanUpcomingItemDto"][];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
             yearly_balances?: {
                 [key: string]: Record<string, never>;
@@ -89052,7 +89052,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };
@@ -89141,7 +89141,7 @@ export interface components {
                 [key: string]: Record<string, never>;
             }[];
             /** @enum {string} */
-            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN" | "SYSTEM_ADMIN";
+            viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
         };

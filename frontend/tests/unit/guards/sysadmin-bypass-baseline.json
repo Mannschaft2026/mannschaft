@@ -15,9 +15,6 @@
   "pages/auth/oauth/callback.vue": {
     "isSystemAdmin#error": 1
   },
-  "pages/blog/posts/[id]/edit.vue": {
-    "isSystemAdmin#-": 1
-  },
   "pages/parental-consent/pending.vue": {
     "isSystemAdmin#-": 1
   },
