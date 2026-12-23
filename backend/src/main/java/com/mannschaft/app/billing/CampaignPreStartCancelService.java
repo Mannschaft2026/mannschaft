@@ -72,7 +72,7 @@ public class CampaignPreStartCancelService {
     /** 外部で取消済みと確認できた操作だけを回収する。 */
     @BackgroundFeaturePolicy(
             mode = BackgroundFeatureMode.ALWAYS,
-            reason = "停止前に作られた決済操作を回収するため")
+            reason = "新規受付の停止中も既存の解約操作を照合し、外部決済の取消状態を確定するため")
     @BatchEndpoint(name = "campaign-cancel-recovery",
             description = "開始前キャンペーン解約の外部状態を照合する")
     @Scheduled(cron = "${mannschaft.billing.campaign-cancel-recovery-cron:0 */5 * * * *}", zone = "Asia/Tokyo")
