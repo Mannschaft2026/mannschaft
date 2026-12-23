@@ -14453,6 +14453,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -14489,7 +14502,7 @@
             }
           },
           "400": {
-            "description": "入力不正・未知または重複キー",
+            "description": "入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）",
             "content": {
               "*/*": {
                 "schema": {
@@ -14527,6 +14540,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -19178,6 +19194,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -19214,7 +19243,7 @@
             }
           },
           "400": {
-            "description": "入力不正・未知または重複キー",
+            "description": "入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外）",
             "content": {
               "*/*": {
                 "schema": {
@@ -19252,6 +19281,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
