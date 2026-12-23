@@ -144,8 +144,9 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
         long generation = generation();
 
         setLoginWithHibernate(CUTOFF);
-        assertThat(jdbc.queryForObject("SELECT last_login_at FROM users WHERE id = ?",
-                (rs, row) -> rs.getObject(1, LocalDateTime.class), userId)).isEqualTo(CUTOFF_UTC);
+        LocalDateTime storedLogin = jdbc.queryForObject("SELECT last_login_at FROM users WHERE id = ?",
+                (rs, row) -> rs.getObject(1, LocalDateTime.class), userId);
+        assertThat(storedLogin).isEqualTo(CUTOFF_UTC);
         assertThat(worker.archive(ScopeType.TEAM, teamId, CUTOFF, PAYMENT_DATE))
                 .isEqualTo(ScopeInactivityArchiveWorker.Outcome.INELIGIBLE);
         assertThat(generation()).isEqualTo(generation);
