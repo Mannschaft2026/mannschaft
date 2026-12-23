@@ -26,6 +26,8 @@ export interface HardcodedAllowEntry {
 
 /** 引数が開発者向けログにしか出ない呼び出し。利用者の画面には出ないため数えない。 */
 const DEV_LOG_CALLEE = /^(?:console\.\w+|captureQuiet)$/
+/** 第2引数 context はエラー報告用で画面に出ない（useErrorHandler.ts）。第3引数の文言は画面に出る。 */
+const API_ERROR_CALLEE = 'handleApiError'
 
 /** 日本語を含む文字列リテラルとテンプレートリテラルを、1リテラル＝1箇所として集める。 */
 function scanExpression(source: string, area: Area, startLine: number): HardcodedJapanese[] {
@@ -39,7 +41,14 @@ function scanExpression(source: string, area: Area, startLine: number): Hardcode
     return null
   }
   function visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) && DEV_LOG_CALLEE.test(node.expression.getText(parsed))) return
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText(parsed)
+      if (DEV_LOG_CALLEE.test(callee)) return
+      if (callee === API_ERROR_CALLEE) {
+        node.arguments.filter((_, index) => index !== 1).forEach(visit)
+        return
+      }
+    }
     const text = literalText(node)
     if (text !== null && hasKanaOrKanji(text)) {
       const line = parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line

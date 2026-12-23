@@ -132,6 +132,12 @@ describe('検出器の自己検査', () => {
     ])
   })
 
+  it('handleApiError は報告用の第2引数だけを除き、画面に出る第3引数は数える', () => {
+    expect(inScript(`handleApiError(e, isEdit ? '更新' : '作成', '通信に失敗')`)).toEqual([
+      '通信に失敗',
+    ])
+  })
+
   it('style・記号だけの文字列・$t のキーは数えない', () => {
     expect(
       textsOf(
