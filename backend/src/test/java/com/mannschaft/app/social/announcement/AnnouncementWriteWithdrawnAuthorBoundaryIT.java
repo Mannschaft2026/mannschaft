@@ -135,8 +135,7 @@ class AnnouncementWriteWithdrawnAuthorBoundaryIT extends AbstractMySqlIntegratio
                 () -> pin(scope, scopeId(scope), feedId, adminA));
 
         assertThat(res.value().getResponse().getStatus()).as(body(res.value())).isEqualTo(500);
-        assertThat(body(res.value())).as("旧 ID・作者を返さない").doesNotContain("\"authorId\"")
-                .doesNotContain(String.valueOf(registrant));
+        assertNoAuthorInError(res.value(), registrant);
         assertThat(res.filterExistingArgs()).as("作者照会を試みた（照会の失敗が 500 の理由）").isNotEmpty();
         assertThat(pinState(feedId)).as("別 TX から見たピン状態・操作者・日時").isEqualTo(before);
         assertThat(pinned(before)).as("前提").isEqualTo(initiallyPinned);
@@ -155,7 +154,7 @@ class AnnouncementWriteWithdrawnAuthorBoundaryIT extends AbstractMySqlIntegratio
                 () -> create(scope, scopeId(scope), blogId, adminA));
 
         assertThat(res.value().getResponse().getStatus()).as(body(res.value())).isEqualTo(500);
-        assertThat(body(res.value())).doesNotContain("\"authorId\"");
+        assertNoAuthorInError(res.value(), writer);
         assertThat(res.filterExistingArgs()).as("作者照会を試みた").isNotEmpty();
         assertThat(feedsOfSource(blogId)).as("別 TX から見たお知らせ化の行").isZero();
     }
@@ -279,6 +278,22 @@ class AnnouncementWriteWithdrawnAuthorBoundaryIT extends AbstractMySqlIntegratio
 
     private static String body(MvcResult result) throws Exception {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 500 の応答が旧作者 ID を返さないこと。応答全体の部分文字列では別の数値（エラーコードの番号等）と偶然一致するため、
+     * 本文 {@code data} が無いこと・作者欄のキーが無いこと・利用者向けの文言に ID が単独の数値として現れないことを見る。
+     */
+    private void assertNoAuthorInError(MvcResult result, Long withdrawnId) throws Exception {
+        JsonNode root = objectMapper.readTree(body(result));
+        assertThat(root.path("error").path("code").isTextual()).as("エラー応答の形。応答=%s", root).isTrue();
+        assertThat(root.has("data")).as("本文を返さない。応答=%s", root).isFalse();
+        assertThat(root.findValues("authorId")).as("作者 ID を返さない。応答=%s", root).isEmpty();
+        String standalone = "(?<![0-9])" + withdrawnId + "(?![0-9])";
+        assertThat(root.path("error").path("message").asText()).as("文言に旧 ID を含めない")
+                .doesNotContainPattern(standalone);
+        assertThat(root.path("error").path("fieldErrors").toString()).as("項目エラーに旧 ID を含めない")
+                .doesNotContainPattern(standalone);
     }
 
     private Map<String, Object> pinState(Long feedId) {

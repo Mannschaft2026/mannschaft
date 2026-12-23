@@ -173,7 +173,11 @@ class BulletinPreviewWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
         JsonNode data = preview(locked, teamMember);
         assertThat(data.path("accessState").asText()).isEqualTo("LOCKED");
         assertThat(data.path("bulletinThread").isNull()).as("LOCKED は本文秘匿").isTrue();
-        assertThat(data.toString()).doesNotContain(String.valueOf(writer));
+        // 投稿者欄だけを見る（JSON 全体の部分文字列は feedId 等の別の数値と偶然一致する）
+        assertThat(data.has("bulletinThread") && data.has("blogPost")).as("本文のキーは欠落させない").isTrue();
+        assertThat(data.path("blogPost").isNull()).as("LOCKED は本文秘匿").isTrue();
+        assertThat(data.findValues("author")).as("投稿者欄を返さない。応答=%s", data).isEmpty();
+        assertThat(data.findValues("authorId")).as("作者 ID を返さない。応答=%s", data).isEmpty();
 
         MvcResult res = previewRaw(hidden, teamMember);
         assertThat(res.getResponse().getStatus()).isEqualTo(404);

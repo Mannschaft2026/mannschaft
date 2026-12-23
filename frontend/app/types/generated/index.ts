@@ -52462,7 +52462,7 @@ export interface components {
              * Format: int64
              * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
              */
-            id?: number | null;
+            id: number | null;
         };
         BulletinThreadResponse: {
             /** Format: uuid */

@@ -202,7 +202,14 @@ class AnnouncementRangeTemplateWithdrawnCreatorIT extends AbstractMySqlIntegrati
                 () -> update(scope, scopeId(scope), target, "照会失敗で変わらない", true));
 
         assertThat(res.value().getResponse().getStatus()).as(body(res.value())).isEqualTo(500);
-        assertThat(body(res.value())).doesNotContain("\"createdBy\"").doesNotContain(String.valueOf(withdrawn));
+        // 応答全体の部分文字列はエラーコードの番号等と偶然一致するため、作成者欄と利用者向けの文言だけを見る
+        JsonNode root = objectMapper.readTree(body(res.value()));
+        assertThat(root.has("data")).as("本文を返さない。応答=%s", root).isFalse();
+        assertThat(root.findValues("createdBy")).as("作成者 ID を返さない。応答=%s", root).isEmpty();
+        String standalone = "(?<![0-9])" + withdrawn + "(?![0-9])";
+        assertThat(root.path("error").path("code").isTextual()).as("エラー応答の形。応答=%s", root).isTrue();
+        assertThat(root.path("error").path("message").asText()).doesNotContainPattern(standalone);
+        assertThat(root.path("error").path("fieldErrors").toString()).doesNotContainPattern(standalone);
         assertThat(res.filterExistingArgs()).as("作者照会を試みた").isNotEmpty();
         assertThat(jdbc.queryForObject("SELECT name FROM announcement_range_templates WHERE id = ?", String.class,
                 target)).isEqualTo("更新対象");
