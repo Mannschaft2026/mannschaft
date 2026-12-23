@@ -11,7 +11,7 @@ import { ACTORS, VIEWER_ID, permissionsResponse, timelinePost, timelineStubs, ty
  * 新規投稿=MEMBER 以上、返信・リアクション=GUEST 以外、編集=本人、削除=本人・ADMIN・MANAGE_POSTS 付き DEPUTY、
  * ピン=ADMIN・MANAGE_POSTS 付き DEPUTY。
  */
-const mocks = vi.hoisted(() => ({ api: vi.fn(), shell: null as unknown, showError: vi.fn() }))
+const mocks = vi.hoisted(() => ({ api: vi.fn(), shell: null as unknown, showError: vi.fn(), confirm: vi.fn() }))
 const auth = reactive({ currentUser: { id: 7 }, user: { id: 7 } })
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'scope-a' }, query: {} }))
 mockNuxtImport('useApi', () => () => mocks.api)
@@ -20,6 +20,7 @@ mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, te: () => true
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
 mockNuxtImport('useUndoToast', () => () => ({ showUndoToast: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.showError }))
+mockNuxtImport('useConfirm', () => () => ({ require: mocks.confirm }))
 vi.mock('~/composables/useTeamShellContext', () => ({ useTeamShellContext: () => mocks.shell }))
 vi.mock('~/composables/useOrgShellContext', () => ({ useOrgShellContext: () => mocks.shell }))
 
@@ -31,6 +32,7 @@ let current: Actor | 'failure'
 
 beforeEach(() => {
   mocks.showError.mockReset()
+  mocks.confirm.mockReset()
   const entity = ref({ id: 'scope-a', slug: 'scope-a', numericId: 101 })
   mocks.shell = { team: entity, org: entity, isAdmin: ref(false), isAdminOrDeputy: ref(false) }
 })
@@ -144,6 +146,27 @@ describe.each(SCREENS)('$scopeType タイムライン画面の入口', ({ scopeT
     expect(view.find('[data-testid="composer-stub"]').exists()).toBe(false)
     expect(menu(other(view), 'pin')).toBe(false)
     expect(menu(other(view), 'delete')).toBe(false)
+  })
+
+  it('削除は確認を通す: キャンセルでは DELETE を送らず、承認で送る（FRONTEND_CODING_CONVENTION の削除確認）', async () => {
+    const view = await render(ACTORS.admin)
+    await other(view).get('[data-menu="timelineDashboard.delete"]').trigger('click')
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.api).not.toHaveBeenCalledWith('/api/v1/timeline/posts/12', { method: 'DELETE' })
+
+    const first = mocks.confirm.mock.calls[0]![0] as { reject?: () => void, accept: () => Promise<void> | void, message: string, header: string }
+    expect(first.message).toBe('timelineDashboard.deleteConfirmMessage')
+    expect(first.header).toBe('timelineDashboard.deleteConfirmHeader')
+    first.reject?.()
+    await flushPromises()
+    expect(mocks.api).not.toHaveBeenCalledWith('/api/v1/timeline/posts/12', { method: 'DELETE' })
+
+    await other(view).get('[data-menu="timelineDashboard.delete"]').trigger('click')
+    await flushPromises()
+    await (mocks.confirm.mock.calls[1]![0] as { accept: () => Promise<void> | void }).accept()
+    await flushPromises()
+    expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/12', { method: 'DELETE' })
   })
 
   it('ピン留め→解除: 次の状態をクエリで送り、応答で表示を切り替える（実機で 400 だった欠陥）', async () => {

@@ -9,7 +9,7 @@ import { ACTORS, VIEWER_ID, permissionsResponse, timelinePost, timelineStubs, ty
  * TEAM・ORG の投稿詳細画面の操作の入口（CMP-261216-0922 AC-24）。詳細 API の投稿元は slug を持たないので、
  * 画面が所属一覧から slug を引いて権限を取得する。新規投稿欄はこの画面に置かない。
  */
-const mocks = vi.hoisted(() => ({ api: vi.fn(), showError: vi.fn() }))
+const mocks = vi.hoisted(() => ({ api: vi.fn(), showError: vi.fn(), confirm: vi.fn() }))
 const auth = reactive({ currentUser: { id: 7 }, user: { id: 7 } })
 mockNuxtImport('useRoute', () => () => ({ params: { postId: '11' }, query: {} }))
 mockNuxtImport('useApi', () => () => mocks.api)
@@ -17,11 +17,12 @@ mockNuxtImport('useAuthStore', () => () => auth)
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key, te: () => true, locale: ref('ja') }))
 mockNuxtImport('useNotification', () => () => ({ showError: mocks.showError, showSuccess: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.showError }))
+mockNuxtImport('useConfirm', () => () => ({ require: mocks.confirm }))
 
 const stubs = { ...timelineStubs, PageLoading: true }
 let wrapper: VueWrapper | undefined
 
-beforeEach(() => mocks.showError.mockReset())
+beforeEach(() => { mocks.showError.mockReset(); mocks.confirm.mockReset() })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
 const SCREENS = [
@@ -117,9 +118,23 @@ describe.each(SCREENS)('$scopeType 投稿詳細画面の入口', ({ scopeType, l
     expect(menu(main(view), 'pin')).toBe(false)
   })
 
-  it('本人の削除を押すと DELETE を送る', async () => {
+  it('削除は確認を通す: キャンセルでは DELETE を送らず、承認で送る（FRONTEND_CODING_CONVENTION の削除確認）', async () => {
     const view = await render(ACTORS.member)
     await main(view).get('[data-menu="timelineDashboard.delete"]').trigger('click')
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.api).not.toHaveBeenCalledWith('/api/v1/timeline/posts/11', { method: 'DELETE' })
+
+    const first = mocks.confirm.mock.calls[0]![0] as { reject?: () => void, accept: () => Promise<void> | void, message: string, header: string }
+    expect(first.message).toBe('timelineDashboard.deleteConfirmMessage')
+    expect(first.header).toBe('timelineDashboard.deleteConfirmHeader')
+    first.reject?.()
+    await flushPromises()
+    expect(mocks.api).not.toHaveBeenCalledWith('/api/v1/timeline/posts/11', { method: 'DELETE' })
+
+    await main(view).get('[data-menu="timelineDashboard.delete"]').trigger('click')
+    await flushPromises()
+    await (mocks.confirm.mock.calls[1]![0] as { accept: () => Promise<void> | void }).accept()
     await flushPromises()
     expect(mocks.api).toHaveBeenCalledWith('/api/v1/timeline/posts/11', { method: 'DELETE' })
   })
