@@ -168,7 +168,7 @@ POST	/api/v1/users/me/password/setup	com.mannschaft.app.auth.controller.UserCont
 PATCH	/api/v1/users/me/public-profile	com.mannschaft.app.auth.controller.UserController#updatePublicProfile	SELF	NONE	MARKER	@SelfScopedEndpoint
 POST	/api/v1/bulletin/attachments	com.mannschaft.app.bulletin.controller.BulletinAttachmentController#confirmAttachment	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#B54
 POST	/api/v1/bulletin/attachments/upload-url	com.mannschaft.app.bulletin.controller.BulletinAttachmentController#presignUpload	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#B53
-DELETE	/api/v1/bulletin/attachments/{id}	com.mannschaft.app.bulletin.controller.BulletinAttachmentController#deleteAttachment	ADMIN	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#B58
+DELETE	/api/v1/bulletin/attachments/{id}	com.mannschaft.app.bulletin.controller.BulletinAttachmentController#deleteAttachment	DELEGATED	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#B58 ※本人は所属を外れても可（CMP-261216-0925）
 GET	/api/v1/bulletin/attachments/{id}/download-url	com.mannschaft.app.bulletin.controller.BulletinAttachmentController#downloadUrl	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#B57
 GET	/api/v1/bulletin/categories	com.mannschaft.app.bulletin.controller.GlobalBulletinCategoryController#listCategories	SCOPE_MEMBER	QUERY	MAP	docs/security/authz_entry_contract_map.md#B40
 POST	/api/v1/bulletin/categories	com.mannschaft.app.bulletin.controller.GlobalBulletinCategoryController#createCategory	DELEGATED	BODY	MAP	docs/security/authz_entry_contract_map.md#B41
@@ -936,11 +936,11 @@ DELETE	/api/v1/timeline/mutes	com.mannschaft.app.timeline.controller.TimelineMut
 GET	/api/v1/timeline/mutes	com.mannschaft.app.timeline.controller.TimelineMuteController#getMutes	SELF	NONE	MAP	docs/security/authz_entry_contract_map.md#T21
 POST	/api/v1/timeline/mutes	com.mannschaft.app.timeline.controller.TimelineMuteController#addMute	SELF	NONE	MAP	docs/security/authz_entry_contract_map.md#T19
 GET	/api/v1/timeline/my	com.mannschaft.app.timeline.controller.TimelineFeedController#getMyFeed	SELF	NONE	MAP	docs/security/authz_entry_contract_map.md#T2
-POST	/api/v1/timeline/posts	com.mannschaft.app.timeline.controller.TimelinePostController#createPost	DELEGATED	BODY	MAP	docs/security/authz_entry_contract_map.md#T6
-DELETE	/api/v1/timeline/posts/{id}	com.mannschaft.app.timeline.controller.TimelinePostController#deletePost	ADMIN	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T9
+POST	/api/v1/timeline/posts	com.mannschaft.app.timeline.controller.TimelinePostController#createPost	SCOPE_MEMBER	BODY	MAP	docs/security/authz_entry_contract_map.md#T6 ※BRANCH_ESCALATION: 本文で deliveryScope に配下配信を指定したときだけ管理
+DELETE	/api/v1/timeline/posts/{id}	com.mannschaft.app.timeline.controller.TimelinePostController#deletePost	DELEGATED	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T9 ※本人は所属を外れても可（CMP-261216-0924）
 GET	/api/v1/timeline/posts/{id}	com.mannschaft.app.timeline.controller.TimelinePostController#getPost	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T7
-PATCH	/api/v1/timeline/posts/{id}	com.mannschaft.app.timeline.controller.TimelinePostController#updatePost	DELEGATED	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T8
-POST	/api/v1/timeline/posts/{id}/pin	com.mannschaft.app.timeline.controller.TimelinePostController#togglePin	ADMIN	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T11
+PATCH	/api/v1/timeline/posts/{id}	com.mannschaft.app.timeline.controller.TimelinePostController#updatePost	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T8 ※本人のみ（CMP-261216-0924）
+POST	/api/v1/timeline/posts/{id}/pin	com.mannschaft.app.timeline.controller.TimelinePostController#togglePin	DELEGATED	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T11
 GET	/api/v1/timeline/posts/{id}/replies	com.mannschaft.app.timeline.controller.TimelinePostController#getReplies	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T10
 DELETE	/api/v1/timeline/posts/{postId}/reactions	com.mannschaft.app.timeline.controller.TimelineReactionController#removeReaction	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T13
 POST	/api/v1/timeline/posts/{postId}/reactions	com.mannschaft.app.timeline.controller.TimelineReactionController#addReaction	SCOPE_MEMBER	RESOURCE_LOOKUP	MAP	docs/security/authz_entry_contract_map.md#T12

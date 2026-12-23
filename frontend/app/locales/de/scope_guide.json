@@ -49,7 +49,7 @@
       "intro": "Verwaltungsaktionen sind standardmäßig nur Administratoren vorbehalten. Erlauben Sie Mitgliedern nur die nötigen Aktionen. Sie können auch speichern, wenn alles ausgeschaltet (OFF) bleibt.",
       "MANAGE_SCHEDULES": "Mitglieder können Termine erstellen und bearbeiten.",
       "MANAGE_FILES": "Mitglieder können freigegebene Dateien verwalten.",
-      "MANAGE_POSTS": "Mitglieder können Beiträge erstellen und ihre eigenen Beiträge bearbeiten.",
+      "MANAGE_POSTS": "Mitglieder können auch ohne diese Berechtigung Beiträge erstellen und ihre eigenen Beiträge bearbeiten. Sie ermöglicht nur das Löschen und Anheften fremder Beiträge, wenn sie stellvertretenden Admins erteilt wird.",
       "note": "Berechtigungen können Sie später ändern. Ausführliche Erläuterungen zu Funktionen und Preisen finden Sie unter",
       "guideLink": "Anleitung und Limits",
       "later": "Später entscheiden",

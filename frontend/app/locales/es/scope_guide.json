@@ -49,7 +49,7 @@
       "intro": "De forma predeterminada, solo los administradores pueden realizar acciones de gestión. Permite a los miembros únicamente las acciones necesarias. También puedes guardar con todo en OFF.",
       "MANAGE_SCHEDULES": "Los miembros pueden crear y editar eventos.",
       "MANAGE_FILES": "Los miembros pueden gestionar los archivos compartidos.",
-      "MANAGE_POSTS": "Los miembros pueden crear publicaciones y editar las suyas.",
+      "MANAGE_POSTS": "Los miembros pueden publicar y editar sus propias publicaciones sin este permiso. Solo añade eliminar y fijar publicaciones de otras personas cuando se concede a los administradores adjuntos.",
       "note": "Los permisos se pueden cambiar más adelante. Para una explicación detallada de las funciones y los precios, consulta",
       "guideLink": "la guía y los límites",
       "later": "Decidir más tarde",
