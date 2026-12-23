@@ -662,6 +662,19 @@ public class UserEntity extends BaseEntity {
         this.dmReceiveFrom = dmReceiveFrom;
     }
 
+    /**
+     * 広告の地域セグメント用の4列（都道府県・市区町村コードとその HMAC）をまとめて設定する（CMP-261216-1824）。
+     *
+     * <p>コードは郵便番号から {@code PostalRegionCodeService} で割り出した値、hash は呼び出し側が
+     * {@code EncryptionService#hmac} で計算した値（コードが null なら hash も null）。</p>
+     *
+     * <p><b>試練骨格</b>: 本体は出陣で実装する。現状は何もしない。</p>
+     */
+    public void updateRegionCodes(String prefectureCode, String prefectureCodeHash,
+                                  String cityCode, String cityCodeHash) {
+        // 試練骨格: 出陣で実装する。
+    }
+
     /** 呼出側はusersを先にロックする。出生の原入力が変わったときだけ確認世代を進める。 */
     /** users先ロック後に出生専用入力を更新し、原5欄の変更を一つの確認世代へまとめる。 */
     public void updateBirthProfile(String lastName, String firstName, String lastNameKana,

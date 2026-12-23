@@ -96,6 +96,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [payment](payment.md) | 25 | 0 |
 | [performance](performance.md) | 4 | 0 |
 | [pointcard](pointcard.md) | 8 | 0 |
+| [postal](postal.md) | 1 | 0 |
 | [promotion](promotion.md) | 9 | 0 |
 | [property](property.md) | 4 | 0 |
 | [provisioning](provisioning.md) | 1 | 0 |
@@ -149,7 +150,7 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [workflow](workflow.md) | 8 | 0 |
 | [_unmapped](_unmapped.md) | 17 | 8 |
 
-- ドメイン数（`_unmapped` を除く）: 114
-- テーブル合計: 877（`flyway_schema_history` を除く）
+- ドメイン数（`_unmapped` を除く）: 115
+- テーブル合計: 878（`flyway_schema_history` を除く）
 - ビュー合計: 8
 - Entity 未紐付け（`_unmapped.md`）: テーブル 17 件 / ビュー 8 件

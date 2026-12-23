@@ -1,0 +1,33 @@
+package com.mannschaft.app.auth.service;
+
+import com.mannschaft.app.admin.batch.BatchEndpoint;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+/**
+ * users の地域4列（prefecture_code / city_code とその hash）を郵便番号から再計算するバックフィル（CMP-261216-1824）。
+ *
+ * <p>郵便番号を持つ全利用者を対象にする（地域が NULL の行だけに絞らない。マスタ更新後の再実行で直るように）。
+ * 冪等。{@link UserBirthYearBackfillBatchService} と同じ形で、id キーセットのチャンクごとに
+ * {@link UserRegionCodeBackfillChunkService#processChunk} を独立コミットし、行単位の失敗は記録して継続する。</p>
+ *
+ * <p><b>試練骨格</b>: 本体は出陣で実装する。現状は何もしない。</p>
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class UserRegionCodeBackfillBatchService {
+
+    /** 1 チャンクあたりの取得件数。 */
+    static final int PAGE_SIZE = 500;
+
+    private final UserRegionCodeBackfillChunkService chunkService;
+
+    /** 再計算を完走するまでチャンク処理を繰り返す。 */
+    @BatchEndpoint(name = "user-region-code-backfill",
+            description = "郵便番号を持つ全ユーザーの都道府県・市区町村コード（広告の地域セグメント用）を再計算する（冪等・再実行可）")
+    public void execute() {
+        // 試練骨格: 出陣で実装する。
+    }
+}
