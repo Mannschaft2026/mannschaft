@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreateTagRequest;
 import com.mannschaft.app.filesharing.dto.TagResponse;
+import com.mannschaft.app.filesharing.service.SharedFileAuxAuthorizer;
 import com.mannschaft.app.filesharing.service.SharedFileTagService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,6 +34,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class FileTagController {
 
     private final SharedFileTagService tagService;
+    /** 付帯機能の認可（Controller 前段・tx なし。CMP-261222-1602）。 */
+    private final SharedFileAuxAuthorizer auxAuthorizer;
 
 
     /**
@@ -43,6 +46,7 @@ public class FileTagController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<TagResponse>>> listTags(
             @PathVariable Long fileId) {
+        auxAuthorizer.authorizeView(fileId, SecurityUtils.getCurrentUserIdOrNull());
         List<TagResponse> response = tagService.listTags(fileId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -56,7 +60,9 @@ public class FileTagController {
     public ResponseEntity<ApiResponse<TagResponse>> addTag(
             @PathVariable Long fileId,
             @Valid @RequestBody CreateTagRequest request) {
-        TagResponse response = tagService.addTag(fileId, SecurityUtils.getCurrentUserId(), request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        auxAuthorizer.authorizeTagAdd(fileId, userId);
+        TagResponse response = tagService.addTag(fileId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -69,7 +75,8 @@ public class FileTagController {
     public ResponseEntity<Void> removeTag(
             @PathVariable Long fileId,
             @PathVariable Long tagId) {
-        tagService.removeTag(tagId);
+        auxAuthorizer.authorizeTagRemove(fileId, tagId, SecurityUtils.getCurrentUserId());
+        tagService.removeTag(fileId, tagId);
         return ResponseEntity.noContent().build();
     }
 }

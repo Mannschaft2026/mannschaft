@@ -5,8 +5,8 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CreatePermissionRequest;
 import com.mannschaft.app.filesharing.dto.PermissionResponse;
-import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.FilePermissionService;
+import com.mannschaft.app.filesharing.service.SharedFileAuxAuthorizer;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -35,8 +35,8 @@ import java.util.List;
 public class FilePermissionController {
 
     private final FilePermissionService permissionService;
-    /** 大会スコープの存在秘匿つき投稿認可（Controller 前段・tx なし。CMP-261116-0726）。 */
-    private final FolderScopeAccessGuard folderScopeAccessGuard;
+    /** ファイル権限の認可（大会スコープの存在秘匿つき投稿認可を含む）（Controller 前段・tx なし。CMP-261222-1602）。 */
+    private final SharedFileAuxAuthorizer auxAuthorizer;
 
     /**
      * 対象の権限一覧を取得する。
@@ -47,6 +47,7 @@ public class FilePermissionController {
     public ResponseEntity<ApiResponse<List<PermissionResponse>>> listPermissions(
             @RequestParam String targetType,
             @RequestParam Long targetId) {
+        auxAuthorizer.authorizePermissionList(targetType, targetId, SecurityUtils.getCurrentUserId());
         List<PermissionResponse> response = permissionService.listPermissions(targetType, targetId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -59,12 +60,8 @@ public class FilePermissionController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<PermissionResponse>> createPermission(
             @Valid @RequestBody CreatePermissionRequest request) {
-        Long actorId = SecurityUtils.getCurrentUserId();
-        if ("FILE".equalsIgnoreCase(request.getTargetType())) {
-            folderScopeAccessGuard.requirePostConcealedByFileId(request.getTargetId(), actorId);
-        } else if ("FOLDER".equalsIgnoreCase(request.getTargetType())) {
-            folderScopeAccessGuard.requirePostConcealedByFolderId(request.getTargetId(), actorId);
-        }
+        auxAuthorizer.authorizePermissionCreate(request.getTargetType(), request.getTargetId(),
+                SecurityUtils.getCurrentUserId());
         PermissionResponse response = permissionService.createPermission(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -77,6 +74,7 @@ public class FilePermissionController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePermission(
             @PathVariable Long permissionId) {
+        auxAuthorizer.authorizePermissionDelete(permissionId, SecurityUtils.getCurrentUserId());
         permissionService.deletePermission(permissionId);
         return ResponseEntity.noContent().build();
     }
