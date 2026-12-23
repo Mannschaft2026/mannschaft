@@ -18,9 +18,13 @@
  *
  * <h2>欄に入るクリック・タップでは全選択する（CMP-261223-1612）</h2>
  * 選ばずに打つと既存の金額の途中に数字が挟まる（¥1,150 に 1200 と打つと ¥11,120,050）。
- * `highlightOnFocus` はフォーカス時に選ぶだけで、直後の mouseup とクリック時のカーソル移動
- * （PrimeVue の initCursor）で選択が外れるため、欄の外からのクリックが終わった後（click）に選ぶ。
- * フォーカス済みの欄のクリックとドラッグ選択には手を出さない。Tab はブラウザ標準で全選択になる。
+ * `highlightOnFocus` はフォーカス時に選ぶため、直後の mouseup とクリック時のカーソル移動
+ * （PrimeVue の initCursor）で選択が外れ、欄の外からのドラッグ選択もできなくなる。
+ * そこで欄の外からのクリックが終わった後（click）に選ぶ。
+ * フォーカス済みの欄のクリックとドラッグ選択には手を出さない。
+ *
+ * 欄を離れるときは画面の選択範囲を消す。全選択が残ったまま次にその中を押すと、ブラウザが
+ * click の後でカーソル位置へ畳んでしまい全選択にならない（highlightOnFocus の blur と同じ処理）。
  *
  * <h2>aria-describedby は Pass Through で内側の input に渡す【重要】</h2>
  * PrimeVue の `InputNumber` は `inheritAttrs: false` であり、未定義の属性は内側の
@@ -74,7 +78,12 @@ function onModelUpdate(value: number | null) {
 let enteringByPointer = false
 
 function onPointerDown(event: MouseEvent) {
-  enteringByPointer = event.target instanceof HTMLInputElement && event.target !== document.activeElement
+  const input = event.target
+  enteringByPointer = input instanceof HTMLInputElement && input !== document.activeElement
+}
+
+function onBlur() {
+  window.getSelection()?.removeAllRanges()
 }
 
 function onClick(event: MouseEvent) {
@@ -101,6 +110,7 @@ function onClick(event: MouseEvent) {
       data-testid="hourly-rate-input"
       @update:model-value="onModelUpdate"
       @input="onInput"
+      @blur="onBlur"
     />
     <small
       v-if="errorMessage"
