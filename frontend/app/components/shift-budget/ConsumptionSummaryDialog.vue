@@ -16,6 +16,8 @@ const loading = ref(false)
 const failed = ref(false)
 const loadError = shallowRef<unknown>()
 const activeTab = ref('person')
+/** 締め後追加の明細は予算仕訳から作るため円建て（BE の ShiftBudgetSummaryService と同じ）。 */
+const ADDED_LINE_CURRENCY = 'JPY'
 let generation = 0
 
 const dailyRows = computed(() => (summary.value?.by_user ?? [])
@@ -128,11 +130,11 @@ onBeforeUnmount(() => { generation++ })
                   {{ userTotal(user) }}
                 </p>
                 <p
-                  v-if="user.added_count && user.currency"
+                  v-if="user.added_count"
                   :data-testid="`consumption-summary-added-${user.user_id}`"
                   class="mb-2 text-xs text-orange-600"
                 >
-                  {{ addedBreakdown(user.added_count, user.added_amount, user.currency) }}
+                  {{ addedBreakdown(user.added_count, user.added_amount, user.currency ?? ADDED_LINE_CURRENCY) }}
                 </p>
                 <div
                   v-if="showRecordedRates && user.rate_breakdown?.length"

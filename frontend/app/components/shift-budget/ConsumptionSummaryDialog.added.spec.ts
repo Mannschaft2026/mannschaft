@@ -55,3 +55,24 @@ describe('消化サマリの締め後追加の印', () => {
     expect(w.find('[data-testid="consumption-summary-rate-added-7-3000"]').exists()).toBe(false)
   })
 })
+
+describe('通貨が混在する利用者の締め後追加の印', () => {
+  it('currency が null でも件数と追加額（締め後追加は円建て）を出す', async () => {
+    getConsumptionSummary.mockResolvedValue({
+      allocation_id: 1, flags: [], status: 'OK',
+      by_user: [{
+        user_id: 6, currency: null, amount: 18000, hours: 6, added_count: 2, added_amount: 12000,
+        work_date_breakdown: [], rate_breakdown: [],
+      }],
+    })
+    const w = await mountSuspended(ConsumptionSummaryDialog, {
+      props: { organizationId: 10, allocation: { id: 1 } as AllocationResponse, showRecordedRates: true },
+      global: { stubs: { Dialog: InlineDialog } },
+    })
+    await flushPromises()
+    const mark = w.find('[data-testid="consumption-summary-added-6"]')
+    expect(mark.exists()).toBe(true)
+    expect(mark.text().replace(/,/g, '')).toContain('12000 JPY')
+    expect(mark.text()).toContain('2')
+  })
+})

@@ -48,11 +48,12 @@ const api = {
 }
 const notifySuccess = vi.fn()
 const notifyError = vi.fn()
+const notifyWarn = vi.fn()
 
 mockNuxtImport('useScopeStore', () => () => scope)
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigateToMock(...args))
-mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn(), warn: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: notifySuccess, info: vi.fn(), warn: notifyWarn }))
 mockNuxtImport('useShiftBudgetApi', () => () => api)
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
   useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget, ensureLoaded }),
@@ -112,6 +113,7 @@ beforeEach(async () => {
   navigateToMock.mockReset()
   notifySuccess.mockReset()
   notifyError.mockReset()
+  notifyWarn.mockReset()
   api.getAllocation.mockReset().mockResolvedValue({ id: 1, currency: 'JPY' })
   api.listAllocationClosePeriods.mockReset()
     .mockResolvedValue(periods(['2026-05', true], ['2026-06', true], ['2026-07', false]))
@@ -758,5 +760,196 @@ describe('摘要と言語', () => {
     expect(w.text()).toContain(t('shiftBudget.corrections.title'))
     expect(w.text()).not.toContain('shiftBudget.')
     expect(w.text()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/)
+  })
+})
+
+/** 明細 60 を別の管理者が訂正した後の履歴（時給だけ 1500 へ）。 */
+const othersChange = () => row({
+  id: 'others', revision: 6, after_hours: 2, after_hourly_rate: 1500, after_amount: 3000,
+})
+const value = (w: Wrapper, id: string) => (find(w, id).element as HTMLInputElement).value
+const reasonValue = (w: Wrapper) => (find(w, 'correction-reason').element as HTMLTextAreaElement).value
+
+/** 明細 61 の訂正を送って閉じ、60 のダイアログを開く。返り値の resolve で 61 の応答が届く。 */
+async function sendOtherThenOpen60(w: Wrapper) {
+  const slow = deferred<unknown>()
+  api.createMonthlyCloseCorrection.mockReturnValueOnce(slow.promise)
+  await click(w, 'correction-line-modify-original-61')
+  await fill(w, 'correction-hours', '6')
+  await fill(w, 'correction-reason', '別の明細')
+  await click(w, 'correction-submit')
+  await click(w, 'correction-dialog-cancel')
+  await openModify(w)
+  return slow
+}
+
+describe('開いているダイアログの対象が他の操作で変わった', () => {
+  it('別操作の成功の再取得で対象が変わったら、最新値を示し、未編集の欄を同期し、確認するまで送れない', async () => {
+    const w = await mountPage()
+    const slow = await sendOtherThenOpen60(w)
+    history([othersChange()], { close: { revision: 6 } })
+    slow.resolve({ id: 'x', kind: 'MODIFY' })
+    await flushPromises()
+
+    const latest = plain(w, 'correction-latest')
+    expect(latest).toContain('1500')
+    expect(latest).toContain(t('shiftBudget.corrections.lineStatus.CONFIRMED'))
+    expect(value(w, 'correction-hours')).toBe('3')
+    expect(value(w, 'correction-rate')).toBe('1500')
+    expect(reasonValue(w)).toBe('打刻の誤り')
+    expect(disabled(w, 'correction-submit')).toBe(true)
+    await click(w, 'correction-submit')
+    expect(api.createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+
+    await click(w, 'correction-confirm-latest')
+    expect(exists(w, 'correction-latest')).toBe(false)
+    await click(w, 'correction-submit')
+    expect(sentBody(1)).toMatchObject({ consumption_id: 60, hours: 3, hourly_rate: 1500, expected_revision: 6 })
+  })
+
+  it('競合（BUDGET_026）で対象の時給が変わっていたら、確認するまで再送できない。さらに変わればまた確認を求める', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(apiError(409, 'BUDGET_026'))
+    const w = await mountPage()
+    await openModify(w)
+    history([othersChange()], { close: { revision: 6 } })
+    await click(w, 'correction-submit')
+    expect(value(w, 'correction-rate')).toBe('1500')
+    expect(disabled(w, 'correction-submit')).toBe(true)
+
+    await click(w, 'correction-confirm-latest')
+    expect(disabled(w, 'correction-submit')).toBe(false)
+    history([othersChange(), row({ id: 'again', revision: 7, after_hours: 5, after_hourly_rate: 1500 })],
+      { close: { revision: 7 } })
+    await click(w, 'correction-submit')
+    // 時間は利用者が触った欄なので入力を残す
+    expect(value(w, 'correction-hours')).toBe('3')
+    expect(exists(w, 'correction-latest')).toBe(true)
+    expect(disabled(w, 'correction-submit')).toBe(true)
+  })
+
+  it('対象が操作できなくなったら閉じて理由を示す', async () => {
+    const w = await mountPage()
+    const slow = deferred<unknown>()
+    api.createMonthlyCloseCorrection.mockReturnValueOnce(slow.promise)
+    await openModify(w)
+    await click(w, 'correction-submit')
+    await click(w, 'correction-dialog-cancel')
+    await click(w, 'correction-line-cancel-original-60')
+    history([row({ id: 'x', revision: 6, kind: 'CANCEL', after_line_status: 'CANCELLED' })], { close: { revision: 6 } })
+    slow.resolve({ id: 'x', kind: 'CANCEL' })
+    await flushPromises()
+    expect(exists(w, 'correction-submit')).toBe(false)
+    expect(exists(w, 'close-corrections-target-gone')).toBe(true)
+  })
+})
+
+describe('登録の応答と履歴の照合', () => {
+  it('再送の応答の訂正が最新でなければ「登録しました」と言わず、後続の訂正を案内する', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ id: 'c1', kind: 'MODIFY' })
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    history([row({ id: 'c1', revision: 6 }), row({ id: 'c2', revision: 7, kind: 'REVERSAL', after_hours: 2 })],
+      { close: { revision: 7 } })
+    await click(w, 'correction-submit')
+    expect(notifySuccess).not.toHaveBeenCalled()
+    expect(notifyWarn).toHaveBeenCalledWith(t('shiftBudget.corrections.registeredButSuperseded'))
+  })
+})
+
+describe('古い送信の応答と操作停止', () => {
+  async function staleThenOpen(w: Wrapper) {
+    const slow = deferred<unknown>()
+    api.createMonthlyCloseCorrection.mockReturnValueOnce(slow.promise)
+    await openModify(w)
+    await click(w, 'correction-submit')
+    await click(w, 'correction-dialog-cancel')
+    await click(w, 'correction-line-modify-original-61')
+    await fill(w, 'correction-hours', '6')
+    await fill(w, 'correction-reason', '別の明細')
+    return slow
+  }
+
+  it.each(['BUDGET_024', 'BUDGET_025', 'BUDGET_033'])(
+    '古い %s は再取得が成功すれば画面も今のダイアログも変えない', async (code) => {
+      const w = await mountPage()
+      const slow = await staleThenOpen(w)
+      slow.reject(apiError(409, code))
+      await flushPromises()
+      expect(api.listMonthlyCloseCorrections).toHaveBeenCalledTimes(2)
+      expect(exists(w, 'close-corrections-blocked')).toBe(false)
+      expect(exists(w, 'close-corrections-not-closed')).toBe(false)
+      expect(value(w, 'correction-hours')).toBe('6')
+      expect(disabled(w, 'correction-submit')).toBe(false)
+    })
+
+  it.each(['BUDGET_024', 'BUDGET_025', 'BUDGET_033'])(
+    '再取得も %s なら、入力を残したままダイアログにも理由を出して送れない', async (code) => {
+      const w = await mountPage()
+      const slow = await staleThenOpen(w)
+      api.listMonthlyCloseCorrections.mockRejectedValue(apiError(409, code))
+      slow.reject(apiError(409, code))
+      await flushPromises()
+      expect(find(w, 'correction-dialog-blocked').text()).toContain(`理由:${code}`)
+      expect(value(w, 'correction-hours')).toBe('6')
+      expect(disabled(w, 'correction-submit')).toBe(true)
+    })
+
+  it('送信中のダイアログで 409 BUDGET_025 を受けても入力を消さず、理由を示して送れない', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValue(apiError(409, 'BUDGET_025'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(find(w, 'correction-dialog-blocked').text()).toContain('理由:BUDGET_025')
+    expect(value(w, 'correction-hours')).toBe('3')
+    expect(disabled(w, 'correction-submit')).toBe(true)
+  })
+})
+
+describe('競合後の再取得の失敗', () => {
+  it('読み直した案内は出さず、ダイアログ内の再読込で取り直せて、入力は残る', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(apiError(409, 'BUDGET_026'))
+    const w = await mountPage()
+    await openModify(w)
+    api.listMonthlyCloseCorrections.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'correction-submit')
+    expect(exists(w, 'close-corrections-conflict')).toBe(false)
+    expect(exists(w, 'correction-dialog-reload-failed')).toBe(true)
+    expect(value(w, 'correction-hours')).toBe('3')
+    expect(disabled(w, 'correction-submit')).toBe(true)
+
+    await click(w, 'correction-dialog-reload')
+    expect(exists(w, 'correction-dialog-reload-failed')).toBe(false)
+    expect(exists(w, 'close-corrections-conflict')).toBe(true)
+    expect(value(w, 'correction-hours')).toBe('3')
+    expect(disabled(w, 'correction-submit')).toBe(false)
+  })
+})
+
+describe('無効な締め月', () => {
+  it.each(['abc', '2026-13', ''])('month=%j は API を呼ぶ前に無効とする', async (month) => {
+    route.query = { allocationId: '1', month }
+    const w = await mountPage()
+    expect(exists(w, 'close-corrections-invalid')).toBe(true)
+    for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled()
+    expect(w.findComponent(Select).exists()).toBe(false)
+  })
+
+  it('割当の期間外の月は、期間の選択欄を出さない', async () => {
+    route.query = { allocationId: '1', month: '2025-01' }
+    const w = await mountPage()
+    expect(exists(w, 'close-corrections-invalid')).toBe(true)
+    expect(w.findComponent(Select).exists()).toBe(false)
+  })
+})
+
+describe('金額の上限', () => {
+  it('時間×時給が明細金額の上限を超える入力は理由を出して送れない', async () => {
+    const w = await mountPage()
+    await openModify(w, '999.99')
+    await fill(w, 'correction-rate', '99999999.99')
+    expect(w.text()).toContain(t('shiftBudget.corrections.errors.AMOUNT_TOO_LARGE'))
+    expect(disabled(w, 'correction-submit')).toBe(true)
   })
 })

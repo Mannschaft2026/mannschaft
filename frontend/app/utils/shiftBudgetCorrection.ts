@@ -107,6 +107,7 @@ export type CorrectionInputError =
   | 'REASON_REQUIRED'
   | 'REASON_TOO_LONG'
   | 'UNCHANGED'
+  | 'AMOUNT_TOO_LARGE'
 
 export type CorrectionInputResult =
   | { ok: true; value: { hours: number; hourlyRate: number; reason: string } }
@@ -209,6 +210,17 @@ function roundDecimal2(raw: string): number | null {
 const MAX_HOURS = 999.99
 const MAX_HOURLY_RATE = 99_999_999.99
 export const CORRECTION_REASON_MAX = 500
+/** BE の明細金額の上限 9,999,999,999.99（銭単位の整数）。 */
+const MAX_LINE_AMOUNT_CENTS = 999_999_999_999
+
+/**
+ * 時間×時給が BE の明細金額の上限を超えるか。引数は小数2桁に丸めた後の値。BE と同じく積を小数2桁へ HALF_UP する。
+ * 小数の誤差を避けて整数で計算する（積は 1/10000 単位で最大約 1e15 なので、安全な整数の範囲に収まる）。
+ */
+function exceedsLineAmount(hours: number, hourlyRate: number): boolean {
+  const product = Math.round(hours * 100) * Math.round(hourlyRate * 100)
+  return Math.floor((product + 50) / 100) > MAX_LINE_AMOUNT_CENTS
+}
 
 export function validateCorrectionInput(
   input: CorrectionInput,
@@ -219,6 +231,7 @@ export function validateCorrectionInput(
   if (hours === null || hours <= 0 || hours > MAX_HOURS) errors.push('HOURS_INVALID')
   const hourlyRate = roundDecimal2(input.hourlyRate)
   if (hourlyRate === null || hourlyRate > MAX_HOURLY_RATE) errors.push('RATE_INVALID')
+  if (errors.length === 0 && exceedsLineAmount(hours!, hourlyRate!)) errors.push('AMOUNT_TOO_LARGE')
   const reason = input.reason.trim()
   if (!reason) errors.push('REASON_REQUIRED')
   else if (reason.length > CORRECTION_REASON_MAX) errors.push('REASON_TOO_LONG')
@@ -301,4 +314,74 @@ export function classifyCorrectionError(error: unknown): { action: CorrectionErr
   if (status === 409 && BLOCK_409.has(code)) return { action: 'block', message }
   if (status === 409 && code === 'BUDGET_024') return { action: 'notClosed', message }
   return { action: 'reason', message }
+}
+
+/** 訂正ダイアログを開いた時点と比べるための、対象明細の状態。 */
+export interface CorrectionLineState {
+  hours: number | null
+  hourlyRate: number | null
+  status: LineStatus
+  latestCorrectionId: string | null
+}
+
+/** 明細の現在の状態。明細に並ばないもの（追加を取り消した ABSENT）は最新の訂正から読む。対象が無ければ null。 */
+export function correctionLineState(
+  lineKey: string,
+  lines: CorrectionLine[],
+  corrections: CorrectionRow[],
+): CorrectionLineState | null {
+  const line = lines.find(l => l.key === lineKey)
+  if (line) {
+    return {
+      hours: line.hours,
+      hourlyRate: line.hourlyRate,
+      status: line.status,
+      latestCorrectionId: line.latestCorrectionId,
+    }
+  }
+  const row = latestCorrectionByLine(corrections).get(lineKey)
+  if (!row) return null
+  return {
+    hours: row.after_hours,
+    hourlyRate: row.after_hourly_rate,
+    status: row.after_line_status,
+    latestCorrectionId: row.id,
+  }
+}
+
+export function isSameLineState(a: CorrectionLineState, b: CorrectionLineState): boolean {
+  return a.hours === b.hours && a.hourlyRate === b.hourlyRate && a.status === b.status
+    && a.latestCorrectionId === b.latestCorrectionId
+}
+
+/**
+ * 対象ごとの送信待ち・結果不明の要求の置き場（訂正画面と締め後追加で共有）。`begin` した送信の結果は、同じ対象で
+ * 後から送り直していなければ `settle` で反映する（捨てた要求の遅い応答が、新しい要求の保留を壊さない）。
+ */
+export function createCorrectionCommandStore(generateId: () => string) {
+  const entries = new Map<string, { tracker: ReturnType<typeof createCorrectionCommandTracker>; sends: number }>()
+  return {
+    begin(key: string) {
+      const entry = entries.get(key) ?? { tracker: createCorrectionCommandTracker(generateId), sends: 0 }
+      entries.set(key, entry)
+      const send = ++entry.sends
+      return {
+        prepare<T extends object>(intent: T, revision: number) {
+          return entry.tracker.prepare(intent, revision)
+        },
+        settle(outcome: 'success' | 'rejected' | 'unknown') {
+          if (send === entry.sends) entry.tracker.settle(outcome)
+        },
+      }
+    },
+    /** 取り直した締め期間（キーが prefix で始まる対象）の、古くなった要求を捨てる。 */
+    discardStale(latestRevision: number, prefix = '') {
+      for (const [key, entry] of entries) {
+        if (key.startsWith(prefix)) entry.tracker.discardStale(latestRevision)
+      }
+    },
+    clear() {
+      entries.clear()
+    },
+  }
 }

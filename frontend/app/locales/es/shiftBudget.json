@@ -411,7 +411,18 @@
         "RATE_INVALID": "La tarifa debe estar entre 0 y 99999999,99",
         "REASON_REQUIRED": "Indique un motivo",
         "REASON_TOO_LONG": "El motivo no puede superar los 500 caracteres",
-        "UNCHANGED": "Cambie las horas o la tarifa"
+        "UNCHANGED": "Cambie las horas o la tarifa",
+        "AMOUNT_TOO_LARGE": "El importe de horas × tarifa por hora no puede superar 9.999.999.999,99 yenes"
+      },
+      "registeredButSuperseded": "La corrección se registró, pero después se ha hecho otra corrección",
+      "targetGone": "El elemento abierto cambió por otra operación y ya no se puede modificar, por lo que se cerró el cuadro de diálogo.",
+      "latestChanged": "Otra operación modificó esta línea. Revise los valores más recientes.",
+      "latestValues": "Valores actuales: horas {hours} / tarifa por hora {rate} / estado {status}",
+      "confirmLatest": "He revisado los valores más recientes",
+      "lineStatus": {
+        "CONFIRMED": "Imputada",
+        "CANCELLED": "Anulada",
+        "ABSENT": "Adición revertida"
       }
     }
   }

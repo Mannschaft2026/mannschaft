@@ -411,7 +411,18 @@
         "RATE_INVALID": "时薪须在0至99999999.99之间",
         "REASON_REQUIRED": "请输入理由",
         "REASON_TOO_LONG": "理由不能超过500个字符",
-        "UNCHANGED": "请修改时间或时薪"
+        "UNCHANGED": "请修改时间或时薪",
+        "AMOUNT_TOO_LARGE": "时间×时薪的金额不能超过 9,999,999,999.99 日元"
+      },
+      "registeredButSuperseded": "已完成登记，但之后又有其他更正",
+      "targetGone": "打开的对象已被其他操作更改，无法继续操作，对话框已关闭。",
+      "latestChanged": "该明细已被其他操作更改。请确认最新内容。",
+      "latestValues": "最新值：时间 {hours} / 时薪 {rate} / 状态 {status}",
+      "confirmLatest": "我已确认最新内容",
+      "lineStatus": {
+        "CONFIRMED": "已计入",
+        "CANCELLED": "已取消",
+        "ABSENT": "追加已撤销"
       }
     }
   }

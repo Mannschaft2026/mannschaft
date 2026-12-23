@@ -2,6 +2,7 @@
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import { parseApiError } from '~/utils/apiError'
+import { classifyCorrectionError, createCorrectionCommandStore } from '~/utils/shiftBudgetCorrection'
 import { UNCOUNTED_SHIFT_ADD_CONTENT } from '~/utils/shiftBudgetCorrectionContent'
 import type {
   AllocationCreateRequest,
@@ -282,6 +283,14 @@ const addRateChangedTo = ref<number | null>(null)
  * （CMP-260909-2152 Codex r8 P2）。
  */
 let addOperation = 0
+/** 追加できたか分からない失敗の後の再送に使う要求（訂正画面と同じ規則）。組織が変わったら捨てる。 */
+const addCommands = createCorrectionCommandStore(() => crypto.randomUUID())
+/** 追加ダイアログ内に出す失敗の理由。 */
+const addError = ref('')
+/** BUDGET_025 / 033: この締め期間の追加を止める理由。 */
+const addBlocked = ref('')
+/** 開いている追加ダイアログの送信結果が分からない（閉じたら一覧を取り直す）。 */
+let addResultUnknown = false
 
 /**
  * 割当と重なる締め期間の期間キー（YYYY-MM）。締め日が末日でない組織では締め期間は暦月と一致しない
@@ -296,11 +305,14 @@ let uncountedRequest = 0
 
 async function onUncountedMonthChange(month: string) {
   uncountedMonth.value = month
+  addBlocked.value = ''
   await loadUncounted()
 }
 
 function failUncounted(error: unknown) {
   uncountedItems.value = []
+  const stop = classifyCorrectionError(error)
+  if (stop.action === 'block') addBlocked.value = stop.message ?? t('shiftBudget.uncounted.addError')
   const info = parseApiError(error)
   if (info.status === 409 && info.code === 'BUDGET_024') {
     uncountedNotClosed.value = true
@@ -312,6 +324,7 @@ function failUncounted(error: unknown) {
 
 async function loadUncounted() {
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value) return
+  const commandPrefix = `${uncountedTarget.value.id}:${uncountedMonth.value}:`
   const request = ++uncountedRequest
   uncountedLoading.value = true
   uncountedError.value = null
@@ -321,6 +334,7 @@ async function loadUncounted() {
     if (request !== uncountedRequest) return
     uncountedItems.value = res.items
     uncountedRevision.value = res.revision ?? 0
+    addCommands.discardStale(uncountedRevision.value, commandPrefix)
   }
   catch (error) {
     if (request !== uncountedRequest) return
@@ -372,6 +386,7 @@ async function openUncounted(allocation: AllocationResponse) {
   uncountedRevision.value = 0
   uncountedError.value = null
   uncountedNotClosed.value = false
+  addBlocked.value = ''
   uncountedVisible.value = true
   await loadUncountedDialog()
 }
@@ -385,6 +400,8 @@ function openAdd(item: UncountedShift) {
   addRateChangedTo.value = null
   addReason.value = ''
   addConflict.value = false
+  addError.value = ''
+  addResultUnknown = false
   addVisible.value = true
 }
 
@@ -442,28 +459,33 @@ watch(addVisible, (visible) => {
   if (!visible) {
     ++addOperation
     addSubmitting.value = false
+    // 結果不明のまま閉じたら、登録されていた勤務が残らないよう一覧を取り直す
+    if (addResultUnknown) {
+      addResultUnknown = false
+      void loadUncounted()
+    }
   }
 })
 
-/** 一覧を取り直して回復する ADD の 409（訂正番号の競合・別経路での計上済み）。 */
-const ADD_RECOVERABLE_CODES = new Set(['BUDGET_026', 'BUDGET_030', 'BUDGET_031'])
-
 async function confirmAdd() {
+  if (addSubmitting.value || addBlocked.value) return
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
   // 送信時の操作の世代・組織（応答の時点で照合する）
   const operation = addOperation
   const orgAtSend = organizationId.value
   const target = addTarget.value
+  const allocationAtSend = uncountedTarget.value.id
+  const monthAtSend = uncountedMonth.value
+  const command = addCommands.begin(`${allocationAtSend}:${monthAtSend}:${target.slot_id}:${target.user_id}`)
   addSubmitting.value = true
+  addError.value = ''
   try {
     await api.createMonthlyCloseCorrection(
       orgAtSend,
-      uncountedTarget.value.id,
-      uncountedMonth.value,
-      {
-        command_id: crypto.randomUUID(),
-        expected_revision: uncountedRevision.value,
-        kind: 'ADD',
+      allocationAtSend,
+      monthAtSend,
+      command.prepare({
+        kind: 'ADD' as const,
         user_id: target.user_id,
         work_date: target.work_date,
         slot_id: target.slot_id,
@@ -473,8 +495,10 @@ async function confirmAdd() {
         // 摘要は画面の言語の文言ではなく言語に依存しないコードで保存する（表示側で訳す）
         content: UNCOUNTED_SHIFT_ADD_CONTENT,
         reason: addReason.value.trim(),
-      },
+      }, uncountedRevision.value),
     )
+    command.settle('success')
+    if (operation === addOperation) addResultUnknown = false
     if (operation !== addOperation) {
       // 送信元のダイアログはもう無い。今のダイアログは変えず、同じ組織なら追加の成功だけ伝えて一覧と金額を取り直す
       if (orgAtSend === organizationId.value) {
@@ -491,17 +515,33 @@ async function confirmAdd() {
     await Promise.all([loadUncounted(), load()])
   }
   catch (error) {
+    const info = classifyCorrectionError(error)
+    command.settle(info.action === 'unknown' ? 'unknown' : 'rejected')
     // 送信元のダイアログがもう無いなら、競合の回復（今のダイアログの対象を差し替える）も失敗の表示もしない
     if (operation !== addOperation) return
-    const info = parseApiError(error)
     // 訂正番号の競合（BUDGET_026）に加え、別の締め期間で同じ勤務枠×人が復活した（BUDGET_030）・再公開で予定が作られた
     // （BUDGET_031）場合も一覧を取り直す。後者2つは表示中の期間の訂正番号が変わらないため、古い候補のまま再操作しても
     // 成功しない。計上済みなら閉じ、まだ未計上なら同じダイアログで再操作させる（Codex r10 P2）
-    if (info.status === 409 && ADD_RECOVERABLE_CODES.has(info.code ?? '')) {
+    if (info.action === 'refetch') {
       await recoverAddConflict()
       return
     }
-    notification.error(t('shiftBudget.uncounted.addError'))
+    if (info.action === 'unknown') {
+      addResultUnknown = true
+      addError.value = t('shiftBudget.corrections.unknownResult')
+    }
+    else if (info.action === 'block') {
+      addBlocked.value = info.message ?? t('shiftBudget.uncounted.addError')
+    }
+    else if (info.action === 'notClosed') {
+      uncountedItems.value = []
+      uncountedNotClosed.value = true
+      addVisible.value = false
+      addTarget.value = null
+    }
+    else {
+      addError.value = info.message ?? t('shiftBudget.uncounted.addError')
+    }
   }
   finally {
     if (operation === addOperation) addSubmitting.value = false
@@ -533,6 +573,10 @@ function onPage(event: { page: number; rows: number }) {
 function resetUncounted() {
   ++uncountedRequest
   ++addOperation
+  addCommands.clear()
+  addResultUnknown = false
+  addError.value = ''
+  addBlocked.value = ''
   addSubmitting.value = false
   uncountedVisible.value = false
   uncountedTarget.value = null
@@ -765,6 +809,9 @@ whenAdminGuardReady(ready, load)
         />
         <span class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.monthHint') }}</span>
       </label>
+      <Message v-if="addBlocked" severity="error" :closable="false" class="mb-3" data-testid="uncounted-blocked">
+        {{ addBlocked }}
+      </Message>
       <PageLoading v-if="uncountedLoading" />
       <Message v-else-if="uncountedNotClosed" severity="info" :closable="false" data-testid="uncounted-not-closed">
         {{ t('shiftBudget.uncounted.notClosed') }}
@@ -811,7 +858,7 @@ whenAdminGuardReady(ready, load)
                   :data-testid="`uncounted-shift-add-${item.slot_id}-${item.user_id}`"
                   :label="t('shiftBudget.uncounted.add')"
                   size="small"
-                  :disabled="!item.add_available"
+                  :disabled="!item.add_available || !!addBlocked"
                   @click="openAdd(item)"
                 />
                 <p
@@ -869,6 +916,12 @@ whenAdminGuardReady(ready, load)
         </label>
         <p class="text-xs text-surface-500" data-testid="uncounted-add-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
         <p class="text-xs text-surface-500">{{ t('shiftBudget.uncounted.addNote') }}</p>
+        <Message v-if="addError" severity="error" :closable="false" data-testid="uncounted-add-error">
+          {{ addError }}
+        </Message>
+        <Message v-if="addBlocked" severity="error" :closable="false" data-testid="uncounted-add-blocked">
+          {{ addBlocked }}
+        </Message>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">
@@ -882,7 +935,7 @@ whenAdminGuardReady(ready, load)
             data-testid="uncounted-shift-add-confirm"
             :label="t('shiftBudget.uncounted.addConfirm')"
             :loading="addSubmitting"
-            :disabled="!addReady"
+            :disabled="!addReady || addSubmitting || !!addBlocked"
             @click="confirmAdd"
           />
         </div>

@@ -411,7 +411,18 @@
         "RATE_INVALID": "Der Stundensatz muss zwischen 0 und 99999999,99 liegen",
         "REASON_REQUIRED": "Bitte eine Begründung eingeben",
         "REASON_TOO_LONG": "Die Begründung darf höchstens 500 Zeichen lang sein",
-        "UNCHANGED": "Ändern Sie die Stunden oder den Stundensatz"
+        "UNCHANGED": "Ändern Sie die Stunden oder den Stundensatz",
+        "AMOUNT_TOO_LARGE": "Stunden × Stundensatz darf 9.999.999.999,99 Yen nicht überschreiten"
+      },
+      "registeredButSuperseded": "Die Korrektur wurde erfasst, danach wurde jedoch eine weitere Korrektur vorgenommen",
+      "targetGone": "Der geöffnete Eintrag wurde durch einen anderen Vorgang geändert und kann nicht mehr bearbeitet werden, daher wurde der Dialog geschlossen.",
+      "latestChanged": "Ein anderer Vorgang hat diese Position geändert. Bitte prüfen Sie die aktuellen Werte.",
+      "latestValues": "Aktuelle Werte: Stunden {hours} / Stundensatz {rate} / Status {status}",
+      "confirmLatest": "Ich habe die aktuellen Werte geprüft",
+      "lineStatus": {
+        "CONFIRMED": "Verbucht",
+        "CANCELLED": "Storniert",
+        "ABSENT": "Nachtrag rückgängig gemacht"
       }
     }
   }

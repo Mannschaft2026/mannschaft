@@ -637,3 +637,93 @@ describe('締め後追加の送信結果は送信元のダイアログに限る'
     }
   })
 })
+
+// CMP-260909-2152 検分: 締め後追加も訂正画面と同じく、結果不明の再送・二重送信・拒否理由・操作停止を扱う
+describe('締め後追加の再送と拒否', () => {
+  const failure = (status: number, code: string) => Object.assign(new Error(String(status)), {
+    statusCode: status, data: { error: { code, message: `理由:${code}` } },
+  })
+  const find = (w: Awaited<ReturnType<typeof mountPage>>, id: string) => w.find(`[data-testid="${id}"]`)
+  const sent = (n: number) => createMonthlyCloseCorrection.mock.calls[n]![3] as Record<string, unknown>
+
+  async function openAddDialog(w: Awaited<ReturnType<typeof mountPage>>, reason = '漏れ') {
+    await find(w, 'uncounted-shift-add-501-6').trigger('click')
+    await flushPromises()
+    await find(w, 'uncounted-shift-add-reason').setValue(reason)
+  }
+  async function start() {
+    listUncountedShifts.mockResolvedValue({ ...candidates(), revision: 1 })
+    const w = await mountPage()
+    await find(w, 'uncounted-shifts-open-1').trigger('click')
+    await flushPromises()
+    await openAddDialog(w)
+    return w
+  }
+  async function confirm(w: Awaited<ReturnType<typeof mountPage>>) {
+    await find(w, 'uncounted-shift-add-confirm').trigger('click')
+    await flushPromises()
+  }
+
+  it.each([['通信断', new TypeError('Failed to fetch')], ['5xx', failure(503, 'COMMON_999')]])(
+    '%s の後の再送は同じ要求を送り、内容を変えたら新しい command_id', async (_label, error) => {
+      createMonthlyCloseCorrection.mockRejectedValue(error)
+      const w = await start()
+      await confirm(w)
+      expect(find(w, 'uncounted-add-error').text()).toContain(useNuxtApp().$i18n.t('shiftBudget.corrections.unknownResult'))
+      await confirm(w)
+      expect(sent(1)).toEqual(sent(0))
+      await find(w, 'uncounted-shift-add-reason').setValue('理由を変えた')
+      await confirm(w)
+      expect(sent(2).command_id).not.toBe(sent(0).command_id)
+    })
+
+  it('結果不明のまま閉じると一覧を取り直し、訂正番号が進んでいれば保留した要求を捨てる', async () => {
+    createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    await find(w, 'uncounted-shift-add-cancel').trigger('click')
+    await flushPromises()
+    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    await openAddDialog(w)
+    await confirm(w)
+    expect(sent(1)).toEqual(sent(0))
+
+    listUncountedShifts.mockResolvedValue({ ...candidates(), revision: 2 })
+    await find(w, 'uncounted-shift-add-cancel').trigger('click')
+    await flushPromises()
+    await openAddDialog(w)
+    await confirm(w)
+    expect(sent(2).command_id).not.toBe(sent(0).command_id)
+    expect(sent(2).expected_revision).toBe(2)
+  })
+
+  it('送信中に二度押しても API は1回', async () => {
+    createMonthlyCloseCorrection.mockReturnValue(new Promise(() => {}))
+    const w = await start()
+    const button = find(w, 'uncounted-shift-add-confirm')
+    button.trigger('click')
+    button.trigger('click')
+    await flushPromises()
+    await button.trigger('click')
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[409, 'BUDGET_004'], [400, 'BUDGET_035'], [409, 'BUDGET_034']] as const)(
+    '%i %s は BE の理由をダイアログに出して閉じない', async (status, code) => {
+      createMonthlyCloseCorrection.mockRejectedValue(failure(status, code))
+      const w = await start()
+      await confirm(w)
+      expect(find(w, 'uncounted-add-error').text()).toContain(`理由:${code}`)
+      expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(true)
+    })
+
+  it.each(['BUDGET_025', 'BUDGET_033'])('%s は理由を出してこの締め期間の追加を止める', async (code) => {
+    createMonthlyCloseCorrection.mockRejectedValue(failure(409, code))
+    const w = await start()
+    await confirm(w)
+    expect(find(w, 'uncounted-add-blocked').text()).toContain(`理由:${code}`)
+    expect(find(w, 'uncounted-blocked').text()).toContain(`理由:${code}`)
+    expect(find(w, 'uncounted-shift-add-confirm').attributes('disabled')).toBeDefined()
+    expect(find(w, 'uncounted-shift-add-501-6').attributes('disabled')).toBeDefined()
+  })
+})

@@ -257,3 +257,23 @@ describe('エラーの分類（ステータスとコードの組）', () => {
     expect(classifyCorrectionError(new TypeError('Failed to fetch')).action).toBe('unknown')
   })
 })
+
+describe('validateCorrectionInput: 明細金額の上限（BE は時給×時間を小数2桁 HALF_UP して 9,999,999,999.99 以下）', () => {
+  const current = { status: 'CONFIRMED' as const, hours: 1, hourlyRate: 1 }
+  const check = (hours: string, hourlyRate: string) =>
+    validateCorrectionInput({ hours, hourlyRate, reason: 'r' }, current)
+
+  it('上限ちょうど以下は通し、超えると AMOUNT_TOO_LARGE', () => {
+    expect(check('999.99', '10000100.00').ok).toBe(true)
+    expect(check('100', '99999999.99').ok).toBe(true)
+    expect(check('999.99', '10000100.01')).toEqual({ ok: false, errors: ['AMOUNT_TOO_LARGE'] })
+    expect(check('999.99', '99999999.99')).toEqual({ ok: false, errors: ['AMOUNT_TOO_LARGE'] })
+  })
+
+  it('丸めた後の値で判定する', () => {
+    // 時間 999.994 は 999.99、999.995 は 1000.00（時間の上限超え）
+    expect(check('999.994', '10000100').ok).toBe(true)
+    expect(check('100.004', '99999999.99').ok).toBe(true)
+    expect(check('100.005', '99999999.99')).toEqual({ ok: false, errors: ['AMOUNT_TOO_LARGE'] })
+  })
+})

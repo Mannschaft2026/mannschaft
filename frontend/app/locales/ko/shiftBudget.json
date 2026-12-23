@@ -411,7 +411,18 @@
         "RATE_INVALID": "시급은 0 이상 99999999.99 이하로 입력해 주세요",
         "REASON_REQUIRED": "사유를 입력해 주세요",
         "REASON_TOO_LONG": "사유는 500자 이내로 입력해 주세요",
-        "UNCHANGED": "시간이나 시급을 변경해 주세요"
+        "UNCHANGED": "시간이나 시급을 변경해 주세요",
+        "AMOUNT_TOO_LARGE": "시간×시급 금액은 9,999,999,999.99엔 이하여야 합니다"
+      },
+      "registeredButSuperseded": "등록은 완료되었지만 이후에 다른 정정이 반영되었습니다",
+      "targetGone": "열어 둔 대상이 다른 작업으로 변경되어 조작할 수 없게 되어 창을 닫았습니다.",
+      "latestChanged": "다른 작업으로 이 명세가 변경되었습니다. 최신 내용을 확인해 주세요.",
+      "latestValues": "최신 값: 시간 {hours} / 시급 {rate} / 상태 {status}",
+      "confirmLatest": "최신 내용을 확인했습니다",
+      "lineStatus": {
+        "CONFIRMED": "계상됨",
+        "CANCELLED": "취소됨",
+        "ABSENT": "추가 취소됨"
       }
     }
   }

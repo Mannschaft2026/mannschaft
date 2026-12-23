@@ -15,6 +15,9 @@ const REQUIRED_KEYS = [
     'historyTitle', 'historyEmpty', 'kind.ADD', 'kind.MODIFY', 'kind.CANCEL', 'kind.REVERSAL',
     'hours', 'rate', 'reason', 'content', 'visibilityNote', 'submit', 'success', 'submitError', 'unknownResult',
     'conflictRetry', 'unstable', 'reloadFailed', 'reload',
+    'closeActorKind.MANUAL', 'closeActorKind.BATCH', 'closeActorKind.UNKNOWN', 'actor', 'delta', 'amount',
+    'registeredButSuperseded', 'targetGone', 'latestChanged', 'latestValues', 'confirmLatest',
+    'lineStatus.CONFIRMED', 'lineStatus.CANCELLED', 'lineStatus.ABSENT', 'errors.AMOUNT_TOO_LARGE',
     'errors.HOURS_INVALID', 'errors.RATE_INVALID', 'errors.REASON_REQUIRED', 'errors.REASON_TOO_LONG', 'errors.UNCHANGED',
   ].map(k => `shiftBudget.corrections.${k}`),
   'shiftBudget.uncounted.descriptionViewOnly',
@@ -46,6 +49,11 @@ describe.each(LOCALES)('訂正画面の言語キー (%s)', (locale) => {
     expect(flat['shiftBudget.allocation.correctionMark']).toContain('{amount}')
     expect(flat['shiftBudget.consumption.addedBreakdown']).toContain('{count}')
     expect(flat['shiftBudget.consumption.addedBreakdown']).toContain('{amount}')
+  })
+
+  it('UI-17: ja の訂正画面のキーがすべてそろう', () => {
+    const jaKeys = Object.keys(load('ja')).filter(k => k.startsWith('shiftBudget.corrections.'))
+    expect(jaKeys.filter(k => !flat[k]?.trim())).toEqual([])
   })
 
   if (locale !== 'ja') {

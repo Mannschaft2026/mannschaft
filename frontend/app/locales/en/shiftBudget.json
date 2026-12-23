@@ -411,7 +411,18 @@
         "RATE_INVALID": "The hourly rate must be between 0 and 99999999.99",
         "REASON_REQUIRED": "Enter a reason",
         "REASON_TOO_LONG": "The reason must be 500 characters or fewer",
-        "UNCHANGED": "Change the hours or the hourly rate"
+        "UNCHANGED": "Change the hours or the hourly rate",
+        "AMOUNT_TOO_LARGE": "Hours × hourly rate must not exceed 9,999,999,999.99 yen"
+      },
+      "registeredButSuperseded": "Your correction was registered, but another correction has been made since then",
+      "targetGone": "The item you had open was changed by another action and can no longer be edited, so the dialog was closed.",
+      "latestChanged": "Another action changed this line. Please check the latest values.",
+      "latestValues": "Latest: hours {hours} / hourly rate {rate} / status {status}",
+      "confirmLatest": "I have checked the latest values",
+      "lineStatus": {
+        "CONFIRMED": "Recorded",
+        "CANCELLED": "Cancelled",
+        "ABSENT": "Addition reversed"
       }
     }
   }

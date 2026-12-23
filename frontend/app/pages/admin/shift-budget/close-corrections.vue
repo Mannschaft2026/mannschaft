@@ -8,8 +8,10 @@ import {
   buildCorrectionLines,
   classifyCorrectionError,
   correctionLineKey,
-  createCorrectionCommandTracker,
+  correctionLineState,
+  createCorrectionCommandStore,
   fetchAllCorrections,
+  isSameLineState,
   latestCorrectionByLine,
   selectClosePeriod,
   validateCorrectionInput,
@@ -18,6 +20,7 @@ import type {
   CorrectionClose,
   CorrectionInputError,
   CorrectionLine,
+  CorrectionLineState,
   CorrectionRow,
   OriginalLineSource,
 } from '~/utils/shiftBudgetCorrection'
@@ -59,6 +62,7 @@ const queryMonth = computed(() => {
   if (raw === undefined) return undefined
   return typeof raw === 'string' ? raw : ''
 })
+const MONTH_FORMAT = /^\d{4}-(0[1-9]|1[0-2])$/
 
 interface PeriodData {
   close: CorrectionClose
@@ -80,6 +84,12 @@ const refreshing = ref(false)
 /** 登録後などの再取得に失敗している（表示が古いので操作させない）。 */
 const reloadFailed = ref(false)
 const conflict = ref(false)
+/** 競合で取り直し中。取り直しに成功してから「読み直した」と案内する。 */
+let conflictPending = false
+/** 開いていたダイアログの対象が、他の操作で操作できなくなって閉じた。 */
+const targetGone = ref(false)
+/** 成功応答を受けたが、履歴との照合がまだの訂正。 */
+const unverified: { lineKey: string; correctionId: string }[] = []
 /** 取得の世代。後から始めた取得の応答だけを反映する。 */
 let generation = 0
 
@@ -98,17 +108,18 @@ const formRate = ref('')
 const formReason = ref('')
 const submitting = ref(false)
 const dialogError = ref('')
+/** 利用者が触った欄。触っていない欄だけ、取り直した最新の値に合わせる。 */
+const hoursTouched = ref(false)
+const rateTouched = ref(false)
+/** 利用者が確認済みの対象明細の状態（開いた時点、または「最新の内容を確認しました」の時点）。 */
+const baseline = shallowRef<CorrectionLineState | null>(null)
 /** 開いているダイアログの送信結果が分からない（閉じたら取り直す）。 */
 let resultUnknown = false
 /** ダイアログの開閉の世代。古い送信の応答が今のダイアログを変えないようにする。 */
 let operation = 0
 
-interface PendingCommand {
-  tracker: ReturnType<typeof createCorrectionCommandTracker>
-  sends: number
-}
 /** 対象ごとの送信待ち・結果不明の要求。組織・割当・期間が変わったら捨てる。 */
-const commands = new Map<string, PendingCommand>()
+const commands = createCorrectionCommandStore(() => crypto.randomUUID())
 
 function closeDialogState() {
   ++operation
@@ -116,9 +127,22 @@ function closeDialogState() {
   submitting.value = false
   dialogError.value = ''
   resultUnknown = false
+  baseline.value = null
+}
+
+/** 登録できた訂正を知らせる。履歴を読めていて、後続の訂正が入っていればその旨を案内する。 */
+function announceRegistered(items: CorrectionRow[] | null) {
+  const latest = items ? latestCorrectionByLine(items) : null
+  for (const { lineKey, correctionId } of unverified.splice(0)) {
+    if (latest && latest.get(lineKey)?.id !== correctionId) {
+      notification.warn(t('shiftBudget.corrections.registeredButSuperseded'))
+    }
+    else notification.success(t('shiftBudget.corrections.success'))
+  }
 }
 
 function resetPeriodState() {
+  announceRegistered(null)
   ++generation
   closeDialogState()
   commands.clear()
@@ -127,6 +151,8 @@ function resetPeriodState() {
   refreshing.value = false
   reloadFailed.value = false
   conflict.value = false
+  conflictPending = false
+  targetGone.value = false
   loadError.value = null
 }
 
@@ -190,7 +216,7 @@ async function load() {
   const organization = organizationId.value
   if (!organization) return
   const allocation = allocationId.value
-  if (!allocation) {
+  if (!allocation || (queryMonth.value !== undefined && !MONTH_FORMAT.test(queryMonth.value))) {
     status.value = 'invalid'
     return
   }
@@ -232,13 +258,26 @@ async function refresh() {
     const next = await fetchPeriodData(organization, allocation, periodKey.value)
     if (request !== generation) return
     data.value = next
-    for (const command of commands.values()) command.tracker.discardStale(next.close.revision)
+    commands.discardStale(next.close.revision)
     reloadFailed.value = false
+    if (conflictPending) {
+      conflictPending = false
+      conflict.value = true
+    }
+    announceRegistered(next.items)
   }
   catch (error) {
     if (request !== generation) return
+    announceRegistered(null)
     const info = classifyCorrectionError(error)
-    if (info.action === 'block') blockedMessage.value = info.message ?? t('shiftBudget.corrections.submitError')
+    if (info.action === 'block' || (info.action === 'notClosed' && dialog.value)) {
+      // 開いているダイアログの入力は残し、理由を示して送れなくする
+      blockedMessage.value = info.message ?? t('shiftBudget.corrections.submitError')
+    }
+    else if (info.action === 'notClosed') {
+      resetPeriodState()
+      status.value = 'notClosed'
+    }
     else reloadFailed.value = true
   }
   finally {
@@ -296,6 +335,13 @@ const loadErrorMessage = computed(() => parseApiError(loadError.value).message)
 
 const dialogLine = computed(() => lines.value.find(l => l.key === dialog.value?.lineKey) ?? null)
 
+const latestState = computed(() => (dialog.value && data.value
+  ? correctionLineState(dialog.value.lineKey, lines.value, data.value.items)
+  : null))
+/** 対象明細が確認済みの状態から変わった。最新の内容を確認するまで送れない。 */
+const targetChanged = computed(() => !!baseline.value && !!latestState.value
+  && !isSameLineState(baseline.value, latestState.value))
+
 const validation = computed<{ errors: CorrectionInputError[]; value: { hours: number; hourlyRate: number; reason: string } | null }>(() => {
   if (dialog.value?.mode === 'MODIFY') {
     const line = dialogLine.value
@@ -313,15 +359,34 @@ const validation = computed<{ errors: CorrectionInputError[]; value: { hours: nu
 })
 
 const canSubmit = computed(() => validation.value.value !== null && !submitting.value && !operationsDisabled.value
-  && operable.value)
+  && operable.value && !targetChanged.value)
 
 function openDialog(target: DialogTarget, line: CorrectionLine | null) {
   closeDialogState()
   conflict.value = false
+  conflictPending = false
+  targetGone.value = false
+  hoursTouched.value = false
+  rateTouched.value = false
   formHours.value = line ? String(line.hours) : ''
   formRate.value = line ? String(line.hourlyRate) : ''
   formReason.value = ''
   dialog.value = target
+  baseline.value = latestState.value
+}
+
+function confirmLatest() {
+  baseline.value = latestState.value
+}
+
+function inputHours(value: string | undefined) {
+  formHours.value = value ?? ''
+  hoursTouched.value = true
+}
+
+function inputRate(value: string | undefined) {
+  formRate.value = value ?? ''
+  rateTouched.value = true
 }
 
 const openModify = (line: CorrectionLine) =>
@@ -344,6 +409,21 @@ function dialogTargetRemains(target: DialogTarget): boolean {
   return !!line && !line.periodUnknown && (target.mode === 'MODIFY' || line.status === 'CONFIRMED')
 }
 
+// 理由を問わず取り直すたびに、開いているダイアログを最新の内容に合わせる。送信中は応答が出てから判定する。
+watch([data, submitting], () => {
+  const target = dialog.value
+  if (!target || submitting.value || blockedMessage.value) return
+  if (!dialogTargetRemains(target)) {
+    closeDialogState()
+    targetGone.value = true
+    return
+  }
+  const latest = latestState.value
+  if (!targetChanged.value || !latest || target.mode !== 'MODIFY') return
+  if (!hoursTouched.value) formHours.value = String(latest.hours)
+  if (!rateTouched.value) formRate.value = String(latest.hourlyRate)
+})
+
 async function submit() {
   const target = dialog.value
   const value = validation.value.value
@@ -358,10 +438,7 @@ async function submit() {
   const sameContext = () => organization === organizationId.value && allocation === allocationId.value
     && key === periodKey.value
   const commandKey = `${target.mode}:${target.correctionId ?? target.lineKey}`
-  const command = commands.get(commandKey)
-    ?? { tracker: createCorrectionCommandTracker(() => crypto.randomUUID()), sends: 0 }
-  commands.set(commandKey, command)
-  const send = ++command.sends
+  const command = commands.begin(commandKey)
   const revision = data.value.close.revision
 
   const lineIds = line?.lineKind === 'ADDED'
@@ -371,52 +448,50 @@ async function submit() {
   submitting.value = true
   dialogError.value = ''
   try {
+    let response
     if (target.mode === 'REVERSE') {
-      await api.reverseMonthlyCloseCorrection(organization, allocation, key, target.correctionId!,
-        command.tracker.prepare({ reason: value.reason }, revision))
+      response = await api.reverseMonthlyCloseCorrection(organization, allocation, key, target.correctionId!,
+        command.prepare({ reason: value.reason }, revision))
     }
     else {
       const intent = target.mode === 'MODIFY'
         ? { kind: 'MODIFY' as const, ...lineIds, hours: value.hours, hourly_rate: value.hourlyRate, reason: value.reason }
         : { kind: 'CANCEL' as const, ...lineIds, reason: value.reason }
-      await api.createMonthlyCloseCorrection(organization, allocation, key, command.tracker.prepare(intent, revision))
+      response = await api.createMonthlyCloseCorrection(organization, allocation, key,
+        command.prepare(intent, revision))
     }
-    if (send === command.sends) command.tracker.settle('success')
+    command.settle('success')
     if (!sameContext()) return
-    notification.success(t('shiftBudget.corrections.success'))
     conflict.value = false
     if (sentOperation === operation) closeDialogState()
+    // 再送では BE が保存済みの結果を返すので、取り直した履歴と照合してから知らせる
+    unverified.push({ lineKey: target.lineKey, correctionId: response.id })
     await refresh()
   }
   catch (error) {
     const info = classifyCorrectionError(error)
-    if (send === command.sends) command.tracker.settle(info.action === 'unknown' ? 'unknown' : 'rejected')
+    command.settle(info.action === 'unknown' ? 'unknown' : 'rejected')
     if (!sameContext()) return
-    // 送信元のダイアログを閉じた・開き直した後の応答は、今のダイアログに触れない
-    const current = sentOperation === operation
-    if (info.action === 'unknown') {
-      if (!current) {
-        await refresh()
-        return
-      }
+    // 送信元のダイアログを閉じた・開き直した後の応答は、それ自体では画面を変えず、取り直した結果で判断する
+    if (sentOperation !== operation) {
+      await refresh()
+    }
+    else if (info.action === 'unknown') {
       resultUnknown = true
       dialogError.value = t('shiftBudget.corrections.unknownResult')
     }
     else if (info.action === 'refetch') {
-      if (current) conflict.value = true
+      conflictPending = true
       await refresh()
-      // 取り直しに成功して対象が無くなっていたら閉じる（失敗中は送信を止めて再読込を促す）
-      if (sentOperation === operation && !reloadFailed.value && !dialogTargetRemains(target)) closeDialogState()
     }
     else if (info.action === 'block') {
       blockedMessage.value = info.message ?? t('shiftBudget.corrections.submitError')
-      if (current) closeDialogState()
     }
     else if (info.action === 'notClosed') {
       resetPeriodState()
       status.value = 'notClosed'
     }
-    else if (current) {
+    else {
       dialogError.value = info.message ?? t('shiftBudget.corrections.submitError')
     }
   }
@@ -441,7 +516,7 @@ const dialogTitle = computed(() => {
     </Message>
 
     <template v-else>
-      <label v-if="periodOptions.length > 0" class="flex min-w-0 flex-col gap-1 text-sm">
+      <label v-if="periodOptions.length > 0 && status !== 'invalid'" class="flex min-w-0 flex-col gap-1 text-sm">
         <span>{{ t('shiftBudget.corrections.periodLabel') }}</span>
         <Select
           :model-value="periodKey"
@@ -460,6 +535,9 @@ const dialogTitle = computed(() => {
       </Message>
       <Message v-if="conflict && !dialog" severity="warn" :closable="false" data-testid="close-corrections-conflict">
         {{ t('shiftBudget.corrections.conflictRetry') }}
+      </Message>
+      <Message v-if="targetGone" severity="warn" :closable="false" data-testid="close-corrections-target-gone">
+        {{ t('shiftBudget.corrections.targetGone') }}
       </Message>
       <Message v-if="reloadFailed" severity="error" :closable="false" data-testid="close-corrections-reload-failed">
         <div class="flex flex-wrap items-center gap-3">
@@ -586,14 +664,46 @@ const dialogTitle = computed(() => {
         <p v-if="dialogLine" class="text-sm text-surface-600">
           {{ t('shiftBudget.uncounted.userLabel', { id: dialogLine.userId }) }} / {{ dialogLine.workDate }}
         </p>
+        <Message v-if="targetChanged && latestState && !submitting" severity="warn" :closable="false" data-testid="correction-latest">
+          <div class="flex flex-col items-start gap-2">
+            <span>{{ t('shiftBudget.corrections.latestChanged') }}</span>
+            <span>{{ t('shiftBudget.corrections.latestValues', {
+              hours: latestState.hours ?? '-',
+              rate: latestState.hourlyRate ?? '-',
+              status: t(`shiftBudget.corrections.lineStatus.${latestState.status}`),
+            }) }}</span>
+            <Button
+              data-testid="correction-confirm-latest"
+              :label="t('shiftBudget.corrections.confirmLatest')"
+              size="small"
+              class="min-h-11"
+              @click="confirmLatest"
+            />
+          </div>
+        </Message>
         <template v-if="dialog.mode === 'MODIFY'">
           <label class="flex flex-col gap-1 text-sm">
             <span>{{ t('shiftBudget.corrections.hours') }}</span>
-            <InputText v-model="formHours" data-testid="correction-hours" type="number" min="0.01" max="999.99" step="0.01" />
+            <InputText
+              :model-value="formHours"
+              data-testid="correction-hours"
+              type="number"
+              min="0.01"
+              max="999.99"
+              step="0.01"
+              @update:model-value="inputHours"
+            />
           </label>
           <label class="flex flex-col gap-1 text-sm">
             <span>{{ t('shiftBudget.corrections.rate') }}</span>
-            <InputText v-model="formRate" data-testid="correction-rate" type="number" min="0" step="0.01" />
+            <InputText
+              :model-value="formRate"
+              data-testid="correction-rate"
+              type="number"
+              min="0"
+              step="0.01"
+              @update:model-value="inputRate"
+            />
           </label>
         </template>
         <label class="flex flex-col gap-1 text-sm">
@@ -606,6 +716,22 @@ const dialogTitle = computed(() => {
         </ul>
         <Message v-if="dialogError" severity="error" :closable="false" data-testid="correction-dialog-error">
           {{ dialogError }}
+        </Message>
+        <Message v-if="blockedMessage" severity="error" :closable="false" data-testid="correction-dialog-blocked">
+          {{ blockedMessage }}
+        </Message>
+        <Message v-if="reloadFailed" severity="error" :closable="false" data-testid="correction-dialog-reload-failed">
+          <div class="flex flex-wrap items-center gap-3">
+            <span>{{ t('shiftBudget.corrections.reloadFailed') }}</span>
+            <Button
+              data-testid="correction-dialog-reload"
+              :label="t('shiftBudget.corrections.reload')"
+              :loading="refreshing"
+              size="small"
+              class="min-h-11"
+              @click="refresh"
+            />
+          </div>
         </Message>
       </div>
       <template #footer>
