@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -310,7 +311,9 @@ public class WorkflowRequestService {
      * <ol>
      *   <li>連携元ロック行（UNIQUE(source_type, source_id)）を作成（既存なら同じ行）し FOR UPDATE で握る。
      *       同じ連携元の呼び出しはここで直列化される</li>
-     *   <li>同じ連携元の生存申請（論理削除を除く）を古い順に取り、最古を正とする（2 件以上は既存重複として警告ログ。触らない）</li>
+     *   <li>同じ連携元の生存申請（論理削除を除く）のうち、スコープ・雛形が一致し申請者が無い（システム起票）ものを古い順に取り、
+     *       最古を正とする（2 件以上は既存重複として警告ログ。触らない）。一般の申請作成 API でも連携元を指定できるため、
+     *       他組織や利用者が作った申請は採用しない</li>
      *   <li>無ければ作成と提出を同じ TX で行う（提出で落ちれば作成ごと巻き戻り、下書きを残さない）</li>
      *   <li>正の申請が DRAFT なら提出を再開する</li>
      *   <li>提出済み以降なら何もしない</li>
@@ -333,7 +336,9 @@ public class WorkflowRequestService {
         sourceLockRepository.insertOrTouch(toBytes(UuidV7.generate()), sourceType, sourceId);
         sourceLockRepository.lockBySource(sourceType, sourceId);
 
-        List<WorkflowRequestEntity> live = requestRepository.findBySourceTypeAndSourceIdOrderByIdAsc(sourceType, sourceId);
+        List<WorkflowRequestEntity> live = requestRepository
+                .findBySourceTypeAndSourceIdAndScopeTypeAndScopeIdAndTemplateIdAndRequestedByIsNullOrderByIdAsc(
+                        sourceType, sourceId, scopeType, scopeId, templateId);
         if (live.isEmpty()) {
             WorkflowRequestResponse created = createRequest(scopeType, scopeId, null,
                     new CreateWorkflowRequestRequest(templateId, title, fieldValues, sourceType, sourceId));
@@ -348,6 +353,23 @@ public class WorkflowRequestService {
             return submitRequest(scopeType, scopeId, head.getId());
         }
         return buildRequestResponse(head);
+    }
+
+    /**
+     * 連携元に結び付き済みの申請を読み、下書きなら提出を再開する（システム起動用。認可なし）。
+     * 論理削除されていれば空を返し、作り直さない。
+     *
+     * @return 生きている申請。無ければ空
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<WorkflowRequestResponse> resumeLinkedRequest(String scopeType, Long scopeId, String sourceType,
+                                                                 Long sourceId, Long requestId) {
+        sourceLockRepository.insertOrTouch(toBytes(UuidV7.generate()), sourceType, sourceId);
+        sourceLockRepository.lockBySource(sourceType, sourceId);
+        return requestRepository.findByIdAndScopeTypeAndScopeId(requestId, scopeType, scopeId)
+                .map(request -> request.isSubmittable()
+                        ? submitRequest(scopeType, scopeId, request.getId())
+                        : buildRequestResponse(request));
     }
 
     /** UUID → BINARY(16)（Hibernate が UUID を書くのと同じ並び）。ネイティブ SQL の主キー受け渡し用。 */

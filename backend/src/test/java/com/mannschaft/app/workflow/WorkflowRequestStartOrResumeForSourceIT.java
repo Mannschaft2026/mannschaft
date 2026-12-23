@@ -136,6 +136,74 @@ class WorkflowRequestStartOrResumeForSourceIT extends ShiftBudgetCmp2152RealDbTe
         assertThat(workflowRequestCountForTemplate(templateId)).isZero();
     }
 
+    @Test
+    @DisplayName("別組織の提出済み申請が同じ連携元を持っていても採用せず、自組織の申請を1件作る")
+    void 別組織の申請は採用しない() {
+        Long templateId = seedWorkflowTemplate(false);
+        Long sourceId = nextId();
+        Long foreign = seedRequest(templateId, orgId + 1_000_000L, sourceId, null, true);
+
+        assertCreatedBesides(templateId, sourceId, foreign, "IN_PROGRESS");
+    }
+
+    @Test
+    @DisplayName("同じ組織の利用者が作った下書きは採用せず、提出もしない")
+    void 利用者の下書きは採用しない() {
+        Long templateId = seedWorkflowTemplate(false);
+        Long sourceId = nextId();
+        Long draft = seedRequest(templateId, orgId, sourceId, budgetAdminId, false);
+
+        assertCreatedBesides(templateId, sourceId, draft, "DRAFT");
+    }
+
+    @Test
+    @DisplayName("同じ組織の利用者が作った提出済み申請は採用しない")
+    void 利用者の提出済み申請は採用しない() {
+        Long templateId = seedWorkflowTemplate(false);
+        Long sourceId = nextId();
+        Long submitted = seedRequest(templateId, orgId, sourceId, budgetAdminId, true);
+
+        assertCreatedBesides(templateId, sourceId, submitted, "IN_PROGRESS");
+    }
+
+    @Test
+    @DisplayName("別テンプレートの申請は採用しない")
+    void 別テンプレートの申請は採用しない() {
+        Long templateId = seedWorkflowTemplate(false);
+        Long otherTemplateId = seedWorkflowTemplate(false);
+        Long sourceId = nextId();
+        Long other = seedRequest(otherTemplateId, orgId, sourceId, null, false);
+
+        assertCreatedBesides(templateId, sourceId, other, "DRAFT");
+    }
+
+    private void assertCreatedBesides(Long templateId, Long sourceId, Long existing, String existingStatus) {
+        WorkflowRequestResponse result = startOrResume(templateId, sourceId);
+
+        assertThat(result.getId()).isNotEqualTo(existing);
+        assertThat(result.getStatus()).isEqualTo("IN_PROGRESS");
+        assertThat(liveWorkflowRequestIds(SOURCE_TYPE, sourceId)).containsExactly(existing, result.getId());
+        assertThat(workflowRequestStatus(existing)).as("既存の申請は変えない").isEqualTo(existingStatus);
+        assertThat(workflowRequestStepCount(existing)).isZero();
+    }
+
+    private Long seedRequest(Long templateId, Long scopeId, Long sourceId, Long requestedBy, boolean submitted) {
+        WorkflowRequestEntity entity = WorkflowRequestEntity.builder()
+                .templateId(templateId)
+                .scopeType("ORGANIZATION")
+                .scopeId(scopeId)
+                .title("CMP2152 別口の申請")
+                .requestedBy(requestedBy)
+                .sourceType(SOURCE_TYPE)
+                .sourceId(sourceId)
+                .build();
+        if (submitted) {
+            entity.submit();
+            entity.startProgress();
+        }
+        return workflowRequestRepository.save(entity).getId();
+    }
+
     private WorkflowRequestResponse startOrResume(Long templateId, Long sourceId) {
         return workflowRequestService.startOrResumeForSource(
                 "ORGANIZATION", orgId, templateId, SOURCE_TYPE, sourceId,

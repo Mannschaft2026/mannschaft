@@ -140,6 +140,30 @@ public class ShiftBudgetFailedEventService {
         save(organizationId, eventType, sourceId, payload, errorMessage);
     }
 
+    /**
+     * 業務 TX の中で「起票待ち」の行（PENDING・retry_count 0・診断なし）を保存し、ID を返す。
+     *
+     * <p>コミット後の処理がプロセス停止で実行されなくても、行が残るので再試行バッチが拾える。成功したら
+     * {@link #discardUnstarted} で取り下げ、失敗したら {@link #noteUnstartedFailure} で同じ行に診断を書く。</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Long recordPendingInCurrentTransaction(Long organizationId, ShiftBudgetFailedEventType eventType, Long sourceId,
+                                                  Map<String, Object> payload) {
+        return save(organizationId, eventType, sourceId, payload, null).getId();
+    }
+
+    /** 起票待ちの行を取り下げる。まだ誰も着手していない（PENDING かつ retry_count 0）ときだけ削除する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void discardUnstarted(Long failedEventId) {
+        repository.deleteUnstarted(failedEventId);
+    }
+
+    /** 起票待ちの行に診断を書く。まだ誰も着手していない（PENDING かつ retry_count 0）ときだけ書き、状態は変えない。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void noteUnstartedFailure(Long failedEventId, String errorMessage) {
+        repository.noteUnstartedFailure(failedEventId, truncate(errorMessage));
+    }
+
     /** 勤務枠の台帳確定と同時に相関情報を保存する。相関を保存できない場合は確定を戻す。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordPublicationRateFailureInCurrentTransaction(

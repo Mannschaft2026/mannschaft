@@ -3,6 +3,7 @@ package com.mannschaft.app.shiftbudget;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetRetryBatchJob;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetRetryExecutor;
+import com.mannschaft.app.shiftbudget.service.ThresholdAlertEvaluationService;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
@@ -246,7 +248,133 @@ class ShiftBudgetWorkflowRetryIT extends ShiftBudgetCmp2152RealDbTestBase {
         assertThat(failedEventStatus(batchEvent)).isIn("SUCCEEDED", "PENDING", "RETRYING");
     }
 
+    // ═══════════════════════════ #4559 検分1回目 ═══════════════════════════
+
+    @Autowired private ThresholdAlertEvaluationService thresholdAlertEvaluationService;
+
+    @Test
+    @DisplayName("起動に失敗しても起票待ちは1行だけ残り（PENDING・未着手・診断あり）、バッチが1件起票する")
+    void 起動失敗は起票待ち1行が残る() {
+        Long templateId = seedWorkflowTemplate(true);
+        configureOverLimitWorkflow(templateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+
+        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
+
+        Long alert100 = alertId(allocationId, 100);
+        List<Map<String, Object>> rows = workflowStartRows();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).get("status")).isEqualTo("PENDING");
+        assertThat(((Number) rows.get(0).get("retry_count")).intValue()).isZero();
+        assertThat((String) rows.get(0).get("error_message")).isNotBlank();
+        assertThat(((Number) rows.get(0).get("source_id")).longValue()).isEqualTo(alert100);
+
+        repairWorkflowTemplate(templateId);
+        new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
+
+        assertThat(liveWorkflowRequestIds(ALERT_SOURCE_TYPE, alert100)).hasSize(1);
+        assertThat(alertWorkflowRequestId(alert100)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("起動に成功した通常時は、管理一覧に起票待ちの行を残さない")
+    void 成功時は行を残さない() {
+        Long templateId = seedWorkflowTemplate(false);
+        configureOverLimitWorkflow(templateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+
+        thresholdAlertEvaluationService.evaluateAndTrigger(allocationId);
+
+        assertThat(alertWorkflowRequestId(alertId(allocationId, 100))).isNotNull();
+        assertThat(workflowStartRows()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("別組織の申請が同じ警告を連携元にしていても、自組織の申請を起票して警告へ結び付ける")
+    void 別組織の申請があっても起票する() throws Exception {
+        Long templateId = seedWorkflowTemplate(false);
+        configureOverLimitWorkflow(templateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+        Long alertId = seedAlert(allocationId, 100, "10000");
+        Long foreign = workflowRequestRepository.save(WorkflowRequestEntity.builder()
+                .templateId(templateId).scopeType("ORGANIZATION").scopeId(orgId + 1_000_000L).title("別組織")
+                .sourceType(ALERT_SOURCE_TYPE).sourceId(alertId).build()).getId();
+        Long eventId = seedWorkflowStartEvent(allocationId, alertId, templateId);
+
+        assertThat(manualRetry(eventId)).isEqualTo(200);
+
+        assertThat(alertWorkflowRequestId(alertId)).isNotNull().isNotEqualTo(foreign);
+        assertThat(workflowRequestStatus(foreign)).isEqualTo("DRAFT");
+    }
+
+    @Test
+    @DisplayName("payload の警告が不在（旧実装の巻き戻り）なら閾値を判定し直し、警告と起票を作る")
+    void 警告不在は判定し直す() throws Exception {
+        Long templateId = seedWorkflowTemplate(false);
+        configureOverLimitWorkflow(templateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+        Long missingAlertId = nextId();
+        Long eventId = seedWorkflowStartEvent(allocationId, missingAlertId, templateId);
+
+        assertThat(manualRetry(eventId)).isEqualTo(200);
+
+        assertThat(alertThresholds(allocationId)).containsExactly(80, 100);
+        assertThat(liveWorkflowRequestIds(ALERT_SOURCE_TYPE, alertId(allocationId, 100))).hasSize(1);
+        assertThat(failedEventStatus(eventId)).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    @DisplayName("警告に結び付いた申請が論理削除されていれば、作り直さない")
+    void 削除された申請は作り直さない() throws Exception {
+        Long templateId = seedWorkflowTemplate(false);
+        configureOverLimitWorkflow(templateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+        Long alertId = seedAlert(allocationId, 100, "10000");
+        Long requestId = linkRequest(templateId, alertId);
+        jdbc.update("UPDATE workflow_requests SET deleted_at = ? WHERE id = ?",
+                java.time.LocalDateTime.of(2026, 6, 2, 0, 0), requestId);
+        Long eventId = seedWorkflowStartEvent(allocationId, alertId, templateId);
+
+        assertThat(manualRetry(eventId)).isEqualTo(200);
+
+        assertThat(liveWorkflowRequestIds(ALERT_SOURCE_TYPE, alertId)).isEmpty();
+        assertThat(workflowRequestCountForTemplate(templateId)).isEqualTo(1);
+        assertThat(alertWorkflowRequestId(alertId)).isEqualTo(requestId);
+        assertThat(failedEventStatus(eventId)).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    @DisplayName("警告に結び付いた申請が下書きのまま生きていれば、雛形の設定が変わっていてもその申請の提出を再開する")
+    void 結び付いた下書きは提出を再開する() throws Exception {
+        Long templateId = seedWorkflowTemplate(false);
+        Long newTemplateId = seedWorkflowTemplate(false);
+        configureOverLimitWorkflow(newTemplateId);
+        Long allocationId = seedAllocation("10000", "10000", "0");
+        Long alertId = seedAlert(allocationId, 100, "10000");
+        Long requestId = linkRequest(templateId, alertId);
+        Long eventId = seedWorkflowStartEvent(allocationId, alertId, newTemplateId);
+
+        assertThat(manualRetry(eventId)).isEqualTo(200);
+
+        assertThat(liveWorkflowRequestIds(ALERT_SOURCE_TYPE, alertId)).containsExactly(requestId);
+        assertThat(workflowRequestStatus(requestId)).isEqualTo("IN_PROGRESS");
+        assertThat(failedEventStatus(eventId)).isEqualTo("SUCCEEDED");
+    }
+
     // ───────────── ヘルパー ─────────────
+
+    private Long linkRequest(Long templateId, Long alertId) {
+        Long requestId = workflowRequestRepository.save(WorkflowRequestEntity.builder()
+                .templateId(templateId).scopeType("ORGANIZATION").scopeId(orgId).title("結び付き済み")
+                .sourceType(ALERT_SOURCE_TYPE).sourceId(alertId).build()).getId();
+        jdbc.update("UPDATE budget_threshold_alerts SET workflow_request_id = ? WHERE id = ?", requestId, alertId);
+        return requestId;
+    }
+
+    private List<Map<String, Object>> workflowStartRows() {
+        return jdbc.queryForList("SELECT status, retry_count, error_message, source_id FROM shift_budget_failed_events "
+                + "WHERE organization_id = ? AND event_type = 'WORKFLOW_START'", orgId);
+    }
 
     private Long seedWorkflowStartEvent(Long allocationId, Long alertId, Long templateId) {
         return seedFailedEvent(ShiftBudgetFailedEventType.WORKFLOW_START, alertId,

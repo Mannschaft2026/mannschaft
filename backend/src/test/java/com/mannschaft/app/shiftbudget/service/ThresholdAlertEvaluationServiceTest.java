@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.budget.entity.BudgetConfigEntity;
@@ -248,6 +249,8 @@ class ThresholdAlertEvaluationServiceTest {
                 eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any()))
                 .willReturn(workflowResponse(500L));
 
+        given(alertRepository.linkWorkflowRequestIfUnset(any(), any())).willReturn(1);
+
         service.evaluateAndTrigger(ALLOCATION_ID);
 
         verify(alertRepository, times(3)).saveAndFlush(any());  // 80 + 100 + 120
@@ -382,6 +385,120 @@ class ThresholdAlertEvaluationServiceTest {
             verify(alertRepository, never()).linkWorkflowRequestIfUnset(any(), any());
             // 警告発火そのものは成功しているはず (80 + 100 で 2 件)
             verify(alertRepository, times(2)).saveAndFlush(any(BudgetThresholdAlertEntity.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("起票待ちの永続化と書き戻し（#4559 検分1回目）")
+    class 起票待ち {
+
+        private void 百パーセント到達(Long workflowId) {
+            given(allocationRepository.findById(ALLOCATION_ID)).willReturn(Optional.of(
+                    allocationWith(new BigDecimal("100000"), new BigDecimal("100000"))));
+            given(alertRepository.findByAllocationIdAndThresholdPercent(eq(ALLOCATION_ID), anyInt()))
+                    .willReturn(Optional.empty());
+            given(alertRepository.saveAndFlush(any(BudgetThresholdAlertEntity.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+            given(userRoleRepository.findAdminUserIdsByOrganizationId(ORG_ID)).willReturn(List.of(10L));
+            given(userRoleRepository.findUserIdsByOrganizationIdAndPermissionName(ORG_ID, "BUDGET_ADMIN"))
+                    .willReturn(List.of());
+            given(budgetConfigRepository.findByScopeTypeAndScopeId("ORGANIZATION", ORG_ID))
+                    .willReturn(Optional.of(BudgetConfigEntity.builder()
+                            .scopeType("ORGANIZATION").scopeId(ORG_ID)
+                            .overLimitWorkflowId(workflowId).build()));
+        }
+
+        private void 起票待ちは500() {
+            given(failedEventService.recordPendingInCurrentTransaction(eq(ORG_ID),
+                    eq(ShiftBudgetFailedEventType.WORKFLOW_START), any(), any())).willReturn(500L);
+        }
+
+        @Test
+        @DisplayName("起動の途中で落ちても（Error）、起票待ちは判定 TX で保存済みで、消されない")
+        void 起動中の停止でも起票待ちが残る() {
+            百パーセント到達(77L);
+            起票待ちは500();
+            willThrow(new AssertionError("プロセス停止の代役")).given(workflowRequestService)
+                    .startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), any(), any(), any(), any(), any());
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.evaluateAndTrigger(ALLOCATION_ID))
+                    .isInstanceOf(AssertionError.class);
+
+            verify(failedEventService).recordPendingInCurrentTransaction(eq(ORG_ID),
+                    eq(ShiftBudgetFailedEventType.WORKFLOW_START), any(), any());
+            verify(failedEventService, never()).discardUnstarted(any());
+        }
+
+        @Test
+        @DisplayName("起動に成功したら起票待ちを取り下げる")
+        void 成功したら取り下げる() {
+            百パーセント到達(77L);
+            起票待ちは500();
+            given(workflowRequestService.startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(77L),
+                    eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any())).willReturn(workflowResponse(900L));
+            given(alertRepository.linkWorkflowRequestIfUnset(any(), eq(900L))).willReturn(1);
+
+            service.evaluateAndTrigger(ALLOCATION_ID);
+
+            verify(failedEventService).discardUnstarted(500L);
+        }
+
+        @Test
+        @DisplayName("起動に失敗したら同じ行に診断を書き、新しい行を重ねない")
+        void 失敗は同じ行に診断を書く() {
+            百パーセント到達(77L);
+            起票待ちは500();
+            willThrow(new RuntimeException("template inactive")).given(workflowRequestService)
+                    .startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), any(), any(), any(), any(), any());
+
+            service.evaluateAndTrigger(ALLOCATION_ID);
+
+            verify(failedEventService).noteUnstartedFailure(eq(500L),
+                    org.mockito.ArgumentMatchers.contains("template inactive"));
+            verify(failedEventService, never()).recordFailure(any(), any(), any(), any(), any());
+            verify(failedEventService, never()).discardUnstarted(any());
+        }
+
+        @Test
+        @DisplayName("雛形が未設定なら起票待ちを作らない")
+        void 未設定は作らない() {
+            百パーセント到達(null);
+
+            service.evaluateAndTrigger(ALLOCATION_ID);
+
+            verify(failedEventService, never()).recordPendingInCurrentTransaction(any(), any(), any(), any());
+        }
+
+        private void 保存済み警告への書き戻しが0件(Long reread) {
+            ShiftBudgetAllocationEntity alloc = allocationWith(new BigDecimal("100000"), new BigDecimal("100000"));
+            BudgetThresholdAlertEntity before = BudgetThresholdAlertEntity.builder()
+                    .allocationId(ALLOCATION_ID).thresholdPercent(100).build();
+            BudgetThresholdAlertEntity after = BudgetThresholdAlertEntity.builder()
+                    .allocationId(ALLOCATION_ID).thresholdPercent(100).workflowRequestId(reread).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(before, "id", 5L);
+            given(allocationRepository.findById(ALLOCATION_ID)).willReturn(Optional.of(alloc));
+            given(alertRepository.findById(5L)).willReturn(Optional.of(before), Optional.of(after));
+            given(workflowRequestService.startOrResumeForSource(eq("ORGANIZATION"), eq(ORG_ID), eq(77L),
+                    eq("BUDGET_THRESHOLD_ALERT"), any(), any(), any())).willReturn(workflowResponse(900L));
+            given(alertRepository.linkWorkflowRequestIfUnset(any(), eq(900L))).willReturn(0);
+        }
+
+        @Test
+        @DisplayName("書き戻しが0件で、読み直した申請 ID が別なら失敗にする")
+        void 書き戻しの不一致は失敗() {
+            保存済み警告への書き戻しが0件(901L);
+
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () -> service.startWorkflowForSavedAlert(ALLOCATION_ID, 5L, 77L))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        @DisplayName("書き戻しが0件でも、読み直した申請 ID が同じなら成功")
+        void 書き戻し済みが同じなら成功() {
+            保存済み警告への書き戻しが0件(900L);
+
+            service.startWorkflowForSavedAlert(ALLOCATION_ID, 5L, 77L);
         }
     }
 
