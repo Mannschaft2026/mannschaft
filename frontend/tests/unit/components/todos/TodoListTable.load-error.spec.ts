@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { nextTick } from 'vue'
+import { useNuxtApp } from '#imports'
 import TodoListTable from '~/components/todos/TodoListTable.vue'
 import { useScopeNotFound } from '~/composables/useScopeNotFound'
 
@@ -47,6 +48,7 @@ async function flush() {
 }
 
 async function mountTable(scopeType: 'team' | 'organization') {
+  await useNuxtApp().$i18n.setLocale('ja')
   const wrapper = await mountSuspended(TodoListTable, {
     props: { scopeType, scopeId: 'scope-a', canEdit: true, canDelete: false },
     global: { stubs: { TodoStatusLabelBadge: true, TodoPriorityBadge: true } },
