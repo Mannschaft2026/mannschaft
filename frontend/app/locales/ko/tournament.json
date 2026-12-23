@@ -500,7 +500,8 @@
       "ranking_player": "선수명",
       "ranking_team": "소속 팀",
       "ranking_score": "득점",
-      "ranking_empty": "득점 랭킹을 보려면 이력에서 대회를 선택해 주세요"
+      "ranking_empty": "득점 랭킹을 보려면 이력에서 대회를 선택해 주세요",
+      "record_points": "{count}점"
     }
   },
   "dashboard_widgets": {

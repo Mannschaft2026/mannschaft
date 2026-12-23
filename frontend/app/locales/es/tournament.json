@@ -97,7 +97,7 @@
       "status_declined": "Rechazado",
       "status_cancelled": "Cancelado",
       "target_division": "División de destino",
-      "empty_inbound": "No hay transferencias entrantes",
+      "empty_inbound": "No hay ascensos ni descensos recibidos",
       "empty_candidates": "No hay candidatos",
       "select_tournament": "Seleccionar torneo",
       "confirm_promote": "¿Enviar los equipos seleccionados para ascenso?",
@@ -112,8 +112,8 @@
       "direction": "Dirección",
       "status": "Estado",
       "created_at": "Fecha de envío",
-      "history_title": "Historial de transferencias",
-      "empty_history": "No hay historial de transferencias",
+      "history_title": "Historial de ascensos y descensos",
+      "empty_history": "No hay historial de ascensos y descensos",
       "target_org_id_hint": "(ID de la organización de destino)",
       "message_optional": "Mensaje (opcional)",
       "rank_value": "{rank}.º"
@@ -472,7 +472,7 @@
       "ARCHIVED": "Archivado"
     },
     "team_page": {
-      "title": "Torneos y ligas en los que participa",
+      "title": "Torneos y ligas del equipo",
       "load_failed": "No se pudo cargar el historial de torneos",
       "final_rank": "{rank}.º",
       "tournament_count": "Torneos disputados",
@@ -500,7 +500,8 @@
       "ranking_player": "Jugador",
       "ranking_team": "Equipo",
       "ranking_score": "Anotación",
-      "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores"
+      "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores",
+      "record_points": "{count} pts"
     }
   },
   "dashboard_widgets": {

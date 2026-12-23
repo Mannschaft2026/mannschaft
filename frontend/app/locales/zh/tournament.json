@@ -500,7 +500,8 @@
       "ranking_player": "球员姓名",
       "ranking_team": "所属队伍",
       "ranking_score": "得分",
-      "ranking_empty": "请从参赛记录中选择赛事以查看得分榜"
+      "ranking_empty": "请从参赛记录中选择赛事以查看得分榜",
+      "record_points": "{count}分"
     }
   },
   "dashboard_widgets": {

@@ -169,7 +169,7 @@ onMounted(() => load())
                 <span class="text-green-600">{{ $t('tournament.team_page.record_wins', { count: entry.record?.wins ?? 0 }) }}</span>
                 <span>{{ $t('tournament.team_page.record_draws', { count: entry.record?.draws ?? 0 }) }}</span>
                 <span class="text-red-500">{{ $t('tournament.team_page.record_losses', { count: entry.record?.losses ?? 0 }) }}</span>
-                <span class="ml-auto font-medium">{{ entry.record?.points }}pt</span>
+                <span class="ml-auto font-medium">{{ $t('tournament.team_page.record_points', { count: entry.record?.points ?? 0 }) }}</span>
               </div>
             </component>
             <div

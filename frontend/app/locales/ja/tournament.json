@@ -500,7 +500,8 @@
       "ranking_player": "選手名",
       "ranking_team": "所属チーム",
       "ranking_score": "得点",
-      "ranking_empty": "得点ランキングを表示するには履歴から大会を選択してください"
+      "ranking_empty": "得点ランキングを表示するには履歴から大会を選択してください",
+      "record_points": "{count}pt"
     }
   },
   "dashboard_widgets": {

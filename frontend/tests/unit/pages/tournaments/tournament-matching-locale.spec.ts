@@ -160,7 +160,7 @@ describe.each(locales)('大会・マッチング・リーグ移籍（%s）', (lo
     expect(wrapper.text()).toContain(text(locale, `${p}final_rank`, { rank: 2 }))
     expect(squash(wrapper.html().replace(/<[^>]+>/g, ' '))).toContain(squash([
       text(locale, `${p}record_played`, { count: 11 }), text(locale, `${p}record_wins`, { count: 6 }),
-      text(locale, `${p}record_draws`, { count: 3 }), text(locale, `${p}record_losses`, { count: 2 }), '21pt',
+      text(locale, `${p}record_draws`, { count: 3 }), text(locale, `${p}record_losses`, { count: 2 }), text(locale, `${p}record_points`, { count: 21 }),
     ].join(' ')))
   })
 
