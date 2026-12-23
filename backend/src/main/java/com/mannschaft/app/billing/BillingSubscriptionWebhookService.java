@@ -9,6 +9,7 @@ import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.WebhookIdempotencyService;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.WebhookProcessStatus;
@@ -249,6 +250,31 @@ public class BillingSubscriptionWebhookService {
                             event.customerId(), event.subscriptionId());
             planChangeConfirmationService.confirmFailed(target, "PENDING_UPDATE_EXPIRED");
             return WebhookProcessStatus.PROCESSED;
+        });
+    }
+
+    /** 承認済み新規契約の初回更新を、署名原文と Stripe の完全な請求書から投影する。 */
+    @Transactional
+    public boolean handleApprovedFirstRenewal(String payload, BillingSubscriptionWebhookEventInfo signed, InvoiceView invoice,
+                                               UUID contractId, String subscriptionId, long periodStart, long periodEnd) {
+        if (signed == null || !INVOICE_PAID.equals(signed.type()) || signed.eventId() == null || signed.eventId().isBlank()
+                || contractId == null || subscriptionId == null || subscriptionId.isBlank() || periodEnd <= periodStart
+                || invoice == null || !subscriptionId.equals(invoice.subscriptionRef())
+                || (signed.subscriptionId() != null && !subscriptionId.equals(signed.subscriptionId()))) {
+            throw new StripeWebhookRetryableException("署名済み初回更新と請求書が一致しません");
+        }
+        EventEnvelope envelope = payloadParser.parseEnvelope(payload)
+                .filter(e -> e.createdEpochSec() > 0 && signed.eventId().equals(e.eventId())
+                        && signed.type().equals(e.type()) && signed.livemode() == e.livemode())
+                .orElseThrow(() -> new StripeWebhookRetryableException("署名済み初回更新の通知を確認できません"));
+        BillingInvoiceOwner owner = invoiceProjectionService.resolveBoundOwner(invoice)
+                .filter(o -> contractId.equals(o.contractId()))
+                .orElseThrow(() -> new StripeWebhookRetryableException("初回更新の請求先と契約が一致しません"));
+        return webhookEventGate.run(envelope, payload, invoice.id(), contractId, owner.billingCustomerId(), () -> {
+            invoiceProjectionService.projectApprovedFirstRenewal(invoice, owner, envelope.createdEpochSec());
+            billingContractService.completeApprovedFirstRenewal(contractId, subscriptionId,
+                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodStart), UserZoneLocalDateTimeParser.SERVER_ZONE),
+                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodEnd), UserZoneLocalDateTimeParser.SERVER_ZONE));
         });
     }
 

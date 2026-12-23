@@ -66,9 +66,9 @@ class BillingCheckoutInitialInvoiceTransactionService {
                         || !Objects.equals(line.taxRateBasisPoints(), initial.path("taxRateBasisPoints").intValue())) {
                     throw new StripeWebhookRetryableException("初回 invoice の税明細が承認内容と一致しません");
                 }
-                projection.project(invoice, new BillingInvoiceOwner(customerId, contract.getId(),
+                projection.projectApprovedCheckoutPayment(invoice, new BillingInvoiceOwner(customerId, contract.getId(),
                         customer.getScopeKind(), customer.getScopeId(), customer.getOrganizationId()),
-                        envelope.type(), envelope.createdEpochSec());
+                        envelope.createdEpochSec());
                 activation.activateIfReady(attempt);
             } catch (JsonProcessingException | IllegalArgumentException e) {
                 throw new StripeWebhookRetryableException("初回 invoice の承認内容を復元できません", e);

@@ -2,6 +2,7 @@ package com.mannschaft.app.payment.service;
 
 import com.mannschaft.app.billing.BillingContractOperationRecoveryService;
 import com.mannschaft.app.billing.BillingSubscriptionWebhookService;
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter;
 import com.mannschaft.app.billing.invoice.BillingInvoiceAdjustmentWebhookService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
@@ -37,6 +38,7 @@ public class StripeWebhookService {
     /** F20.1 PR5-A3: 本 PR で扱わないイベントを RECEIVED のまま記録する共通ゲート。 */
     private final BillingWebhookEventGate billingWebhookEventGate;
     private final StripeBillingPayloadParser billingPayloadParser;
+    private final BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
 
     /** F22.1 与信系 platform Webhook の対象イベント種別（payment_intent.* の接頭辞）。 */
     private static final String ESCROW_EVENT_PREFIX = "payment_intent.";
@@ -97,6 +99,10 @@ public class StripeWebhookService {
         // 200 を返して Stripe の再送を止めつつ、PR6 で拾い直せる状態を保つ。
         if (isPr5PendingEvent(event.type())) {
             recordPendingEvent(payload, event.type());
+            return;
+        }
+
+        if (approvedCheckoutWebhooks.handle(event.type(), payload, sigHeader)) {
             return;
         }
 

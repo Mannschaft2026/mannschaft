@@ -49,6 +49,8 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
+    @Mock private com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
+
     private StripeWebhookService service;
 
     @BeforeEach
@@ -56,7 +58,7 @@ class StripeWebhookServiceTest {
         var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamCheckoutVerifier);
         service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
-                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, approvedCheckoutWebhooks);
     }
 
     @Nested
