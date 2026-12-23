@@ -715,27 +715,57 @@ class SharedFileAuxAuthzIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0}]")
     @EnumSource(value = Scope.class, names = {"TEAM", "ORGANIZATION"})
-    @DisplayName("AC-12 最低可視ロール未満の所属者: 管理者限定のファイルに対するタグ一覧・タグ削除・スター付与/解除・コメント更新/削除は 403 COMMON_002 で何も変わらない")
+    @DisplayName("AC-12 最低可視ロール未満の所属者: 管理者限定のファイルに対する付帯操作は、自分のもの・他人のもの・MANAGE_FILES の有無を問わず"
+            + " 403 COMMON_002 で何も変わらない（閲覧認可を先に当てる）")
     void ac12_belowMinVisibleRole(Scope scope) throws Exception {
         World w = world(scope);
         long fileId = file(w);
         jdbc.update("UPDATE shared_files SET min_visible_role = 'ADMINS_AND_ABOVE' WHERE id = ?", fileId);
         long ownTag = tag(fileId, "山田さんのタグ", w.author());
+        long taggersTag = tag(fileId, "鈴木さんのタグ", w.tagger());
         long ownComment = comment(fileId, w.author(), "山田さんのコメント");
+        long taggersComment = comment(fileId, w.tagger(), "鈴木さんのコメント");
+        long filePermission = permission("FILE", fileId);
         star(fileId, w.author());
         String before = snapshot();
 
-        Map<String, MockHttpServletRequestBuilder> ops = new LinkedHashMap<>();
-        ops.put("タグ一覧", get("/api/v1/files/{id}/tags", fileId));
-        ops.put("自分のタグの削除", delete("/api/v1/files/{id}/tags/{tagId}", fileId, ownTag));
-        ops.put("スター付与", post("/api/v1/files/{id}/stars", fileId));
-        ops.put("自分のスターの解除", delete("/api/v1/files/{id}/stars", fileId));
-        ops.put("自分のコメントの更新", json(patch("/api/v1/files/{id}/comments/{cid}", fileId, ownComment), commentBody("書き換え")));
-        ops.put("自分のコメントの削除", delete("/api/v1/files/{id}/comments/{cid}", fileId, ownComment));
+        Long yamadaRole = w.author();
+        Long suzukiRole = w.tagger();
+        List<Object[]> ops = new ArrayList<>();
+        // 権限の無い所属者（山田さん）: 自分のもの
+        ops.add(new Object[] {"山田さん: タグ一覧", yamadaRole, get("/api/v1/files/{id}/tags", fileId)});
+        ops.add(new Object[] {"山田さん: 自分のタグの削除", yamadaRole, delete("/api/v1/files/{id}/tags/{tagId}", fileId, ownTag)});
+        ops.add(new Object[] {"山田さん: スター付与", yamadaRole, post("/api/v1/files/{id}/stars", fileId)});
+        ops.add(new Object[] {"山田さん: 自分のスターの解除", yamadaRole, delete("/api/v1/files/{id}/stars", fileId)});
+        ops.add(new Object[] {"山田さん: 自分のコメントの更新", yamadaRole,
+                json(patch("/api/v1/files/{id}/comments/{cid}", fileId, ownComment), commentBody("書き換え"))});
+        ops.add(new Object[] {"山田さん: 自分のコメントの削除", yamadaRole,
+                delete("/api/v1/files/{id}/comments/{cid}", fileId, ownComment)});
+        // 権限の無い所属者（山田さん）: 他人のもの（015 ではなく 403。閲覧認可が先）
+        ops.add(new Object[] {"山田さん: 他人のタグの削除", yamadaRole,
+                delete("/api/v1/files/{id}/tags/{tagId}", fileId, taggersTag)});
+        ops.add(new Object[] {"山田さん: 他人のコメントの更新", yamadaRole,
+                json(patch("/api/v1/files/{id}/comments/{cid}", fileId, taggersComment), commentBody("書き換え"))});
+        ops.add(new Object[] {"山田さん: 他人のコメントの削除", yamadaRole,
+                delete("/api/v1/files/{id}/comments/{cid}", fileId, taggersComment)});
+        // MANAGE_FILES を持つ MEMBER（鈴木さん）: 書き込める人でも最低可視ロールに届かなければ 403
+        ops.add(new Object[] {"鈴木さん: タグ付与", suzukiRole,
+                json(post("/api/v1/files/{id}/tags", fileId), tagBody("付けられないタグ"))});
+        ops.add(new Object[] {"鈴木さん: 自分のタグの削除", suzukiRole,
+                delete("/api/v1/files/{id}/tags/{tagId}", fileId, taggersTag)});
+        ops.add(new Object[] {"鈴木さん: 他人のタグの削除", suzukiRole, delete("/api/v1/files/{id}/tags/{tagId}", fileId, ownTag)});
+        ops.add(new Object[] {"鈴木さん: 他人のコメントの削除", suzukiRole,
+                delete("/api/v1/files/{id}/comments/{cid}", fileId, ownComment)});
+        ops.add(new Object[] {"鈴木さん: 権限一覧（FILE）", suzukiRole, listPermissions("FILE", fileId)});
+        ops.add(new Object[] {"鈴木さん: 権限付与（FILE）", suzukiRole,
+                json(post("/api/v1/file-permissions"), permissionBody("FILE", fileId, "READ", "USER", sato))});
+        ops.add(new Object[] {"鈴木さん: 権限削除（FILE）", suzukiRole, delete("/api/v1/file-permissions/{id}", filePermission)});
 
         SoftAssertions soft = new SoftAssertions();
-        ops.forEach((name, request) -> soft.assertThat(outcomeQuietly(request, w.author())).as(name)
-                .isEqualTo(BELOW_MIN_VISIBLE_ROLE));
+        for (Object[] op : ops) {
+            soft.assertThat(outcomeQuietly((MockHttpServletRequestBuilder) op[2], (Long) op[1])).as((String) op[0])
+                    .isEqualTo(BELOW_MIN_VISIBLE_ROLE);
+        }
         soft.assertThat(snapshot()).as("最低可視ロール未満では何も変わらない").isEqualTo(before);
         soft.assertAll();
     }
