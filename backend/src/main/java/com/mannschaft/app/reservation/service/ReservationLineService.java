@@ -38,6 +38,8 @@ public class ReservationLineService {
     private final java.time.Clock clock;
     /** 予約閲覧の view ゲート（会員 or 公開）。予約作成・グリッドと同一述語（§6 単一述語）。 */
     private final ReservationViewAccessGuard viewAccessGuard;
+    /** 既定の担当スタッフの検証（CMP-261216-1048。判定はカルテ・施術記録と同じ）。 */
+    private final ReservationStaffValidator staffValidator;
 
     /**
      * 1 チームあたりの予約ライン上限（F03.4.2 §3.4 で 5→20 へ拡張）。
@@ -101,6 +103,8 @@ public class ReservationLineService {
         }
         // display_order を明示指定した場合は 1〜5 の範囲を検証（省略時は既定 1 で範囲内）。
         validateDisplayOrder(request.getDisplayOrder());
+        // CMP-261216-1048: 既定の担当スタッフは担当者になれる人だけ（上限・表示順の検証の後。null は担当なし）
+        staffValidator.requireAssignable(teamId, request.getDefaultStaffUserId());
 
         ReservationLineEntity entity = ReservationLineEntity.builder()
                 .teamId(teamId)
@@ -127,6 +131,13 @@ public class ReservationLineService {
     public ReservationLineResponse updateLine(Long teamId, Long lineId, UpdateReservationLineRequest request) {
         ReservationLineEntity entity = findLineOrThrow(teamId, lineId);
 
+        // 検証を先に済ませ、通ってから行を変える（CMP-261216-1048。判定の順: 404 → 表示順 025 → 担当 057）。
+        if (request.getDisplayOrder() != null) {
+            validateDisplayOrder(request.getDisplayOrder());
+        }
+        // 既定の担当スタッフ: null = 据え置き。指定があれば、変えていなくても毎回検証する。
+        staffValidator.requireAssignable(teamId, request.getDefaultStaffUserId());
+
         if (request.getName() != null) {
             entity.changeName(request.getName());
         }
@@ -134,7 +145,6 @@ public class ReservationLineService {
             entity.changeDescription(request.getDescription());
         }
         if (request.getDisplayOrder() != null) {
-            validateDisplayOrder(request.getDisplayOrder());
             entity.changeDisplayOrder(request.getDisplayOrder());
         }
         if (request.getIsActive() != null) {

@@ -1,3 +1,4 @@
+import { useNuxtApp } from '#imports'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
@@ -13,6 +14,8 @@ applyDatePickerManualInputFix(DatePicker)
 
 describe('CMP-260910-1557 訪問日時と次回推奨日', () => {
   it('途中の訪問日時と無効な任意日を拒否し、修正後に入力どおり登録する', async () => {
+    // 入力例とボタン名を日本語で探すため、表示言語を固定する
+    await useNuxtApp().$i18n.setLocale('ja')
     createVisit.mockResolvedValue({})
     const wrapper = await mountSuspended(MonitoringVisitForm)
     try {

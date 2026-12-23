@@ -1,0 +1,458 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261222-1602",
+  "scope": "app",
+  "implementation": {
+    "pr": 6185,
+    "sha": "33aecf9da2a5fe46764ae9efc337b6fecd484f56"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "タグ一覧: 中身を見られない者（非所属者・他チームの部長・チームロールの無い SYSTEM_ADMIN・他人の個人フォルダ）は存在しない fileId と status・code・message まで同一の 404 FILE_SHARING_002、所属者は 200",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac01_listTags（TEAM・ORGANIZATION・PERSONAL）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 タグ一覧（3 スコープ）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "タグ付与: 見られない者は 404 FILE_SHARING_002（不在と同一）、MANAGE_FILES の無い MEMBER・サポーターは 400 FILE_SHARING_015、ADMIN・DEPUTY_ADMIN・MANAGE_FILES を持つ MEMBER・個人フォルダの持ち主は 201。拒否時に DB 不変",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac02_addTag",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 タグ付与",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "タグ削除: 見られない者は 404 002、権限の無い所属者が他人のタグを消すと 400 015、付けた本人・管理者は 204、別ファイルの tagId は存在しない tagId と同一の 404 FILE_SHARING_008",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac03_removeTag",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 タグ削除（本人・管理者・別ファイルの tagId・1602 より前のタグ）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "スター付与／解除: 見られない者は 404 002（不在と同一）、閲覧できる人は 201／204 で他人のスター行は不変、ゴミ箱のファイルは 404 002",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac04_stars",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 スター付与・解除・ゴミ箱のファイル",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "コメント編集: 見られない者は 404 002、作者本人は 200、作者以外（部長・副部長・鈴木さん・サポーター）は 400 015 で DB 不変、別ファイルの commentId・論理削除済みは 404 FILE_SHARING_006（不在と同一）",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac05_updateComment",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 コメント編集",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "コメント削除: 作者・管理者（ADMIN・DEPUTY_ADMIN・MANAGE_FILES）は 204、作者以外の権限の無い所属者は 400 015、見られない者は 404 002、作者退会（user_id NULL）は管理者だけ 204",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac06_deleteComment",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 コメント削除（作者退会を含む）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "ファイル権限の一覧（FILE／FOLDER）: 見られない者は存在しない targetId と同一の 404 002／001、権限の無い所属者は 400 015、管理者は 200",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac07_listPermissions",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限一覧 FILE・FOLDER",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8a",
+      "description": "ファイル権限の付与（正常）: 管理者は 201 で行が 1 つでき、内容が要求と一致する",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac08a_createPermission",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限付与の行の中身",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8b",
+      "description": "ファイル権限の付与（拒否）: AC-7 と同じ応答で行はできない",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac08b_createPermissionRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限付与 FILE・FOLDER の拒否",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8c",
+      "description": "ファイル権限の付与: targetType 不正（null・空・空白・\"FOO\"・小文字）と targetId 欠落は 400 で行はできない",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac08c_createPermissionInvalidTarget",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限付与の入力不正",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "ファイル権限の削除: 見られない者は実在の permissionId でも存在しない ID と同一の 404 FILE_SHARING_004、権限の無い所属者は 400 015、管理者は 204",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac09_deletePermission",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限削除",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "対象の 10 操作は未認証で 401",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac10_unauthenticated",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 最低可視ロール・未ログイン（未ログイン 10 操作）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "大会スコープ（TOURNAMENT／TOURNAMENT_DIVISION）の付帯操作の挙動が変わらない",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac9_*",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "FileSharingAuthzScopeContractIT §5 RemoveStar",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FileSharingAuthzScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果2 大会スコープ",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "最低可視ロール未満の所属者（MANAGE_FILES を持つ人を含む）は付帯操作が 403 COMMON_002 で DB 不変",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac12_belowMinVisibleRole",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 最低可視ロール",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13a",
+      "description": "性能: タグ一覧の認可の SQL 数がタグ 0・1・50 件で同じ",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac13a_listTagsQueryCount",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13b",
+      "description": "性能: 権限一覧 FILE の認可の SQL 数が権限 0・1・50 件で同じ",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac13b_listFilePermissionsQueryCount",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13c",
+      "description": "性能: 権限一覧 FOLDER の認可の SQL 数が権限 0・1・50 件で同じ",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac13c_listFolderPermissionsQueryCount",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "ArchUnit（archUnitTest・archUnitFreezeStoreIntegrityTest・archTest）が緑で、番人 D-3T の新しいキーが 0",
+      "tests": [
+        {
+          "name": "ArchUnitFreezeStoreIntegrityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegrityTest.java"
+        },
+        {
+          "name": "PR #6185 本文の試験結果（archUnitTest 40 件・archTest 699 件・凍結ストアの追加 0 行）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6185"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "F05.5 と docs/security/01_authorization_baseline.md を更新する",
+      "tests": [
+        {
+          "name": "F05.5 付帯機能の認可表・API 表",
+          "evidence": "docs/features/F05.5_file_sharing.md"
+        },
+        {
+          "name": "認可基盤の記述",
+          "evidence": "docs/security/01_authorization_baseline.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "タグ 0 件の一覧は 200 []",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac16_emptyTags",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 タグ一覧（0 件）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "権限 0 件の一覧（FILE・FOLDER）は 200 []",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac17_emptyPermissions",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限一覧（0 件）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "自分のスターが無い解除は 404 FILE_SHARING_005 で行不変",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac18_removeAbsentOwnStar",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 スター解除（自分のスターが無い）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "スターの再付与は 409 FILE_SHARING_009",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac19_starTwice",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 スター再付与",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "同名タグの再付与は 409 FILE_SHARING_010",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac20_tagTwice",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 同名タグの再付与",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "タグ名 50 文字は可、51 文字・空白のみは 400",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac21_tagNameLength",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 タグ名の境界",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "コメント更新の本文は 2,000 字ちょうどが可、2,001 字は 400（既存契約の維持）",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac22_commentBodyLength",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 コメント本文の境界",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "permissionType 等の enum 変換失敗は 400 で行不変",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac23_invalidPermissionEnums",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限付与の入力不正（permissionType=\"read\"）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-24",
+      "description": "コメント削除は deleted_at が入り物理削除されない。更新は本文・updated_at が DB で変わる",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac24_commentPersistence",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 コメントの DB 直読み",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-25",
+      "description": "在籍行を持たず user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者（TEAM・ORGANIZATION）が、タグ付与・削除、コメント削除、権限の一覧・付与・削除、スター付与・解除をできる",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac25_roleOnlyAdmins",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 user_roles だけの管理者（18 件）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-26",
+      "description": "小文字の target_type の既存行: 管理者は 204、権限の無い所属者は 400 015、見られない者は不在と同一の 404 FILE_SHARING_004",
+      "tests": [
+        {
+          "name": "SharedFileAuxAuthzIT ac26_legacyLowercaseTargetType",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "実機 結果1 権限削除（小文字の既存行）",
+          "evidence": "docs/evidence/CMP-261222-1602-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51227433902
+    },
+    {
+      "runId": 51227433874
+    },
+    {
+      "runId": 51227433893
+    },
+    {
+      "runId": 51227433916
+    },
+    {
+      "runId": 51227433866
+    },
+    {
+      "runId": 51227433885
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6185"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1602-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1602-exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -5,7 +5,6 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.role.dto.PermissionGroupRequest;
 import com.mannschaft.app.role.dto.PermissionGroupResponse;
-import com.mannschaft.app.role.dto.UserPermissionGroupAssignRequest;
 import com.mannschaft.app.role.service.PermissionGroupService;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -123,8 +122,10 @@ public class AdminPermissionGroupController {
      * 権限グループにメンバーを割り当てる。
      */
     @PatchMapping("/{id}/assign/{userId}")
-    @Operation(summary = "権限グループメンバー割当")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "割当成功")
+    @Operation(summary = "権限グループメンバー割当",
+            description = "指定したグループを 1 件だけ追加する（ほかの割当は変えない）。割当済みなら何もしない（200）。"
+                    + "他スコープ・存在しないグループは 404 ROLE_006。範囲外機能の閉鎖中に範囲外の権限を含むグループを新しく付けると 403 FEATURE_GATE_001。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "割当成功（割当済みを含む）")
     public ResponseEntity<ApiResponse<Void>> assignMember(
             @PathVariable Long id,
             @PathVariable Long userId,
@@ -135,8 +136,8 @@ public class AdminPermissionGroupController {
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
         accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
-        var request = new UserPermissionGroupAssignRequest(List.of(id));
-        permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);
+        // A4-7 T3a（AC-18）: 単件の差分操作。全件置換（List.of(id)）はほかの割当を消していた。
+        permissionGroupService.addUserPermissionGroup(id, userId, scopeId, scopeType, currentUserId);
         return ResponseEntity.ok(ApiResponse.of(null));
     }
 
@@ -144,8 +145,10 @@ public class AdminPermissionGroupController {
      * 権限グループからメンバーを解除する。
      */
     @PatchMapping("/{id}/unassign/{userId}")
-    @Operation(summary = "権限グループメンバー解除")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "解除成功")
+    @Operation(summary = "権限グループメンバー解除",
+            description = "指定したグループの割当だけを外す（ほかの割当は変えない）。割り当てていなければ何もしない（200）。"
+                    + "他スコープ・存在しないグループは 404 ROLE_006。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "解除成功（未割当を含む）")
     public ResponseEntity<ApiResponse<Void>> unassignMember(
             @PathVariable Long id,
             @PathVariable Long userId,
@@ -156,9 +159,8 @@ public class AdminPermissionGroupController {
         // 追込: 認可の前に scopeType を検証（不正値の未処理 500 → 400）。
         AdminScopeTypeValidator.requireSupportedScopeType(scopeType);
         accessControlService.checkAdminOrAbove(currentUserId, scopeId, scopeType);
-        // 空リストで割当を解除（既存の割当を全削除して空に）
-        var request = new UserPermissionGroupAssignRequest(List.of());
-        permissionGroupService.assignUserPermissionGroups(userId, scopeId, scopeType, request, currentUserId);
+        // A4-7 T3a（AC-18）: 指定したグループだけを外す差分操作。従来は id を使わず全割当を消していた。
+        permissionGroupService.removeUserPermissionGroup(id, userId, scopeId, scopeType, currentUserId);
         return ResponseEntity.ok(ApiResponse.of(null));
     }
 }

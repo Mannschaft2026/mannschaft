@@ -1108,3 +1108,11 @@ CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マ�
 | D-3（f14374b1） | `UserBlockService.<init>` | auth（1）・chat（1）・contact（2） | 4 |
 
 付け替えは PR の検分でオーナーの裁可を得ること。裁可が無い場合は差し戻し、コンストラクタを変えない代替設計を軍議に諮る（監査済み例外の鍵が `FollowService.follow`・`UserBlockService.block` なので、両入口が直接ロック・ブロック判定へ届く必要がある）。D-1・D-1 API 境界・D-3T・UUID・`stored.rules` は変更していない。
+
+## 2026-12-18 CMP-261217-2355 陣 A4-7 T3a 管理用の権限グループ単件割当・解除の監査済み例外 2 件（オーナー裁可済み（2026-12-22））
+
+管理用の単件割当・解除（`PATCH /api/v1/admin/permission-groups/{id}/assign|unassign/{userId}`）は、全件置換 `PermissionGroupService.assignUserPermissionGroups`（D-3T の凍結済み負債）に `List.of(id)`／`List.of()` を渡しており、ほかの割当が消えていた。変わる行だけを書く差分操作にするため、入口 `addUserPermissionGroup`・`removeUserPermissionGroup` を新設した。両入口は全件置換と同じ取引の型で、users 行のロック・在籍の読み取り・課金権限の監査だけが越境する。凍結ストアには足さず（新規行 0）、D-3T の監査済み例外 `AUDITED_CROSS_DOMAIN_TRANSACTIONS` に Repository 単位で 2 件を加えた。
+
+- `PermissionGroupService.addUserPermissionGroup(Long, Long, Long, String, Long)`・`removeUserPermissionGroup(同)` → `auth.repository.UserRepository`（`UserRowLockService#lockAll`。一意制約の無い割当の重複防止と退会との直列化）・`membership.repository.MembershipRepository`（`AccessControlService` による在籍・実効ロールの読み取り）・`auth.repository.AuditLogRepository`（`BillingPermissionGroupGuard` の拒否・成功の監査）
+
+書き込みは自ドメインの `user_permission_groups` だけ。到達先の集合は `PermissionGroupSingleAssignmentAuditedTxTest` が完全一致で固定し、全件置換の入口を免除していないことも確かめる。D-1・D-3・D-5・UUID・`stored.rules` と凍結ストアは変更していない。監査済み例外の追加は、到達先を 3 Repository に限ることを条件にオーナー裁可済み（2026-12-22）。
