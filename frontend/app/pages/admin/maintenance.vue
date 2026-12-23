@@ -150,7 +150,9 @@ onMounted(load)
       </template>
       <Column field="title" :header="$t('admin_platform.maintenance.field_title')" />
       <Column field="mode" :header="$t('admin_platform.maintenance.field_mode')" style="width: 170px">
-        <template #body="{ data }">{{ modeLabel(data.mode) }}</template>
+        <template #body="{ data }">
+          <span class="whitespace-nowrap">{{ modeLabel(data.mode) }}</span>
+        </template>
       </Column>
       <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">

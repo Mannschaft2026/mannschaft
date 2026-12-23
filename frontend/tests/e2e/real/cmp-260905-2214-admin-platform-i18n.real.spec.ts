@@ -49,8 +49,10 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       const f = m.feature_flags!
       await open(page, '/admin/feature-flags', lang)
       await expect(page.getByRole('heading', { name: f.title!, exact: true })).toBeVisible({ timeout: 60_000 })
-      await expectTranslated(page, 'main', lang)
+      // 一覧が出る前に見ると、除くはずの登録された説明（日本語）が検査に混ざるため、行を待つ
       const flagRow = page.locator('main tbody tr', { hasText: FLAG })
+      await expect(flagRow).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
       const wasOn = await flagRow.getByRole('switch').isChecked()
       undo.set('flag', async () => [
         await page.request.put(`${API}/feature-flags/${FLAG}`, { data: { isEnabled: wasOn } }),
@@ -67,8 +69,9 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       const mo = m.modules!
       await open(page, '/admin/modules', lang)
       await expect(page.getByRole('heading', { name: mo.title!, exact: true })).toBeVisible({ timeout: 60_000 })
+      const moduleRow = page.locator('main tbody tr', { has: page.getByRole('switch') }).first()
+      await expect(moduleRow).toBeVisible({ timeout: 60_000 })
       await expectTranslated(page, 'main', lang)
-      const moduleRow = page.locator('main tbody tr').first()
       const [paid, active] = [moduleRow.getByRole('switch').nth(0), moduleRow.getByRole('switch').nth(1)]
       const wasPaid = await paid.isChecked()
       const wasActive = await active.isChecked()
