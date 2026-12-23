@@ -1,0 +1,65 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import { ref } from 'vue'
+import TeamTransfersPage from '~/pages/teams/[slug]/league-transfers.vue'
+
+/** チームの移籍履歴: 取得失敗を「履歴なし」と区別する。 */
+const getTeamTransfers = vi.hoisted(() => vi.fn())
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+const markIfDenied = vi.hoisted(() => vi.fn())
+
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' } }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useNotification', () => () => notify)
+mockNuxtImport('useTeamAccessGate', () => () => ({
+  state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn(),
+}))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied }))
+vi.mock('~/composables/tournament/useTeamLeagueTransfer', () => ({ useTeamLeagueTransfer: () => ({ getTeamTransfers }) }))
+
+const errorState = '[data-testid="league-transfer-history-error-state"]'
+
+async function mountPage() {
+  const wrapper = await mountSuspended(TeamTransfersPage)
+  await flushPromises()
+  return wrapper
+}
+
+describe('pages/teams/[slug]/league-transfers.vue', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    markIfDenied.mockReturnValue(false)
+    getTeamTransfers.mockResolvedValue({ data: [] })
+  })
+
+  it('取得失敗はエラー状態と失敗の文言を出し、「履歴なし」を出さない', async () => {
+    getTeamTransfers.mockRejectedValue(new Error('x'))
+    const w = await mountPage()
+
+    expect(w.find(errorState).exists()).toBe(true)
+    expect(w.text()).not.toContain('移籍履歴がありません')
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.history_load_error')
+  })
+
+  it('再試行で取得し直す', async () => {
+    getTeamTransfers.mockRejectedValueOnce(new Error('x'))
+    const w = await mountPage()
+    await w.find('[data-testid="league-transfer-history-error-state-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(getTeamTransfers).toHaveBeenCalledTimes(2)
+    expect(w.find(errorState).exists()).toBe(false)
+    expect(w.text()).toContain('移籍履歴がありません')
+  })
+
+  it('403/404 は従来どおり「見つかりません」へ流し、通知もエラー状態も出さない', async () => {
+    markIfDenied.mockReturnValue(true)
+    getTeamTransfers.mockRejectedValue(new Error('x'))
+    const w = await mountPage()
+
+    expect(markIfDenied).toHaveBeenCalled()
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find(errorState).exists()).toBe(false)
+  })
+})
