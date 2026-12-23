@@ -16,6 +16,7 @@ vi.mock('~/composables/useTodoApi', () => ({
 }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => notification }))
 vi.mock('~/composables/useScopeNotFound', () => ({ useScopeNotFound: () => ({ markIfDenied: () => false }) }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ userTimezone: ref('UTC') }) }))
 

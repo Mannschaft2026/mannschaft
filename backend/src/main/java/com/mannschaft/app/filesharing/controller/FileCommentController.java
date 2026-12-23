@@ -5,6 +5,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.filesharing.dto.CommentResponse;
 import com.mannschaft.app.filesharing.dto.CreateCommentRequest;
 import com.mannschaft.app.filesharing.dto.UpdateCommentRequest;
+import com.mannschaft.app.filesharing.service.SharedFileAuxAuthorizer;
 import com.mannschaft.app.filesharing.service.SharedFileCommentService;
 import com.mannschaft.app.filesharing.service.SharedFileReadAuthorizer;
 import io.swagger.v3.oas.annotations.Operation;
@@ -38,6 +39,8 @@ public class FileCommentController {
     private final SharedFileCommentService commentService;
     /** ファイル閲覧認可（Controller 前段・tx なし。CMP-261124-0159 PR-D1）。 */
     private final SharedFileReadAuthorizer readAuthorizer;
+    /** 付帯機能の認可（Controller 前段・tx なし。CMP-261222-1602）。 */
+    private final SharedFileAuxAuthorizer auxAuthorizer;
 
 
     /**
@@ -77,7 +80,8 @@ public class FileCommentController {
             @PathVariable Long fileId,
             @PathVariable Long commentId,
             @Valid @RequestBody UpdateCommentRequest request) {
-        CommentResponse response = commentService.updateComment(commentId, request);
+        auxAuthorizer.authorizeCommentUpdate(fileId, commentId, SecurityUtils.getCurrentUserId());
+        CommentResponse response = commentService.updateComment(fileId, commentId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -90,7 +94,8 @@ public class FileCommentController {
     public ResponseEntity<Void> deleteComment(
             @PathVariable Long fileId,
             @PathVariable Long commentId) {
-        commentService.deleteComment(commentId);
+        auxAuthorizer.authorizeCommentDelete(fileId, commentId, SecurityUtils.getCurrentUserId());
+        commentService.deleteComment(fileId, commentId);
         return ResponseEntity.noContent().build();
     }
 }
