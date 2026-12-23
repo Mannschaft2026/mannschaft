@@ -7,10 +7,12 @@
  * 丸められ、検証を素通りして「時給 1 円」が保存されてしまう（実機で再現した欠陥）。
  * 上限の `max` も置かない。入力値はそのまま保持し、画面側で弾いて理由をここに表示する。
  *
- * <h2>打鍵中の値は欄の中だけで持つ【重要】（CMP-261223-1612）</h2>
+ * <h2>打鍵中の再描画では欄の文字列を保つ【重要】（CMP-261223-1612）</h2>
  * 内側の InputText は `value` に最後に確定した値を持つため、打鍵中に再描画が起きると
  * （案内の解除で `invalid` や `aria-describedby` が変わる）打った内容が確定値へ巻き戻る。
- * 打鍵ごとに `draft` を追随させて防ぐ。親の v-model は従来どおり確定時にだけ更新する。
+ * 打鍵の値を `v-model` へ流して追随させる方法は、数値にならない途中の「-」が消えて
+ * 負数が正の金額に化けるので採らない。再描画の前後で欄の文字列とカーソルをそのまま保つ。
+ * 親が値を差し替えた再描画では保たない。
  *
  * <h2>欄を離れた時点の検証は commit で行う【重要】</h2>
  * PrimeVue は `blur` を emit した後に `v-model` を更新するため、`blur` で読む値は古い。
@@ -56,20 +58,26 @@ const emit = defineEmits<{
   'clear-error': []
 }>()
 
-/** InputNumber に渡す値。打鍵中は欄の内容、それ以外は親の値と同じ。 */
-const draft = ref(props.modelValue)
-watch(() => props.modelValue, (value) => {
-  draft.value = value
+const root = ref<HTMLElement>()
+let renderedValue = props.modelValue
+let typed: { text: string; start: number | null; end: number | null } | null = null
+
+onBeforeUpdate(() => {
+  const input = root.value?.querySelector('input')
+  const replaced = props.modelValue !== renderedValue
+  renderedValue = props.modelValue
+  typed = !input || replaced ? null : { text: input.value, start: input.selectionStart, end: input.selectionEnd }
 })
 
-function onInput(event: { value: string | number | undefined }) {
-  // PrimeVue の型は string を含むが、実際に届くのは解析済みの数値か null（空欄）
-  draft.value = typeof event.value === 'number' ? event.value : null
-  emit('clear-error')
-}
+onUpdated(() => {
+  const input = root.value?.querySelector('input')
+  if (!input || !typed || input.value === typed.text) return
+  input.value = typed.text
+  // フォーカスが無い欄のカーソルは動かさない
+  if (input === document.activeElement) input.setSelectionRange(typed.start, typed.end)
+})
 
 function onModelUpdate(value: number | null) {
-  draft.value = value
   emit('update:modelValue', value)
   emit('commit', value)
 }
@@ -97,10 +105,10 @@ function onClick(event: MouseEvent) {
 
 <template>
   <!-- クリックは内側の input から上がってくるものを受ける（PrimeVue のカーソル移動より後に走る） -->
-  <div class="flex flex-col gap-2" @mousedown="onPointerDown" @click="onClick">
+  <div ref="root" class="flex flex-col gap-2" @mousedown="onPointerDown" @click="onClick">
     <InputNumber
       id="hourly-rate-input"
-      :model-value="draft"
+      :model-value="modelValue"
       mode="currency"
       currency="JPY"
       locale="ja-JP"
@@ -109,7 +117,7 @@ function onClick(event: MouseEvent) {
       :pt="{ pcInputText: { root: { 'aria-describedby': errorMessage !== null ? errorId : undefined } } }"
       data-testid="hourly-rate-input"
       @update:model-value="onModelUpdate"
-      @input="onInput"
+      @input="emit('clear-error')"
       @blur="onBlur"
     />
     <small
