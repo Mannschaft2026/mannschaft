@@ -233,6 +233,26 @@ class ShiftMapperTest {
         }
 
         @Test
+        @DisplayName("CMP-261223-1753: isOpenCall=true だけが立つ旧行（recipientMode=SPECIFIC）は、応答の recipientMode を OPEN_CALL に正規化する（FE は募集モードだけで承諾ボタンを判定する）")
+        void 交代リクエストエンティティ変換_isOpenCallの旧行はOPEN_CALLに正規化() {
+            ShiftSwapRequestEntity entity = ShiftSwapRequestEntity.builder()
+                    .slotId(1L).requesterId(1L).status(SwapRequestStatus.PENDING)
+                    .isOpenCall(true).recipientMode("SPECIFIC").build();
+            assertThat(mapper.toSwapResponse(entity).getRecipientMode()).isEqualTo("OPEN_CALL");
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: isOpenCall=false の SPECIFIC は SPECIFIC のまま（対照）")
+        void 交代リクエストエンティティ変換_SPECIFICはそのまま() {
+            ShiftSwapRequestEntity entity = ShiftSwapRequestEntity.builder()
+                    .slotId(1L).requesterId(1L).status(SwapRequestStatus.PENDING)
+                    .isOpenCall(false).recipientMode("SPECIFIC").targetUserIds("[2]").build();
+            SwapRequestResponse response = mapper.toSwapResponse(entity);
+            assertThat(response.getRecipientMode()).isEqualTo("SPECIFIC");
+            assertThat(response.getTargetUserIds()).containsExactly(2L);
+        }
+
+        @Test
         @DisplayName("交代リクエストエンティティ変換_targetUserIds_JSON配列をListに変換")
         void 交代リクエストエンティティ変換_targetUserIds_JSON配列をListに変換() {
             ShiftSwapRequestEntity entity = ShiftSwapRequestEntity.builder()

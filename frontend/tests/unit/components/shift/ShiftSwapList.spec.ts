@@ -41,9 +41,14 @@ const CURRENT_USER_ID = 20
 // （テストは全件 green のまま vitest だけが exit 1 になる。#2609 と同種）。
 // 既存の金型（tests/unit/components/dashboard/ActionRequiredModalsInitialLoad.spec.ts ほか）に
 // 揃え、プラグインが触る API を欠かさずに持つスタブをモジュール単位で差し替える。
+// CMP-261223-1753: ログインユーザーが未確定（null）の場合も検査するため、currentUser はテストごとに差し替えられる形にする。
+const authState = vi.hoisted(() => ({ currentUser: { id: 20 } as { id: number } | null }))
+
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => ({
-    currentUser: { id: CURRENT_USER_ID },
+    get currentUser() {
+      return authState.currentUser
+    },
     isAuthenticated: false,
     loadFromStorage: vi.fn(),
     logout: vi.fn(),
@@ -96,6 +101,66 @@ async function mount(swaps: unknown[], canManage = false) {
 describe('ShiftSwapList.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    authState.currentUser = { id: CURRENT_USER_ID }
+  })
+
+  /**
+   * CMP-261223-1753: 相手を指名した交代依頼（SPECIFIC）は、指名された人しか承諾できない（BE は指名外を 404／閲覧できる人に 403）。
+   * 承諾ボタンは BE の承諾資格と同じ条件（PENDING・申請者以外・ログインユーザー確定・OPEN_CALL か宛先に自分）でだけ出す。
+   * 募集モードは BE が正規化して返す（isOpenCall=true の旧行も OPEN_CALL）。募集モードが分からない行には出さない。
+   */
+  describe('CMP-261223-1753: 承諾ボタンは指名された人と全体募集だけ', () => {
+    it('指名されていない一般メンバーには承諾ボタンを出さない', async () => {
+      const wrapper = await mount([swap({ id: 11, recipientMode: 'SPECIFIC', targetUserIds: [99] })])
+      expect(wrapper.find('[data-testid="swap-row-11"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-accept-11"]').exists()).toBe(false)
+    })
+
+    it('指名されていない管理者にも承諾ボタンを出さない（管理者でも指名外は BE が 403）', async () => {
+      const wrapper = await mount([swap({ id: 12, recipientMode: 'SPECIFIC', targetUserIds: [99, 98] })], true)
+      expect(wrapper.find('[data-testid="swap-row-12"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-accept-12"]').exists()).toBe(false)
+    })
+
+    it.each([
+      ['null', null],
+      ['未指定', undefined],
+      ['空配列', []],
+    ])('宛先が %s の SPECIFIC は誰も承諾できないので承諾ボタンを出さない', async (_label, targetUserIds) => {
+      const wrapper = await mount([swap({ id: 13, recipientMode: 'SPECIFIC', targetUserIds })], true)
+      expect(wrapper.find('[data-testid="swap-accept-13"]').exists()).toBe(false)
+    })
+
+    it('複数指名のうちの 1 人なら承諾ボタンを出す', async () => {
+      const wrapper = await mount([swap({ id: 14, recipientMode: 'SPECIFIC', targetUserIds: [99, CURRENT_USER_ID] })])
+      expect(wrapper.find('[data-testid="swap-accept-14"]').exists()).toBe(true)
+    })
+
+    it.each([false, true])('全体募集（OPEN_CALL）は宛先が無くても承諾ボタンを出す（canManage=%s）', async (canManage) => {
+      const wrapper = await mount([swap({ id: 15, recipientMode: 'OPEN_CALL', targetUserIds: undefined })], canManage)
+      expect(wrapper.find('[data-testid="swap-accept-15"]').exists()).toBe(true)
+    })
+
+    it.each([
+      ['null', null],
+      ['未指定', undefined],
+      ['未知の値', 'TEMPLATE'],
+    ])('募集モードが %s の行には承諾ボタンを出さない（宛先に自分がいても）', async (_label, recipientMode) => {
+      const wrapper = await mount([swap({ id: 16, recipientMode, targetUserIds: [CURRENT_USER_ID] })])
+      expect(wrapper.find('[data-testid="swap-row-16"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-accept-16"]').exists()).toBe(false)
+    })
+
+    it('ログインユーザーが未確定のときは、全体募集でも指名でも承諾ボタンを出さない', async () => {
+      authState.currentUser = null
+      const wrapper = await mount([
+        swap({ id: 17, recipientMode: 'OPEN_CALL', targetUserIds: undefined }),
+        swap({ id: 18, recipientMode: 'SPECIFIC', targetUserIds: [CURRENT_USER_ID] }),
+      ])
+      expect(wrapper.find('[data-testid="swap-row-17"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="swap-accept-17"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="swap-accept-18"]').exists()).toBe(false)
+    })
   })
 
   it('AC-8: 承諾できる PENDING 行には承諾ボタンが実際に表示される', async () => {

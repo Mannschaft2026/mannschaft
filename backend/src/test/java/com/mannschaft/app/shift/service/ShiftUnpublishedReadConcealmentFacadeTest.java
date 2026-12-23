@@ -88,6 +88,10 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
                 scope(ShiftScheduleStatus.ARCHIVED, true));
     }
 
+    static Stream<ShiftScheduleScope> allScopes() {
+        return Stream.concat(hiddenScopes(), visibleScopes());
+    }
+
     private static ShiftScheduleScope scope(ShiftScheduleStatus status, boolean hasPublishedAt) {
         return new ShiftScheduleScope(SCHEDULE_ID, TEAM_ID, status, hasPublishedAt);
     }
@@ -446,6 +450,26 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
             verify(swapService, times(2)).resolveSwapScope(SWAP_ID);
             verify(swapService).resolveCancelScope(SWAP_ID, USER_ID);
             verifyNoMoreInteractions(swapService);
+        }
+
+        /**
+         * CMP-261223-1753: 指名されていない SPECIFIC の依頼の scope。
+         *
+         * <p><b>実装者へ:</b> SwapScope に募集モード・宛先（・受諾者）を足したら、ここを「SPECIFIC で宛先に USER_ID を含まない」形
+         * （例: 宛先 [REQUESTER_ID + 1]）で組み直すこと。試練の時点では SwapScope に宛先が無く、既存の 3 引数の形でしか作れない。</p>
+         */
+        private ShiftSwapService.SwapScope notDesignatedSwapScope(ShiftScheduleScope schedule) {
+            return swapScope(schedule);
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#allScopes")
+        @DisplayName("CMP-261223-1753: SUPPORTER は指名されていない依頼でも、公開状態に依らず従来どおり 403 COMMON_002（指名外の 404 より SUPPORTER の 403 が先。D-2127-1）。tx 本体に入らない")
+        void SUPPORTERは指名外でも403(ShiftScheduleScope scope) {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(notDesignatedSwapScope(scope));
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(swapService, never()).acceptSwapRequest(anyLong(), anyLong());
         }
 
         @Test

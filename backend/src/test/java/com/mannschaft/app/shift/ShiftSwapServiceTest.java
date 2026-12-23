@@ -23,6 +23,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -36,9 +39,11 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -163,15 +168,36 @@ class ShiftSwapServiceTest {
         org.mockito.Mockito.lenient().when(accessControlService.isMember(userId, TEAM_ID, "TEAM")).thenReturn(true);
     }
 
+    /**
+     * ACCEPTER_ID を指名した PENDING の交代依頼。CMP-261223-1753: 指名した依頼は指名された人しか承諾できないので、
+     * 承諾・承認の正常系は「指名された ACCEPTER_ID」の形にする（以前は宛先 null の SPECIFIC で、誰でも承諾できる不具合に依存していた）。
+     */
     private ShiftSwapRequestEntity createPendingSwap() {
+        return createPendingSwapTo("SPECIFIC", false, "[" + ACCEPTER_ID + "]");
+    }
+
+    private ShiftSwapRequestEntity createPendingSwapTo(String recipientMode, boolean isOpenCall, String targetUserIds) {
         ShiftSwapRequestEntity entity = ShiftSwapRequestEntity.builder()
                 .slotId(SLOT_ID)
                 .requesterId(REQUESTER_ID)
                 .status(SwapRequestStatus.PENDING)
                 .reason("体調不良のため")
+                .recipientMode(recipientMode)
+                .isOpenCall(isOpenCall)
+                .targetUserIds(targetUserIds)
                 .build();
         callOnCreate(entity);
         return entity;
+    }
+
+    /** 指名されていない（OTHER_MEMBER_ID だけを指名した）PENDING の交代依頼。 */
+    private ShiftSwapRequestEntity createPendingSwapToOther() {
+        return createPendingSwapTo("SPECIFIC", false, "[" + OTHER_MEMBER_ID + "]");
+    }
+
+    private static void assertErrorCode(Throwable thrown, com.mannschaft.app.common.ErrorCode expected) {
+        assertThat(thrown).isInstanceOf(BusinessException.class);
+        assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(expected);
     }
 
     private ShiftSwapRequestEntity createAcceptedSwap() {
@@ -638,6 +664,130 @@ class ShiftSwapServiceTest {
             assertThatThrownBy(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID))
                     .isInstanceOf(BusinessException.class);
         }
+
+        // ── CMP-261223-1753: 指名した依頼は指名された人だけが承諾できる ──
+
+        @Test
+        @DisplayName("CMP-261223-1753: 指名されていない一般メンバーの承諾は不在と同じ 404 SHIFT_005 で、書き込みをしない")
+        void 指名外の一般メンバーは404() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            assertThat(entity.getAccepterId()).isNull();
+            verify(swapRepository, never()).save(any());
+        }
+
+        @ParameterizedTest(name = "targetUserIds={0}")
+        @NullSource
+        @ValueSource(strings = {"", "[]", "not-json", "{\"a\":1}"})
+        @DisplayName("CMP-261223-1753: 宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない（一般メンバーには 404）")
+        void 宛先なしのSPECIFICは誰も承諾できない(String targetUserIds) {
+            ShiftSwapRequestEntity entity = createPendingSwapTo("SPECIFIC", false, targetUserIds);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: 閲覧できる指名外（当該チームの ADMIN）の承諾は 403 COMMON_002 で、書き込みをしない")
+        void 指名外の管理者は403() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamAdmin(ADMIN_ID);
+            org.mockito.Mockito.lenient().when(accessControlService.isAdminOrAbove(ADMIN_ID, TEAM_ID, "TEAM"))
+                    .thenReturn(true);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ADMIN_ID)),
+                    CommonErrorCode.COMMON_002);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: 全体募集（OPEN_CALL）は指名に依らず一般メンバーが承諾できる（対照）")
+        void 全体募集は承諾できる() {
+            ShiftSwapRequestEntity entity = createPendingSwapTo("OPEN_CALL", true, null);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+            given(swapRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toSwapResponse(entity)).willReturn(createSwapResponse());
+
+            swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID);
+
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
+            assertThat(entity.getAccepterId()).isEqualTo(ACCEPTER_ID);
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: isOpenCall=true だけが立つ旧行（recipientMode=SPECIFIC）も全体募集として承諾できる（対照）")
+        void isOpenCallだけの旧行も全体募集() {
+            ShiftSwapRequestEntity entity = createPendingSwapTo("SPECIFIC", true, null);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+            given(swapRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toSwapResponse(entity)).willReturn(createSwapResponse());
+
+            swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID);
+
+            assertThat(entity.getAccepterId()).isEqualTo(ACCEPTER_ID);
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: 指名外の一般メンバーが PENDING 以外の依頼を叩いても 409 でなく 404（状態の差で実在を漏らさない）")
+        void 指名外はPENDING以外でも404() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            entity.accept(OTHER_MEMBER_ID);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamMember(ACCEPTER_ID);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            verify(swapRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: TX 本体も読み直した依頼で承諾資格を再判定し、指名外は 404（状態の 409 より前）")
+        void TX本体でも指名外は404() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            entity.accept(OTHER_MEMBER_ID);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenScopeResolvable();
+
+            assertErrorCode(catchThrowable(() -> shiftSwapService.acceptSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            verify(swapRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: TX 本体の再判定は申請者以外だけ。申請者本人は指名に依らず従来どおり PENDING なら 400 SHIFT_016")
+        void TX本体の申請者本人は従来どおり400() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenScopeResolvable();
+
+            assertErrorCode(catchThrowable(() -> shiftSwapService.acceptSwapRequest(SWAP_ID, REQUESTER_ID)),
+                    ShiftErrorCode.SWAP_SELF_REQUEST);
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: 申請者本人は従来どおり状態の 409 が先（PENDING 以外は SHIFT_013）")
+        void TX本体の申請者本人は状態の409が先() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            entity.accept(OTHER_MEMBER_ID);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenScopeResolvable();
+
+            assertErrorCode(catchThrowable(() -> shiftSwapService.acceptSwapRequest(SWAP_ID, REQUESTER_ID)),
+                    ShiftErrorCode.INVALID_SWAP_STATUS);
+        }
     }
 
     // ========================================
@@ -694,6 +844,50 @@ class ShiftSwapServiceTest {
             // Then
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.REJECTED);
             verifyNoInteractions(slotService, userStatusLookupService);
+        }
+
+        // ── CMP-261223-1753: 承認時にも指名を確かめる（マスター裁可 2026-12-23） ──
+
+        @ParameterizedTest(name = "targetUserIds={0}")
+        @NullSource
+        @ValueSource(strings = {"[99]", "[]", "not-json"})
+        @DisplayName("CMP-261223-1753: 受諾者が宛先に含まれない SPECIFIC の ACCEPTED は APPROVE を 403 COMMON_002 で拒否し、担当を差し替えない")
+        void 指名外の受諾は承認できない(String targetUserIds) {
+            ShiftSwapRequestEntity entity = createPendingSwapTo("SPECIFIC", false, targetUserIds);
+            entity.accept(ACCEPTER_ID);
+            ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("APPROVE", "承認します");
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamAdmin(ADMIN_ID);
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM"))
+                    .thenReturn(true);
+            org.mockito.Mockito.lenient().when(userStatusLookupService.isActive(ACCEPTER_ID)).thenReturn(true);
+            org.mockito.Mockito.lenient().when(scheduleRepository.findByIdForUpdate(SCHEDULE_ID)).thenReturn(Optional.of(
+                    ShiftScheduleEntity.builder().status(ShiftScheduleStatus.PUBLISHED)
+                            .publishedAt(LocalDateTime.of(2026, 2, 20, 10, 0)).build()));
+            org.mockito.Mockito.lenient().when(swapRepository.save(entity)).thenReturn(entity);
+
+            assertErrorCode(catchThrowable(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ADMIN_ID)),
+                    CommonErrorCode.COMMON_002);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
+            assertThat(entity.getResolvedBy()).isNull();
+            verify(slotService, never()).replaceAssignmentForSwap(any(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261223-1753: 指名外の受諾も REJECT（却下）はできる")
+        void 指名外の受諾も却下はできる() {
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            entity.accept(ACCEPTER_ID);
+            ResolveSwapRequestRequest req = new ResolveSwapRequestRequest("REJECT", "却下理由");
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenTeamAdmin(ADMIN_ID);
+            given(swapRepository.save(entity)).willReturn(entity);
+            given(shiftMapper.toSwapResponse(entity)).willReturn(createSwapResponse());
+
+            swapFacade.resolveSwapRequest(SWAP_ID, req, ADMIN_ID);
+
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.REJECTED);
+            verifyNoInteractions(slotService);
         }
 
         @Test
