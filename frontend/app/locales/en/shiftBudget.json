@@ -222,6 +222,8 @@
       "retryManualResolved": "This event is now marked as manually resolved. The result of this retry was not recorded.",
       "retryAlreadySucceeded": "This event has already been retried successfully.",
       "resolveDescription": "Use this when you have finished handling the issue another way. No request is created and no notification is sent.",
+      "resultUnknown": "The result could not be confirmed. Check the status in the list.",
+      "latestStateUnknown": "The latest state could not be confirmed. Reopen this page and check.",
       "resolveSuccess": "Failed event marked as resolved",
       "resolveError": "Failed to mark event",
       "loadError": "Failed to load failed events",

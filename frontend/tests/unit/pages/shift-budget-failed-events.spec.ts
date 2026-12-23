@@ -7,20 +7,29 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import FailedEvents from '~/pages/admin/shift-budget/failed-events.vue'
 import type { FailedEventResponse, FailedEventStatus } from '~/types/shiftBudget'
 
-const state = vi.hoisted(() => ({
-  admin: true,
-  events: [] as FailedEventResponse[],
-  retry: vi.fn(),
-  resolve: vi.fn(),
-  success: vi.fn(),
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-}))
+// 組織の切り替えと権限の喪失を画面へ伝えるため、スコープと管理権限はリアクティブに持つ。
+const { state, scope, adminFlag } = await vi.hoisted(async () => {
+  const { reactive, ref } = await import('vue')
+  const state = {
+    events: [] as FailedEventResponse[],
+    list: vi.fn(async (..._args: unknown[]): Promise<FailedEventResponse[]> => state.events),
+    retry: vi.fn(),
+    resolve: vi.fn(),
+    success: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }
+  return {
+    state,
+    scope: reactive({ current: { type: 'organization', id: 42 } }),
+    adminFlag: ref(true),
+  }
+})
 
-mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: 42 } }))
+mockNuxtImport('useScopeStore', () => () => scope)
 mockNuxtImport('useShiftBudgetApi', () => () => ({
-  listFailedEvents: vi.fn(async () => state.events),
+  listFailedEvents: state.list,
   retryFailedEvent: state.retry,
   resolveFailedEvent: state.resolve,
 }))
@@ -31,7 +40,7 @@ mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (value: string | nu
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
   useShiftBudgetAdminAccess: () => ({
-    canManageBudget: computed(() => state.admin),
+    canManageBudget: adminFlag,
     // 入口ガード（useShiftBudgetViewGuard）は BUDGET_VIEW で判定する。管理権限の有無とは独立（閲覧のみの利用者も本文を見る）。
     canViewBudget: computed(() => true),
     ensureLoaded: vi.fn(async () => undefined),
@@ -48,7 +57,8 @@ function event(id: number, type: string, status: FailedEventStatus = 'PENDING'):
 
 describe('CMP-260910-1606 失敗イベントの操作導線', () => {
   beforeEach(() => {
-    state.admin = true
+    adminFlag.value = true
+    scope.current = { type: 'organization', id: 42 }
     state.events = []
     vi.clearAllMocks()
   })
@@ -101,7 +111,7 @@ describe('CMP-260910-1606 失敗イベントの操作導線', () => {
   })
 
   it('権限なしでは対応種にも管理操作を提供しない', async () => {
-    state.admin = false
+    adminFlag.value = false
     state.events = [event(1001, 'THRESHOLD_ALERT')]
     const wrapper = await mountSuspended(FailedEvents)
     await flushPromises()
@@ -143,6 +153,7 @@ const CANCEL = 'shiftBudget.allocation.form.cancel'
 
 async function mountPage() {
   const wrapper = await mountSuspended(FailedEvents, { global: { stubs: { Dialog: DialogStub } } })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -159,22 +170,44 @@ async function openAndConfirm(wrapper: VueWrapper, action: 'retry' | 'resolve') 
   await flushPromises()
 }
 
+/** 行を ID で特定して、その行のボタンを返す。 */
+function rowButton(wrapper: VueWrapper, id: number, action: 'retry' | 'resolve') {
+  const row = wrapper.findAll('tbody tr').find(r => r.find('td').text() === String(id))
+  if (!row) throw new Error(`row not found: ${id}`)
+  const found = row.findAll('button').find(b => b.text() === `${KEY}.${action}`)
+  if (!found) throw new Error(`button not found: ${id} ${action}`)
+  return found
+}
+
+function rowIds(wrapper: VueWrapper) {
+  return wrapper.findAll('tbody tr').map(row => row.find('td').text())
+}
+
 function notified() {
   return [state.success, state.info, state.warn, state.error].flatMap(fn => fn.mock.calls.map(c => c[0]))
 }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => { resolve = r })
-  return { promise, resolve }
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((ok, ng) => { resolve = ok; reject = ng })
+  return { promise, resolve, reject }
+}
+
+const mounted: VueWrapper[] = []
+
+function resetScreen() {
+  // 前の試験の画面がスコープの変化に反応して API を呼ばないように外す。
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
+  adminFlag.value = true
+  scope.current = { type: 'organization', id: 42 }
+  state.events = [event(3001, 'WORKFLOW_START')]
+  vi.resetAllMocks()
+  state.list.mockImplementation(async () => state.events)
 }
 
 describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => {
-  beforeEach(() => {
-    state.admin = true
-    state.events = [event(3001, 'WORKFLOW_START')]
-    vi.resetAllMocks()
-  })
+  beforeEach(resetScreen)
 
   it.each([
     ['SUCCEEDED', 'success', 'retrySuccess'],
@@ -195,9 +228,9 @@ describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => 
   it.each(['retry', 'resolve'] as const)('%s の送信中は操作できず、連打しても要求1回・案内1件', async (action) => {
     const pending = deferred<FailedEventResponse>()
     state[action].mockReturnValue(pending.promise)
-    state.events = [event(3001, 'WORKFLOW_START'), event(3002, 'NOTIFICATION_SEND')]
+    state.events = [event(3001, 'WORKFLOW_START'), { ...event(3002, 'NOTIFICATION_SEND'), source_id: 9002 }]
     const wrapper = await mountPage()
-    await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
+    await rowButton(wrapper, 3001, action).trigger('click')
     const confirm = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
     confirm.element.dispatchEvent(new MouseEvent('click'))
     confirm.element.dispatchEvent(new MouseEvent('click'))
@@ -212,9 +245,15 @@ describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => 
     await flushPromises()
     expect(notified()).toHaveLength(1)
     expect(wrapper.find('.dialog-stub').exists()).toBe(false)
-    // 完了後は別の行を開いて操作できる
-    await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
-    expect(button(wrapper, '.dialog-stub', `${KEY}.${action}`).attributes('disabled')).toBeUndefined()
+    expect(state[action]).toHaveBeenLastCalledWith(42, 3001, expect.any(AbortSignal))
+    // 完了後は別の行（3002）を開いて操作できる
+    state[action].mockResolvedValue(event(3002, 'NOTIFICATION_SEND', 'SUCCEEDED'))
+    await rowButton(wrapper, 3002, action).trigger('click')
+    expect(wrapper.find('.dialog-stub dl').text()).toContain('9002')
+    await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+    await flushPromises()
+    expect(state[action]).toHaveBeenCalledTimes(2)
+    expect(state[action]).toHaveBeenLastCalledWith(42, 3002, expect.any(AbortSignal))
   })
 
   const conflict = { status: 409, data: { error: { code: 'SHIFT_BUDGET_031' } } }
@@ -248,6 +287,7 @@ describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => 
   it('再実行成功の行には補正済マークを出さない', async () => {
     state.events = [event(3001, 'WORKFLOW_START', 'SUCCEEDED')]
     const wrapper = await mountPage()
+    expect(rowIds(wrapper)).toEqual(['3001'])
     expect(wrapper.findAll('tbody button')).toHaveLength(0)
   })
 
@@ -265,6 +305,15 @@ describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => 
     for (const b of wrapper.findAll('tbody button')) expect(b.classes()).toContain('whitespace-nowrap')
   })
 
+  it('ボタンの文言は内容の幅を持ち、狭い画面の固定列が潰れたり広がり過ぎたりしない', async () => {
+    const wrapper = await mountPage()
+    const labels = wrapper.findAll('tbody .p-button-label')
+    expect(labels).toHaveLength(2)
+    for (const label of labels) {
+      expect(label.classes()).toEqual(expect.arrayContaining(['w-max', 'max-w-[6.5rem]', 'md:max-w-none']))
+    }
+  })
+
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('%s: 画面説明に内部語 hook を使わない', (locale) => {
     expect(failedEventMessages(locale).subtitle).not.toMatch(/hook|フック|훅/i)
   })
@@ -274,5 +323,231 @@ describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => 
     ['ko', '템플릿'], ['es', 'plantilla'], ['de', 'Vorlage'],
   ] as const)('%s: 承認フロー開始の概要はテンプレートの確認を案内する', (locale, word) => {
     expect(failedEventMessages(locale).summaryValue.WORKFLOW_START).toContain(word)
+  })
+})
+
+const ACTIONS = ['retry', 'resolve'] as const
+const doneStatus = { retry: 'SUCCEEDED', resolve: 'MANUAL_RESOLVED' } as const
+const doneKey = { retry: 'retryAlreadySucceeded', resolve: 'resolveSuccess' } as const
+const rejectedKey = { retry: 'retryError', resolve: 'resolveError' } as const
+
+async function switchOrganization(id: number) {
+  scope.current = { type: 'organization', id }
+  await flushPromises()
+}
+
+/** 組織 42 と 43 で別の一覧を返す。 */
+function listByOrganization(a: () => Promise<FailedEventResponse[]>, b: () => Promise<FailedEventResponse[]>) {
+  state.list.mockImplementation((...args: unknown[]) => (args[0] === 42 ? a() : b()))
+}
+
+describe('CMP-260909-2152 組織の切り替えと古い応答', () => {
+  beforeEach(resetScreen)
+
+  it('切り替え前の組織の一覧が後から届いても上書きしない', async () => {
+    const late = deferred<FailedEventResponse[]>()
+    listByOrganization(() => late.promise, async () => [event(4301, 'WORKFLOW_START')])
+    const wrapper = await mountPage()
+    await switchOrganization(43)
+    late.resolve([event(3001, 'WORKFLOW_START')])
+    await flushPromises()
+    expect(rowIds(wrapper)).toEqual(['4301'])
+  })
+
+  it('切り替え前の取得の失敗は案内せず、新しい組織の読み込み中表示も消さない', async () => {
+    const lateA = deferred<FailedEventResponse[]>()
+    const pendingB = deferred<FailedEventResponse[]>()
+    listByOrganization(() => lateA.promise, () => pendingB.promise)
+    const wrapper = await mountPage()
+    await switchOrganization(43)
+    lateA.reject(new Error('network'))
+    await flushPromises()
+    expect(notified()).toEqual([])
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(true)
+    pendingB.resolve([event(4301, 'WORKFLOW_START')])
+    await flushPromises()
+    expect(rowIds(wrapper)).toEqual(['4301'])
+  })
+
+  it('絞り込みを続けて変えたら、古い絞り込みの応答を捨てる', async () => {
+    const wrapper = await mountPage()
+    const older = deferred<FailedEventResponse[]>()
+    state.list.mockImplementationOnce(() => older.promise)
+    state.list.mockImplementationOnce(async () => [event(5002, 'WORKFLOW_START', 'EXHAUSTED')])
+    const select = () => wrapper.findComponent({ name: 'Select' })
+    select().vm.$emit('update:modelValue', 'PENDING')
+    await flushPromises()
+    select().vm.$emit('update:modelValue', 'EXHAUSTED')
+    await flushPromises()
+    older.resolve([event(5001, 'WORKFLOW_START')])
+    await flushPromises()
+    expect(rowIds(wrapper)).toEqual(['5002'])
+  })
+
+  it.each(ACTIONS)('%s の確認ダイアログを開いたまま組織を切り替えると閉じ、一覧も入れ替わる', async (action) => {
+    listByOrganization(async () => state.events, async () => [event(4301, 'WORKFLOW_START')])
+    const wrapper = await mountPage()
+    await rowButton(wrapper, 3001, action).trigger('click')
+    expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+    await switchOrganization(43)
+    expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+    expect(rowIds(wrapper)).toEqual(['4301'])
+    expect(state[action]).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTIONS)('%s の確定時に管理権限が失われていたら送らない', async (action) => {
+    const wrapper = await mountPage()
+    await rowButton(wrapper, 3001, action).trigger('click')
+    const confirm = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
+    adminFlag.value = false
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(state[action]).not.toHaveBeenCalled()
+  })
+
+  it.each(ACTIONS)('%s の応答が組織の切り替え後に届いても案内も再取得もせず、新しい組織で操作できる', async (action) => {
+    for (const settle of ['resolve', 'reject'] as const) {
+      resetScreen()
+      const late = deferred<FailedEventResponse>()
+      state[action].mockReturnValueOnce(late.promise)
+      listByOrganization(async () => state.events, async () => [event(4301, 'WORKFLOW_START')])
+      const wrapper = await mountPage()
+      await rowButton(wrapper, 3001, action).trigger('click')
+      await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+      await switchOrganization(43)
+      // 応答を待たずに、新しい組織の行を開いて確定できる
+      await rowButton(wrapper, 4301, action).trigger('click')
+      expect(button(wrapper, '.dialog-stub', `${KEY}.${action}`).attributes('disabled')).toBeUndefined()
+      const listCalls = state.list.mock.calls.length
+      if (settle === 'resolve') late.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      else late.reject(new Error('network'))
+      await flushPromises()
+      expect(notified()).toEqual([])
+      expect(state.list.mock.calls.length).toBe(listCalls)
+      expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+    }
+  })
+
+  it.each(ACTIONS)('%s の応答がページ離脱後に届いても案内も再取得もしない', async (action) => {
+    for (const settle of ['resolve', 'reject'] as const) {
+      resetScreen()
+      const late = deferred<FailedEventResponse>()
+      state[action].mockReturnValueOnce(late.promise)
+      const wrapper = await mountPage()
+      await rowButton(wrapper, 3001, action).trigger('click')
+      await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+      await flushPromises()
+      const listCalls = state.list.mock.calls.length
+      wrapper.unmount()
+      if (settle === 'resolve') late.resolve(event(3001, 'WORKFLOW_START', doneStatus[action]))
+      else late.reject(new Error('network'))
+      await flushPromises()
+      expect(notified()).toEqual([])
+      expect(state.list.mock.calls.length).toBe(listCalls)
+    }
+  })
+})
+
+describe('CMP-260909-2152 拒否と結果不明の区別', () => {
+  beforeEach(resetScreen)
+
+  const unknownErrors = [
+    ['通信断', new Error('Failed to fetch')],
+    ['500', { status: 500 }],
+    ['504', { response: { status: 504 } }],
+  ] as const
+
+  describe.each(ACTIONS)('%s', (action) => {
+    it.each([403, 404])('%i の拒否は失敗の案内で、読み直さない', async (status) => {
+      state[action].mockRejectedValue({ status })
+      const wrapper = await mountPage()
+      await openAndConfirm(wrapper, action)
+      expect(state.error).toHaveBeenCalledWith(`${KEY}.${rejectedKey[action]}`)
+      expect(notified()).toEqual([`${KEY}.${rejectedKey[action]}`])
+      expect(state.list).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(unknownErrors)('%s で読み直した行が完了状態なら、成功していると案内する', async (_name, failure) => {
+      state[action].mockImplementation(async () => {
+        state.events = [event(3001, 'WORKFLOW_START', doneStatus[action])]
+        throw failure
+      })
+      const wrapper = await mountPage()
+      await openAndConfirm(wrapper, action)
+      expect(state.success).toHaveBeenCalledWith(`${KEY}.${doneKey[action]}`)
+      expect(notified()).toEqual([`${KEY}.${doneKey[action]}`])
+      expect(state.list).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+    })
+
+    it.each(unknownErrors)('%s で完了を確認できなければ、結果未確認と案内する', async (_name, failure) => {
+      state[action].mockRejectedValue(failure)
+      const wrapper = await mountPage()
+      await openAndConfirm(wrapper, action)
+      expect(state.warn).toHaveBeenCalledWith(`${KEY}.resultUnknown`)
+      expect(notified()).toEqual([`${KEY}.resultUnknown`])
+      expect(state.list).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+    })
+
+    it('結果不明の後の読み直しに失敗したら、最新の状態を確認できないことだけを案内する', async () => {
+      state[action].mockRejectedValue(new Error('Failed to fetch'))
+      const wrapper = await mountPage()
+      state.list.mockRejectedValue(new Error('Failed to fetch'))
+      await openAndConfirm(wrapper, action)
+      expect(notified()).toEqual([`${KEY}.latestStateUnknown`])
+    })
+
+    it('応答が返らなければ上限で打ち切り、結果不明として操作できる状態に戻す', async () => {
+      let signal: AbortSignal | undefined
+      state[action].mockImplementation((_org: number, _id: number, received: AbortSignal) => {
+        signal = received
+        return new Promise(() => {})
+      })
+      const wrapper = await mountPage()
+      await rowButton(wrapper, 3001, action).trigger('click')
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+        // BE・中継の上限（100 秒）より前には打ち切らない
+        await vi.advanceTimersByTimeAsync(110_000)
+        expect(notified()).toEqual([])
+        expect(signal?.aborted).toBe(false)
+        await vi.advanceTimersByTimeAsync(10_000)
+      }
+      finally {
+        vi.useRealTimers()
+      }
+      await flushPromises()
+      expect(signal?.aborted).toBe(true)
+      expect(notified()).toEqual([`${KEY}.resultUnknown`])
+      expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+      expect(rowButton(wrapper, 3001, action).attributes('disabled')).toBeUndefined()
+    })
+  })
+
+  it('409 の後の読み直しに失敗したら、更新した一覧の確認を促さない', async () => {
+    state.retry.mockRejectedValue({ status: 409, data: { error: { code: 'SHIFT_BUDGET_031' } } })
+    const wrapper = await mountPage()
+    state.list.mockRejectedValue(new Error('Failed to fetch'))
+    await openAndConfirm(wrapper, 'retry')
+    expect(notified()).toEqual([`${KEY}.latestStateUnknown`])
+  })
+
+  it('一覧の応答が返らなければ上限で打ち切り、取得失敗を案内する', async () => {
+    const wrapper = await mountPage()
+    state.list.mockImplementation(() => new Promise<FailedEventResponse[]>(() => {}))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'PENDING')
+      await vi.advanceTimersByTimeAsync(15_000)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+    await flushPromises()
+    expect(state.list.mock.calls.at(-1)?.[4]).toBeInstanceOf(AbortSignal)
+    expect(notified()).toEqual([`${KEY}.loadError`])
+    expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
   })
 })

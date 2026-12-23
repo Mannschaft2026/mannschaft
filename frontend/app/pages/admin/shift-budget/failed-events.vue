@@ -3,6 +3,7 @@ import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdm
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import type { FailedEventResponse, FailedEventStatus } from '~/types/shiftBudget'
 import { parseApiError } from '~/utils/apiError'
+import { runWithRequestTimeout, STARTUP_REQUEST_TIMEOUT_MS } from '~/utils/requestTimeout'
 
 /**
  * F08.7 Phase 10-γ: 失敗イベント管理 (`/admin/shift-budget/failed-events`)。
@@ -64,31 +65,56 @@ const retryConfirmVisible = ref(false)
 const retryTarget = ref<FailedEventResponse | null>(null)
 const resolveConfirmVisible = ref(false)
 const resolveTarget = ref<FailedEventResponse | null>(null)
+/**
+ * 操作列のボタン文言の幅。main.css は 767px 以下で `.p-button-label` の折り返しを許すので、内容の幅を明示しないと
+ * 固定列が 1 文字幅まで縮む。狭い画面では上限を超える長い言語だけ 2 行にして、固定列が表を覆わないようにする。
+ */
+const actionButtonPt = { label: { class: 'w-max max-w-[6.5rem] md:max-w-none' } }
+
 /** 再実行・手動補正済の送信中。確定の二重送信と、送信中のダイアログの開閉を止める。 */
 const submitting = ref(false)
+/** 確認ダイアログを開いたときの組織。確定時に今の組織と一致することを確かめる。 */
+let dialogOrganizationId: number | null = null
 
-async function load() {
+/**
+ * 再実行・手動補正の待ち時間の上限。BE の行ロック待ち（MySQL 既定 50 秒）や中継（Cloudflare 100 秒）より
+ * 長くし、サーバーがまだ応答し得る要求を画面側で先に打ち切らない。
+ */
+const OPERATION_TIMEOUT_MS = 120_000
+
+/** 画面の世代。組織の切り替えと離脱で進め、古い操作の応答は案内も再取得もせずに捨てる。 */
+let screenGeneration = 0
+/** 一覧取得の世代。新しい取得（絞り込みの変更を含む）が始まったら、古い応答は捨てる。 */
+let loadGeneration = 0
+
+/**
+ * 一覧を取得する。戻り値は「今の画面の最新の一覧を取得できたか」。
+ *
+ * @param notifyFailure 失敗を loadError で案内するか。操作後の読み直しは呼び出し元が 1 件だけ案内するので false
+ */
+async function load(notifyFailure = true): Promise<boolean> {
   // 入口ガードの判定が通るまで API を呼ばない。
-  if (!ready.value) return
-  if (!organizationId.value) {
+  if (!ready.value) return false
+  const generation = ++loadGeneration
+  const orgId = organizationId.value
+  if (!orgId) {
     events.value = []
-    return
+    loading.value = false
+    return false
   }
   loading.value = true
-  try {
-    events.value = await api.listFailedEvents(
-      organizationId.value,
-      statusFilter.value,
-      page.value,
-      pageSize.value,
-    )
+  const outcome = await runWithRequestTimeout(
+    signal => api.listFailedEvents(orgId, statusFilter.value, page.value, pageSize.value, signal),
+    STARTUP_REQUEST_TIMEOUT_MS,
+  )
+  if (generation !== loadGeneration) return false
+  loading.value = false
+  if (outcome.status !== 'success') {
+    if (notifyFailure) notification.error(t('shiftBudget.failedEvent.loadError'))
+    return false
   }
-  catch {
-    notification.error(t('shiftBudget.failedEvent.loadError'))
-  }
-  finally {
-    loading.value = false
-  }
+  events.value = outcome.value
+  return true
 }
 
 function statusSeverity(status: string): 'info' | 'warn' | 'danger' | 'success' | 'secondary' {
@@ -133,6 +159,7 @@ function eventSummary(type: string): string {
 
 function openRetry(event: FailedEventResponse) {
   if (submitting.value || !canRetry(event)) return
+  dialogOrganizationId = organizationId.value
   retryTarget.value = event
   retryConfirmVisible.value = true
 }
@@ -160,42 +187,90 @@ function notifyRetryResult(status: FailedEventStatus) {
   }
 }
 
-/** 409 のときは、読み直した一覧のその行の状態に合わせて案内する。 */
-function notifyRetryConflict(id: number) {
-  if (events.value.find(event => event.id === id)?.status === 'SUCCEEDED') {
-    notification.info(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
-    return
-  }
-  notification.warn(t('shiftBudget.failedEvent.retryConflict'))
-}
-
 function closeRetry() {
   retryConfirmVisible.value = false
   retryTarget.value = null
 }
 
+function closeResolve() {
+  resolveConfirmVisible.value = false
+  resolveTarget.value = null
+}
+
+/** BE が拒否と返した（4xx）。通信断・時間切れ・5xx は、実行されたかどうかが分からない。 */
+function isRejected(status: number | undefined): boolean {
+  return status !== undefined && status >= 400 && status < 500
+}
+
+/**
+ * 操作後に一覧を読み直し、その行の状態を返して案内する。読み直せなければ、その旨だけを案内する。
+ * 読み直しの間に組織の切り替え・離脱があれば何も案内しない。
+ */
+async function reloadAndNotify(notify: () => void) {
+  const generation = screenGeneration
+  const reloaded = await load(false)
+  if (generation !== screenGeneration) return
+  if (reloaded) notify()
+  else notification.warn(t('shiftBudget.failedEvent.latestStateUnknown'))
+}
+
+function statusOf(id: number): FailedEventStatus | undefined {
+  return events.value.find(event => event.id === id)?.status
+}
+
+/** 確定してよいか。開いた後に組織が変わった・管理権限が失われた場合は送らない。 */
+function canSubmit(): boolean {
+  return !submitting.value && canManageBudget.value && organizationId.value === dialogOrganizationId
+}
+
 async function confirmRetry() {
   const target = retryTarget.value
-  if (submitting.value || !target || !organizationId.value || !canRetry(target)) return
+  const orgId = organizationId.value
+  if (!target || !orgId || !canSubmit() || !canRetry(target)) return
+  const generation = screenGeneration
   submitting.value = true
   try {
-    const result = await api.retryFailedEvent(organizationId.value, target.id)
-    closeRetry()
-    notifyRetryResult(result.status)
-    await load()
-  }
-  catch (error) {
-    const conflict = parseApiError(error)
-    if (conflict.status !== 409 || conflict.code !== 'SHIFT_BUDGET_031') {
-      notification.error(t('shiftBudget.failedEvent.retryError'))
+    const outcome = await runWithRequestTimeout(
+      signal => api.retryFailedEvent(orgId, target.id, signal),
+      OPERATION_TIMEOUT_MS,
+    )
+    if (generation !== screenGeneration) return
+    if (outcome.status === 'success') {
+      closeRetry()
+      notifyRetryResult(outcome.value.status)
+      await load()
       return
     }
-    closeRetry()
-    await load()
-    notifyRetryConflict(target.id)
+    const failure = outcome.status === 'error' ? parseApiError(outcome.error) : null
+    if (failure?.status === 409 && failure.code === 'SHIFT_BUDGET_031') {
+      closeRetry()
+      await reloadAndNotify(() => {
+        if (statusOf(target.id) === 'SUCCEEDED') {
+          notification.info(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
+        }
+        else {
+          notification.warn(t('shiftBudget.failedEvent.retryConflict'))
+        }
+      })
+    }
+    else if (isRejected(failure?.status)) {
+      notification.error(t('shiftBudget.failedEvent.retryError'))
+    }
+    else {
+      closeRetry()
+      await reloadAndNotify(() => {
+        if (statusOf(target.id) === 'SUCCEEDED') {
+          notification.success(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
+        }
+        else {
+          notification.warn(t('shiftBudget.failedEvent.resultUnknown'))
+        }
+      })
+    }
   }
   finally {
-    submitting.value = false
+    // 世代が進んでいたら submitting は切り替え側が戻している。新しい画面の送信中を解かない。
+    if (generation === screenGeneration) submitting.value = false
   }
 }
 
@@ -212,30 +287,67 @@ function canResolve(event: FailedEventResponse): boolean {
 
 function openResolve(event: FailedEventResponse) {
   if (submitting.value || !canResolve(event)) return
+  dialogOrganizationId = organizationId.value
   resolveTarget.value = event
   resolveConfirmVisible.value = true
 }
 
 async function confirmResolve() {
   const target = resolveTarget.value
-  if (submitting.value || !target || !organizationId.value) return
+  const orgId = organizationId.value
+  if (!target || !orgId || !canSubmit()) return
+  const generation = screenGeneration
   submitting.value = true
   try {
-    await api.resolveFailedEvent(organizationId.value, target.id)
-    notification.success(t('shiftBudget.failedEvent.resolveSuccess'))
-    resolveConfirmVisible.value = false
-    resolveTarget.value = null
-    await load()
-  }
-  catch {
-    notification.error(t('shiftBudget.failedEvent.resolveError'))
+    const outcome = await runWithRequestTimeout(
+      signal => api.resolveFailedEvent(orgId, target.id, signal),
+      OPERATION_TIMEOUT_MS,
+    )
+    if (generation !== screenGeneration) return
+    if (outcome.status === 'success') {
+      notification.success(t('shiftBudget.failedEvent.resolveSuccess'))
+      closeResolve()
+      await load()
+    }
+    else if (outcome.status === 'error' && isRejected(parseApiError(outcome.error).status)) {
+      notification.error(t('shiftBudget.failedEvent.resolveError'))
+    }
+    else {
+      closeResolve()
+      await reloadAndNotify(() => {
+        if (statusOf(target.id) === 'MANUAL_RESOLVED') {
+          notification.success(t('shiftBudget.failedEvent.resolveSuccess'))
+        }
+        else {
+          notification.warn(t('shiftBudget.failedEvent.resultUnknown'))
+        }
+      })
+    }
   }
   finally {
-    submitting.value = false
+    if (generation === screenGeneration) submitting.value = false
   }
 }
 
+/** 組織の切り替え時に、前の組織の一覧・対象・ダイアログと、進行中の要求を捨てる。 */
+function resetForOrganization() {
+  screenGeneration++
+  loadGeneration++
+  events.value = []
+  loading.value = false
+  submitting.value = false
+  dialogOrganizationId = null
+  closeRetry()
+  closeResolve()
+}
+
+onBeforeUnmount(() => {
+  screenGeneration++
+  loadGeneration++
+})
+
 watch(organizationId, () => {
+  resetForOrganization()
   load()
 })
 watch(statusFilter, () => {
@@ -322,11 +434,12 @@ whenAdminGuardReady(ready, load)
         style="width: 1%; white-space: nowrap"
       >
         <template #body="{ data }: { data: FailedEventResponse }">
-          <div class="flex flex-col gap-1 sm:flex-row">
+          <div class="flex flex-col gap-1 lg:flex-row">
             <Button
               v-if="canRetry(data)"
               :label="t('shiftBudget.failedEvent.retry')"
               class="whitespace-nowrap"
+              :pt="actionButtonPt"
               size="small"
               severity="secondary"
               @click="openRetry(data)"
@@ -335,6 +448,7 @@ whenAdminGuardReady(ready, load)
               v-if="canResolve(data)"
               :label="t('shiftBudget.failedEvent.resolve')"
               class="whitespace-nowrap"
+              :pt="actionButtonPt"
               size="small"
               severity="warn"
               outlined

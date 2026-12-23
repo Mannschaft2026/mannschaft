@@ -222,6 +222,8 @@
       "retryManualResolved": "Este evento figura como resuelto manualmente. El resultado de este reintento no se ha registrado.",
       "retryAlreadySucceeded": "Este evento ya se ha reintentado correctamente.",
       "resolveDescription": "Úselo cuando haya resuelto el problema por otro medio. No se crea ninguna solicitud ni se envía ninguna notificación.",
+      "resultUnknown": "No se pudo confirmar el resultado. Compruebe el estado en la lista.",
+      "latestStateUnknown": "No se pudo confirmar el estado más reciente. Vuelva a abrir la página y compruébelo.",
       "resolveSuccess": "Evento fallido marcado como resuelto",
       "resolveError": "Error al marcar el evento",
       "loadError": "Error al cargar los eventos fallidos",

@@ -222,6 +222,8 @@
       "retryManualResolved": "이 이벤트는 수동 보정 완료 상태입니다. 이번 재실행 결과는 기록되지 않았습니다.",
       "retryAlreadySucceeded": "이 이벤트는 이미 재실행에 성공했습니다.",
       "resolveDescription": "다른 방법으로 대응을 마쳤을 때 사용합니다. 눌러도 신청이 생성되거나 알림이 전송되지 않습니다.",
+      "resultUnknown": "결과를 확인하지 못했습니다. 목록에서 상태를 확인하세요.",
+      "latestStateUnknown": "최신 상태를 확인하지 못했습니다. 화면을 다시 열어 확인하세요.",
       "resolveSuccess": "실패 이벤트를 보정 완료로 마크했습니다",
       "resolveError": "실패 이벤트 마크에 실패했습니다",
       "loadError": "실패 이벤트 목록 불러오기 실패",

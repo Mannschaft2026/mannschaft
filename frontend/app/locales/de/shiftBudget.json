@@ -222,6 +222,8 @@
       "retryManualResolved": "Dieses Ereignis ist als manuell gelöst markiert. Das Ergebnis dieser Wiederholung wurde nicht erfasst.",
       "retryAlreadySucceeded": "Dieses Ereignis wurde bereits erfolgreich wiederholt.",
       "resolveDescription": "Verwenden Sie dies, wenn Sie das Problem auf anderem Weg erledigt haben. Es wird weder ein Antrag erstellt noch eine Benachrichtigung gesendet.",
+      "resultUnknown": "Das Ergebnis konnte nicht bestätigt werden. Prüfen Sie den Status in der Liste.",
+      "latestStateUnknown": "Der aktuelle Stand konnte nicht bestätigt werden. Öffnen Sie die Seite erneut und prüfen Sie ihn.",
       "resolveSuccess": "Fehlgeschlagenes Ereignis als gelöst markiert",
       "resolveError": "Ereignis konnte nicht markiert werden",
       "loadError": "Fehlgeschlagene Ereignisse konnten nicht geladen werden",
