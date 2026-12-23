@@ -159,6 +159,8 @@ onBeforeUnmount(() => {
 })
 
 function onBulkComplete() {
+  // 応答待ちの間は表示外の件数が古い一覧のままなので、確認を飛ばさないよう受け付けない
+  if (loading.value || selectedTodos.value.length > MAX_BULK_SIZE) return
   // 確認を開いた時点の対象に固定する
   const ids = selectedTodos.value.map(todo => todo.id)
   const hidden = hiddenSelectedCount.value
@@ -298,7 +300,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
           :label="$t('todo.list.bulkComplete')"
           size="small"
           severity="success"
-          :disabled="selectedTodos.length > MAX_BULK_SIZE"
+          :disabled="loading || selectedTodos.length > MAX_BULK_SIZE"
           data-testid="todo-bulk-complete"
           @click="onBulkComplete"
         />

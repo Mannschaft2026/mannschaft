@@ -257,6 +257,29 @@ describe.each(['team', 'organization'] as const)('TodoListTable の選択の保�
     w.unmount()
   })
 
+  it('AC-4: 一覧の応答待ちの間は完了にできず、応答後は表示外の件数入りの確認を出す', async () => {
+    const w = await mountTable(scopeType)
+    await toggle(w, 0)
+    let resolvePage!: (value: ReturnType<typeof success>) => void
+    api.listTodos.mockReturnValueOnce(new Promise((resolve) => (resolvePage = resolve)))
+    await goToPage(w, 1)
+
+    expect(w.get(COMPLETE).attributes('disabled')).toBeDefined()
+    await click(w, COMPLETE)
+    expect(confirmRequire).not.toHaveBeenCalled()
+    expect(api.bulkChangeTodoStatus).not.toHaveBeenCalled()
+    expect(w.get(CLEAR).attributes('disabled')).toBeUndefined()
+
+    resolvePage(success(page2))
+    await flush()
+
+    expect(w.get(COMPLETE).attributes('disabled')).toBeUndefined()
+    await click(w, COMPLETE)
+    expect(confirmOptions().message).toBe('表示外の2件を含む2件を完了にします。よろしいですか？')
+    expect(api.bulkChangeTodoStatus).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('AC-5: 削除に成功した行だけ選択から外れ、再取得が遅くても外れ、元に戻しても復活しない', async () => {
     const w = await mountTable(scopeType)
     await toggle(w, 1)
