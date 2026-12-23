@@ -13,7 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
@@ -99,7 +99,7 @@ class ReservationGenerationStaffGuardTest {
     @Test
     @DisplayName("なれる人のテンプレで通知済みの列が立っているものだけを解除の対象に渡し、そのときは宛先を解決しない")
     void assignableWithFlag_resetOnly() {
-        ReservationSlotTemplateEntity good = template(GOOD, LocalDateTime.of(2026, 12, 1, 0, 0));
+        ReservationSlotTemplateEntity good = template(GOOD, Instant.parse("2026-12-01T00:00:00Z"));
         ReservationSlotTemplateEntity goodClean = template(GOOD, null);
         given(gate.filterActiveTeamStaff(eq(TEAM_ID), anyCollection())).willReturn(Set.of(GOOD));
 
@@ -160,7 +160,7 @@ class ReservationGenerationStaffGuardTest {
         return (ArgumentCaptor) ArgumentCaptor.forClass(Object.class);
     }
 
-    private static ReservationSlotTemplateEntity template(Long staff, LocalDateTime notifiedAt) {
+    private static ReservationSlotTemplateEntity template(Long staff, Instant notifiedAt) {
         ReservationSlotTemplateEntity entity = ReservationSlotTemplateEntity.builder()
                 .teamId(TEAM_ID)
                 .dayOfWeek(ReservationDayOfWeek.MON)

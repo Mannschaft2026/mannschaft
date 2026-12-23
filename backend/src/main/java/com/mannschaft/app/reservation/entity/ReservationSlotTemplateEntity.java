@@ -19,6 +19,7 @@ import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
@@ -83,14 +84,15 @@ public class ReservationSlotTemplateEntity extends UuidV7Entity {
     private Long staffUserId;
 
     /**
-     * 担当者が担当スタッフになれない旨の通知処理を確保した瞬間（UTC の壁時計。CMP-261216-1048 PR-3）。NULL は未確保または解消済み。
+     * 担当者が担当スタッフになれない旨の通知処理を確保した瞬間（起きた瞬間なので {@link Instant}。DB は UTC の DATETIME(6) で、
+     * 確保の UPDATE は {@code UTC_TIMESTAMP(6)} で書く。CMP-261216-1048 PR-3）。NULL は未確保または解消済み。
      *
      * <p>通常の保存が古い値を書き戻さないよう {@code insertable=false, updatable=false} とし、確保・解除は
      * {@code ReservationSlotTemplateRepository} の専用の UPDATE だけで書く（前例: {@code team_org_memberships.invite_notified_at}）。
      * 画面の警告はこの列ではなく、その時点の担当者の判定で出す。</p>
      */
     @Column(name = "staff_warning_notified_at", insertable = false, updatable = false)
-    private LocalDateTime staffWarningNotifiedAt;
+    private Instant staffWarningNotifiedAt;
 
     /** 生成枠の title へコピー（任意）。 */
     @Column(length = 200)
