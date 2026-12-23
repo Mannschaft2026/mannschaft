@@ -51,7 +51,7 @@
 
 | 内容 | 根拠 | 起票 |
 |---|---|---|
-| 在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者を、1602 より前からある閲覧の経路 2 つが落とす（ファイル起点は 404、フォルダ起点は 403）。1602 の付帯機能の閲覧認可は管理者を先に見るので通る（実機で 18 件成功）が、同じ管理者がファイル詳細・ダウンロード・コメント一覧／投稿・版の一覧／追加、フォルダ詳細・ファイル一覧では断られる | `SharedFolderAccessGuard.java:267-288`（`authorizeBaseViewForFile` → :279-280 → `concealUnlessScopeContentAccess` :284-288）、`:306-317`（`authorizeBaseView` → `checkScopeContentAccess` :315・:317）。`docs/security/01_authorization_baseline.md` §3.3.2 の判定順 2（:200、`isAdminOrAbove` を `isMember` より先に）に反する。PR #6185 の本文「未実施・範囲外」でも指摘。実機ではこの経路を踏んでいない（コードで確かめた） | CMP-261223-1446（P2） |
+| 在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者を、1602 より前からある閲覧の経路 2 つが落とす（ファイル起点は 404、フォルダ起点は 403）。1602 の付帯機能の閲覧認可は管理者を先に見るので通る（実機で 18 件成功）が、同じ管理者がファイル詳細・ダウンロード・コメント一覧／投稿・版の一覧／追加、フォルダ詳細・ファイル一覧では断られる | `SharedFolderAccessGuard.java:267-288`（`authorizeBaseViewForFile` → :279-280 → `concealUnlessScopeContentAccess` :284-288）、`:306-317`（`authorizeBaseView` → `checkScopeContentAccess` :315・:317）。`docs/security/01_authorization_baseline.md` §3.3.2 の判定順 2（:200、`isAdminOrAbove` を `isMember` より先に）に反する。PR #6185 の本文「未実施・範囲外」でも指摘。実機ではこの経路を踏んでいない（コードで確かめた） | CMP-261223-1725（P2） |
 
 ## 誤報・仕様どおり（棄却）
 
