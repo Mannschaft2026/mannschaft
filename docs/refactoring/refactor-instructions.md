@@ -50,7 +50,7 @@ Mannschaft は汎用の組織管理プラットフォームである。スポー
 
 | 領域 | 場所 | 規模 |
 |---|---|---|
-| BE | `backend/`（Java 21、Spring Boot 3.5.13、Gradle 8.14.4、Spring Modulith 1.4.13） | main の `.java` 8,642、ドメインのディレクトリ 121、テスト配下の `.java` 3,619（うち `*Test.java` 2,576） |
+| BE | `backend/`（Java 21、Spring Boot 3.5.13、Gradle 9.9.4、Spring Modulith 1.4.13） | main の `.java` 8,642、ドメインのディレクトリ 121、テスト配下の `.java` 3,619（うち `*Test.java` 2,576） |
 | DB | `backend/src/main/resources/db/migration/` | バージョン付き migration 1,237 本と繰り返し適用1本。まとめ直しは無く、毎回すべて適用する |
 | FE | `frontend/`（Nuxt 3.21、Vue 3.5、Pinia 3、PrimeVue 4.5、PWA、6言語） | pages の `.vue` 552、components の `.vue` 972、composables 542（spec を除く）、stores 19（同） |
 | インフラ | `infra/terraform/`、`.github/workflows/`（22本） | これから構築する構成の定義。AWS（ECS・RDS・Valkey・SES・SQS）と Cloudflare（Pages・Tunnel・R2） |

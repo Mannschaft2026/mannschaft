@@ -67,17 +67,17 @@ public class SharedFileCommentService {
     }
 
     /**
-     * コメントを更新する。
+     * コメントを更新する。認可（作者本人だけ）は Controller 前段の {@link SharedFileAuxAuthorizer#authorizeCommentUpdate}
+     * が当てる（CMP-261222-1602）。パスのファイルに付いていないコメントは不在と同じ {@code COMMENT_NOT_FOUND}。
      *
+     * @param fileId    ファイルID（パス）
      * @param commentId コメントID
      * @param request   更新リクエスト
      * @return 更新されたコメントレスポンス
      */
     @Transactional
-    public CommentResponse updateComment(Long commentId, UpdateCommentRequest request) {
-        SharedFileCommentEntity entity = findCommentOrThrow(commentId);
-        // F08.7.1 / 04 §3: 大会フォルダ配下のコメント更新は当該ファイルの閲覧認可を通す。
-        folderScopeAccessGuard.checkFolderViewByFileId(entity.getFileId(), SecurityUtils.getCurrentUserIdOrNull());
+    public CommentResponse updateComment(Long fileId, Long commentId, UpdateCommentRequest request) {
+        SharedFileCommentEntity entity = findCommentOrThrow(fileId, commentId);
         entity.updateBody(request.getBody());
         SharedFileCommentEntity saved = commentRepository.save(entity);
         log.info("コメント更新: commentId={}", commentId);
@@ -85,25 +85,25 @@ public class SharedFileCommentService {
     }
 
     /**
-     * コメントを論理削除する。
+     * コメントを論理削除する。認可（作者か管理者）は Controller 前段の {@link SharedFileAuxAuthorizer#authorizeCommentDelete}
+     * が当てる（CMP-261222-1602）。パスのファイルに付いていないコメントは不在と同じ {@code COMMENT_NOT_FOUND}。
      *
+     * @param fileId    ファイルID（パス）
      * @param commentId コメントID
      */
     @Transactional
-    public void deleteComment(Long commentId) {
-        SharedFileCommentEntity entity = findCommentOrThrow(commentId);
-        // F08.7.1 / 04 §3: 大会フォルダ配下のコメント削除は当該ファイルの閲覧認可を通す。
-        folderScopeAccessGuard.checkFolderViewByFileId(entity.getFileId(), SecurityUtils.getCurrentUserIdOrNull());
+    public void deleteComment(Long fileId, Long commentId) {
+        SharedFileCommentEntity entity = findCommentOrThrow(fileId, commentId);
         entity.softDelete();
         commentRepository.save(entity);
         log.info("コメント削除: commentId={}", commentId);
     }
 
     /**
-     * コメントを取得する。存在しない場合は例外をスローする。
+     * パスのファイルに付いた未削除のコメントを取得する。存在しない場合は例外をスローする。
      */
-    private SharedFileCommentEntity findCommentOrThrow(Long commentId) {
-        return commentRepository.findById(commentId)
+    private SharedFileCommentEntity findCommentOrThrow(Long fileId, Long commentId) {
+        return commentRepository.findByIdAndFileId(commentId, fileId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.COMMENT_NOT_FOUND));
     }
 }
