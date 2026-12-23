@@ -5,6 +5,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const orgSlug = String(route.params.slug)
 const advertiserApi = useAdvertiserApi()
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 
 const requests = ref<CreditLimitRequestResponse[]>([])
@@ -34,12 +35,12 @@ async function create() {
   creating.value = true
   try {
     await advertiserApi.createCreditLimitRequest('ORGANIZATION', orgSlug, form.value)
-    success('増額申請を送信しました')
+    success(t('advertising.teams_page.credit_limit_requests.created_toast'))
     showCreate.value = false
     form.value = { requestedLimit: 0, reason: '' }
     await load()
   }
-  catch { showError('申請に失敗しました') }
+  catch { showError(t('advertising.teams_page.credit_limit_requests.create_failed_toast')) }
   finally { creating.value = false }
 }
 
@@ -53,8 +54,8 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="与信枠 増額申請" />
-      <Button label="新規申請" icon="pi pi-plus" @click="showCreate = true" />
+      <PageHeader :title="t('advertising.teams_page.credit_limit_requests.title')" />
+      <Button :label="t('advertising.teams_page.credit_limit_requests.create_button')" icon="pi pi-plus" @click="showCreate = true" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-10"><LoadingBounce /></div>
@@ -66,35 +67,35 @@ onMounted(load)
     />
 
     <DataTable v-else :value="requests" striped-rows>
-      <Column field="requestedLimit" header="希望額">
+      <Column field="requestedLimit" :header="t('advertising.teams_page.credit_limit_requests.column_requested_limit')">
         <template #body="{ data }">¥{{ data.requestedLimit.toLocaleString() }}</template>
       </Column>
-      <Column field="currentLimit" header="申請時の限度額">
+      <Column field="currentLimit" :header="t('advertising.teams_page.credit_limit_requests.column_current_limit')">
         <template #body="{ data }">¥{{ data.currentLimit.toLocaleString() }}</template>
       </Column>
-      <Column field="reason" header="理由" />
-      <Column field="status" header="ステータス">
+      <Column field="reason" :header="t('advertising.teams_page.credit_limit_requests.column_reason')" />
+      <Column field="status" :header="t('advertising.teams_page.credit_limit_requests.column_status')">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column field="reviewNote" header="審査メモ" />
-      <Column field="createdAt" header="申請日">
+      <Column field="reviewNote" :header="t('advertising.teams_page.credit_limit_requests.column_review_note')" />
+      <Column field="createdAt" :header="t('advertising.teams_page.credit_limit_requests.column_created_at')">
         <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
       </Column>
     </DataTable>
 
-    <Dialog v-model:visible="showCreate" header="与信枠 増額申請" :style="{ width: '500px' }" modal>
+    <Dialog v-model:visible="showCreate" :header="t('advertising.teams_page.credit_limit_requests.dialog_title')" :style="{ width: '500px' }" modal>
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">希望額（円）</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.credit_limit_requests.form_requested_limit_label') }}</label>
         <InputNumber v-model="form.requestedLimit" :min="1" mode="currency" currency="JPY" locale="ja-JP" class="w-full" />
       </div>
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">申請理由</label>
-        <Textarea v-model="form.reason" rows="3" class="w-full" placeholder="増額が必要な理由を記入してください" />
+        <label class="mb-1 block text-sm font-medium">{{ t('advertising.teams_page.credit_limit_requests.form_reason_label') }}</label>
+        <Textarea v-model="form.reason" rows="3" class="w-full" :placeholder="t('advertising.teams_page.credit_limit_requests.form_reason_placeholder')" />
       </div>
       <div class="flex justify-end">
-        <Button label="申請" icon="pi pi-check" :loading="creating" @click="create" />
+        <Button :label="t('advertising.teams_page.credit_limit_requests.submit_button')" icon="pi pi-check" :loading="creating" @click="create" />
       </div>
     </Dialog>
   </div>
