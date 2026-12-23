@@ -136,12 +136,14 @@ public final class AdAudienceSeeder {
                 + "id, email_ciphertext, email_lookup, last_name, first_name, display_name, status, deleted_at, created_at, updated_at, "
                 + "handle_searchable, contact_approval_required, online_visibility, is_searchable, dm_receive_from, "
                 + "encryption_key_version, locale, timezone, reporting_restricted, follow_list_visibility, "
-                + "care_notification_enabled, offline_only, prefecture_code_hash, gender_hash"
+                + "care_notification_enabled, offline_only, prefecture_code_hash, gender_hash, birth_year, birth_date"
                 + ") VALUES ("
                 + "?, ?, ?, 'L', 'F', ?, 'ACTIVE', NULL, ?, ?, "
                 + "1, 1, 'NOBODY', 1, 'ANYONE', "
                 + "1, 'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
-                + "1, 0, ?, ?)";
+                + "1, 0, ?, ?, 1990, ?)";
+        // 全員を成人にする（対象者解決は18歳未満・年齢不明を外すため。CMP-261216-1823）
+        String adultBirthDate = encryptionService.encrypt("1990-01-01");
         UserEmailConverter emailConverter = new UserEmailConverter();
         LocalDateTime now = LocalDateTime.now();
         int prefN = prefectureHashes.size();
@@ -161,6 +163,7 @@ public final class AdAudienceSeeder {
                     ps.setObject(6, now);
                     ps.setString(7, prefectureHashes.get(i % prefN));
                     ps.setString(8, genderHashes.get(i % genderN));
+                    ps.setString(9, adultBirthDate);
                     ps.addBatch();
                     inBatch++;
                     if (inBatch == BATCH_SIZE) {
