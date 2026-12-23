@@ -54,6 +54,13 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         return reservation.execute(status -> insertPendingContract(quote, actorId, organizationId));
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public UUID reservePendingContractWithResolvedOrganization(BillingQuoteSnapshot quote, long actorId,
+                                                                 Long organizationId) {
+        return insertPendingContract(quote, actorId, organizationId);
+    }
+
     private UUID insertPendingContract(BillingQuoteSnapshot quote, long actorId, Long organizationId) {
         BillingContractPriceHoldGuard.requireScopeSaleAllowed(
                 billingContractRepository, quote.scopeKind(), quote.scopeId());
