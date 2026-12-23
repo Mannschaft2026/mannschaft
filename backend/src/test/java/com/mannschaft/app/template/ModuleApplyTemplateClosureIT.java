@@ -181,6 +181,32 @@ class ModuleApplyTemplateClosureIT extends AbstractModuleScopeIT {
     }
 
     @Test
+    @DisplayName("候補は有効な OPTIONAL だけ: 9 件のチームに DEFAULT・無効化済みの定義を含むテンプレートを適用すると、OPTIONAL の 1 件だけを追加して成功する")
+    void 候補は有効なOPTIONALだけ() {
+        Long teamId = newTeam();
+        enableInScope(teamId, 9, false);
+        Long gallery = newModule("gallery");
+        int number = 200 + seq++;
+        Long schedule = committed(() -> module("schedule", ModuleDefinitionEntity.ModuleType.DEFAULT, number, false, null));
+        moduleIds.add(schedule);
+        Long inactive = newModule("contact");
+        committed(() -> em.createNativeQuery("UPDATE module_definitions SET is_active = false WHERE id = :m")
+                .setParameter("m", inactive).executeUpdate());
+        Long paidInactive = newModule("social", true, 14);
+        committed(() -> em.createNativeQuery("UPDATE module_definitions SET is_active = false WHERE id = :m")
+                .setParameter("m", paidInactive).executeUpdate());
+        Long templateId = newTemplate(schedule, gallery, inactive, paidInactive);
+        Map<Long, String> before = rows(teamId);
+
+        moduleService.applyTemplate(teamId, templateId, ACTOR);
+
+        Map<Long, String> after = rows(teamId);
+        assertThat(after.size() - before.size()).as("追加は gallery の 1 件だけ").isEqualTo(1);
+        assertThat(after).containsKey(gallery).doesNotContainKeys(schedule, inactive, paidInactive);
+        assertThat(countedEnabled(teamId)).isEqualTo(10);
+    }
+
+    @Test
     @DisplayName("開放中は範囲外も追加する（レベル不可はスキップ）")
     void 開放中は範囲外も追加する() {
         Long teamId = newTeam();

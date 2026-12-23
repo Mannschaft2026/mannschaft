@@ -396,7 +396,7 @@ public class ModuleService {
      *
      * <p>追加する候補を先に確定してから、全体を検査して保存する（陣 A4-7 T1・陣立て書 §2-2-6）。</p>
      * <ol>
-     *   <li>候補: テンプレートの構成のうち、チームに有効化行がまだ無いもの。閉鎖中は範囲内だけ（範囲外・表に無い slug はスキップ）。
+     *   <li>候補: テンプレートの構成のうち、有効な OPTIONAL で、チームに有効化行がまだ無いもの（DEFAULT・無効化済みは除く）。閉鎖中は範囲内だけ（範囲外・表に無い slug はスキップ）。
      *       チームレベルで利用できないもの（{@code module_level_availability}）はスキップする。</li>
      *   <li>有料の資格が無いのに有料の候補があれば {@code TMPL_004}、有効件数（grandfather を除く）に候補を足すと上限 10 を
      *       超えるなら {@code TMPL_003}。どちらも全体を拒否し、1 件も保存しない。</li>
@@ -479,6 +479,10 @@ public class ModuleService {
         return moduleIds.stream()
                 .map(definitions::get)
                 .filter(m -> m != null)
+                // 利用を開始できるのは有効な OPTIONAL だけ（DEFAULT は全チーム常時有効で有効化行を持たない。F01.3 template_modules の備考。
+                // 無効化済みの定義は有効化できない）。資格判定・上限判定・保存は、すべてこの候補で行う。
+                .filter(m -> m.getModuleType() == ModuleDefinitionEntity.ModuleType.OPTIONAL)
+                .filter(m -> Boolean.TRUE.equals(m.getIsActive()))
                 .filter(m -> !closed || ModuleExtendedScope.isInScope(m.getSlug()))
                 .filter(m -> !levelUnavailable.contains(m.getId()))
                 .toList();
