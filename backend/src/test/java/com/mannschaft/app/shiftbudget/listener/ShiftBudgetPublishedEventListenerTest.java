@@ -291,7 +291,9 @@ class ShiftBudgetPublishedEventListenerTest {
         given(consumptionService.cancelOldPlannedForPublication(SCHEDULE_ID, 2L, Set.of(ORG_ID)))
                 .willReturn(new ShiftBudgetConsumptionService.PublicationCleanup(true,
                         new ShiftBudgetConsumptionService.CancelOutcome(1, 0, 0,
-                                java.util.Map.of(ORG_ID, 1L), java.util.Map.of(ALLOCATION_ID, ORG_ID))));
+                                java.util.Map.of(ORG_ID, 1L), java.util.Map.of(ALLOCATION_ID, ORG_ID),
+                                java.util.Map.of(ORG_ID, java.util.Map.of(
+                                        com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason.RE_PUBLISHED, 1L)))));
         org.mockito.BDDMockito.willThrow(new org.springframework.core.task.TaskRejectedException("0718 audit rejected"))
                 .given(auditLogService).record(eq("SHIFT_BUDGET_CONSUMPTION_CANCELLED"),
                         any(), any(), any(), any(), any(), any(), any(), any());
