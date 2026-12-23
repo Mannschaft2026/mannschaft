@@ -3,6 +3,7 @@ import {
   CorrectionHistoryUnstableError,
   buildCorrectionLines,
   classifyCorrectionError,
+  createCorrectionCommandStore,
   createCorrectionCommandTracker,
   fetchAllCorrections,
   selectClosePeriod,
@@ -275,5 +276,18 @@ describe('validateCorrectionInput: 明細金額の上限（BE は時給×時間�
     expect(check('999.994', '10000100').ok).toBe(true)
     expect(check('100.004', '99999999.99').ok).toBe(true)
     expect(check('100.005', '99999999.99')).toEqual({ ok: false, errors: ['AMOUNT_TOO_LARGE'] })
+  })
+})
+
+describe('createCorrectionCommandStore: 捨てた要求の遅い応答', () => {
+  it.each(['success', 'rejected'] as const)('要求を捨てた後に届いた %s は、確認待ちを解除しない', (outcome) => {
+    const store = createCorrectionCommandStore(() => 'cmd')
+    const first = store.begin('k')
+    first.prepare({ reason: 'r' }, 5)
+    store.discardStale(6)
+    first.settle(outcome)
+    expect(store.isLost('k')).toBe(true)
+    store.acknowledge('k')
+    expect(store.isLost('k')).toBe(false)
   })
 })

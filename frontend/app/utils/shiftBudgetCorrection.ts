@@ -364,7 +364,7 @@ export function isSameLineState(a: CorrectionLineState, b: CorrectionLineState):
 
 /**
  * 対象ごとの送信待ち・結果不明の要求の置き場（訂正画面と締め後追加で共有）。`begin` した送信の結果は、同じ対象で
- * 後から送り直していなければ `settle` で反映する（捨てた要求の遅い応答が、新しい要求の保留を壊さない）。
+ * 後から送り直さず、要求も捨てていなければ `settle` で反映する（捨てた要求の遅い応答は、新しい要求の保留も確認待ちも変えない）。
  */
 export function createCorrectionCommandStore(generateId: () => string) {
   const entries = new Map<string, {
@@ -392,7 +392,10 @@ export function createCorrectionCommandStore(generateId: () => string) {
     /** 取り直した締め期間（キーが prefix で始まる対象）の、古くなった要求を捨てる。 */
     discardStale(latestRevision: number, prefix = '') {
       for (const [key, entry] of entries) {
-        if (key.startsWith(prefix) && entry.tracker.discardStale(latestRevision)) entry.lost = true
+        if (!key.startsWith(prefix) || !entry.tracker.discardStale(latestRevision)) continue
+        entry.lost = true
+        // 捨てた要求までの送信の遅い応答が、確認待ちを解除しないように世代を進める
+        ++entry.sends
       }
     },
     isLost(key: string) {

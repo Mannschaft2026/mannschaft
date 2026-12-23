@@ -1214,6 +1214,22 @@ describe('締め後追加の確定後の入力と、結果不明の要求が捨�
     await expectConfirmationRequired(w, 2, 2)
   })
 
+  it('送信中に閉じて開き直し、捨てた後に最初の成功応答が届いても、確認を押すまで送らない', async () => {
+    const first = deferred<unknown>()
+    createMonthlyCloseCorrection.mockReturnValueOnce(first.promise)
+    const w = await start()
+    await confirm(w)
+    await click(w, 'uncounted-shift-add-cancel')
+    await openAdd(w)
+    // 登録の後に別の管理者が取り消し、訂正番号が進んだ
+    listUncountedShifts.mockResolvedValue(list(3))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    first.resolve({ id: 'c1' })
+    await flushPromises()
+    await expectConfirmationRequired(w, 1, 3)
+  })
+
   it('候補が一覧から外れた案内は、確認できた事実だけを伝える', async () => {
     const w = await start()
     listUncountedShifts.mockResolvedValue({ items: [candidates().items[1]], revision: 1 })
