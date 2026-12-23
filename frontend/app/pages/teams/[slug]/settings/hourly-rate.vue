@@ -14,6 +14,9 @@ import {
   type HourlyRateValidationKey,
 } from '~/composables/shift/useShiftHourlyRateApi'
 import type { ShiftHourlyRateResponse } from '~/types/shift'
+import { todayInTimezone } from '~/utils/calendarWeek'
+import { classifyLoadError } from '~/utils/loadError'
+import { parseDatePickerDate } from '~/utils/localDate'
 
 /**
  * チーム設定 > 時給設定（CMP-260910-1555）。
@@ -24,7 +27,7 @@ import type { ShiftHourlyRateResponse } from '~/types/shift'
  * 過去の設定は消えない（表示は「現在有効な時給」＋ダイアログ内の履歴一覧）。
  *
  * 一覧はチーム全員を一括で取得する（CMP-260912-1525）。メンバーも時給も
- * 一括取得の経路を使うので、サーバーへの要求は画面あたり合計 2 回で、
+ * 一括取得の経路を使うので、サーバーへの要求は画面あたり合計 3 回（メンバー・現在・適用開始前）で、
  * サーバー側の処理量は人数に比例する（詳細は useHourlyRateMemberPage の Javadoc）。
  * 表のページ送りは取得済み配列のクライアント側切り出しであり、要求は増えない。
  */
@@ -44,6 +47,8 @@ const { canViewHourlyRate, canManageShift, loadPermissions } = useShiftPermissio
 
 const loading = ref(true)
 const saving = ref(false)
+/** 一覧の取得に失敗した内容（403/404 は共通の「見つかりません」に任せるので入れない）。 */
+const loadError = shallowRef<unknown>(undefined)
 const rows = ref<MemberRateRow[]>([])
 const teamNumericId = ref<number | null>(null)
 const totalRecords = ref(0)
@@ -54,7 +59,7 @@ const targetRow = ref<MemberRateRow | null>(null)
 const history = ref<ShiftHourlyRateResponse[]>([])
 const historyLoading = ref(false)
 const formRate = ref<number | null>(null)
-const formEffectiveFrom = ref<Date | null>(new Date())
+const formEffectiveFrom = ref<Date | null>(null)
 const {
   invalid: effectiveFromInvalid,
   listeners: effectiveFromListeners,
@@ -77,12 +82,18 @@ const formRateErrorMessage = computed(() =>
 )
 
 /**
- * 時給が未設定のメンバー数。全員を一括取得しているので、
+ * 時給が未設定のメンバー数（適用開始前の時給がある人は含めない）。全員を一括取得しているので、
  * 表示中のページに限らず常にチーム全体の件数である。
  */
-const missingCount = computed(() => rows.value.filter(r => r.rate === null).length)
+const missingCount = computed(() => rows.value.filter(r => !r.rate && !r.upcoming).length)
+/** 時給の適用開始前のメンバー数（現在有効な時給がある人は含めない）。 */
+const upcomingCount = computed(() => rows.value.filter(r => !r.rate && r.upcoming).length)
 /** 1 ページに収まらないならページャーを出す（出ないと 101 人目以降へ到達できない）。 */
 const showPaginator = computed(() => shouldShowPaginator(totalRecords.value))
+
+function formatRate(rate: ShiftHourlyRateResponse): string {
+  return t('shift.hourlyRate.perHour', { amount: Number(rate.hourlyRate).toLocaleString('ja-JP') })
+}
 
 /** 数値 teamId。時給 API は slug ではなく数値 ID を要求する。ゲート（useTeamAccessGate）が取得済みのチーム詳細から得て、getTeam を再取得しない。 */
 function resolveTeamNumericId(): number {
@@ -93,20 +104,32 @@ function resolveTeamNumericId(): number {
   return numericId
 }
 
+/** チームのタイムゾーンの今日（YYYY-MM-DD）。一覧の基準日と登録の適用開始日の初期値に使う。 */
+function teamToday(): string {
+  return todayInTimezone(gateTeam.value?.timezone ?? 'Asia/Tokyo')
+}
+
 async function loadRows() {
   loading.value = true
+  loadError.value = undefined
   try {
     const teamId = teamNumericId.value ?? resolveTeamNumericId()
     teamNumericId.value = teamId
-    const today = dayjs().format('YYYY-MM-DD')
+    // 基準日はチームのタイムゾーンの今日。現在・適用開始前の両方の取得に同じ値を使う。
+    const today = teamToday()
     const result = await loadAll(teamSlug, teamId, today)
     rows.value = result.rows
     totalRecords.value = result.totalElements
   }
   catch (error) {
+    // 取り直しに失敗したら古い一覧と人数を残さない
+    rows.value = []
+    totalRecords.value = 0
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(error)) return
-    notification.error(t('shift.hourlyRate.loadFailed'))
+    loadError.value = error
+    // 5xx のトーストは useApi が一元的に出すので重ねない
+    if (classifyLoadError(error) !== 'server') notification.error(t('shift.hourlyRate.loadFailed'))
   }
   finally {
     loading.value = false
@@ -121,8 +144,10 @@ function onPage(event: { page: number }) {
 function openEdit(row: MemberRateRow) {
   if (!canManageShift.value) return
   targetRow.value = row
-  formRate.value = row.rate ? Number(row.rate.hourlyRate) : null
-  formEffectiveFrom.value = new Date()
+  const editing = row.rate ?? row.upcoming
+  formRate.value = editing ? Number(editing.hourlyRate) : null
+  // 適用開始前の時給はその開始日のまま訂正する（今日付けの別登録にしない）。それ以外は端末ではなくチームの今日。DatePicker にはその暦日のローカル 0:00 を渡して日がずれないようにする
+  formEffectiveFrom.value = parseDatePickerDate(row.upcoming?.effectiveFrom ?? teamToday())
   resetEffectiveFromValidation()
   formRateError.value = null
   history.value = []
@@ -215,6 +240,13 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
 
         <PageLoading v-if="loading" />
 
+        <DashboardErrorState
+          v-else-if="loadError !== undefined"
+          testid="hourly-rate-load-error"
+          :error="loadError"
+          @retry="loadRows"
+        />
+
         <template v-else>
           <Message
             v-if="!canManageShift"
@@ -234,6 +266,15 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
           >
             {{ $t('shift.hourlyRate.missingWarning', { count: missingCount }) }}
           </Message>
+          <Message
+            v-if="upcomingCount > 0"
+            severity="info"
+            :closable="false"
+            class="mb-4"
+            data-testid="hourly-rate-upcoming-banner"
+          >
+            {{ $t('shift.hourlyRate.upcomingNotice', { count: upcomingCount }) }}
+          </Message>
 
           <div class="overflow-x-auto">
             <DataTable
@@ -251,28 +292,37 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
                   <span class="font-medium">{{ data.member.displayName }}</span>
                 </template>
               </Column>
-              <Column :header="$t('shift.hourlyRate.column.rate')">
+              <Column :header="$t('shift.hourlyRate.column.rate')" header-class="whitespace-nowrap" body-class="whitespace-nowrap">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <span v-if="data.rate" data-testid="hourly-rate-value">
-                    {{ $t('shift.hourlyRate.perHour', { amount: Number(data.rate.hourlyRate).toLocaleString('ja-JP') }) }}
+                    {{ formatRate(data.rate) }}
+                  </span>
+                  <span
+                    v-else-if="data.upcoming"
+                    class="flex flex-wrap items-center gap-2"
+                    data-testid="hourly-rate-upcoming"
+                  >
+                    <Tag severity="info" :value="$t('shift.hourlyRate.upcoming')" />
+                    <span>{{ formatRate(data.upcoming) }}</span>
                   </span>
                   <Tag v-else severity="warn" :value="$t('shift.hourlyRate.unset')" data-testid="hourly-rate-unset" />
                 </template>
               </Column>
-              <Column :header="$t('shift.hourlyRate.column.effectiveFrom')">
+              <Column :header="$t('shift.hourlyRate.column.effectiveFrom')" header-class="whitespace-nowrap" body-class="whitespace-nowrap">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <span v-if="data.rate">{{ data.rate.effectiveFrom }}</span>
+                  <span v-else-if="data.upcoming" data-testid="hourly-rate-upcoming-from">{{ data.upcoming.effectiveFrom }}</span>
                   <span v-else class="text-surface-400">—</span>
                 </template>
               </Column>
               <Column v-if="canManageShift" :header="$t('label.actions')">
                 <template #body="{ data }: { data: MemberRateRow }">
                   <Button
-                    :label="data.rate ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
-                    :icon="data.rate ? 'pi pi-pencil' : 'pi pi-plus'"
+                    :label="data.rate || data.upcoming ? $t('button.edit') : $t('shift.hourlyRate.setButton')"
+                    :icon="data.rate || data.upcoming ? 'pi pi-pencil' : 'pi pi-plus'"
                     size="small"
                     text
-                    class="min-h-11"
+                    class="min-h-11 [&_.p-button-label]:!whitespace-nowrap"
                     :data-testid="`hourly-rate-edit-${data.member.userId}`"
                     @click="openEdit(data)"
                   />
@@ -329,7 +379,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
               <ul v-else-if="history.length > 0" class="text-sm" data-testid="hourly-rate-history">
                 <li v-for="item in history" :key="item.id" class="py-1">
                   {{ item.effectiveFrom }} —
-                  {{ $t('shift.hourlyRate.perHour', { amount: Number(item.hourlyRate).toLocaleString('ja-JP') }) }}
+                  {{ formatRate(item) }}
                 </li>
               </ul>
               <span v-else class="text-sm text-surface-500">{{ $t('shift.hourlyRate.noHistory') }}</span>
