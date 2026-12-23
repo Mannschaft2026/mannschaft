@@ -232,6 +232,7 @@ async function refresh() {
     const next = await fetchPeriodData(organization, allocation, periodKey.value)
     if (request !== generation) return
     data.value = next
+    for (const command of commands.values()) command.tracker.discardStale(next.close.revision)
     reloadFailed.value = false
   }
   catch (error) {

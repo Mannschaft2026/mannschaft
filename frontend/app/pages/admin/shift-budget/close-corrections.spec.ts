@@ -521,7 +521,7 @@ describe('二重送信・再送・競合', () => {
     const w = await mountPage()
     await openModify(w)
     await click(w, 'correction-submit')
-    history([row({ id: 'other', consumption_id: 61 })], { close: { revision: 6 } })
+    history([], { close: { revision: 5 } })
     await click(w, 'correction-dialog-cancel')
     expect(api.listMonthlyCloseCorrections).toHaveBeenCalledTimes(2)
     expect(api.listConfirmedConsumptions).toHaveBeenCalledTimes(2)
@@ -529,10 +529,90 @@ describe('二重送信・再送・競合', () => {
     await openModify(w)
     await click(w, 'correction-submit')
     expect(sentBody(1)).toEqual(sentBody(0))
-    await fill(w, 'correction-hours', '4')
+    history([row({ id: 'other', consumption_id: 61 })], { close: { revision: 6 } })
+    await click(w, 'correction-dialog-cancel')
+    await openModify(w, '4')
     await click(w, 'correction-submit')
     expect(sentBody(2).command_id).not.toBe(sentBody(0).command_id)
     expect(sentBody(2).expected_revision).toBe(6)
+  })
+
+  it('UI-7: 結果不明の取消が実は登録済みで、取消の取消の後に同じ取消を送ると新しい要求になる', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const w = await mountPage()
+    await click(w, 'correction-line-cancel-original-60')
+    await fill(w, 'correction-reason', '理由A')
+    await click(w, 'correction-submit')
+
+    const cancelled = row({
+      id: 'c1', revision: 6, kind: 'CANCEL', reason: '理由A',
+      after_hours: 0, after_amount: 0, after_line_status: 'CANCELLED',
+    })
+    history([cancelled], { close: { revision: 6 } })
+    await click(w, 'correction-dialog-cancel')
+    expect(exists(w, 'correction-line-cancel-original-60')).toBe(false)
+
+    await click(w, 'history-reverse-c1')
+    await fill(w, 'correction-reason', '戻す')
+    history([cancelled, row({
+      id: 'c2', revision: 7, kind: 'REVERSAL', reverses_correction_id: 'c1', after_hours: 2, after_amount: 6000,
+    })], { close: { revision: 7 } })
+    await click(w, 'correction-submit')
+
+    await click(w, 'correction-line-cancel-original-60')
+    await fill(w, 'correction-reason', '理由A')
+    await click(w, 'correction-submit')
+    expect(sentBody(1).command_id).not.toBe(sentBody(0).command_id)
+    expect(sentBody(1).expected_revision).toBe(7)
+  })
+
+  it('UI-7: 結果不明の訂正が実は登録済みで、取消の取消の後に同じ訂正を送ると新しい要求になる', async () => {
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+
+    const modified = row({ id: 'c1', revision: 6 })
+    history([modified], { close: { revision: 6 } })
+    await click(w, 'correction-dialog-cancel')
+
+    await click(w, 'history-reverse-c1')
+    await fill(w, 'correction-reason', '戻す')
+    history([modified, row({
+      id: 'c2', revision: 7, kind: 'REVERSAL', reverses_correction_id: 'c1', after_hours: 2, after_amount: 6000,
+    })], { close: { revision: 7 } })
+    await click(w, 'correction-submit')
+
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(sentBody(1).command_id).not.toBe(sentBody(0).command_id)
+    expect(sentBody(1).expected_revision).toBe(7)
+  })
+
+  it('UI-7: 捨てた要求の応答が遅れて届いても、新しい要求の保留を壊さない', async () => {
+    const stale = deferred<unknown>()
+    api.createMonthlyCloseCorrection
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ id: 'other', kind: 'MODIFY', line_kind: 'ORIGINAL' })
+      .mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await mountPage()
+    await openModify(w)
+    await click(w, 'correction-submit')
+    await click(w, 'correction-dialog-cancel')
+    // 別の明細の登録で取り直し、revision が進む
+    history([row({ id: 'other', revision: 6, consumption_id: 61 })], { close: { revision: 6 } })
+    await click(w, 'correction-line-modify-original-61')
+    await fill(w, 'correction-hours', '3')
+    await fill(w, 'correction-reason', '別の明細')
+    await click(w, 'correction-submit')
+
+    await openModify(w)
+    await click(w, 'correction-submit')
+    expect(sentBody(2).expected_revision).toBe(6)
+    stale.reject(apiError(409, 'BUDGET_026'))
+    await flushPromises()
+    await click(w, 'correction-submit')
+    expect(sentBody(3)).toEqual(sentBody(2))
   })
 
   it('UI-7: 締め期間を切り替えたら保留中の要求は捨てる', async () => {

@@ -202,6 +202,20 @@ describe('command_id の再利用', () => {
     t.settle('unknown')
     expect(t.prepare({ ...intent }, 6)).toEqual(first)
   })
+  it('UI-7: 取り直した revision が進んでいたら保留の要求を捨てる', () => {
+    const t = tracker()
+    t.prepare(intent, 5)
+    t.settle('unknown')
+    t.discardStale(6)
+    expect(t.prepare(intent, 6)).toEqual({ ...intent, command_id: 'cmd-2', expected_revision: 6 })
+  })
+  it('UI-7: 取り直した revision が同じなら保留の要求を残す', () => {
+    const t = tracker()
+    const first = t.prepare(intent, 5)
+    t.settle('unknown')
+    t.discardStale(5)
+    expect(t.prepare(intent, 5)).toEqual(first)
+  })
   it('UI-7: 結果不明の後に内容を変えたら新しい command_id と最新の revision', () => {
     const t = tracker()
     t.prepare(intent, 5)

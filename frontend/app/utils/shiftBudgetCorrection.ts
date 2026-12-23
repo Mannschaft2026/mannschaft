@@ -257,12 +257,15 @@ export async function fetchAllCorrections(
 /**
  * command_id の使い回し。結果が分からない要求は、同じ内容なら初回の要求（revision を含む）をそのまま再送する（冪等）。
  * 内容を変えた・成功した・拒否されたあとは新しい command_id と最新の revision を使う。
+ * 取り直して revision が進んでいた要求も捨てる（discardStale）。登録済みか競合で拒否されるかのどちらかで、
+ * 再送すると BE が保存済みの結果を返し、何も起きないのに成功に見えるため。
  */
 export function createCorrectionCommandTracker(generateId: () => string): {
   prepare: <T extends object>(intent: T, revision: number) => T & { command_id: string; expected_revision: number }
   settle: (outcome: 'success' | 'rejected' | 'unknown') => void
+  discardStale: (latestRevision: number) => void
 } {
-  let held: { key: string; request: object } | null = null
+  let held: { key: string; request: { expected_revision: number } } | null = null
 
   const keyOf = (intent: object): string =>
     JSON.stringify(Object.entries(intent).sort(([a], [b]) => a.localeCompare(b)))
@@ -278,6 +281,9 @@ export function createCorrectionCommandTracker(generateId: () => string): {
     },
     settle(outcome) {
       if (outcome !== 'unknown') held = null
+    },
+    discardStale(latestRevision) {
+      if (held && held.request.expected_revision !== latestRevision) held = null
     },
   }
 }
