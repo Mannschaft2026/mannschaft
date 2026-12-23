@@ -95,7 +95,7 @@ public record ConsumptionSummaryResponse(
 
     /**
      * 予算管理者でない閲覧者向けの応答にする（仕様 AC-D05）。{@code by_user} を空にして
-     * {@link #BY_USER_HIDDEN} を立て、警告の確認者 ID も外して応答に利用者 ID を残さない。合計の値は変えない。
+     * {@link #BY_USER_HIDDEN} を立てる。合計と警告は変えない。
      */
     public ConsumptionSummaryResponse withByUserHidden() {
         List<String> hiddenFlags = new ArrayList<>(flags);
@@ -104,7 +104,6 @@ public record ConsumptionSummaryResponse(
         }
         return toBuilder()
                 .flags(List.copyOf(hiddenFlags))
-                .alerts(alerts.stream().map(AlertResponse::withoutAcknowledger).toList())
                 .byUser(List.of())
                 .build();
     }

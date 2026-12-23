@@ -15,6 +15,7 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +42,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
-import static org.hamcrest.Matchers.nullValue;
 
 /** CMP-260910-1559: 実DB・実Securityによる記録時給別内訳と組織権限の契約。 */
 @AutoConfigureMockMvc
@@ -162,7 +162,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 閲覧者には人別内訳と利用者IDを返さず合計と警告は返す() throws Exception {
+    void 閲覧者には人別内訳を返さず合計と警告は管理者と同じく返す() throws Exception {
         grant(false, false);
         recordForUser(userId + 1, "1000", "3", ShiftBudgetConsumptionStatus.PLANNED, false);
         recordForUser(userId + 2, "1000", "3", ShiftBudgetConsumptionStatus.CONFIRMED, false);
@@ -181,10 +181,21 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
                 .andExpect(jsonPath("$.data.alerts[0].threshold_percent").value(80))
                 .andExpect(jsonPath("$.data.alerts[0].consumed_amount_at_trigger").value(40000))
                 .andExpect(jsonPath("$.data.alerts[0].acknowledged_at").exists())
-                .andExpect(jsonPath("$.data.alerts[0].acknowledged_by").value(nullValue()))
+                .andExpect(jsonPath("$.data.alerts[0].acknowledged_by").value(userId + 3))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(body).doesNotContain("user_id", "work_date", "hourly_rate", "\"hours\"",
-                String.valueOf(userId + 1), String.valueOf(userId + 2), String.valueOf(userId + 3));
+        // by_user 由来の利用者 ID・時間・金額・時給が応答に無いこと。
+        assertThat(body).doesNotContain("user_id", "work_date", "hourly_rate", "\"hours\"", "\"amount\"",
+                String.valueOf(userId + 1), String.valueOf(userId + 2));
+
+        Long adminId = userId + 4;
+        MembershipTestHelper.insertActiveUser(em, adminId);
+        grant(adminId, organizationId, false, true);
+        String adminBody = summary(adminId, organizationId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.by_user", hasSize(2)))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<List<Object>>read(body, "$.data.alerts"))
+                .hasSize(1)
+                .isEqualTo(JsonPath.<List<Object>>read(adminBody, "$.data.alerts"));
     }
 
     @Test
@@ -272,11 +283,15 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
     }
 
     private void grant(Long scopeId, boolean systemAdmin, boolean budgetAdmin) {
-        if (systemAdmin) MembershipTestHelper.insertUserRole(em, userId, "SYSTEM_ADMIN", null, null);
-        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, scopeId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, userId, "DEPUTY_ADMIN", null, scopeId);
+        grant(userId, scopeId, systemAdmin, budgetAdmin);
+    }
+
+    private void grant(Long actorId, Long scopeId, boolean systemAdmin, boolean budgetAdmin) {
+        if (systemAdmin) MembershipTestHelper.insertUserRole(em, actorId, "SYSTEM_ADMIN", null, null);
+        MembershipTestHelper.insertMembership(em, actorId, ScopeType.ORGANIZATION, scopeId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, actorId, "DEPUTY_ADMIN", null, scopeId);
         PermissionGroupEntity group = PermissionGroupEntity.builder().organizationId(scopeId)
-                .targetRole(PermissionGroupEntity.TargetRole.DEPUTY_ADMIN).name("1559担当").createdBy(userId).build();
+                .targetRole(PermissionGroupEntity.TargetRole.DEPUTY_ADMIN).name("1559担当" + actorId).createdBy(actorId).build();
         em.persist(group);
         em.flush();
         for (String permission : budgetAdmin ? List.of("BUDGET_VIEW", "BUDGET_ADMIN") : List.of("BUDGET_VIEW")) {
@@ -288,7 +303,7 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
                     .setParameter("p", permission).getSingleResult()).longValue();
             em.persist(PermissionGroupPermissionEntity.builder().groupId(group.getId()).permissionId(permissionId).build());
         }
-        em.persist(UserPermissionGroupEntity.builder().userId(userId).groupId(group.getId()).assignedBy(userId).build());
+        em.persist(UserPermissionGroupEntity.builder().userId(actorId).groupId(group.getId()).assignedBy(actorId).build());
     }
 
     private Long insertOrganization() {

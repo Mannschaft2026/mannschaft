@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
  * 親側の {@code @JsonView(BudgetViewer.class)} によりフィルタされても
  * 自身に同階層 View が付いていることで正しく serialize される。</p>
  */
-@Builder(toBuilder = true)
+@Builder
 public record AlertResponse(
 
         @JsonView(BudgetView.BudgetViewer.class)
@@ -70,10 +70,5 @@ public record AlertResponse(
                 .acknowledgedAt(entity.getAcknowledgedAt())
                 .acknowledgedBy(entity.getAcknowledgedBy())
                 .build();
-    }
-
-    /** 確認者の利用者 ID を外した写し（消化サマリを予算管理者でない閲覧者へ返すとき）。 */
-    AlertResponse withoutAcknowledger() {
-        return toBuilder().acknowledgedBy(null).build();
     }
 }
