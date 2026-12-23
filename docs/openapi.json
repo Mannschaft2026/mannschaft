@@ -131614,6 +131614,58 @@
         }
       }
     },
+    "/api/v1/teams/{slug}/supporter-entry": {
+      "get": {
+        "tags": [
+          "チーム管理"
+        ],
+        "summary": "チームサポーター申請の入口（CMP-261010-1128）",
+        "description": "チームを閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC のチームなら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）",
+        "operationId": "getSupporterEntry",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "入口資格あり",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "入口資格なし（不在の slug と同一の応答）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "申請・入口の回数の上限超過",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teams/{slug}/supporter-applications": {
       "get": {
         "tags": [
@@ -141985,6 +142037,58 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResponseSupporterResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{slug}/supporter-entry": {
+      "get": {
+        "tags": [
+          "組織管理"
+        ],
+        "summary": "組織サポーター申請の入口（CMP-261010-1128）",
+        "description": "組織を閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC の組織なら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）",
+        "operationId": "getSupporterEntry_1",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "入口資格あり",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "入口資格なし（不在の slug と同一の応答）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "申請・入口の回数の上限超過",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSupporterEntryResponse"
                 }
               }
             }
@@ -244951,6 +245055,45 @@
           }
         }
       },
+      "ApiResponseSupporterEntryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SupporterEntryResponse"
+          }
+        }
+      },
+      "SupporterEntryResponse": {
+        "type": "object",
+        "properties": {
+          "followStatus": {
+            "type": "string",
+            "description": "本人の状態（SUPPORTER 在籍があれば APPROVED を優先）",
+            "enum": [
+              "NONE",
+              "PENDING",
+              "APPROVED"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "チーム名・組織名"
+          },
+          "scopeType": {
+            "type": "string",
+            "description": "TEAM または ORGANIZATION",
+            "enum": [
+              "TEAM",
+              "ORGANIZATION"
+            ]
+          }
+        },
+        "required": [
+          "followStatus",
+          "name",
+          "scopeType"
+        ]
+      },
       "PagedResponseSupporterApplicationResponse": {
         "type": "object",
         "properties": {
@@ -262139,6 +262282,9 @@
             "type": "string"
           },
           "targetName": {
+            "type": "string"
+          },
+          "targetSlug": {
             "type": "string"
           },
           "targetType": {
