@@ -1,0 +1,382 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import type { Slot, VNode } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
+import dayjs from 'dayjs'
+import timezone from 'dayjs/plugin/timezone'
+import utc from 'dayjs/plugin/utc'
+import Dashboard from '~/pages/organizations/[slug]/residence-status/dashboard.vue'
+import { useAnnualReviewApi } from '~/composables/useAnnualReviewApi'
+import ja from '~/locales/ja/residence_status.json'
+import en from '~/locales/en/residence_status.json'
+import zh from '~/locales/zh/residence_status.json'
+import ko from '~/locales/ko/residence_status.json'
+import es from '~/locales/es/residence_status.json'
+import de from '~/locales/de/residence_status.json'
+import commonJa from '~/locales/ja/common.json'
+import commonEn from '~/locales/en/common.json'
+import commonZh from '~/locales/zh/common.json'
+import commonKo from '~/locales/ko/common.json'
+import commonEs from '~/locales/es/common.json'
+import commonDe from '~/locales/de/common.json'
+
+dayjs.extend(utc)
+dayjs.extend(timezone)
+
+/**
+ * 年次更新（作成・一覧・締切・自分の回答）の API 契約テスト。
+ * useAnnualReviewApi はモックせず通信層（useApi）だけを差し替え、URL・メソッド・本文・応答の項目名を
+ * docs/openapi.json と突き合わせる。
+ */
+const http = vi.hoisted(() => vi.fn())
+const notify = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
+mockNuxtImport('useApi', () => () => http)
+mockNuxtImport('useNotification', () => () => notify)
+mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: vi.fn() }))
+
+// ---- openapi.json との突き合わせ ----
+interface Schema {
+  $ref?: string
+  type?: string
+  format?: string
+  required?: string[]
+  properties?: Record<string, Schema>
+}
+interface Operation { requestBody?: { content: Record<string, { schema: Schema }> } }
+const openapi = JSON.parse(readFileSync(resolve(process.cwd(), '../docs/openapi.json'), 'utf8')) as {
+  paths: Record<string, Record<string, Operation>>
+  components: { schemas: Record<string, Schema> }
+}
+const schema = (name: string) => openapi.components.schemas[name]!
+
+function operationFor(method: string, url: string): Operation | undefined {
+  const path = Object.keys(openapi.paths)
+    // 固定パス（/my 等）を {id} より先に照合する
+    .sort((a, b) => a.split('{').length - b.split('{').length)
+    .find(template => new RegExp(`^${template.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(url)
+      && openapi.paths[template]![method.toLowerCase()])
+  return path ? openapi.paths[path]![method.toLowerCase()] : undefined
+}
+
+/** 必須項目が全てあり、スキーマに無い項目が無く、型が合うこと。 */
+function expectMatchesSchema(value: Record<string, unknown>, name: string) {
+  const { properties = {}, required = [] } = schema(name)
+  expect(Object.keys(value).filter(k => !(k in properties)), `${name} に無い項目`).toEqual([])
+  expect(required.filter(k => value[k] === undefined || value[k] === null), `${name} の必須項目の欠落`).toEqual([])
+  for (const [key, v] of Object.entries(value)) {
+    if (v === null || v === undefined) continue
+    const p = properties[key]!
+    if (p.type === 'integer') expect(Number.isInteger(v), `${key} は整数`).toBe(true)
+    if (p.type === 'string') expect(typeof v, `${key} は文字列`).toBe('string')
+    if (p.format === 'date-time') expect(v, `${key} は日時`).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/)
+  }
+}
+
+// ---- 応答の雛形 ----
+const BASE = '/api/v1/organizations/org-1/residence-status/annual-reviews'
+const OPEN_ID = '018f0000-0000-7000-8000-000000000001'
+const CLOSED_ID = '018f0000-0000-7000-8000-000000000002'
+const openReview = {
+  id: OPEN_ID, organizationId: 1, reviewYear: 2026, startedAt: '2026-06-01T09:00:00+09:00',
+  deadlineAt: '2026-12-31T23:59:59+09:00', targetCount: 100, responseCount: 45, createdBy: 1, createdAt: '2026-06-01T09:00:00+09:00',
+}
+const closedReview = {
+  ...openReview, id: CLOSED_ID, reviewYear: 2025, deadlineAt: '2025-11-30T23:59:59+09:00',
+  closedAt: '2025-12-01T00:00:00+09:00', responseCount: 80,
+}
+
+interface Call { method: string, url: string, body?: Record<string, unknown> }
+const calls: Call[] = []
+type Responder = () => unknown
+let listResponder: Responder
+let createResponder: Responder
+let closeResponder: Responder
+
+function fail(statusCode: number, code: string, message: string) {
+  return () => { throw Object.assign(new Error(message), { statusCode, data: { error: { code, message } } }) }
+}
+const networkDown: Responder = () => { throw new TypeError('Failed to fetch') }
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  calls.length = 0
+  listResponder = () => ({ data: [openReview, closedReview] })
+  createResponder = () => ({ data: openReview })
+  closeResponder = () => ({ data: closedReview })
+  http.mockImplementation(async (url: string, options?: { method?: string, body?: Record<string, unknown> }) => {
+    const method = options?.method ?? 'GET'
+    calls.push({ method, url, body: options?.body })
+    if (url === BASE && method === 'GET') return listResponder()
+    if (url === BASE && method === 'POST') return createResponder()
+    if (url.endsWith('/close')) return closeResponder()
+    if (url.endsWith('/dashboard')) return { data: null }
+    return { data: null }
+  })
+})
+
+// ---- 描画 ----
+const messages = {
+  ja: { ...commonJa, ...ja }, en: { ...commonEn, ...en }, zh: { ...commonZh, ...zh },
+  ko: { ...commonKo, ...ko }, es: { ...commonEs, ...es }, de: { ...commonDe, ...de },
+}
+type Locale = keyof typeof messages
+const locales = Object.keys(messages) as Locale[]
+const raw = (locale: Locale) => JSON.parse(
+  readFileSync(resolve(process.cwd(), `app/locales/${locale}/residence_status.json`), 'utf8'),
+).residence_status as { annual_review: Record<string, string>, common: Record<string, string> }
+const rawCommon = (locale: Locale) => JSON.parse(
+  readFileSync(resolve(process.cwd(), `app/locales/${locale}/common.json`), 'utf8'),
+) as { button: { create: string }, dialog: { error: string } }
+const text = raw('ja')
+const common = rawCommon('ja')
+
+const passthrough = defineComponent({
+  setup: (_, { slots }) => () => h('div', slots.default?.()),
+})
+const Button = defineComponent({
+  inheritAttrs: false,
+  props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
+  emits: ['click'],
+  setup: (props, { emit }) => () => h('button', { disabled: props.disabled, onClick: () => emit('click') }, props.label),
+})
+const InputText = defineComponent({
+  props: { modelValue: { type: String, default: '' } },
+  emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('input', {
+    value: props.modelValue,
+    onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value),
+  }),
+})
+const Dialog = defineComponent({
+  inheritAttrs: false,
+  props: { visible: { type: Boolean, default: false } },
+  setup: (props, { slots }) => () => props.visible ? h('div', { role: 'dialog' }, [slots.default?.(), slots.footer?.()]) : null,
+})
+const Tag = defineComponent({
+  props: { value: { type: String, default: '' } },
+  setup: props => () => h('span', { 'data-tag': '' }, props.value),
+})
+const DataTable = defineComponent({
+  inheritAttrs: false,
+  setup: (_, { attrs, slots }) => () => {
+    const rows = attrs.value as Array<Record<string, unknown>>
+    const columns = (slots.default?.() ?? []).filter(v => v.props?.header) as VNode[]
+    return h('table', [
+      h('tr', columns.map(c => h('th', String(c.props!.header)))),
+      ...rows.map(data => h('tr', { 'data-row': String(data.id) }, columns.map((c) => {
+        const body = (c.children as { body?: Slot } | null)?.body
+        return h('td', body ? body({ data }) : String(data[c.props!.field as string] ?? ''))
+      }))),
+      rows.length ? null : h('tr', [h('td', slots.empty?.())]),
+    ])
+  },
+})
+const DashboardErrorState = defineComponent({
+  emits: ['retry'],
+  setup: (_, { emit }) => () => h('div', { 'data-testid': 'load-error-state' }, [h('button', { 'data-testid': 'retry', onClick: () => emit('retry') })]),
+})
+
+async function render(locale: Locale = 'ja') {
+  const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages })
+  const wrapper = mount(Dashboard, { global: {
+    plugins: [i18n, createPinia()],
+    stubs: { Button, InputText, Dialog, Tag, DataTable, DashboardErrorState, TabView: passthrough, TabPanel: passthrough, Textarea: passthrough, LoadingBounce: passthrough },
+  } })
+  await flushPromises()
+  return wrapper
+}
+type Wrapper = Awaited<ReturnType<typeof render>>
+
+const button = (wrapper: Wrapper, label: string) => wrapper.findAll('button').find(b => b.text() === label)!
+const dialog = (wrapper: Wrapper) => wrapper.find('[role="dialog"]')
+const yearInput = (wrapper: Wrapper) => dialog(wrapper).find<HTMLInputElement>('input[type="number"]')
+const dateInput = (wrapper: Wrapper) => dialog(wrapper).find<HTMLInputElement>('input[type="date"]')
+const submitButton = (wrapper: Wrapper) => dialog(wrapper).findAll('button').find(b => b.text() === common.button.create)!
+const row = (wrapper: Wrapper, id: string) => wrapper.find(`[data-row="${id}"]`)
+const closeButton = (wrapper: Wrapper, id: string) => row(wrapper, id).find<HTMLButtonElement>('button')
+
+async function openDialog(wrapper: Wrapper, year = '2027', date = '2027-06-30') {
+  await button(wrapper, text.annual_review.create!).trigger('click')
+  await yearInput(wrapper).setValue(year)
+  await dateInput(wrapper).setValue(date)
+}
+async function submit(wrapper: Wrapper) {
+  await submitButton(wrapper).trigger('click')
+  await flushPromises()
+}
+const postCalls = () => calls.filter(c => c.method === 'POST')
+
+describe('雛形と openapi.json', () => {
+  it('応答の雛形は AnnualReviewDto の項目だけを持つ', () => {
+    expectMatchesSchema(openReview, 'AnnualReviewDto')
+    expectMatchesSchema(closedReview, 'AnnualReviewDto')
+  })
+})
+
+describe('年次更新の作成', () => {
+  it('本文は CreateAnnualReviewRequest に一致し、締切は選んだ日の 23:59:59（ユーザーTZ）', async () => {
+    const wrapper = await render()
+    await openDialog(wrapper)
+    await submit(wrapper)
+
+    const [call] = postCalls()
+    expect(call!.url).toBe(BASE)
+    expect(operationFor('POST', call!.url)).toBeDefined()
+    expectMatchesSchema(call!.body!, 'CreateAnnualReviewRequest')
+    expect(call!.body).toEqual({ reviewYear: 2027, deadlineAt: '2027-06-30T23:59:59+09:00' })
+    expect(dialog(wrapper).exists()).toBe(false)
+    expect(calls.filter(c => c.url === BASE && c.method === 'GET')).toHaveLength(2)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('タイトル欄は無く、締切日は今日より前を選べない', async () => {
+    const wrapper = await render()
+    await button(wrapper, text.annual_review.create!).trigger('click')
+    expect(dialog(wrapper).findAll('input')).toHaveLength(2)
+    expect(dateInput(wrapper).attributes('min')).toBe(dayjs().tz('Asia/Tokyo').format('YYYY-MM-DD'))
+  })
+
+  it.each([
+    ['年度が空', '', '2027-06-30', true],
+    ['年度が3桁', '202', '2027-06-30', true],
+    ['年度が5桁', '20270', '2027-06-30', true],
+    ['年度が小数', '2027.5', '2027-06-30', true],
+    ['締切日が空', '2027', '', true],
+    ['両方そろう', '2027', '2027-06-30', false],
+  ])('%s のとき作成ボタンの無効は %s / %s → %s', async (_, year, date, disabled) => {
+    const wrapper = await render()
+    await openDialog(wrapper, year, date)
+    expect(submitButton(wrapper).element.hasAttribute('disabled')).toBe(disabled)
+  })
+
+  it.each([
+    ['400', fail(400, 'COMMON_001', '締切日時は未来にしてください'), '締切日時は未来にしてください'],
+    ['409', fail(409, 'RESIDENCE_STATUS_003', 'この年度の年次更新は既にあります'), 'この年度の年次更新は既にあります'],
+  ])('%s では理由を通知し、ダイアログと入力を保つ', async (_, responder, message) => {
+    createResponder = responder
+    const wrapper = await render()
+    await openDialog(wrapper)
+    await submit(wrapper)
+
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(notify.error).toHaveBeenCalledWith(common.dialog.error, message)
+    expect(yearInput(wrapper).element.value).toBe('2027')
+    expect(dateInput(wrapper).element.value).toBe('2027-06-30')
+  })
+
+  it.each(locales)('通信断では作成失敗の文言を通知する（%s）', async (locale) => {
+    createResponder = networkDown
+    const wrapper = await render(locale)
+    await button(wrapper, raw(locale).annual_review.create!).trigger('click')
+    await yearInput(wrapper).setValue('2027')
+    await dateInput(wrapper).setValue('2027-06-30')
+    await dialog(wrapper).findAll('button').find(b => b.text() === rawCommon(locale).button.create)!.trigger('click')
+    await flushPromises()
+
+    const message = raw(locale).annual_review.create_failed
+    expect(message).toBeTruthy()
+    expect(notify.error).toHaveBeenCalledWith(rawCommon(locale).dialog.error, message)
+    expect(dialog(wrapper).exists()).toBe(true)
+  })
+})
+
+describe('年次更新の一覧と締切', () => {
+  it('年度・締切日・回答数・状態を出す', async () => {
+    const wrapper = await render()
+    const open = row(wrapper, OPEN_ID)
+    expect(open.text()).toContain('2026')
+    expect(open.text()).toContain('2026/12/31')
+    expect(open.text()).toContain('45')
+    expect(open.find('[data-tag]').text()).toBe(text.annual_review.status_open)
+    const closed = row(wrapper, CLOSED_ID)
+    expect(closed.text()).toContain('2025/11/30')
+    expect(closed.text()).toContain('2025/12/01')
+    expect(closed.find('[data-tag]').text()).toBe(text.annual_review.status_closed)
+    expect(wrapper.findAll('th').map(th => th.text())).not.toContain('タイトル')
+  })
+
+  it('closedAt が null でも受付中', async () => {
+    listResponder = () => ({ data: [{ ...openReview, closedAt: null }] })
+    const wrapper = await render()
+    expect(row(wrapper, OPEN_ID).find('[data-tag]').text()).toBe(text.annual_review.status_open)
+    expect(closeButton(wrapper, OPEN_ID).element.disabled).toBe(false)
+  })
+
+  it('受付中だけ締め切れて、close を呼ぶ', async () => {
+    const wrapper = await render()
+    expect(closeButton(wrapper, CLOSED_ID).element.disabled).toBe(true)
+    expect(closeButton(wrapper, OPEN_ID).element.disabled).toBe(false)
+    await closeButton(wrapper, OPEN_ID).trigger('click')
+    await flushPromises()
+
+    const [call] = postCalls()
+    expect(call!.url).toBe(`${BASE}/${OPEN_ID}/close`)
+    expect(operationFor('POST', call!.url)).toBeDefined()
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['業務エラー', fail(409, 'RESIDENCE_STATUS_002', '既にクローズされています'), '既にクローズされています'],
+    ['通信断', networkDown, undefined],
+  ])('締切の失敗（%s）を通知する', async (_, responder, message) => {
+    closeResponder = responder
+    const wrapper = await render()
+    await closeButton(wrapper, OPEN_ID).trigger('click')
+    await flushPromises()
+
+    const expected = message ?? text.annual_review.close_failed
+    expect(expected).toBeTruthy()
+    expect(notify.error).toHaveBeenCalledWith(common.dialog.error, expected)
+    expect(closeButton(wrapper, OPEN_ID).element.disabled).toBe(false)
+  })
+
+  it('締切に成功して一覧の再取得に失敗しても、締切失敗とは通知しない', async () => {
+    const wrapper = await render()
+    listResponder = networkDown
+    await closeButton(wrapper, OPEN_ID).trigger('click')
+    await flushPromises()
+
+    expect(notify.error).not.toHaveBeenCalledWith(common.dialog.error, text.annual_review.close_failed)
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+  })
+
+  it('一覧の取得失敗は空表示にせず、再試行で取り直す', async () => {
+    listResponder = fail(403, 'COMMON_002', '権限がありません')
+    const wrapper = await render()
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(wrapper.find('table').text()).not.toContain(text.annual_review.status)
+
+    listResponder = () => ({ data: [openReview] })
+    await wrapper.find('[data-testid="retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(row(wrapper, OPEN_ID).exists()).toBe(true)
+  })
+
+  it('0件は「データがありません」', async () => {
+    listResponder = () => ({ data: [] })
+    const wrapper = await render()
+    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(wrapper.findAll('table')[0]!.text()).toContain(text.common.no_data)
+  })
+})
+
+describe('自分の回答の送信', () => {
+  it('PUT …/responses/me に SubmitAnnualResponseRequest を送る', async () => {
+    const { submitMyResponse } = useAnnualReviewApi()
+    await submitMyResponse('org-1', OPEN_ID, { dwellingUnitId: 201, residentRegistryId: 1001, residenceState: 'OWNER_RESIDING' })
+
+    const [call] = calls
+    expect(call!.method).toBe('PUT')
+    expect(call!.url).toBe(`${BASE}/${OPEN_ID}/responses/me`)
+    expect(operationFor(call!.method, call!.url)).toBeDefined()
+    expectMatchesSchema(call!.body!, 'SubmitAnnualResponseRequest')
+  })
+})
