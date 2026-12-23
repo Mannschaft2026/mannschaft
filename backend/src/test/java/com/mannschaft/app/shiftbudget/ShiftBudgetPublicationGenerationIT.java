@@ -141,6 +141,8 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     private final CountDownLatch releaseClose = new CountDownLatch(1);
     private final AtomicReference<Throwable> deliveryFailure = new AtomicReference<>();
     private final AtomicReference<String> closeThread = new AtomicReference<>();
+    private final AtomicBoolean holdNextDeletedClose = new AtomicBoolean();
+    private final CountDownLatch releaseDeletedClose = new CountDownLatch(1);
 
     private Long organizationId;
     private Long teamId;
@@ -260,6 +262,11 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
                         assertThat(releaseClose.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
                                 .as("DB操作前で保留した旧closeの有限解放待ち").isTrue();
                     }
+                    if (event.getReason() == ShiftScheduleCloseReason.DELETED
+                            && holdNextDeletedClose.compareAndSet(true, false)) {
+                        assertThat(releaseDeletedClose.await(LIMIT.toSeconds(), TimeUnit.SECONDS))
+                                .as("DB操作前で保留した削除closeの有限解放待ち").isTrue();
+                    }
                     return invocation.proceed();
                 } catch (Throwable failure) {
                     deliveryFailure.compareAndSet(null, failure);
@@ -292,6 +299,7 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void cleanup() {
         releaseClose.countDown();
+        releaseDeletedClose.countDown();
         releasePublication.countDown();
         releaseBatchCancellation.countDown();
         try {
@@ -896,15 +904,65 @@ class ShiftBudgetPublicationGenerationIT extends AbstractMySqlIntegrationTest {
         holdNextClose.set(true);
         historicalClose();
         ShiftScheduleClosedEvent held = required(enteredCloses, "公開取消の実listener入口");
+        assertThat(held.getReason()).isEqualTo(ShiftScheduleCloseReason.UNPUBLISHED);
+        // 削除が発行する close も止め、取消を成立させるのが保留中の公開取消だけになるようにする。
+        holdNextDeletedClose.set(true);
         scheduleService.deleteSchedule(scheduleId, firstUserId);
+        assertThat(plannedCount(firstUserId)).as("どちらのcloseもまだ取り消していない").isEqualTo(1);
+
         releaseClose.countDown();
-        assertThat(required(completedCloses, "保留した公開取消の完了")).isNotNull();
+        assertThat(required(completedCloses, "保留した公開取消の完了")).isSameAs(held);
+        assertThat(releaseDeletedClose.getCount()).as("削除closeは保留したまま").isEqualTo(1);
+        assertThat(cancelledCount(firstUserId)).as("公開取消の処理が取消を成立させた").isEqualTo(1);
+        assertThat(cancelReasons()).containsExactly("SHIFT_DELETED");
+        assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+
+        releaseDeletedClose.countDown();
+        ShiftScheduleClosedEvent deleted = required(completedCloses, "削除closeの完了");
+        assertThat(deleted.getReason()).isEqualTo(ShiftScheduleCloseReason.DELETED);
+        awaitEventsFinished();
+        assertThat(deliveryFailure.get()).isNull();
+        assertThat(cancelReasons()).containsExactly("SHIFT_DELETED");
+        assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    @Timeout(120)
+    @DisplayName("CMP-261021-0654 AC-9 公開→アーカイブ→解除→公開取消で、解除前の行はアーカイブのまま、解除後の新世代の行だけ公開取消になる")
+    void アーカイブ解除後の公開取消は解除前の理由を書き換えない() throws Exception {
+        ShiftBudgetPublicationRequestedEvent first = publishAndAwait();
+        scheduleService.transitionStatus(scheduleId, "ARCHIVED", firstUserId);
+        required(completedArchives, "archive実配送完了");
+        awaitEventsFinished();
+        assertThat(cancelReasons()).containsExactly("SHIFT_ARCHIVED");
+
+        // 解除は期間終了から7日以内だけ許される。勤務枠と割当はそのままに、期間の終了日だけを期限内にする。
+        jdbc.update("UPDATE shift_schedules SET end_date = ? WHERE id = ?",
+                java.time.LocalDate.now(ShiftArchivePolicy.ZONE).plusDays(1), scheduleId);
+        scheduleService.unarchiveSchedule(scheduleId, firstUserId, publicationBudgetContext());
+        ShiftBudgetPublicationRequestedEvent republished = required(completedPublications, "解除後の実記録listener完了");
+        assertThat(deliveryFailure.get()).isNull();
+        assertThat(republished.publicationGenerationId()).isGreaterThan(first.publicationGenerationId());
+        awaitEventsFinished();
+        assertThat(jdbc.queryForList("SELECT publication_generation FROM shift_budget_consumptions "
+                + "WHERE shift_id = ? AND status = 'PLANNED' AND deleted_at IS NULL", Long.class, scheduleId))
+                .as("解除後に新しい世代のPLANNEDが作られる").containsExactly(republished.publicationGenerationId());
+        assertThat(consumedAmount()).isEqualByComparingTo(FIRST_AMOUNT);
+
+        scheduleService.transitionStatus(scheduleId, "ADJUSTING", firstUserId);
+        assertThat(required(completedCloses, "公開取消の実listener完了").getReason())
+                .isEqualTo(ShiftScheduleCloseReason.UNPUBLISHED);
         awaitEventsFinished();
 
         assertThat(deliveryFailure.get()).isNull();
-        assertThat(held.getScheduleId()).isEqualTo(scheduleId);
-        assertThat(jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE shift_id = ?",
-                String.class, scheduleId)).containsExactly("SHIFT_DELETED");
+        assertThat(cancelReasons()).containsExactly("SHIFT_ARCHIVED", "SHIFT_UNPUBLISHED");
+        assertThat(plannedCount(firstUserId)).isZero();
+        assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    private List<String> cancelReasons() {
+        return jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id",
+                String.class, scheduleId);
     }
 
     private ShiftBudgetPublicationRequestedEvent legacyPublicationAndAwait() throws InterruptedException {

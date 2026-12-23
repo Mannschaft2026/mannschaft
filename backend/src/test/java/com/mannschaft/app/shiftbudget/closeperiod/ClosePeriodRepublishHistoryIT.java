@@ -91,8 +91,8 @@ class ClosePeriodRepublishHistoryIT extends ClosePeriodTestBase {
     }
 
     @Test
-    @DisplayName("CMP-261021-0654 AC-9 アーカイブ→解除→公開取消で、解除前の行はアーカイブのまま、解除後の行だけ公開取消になる")
-    void アーカイブ解除後の公開取消は解除前の理由を書き換えない() {
+    @DisplayName("CMP-261021-0654 アーカイブ後に再び記録して公開取消しても、過去の取消理由は履歴に残る（本物の解除経路は ShiftBudgetPublicationGenerationIT の AC-9）")
+    void アーカイブ後の再記録と公開取消は過去の理由を書き換えない() {
         allocation(d("2026-10-01"), d("2026-10-31"));
         long[] ids = shift(teamId, d("2026-10-10"), java.time.LocalTime.of(9, 0), java.time.LocalTime.of(13, 0), workerId);
         publish(ids[0]);
