@@ -5,8 +5,9 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.template.TemplateErrorCode;
 import com.mannschaft.app.template.dto.ModuleSummaryResponse;
 import com.mannschaft.app.template.dto.TemplateResponse;
-import com.mannschaft.app.template.dto.TemplateSummaryResponse;
+import com.mannschaft.app.template.entity.ModuleDefinitionEntity;
 import com.mannschaft.app.template.entity.TeamTemplateEntity;
+import com.mannschaft.app.template.entity.TemplateModuleEntity;
 import com.mannschaft.app.template.repository.ModuleDefinitionRepository;
 import com.mannschaft.app.template.repository.TeamTemplateRepository;
 import com.mannschaft.app.template.repository.TemplateModuleRepository;
@@ -18,10 +19,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * テンプレート管理サービス。テンプレートの参照機能を提供する。
+ *
+ * <p>閉鎖中の範囲外モジュールの除去は、キャッシュの外で {@link ModuleScopeView} が行う（陣 A4-7 T1）。本クラスのキャッシュ値は
+ * 開閉に依らない全件を持つ。構成とモジュール定義は一括で読み、冷えたキャッシュでも SQL 数がテンプレート数・モジュール数に比例しない
+ * （一覧は 3 本: テンプレート・構成・モジュール定義）。</p>
  */
 @Service
 @Transactional(readOnly = true)
@@ -34,22 +41,34 @@ public class TemplateService {
     private final ModuleDefinitionRepository moduleDefinitionRepository;
 
     /**
-     * アクティブなテンプレート一覧を取得する。
+     * アクティブなテンプレート一覧を、構成モジュールの slug 付きで取得する。
+     * 応答の {@code moduleCount} は {@link ModuleScopeView#templates} が表示版に従って数える。
      *
-     * @return テンプレートサマリーリスト
+     * @return テンプレート一覧のキャッシュ値
      */
     @Cacheable(value = "templates")
-    public List<TemplateSummaryResponse> getTemplates() {
-        return teamTemplateRepository.findByIsActiveTrue().stream()
-                .map(template -> {
-                    int moduleCount = templateModuleRepository.findByTemplateId(template.getId()).size();
-                    return new TemplateSummaryResponse(
-                            template.getId(),
-                            template.getName(),
-                            template.getSlug(),
-                            template.getCategory(),
-                            moduleCount);
-                })
+    public List<TemplateCatalogEntry> getTemplates() {
+        List<TeamTemplateEntity> templates = teamTemplateRepository.findByIsActiveTrue();
+        if (templates.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<Long, List<TemplateModuleEntity>> modulesByTemplate = templateModuleRepository
+                .findByTemplateIdIn(templates.stream().map(TeamTemplateEntity::getId).toList()).stream()
+                .collect(Collectors.groupingBy(TemplateModuleEntity::getTemplateId));
+        Map<Long, ModuleDefinitionEntity> definitions = definitionsOf(
+                modulesByTemplate.values().stream().flatMap(List::stream).toList());
+        return templates.stream()
+                .map(template -> new TemplateCatalogEntry(
+                        template.getId(),
+                        template.getName(),
+                        template.getSlug(),
+                        template.getCategory(),
+                        modulesByTemplate.getOrDefault(template.getId(), List.of()).stream()
+                                .map(tm -> definitions.get(tm.getModuleId()))
+                                .filter(m -> m != null)
+                                .map(ModuleDefinitionEntity::getSlug)
+                                // issue #2544 B 群: キャッシュ値の内側。ImmutableCollections$ListN は復元できない。
+                                .collect(Collectors.toCollection(ArrayList::new))))
                 // issue #2544 B 群: Stream#toList() の実体は java.util.ImmutableCollections$ListN であり、
                 // RedisConfig の activateDefaultTyping(EVERYTHING) が埋め込む具象型 ID から復元できない
                 // （既定コンストラクタが無い）。復元失敗は fail-open で WARN に握り潰され、
@@ -91,9 +110,21 @@ public class TemplateService {
                 .orElseThrow(() -> new BusinessException(TemplateErrorCode.TMPL_001));
     }
 
+    /** 構成の行が指すモジュール定義を 1 回で読む（モジュールごとの {@code findById} をしない）。 */
+    private Map<Long, ModuleDefinitionEntity> definitionsOf(List<TemplateModuleEntity> templateModules) {
+        List<Long> moduleIds = templateModules.stream().map(TemplateModuleEntity::getModuleId).distinct().toList();
+        if (moduleIds.isEmpty()) {
+            return Map.of();
+        }
+        return moduleDefinitionRepository.findAllById(moduleIds).stream()
+                .collect(Collectors.toMap(ModuleDefinitionEntity::getId, Function.identity()));
+    }
+
     private List<ModuleSummaryResponse> getModuleSummaries(Long templateId) {
-        return templateModuleRepository.findByTemplateId(templateId).stream()
-                .map(tm -> moduleDefinitionRepository.findById(tm.getModuleId()).orElse(null))
+        List<TemplateModuleEntity> templateModules = templateModuleRepository.findByTemplateId(templateId);
+        Map<Long, ModuleDefinitionEntity> definitions = definitionsOf(templateModules);
+        return templateModules.stream()
+                .map(tm -> definitions.get(tm.getModuleId()))
                 .filter(m -> m != null)
                 .map(m -> new ModuleSummaryResponse(
                         m.getId(), m.getName(), m.getSlug(), m.getModuleType().name()))

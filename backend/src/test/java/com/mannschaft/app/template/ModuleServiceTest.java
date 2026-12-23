@@ -5,7 +5,9 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.FeatureKeys;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.organization.service.OrganizationRowLockPort;
 import com.mannschaft.app.payment.service.TeamPlanService;
+import com.mannschaft.app.team.service.TeamRowLockPort;
 import com.mannschaft.app.template.dto.ModuleResponse;
 import com.mannschaft.app.template.dto.OrgModuleCatalogResponse;
 import com.mannschaft.app.template.dto.TeamModuleCatalogResponse;
@@ -25,6 +27,7 @@ import com.mannschaft.app.template.repository.OrganizationEnabledModuleRepositor
 import com.mannschaft.app.template.repository.TeamEnabledModuleRepository;
 import com.mannschaft.app.template.repository.TeamTemplateRepository;
 import com.mannschaft.app.template.repository.TemplateModuleRepository;
+import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.ModuleService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -82,6 +85,16 @@ class ModuleServiceTest {
 
     @Mock
     private EntitlementQueryService entitlementQueryService;
+
+    /** 陣 A4-7 T1: 既定のモック（isClosed=false）は開放中。閉鎖の振る舞いは ModuleExtendedScopeClosureIT・ModuleApplyTemplateClosureIT で見る。 */
+    @Mock
+    private ModuleScopeView moduleScopeView;
+
+    @Mock
+    private TeamRowLockPort teamRowLockPort;
+
+    @Mock
+    private OrganizationRowLockPort organizationRowLockPort;
 
     @InjectMocks
     private ModuleService moduleService;
@@ -789,89 +802,84 @@ class ModuleServiceTest {
     @DisplayName("applyTemplate")
     class ApplyTemplate {
 
-        @Test
-        @DisplayName("適用_正常_テンプレートモジュールがチームに追加")
-        void 適用_正常_テンプレートモジュールがチームに追加() {
-            // Given
-            TeamTemplateEntity template = TeamTemplateEntity.builder()
-                    .name("テスト")
-                    .slug("test")
-                    .isActive(true)
-                    .build();
-            given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(template));
-
-            TemplateModuleEntity tm = TemplateModuleEntity.builder()
-                    .templateId(TEMPLATE_ID)
-                    .moduleId(MODULE_ID)
-                    .build();
-            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of(tm));
-            given(teamEnabledModuleRepository.findByTeamIdAndModuleId(TEAM_ID, MODULE_ID))
-                    .willReturn(Optional.empty());
-
-            ModuleDefinitionEntity module = createOptionalModule();
-            given(moduleDefinitionRepository.findById(MODULE_ID)).willReturn(Optional.of(module));
-            given(teamEnabledModuleRepository.save(any(TeamEnabledModuleEntity.class)))
-                    .willAnswer(invocation -> invocation.getArgument(0));
-
-            // When
-            moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID);
-
-            // Then
-            verify(teamEnabledModuleRepository).save(any(TeamEnabledModuleEntity.class));
+        private void givenTemplate(Long... moduleIds) {
+            given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(TeamTemplateEntity.builder()
+                    .name("テスト").slug("test").isActive(true).build()));
+            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(java.util.Arrays.stream(moduleIds)
+                    .<TemplateModuleEntity>map(id -> TemplateModuleEntity.builder().templateId(TEMPLATE_ID).moduleId(id).build())
+                    .toList());
         }
 
         @Test
-        @DisplayName("適用_既に有効化済みモジュール_スキップ")
-        void 適用_既に有効化済みモジュール_スキップ() {
-            // Given
-            TeamTemplateEntity template = TeamTemplateEntity.builder()
-                    .name("テスト")
-                    .slug("test")
-                    .isActive(true)
-                    .build();
-            given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(template));
+        @DisplayName("適用_正常_チーム行をロックしてからテンプレートモジュールをチームに追加")
+        void 適用_正常_テンプレートモジュールがチームに追加() {
+            givenTemplate(MODULE_ID);
+            given(teamEnabledModuleRepository.findByTeamId(TEAM_ID)).willReturn(List.of());
+            ModuleDefinitionEntity module = createOptionalModule().toBuilder().id(MODULE_ID).build();
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID))).willReturn(List.of(module));
 
-            TemplateModuleEntity tm = TemplateModuleEntity.builder()
-                    .templateId(TEMPLATE_ID)
-                    .moduleId(MODULE_ID)
-                    .build();
-            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of(tm));
-
-            TeamEnabledModuleEntity existing = createEnabledModule(TEAM_ID, MODULE_ID);
-            given(teamEnabledModuleRepository.findByTeamIdAndModuleId(TEAM_ID, MODULE_ID))
-                    .willReturn(Optional.of(existing));
-
-            // When
             moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID);
 
-            // Then
+            org.mockito.InOrder order = org.mockito.Mockito.inOrder(teamRowLockPort, teamEnabledModuleRepository);
+            order.verify(teamRowLockPort).lockForModuleChange(TEAM_ID);
+            order.verify(teamEnabledModuleRepository).save(any(TeamEnabledModuleEntity.class));
+        }
+
+        @Test
+        @DisplayName("適用_既に有効化行があるモジュール_スキップ")
+        void 適用_既に有効化済みモジュール_スキップ() {
+            givenTemplate(MODULE_ID);
+            given(teamEnabledModuleRepository.findByTeamId(TEAM_ID))
+                    .willReturn(List.of(createEnabledModule(TEAM_ID, MODULE_ID)));
+
+            moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID);
+
             verify(teamEnabledModuleRepository, never()).save(any(TeamEnabledModuleEntity.class));
         }
 
         @Test
         @DisplayName("適用_モジュール定義不在_スキップ")
         void 適用_モジュール定義不在_スキップ() {
-            // Given
-            TeamTemplateEntity template = TeamTemplateEntity.builder()
-                    .name("テスト")
-                    .slug("test")
-                    .isActive(true)
-                    .build();
-            given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(template));
+            givenTemplate(MODULE_ID);
+            given(teamEnabledModuleRepository.findByTeamId(TEAM_ID)).willReturn(List.of());
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID))).willReturn(List.of());
 
-            TemplateModuleEntity tm = TemplateModuleEntity.builder()
-                    .templateId(TEMPLATE_ID)
-                    .moduleId(MODULE_ID)
-                    .build();
-            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of(tm));
-            given(teamEnabledModuleRepository.findByTeamIdAndModuleId(TEAM_ID, MODULE_ID))
-                    .willReturn(Optional.empty());
-            given(moduleDefinitionRepository.findById(MODULE_ID)).willReturn(Optional.empty());
-
-            // When
             moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID);
 
-            // Then
+            verify(teamEnabledModuleRepository, never()).save(any(TeamEnabledModuleEntity.class));
+        }
+
+        @Test
+        @DisplayName("適用_有料の候補で資格なし_TMPL004で全体拒否")
+        void 適用_有料の候補で資格なし_TMPL004() {
+            givenTemplate(MODULE_ID, 11L);
+            given(teamEnabledModuleRepository.findByTeamId(TEAM_ID)).willReturn(List.of());
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID, 11L))).willReturn(List.of(
+                    createOptionalModule().toBuilder().id(MODULE_ID).build(),
+                    createPaidModule().toBuilder().id(11L).build()));
+            given(entitlementQueryService.isEntitled(EntitlementScopeKind.TEAM, TEAM_ID,
+                    FeatureKeys.TEMPLATE_PREMIUM_MODULES)).willReturn(false);
+
+            assertThatThrownBy(() -> moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("TMPL_004"));
+            verify(teamEnabledModuleRepository, never()).save(any(TeamEnabledModuleEntity.class));
+        }
+
+        @Test
+        @DisplayName("適用_有効件数＋候補が上限10を超える_TMPL003で全体拒否")
+        void 適用_上限超過_TMPL003() {
+            givenTemplate(MODULE_ID);
+            given(teamEnabledModuleRepository.findByTeamId(TEAM_ID)).willReturn(IntStream.range(0, 10)
+                    .mapToObj(i -> createEnabledModule(TEAM_ID, 1000L + i)).toList());
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID)))
+                    .willReturn(List.of(createOptionalModule().toBuilder().id(MODULE_ID).build()));
+
+            assertThatThrownBy(() -> moduleService.applyTemplate(TEAM_ID, TEMPLATE_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("TMPL_003"));
             verify(teamEnabledModuleRepository, never()).save(any(TeamEnabledModuleEntity.class));
         }
 

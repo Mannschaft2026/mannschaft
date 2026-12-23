@@ -2,8 +2,12 @@ package com.mannschaft.app.admin.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.template.dto.ToggleModuleRequest;
+import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.ModuleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,8 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * チーム・組織管理者向けモジュール管理コントローラー。
+ * チーム・組織管理者向けモジュール管理コントローラー（旧経路。FE からは呼ばれていない）。
  * チームおよび組織スコープのモジュール一覧取得・有効/無効切替を提供する。
+ *
+ * <p>先行リリースの閉鎖（陣 A4-7 T1・裁可 Q6 (a)）: 一覧は閉鎖中に範囲外を除く。切替は新経路
+ * （{@code /teams/{slug}/modules/{moduleId}/toggle}）とそろえ、ADMIN 限定（DEPUTY_ADMIN は 403）＋在籍の確認＋パスと本文の ID の
+ * 一致（400）＋閉鎖（範囲外は有効化・無効化とも 403）にする。組織の切替は従来どおり DB を書かない。</p>
  */
 @RestController
 @Tag(name = "管理 - モジュール", description = "チーム/組織管理者向けモジュール管理API")
@@ -29,6 +37,8 @@ public class AdminModuleController {
 
     private final ModuleService moduleService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ModuleScopeView moduleScopeView;
 
     /**
      * チームのモジュール一覧を取得する。
@@ -47,7 +57,7 @@ public class AdminModuleController {
             @PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        List<AdminModuleItem> items = moduleService.getTeamModules(teamId).stream()
+        List<AdminModuleItem> items = moduleScopeView.teamModules(moduleService.getTeamModules(teamId)).stream()
                 .map(m -> new AdminModuleItem(
                         String.valueOf(m.getModuleId()),
                         m.getModuleName(),
@@ -71,7 +81,8 @@ public class AdminModuleController {
             @PathVariable String moduleId,
             @Valid @RequestBody ToggleModuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        requireAdminMember(userId, teamId, "TEAM");
+        requireSameModule(moduleId, request);
         moduleService.toggleTeamModule(teamId, request, userId);
         return ResponseEntity.ok().build();
     }
@@ -90,7 +101,7 @@ public class AdminModuleController {
             @PathVariable Long organizationId) {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, organizationId, "ORGANIZATION");
-        List<AdminModuleItem> items = moduleService.getModuleCatalog().stream()
+        List<AdminModuleItem> items = moduleScopeView.moduleCatalog(moduleService.getModuleCatalog()).stream()
                 .map(m -> new AdminModuleItem(
                         String.valueOf(m.getId()),
                         m.getName(),
@@ -114,9 +125,33 @@ public class AdminModuleController {
             @PathVariable String moduleId,
             @Valid @RequestBody ToggleModuleRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        accessControlService.checkAdminOrAbove(userId, organizationId, "ORGANIZATION");
-        // 組織スコープのモジュールトグルは将来実装（現時点は受け付けてOKを返す）
+        requireAdminMember(userId, organizationId, "ORGANIZATION");
+        requireSameModule(moduleId, request);
+        // モジュールの実在（TMPL_002）と閉鎖（範囲外は 403）は新経路と同じに判定する
+        moduleScopeView.requireToggleAllowed(moduleService.getModule(request.getModuleId()).getData().getSlug());
+        // 組織スコープのモジュールトグルは将来実装（現時点は受け付けてOKを返す。DB は書かない）
         return ResponseEntity.ok().build();
+    }
+
+    /** ADMIN 限定（DEPUTY_ADMIN 以下は 403）で、在籍も確かめる（isAdmin は user_roles しか見ないため）。 */
+    private void requireAdminMember(Long userId, Long scopeId, String scopeType) {
+        if (!accessControlService.isAdmin(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType);
+    }
+
+    /** パスの moduleId（数値の文字列）と本文の moduleId が一致しなければ 400（実際の更新対象は本文）。 */
+    private static void requireSameModule(String pathModuleId, ToggleModuleRequest request) {
+        Long parsed;
+        try {
+            parsed = Long.valueOf(pathModuleId);
+        } catch (NumberFormatException e) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        if (!parsed.equals(request.getModuleId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
     }
 
     /**
