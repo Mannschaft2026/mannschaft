@@ -27,13 +27,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -191,7 +190,7 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
     }
 
     /**
-     * 編集の取引の中で、努力由来の判定（条件付き UPDATE より前の読み取り）の直後に、別スレッド・別接続の取引で
+     * 編集の取引の中で、努力由来の判定（条件付き UPDATE より前の読み取り）の直後に、同じスレッドで編集の取引を中断した REQUIRES_NEW の別取引（別接続）で
      * {@code concurrentSql} をコミットさせる。取引の中では先に整合読み取りをしてスナップショットを確定させてから
      * コミットさせるので、InnoDB の REPEATABLE READ では「UPDATE（最新の行を読む）は 0 行、整合読み取りは古い PUBLISHED」の
      * 状態が決定的に作られる。0 行の理由の照会が古いスナップショットを読むと 409 を返してしまう（Codex 4回目の検分）。
@@ -207,8 +206,18 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT @@transaction_isolation", String.class)).isEqualTo("REPEATABLE-READ");
             assertThat(jdbc.queryForObject("SELECT status FROM timeline_posts WHERE id = ?", String.class, postId))
                     .isEqualTo("PUBLISHED");
-            // 別スレッド＝別接続の自動コミットで、編集の取引の外から状態を変える
-            CompletableFuture.runAsync(() -> jdbc.update(concurrentSql, postId)).get(30, TimeUnit.SECONDS);
+            // 同じスレッドで編集の取引を中断し、REQUIRES_NEW の別取引（別接続）で状態を変えてコミットしてから再開する。
+            // 同期実行なので、打ち切れない別スレッドの更新が後始末と競合して残ることがない
+            Long editConnectionId = connectionId();
+            TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+            requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            Integer updated = requiresNew.execute(status -> {
+                assertThat(status.isNewTransaction()).as("編集の取引とは別の取引").isTrue();
+                assertThat(connectionId()).as("編集の取引とは別の接続").isNotEqualTo(editConnectionId);
+                return jdbc.update(concurrentSql, postId);
+            });
+            assertThat(updated).as("別取引の更新は 1 行").isEqualTo(1);
+            assertThat(connectionId()).as("再開後は編集の取引の接続に戻る").isEqualTo(editConnectionId);
             // 編集の取引の整合読み取りは古いままであること（再現できている前提の確認）
             assertThat(jdbc.queryForObject("SELECT status FROM timeline_posts WHERE id = ?", String.class, postId))
                     .isEqualTo("PUBLISHED");
@@ -226,6 +235,10 @@ class TimelinePostManagementConcurrencyIT extends AbstractMySqlIntegrationTest {
         assertThat(((BusinessException) thrown).getErrorCode()).isEqualTo(expected);
         assertThat(row().get("content")).isEqualTo("初稿");
         assertThat(editRows()).isZero();
+    }
+
+    private Long connectionId() {
+        return jdbc.queryForObject("SELECT CONNECTION_ID()", Long.class);
     }
 
     private Map<String, Object> row() {
