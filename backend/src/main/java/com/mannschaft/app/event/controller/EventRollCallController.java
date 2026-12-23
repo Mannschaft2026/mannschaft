@@ -150,12 +150,11 @@ public class EventRollCallController {
      * 管理者向けの閲覧（参加予定者の氏名・ケア対象・遅刻欠席の申告を返す）の認可。従来の管理者判定
      * （{@link EventScopeAccessGuard#requireScopeAdmin}）に、親チーム上限を AND する（CMP-261124-0159 PR-W9）。
      * 在籍を失いロール（user_roles）だけが残った元管理者は、非公開チーム（{@code MEMBERS_AND_ABOVE}）の中身を読めない
-     * （拒否は部外者と同一の 403 COMMON_002）。SYSTEM_ADMIN は従来どおり。ガードのクラスは @Transactional のため、
+     * （拒否は部外者と同一の 403 COMMON_002）。Z-C1: main #5590 の SYSTEM_ADMIN の上限免除は撤去（SYSTEM_ADMIN はチーム・組織に入らない運用管理専用。非所属なら部外者と同一）。ガードのクラスは @Transactional のため、
      * 上限の判定は新しい入口を足さず Controller が行う。
      */
     private void requireAdminWithinContentCap(Long userId, Long teamId, Long eventId) {
-        if (userId != null && !scopeContentAccessGate.isSystemAdmin(userId)
-                && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
+        if (userId != null && scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, "TEAM")) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002);
         }
         eventScopeAccessGuard.requireScopeAdmin(userId, EventScopeType.TEAM, teamId, eventId);

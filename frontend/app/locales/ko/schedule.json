@@ -1,5 +1,8 @@
 {
   "schedule": {
+    "operation": { "update": "일정 수정", "create": "일정 만들기", "detail": "일정 상세" },
+    "dayEvents": "{date} 일정",
+    "noDayEvents": "일정이 없습니다",
     "form": {
       "createEvent": "이벤트 만들기",
       "editEvent": "이벤트 수정",

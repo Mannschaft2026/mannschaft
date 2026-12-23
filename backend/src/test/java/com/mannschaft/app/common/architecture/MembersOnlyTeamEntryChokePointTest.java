@@ -94,11 +94,22 @@ class MembersOnlyTeamEntryChokePointTest {
             "com.mannschaft.app.role.service.MembershipGrantService#grantRole",
             "com.mannschaft.app.supporter.service.SupporterService#approve",
             "com.mannschaft.app.supporter.service.SupporterService#bulkApprove",
-            "com.mannschaft.app.supporter.service.SupporterService#follow",
             "com.mannschaft.app.role.service.SharedInviteTokenIssuer#issue",
             "com.mannschaft.app.role.service.MembershipInviteTokenIssuer#issue",
             "com.mannschaft.app.role.service.MembershipInviteTokenIssuer#stageForReissue",
             "com.mannschaft.app.role.service.MembershipInviteTokenIssuer#activateStaged");
+
+    /**
+     * CMP-261010-1127: サポーターの自己登録の関所（{@code MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed}）。
+     * 自己登録（{@code SupporterService#follow}）は 0159 の判定の代わりに、公開範囲・受け入れ・削除・アーカイブまでをロックして
+     * 読んだ値で判定するこの関所を通る（スコープ行の共有ロックは 1 本のまま）。メンバー限定チームの拒否（TEAM_073）は
+     * {@code isMembersOnlyVisibility} と {@code rejection} を共用する。
+     */
+    static final String SELF_REGISTRATION_DECISION = "lockUsersThenAssertSelfRegistrationAllowed";
+
+    /** 自己登録の関所を呼んでいなければならない入口。 */
+    static final List<String> SELF_REGISTRATION_ENTRIES = List.of(
+            "com.mannschaft.app.supporter.service.SupporterService#follow");
 
     // ───────── 本番 ─────────
 
@@ -150,6 +161,20 @@ class MembersOnlyTeamEntryChokePointTest {
         Set<String> callers = callersOf(ProductionClasses.get(), GUARD, Set.of("assertSupporterEntryAllowed"));
         assertThat(callers).as("assertSupporterEntryAllowed を呼ぶメソッド（同じクラスの関所メソッドを含む）")
                 .contains(GUARD + "#lockUsersThenAssertSupporterEntryAllowed");
+    }
+
+    @Test
+    @DisplayName("CMP-261010-1127: 自己登録の入口は自己登録の関所を呼び、関所はメンバー限定の判定（isMembersOnlyVisibility）と拒否（rejection）を共用する")
+    void 自己登録の入口は自己登録の関所を呼ぶ() {
+        assertThat(callersOf(ProductionClasses.get(), GUARD, Set.of(SELF_REGISTRATION_DECISION)))
+                .as("自己登録の関所を呼ぶメソッド")
+                .containsAll(SELF_REGISTRATION_ENTRIES);
+        assertThat(callersOf(ProductionClasses.get(), GUARD, Set.of("isMembersOnlyVisibility")))
+                .as("メンバー限定の判定を共用するメソッド")
+                .contains(GUARD + "#" + SELF_REGISTRATION_DECISION);
+        assertThat(callersOf(ProductionClasses.get(), GUARD, Set.of("rejection")))
+                .as("TEAM_073 の拒否を共用するメソッド")
+                .contains(GUARD + "#" + SELF_REGISTRATION_DECISION);
     }
 
     @Test

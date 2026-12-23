@@ -243,6 +243,8 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_016", HttpStatus.NOT_FOUND),
             Map.entry("ROLE_017", HttpStatus.CONFLICT),
             Map.entry("ROLE_018", HttpStatus.CONFLICT),
+            // 陣 A4-7 T3a: 閉鎖中に保存済みの範囲外の権限を権限グループから外そうとした（DB 不変）→ 409
+            Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。
@@ -620,6 +622,7 @@ public class GlobalExceptionHandler {
             Map.entry("EVENT_041", HttpStatus.UNPROCESSABLE_ENTITY),        // 代理チェックイン: ACCEPTED でない
             Map.entry("EVENT_042", HttpStatus.CONFLICT),                    // 代理チェックイン: 既にチェックイン済み
             Map.entry("EVENT_043", HttpStatus.FORBIDDEN),                   // 代理チェックイン: 権限なし
+            Map.entry("EVENT_044", HttpStatus.CONFLICT),                    // slug 自動採番失敗（候補枯渇／同時作成の競合）
             // ロットD追補: event の残り未登録分。存在秘匿系は 404（招待トークンは
             // INVITE_TOKEN_NOT_FOUND(EVENT_015) と流儀を揃え、不正/期限切れ/イベント不一致も同一コードで秘匿）、
             // 状態競合系（登録締切・満席・二重登録・使用済み・スラグ重複・ステータス遷移不正等）は 409。
@@ -727,6 +730,10 @@ public class GlobalExceptionHandler {
             Map.entry("SHIFT_BUDGET_037", HttpStatus.BAD_REQUEST),          // CLOSING_DAY_INVALID
             Map.entry("SHIFT_BUDGET_038", HttpStatus.CONFLICT),             // CLOSING_DAY_CHANGE_CONFLICT
             Map.entry("SHIFT_BUDGET_040", HttpStatus.CONFLICT),             // CLOSE_PERIOD_BOUNDARY_CHANGED (CMP-260909-2152 r18。main の 034 と衝突したため 040 へ繰り上げ)
+            // CMP-260909-2152 β: 月次締め後の訂正（main の 032〜040 と衝突したため 041〜043 へ繰り上げ。割当削除は α の 034 に一本化）
+            Map.entry("SHIFT_BUDGET_041", HttpStatus.NOT_FOUND),            // CORRECTION_SLOT_NOT_FOUND (IDOR 対策で 404)
+            Map.entry("SHIFT_BUDGET_042", HttpStatus.NOT_FOUND),            // CORRECTION_USER_NOT_FOUND (IDOR 対策で 404)
+            Map.entry("SHIFT_BUDGET_043", HttpStatus.BAD_REQUEST),          // CORRECTION_INVALID_REQUEST
             // F03.15 個人時間割（IDOR 対策で 404 統一、上限・遷移エラーは 409）
             Map.entry("PERSONAL_TIMETABLE_001", HttpStatus.NOT_FOUND),       // PERSONAL_TIMETABLE_NOT_FOUND
             Map.entry("PERSONAL_TIMETABLE_010", HttpStatus.CONFLICT),        // LIMIT_EXCEEDED
@@ -1365,6 +1372,8 @@ public class GlobalExceptionHandler {
             Map.entry("RESERVATION_053", HttpStatus.TOO_MANY_REQUESTS),      // RESERVATION_CREATE_RATE_LIMITED
             // CMP-261104-0334 臨時休業通知の冪等性（同じキーで内容が異なる再送は 409。056=キー形式不正は既定 400）
             Map.entry("RESERVATION_055", HttpStatus.CONFLICT),               // CLOSURE_IDEMPOTENCY_KEY_REUSED
+            // CMP-261216-1048 予約の担当スタッフに担当者になれない人を指定（カルテ CHART_022・施術記録 SERVICE_RECORD_023 と同じ 422）
+            Map.entry("RESERVATION_057", HttpStatus.UNPROCESSABLE_ENTITY),   // STAFF_NOT_ASSIGNABLE
             // F06.5 アクティブリコール学習（IDOR 対策で 404、上限/範囲外は 400、楽観排他/マスク中編集/再輸出は 409）
             Map.entry("REFLECTION_001", HttpStatus.NOT_FOUND),              // NOT_FOUND（他人所有も IDOR 対策で 404）
             Map.entry("REFLECTION_002", HttpStatus.BAD_REQUEST),           // THEME_LIMIT_EXCEEDED
@@ -1967,6 +1976,8 @@ public class GlobalExceptionHandler {
             // 公開→メンバー限定の変更で外れる確認（confirmSupporterRemoval）が無いときは 409（何も変更しない）
             Map.entry("TEAM_073", HttpStatus.FORBIDDEN), // メンバー限定のチームにはサポーターを追加できません
             Map.entry("TEAM_074", HttpStatus.CONFLICT), // 公開範囲をメンバー限定にするには確認が必要です
+            Map.entry("TEAM_075", HttpStatus.CONFLICT), // slug 自動採番失敗（候補枯渇／同時作成の競合）
+            Map.entry("ORG_071", HttpStatus.CONFLICT), // slug 自動採番失敗（候補枯渇／同時作成の競合）
             Map.entry("BROADCAST_006", HttpStatus.BAD_REQUEST), // F01.2.1 §11 指定したチームグループは選択できません
             Map.entry("BROADCAST_007", HttpStatus.BAD_REQUEST), // F01.2.1 §11 この組織ではチームグループ機能が無効です
             Map.entry("BROADCAST_008", HttpStatus.BAD_REQUEST), // F01.2.1 §11 範囲の指定が正しくありません（開始が終了より後ろです）
@@ -2358,6 +2369,20 @@ public class GlobalExceptionHandler {
             Map.entry("BUDGET_008", HttpStatus.CONFLICT),                // 取引が承認待ち状態（操作不可の状態競合）
             Map.entry("BUDGET_011", HttpStatus.NOT_FOUND),               // 予算報告書が見つからない
             Map.entry("BUDGET_012", HttpStatus.NOT_FOUND),               // 予算設定が見つからない
+            // CMP-260909-2152 シフト予算 月次締め後の訂正
+            Map.entry("BUDGET_023", HttpStatus.CONFLICT),                // 自動計上仕訳の汎用削除・取消（状態競合）
+            // BUDGET_024（未締めの期間）は α の 409 に一本化（CMP-260909-2152 β の旧 404 は持たない）
+            Map.entry("BUDGET_025", HttpStatus.CONFLICT),                // 月次締め仕訳が複数ある
+            Map.entry("BUDGET_026", HttpStatus.CONFLICT),                // expected_revision 不一致
+            Map.entry("BUDGET_027", HttpStatus.NOT_FOUND),               // 訂正対象の明細が無い
+            Map.entry("BUDGET_028", HttpStatus.NOT_FOUND),               // 取消対象の訂正が無い（別締めの ID を含む）
+            Map.entry("BUDGET_029", HttpStatus.CONFLICT),                // 最新でない訂正の取消
+            Map.entry("BUDGET_030", HttpStatus.CONFLICT),                // 同 slot 同人の重複
+            Map.entry("BUDGET_031", HttpStatus.CONFLICT),                // PLANNED の消化が残っている
+            Map.entry("BUDGET_032", HttpStatus.CONFLICT),                // 同 command で内容違い
+            Map.entry("BUDGET_033", HttpStatus.CONFLICT),                // 明細合計が原仕訳と不一致
+            Map.entry("BUDGET_034", HttpStatus.CONFLICT),                // 状態遷移として成り立たない訂正
+            Map.entry("BUDGET_035", HttpStatus.BAD_REQUEST),             // 訂正の入力が不正
 
             // 認可監査 Wave6 ロットE: 大会・リーグ管理（TournamentErrorCode）の残り未登録分。
             Map.entry("TOUR_004", HttpStatus.CONFLICT),                  // INVALID_TOURNAMENT_STATUS

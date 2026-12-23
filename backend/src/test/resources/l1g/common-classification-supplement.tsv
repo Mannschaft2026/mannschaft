@@ -57,3 +57,6 @@ com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務�
 com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowContext	業務返却
 # CMP-260901-1246: 予定と TODO が共用する表示色の導出。スコープキーと固定パレットを使い、依存は JDK のみ。
 com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
+# CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
+com.mannschaft.app.common.util.SlugAllocator	kernel
+com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却

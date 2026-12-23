@@ -2,7 +2,16 @@
 import type { CampaignDraft, CampaignUsage, DiscountCampaignResponse } from '~/types/campaign'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const percentFormat = computed(() => new Intl.NumberFormat(locale.value, {
+  style: 'percent',
+  maximumFractionDigits: 2,
+}))
+const dateTimeFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: 'Asia/Tokyo',
+}))
 const api = useCampaignApi()
 const { success, error: showError } = useNotification()
 const campaigns = ref<DiscountCampaignResponse[]>([])
@@ -167,8 +176,12 @@ onMounted(() => load())
     <DataTable v-else :value="campaigns" data-key="id">
       <template #empty>{{ t('campaigns.empty') }}</template>
       <Column field="name" :header="t('campaigns.name')" />
-      <Column field="status" :header="t('campaigns.status')" />
-      <Column field="discountBps" :header="t('campaigns.bps')" />
+      <Column field="status" :header="t('campaigns.status')">
+        <template #body="{ data }">{{ t(`campaigns.campaignStatus.${data.status}`) }}</template>
+      </Column>
+      <Column field="discountBps" :header="t('campaigns.bps')">
+        <template #body="{ data }">{{ data.discountBps }} ({{ percentFormat.format(data.discountBps / 10000) }})</template>
+      </Column>
       <Column :header="t('campaigns.actions')"><template #body="{ data }">
         <Button :label="t('campaigns.viewConditions')" outlined @click="conditions = data" />
         <Button v-if="data.status === 'DRAFT'" :label="t('campaigns.edit')" :disabled="saveUnknown || !!lifecycle" @click="open(data)" />
@@ -206,11 +219,11 @@ onMounted(() => load())
         <dt>{{ t('campaigns.scope') }}</dt>
         <dd>{{ conditions.scopeKinds.join(', ') }}</dd>
         <dt>{{ t('campaigns.startsAt') }}</dt>
-        <dd>{{ asJst(conditions.startsAt).replace('T', ' ') }}</dd>
+        <dd>{{ dateTimeFormat.format(new Date(conditions.startsAt)) }}</dd>
         <dt>{{ t('campaigns.endsAt') }}</dt>
-        <dd>{{ asJst(conditions.endsAt).replace('T', ' ') }}</dd>
+        <dd>{{ dateTimeFormat.format(new Date(conditions.endsAt)) }}</dd>
         <dt>{{ t('campaigns.bps') }}</dt>
-        <dd>{{ conditions.discountBps }} ({{ conditions.discountBps / 100 }}%)</dd>
+        <dd>{{ conditions.discountBps }} ({{ percentFormat.format(conditions.discountBps / 10000) }})</dd>
         <dt>{{ t('campaigns.duration') }}</dt>
         <dd>{{ conditions.duration === 'FIRST_INVOICE' ? t('campaigns.firstInvoice') : `${t('campaigns.months')}: ${conditions.months}` }}</dd>
       </dl>

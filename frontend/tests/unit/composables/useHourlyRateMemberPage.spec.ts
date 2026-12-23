@@ -28,6 +28,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
  *   HRP-206: 総件数はチーム全体の人数になる
  *   HRP-207: 一括取得のクエリが実 API の形（teamId・date）で載る
  *   HRP-101: 101 人のチームでページャーが表示される（101 人目へ到達できる）
+ *   HRP-208〜212: 適用開始前の時給（CMP-261014-1426）の突き合わせと取得失敗
  */
 
 const mockFetch = vi.fn()
@@ -53,6 +54,10 @@ function rateUrlCalls(): string[] {
   return mockFetch.mock.calls
     .map(call => String(call[0]))
     .filter(url => url.includes('/hourly-rate'))
+}
+
+function upcomingUrlCalls(): string[] {
+  return rateUrlCalls().filter(url => url.includes('/hourly-rates/upcoming'))
 }
 
 /** BE の `ApiResponse<List<ScopeMemberResponse>>` と同じ形（meta は無い）。 */
@@ -82,9 +87,14 @@ function ratesResponse(userIds: number[]) {
   }
 }
 
-function respondWith(members: ReturnType<typeof membersResponse>, rateUserIds: number[] = []) {
+function respondWith(
+  members: ReturnType<typeof membersResponse>,
+  rateUserIds: number[] = [],
+  upcomingUserIds: number[] = [],
+) {
   mockFetch.mockImplementation((url: string) => {
     if (String(url).includes('/members')) return Promise.resolve(members)
+    if (String(url).includes('/hourly-rates/upcoming')) return Promise.resolve(ratesResponse(upcomingUserIds))
     if (String(url).includes('/hourly-rate')) return Promise.resolve(ratesResponse(rateUserIds))
     throw new Error(`想定外のリクエスト: ${url}`)
   })
@@ -95,7 +105,7 @@ describe('useHourlyRateMemberPage.loadAll', () => {
     mockFetch.mockReset()
   })
 
-  it('HRP-201/HRP-202: 何人いてもメンバー一覧 1 回・時給 1 回しか要求しない', async () => {
+  it('HRP-201/HRP-202: 何人いてもメンバー一覧 1 回・時給 2 回（現在・適用開始前）しか要求しない', async () => {
     respondWith(membersResponse(250), [1, 2, 3])
 
     const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
@@ -104,7 +114,8 @@ describe('useHourlyRateMemberPage.loadAll', () => {
     // 是正前はページ数ぶん（250 名なら 3 回）メンバー一覧を引いていた
     expect(membersUrlCalls()).toHaveLength(1)
     // 是正前は 1 人 1 リクエスト（250 回）だった
-    expect(rateUrlCalls()).toHaveLength(1)
+    expect(rateUrlCalls()).toHaveLength(2)
+    expect(upcomingUrlCalls()).toHaveLength(1)
   })
 
   it('HRP-203: 人数を 20 倍にしても要求回数は変わらない（総量が人数に比例しない）', async () => {
@@ -117,8 +128,8 @@ describe('useHourlyRateMemberPage.loadAll', () => {
     await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
     const callsForThousand = mockFetch.mock.calls.length
 
-    expect(callsForFifty).toBe(2)
-    expect(callsForThousand).toBe(2)
+    expect(callsForFifty).toBe(3)
+    expect(callsForThousand).toBe(3)
     expect(callsForThousand).toBe(callsForFifty)
   })
 
@@ -161,6 +172,49 @@ describe('useHourlyRateMemberPage.loadAll', () => {
     expect(rateUrlCalls()[0]).toBe('/api/v1/shifts/hourly-rates?teamId=3&date=2026-06-15')
   })
 
+  it('HRP-208: 適用開始前の時給は、同じ teamId と基準日で要求する', async () => {
+    respondWith(membersResponse(1))
+
+    await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+
+    expect(upcomingUrlCalls()).toEqual(['/api/v1/shifts/hourly-rates/upcoming?teamId=3&date=2026-06-15'])
+  })
+
+  it('HRP-209: 現在の時給が無い人にだけ upcoming を付ける（現在と未来の両方がある人は現在だけ）', async () => {
+    respondWith(membersResponse(3), [1], [1, 2])
+
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+
+    expect(result.rows[0]!.rate?.userId).toBe(1)
+    expect(result.rows[0]!.upcoming).toBeNull()
+    expect(result.rows[1]!.rate).toBeNull()
+    expect(result.rows[1]!.upcoming?.userId).toBe(2)
+    expect(result.rows[2]!.rate).toBeNull()
+    expect(result.rows[2]!.upcoming).toBeNull()
+  })
+
+  it('HRP-210: 101 人目の適用開始前の時給も突き合わせる', async () => {
+    respondWith(membersResponse(101), [], [101])
+
+    const result = await useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+
+    expect(result.rows[100]!.upcoming?.userId).toBe(101)
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['/members', '/hourly-rates?', '/hourly-rates/upcoming'])(
+    'HRP-211: %s の取得が失敗したら全体を失敗にする（欠けた一覧を返さない）',
+    async (failing) => {
+      mockFetch.mockImplementation((url: string) => {
+        if (String(url).includes(failing)) return Promise.reject(new Error('boom'))
+        if (String(url).includes('/members')) return Promise.resolve(membersResponse(1))
+        return Promise.resolve(ratesResponse([]))
+      })
+
+      await expect(useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')).rejects.toThrow('boom')
+    },
+  )
+
   it('HRP-101: 101 人のチームでページャーが表示される（101 人目へ到達できる）', async () => {
     respondWith(membersResponse(101))
 
@@ -188,5 +242,71 @@ describe('shouldShowPaginator', () => {
     expect(shouldShowPaginator(MEMBER_PAGE_SIZE)).toBe(false)
     expect(shouldShowPaginator(MEMBER_PAGE_SIZE + 1)).toBe(true)
     expect(shouldShowPaginator(5000)).toBe(true)
+  })
+})
+
+describe('CMP-261014-1426 複数の取得が失敗したときに投げるエラー', () => {
+  const PATHS = ['/members', '/hourly-rates?', '/hourly-rates/upcoming'] as const
+  const httpError = (statusCode: number, code?: string) =>
+    Object.assign(new Error(String(statusCode)), { statusCode, data: { error: { code } } })
+
+  beforeEach(() => {
+    mockFetch.mockReset()
+  })
+
+  /** 3 本の応答を保留し、テストが決めた順に確定させる。 */
+  function deferAll() {
+    const settle = new Map<string, { resolve: () => void, reject: (error: unknown) => void }>()
+    mockFetch.mockImplementation((url: string) => new Promise((resolve, reject) => {
+      const path = PATHS.find(p => String(url).includes(p))!
+      const body = path === '/members' ? membersResponse(1) : ratesResponse([])
+      settle.set(path, { resolve: () => resolve(body), reject })
+    }))
+    return settle
+  }
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  /** 1 本目 → 2 本目の順に失敗させ、残りは成功させて、loadAll が投げたエラーを返す。 */
+  async function failInOrder(first: [string, unknown], second: [string, unknown]) {
+    const settle = deferAll()
+    const thrown = useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+      .then(() => { throw new Error('成功してはならない') }, (error: unknown) => error)
+    await tick()
+    settle.get(first[0])!.reject(first[1])
+    await tick()
+    settle.get(second[0])!.reject(second[1])
+    await tick()
+    for (const path of PATHS) settle.get(path)!.resolve()
+    return thrown
+  }
+
+  const pairs = PATHS.flatMap(a => PATHS.filter(b => b !== a).map(b => [a, b] as const))
+
+  describe.each([403, 404])('%s', (status) => {
+    it.each(pairs)('HRP-212: %s が先に 500、%s が後から拒否なら、拒否を投げる', async (serverPath, deniedPath) => {
+      const denied = httpError(status)
+      expect(await failInOrder([serverPath, httpError(500)], [deniedPath, denied])).toBe(denied)
+    })
+
+    it.each(pairs)('HRP-213: %s が先に拒否、%s が後から 500 なら、拒否を投げる', async (deniedPath, serverPath) => {
+      const denied = httpError(status)
+      expect(await failInOrder([deniedPath, denied], [serverPath, httpError(500)])).toBe(denied)
+    })
+  })
+
+  it('HRP-214: 拒否が無ければ最初に失敗したものを投げる（閉鎖の 403 は優先しない）', async () => {
+    const server = httpError(500)
+    expect(await failInOrder(
+      ['/hourly-rates/upcoming', server],
+      ['/members', httpError(403, 'FEATURE_GATE_001')],
+    )).toBe(server)
+  })
+
+  it('HRP-215: 3 本がどの順で成功しても一覧を返す', async () => {
+    const settle = deferAll()
+    const result = useHourlyRateMemberPage().loadAll('team-alpha', 3, '2026-06-15')
+    await tick()
+    for (const path of [...PATHS].reverse()) settle.get(path)!.resolve()
+    expect((await result).rows).toHaveLength(1)
   })
 })

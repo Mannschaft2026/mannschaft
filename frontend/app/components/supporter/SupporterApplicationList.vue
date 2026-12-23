@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import type { ApplicationItem } from '~/composables/useSupporterManagement'
+import { BULK_APPROVE_MAX } from '~/composables/useSupporterManagement'
 
-defineProps<{
+const props = defineProps<{
   applications: ApplicationItem[]
   selectedIds: number[]
   processingIds: number[]
   bulkApproving: boolean
   loading: boolean
+  /** 一括承認を押せるか（選択が 1〜100 件）。省略時は選択があれば押せる（従来どおり）。 */
+  canBulkApprove?: boolean
+  /** 次のページ（PENDING）が残っているか。 */
+  hasMore?: boolean
+  loadingMore?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -15,7 +21,18 @@ const emit = defineEmits<{
   bulkApprove: []
   toggleSelectAll: []
   toggleSelect: [id: number]
+  loadMore: []
 }>()
+
+/** 全選択の対象は、処理中を除いた先頭 100 件まで（一括承認の上限）。composable の toggleSelectAll と同じ条件。 */
+const selectableIds = computed(() => props.applications
+  .filter(a => !props.processingIds.includes(a.id))
+  .slice(0, BULK_APPROVE_MAX)
+  .map(a => a.id))
+const allSelected = computed(() =>
+  selectableIds.value.length > 0 && selectableIds.value.every(id => props.selectedIds.includes(id)))
+const bulkDisabled = computed(() => !(props.canBulkApprove ?? props.selectedIds.length > 0))
+const overBulkLimit = computed(() => props.selectedIds.length > BULK_APPROVE_MAX)
 
 const { formatDate } = useDatetime()
 </script>
@@ -37,8 +54,9 @@ const { formatDate } = useDatetime()
         label="一括承認"
         icon="pi pi-check-circle"
         size="small"
-        :disabled="selectedIds.length === 0"
+        :disabled="bulkDisabled"
         :loading="bulkApproving"
+        data-testid="supporter-bulk-approve"
         @click="emit('bulkApprove')"
       />
     </div>
@@ -56,11 +74,19 @@ const { formatDate } = useDatetime()
     <div v-else class="space-y-2">
       <div class="flex items-center gap-2 border-b pb-2">
         <Checkbox
-          :model-value="selectedIds.length === applications.length"
+          :model-value="allSelected"
           binary
+          :disabled="bulkApproving"
           @change="emit('toggleSelectAll')"
         />
         <span class="text-sm text-gray-500">すべて選択（{{ applications.length }}件）</span>
+        <span
+          v-if="applications.length > BULK_APPROVE_MAX || overBulkLimit"
+          class="text-xs text-amber-700 dark:text-amber-300"
+          data-testid="supporter-bulk-limit-notice"
+        >
+          {{ $t('scope_settings.applications.bulkLimit', { max: BULK_APPROVE_MAX }) }}
+        </span>
       </div>
       <div
         v-for="app in applications"
@@ -70,6 +96,7 @@ const { formatDate } = useDatetime()
         <Checkbox
           :model-value="selectedIds.includes(app.id)"
           binary
+          :disabled="bulkApproving || processingIds.includes(app.id)"
           @change="emit('toggleSelect', app.id)"
         />
         <Avatar
@@ -90,6 +117,7 @@ const { formatDate } = useDatetime()
             size="small"
             severity="success"
             :loading="processingIds.includes(app.id)"
+            :disabled="bulkApproving || processingIds.includes(app.id)"
             @click="emit('approve', app.id)"
           />
           <Button
@@ -99,9 +127,20 @@ const { formatDate } = useDatetime()
             severity="danger"
             outlined
             :loading="processingIds.includes(app.id)"
+            :disabled="bulkApproving || processingIds.includes(app.id)"
             @click="emit('reject', app.id)"
           />
         </div>
+      </div>
+      <div v-if="hasMore" class="flex justify-center pt-2">
+        <Button
+          :label="$t('scope_settings.applications.loadMore')"
+          size="small"
+          outlined
+          :loading="loadingMore"
+          data-testid="supporter-applications-load-more"
+          @click="emit('loadMore')"
+        />
       </div>
     </div>
   </div>

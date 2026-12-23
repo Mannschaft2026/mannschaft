@@ -925,6 +925,7 @@
       "tags": "タグ",
       "relatedPosts": "関連記事",
       "noPost": "記事がありません",
+      "blogNotFound": "このブログは見つかりません",
       "createFirst": "最初の記事を書く",
       "settings": "ブログ設定",
       "selfReview": "セルフレビュー",
@@ -1086,7 +1087,14 @@
       "restoreFailed": "元に戻せませんでした",
       "bulkStatusSuccess": "{count}件のステータスを変更しました",
       "bulkStatusPartial": "{changedCount}件を変更し、ロック中の{skippedCount}件はスキップしました。スキップした項目は選択状態です",
-      "bulkStatusAllLocked": "すべてロック中のため変更できませんでした（{count}件）。項目は選択状態です"
+      "bulkStatusAllLocked": "すべてロック中のため変更できませんでした（{count}件）。項目は選択状態です",
+      "selectedCount": "{count}件選択中",
+      "selectedCountWithHidden": "{count}件選択中（うち{hidden}件は表示外）",
+      "bulkComplete": "完了にする",
+      "clearSelection": "選択を解除",
+      "bulkLimit": "一括変更は{max}件までです",
+      "bulkConfirmHeader": "まとめて完了にする",
+      "bulkConfirmMessage": "選択中の{count}件を完了にします（うち{hidden}件は表示外）。よろしいですか？"
     },
     "field": {
       "status": "ステータス",
@@ -3977,6 +3985,44 @@
     "createRejected": "作成が拒否されました。入力内容を確認してください",
     "checkList": "閉じて一覧を確認"
   },
+  "scope_settings": {
+    "visibility": {
+      "label": "公開設定",
+      "save": "公開範囲を変更",
+      "saved": "公開範囲を変更しました",
+      "confirmToPrivate": {
+        "title": "限定公開に変更しますか？",
+        "body": "限定公開にすると、所属していない人は組織の詳細を見られなくなり、検索にも表示されなくなります。メンバー・既存のサポーター・ゲストは引き続き閲覧できます。在籍や承認待ちは変わりません。"
+      },
+      "confirmToPublic": {
+        "title": "公開に変更しますか？",
+        "body": "公開にすると、誰でも組織の詳細を見られ、検索にも表示されます。"
+      }
+    },
+    "supporter": {
+      "label": "サポーター機能",
+      "enabled": "有効",
+      "disabled": "無効",
+      "saved": "サポーターの受け入れ設定を変更しました",
+      "disableConfirm": {
+        "title": "受け入れを停止する",
+        "body": "新しいサポーターの登録を止めます。今いるサポーターと承認待ちは残ります。"
+      }
+    },
+    "conflictReload": "他の人が先に更新しました。最新の状態を取得します。",
+    "savedButReloadFailed": "保存しました。表示の更新に失敗しました。",
+    "reloadFailedAfterConflict": "最新の状態を取得できませんでした。",
+    "reloadRetry": "再読み込み",
+    "permissionLost": "権限がなくなったため変更できませんでした。",
+    "versionMissing": "更新の基準となる版を取得できていないため保存できません。再読み込みしてください。",
+    "memberCount": "{count}人",
+    "supporterCount": "{count}人",
+    "applications": {
+      "loadMore": "さらに表示",
+      "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
+      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。"
+    }
+  },
   "campaigns": {
     "title": "割引キャンペーン",
     "viewConditions": "条件を表示",
@@ -3987,6 +4033,11 @@
     "empty": "キャンペーンはありません",
     "name": "名前",
     "status": "状態",
+    "campaignStatus": {
+      "DRAFT": "下書き",
+      "PUBLISHED": "公開済み",
+      "STOPPED": "停止済み"
+    },
     "bps": "割引率（bps）",
     "actions": "操作",
     "edit": "編集",

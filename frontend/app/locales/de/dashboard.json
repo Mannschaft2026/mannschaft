@@ -111,6 +111,10 @@
       "communication": "Kommunikation und Austausch",
       "results_members": "Ergebnisse und Mitglieder"
     },
+    "scope_blog_link": {
+      "team": "Teamblog",
+      "organization": "Blog der Organisation"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "Erinnerung an Auflösungsbenachrichtigung",
       "notices": "Mitteilungen",
@@ -419,7 +423,9 @@
         "record": "Eintragen",
         "review": "Rückblick"
       }
-    }
+    },
+    "widgetExpand": "Widget ausklappen",
+    "widgetCollapse": "Widget einklappen"
   },
   "swipeWidgets": {
     "preview": {
@@ -502,5 +508,32 @@
       "bulletinEmpty": "Keine Pinnwand-Themen",
       "unread": "Ungelesen"
     }
+  },
+  "timelineDashboard": {
+    "empty": "Noch keine Beiträge",
+    "loadMore": "Mehr laden",
+    "pin": "Anheften",
+    "unpin": "Lösen",
+    "delete": "Löschen",
+    "edited": " · Bearbeitet",
+    "originalDeleted": "Der ursprüngliche Beitrag wurde gelöscht",
+    "readMore": "Weiterlesen",
+    "watchVideo": "Video ansehen",
+    "votes": "{count} Stimme | {count} Stimmen",
+    "closed": " · Beendet",
+    "until": " · Bis {time}",
+    "repost": "Erneut teilen",
+    "repostConfirm": "Diesen Beitrag erneut teilen?",
+    "cancel": "Abbrechen",
+    "repostAction": "Erneut teilen",
+    "loadError": "Die Chronik konnte nicht geladen werden",
+    "bookmarkError": "Lesezeichen konnte nicht gespeichert werden",
+    "unpinned": "Anheftung gelöst",
+    "pinned": "Angeheftet",
+    "pinError": "Anheftung konnte nicht geändert werden",
+    "deleted": "Beitrag gelöscht",
+    "deleteError": "Löschen fehlgeschlagen",
+    "reposted": "Erneut geteilt",
+    "repostError": "Erneutes Teilen fehlgeschlagen"
   }
 }

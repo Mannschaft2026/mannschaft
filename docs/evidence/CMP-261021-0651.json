@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0651",
+  "scope": "app",
+  "implementation": {
+    "pr": 6160,
+    "sha": "0e7d8a93686ba2f243dde70a2b630a12bb971e72"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "TODO 一覧の取得が 403/404 のとき、「TODOはありません」・エラー表示・トーストを出さず、共通の「見つかりません」になる。機能閉鎖の 403 は閉鎖の表示になる",
+      "tests": [
+        {
+          "name": "TodoListTable.load-error.spec.ts AC-1",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "実機 項目1（非所属・別チーム・未ログイン、URL 直打ち）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "TODO 一覧の取得が 500・通信断のとき、エラー表示と再試行を出し、再試行で一覧に戻る。応答待ちの間も空表示を出さない",
+      "tests": [
+        {
+          "name": "TodoListTable.load-error.spec.ts AC-2",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "実機 項目3（通信断と再試行。500 は単体テストのみ）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "取得に成功して0件なら、従来どおり「TODOはありません」を出す",
+      "tests": [
+        {
+          "name": "TodoListTable.load-error.spec.ts AC-3",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "実機 項目2（0件チーム）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "再読込に失敗したとき、古い行・総件数・選択を残さず、絞り込みは残す",
+      "tests": [
+        {
+          "name": "TodoListTable.load-error.spec.ts AC-4",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "実機 項目3（行と選択が残らない）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "チームと組織で同じ動作になる",
+      "tests": [
+        {
+          "name": "両 spec の describe.each(team, organization)",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "実機 項目1・3 と最終確認 A・C（チームと組織）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "取得が重なったら最後に始めた取得だけを反映し、一括変更後は変更できなかった行だけが選択に残る",
+      "tests": [
+        {
+          "name": "TodoListTable.load-error.spec.ts AC-6",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.load-error.spec.ts"
+        },
+        {
+          "name": "TodoListTable.bulk-status.spec.ts（スキップ行の選択）",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.bulk-status.spec.ts"
+        },
+        {
+          "name": "実機 項目2（一括変更の一部スキップ。競合は単体テストのみ）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "イベント一覧の取得が 403/404 のとき、「イベントはありません」・作成ボタンを出さず「見つかりません」になる",
+      "tests": [
+        {
+          "name": "EventList.load-error.spec.ts AC-7",
+          "evidence": "frontend/tests/unit/components/event/EventList.load-error.spec.ts"
+        },
+        {
+          "name": "実機 最終確認 A",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "イベント一覧の取得が 500・通信断のとき、エラー表示と再試行を出し、再試行で一覧に戻る",
+      "tests": [
+        {
+          "name": "EventList.load-error.spec.ts AC-8",
+          "evidence": "frontend/tests/unit/components/event/EventList.load-error.spec.ts"
+        },
+        {
+          "name": "実機 最終確認 C（通信断。500 は単体テストのみ）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "イベント一覧が成功して0件なら、従来どおり「イベントはありません」を出す",
+      "tests": [
+        {
+          "name": "EventList.load-error.spec.ts AC-9",
+          "evidence": "frontend/tests/unit/components/event/EventList.load-error.spec.ts"
+        },
+        {
+          "name": "実機 最終確認 B",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "イベント一覧の再読込に失敗したとき古い行・総件数を残さず、削除成功後の再読込失敗を「削除に失敗」と伝えない",
+      "tests": [
+        {
+          "name": "EventList.load-error.spec.ts AC-10",
+          "evidence": "frontend/tests/unit/components/event/EventList.load-error.spec.ts"
+        },
+        {
+          "name": "実機 最終確認 C（行が残らない）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "イベント一覧の取得が重なったら、最後に始めた取得だけを反映する",
+      "tests": [
+        {
+          "name": "EventList.load-error.spec.ts AC-11",
+          "evidence": "frontend/tests/unit/components/event/EventList.load-error.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "台帳の対象に挙がった他の画面（シフト予算の管理画面群・時給設定・シフト・シフトの他テナント直打ち・/admin/reports・/admin/affiliate-settings）で、403 が「データが無い」表示・汎用エラー・空白にならない",
+      "tests": [
+        {
+          "name": "実機 項目5（権限なし・別チーム管理者の URL 直打ち）",
+          "evidence": "docs/evidence/CMP-261021-0651-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51155908405
+    },
+    {
+      "runId": 51155908656
+    },
+    {
+      "runId": 51155908624
+    },
+    {
+      "runId": 51155908735
+    },
+    {
+      "runId": 51155908517
+    },
+    {
+      "runId": 51155908410
+    },
+    {
+      "runId": 51155908338
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6160"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0651-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0651-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "実機E2E で、対象画面のイベント一覧が 403 を「イベントはありません」と表示することを確認した（EventList.vue が取得失敗を空配列にしていた）。修正前に同じ spec が狙いどおり失敗し（32件中30件）、修正後に全件成功した。",
+      "test": "EventList.load-error.spec.ts AC-7〜AC-11",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/c07f3c69218109d8c5c79dfd39552b780355232c",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51155908405"
+    }
+  ]
+}

@@ -21,6 +21,7 @@
     },
     "autoCollapse": {
       "chip": "Auto-collapsed"
-    }
+    },
+    "ariaLabel": "Global navigation"
   }
 }

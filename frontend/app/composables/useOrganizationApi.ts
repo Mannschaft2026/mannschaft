@@ -45,6 +45,8 @@ interface PermissionGroupResponse {
   description: string | null
   permissions: string[]
   createdAt: string
+  /** 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限名（外せない。開放中は空。陣 A4-7 T3a）。 */
+  retainedByExtendedScope?: string[]
 }
 
 interface BlockResponse {
@@ -281,11 +283,13 @@ export function useOrganizationApi() {
 
   async function getSupporterApplications(
     orgSlug: string,
-    params?: { page?: number; size?: number },
+    params?: { page?: number; size?: number; status?: 'PENDING' | 'APPROVED' | 'REJECTED' },
   ) {
     const query = new URLSearchParams()
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 50))
+    // 状態の絞り込み（CMP-261010-1127 AC-22）。省略すれば全状態（現行どおり）
+    if (params?.status) query.set('status', params.status)
     return api<PagedData<SupporterApplicationResponse>>(
       `/api/v1/organizations/${orgSlug}/supporter-applications?${query}`,
     )

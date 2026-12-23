@@ -14305,6 +14305,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -14332,6 +14345,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -19011,6 +19030,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -19038,6 +19070,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -28562,6 +28600,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -28596,6 +28647,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       },
@@ -28856,6 +28913,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -28890,6 +28960,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -43277,6 +43353,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -43511,6 +43597,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSlotTemplateSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -43974,6 +44070,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReservationLineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -56146,6 +56252,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -56180,6 +56299,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -63144,6 +63269,196 @@
         }
       }
     },
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections": {
+      "get": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "listMonthlyCloseCorrectionHistory",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionHistoryView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "createMonthlyCloseCorrection",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyCloseCorrectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shift-budget/allocations/{allocationId}/monthly-closes/{yearMonth}/corrections/{correctionId}/reversals": {
+      "post": {
+        "tags": [
+          "monthly-shift-budget-correction-controller"
+        ],
+        "operationId": "reverseMonthlyCloseCorrection",
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "allocationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "yearMonth",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "correctionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyCloseReversalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftBudgetCorrectionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shift-budget/alerts/{id}/acknowledge": {
       "post": {
         "tags": [
@@ -67304,6 +67619,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -67338,6 +67666,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -95296,6 +95630,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -95330,6 +95677,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -95349,6 +95702,19 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
             }
           }
         ],
@@ -95374,6 +95740,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -100440,6 +100812,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -100527,6 +100909,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSlotTemplateSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "担当スタッフ（staffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する。clearStaffUserId\u003dtrue のときは検証せずに外す）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -101021,6 +101413,16 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseReservationLineResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "既定の担当スタッフ（defaultStaffUserId）に担当者になれない人・存在しない利用者を指定した（RESERVATION_057。null でなければ変えていなくても毎回検証する）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -104607,7 +105009,7 @@
           "チーム管理"
         ],
         "summary": "チーム更新（ADMIN/DEPUTY のみ）",
-        "description": "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval\u003dtrue が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す",
+        "description": "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval\u003dtrue が必須。サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す。公開範囲か supporterEnabled を指定した要求は version を照合する（CMP-261010-1127。名前だけの要求は照合しない）。応答の metadata.version は更新後の版",
         "operationId": "updateTeam",
         "parameters": [
           {
@@ -104651,7 +105053,7 @@
             }
           },
           "409": {
-            "description": "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない",
+            "description": "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、または公開範囲・supporterEnabled を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない",
             "content": {
               "*/*": {
                 "schema": {
@@ -104933,6 +105335,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -104967,6 +105382,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -109067,6 +109488,7 @@
           "組織管理"
         ],
         "summary": "組織更新（ADMIN/DEPUTY のみ）",
+        "description": "指定した項目だけを変える（null・未指定は変えない）。visibility は PUBLIC / PRIVATE、supporterEnabled はサポーターの自己登録の受け付け。要求全体で version を照合し、古ければ何も変えずに 409（CMP-261010-1127）。応答の metadata.version は更新後の版（値が変わらなければ版は進まない）",
         "operationId": "updateOrganization",
         "parameters": [
           {
@@ -109099,8 +109521,28 @@
               }
             }
           },
+          "400": {
+            "description": "version が無い、または visibility などの値が不正（COMMON_001）",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOrganizationResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "当該組織の ADMIN/DEPUTY でない",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseOrganizationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "version が古い（COMMON_003）。何も変更しない",
             "content": {
               "*/*": {
                 "schema": {
@@ -109540,6 +109982,19 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -109574,6 +110029,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -117629,6 +118090,7 @@
           "管理 - 権限グループ"
         ],
         "summary": "権限グループメンバー解除",
+        "description": "指定したグループの割当だけを外す（ほかの割当は変えない）。割り当てていなければ何もしない（200）。他スコープ・存在しないグループは 404 ROLE_006。",
         "operationId": "unassignMember",
         "parameters": [
           {
@@ -117665,11 +118127,24 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "解除成功",
+            "description": "解除成功（未割当を含む）",
             "headers": {
               "X-Extended-Scope-View": {
                 "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
@@ -117689,6 +118164,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -117699,6 +118180,7 @@
           "管理 - 権限グループ"
         ],
         "summary": "権限グループメンバー割当",
+        "description": "指定したグループを 1 件だけ追加する（ほかの割当は変えない）。割当済みなら何もしない（200）。他スコープ・存在しないグループは 404 ROLE_006。範囲外機能の閉鎖中に範囲外の権限を含むグループを新しく付けると 403 FEATURE_GATE_001。",
         "operationId": "assignMember",
         "parameters": [
           {
@@ -117735,11 +118217,24 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Extended-Scope-View",
+            "in": "header",
+            "description": "取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409）",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "割当成功",
+            "description": "割当成功（割当済みを含む）",
             "headers": {
               "X-Extended-Scope-View": {
                 "description": "範囲外機能の表示版（OPEN\u003d開放中、CLOSED\u003d閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る",
@@ -117759,6 +118254,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "表示版ヘッダの不正（FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外））"
+          },
+          "409": {
+            "description": "範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要））"
           }
         }
       }
@@ -131684,7 +132185,8 @@
         "tags": [
           "チーム管理"
         ],
-        "summary": "サポーター申請一覧（全ステータス）",
+        "summary": "サポーター申請一覧（status 省略時は全ステータス）",
+        "description": "status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない",
         "operationId": "getSupporterApplications",
         "parameters": [
           {
@@ -131693,6 +132195,20 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ]
             }
           },
           {
@@ -131707,6 +132223,16 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSupporterApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "status が定義されていない値（COMMON_001）",
             "content": {
               "*/*": {
                 "schema": {
@@ -137027,6 +137553,58 @@
         }
       }
     },
+    "/api/v1/shifts/hourly-rates/upcoming": {
+      "get": {
+        "tags": [
+          "シフト勤務可能時間・時給管理"
+        ],
+        "summary": "チーム適用開始前時給一括取得（認可はチーム時給一括取得と同じ）",
+        "description": "基準日より後に適用が始まる時給のうち最も近いものを、チーム全員ぶん 1 レスポンスで返す。基準日当日の時給は含まない。未来の時給が無いメンバーは含まれない。",
+        "operationId": "listTeamUpcomingHourlyRates",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListHourlyRateResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当該チームの ADMIN でも MANAGE_SHIFTS 付き DEPUTY_ADMIN でもなく、時給閲覧切替 ON の DEPUTY_ADMIN でもない（チームロールの無い SYSTEM_ADMIN を含む）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/change-requests/{id}": {
       "get": {
         "tags": [
@@ -142087,7 +142665,8 @@
         "tags": [
           "組織管理"
         ],
-        "summary": "サポーター申請一覧（全ステータス）",
+        "summary": "サポーター申請一覧（status 省略時は全ステータス）",
+        "description": "status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない",
         "operationId": "getSupporterApplications_1",
         "parameters": [
           {
@@ -142096,6 +142675,20 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ]
             }
           },
           {
@@ -142110,6 +142703,16 @@
         "responses": {
           "200": {
             "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSupporterApplicationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "status が定義されていない値（COMMON_001）",
             "content": {
               "*/*": {
                 "schema": {
@@ -166997,8 +167600,12 @@
         "type": "object",
         "properties": {
           "authorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "投稿者のユーザー ID（投稿者が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。DB の作者列は孤児 ID のまま残すが API では返さない。CMP-261218-1621）"
           },
           "organizationId": {
             "type": "integer",
@@ -167023,8 +167630,12 @@
             "description": "チーム記事のチーム slug（チーム記事以外・論理削除済みチームは null）"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "個人記事の持ち主のユーザー ID（個人記事以外、または持ち主が退会者のときは null。退会者 \u003d users 行なし・論理削除済み・ID 0。CMP-261218-1621）"
           }
         },
         "required": [
@@ -177703,6 +178314,9 @@
           "consumed_amount": {
             "type": "number"
           },
+          "correction_delta_total": {
+            "type": "number"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -184300,8 +184914,12 @@
             "format": "date-time"
           },
           "createdBy": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者の場合は null"
           },
           "description": {
             "type": "string"
@@ -184329,7 +184947,10 @@
             "type": "string",
             "format": "date-time"
           }
-        }
+        },
+        "required": [
+          "createdBy"
+        ]
       },
       "CustomFaqInput": {
         "type": "object",
@@ -184450,6 +185071,15 @@
               "type": "string"
             }
           },
+          "restrictedByExtendedScope": {
+            "type": "boolean"
+          },
+          "retainedByExtendedScope": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "targetRole": {
             "type": "string"
           }
@@ -184479,7 +185109,7 @@
               "$ref": "#/components/schemas/MemberPermissionUpdateItem"
             },
             "maxItems": 3,
-            "minItems": 3
+            "minItems": 2
           }
         },
         "required": [
@@ -194661,6 +195291,31 @@
           "startTime"
         ]
       },
+      "CommonErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CommonErrorDetail"
+          }
+        }
+      },
       "ApiResponseReservationSlotResponse": {
         "type": "object",
         "properties": {
@@ -200545,31 +201200,6 @@
           "endDate",
           "startDate"
         ]
-      },
-      "CommonErrorDetail": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldError"
-            }
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/CommonErrorDetail"
-          }
-        }
       },
       "ApiResponseEmergencyClosureResponse": {
         "type": "object",
@@ -209389,6 +210019,177 @@
           "released_count": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "MonthlyCloseCorrectionRequest": {
+        "type": "object",
+        "properties": {
+          "added_line_id": {
+            "type": "string"
+          },
+          "command_id": {
+            "type": "string"
+          },
+          "consumption_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line_kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ApiResponseShiftBudgetCorrectionView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftBudgetCorrectionView"
+          }
+        }
+      },
+      "ShiftBudgetCorrectionView": {
+        "type": "object",
+        "properties": {
+          "actor_user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "added_line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "after_amount": {
+            "type": "number"
+          },
+          "after_hourly_rate": {
+            "type": "number"
+          },
+          "after_hours": {
+            "type": "number"
+          },
+          "after_line_status": {
+            "type": "string"
+          },
+          "before_amount": {
+            "type": "number"
+          },
+          "before_hourly_rate": {
+            "type": "number"
+          },
+          "before_hours": {
+            "type": "number"
+          },
+          "before_line_status": {
+            "type": "string"
+          },
+          "budget_transaction_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumption_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exact_delta": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line_kind": {
+            "type": "string"
+          },
+          "posted_delta": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reverses_correction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slot_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "MonthlyCloseReversalRequest": {
+        "type": "object",
+        "properties": {
+          "command_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -227654,6 +228455,10 @@
           "clearLineId": {
             "type": "boolean"
           },
+          "clearStaffUserId": {
+            "type": "boolean",
+            "description": "true で担当スタッフを外す。staffUserId より優先し、同時に送られた staffUserId は検証しない"
+          },
           "dayOfWeek": {
             "type": "string",
             "enum": [
@@ -234011,8 +234816,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widget_visibility": {
@@ -251452,6 +252256,19 @@
       "UncountedShiftItem": {
         "type": "object",
         "properties": {
+          "add_available": {
+            "type": "boolean"
+          },
+          "hourly_rate": {
+            "type": "number"
+          },
+          "hours": {
+            "type": "number"
+          },
+          "shift_id": {
+            "type": "integer",
+            "format": "int64"
+          },
           "shift_schedule_id": {
             "type": "integer",
             "format": "int64"
@@ -251459,6 +252276,9 @@
           "slot_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "unavailable_reason": {
+            "type": "string"
           },
           "user_id": {
             "type": "integer",
@@ -251478,6 +252298,10 @@
             "items": {
               "$ref": "#/components/schemas/UncountedShiftItem"
             }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -251513,6 +252337,9 @@
           "consumption_rate": {
             "type": "number"
           },
+          "correction_delta_total": {
+            "type": "number"
+          },
           "flags": {
             "type": "array",
             "items": {
@@ -251533,6 +252360,13 @@
       "HourlyRateConsumptionDto": {
         "type": "object",
         "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "amount": {
             "type": "number"
           },
@@ -251550,6 +252384,13 @@
       "UserConsumptionDto": {
         "type": "object",
         "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
           "amount": {
             "type": "number"
           },
@@ -251673,6 +252514,80 @@
           },
           "releasable": {
             "type": "boolean"
+          }
+        }
+      },
+      "ApiResponseShiftBudgetCorrectionHistoryView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftBudgetCorrectionHistoryView"
+          }
+        }
+      },
+      "ShiftBudgetCloseView": {
+        "type": "object",
+        "properties": {
+          "added_amount": {
+            "type": "number"
+          },
+          "added_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "close_actor_kind": {
+            "type": "string"
+          },
+          "close_actor_user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "correction_delta_total": {
+            "type": "number"
+          },
+          "original_amount": {
+            "type": "number"
+          },
+          "original_line_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "posted_total": {
+            "type": "number"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShiftBudgetCorrectionHistoryView": {
+        "type": "object",
+        "properties": {
+          "close": {
+            "$ref": "#/components/schemas/ShiftBudgetCloseView"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftBudgetCorrectionView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -251954,16 +252869,31 @@
         "type": "object",
         "properties": {
           "avatarUrl": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "displayName": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "作成者のユーザー ID。退会者（受付中・パージ済み・ID 0）の場合は null（旧 ID は返さない）"
           }
-        }
+        },
+        "required": [
+          "avatarUrl",
+          "displayName",
+          "id"
+        ]
       },
       "SearchHitScope": {
         "type": "object",
@@ -263922,8 +264852,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {
@@ -264159,8 +265088,7 @@
               "SUPPORTER",
               "MEMBER",
               "DEPUTY_ADMIN",
-              "ADMIN",
-              "SYSTEM_ADMIN"
+              "ADMIN"
             ]
           },
           "widgetSettings": {
@@ -265492,8 +266420,12 @@
             "format": "date-time"
           },
           "editorId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "編集者のユーザー ID。退会者の場合は null"
           },
           "id": {
             "type": "integer",
@@ -265506,7 +266438,10 @@
           "title": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "editorId"
+        ]
       },
       "ApiResponseBillingPlanCatalogResponse": {
         "type": "object",

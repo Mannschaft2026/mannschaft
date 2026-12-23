@@ -925,6 +925,7 @@
       "tags": "标签",
       "relatedPosts": "相关文章",
       "noPost": "暂无文章",
+      "blogNotFound": "找不到此博客",
       "createFirst": "写第一篇文章",
       "settings": "博客设置",
       "selfReview": "自我审阅",
@@ -1086,7 +1087,14 @@
       "restoreFailed": "无法撤销",
       "bulkStatusSuccess": "已更改 {count} 项待办的状态",
       "bulkStatusPartial": "已更改 {changedCount} 项；跳过了 {skippedCount} 项锁定的待办。跳过的项目仍处于选中状态",
-      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态"
+      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态",
+      "selectedCount": "已选择 {count} 项",
+      "selectedCountWithHidden": "已选择 {count} 项（其中 {hidden} 项未显示）",
+      "bulkComplete": "标记为完成",
+      "clearSelection": "取消选择",
+      "bulkLimit": "批量更改最多 {max} 项",
+      "bulkConfirmHeader": "批量完成",
+      "bulkConfirmMessage": "将完成已选择的 {count} 项（其中 {hidden} 项未显示）。确定吗？"
     },
     "field": {
       "status": "状态",
@@ -3977,6 +3985,44 @@
     "createRejected": "创建被拒绝，请检查输入",
     "checkList": "关闭并查看列表"
   },
+  "scope_settings": {
+    "visibility": {
+      "label": "公开设置",
+      "save": "更改公开范围",
+      "saved": "已更改公开范围",
+      "confirmToPrivate": {
+        "title": "要改为限定公开吗？",
+        "body": "改为限定公开后，非所属人员将无法查看组织详情，也不会出现在搜索中。成员、现有支持者和访客仍可查看。成员资格和待审批申请不变。"
+      },
+      "confirmToPublic": {
+        "title": "要改为公开吗？",
+        "body": "改为公开后，任何人都可以查看组织详情并在搜索中找到它。"
+      }
+    },
+    "supporter": {
+      "label": "支持者功能",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "saved": "已更改支持者接收设置",
+      "disableConfirm": {
+        "title": "停止接收支持者",
+        "body": "将停止新的支持者登记。现有支持者和待审批申请会保留。"
+      }
+    },
+    "conflictReload": "其他人已先更新。正在获取最新状态。",
+    "savedButReloadFailed": "已保存，但未能刷新显示。",
+    "reloadFailedAfterConflict": "无法获取最新状态。",
+    "reloadRetry": "重新加载",
+    "permissionLost": "您已不再拥有进行此更改的权限。",
+    "versionMissing": "缺少更新所需的版本信息，无法保存。请重新加载后再试。",
+    "memberCount": "{count}人",
+    "supporterCount": "{count}人",
+    "applications": {
+      "loadMore": "显示更多",
+      "bulkLimit": "批量批准一次最多 {max} 件（全选仅选取前 {max} 件）。",
+      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。"
+    }
+  },
   "campaigns": {
     "title": "折扣活动",
     "viewConditions": "查看条件",
@@ -3987,6 +4033,11 @@
     "empty": "暂无活动",
     "name": "名称",
     "status": "状态",
+    "campaignStatus": {
+      "DRAFT": "草稿",
+      "PUBLISHED": "已发布",
+      "STOPPED": "已停止"
+    },
     "bps": "折扣率（bps）",
     "actions": "操作",
     "edit": "编辑",

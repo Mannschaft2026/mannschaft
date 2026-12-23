@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -270,7 +271,7 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
     class Lifecycle {
 
         @Test
-        @DisplayName("CMP-260902-0059: 削除済チームをSYSが復元し既存予定APIで掃除すると元利用者のcalendarから消える")
+        @DisplayName("CMP-260902-0059: 削除済チームをSYSが復元し、既存予定APIでの掃除はチーム管理者が行うと元利用者のcalendarから消える（SYSの掃除は403）")
         void 削除済チームの復元と既存予定APIによる掃除() throws Exception {
             LocalDateTime from = LocalDateTime.of(2030, 1, 1, 0, 0);
             LocalDateTime to = from.plusDays(1);
@@ -290,15 +291,32 @@ class TeamCoreAuthzContractIT extends AbstractMySqlIntegrationTest {
                     .isEqualTo(TeamEntity.Visibility.PUBLIC);
             assertThat(userRoleRepository.countByTeamId(teamAId)).isEqualTo(roleCount);
             setAuthentication(outsiderId);
-            mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId))
-                    .andExpect(status().isForbidden());
+            MockHttpServletResponse asOutsider = mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
+                            .param("updateScope", "THIS_ONLY"))
+                    .andExpect(status().isForbidden()).andReturn().getResponse();
+            // 戦役 Z-C1（CMP-260902-0059 のマスター決定）: 復元後の孤児の予定は「チームの管理者が掃除する」。
+            // 旧テストは運営アカウントが既存の予定 API（DELETE）で掃除して 204 を期待していたが、運営アカウントの
+            // 素通しを除去したので 403 になる（復元 PATCH /restore は運営業務のため残す）。
+            // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は部外者と同じ扱い。同一要求（updateScope 含む）の部外者の応答と
+            // ステータス・本文とも完全一致することを照合する。
             setAuthentication(systemAdminId);
+            MockHttpServletResponse asSystemAdmin = mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
+                            .param("updateScope", "THIS_ONLY"))
+                    .andExpect(status().isForbidden()).andReturn().getResponse();
+            assertThat(asSystemAdmin.getStatus()).isEqualTo(asOutsider.getStatus());
+            assertThat(asSystemAdmin.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                    .isEqualTo(asOutsider.getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+            // commitRestoreFixtures() でテスト TX は終わっている（以後の HTTP は各自 commit する）ため、ここで
+            // em.flush()/clear() は呼ばない（TX 外の flush は TransactionRequiredException）。読み出しは新しい TX で行われる。
+            assertThat(scheduleRepository.findById(scheduleId)).isPresent();
+            // SYS単独にチーム再削除権限を拡張しない。最後の再削除は元スコープADMINが行う。
+            mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug)).andExpect(status().isForbidden());
+            // 孤児の予定の掃除はチームの管理者（元スコープ ADMIN）が行う。
+            setAuthentication(adminAId);
             mockMvc.perform(delete("/api/v1/teams/{slug}/schedules/{id}", teamASlug, scheduleId)
                             .param("updateScope", "THIS_ONLY"))
                     .andExpect(status().isNoContent());
             assertThat(scheduleRepository.findById(scheduleId)).isEmpty();
-            // SYS単独にチーム再削除権限を拡張しない。最後の再削除は元スコープADMINが行う。
-            mockMvc.perform(delete("/api/v1/teams/{slug}", teamASlug)).andExpect(status().isForbidden());
             setAuthentication(adminAId);
             mockMvc.perform(get("/api/v1/my/calendar").param("from", from.toString()).param("to", to.toString()))
                     .andExpect(status().isOk())

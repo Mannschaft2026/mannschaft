@@ -10,6 +10,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.supporter.SupporterApplicationStatus;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
@@ -52,6 +54,7 @@ import com.mannschaft.app.supporter.dto.SupporterApplicationResponse;
 import com.mannschaft.app.supporter.dto.SupporterResponse;
 import com.mannschaft.app.supporter.dto.SupporterSettingsResponse;
 import com.mannschaft.app.supporter.dto.UpdateSupporterSettingsRequest;
+import com.mannschaft.app.supporter.service.SupporterApplicationListFacade;
 import com.mannschaft.app.supporter.service.SupporterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -95,6 +98,7 @@ public class TeamController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    private final SupporterApplicationListFacade supporterApplicationListFacade;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（team / supporter の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
     private final FollowService followService;
@@ -179,13 +183,15 @@ public class TeamController {
     @Operation(summary = "チーム更新（ADMIN/DEPUTY のみ）",
             description = "公開範囲を公開側からメンバー限定（MEMBERS_AND_ABOVE）へ変えるときは confirmSupporterRemoval=true が必須。"
                     + "サポーター・ゲストを外し、PENDING のサポーター申請を却下し、SUPPORTER 招待トークン・共有リンク・"
-                    + "サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す")
+                    + "サイネージのトークンを無効化する（CMP-261124-0159）。応答の visibilityTransition に実数を返す。"
+                    + "公開範囲か supporterEnabled を指定した要求は version を照合する（CMP-261010-1127。名前だけの要求は照合しない）。"
+                    + "応答の metadata.version は更新後の版")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "当該チームの ADMIN/DEPUTY でない")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
             description = "メンバー限定への変更で confirmSupporterRemoval が true でない（TEAM_074）、"
-                    + "または公開範囲を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない")
+                    + "または公開範囲・supporterEnabled を指定した要求の version が古い（COMMON_003）。いずれも何も変更しない")
     public ResponseEntity<ApiResponse<TeamResponse>> updateTeam(
             @PathVariable String slug, @Valid @RequestBody UpdateTeamRequest req) {
         Long id = teamService.resolveTeamId(slug);
@@ -446,15 +452,27 @@ public class TeamController {
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外
     @GetMapping("/{slug}/supporter-applications")
-    @Operation(summary = "サポーター申請一覧（全ステータス）")
+    @Operation(summary = "サポーター申請一覧（status 省略時は全ステータス）",
+            description = "status を指定するとその状態の申請だけを返す（管理パネルは PENDING を指定する。CMP-261010-1127）。"
+                    + "並びは created_at の新しい順・同時刻は id の大きい順に固定し、sort の指定は使わない")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400",
+            description = "status が定義されていない値（COMMON_001）")
     public ResponseEntity<PagedResponse<SupporterApplicationResponse>> getSupporterApplications(
-            @PathVariable String slug, Pageable pageable) {
-        Long id = teamService.resolveTeamId(slug);
+            // slug は ScopeSlugIdConverter が直前リテラルからチームの ID へ解決する（G3。Controller で手動解決しない）
+            @io.swagger.v3.oas.annotations.Parameter(name = "slug", in = io.swagger.v3.oas.annotations.enums.ParameterIn.PATH,
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string"))
+            @PathVariable("slug") Long id,
+            @io.swagger.v3.oas.annotations.Parameter(description = "絞り込む状態（PENDING / APPROVED / REJECTED）。省略時は全状態",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(
+                            allowableValues = {"PENDING", "APPROVED", "REJECTED"}))
+            @RequestParam(name = "status", required = false) String status,
+            Pageable pageable) {
         // CMP-261124-0159: 管理者向けの中身（申請者・サポーター・ブロック・招待・権限設計）の読み取り。ADMIN / DEPUTY_ADMIN の判定
         // （user_roles だけを見る）に親チーム上限を AND し、在籍を失ってロールだけ残った元管理者を非公開チームでは部外者と同一の 403 にする。
         requireScopeAdminForContent(id);
-        return ResponseEntity.ok(supporterService.getApplications(SCOPE_TYPE, id, pageable));
+        return ResponseEntity.ok(supporterApplicationListFacade.getApplications(SCOPE_TYPE, id,
+                status == null ? null : EnumInputParser.parse(SupporterApplicationStatus.class, status, "status"), pageable));
     }
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→チームのフォロー）は範囲外

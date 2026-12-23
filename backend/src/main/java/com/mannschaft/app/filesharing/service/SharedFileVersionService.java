@@ -13,7 +13,10 @@ import com.mannschaft.app.filesharing.dto.FileVersionResponse;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
+import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
+import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,8 +27,8 @@ import java.util.List;
 /**
  * ファイルバージョンサービス。ファイルのバージョン管理を担当する。
  *
- * <p>F13 Phase 4-ε でバージョン追加時の {@link SharedFileQuotaService#checkFileQuota} 呼び出しと、
- * 登録完了後の {@link SharedFileQuotaService#recordVersionUpload} を組み込んだ。</p>
+ * <p>F13 Phase 4-ε で容量に接続した。CMP-261217-0206 から、版の登録時は
+ * {@link SharedFileQuotaService#recordVersionUploadWithinQuota}（契約行のロック後の値で上限を判定して加算）を呼ぶ。</p>
  */
 @Slf4j
 @Service
@@ -36,13 +39,18 @@ public class SharedFileVersionService {
 
     private final SharedFileVersionRepository versionRepository;
     private final SharedFileService fileService;
-    private final SharedFolderService folderService;
     private final FileSharingMapper fileSharingMapper;
     private final SharedFileQuotaService quotaService;
     /** CMP-261222-1336: 版の追加の書き込み認可（{@link SharedFolderAccessGuard#authorizeFileWrite}）。 */
     private final SharedFolderAccessGuard folderAccessGuard;
     /** F08.7.1 / 04: 大会フォルダ配下のバージョン操作に対する横断認可ゲート（大会以外は no-op）。 */
     private final FolderScopeAccessGuard folderScopeAccessGuard;
+    /** CMP-261217-0206 S-6: フォルダ行の共有ロック。 */
+    private final SharedFolderRepository folderRepository;
+    /** CMP-261217-0206 S-6: ファイル行の排他ロック。 */
+    private final SharedFileRepository fileRepository;
+    /** CMP-261217-0206 S-6: ガードが読んだ古いファイルを外してからロック付きで取り直す。 */
+    private final EntityManager entityManager;
 
     /**
      * ファイルの全バージョンを取得する。
@@ -75,8 +83,10 @@ public class SharedFileVersionService {
     /**
      * 新しいバージョンをアップロードする。
      *
-     * <p>F13 Phase 4-ε: DB 登録前に {@link SharedFileQuotaService#checkFileQuota} でクォータを確認し、
-     * 登録完了後に {@link SharedFileQuotaService#recordVersionUpload} で使用量を加算する。</p>
+     * <p>CMP-261217-0206 S-6（A8）: フォルダ行 FOR SHARE → ファイル行 FOR UPDATE（削除状態を確かめ直し、最新の版番号を
+     * 読み直す）→ 版の INSERT・{@code current_version} の更新 → ACL claim →
+     * {@link SharedFileQuotaService#recordVersionUploadWithinQuota}（契約行のロック後の値で上限を判定して加算）の順。
+     * 目安の {@code checkFileQuota} は呼ばない（AC-24u）。ファイル削除（B6）と同じ順でロックを取るので循環しない（AC-37b）。</p>
      *
      * @param fileId  ファイルID
      * @param userId  アップロードユーザーID
@@ -87,14 +97,22 @@ public class SharedFileVersionService {
     public FileVersionResponse createVersion(Long fileId, Long userId, CreateVersionRequest request) {
         // F08.7.1 / 04 §5: 大会フォルダ配下の新バージョンアップロードは編集認可を通す。
         folderScopeAccessGuard.checkFolderPostByFileId(fileId, userId);
-        SharedFileEntity fileEntity = fileService.findFileOrThrow(fileId);
+        SharedFileEntity found = fileService.findFileOrThrow(fileId);
 
-        // F13 Phase 4-ε: クォータ事前チェック（フォルダからスコープを解決）
-        SharedFolderEntity folder = folderService.findFolderOrThrow(fileEntity.getFolderId());
+        // CMP-261217-0206 S-6: フォルダ行の共有ロック → ファイル行の排他ロック
+        SharedFolderEntity folder = folderRepository.findByIdForShare(found.getFolderId())
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        // ガードが先に読み込んだ古いインスタンスを外してから、ロックを掛けた読み取りで最新の行（版番号・@Version）を取り直す
+        // （管理中のまま取り直すと、待機中に進んだ @Version との食い違いで StaleObjectStateException になる）
+        entityManager.detach(found);
+        SharedFileEntity fileEntity = fileRepository.findByIdForUpdate(fileId)
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND));
         // CMP-261222-1336: 書き込み認可はファイルの作成・削除と同一の判定（ファイル ID 起点なので秘匿は FILE_NOT_FOUND）。
+        // 移動の照合より先に行う（移動元を閲覧できない人には、移動と競合しても存在しない ID と同じ 404。AC-47c）
         folderAccessGuard.authorizeFileWrite(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
+        // CMP-261217-0206 AC-47: 待つ間に別のフォルダへ移っていたら、ロックしたフォルダで ACL・容量を扱わずに中止する
+        SharedFileService.requireStillInFolder(fileEntity, folder);
         long fileSize = request.getFileSize() != null ? request.getFileSize() : 0L;
-        quotaService.checkFileQuota(folder, fileSize);
 
         int nextVersion = fileEntity.getCurrentVersion() + 1;
 
@@ -119,8 +137,8 @@ public class SharedFileVersionService {
                 request.getFileKey(), request.getFileSize(), request.getContentType(), nextVersion);
         // fileEntity はトランザクション内で dirty checking により自動保存される
 
-        // F13 Phase 4-ε: 使用量加算
-        quotaService.recordVersionUpload(folder, saved.getId(), fileSize, userId);
+        // CMP-261217-0206: 契約行のロック後の値で上限を判定して加算する（超過は FILE_SHARING_016 で取引ごと巻き戻る）
+        quotaService.recordVersionUploadWithinQuota(quotaService.resolveScope(folder), saved.getId(), fileSize, userId);
 
         log.info("ファイルバージョン作成: fileId={}, version={}", fileId, nextVersion);
         return fileSharingMapper.toVersionResponse(saved);

@@ -16,8 +16,10 @@ import com.mannschaft.app.filesharing.dto.SharedFilePresignRequest;
 import com.mannschaft.app.filesharing.dto.UpdateFileRequest;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
+import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -199,6 +201,10 @@ class SharedFileWritePermissionTest {
         @Mock private StorageAclService storageAclService;
         @Mock private StorageAccessService storageAccessService;
         @Mock private SharedFolderAccessGuard folderAccessGuard;
+        /** CMP-261217-0206: 作成・削除はフォルダ行を共有ロックで取り直してから判定する。 */
+        @Mock private SharedFolderRepository folderRepository;
+        /** CMP-261217-0206: 削除はファイル行を排他ロックで取り直す前に、読んだ Entity を外す。 */
+        @Mock private EntityManager entityManager;
 
         @InjectMocks
         private SharedFileService service;
@@ -225,7 +231,7 @@ class SharedFileWritePermissionTest {
         @DisplayName("作成: FOLDER_NOT_FOUND を秘匿コードに渡し、拒否ならファイルも版も使用量も作らない")
         void createFile() {
             SharedFolderEntity folder = team(1L);
-            given(folderService.findFolderOrThrow(1L)).willReturn(folder);
+            given(folderRepository.findByIdForShare(1L)).willReturn(Optional.of(folder));
             deny(folder, FileSharingErrorCode.FOLDER_NOT_FOUND);
 
             assertThatThrownBy(() -> service.createFile(USER_ID,
@@ -282,7 +288,8 @@ class SharedFileWritePermissionTest {
             SharedFileEntity file = SharedFileEntity.builder().folderId(1L).fileSize(10L).build();
             SharedFolderEntity folder = team(1L);
             given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(file));
-            given(folderService.findFolderOrThrow(1L)).willReturn(folder);
+            given(folderRepository.findByIdForShare(1L)).willReturn(Optional.of(folder));
+            given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.of(file));
             deny(folder, FileSharingErrorCode.FILE_NOT_FOUND);
 
             assertThatThrownBy(() -> service.deleteFile(FILE_ID, USER_ID))
@@ -299,12 +306,15 @@ class SharedFileWritePermissionTest {
 
         @Mock private SharedFileVersionRepository versionRepository;
         @Mock private SharedFileService fileService;
-        @Mock private SharedFolderService folderService;
         @Mock private FileSharingMapper fileSharingMapper;
         @Mock private SharedFileQuotaService quotaService;
         @Mock private StorageAclService storageAclService;
         @Mock private SharedFolderAccessGuard folderAccessGuard;
         @Mock private FolderScopeAccessGuard folderScopeAccessGuard;
+        /** CMP-261217-0206: 版の追加はフォルダ行 FOR SHARE → ファイル行 FOR UPDATE で取り直してから判定する。 */
+        @Mock private SharedFolderRepository folderRepository;
+        @Mock private SharedFileRepository fileRepository;
+        @Mock private EntityManager entityManager;
 
         @InjectMocks
         private SharedFileVersionService versionService;
@@ -315,7 +325,8 @@ class SharedFileWritePermissionTest {
             SharedFileEntity file = SharedFileEntity.builder().folderId(1L).currentVersion(1).build();
             SharedFolderEntity folder = team(1L);
             given(fileService.findFileOrThrow(FILE_ID)).willReturn(file);
-            given(folderService.findFolderOrThrow(1L)).willReturn(folder);
+            given(folderRepository.findByIdForShare(1L)).willReturn(Optional.of(folder));
+            given(fileRepository.findByIdForUpdate(FILE_ID)).willReturn(Optional.of(file));
             willThrow(new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND))
                     .given(folderAccessGuard).authorizeFileWrite(folder, USER_ID, FileSharingErrorCode.FILE_NOT_FOUND);
 

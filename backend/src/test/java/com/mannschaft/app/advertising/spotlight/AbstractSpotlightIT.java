@@ -2,11 +2,13 @@ package com.mannschaft.app.advertising.spotlight;
 
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -43,6 +45,9 @@ abstract class AbstractSpotlightIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext
     protected EntityManager em;
+
+    @Autowired
+    private EncryptionService encryptionService;
 
     /**
      * FEATURE_V9（広告プラットフォーム）機能フラグ。{@code serveContent} は FEATURE_V9_ENABLED 無効時に
@@ -163,6 +168,19 @@ abstract class AbstractSpotlightIT extends AbstractMySqlIntegrationTest {
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
+    }
+
+    /**
+     * 成人（18歳以上と確定できる）利用者を作る。予約バナー・運用型広告は成人にしか出ないため
+     * （CMP-261216-1823）、HOUSE の配信を期待する閲覧者はこちらで作る。
+     */
+    protected Long insertAdultUser(String email) {
+        Long userId = insertUser(email);
+        em.createNativeQuery("UPDATE users SET birth_year = 1990, birth_date = :d WHERE id = :id")
+                .setParameter("d", encryptionService.encrypt("1990-01-01"))
+                .setParameter("id", userId)
+                .executeUpdate();
+        return userId;
     }
 
     protected void insertRole(String name, String displayName, int priority, boolean isSystem) {
