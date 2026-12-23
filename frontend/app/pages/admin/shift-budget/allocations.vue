@@ -122,9 +122,18 @@ function confirmedCount(allocation: AllocationResponse | null): number {
   return allocation?.confirmed_consumption_count ?? 0
 }
 
-/** 確定済み消化ダイアログが取り直した割当詳細で一覧の行も更新し、後ろの一覧と金額を食い違わせない。 */
-function onAllocationRefreshed(latest: AllocationResponse) {
-  allocations.value = allocations.value.map(a => (a.id === latest.id ? latest : a))
+/** 一覧の行に出る金額・件数・訂正累計の項目。 */
+const ALLOCATION_AMOUNT_KEYS = [
+  'allocated_amount', 'consumed_amount', 'confirmed_amount', 'confirmed_consumption_count', 'correction_delta_total',
+] as const
+
+/**
+ * 確定済み消化ダイアログが取り直した割当詳細が一覧の行と違えば、一覧を取り直す。詳細の取得は一覧の取得と順序の保証が
+ * 無く、受け取った値は一覧より古いことがあるので、行を置き換えない（新旧は load の世代で決まる）。
+ */
+function onAllocationRefreshed(detail: AllocationResponse) {
+  const row = allocations.value.find(a => a.id === detail.id)
+  if (row && ALLOCATION_AMOUNT_KEYS.some(key => row[key] !== detail[key])) void load()
 }
 
 function openConfirmed(allocation: AllocationResponse) {
@@ -276,6 +285,8 @@ const addTarget = ref<UncountedShift | null>(null)
 const addRate = ref('')
 const addReason = ref('')
 const addSubmitting = ref(false)
+/** 確定を押した後、送信の直前に未計上の一覧を取り直している。 */
+const addVerifying = ref(false)
 /** 訂正番号の競合（別の管理者が同じ締め期間を訂正した）後に、一覧と訂正番号を取り直せて再操作を待っている。 */
 const addConflict = ref(false)
 /** 競合で取り直し中。取り直しに成功してから「読み直した」と案内する。 */
@@ -411,6 +422,7 @@ async function openUncounted(allocation: AllocationResponse) {
 function openAdd(item: UncountedShift) {
   ++addOperation
   addSubmitting.value = false
+  addVerifying.value = false
   addTarget.value = item
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
   addRateTouched.value = false
@@ -443,6 +455,8 @@ function syncAddTarget() {
     notification.warn(fresh
       ? t(`shiftBudget.uncounted.reason.${fresh.unavailable_reason ?? 'UNKNOWN'}`)
       : t('shiftBudget.uncounted.conflictGone'))
+    // 別の操作や結果不明の送信で計上されていれば、割当の金額も変わっている
+    void load()
     return
   }
   if (addConflictPending) {
@@ -485,23 +499,35 @@ watch(addVisible, (visible) => {
   if (!visible) {
     ++addOperation
     addSubmitting.value = false
-    // 結果不明のまま閉じたら、登録されていた勤務が残らないよう一覧を取り直す
+    addVerifying.value = false
+    // 結果不明のまま閉じたら、登録されていた場合に備えて未計上の一覧と割当の金額を取り直す
     if (addResultUnknown) {
       addResultUnknown = false
       void loadUncounted()
+      void load()
     }
   }
 })
 
 async function confirmAdd() {
-  if (addSubmitting.value || addBlocked.value) return
+  if (addVerifying.value || addSubmitting.value || addBlocked.value) return
   if (!organizationId.value || !uncountedTarget.value || !uncountedMonth.value || !addTarget.value || !addReady.value) return
   // 送信時の操作の世代・組織（応答の時点で照合する）
   const operation = addOperation
   const orgAtSend = organizationId.value
-  const target = addTarget.value
   const allocationAtSend = uncountedTarget.value.id
   const monthAtSend = uncountedMonth.value
+  // 勤務枠の時間は訂正番号を変えずに変わるため、送信の直前に一覧を取り直して照合する（照合は syncAddTarget）
+  addVerifying.value = true
+  addConflict.value = false
+  await loadUncounted()
+  if (operation !== addOperation) return
+  addVerifying.value = false
+  if (organizationId.value !== orgAtSend || uncountedTarget.value?.id !== allocationAtSend
+    || uncountedMonth.value !== monthAtSend) return
+  // 照合で閉じた・中身が変わった・取得に失敗した・後の取得がまだ終わっていない場合は送らない
+  const target = addTarget.value
+  if (!addVisible.value || !target || addBlocked.value || !addReady.value) return
   const command = addCommands.begin(`${allocationAtSend}:${monthAtSend}:${target.slot_id}:${target.user_id}`)
   addSubmitting.value = true
   addError.value = ''
@@ -611,6 +637,7 @@ function resetUncounted() {
   addError.value = ''
   addBlocked.value = ''
   addSubmitting.value = false
+  addVerifying.value = false
   uncountedVisible.value = false
   uncountedTarget.value = null
   uncountedPeriods.value = []
@@ -1005,8 +1032,8 @@ whenAdminGuardReady(ready, load)
           <Button
             data-testid="uncounted-shift-add-confirm"
             :label="t('shiftBudget.uncounted.addConfirm')"
-            :loading="addSubmitting"
-            :disabled="!addReady || addSubmitting || !!addBlocked"
+            :loading="addVerifying || addSubmitting"
+            :disabled="!addReady || addVerifying || addSubmitting || !!addBlocked"
             @click="confirmAdd"
           />
         </div>
