@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// TODO: i18n キーへの移行が必要
 import type { ContactResult, MonitoringVisitResponse } from '~/types/residenceStatus'
 import { createLatestGuard } from '~/utils/latestRequest'
 
 definePageMeta({ middleware: 'auth' })
 
+const { t, te } = useI18n()
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 
@@ -40,16 +40,8 @@ function contactResultSeverity(result: ContactResult): string {
 
 // ContactResult の表示ラベル（dashboard.vue と同じロジック）
 function contactResultLabel(result: ContactResult): string {
-  const map: Record<ContactResult, string> = {
-    MET: '対面確認',
-    NO_RESPONSE: '応答なし',
-    MAILBOX_ABNORMAL: 'ポスト異常',
-    METER_ABNORMAL: 'メーター異常',
-    NEIGHBOR_INFO: '近隣情報',
-    REFUSED: '拒否',
-    OTHER: 'その他',
-  }
-  return map[result] ?? result
+  const key = `residence_status.contact_results.${result}`
+  return te(key) ? t(key) : result
 }
 
 
@@ -123,7 +115,6 @@ function handleBackToDashboard() {
 
 <template>
   <div class="flex flex-col gap-6 p-6">
-    <!-- TODO: i18n -->
     <div class="flex items-center justify-between">
       <div class="flex items-center gap-4">
         <Button
@@ -133,7 +124,7 @@ function handleBackToDashboard() {
           @click="handleBackToDashboard"
         />
         <h1 class="text-2xl font-bold">
-          訪問履歴レビュー（管理者）
+          {{ $t('residence_status.visits_review.title') }}
         </h1>
       </div>
     </div>
@@ -142,17 +133,17 @@ function handleBackToDashboard() {
     <div class="border rounded p-4 bg-white dark:bg-surface-800 flex flex-col gap-4">
       <!-- モード切替 -->
       <div class="flex items-center gap-3">
-        <span class="text-sm font-medium">検索モード:</span>
+        <span class="text-sm font-medium">{{ $t('residence_status.visits_review.search_mode') }}</span>
         <div class="flex gap-2">
           <Button
-            label="委員会ID"
+            :label="$t('residence_status.common.committee_id')"
             :severity="filterMode === 'committee' ? 'primary' : 'secondary'"
             size="small"
             :outlined="filterMode !== 'committee'"
             @click="handleFilterModeChange('committee')"
           />
           <Button
-            label="居住者ID"
+            :label="$t('residence_status.visits_review.mode_resident')"
             :severity="filterMode === 'resident' ? 'primary' : 'secondary'"
             size="small"
             :outlined="filterMode !== 'resident'"
@@ -166,16 +157,16 @@ function handleBackToDashboard() {
         v-if="filterMode === 'committee'"
         class="flex items-center gap-3"
       >
-        <label class="text-sm font-medium whitespace-nowrap">委員会ID</label>
+        <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.committee_id') }}</label>
         <InputText
           v-model="committeeIdInput"
           type="number"
-          placeholder="委員会IDを入力"
+          :placeholder="$t('residence_status.common.committee_id_placeholder')"
           style="width: 14rem"
           @keydown.enter="canSearch && handleSearch()"
         />
         <Button
-          label="検索"
+          :label="$t('button.search')"
           icon="pi pi-search"
           :disabled="!canSearch"
           :loading="loading"
@@ -188,16 +179,16 @@ function handleBackToDashboard() {
         v-if="filterMode === 'resident'"
         class="flex items-center gap-3"
       >
-        <label class="text-sm font-medium whitespace-nowrap">居住者台帳ID</label>
+        <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.resident_registry_id') }}</label>
         <InputText
           v-model="residentRegistryIdInput"
           type="number"
-          placeholder="居住者台帳IDを入力"
+          :placeholder="$t('residence_status.visits_review.resident_registry_id_placeholder')"
           style="width: 14rem"
           @keydown.enter="canSearch && handleSearch()"
         />
         <Button
-          label="検索"
+          :label="$t('button.search')"
           icon="pi pi-search"
           :disabled="!canSearch"
           :loading="loading"
@@ -229,14 +220,14 @@ function handleBackToDashboard() {
     >
       <template #empty>
         <div class="text-center py-8 text-gray-400">
-          <span v-if="searched">該当する訪問記録がありません</span>
-          <span v-else>検索条件を入力して「検索」ボタンを押してください</span>
+          <span v-if="searched">{{ $t('residence_status.visits_review.no_match') }}</span>
+          <span v-else>{{ $t('residence_status.visits_review.prompt') }}</span>
         </div>
       </template>
 
       <Column
         field="visitedAt"
-        header="訪問日時"
+        :header="$t('residence_status.common.visited_at')"
         style="width: 10rem"
       >
         <template #body="{ data }">
@@ -246,7 +237,7 @@ function handleBackToDashboard() {
 
       <Column
         field="contactResult"
-        header="接触結果"
+        :header="$t('residence_status.common.contact_result')"
         style="width: 10rem"
       >
         <template #body="{ data }">
@@ -259,7 +250,7 @@ function handleBackToDashboard() {
 
       <Column
         field="considerationMemo"
-        header="メモ（先頭20文字）"
+        :header="$t('residence_status.visits_review.memo')"
       >
         <template #body="{ data }">
           {{ truncateMemo(data.considerationMemo) }}
@@ -268,7 +259,7 @@ function handleBackToDashboard() {
 
       <Column
         field="nextVisitRecommendedAt"
-        header="次回推奨訪問日"
+        :header="$t('residence_status.common.next_visit')"
         style="width: 10rem"
       >
         <template #body="{ data }">
@@ -278,13 +269,13 @@ function handleBackToDashboard() {
 
       <Column
         field="committeeId"
-        header="委員会ID"
+        :header="$t('residence_status.common.committee_id')"
         style="width: 8rem"
       />
 
       <Column
         field="residentRegistryId"
-        header="居住者台帳ID"
+        :header="$t('residence_status.common.resident_registry_id')"
         style="width: 8rem"
       />
     </DataTable>

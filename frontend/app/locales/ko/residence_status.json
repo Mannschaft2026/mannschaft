@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "데이터가 없습니다",
+      "committee_id": "위원회 ID",
+      "committee_id_placeholder": "위원회 ID 입력",
+      "resident_registry_id": "주민 대장 ID",
+      "visited_at": "방문 일시",
+      "next_visit": "다음 권장 방문일",
+      "contact_result": "접촉 결과",
+      "total_residents": "총 주민 수"
+    },
+    "contact_results": {
+      "MET": "대면 확인",
+      "NO_RESPONSE": "응답 없음",
+      "MAILBOX_ABNORMAL": "우편함 이상",
+      "METER_ABNORMAL": "계량기 이상",
+      "NEIGHBOR_INFO": "이웃 정보",
+      "REFUSED": "거부",
+      "OTHER": "기타"
+    },
+    "risk": {
+      "high": "고위험",
+      "mid": "중위험",
+      "low": "저위험"
+    },
+    "score_card": {
+      "last_seen": "마지막 활동: {date}"
+    },
+    "dashboard": {
+      "title": "거주 실태 관리",
+      "tab_dashboard": "대시보드",
+      "tab_annual_review": "연례 갱신",
+      "tab_visits": "방문 기록",
+      "unresponsive": "미응답",
+      "open_annual_reviews": "진행 중인 연례 갱신",
+      "generated_at": "데이터 생성 일시"
+    },
+    "annual_review": {
+      "create": "새로 만들기",
+      "dialog_title": "연례 갱신 새로 만들기",
+      "target_year": "대상 연도",
+      "target_year_placeholder": "예: 2026",
+      "name": "제목",
+      "name_placeholder": "예: 2026년도 거주 실태 조사",
+      "deadline": "마감일",
+      "response_count": "응답 수",
+      "status": "상태",
+      "status_open": "접수 중",
+      "status_closed": "마감됨",
+      "closed_at": "마감 일시",
+      "close": "마감"
+    },
+    "visits": {
+      "empty": "데이터가 없습니다(위원회 ID를 입력하고 검색해 주세요)",
+      "result": "결과",
+      "memo": "메모"
+    },
+    "safety_check": {
+      "trigger": "조직 전체 안부 확인 발동",
+      "description": "조직 전체를 대상으로 안부 확인을 발동합니다. 발동 사유를 입력해 주세요.",
+      "reason": "발동 사유",
+      "reason_placeholder": "예: 태풍 접근에 따른 안부 확인",
+      "submit": "발동하기"
+    },
+    "committee": {
+      "title": "돌봄 위원회 관리",
+      "risk_summary": "위험 분포 요약",
+      "high_risk_residents": "고위험 주민 수",
+      "mid_risk_residents": "중위험 주민 수",
+      "low_risk_residents": "저위험 주민 수",
+      "score_example": "위험 점수 표시 예",
+      "sample_name_1": "예시 주민 A",
+      "sample_name_2": "예시 주민 B",
+      "sample_name_3": "예시 주민 C",
+      "operations": "위원회 작업",
+      "view_visits": "방문 이력 보기",
+      "view_visits_help": "위원회 ID를 입력하면 방문 이력을 확인할 수 있습니다",
+      "create_visit": "새 방문 기록 작성",
+      "create_visit_help": "돌봄 위원이 실시한 방문 기록을 새로 등록합니다"
+    },
+    "visit_form": {
+      "title": "방문 기록 신규 등록",
+      "memo": "고려 사항 메모",
+      "memo_hint": "(선택, 최대 2000자)",
+      "memo_placeholder": "방문 당시 상황이나 신경 쓰인 점을 적어 주세요",
+      "optional": "(선택)",
+      "resident_registry_id_placeholder": "예: 1001",
+      "dwelling_unit_id": "세대 유닛 ID",
+      "dwelling_unit_id_placeholder": "예: 201",
+      "committee_id_placeholder": "예: 5",
+      "submit": "등록하기"
+    },
+    "visits_review": {
+      "title": "방문 이력 검토(관리자)",
+      "search_mode": "검색 모드:",
+      "mode_resident": "주민 ID",
+      "resident_registry_id_placeholder": "주민 대장 ID 입력",
+      "no_match": "해당하는 방문 기록이 없습니다",
+      "prompt": "검색 조건을 입력하고 \"검색\" 버튼을 눌러 주세요",
+      "memo": "메모(앞 20자)"
+    }
+  }
+}

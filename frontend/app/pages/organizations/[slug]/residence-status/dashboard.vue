@@ -10,6 +10,7 @@ import type {
 
 definePageMeta({ middleware: 'auth' })
 
+const { t, te } = useI18n()
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 
@@ -62,16 +63,8 @@ function contactResultSeverity(result: ContactResult): string {
 
 // ContactResult の表示ラベル
 function contactResultLabel(result: ContactResult): string {
-  const map: Record<ContactResult, string> = {
-    MET: '対面確認',
-    NO_RESPONSE: '応答なし',
-    MAILBOX_ABNORMAL: 'ポスト異常',
-    METER_ABNORMAL: 'メーター異常',
-    NEIGHBOR_INFO: '近隣情報',
-    REFUSED: '拒否',
-    OTHER: 'その他',
-  }
-  return map[result] ?? result
+  const key = `residence_status.contact_results.${result}`
+  return te(key) ? t(key) : result
 }
 
 // ダッシュボード取得
@@ -190,12 +183,12 @@ onMounted(async () => {
 <template>
   <div class="flex flex-col gap-6 p-6">
     <div class="flex items-center justify-between">
-      <h1 class="text-2xl font-bold">居住実態管理</h1>
+      <h1 class="text-2xl font-bold">{{ $t('residence_status.dashboard.title') }}</h1>
     </div>
 
     <TabView>
       <!-- ダッシュボードタブ -->
-      <TabPanel value="dashboard" header="ダッシュボード">
+      <TabPanel value="dashboard" :header="$t('residence_status.dashboard.tab_dashboard')">
         <div v-if="loadingDashboard" class="flex items-center justify-center py-12">
           <LoadingBounce />
         </div>
@@ -206,7 +199,7 @@ onMounted(async () => {
                 {{ dashboard.highRiskCount }}
               </div>
               <div class="text-sm text-gray-500 mt-1">
-                高リスク
+                {{ $t('residence_status.risk.high') }}
               </div>
             </div>
             <div class="card p-4 text-center border rounded bg-white dark:bg-surface-800">
@@ -214,7 +207,7 @@ onMounted(async () => {
                 {{ dashboard.midRiskCount }}
               </div>
               <div class="text-sm text-gray-500 mt-1">
-                中リスク
+                {{ $t('residence_status.risk.mid') }}
               </div>
             </div>
             <div class="card p-4 text-center border rounded bg-white dark:bg-surface-800">
@@ -222,7 +215,7 @@ onMounted(async () => {
                 {{ dashboard.lowRiskCount }}
               </div>
               <div class="text-sm text-gray-500 mt-1">
-                低リスク
+                {{ $t('residence_status.risk.low') }}
               </div>
             </div>
             <div class="card p-4 text-center border rounded bg-white dark:bg-surface-800">
@@ -230,7 +223,7 @@ onMounted(async () => {
                 {{ dashboard.unresponsiveCount }}
               </div>
               <div class="text-sm text-gray-500 mt-1">
-                未応答
+                {{ $t('residence_status.dashboard.unresponsive') }}
               </div>
             </div>
           </div>
@@ -238,7 +231,7 @@ onMounted(async () => {
           <div class="flex gap-4 flex-wrap">
             <div class="border rounded p-4 bg-white dark:bg-surface-800">
               <div class="text-sm text-gray-500">
-                総住民数
+                {{ $t('residence_status.common.total_residents') }}
               </div>
               <div class="text-2xl font-semibold mt-1">
                 {{ dashboard.totalResidents }}
@@ -246,7 +239,7 @@ onMounted(async () => {
             </div>
             <div class="border rounded p-4 bg-white dark:bg-surface-800">
               <div class="text-sm text-gray-500">
-                オープン中の年次更新
+                {{ $t('residence_status.dashboard.open_annual_reviews') }}
               </div>
               <div class="text-2xl font-semibold mt-1">
                 {{ dashboard.openAnnualReviewCount }}
@@ -254,7 +247,7 @@ onMounted(async () => {
             </div>
             <div class="border rounded p-4 bg-white dark:bg-surface-800">
               <div class="text-sm text-gray-500">
-                データ生成日時
+                {{ $t('residence_status.dashboard.generated_at') }}
               </div>
               <div class="text-base mt-1">
                 {{ formatDate(dashboard.generatedAt) }}
@@ -263,16 +256,16 @@ onMounted(async () => {
           </div>
         </div>
         <div v-else class="text-center py-12 text-gray-400">
-          データがありません
+          {{ $t('residence_status.common.no_data') }}
         </div>
       </TabPanel>
 
       <!-- 年次更新タブ -->
-      <TabPanel value="annual-review" header="年次更新">
+      <TabPanel value="annual-review" :header="$t('residence_status.dashboard.tab_annual_review')">
         <div class="flex flex-col gap-4">
           <div class="flex justify-end">
             <Button
-              label="新規作成"
+              :label="$t('residence_status.annual_review.create')"
               icon="pi pi-plus"
               @click="showCreateDialog = true"
             />
@@ -288,21 +281,21 @@ onMounted(async () => {
           >
             <template #empty>
               <div class="text-center py-8 text-gray-400">
-                データがありません
+                {{ $t('residence_status.common.no_data') }}
               </div>
             </template>
             <Column
               field="targetYear"
-              header="対象年度"
+              :header="$t('residence_status.annual_review.target_year')"
               style="width: 8rem"
             />
             <Column
               field="title"
-              header="タイトル"
+              :header="$t('residence_status.annual_review.name')"
             />
             <Column
               field="deadlineDate"
-              header="締切日"
+              :header="$t('residence_status.annual_review.deadline')"
               style="width: 10rem"
             >
               <template #body="{ data }">
@@ -311,24 +304,24 @@ onMounted(async () => {
             </Column>
             <Column
               field="responseCount"
-              header="回答数"
+              :header="$t('residence_status.annual_review.response_count')"
               style="width: 7rem"
             />
             <Column
               field="status"
-              header="状態"
+              :header="$t('residence_status.annual_review.status')"
               style="width: 8rem"
             >
               <template #body="{ data }">
                 <Tag
-                  :value="data.status === 'OPEN' ? '受付中' : 'クローズ'"
+                  :value="data.status === 'OPEN' ? $t('residence_status.annual_review.status_open') : $t('residence_status.annual_review.status_closed')"
                   :severity="data.status === 'OPEN' ? 'success' : 'secondary'"
                 />
               </template>
             </Column>
             <Column
               field="closedAt"
-              header="クローズ日時"
+              :header="$t('residence_status.annual_review.closed_at')"
               style="width: 10rem"
             >
               <template #body="{ data }">
@@ -336,12 +329,12 @@ onMounted(async () => {
               </template>
             </Column>
             <Column
-              header="操作"
+              :header="$t('label.actions')"
               style="width: 8rem"
             >
               <template #body="{ data }">
                 <Button
-                  label="クローズ"
+                  :label="$t('residence_status.annual_review.close')"
                   size="small"
                   severity="secondary"
                   :disabled="data.status !== 'OPEN' || closingReviewId === data.id"
@@ -356,28 +349,28 @@ onMounted(async () => {
         <!-- 新規作成ダイアログ -->
         <Dialog
           v-model:visible="showCreateDialog"
-          header="年次更新を新規作成"
+          :header="$t('residence_status.annual_review.dialog_title')"
           modal
           style="width: 30rem"
         >
           <div class="flex flex-col gap-4 py-2">
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">対象年度</label>
+              <label class="text-sm font-medium">{{ $t('residence_status.annual_review.target_year') }}</label>
               <InputText
                 v-model="targetYearInput"
                 type="number"
-                placeholder="例: 2026"
+                :placeholder="$t('residence_status.annual_review.target_year_placeholder')"
               />
             </div>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">タイトル</label>
+              <label class="text-sm font-medium">{{ $t('residence_status.annual_review.name') }}</label>
               <InputText
                 v-model="createForm.title"
-                placeholder="例: 2026年度 居住実態調査"
+                :placeholder="$t('residence_status.annual_review.name_placeholder')"
               />
             </div>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">締切日</label>
+              <label class="text-sm font-medium">{{ $t('residence_status.annual_review.deadline') }}</label>
               <InputText
                 v-model="createForm.deadlineDate"
                 type="date"
@@ -386,13 +379,13 @@ onMounted(async () => {
           </div>
           <template #footer>
             <Button
-              label="キャンセル"
+              :label="$t('button.cancel')"
               severity="secondary"
               outlined
               @click="showCreateDialog = false"
             />
             <Button
-              label="作成"
+              :label="$t('button.create')"
               :loading="submittingCreate"
               :disabled="!createForm.title || !createForm.deadlineDate"
               @click="handleCreateReview"
@@ -402,26 +395,26 @@ onMounted(async () => {
       </TabPanel>
 
       <!-- 訪問記録タブ -->
-      <TabPanel value="visits" header="訪問記録">
+      <TabPanel value="visits" :header="$t('residence_status.dashboard.tab_visits')">
         <div class="flex flex-col gap-4">
           <div class="flex items-center justify-between gap-4 flex-wrap">
             <div class="flex items-center gap-2">
-              <label class="text-sm font-medium whitespace-nowrap">委員会ID</label>
+              <label class="text-sm font-medium whitespace-nowrap">{{ $t('residence_status.common.committee_id') }}</label>
               <InputText
                 v-model="committeeIdInput"
                 type="number"
-                placeholder="委員会IDを入力"
+                :placeholder="$t('residence_status.common.committee_id_placeholder')"
                 style="width: 12rem"
               />
               <Button
-                label="検索"
+                :label="$t('button.search')"
                 icon="pi pi-search"
                 :loading="loadingVisits"
                 @click="fetchVisits"
               />
             </div>
             <Button
-              label="横展開安否確認を発動"
+              :label="$t('residence_status.safety_check.trigger')"
               severity="danger"
               icon="pi pi-exclamation-triangle"
               @click="showSafetyCheckDialog = true"
@@ -438,12 +431,12 @@ onMounted(async () => {
           >
             <template #empty>
               <div class="text-center py-8 text-gray-400">
-                データがありません（委員会IDを入力して検索してください）
+                {{ $t('residence_status.visits.empty') }}
               </div>
             </template>
             <Column
               field="visitedAt"
-              header="訪問日時"
+              :header="$t('residence_status.common.visited_at')"
               style="width: 10rem"
             >
               <template #body="{ data }">
@@ -452,7 +445,7 @@ onMounted(async () => {
             </Column>
             <Column
               field="contactResult"
-              header="結果"
+              :header="$t('residence_status.visits.result')"
               style="width: 10rem"
             >
               <template #body="{ data }">
@@ -464,7 +457,7 @@ onMounted(async () => {
             </Column>
             <Column
               field="considerationMemo"
-              header="メモ"
+              :header="$t('residence_status.visits.memo')"
             >
               <template #body="{ data }">
                 {{ truncateMemo(data.considerationMemo) }}
@@ -472,7 +465,7 @@ onMounted(async () => {
             </Column>
             <Column
               field="nextVisitRecommendedAt"
-              header="次回推奨訪問日"
+              :header="$t('residence_status.common.next_visit')"
               style="width: 10rem"
             >
               <template #body="{ data }">
@@ -485,32 +478,32 @@ onMounted(async () => {
         <!-- 横展開安否確認ダイアログ -->
         <Dialog
           v-model:visible="showSafetyCheckDialog"
-          header="横展開安否確認を発動"
+          :header="$t('residence_status.safety_check.trigger')"
           modal
           style="width: 30rem"
         >
           <div class="flex flex-col gap-4 py-2">
             <p class="text-sm text-gray-600">
-              組織全体に対して安否確認を発動します。発動理由を入力してください。
+              {{ $t('residence_status.safety_check.description') }}
             </p>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">発動理由</label>
+              <label class="text-sm font-medium">{{ $t('residence_status.safety_check.reason') }}</label>
               <Textarea
                 v-model="triggerReason"
                 rows="4"
-                placeholder="例: 台風接近に伴う安否確認"
+                :placeholder="$t('residence_status.safety_check.reason_placeholder')"
               />
             </div>
           </div>
           <template #footer>
             <Button
-              label="キャンセル"
+              :label="$t('button.cancel')"
               severity="secondary"
               outlined
               @click="showSafetyCheckDialog = false"
             />
             <Button
-              label="発動する"
+              :label="$t('residence_status.safety_check.submit')"
               severity="danger"
               :loading="submittingSafetyCheck"
               :disabled="!triggerReason.trim()"

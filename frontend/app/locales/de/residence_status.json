@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "Keine Daten verfügbar",
+      "committee_id": "Komitee-ID",
+      "committee_id_placeholder": "Komitee-ID eingeben",
+      "resident_registry_id": "Bewohnerregister-ID",
+      "visited_at": "Besuchszeitpunkt",
+      "next_visit": "Empfohlener nächster Besuch",
+      "contact_result": "Kontaktergebnis",
+      "total_residents": "Bewohner insgesamt"
+    },
+    "contact_results": {
+      "MET": "Persönlich angetroffen",
+      "NO_RESPONSE": "Keine Reaktion",
+      "MAILBOX_ABNORMAL": "Auffälliger Briefkasten",
+      "METER_ABNORMAL": "Auffälliger Zähler",
+      "NEIGHBOR_INFO": "Hinweis aus der Nachbarschaft",
+      "REFUSED": "Abgelehnt",
+      "OTHER": "Sonstiges"
+    },
+    "risk": {
+      "high": "Hohes Risiko",
+      "mid": "Mittleres Risiko",
+      "low": "Geringes Risiko"
+    },
+    "score_card": {
+      "last_seen": "Letzte Aktivität: {date}"
+    },
+    "dashboard": {
+      "title": "Verwaltung des tatsächlichen Wohnsitzes",
+      "tab_dashboard": "Dashboard",
+      "tab_annual_review": "Jährliche Aktualisierung",
+      "tab_visits": "Besuchsprotokolle",
+      "unresponsive": "Unbeantwortet",
+      "open_annual_reviews": "Offene jährliche Aktualisierungen",
+      "generated_at": "Daten erstellt am"
+    },
+    "annual_review": {
+      "create": "Neu erstellen",
+      "dialog_title": "Jährliche Aktualisierung erstellen",
+      "target_year": "Bezugsjahr",
+      "target_year_placeholder": "z. B. 2026",
+      "name": "Titel",
+      "name_placeholder": "z. B. Wohnsitzerhebung 2026",
+      "deadline": "Frist",
+      "response_count": "Antworten",
+      "status": "Status",
+      "status_open": "Offen",
+      "status_closed": "Geschlossen",
+      "closed_at": "Geschlossen am",
+      "close": "Schließen"
+    },
+    "visits": {
+      "empty": "Keine Daten (bitte Komitee-ID eingeben und suchen)",
+      "result": "Ergebnis",
+      "memo": "Notizen"
+    },
+    "safety_check": {
+      "trigger": "Organisationsweite Sicherheitsabfrage starten",
+      "description": "Es wird eine Sicherheitsabfrage für die gesamte Organisation gestartet. Bitte Grund eingeben.",
+      "reason": "Grund",
+      "reason_placeholder": "z. B. Sicherheitsabfrage wegen eines nahenden Taifuns",
+      "submit": "Starten"
+    },
+    "committee": {
+      "title": "Verwaltung des Betreuungskomitees",
+      "risk_summary": "Übersicht der Risikoverteilung",
+      "high_risk_residents": "Bewohner mit hohem Risiko",
+      "mid_risk_residents": "Bewohner mit mittlerem Risiko",
+      "low_risk_residents": "Bewohner mit geringem Risiko",
+      "score_example": "Beispiele für Risikowerte",
+      "sample_name_1": "Beispielbewohner A",
+      "sample_name_2": "Beispielbewohner B",
+      "sample_name_3": "Beispielbewohner C",
+      "operations": "Komitee-Aktionen",
+      "view_visits": "Besuchsverlauf anzeigen",
+      "view_visits_help": "Komitee-ID eingeben, um den Besuchsverlauf anzuzeigen",
+      "create_visit": "Besuchsprotokoll erstellen",
+      "create_visit_help": "Einen neuen Besuch eines Mitglieds des Betreuungskomitees erfassen"
+    },
+    "visit_form": {
+      "title": "Besuch erfassen",
+      "memo": "Hinweise zur Berücksichtigung",
+      "memo_hint": "(optional, max. 2000 Zeichen)",
+      "memo_placeholder": "Situation beim Besuch und Auffälligkeiten beschreiben",
+      "optional": "(optional)",
+      "resident_registry_id_placeholder": "z. B. 1001",
+      "dwelling_unit_id": "Wohneinheits-ID",
+      "dwelling_unit_id_placeholder": "z. B. 201",
+      "committee_id_placeholder": "z. B. 5",
+      "submit": "Speichern"
+    },
+    "visits_review": {
+      "title": "Prüfung des Besuchsverlaufs (Administrator)",
+      "search_mode": "Suchen nach:",
+      "mode_resident": "Bewohner-ID",
+      "resident_registry_id_placeholder": "Bewohnerregister-ID eingeben",
+      "no_match": "Keine passenden Besuchsprotokolle",
+      "prompt": "Suchkriterium eingeben und „Suchen“ drücken",
+      "memo": "Notizen (erste 20 Zeichen)"
+    }
+  }
+}

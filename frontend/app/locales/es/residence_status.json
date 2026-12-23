@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "No hay datos disponibles",
+      "committee_id": "ID del comité",
+      "committee_id_placeholder": "Introduce el ID del comité",
+      "resident_registry_id": "ID del registro de residentes",
+      "visited_at": "Fecha de la visita",
+      "next_visit": "Próxima visita recomendada",
+      "contact_result": "Resultado del contacto",
+      "total_residents": "Total de residentes"
+    },
+    "contact_results": {
+      "MET": "Contacto en persona",
+      "NO_RESPONSE": "Sin respuesta",
+      "MAILBOX_ABNORMAL": "Anomalía en el buzón",
+      "METER_ABNORMAL": "Anomalía en el contador",
+      "NEIGHBOR_INFO": "Información de vecinos",
+      "REFUSED": "Rechazado",
+      "OTHER": "Otro"
+    },
+    "risk": {
+      "high": "Riesgo alto",
+      "mid": "Riesgo medio",
+      "low": "Riesgo bajo"
+    },
+    "score_card": {
+      "last_seen": "Última actividad: {date}"
+    },
+    "dashboard": {
+      "title": "Gestión de la residencia real",
+      "tab_dashboard": "Panel",
+      "tab_annual_review": "Actualización anual",
+      "tab_visits": "Registros de visitas",
+      "unresponsive": "Sin contestar",
+      "open_annual_reviews": "Actualizaciones anuales abiertas",
+      "generated_at": "Fecha de generación de los datos"
+    },
+    "annual_review": {
+      "create": "Crear nueva",
+      "dialog_title": "Crear una actualización anual",
+      "target_year": "Año de referencia",
+      "target_year_placeholder": "Ej.: 2026",
+      "name": "Título",
+      "name_placeholder": "Ej.: Encuesta de residencia real 2026",
+      "deadline": "Fecha límite",
+      "response_count": "Respuestas",
+      "status": "Estado",
+      "status_open": "Abierta",
+      "status_closed": "Cerrada",
+      "closed_at": "Fecha de cierre",
+      "close": "Cerrar"
+    },
+    "visits": {
+      "empty": "No hay datos (introduce el ID del comité y busca)",
+      "result": "Resultado",
+      "memo": "Notas"
+    },
+    "safety_check": {
+      "trigger": "Iniciar comprobación de seguridad general",
+      "description": "Se iniciará una comprobación de seguridad para toda la organización. Introduce el motivo.",
+      "reason": "Motivo",
+      "reason_placeholder": "Ej.: Comprobación por la llegada de un tifón",
+      "submit": "Iniciar"
+    },
+    "committee": {
+      "title": "Gestión del comité de acompañamiento",
+      "risk_summary": "Resumen de la distribución de riesgos",
+      "high_risk_residents": "Residentes de riesgo alto",
+      "mid_risk_residents": "Residentes de riesgo medio",
+      "low_risk_residents": "Residentes de riesgo bajo",
+      "score_example": "Ejemplos de puntuación de riesgo",
+      "sample_name_1": "Residente de ejemplo A",
+      "sample_name_2": "Residente de ejemplo B",
+      "sample_name_3": "Residente de ejemplo C",
+      "operations": "Acciones del comité",
+      "view_visits": "Ver historial de visitas",
+      "view_visits_help": "Introduce el ID del comité para ver su historial de visitas",
+      "create_visit": "Crear un registro de visita",
+      "create_visit_help": "Registra una nueva visita realizada por un miembro del comité de acompañamiento"
+    },
+    "visit_form": {
+      "title": "Registrar una visita",
+      "memo": "Notas de consideración",
+      "memo_hint": "(opcional, máx. 2000 caracteres)",
+      "memo_placeholder": "Describe la situación durante la visita y cualquier detalle que te haya preocupado",
+      "optional": "(opcional)",
+      "resident_registry_id_placeholder": "Ej.: 1001",
+      "dwelling_unit_id": "ID de la vivienda",
+      "dwelling_unit_id_placeholder": "Ej.: 201",
+      "committee_id_placeholder": "Ej.: 5",
+      "submit": "Registrar"
+    },
+    "visits_review": {
+      "title": "Revisión del historial de visitas (administrador)",
+      "search_mode": "Buscar por:",
+      "mode_resident": "ID del residente",
+      "resident_registry_id_placeholder": "Introduce el ID del registro",
+      "no_match": "No hay registros de visitas que coincidan",
+      "prompt": "Introduce un criterio y pulsa «Buscar»",
+      "memo": "Notas (primeros 20 caracteres)"
+    }
+  }
+}

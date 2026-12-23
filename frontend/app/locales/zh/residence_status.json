@@ -1,0 +1,104 @@
+{
+  "residence_status": {
+    "common": {
+      "no_data": "暂无数据",
+      "committee_id": "委员会 ID",
+      "committee_id_placeholder": "请输入委员会 ID",
+      "resident_registry_id": "居民台账 ID",
+      "visited_at": "访问时间",
+      "next_visit": "建议下次访问日期",
+      "contact_result": "接触结果",
+      "total_residents": "居民总数"
+    },
+    "contact_results": {
+      "MET": "当面确认",
+      "NO_RESPONSE": "无应答",
+      "MAILBOX_ABNORMAL": "信箱异常",
+      "METER_ABNORMAL": "仪表异常",
+      "NEIGHBOR_INFO": "邻里信息",
+      "REFUSED": "拒绝",
+      "OTHER": "其他"
+    },
+    "risk": {
+      "high": "高风险",
+      "mid": "中风险",
+      "low": "低风险"
+    },
+    "score_card": {
+      "last_seen": "最近活动：{date}"
+    },
+    "dashboard": {
+      "title": "居住实况管理",
+      "tab_dashboard": "仪表板",
+      "tab_annual_review": "年度更新",
+      "tab_visits": "访问记录",
+      "unresponsive": "未回复",
+      "open_annual_reviews": "进行中的年度更新",
+      "generated_at": "数据生成时间"
+    },
+    "annual_review": {
+      "create": "新建",
+      "dialog_title": "新建年度更新",
+      "target_year": "对象年度",
+      "target_year_placeholder": "例如：2026",
+      "name": "标题",
+      "name_placeholder": "例如：2026年度居住实况调查",
+      "deadline": "截止日期",
+      "response_count": "回答数",
+      "status": "状态",
+      "status_open": "受理中",
+      "status_closed": "已关闭",
+      "closed_at": "关闭时间",
+      "close": "关闭"
+    },
+    "visits": {
+      "empty": "暂无数据（请输入委员会 ID 后搜索）",
+      "result": "结果",
+      "memo": "备注"
+    },
+    "safety_check": {
+      "trigger": "发起全组织安否确认",
+      "description": "将对整个组织发起安否确认。请输入发起理由。",
+      "reason": "发起理由",
+      "reason_placeholder": "例如：因台风临近进行安否确认",
+      "submit": "发起"
+    },
+    "committee": {
+      "title": "守护委员会管理",
+      "risk_summary": "风险分布概览",
+      "high_risk_residents": "高风险居民数",
+      "mid_risk_residents": "中风险居民数",
+      "low_risk_residents": "低风险居民数",
+      "score_example": "风险评分显示示例",
+      "sample_name_1": "示例居民 A",
+      "sample_name_2": "示例居民 B",
+      "sample_name_3": "示例居民 C",
+      "operations": "委员会操作",
+      "view_visits": "查看访问历史",
+      "view_visits_help": "输入委员会 ID 即可查看访问历史",
+      "create_visit": "新建访问记录",
+      "create_visit_help": "登记守护委员所进行访问的新记录"
+    },
+    "visit_form": {
+      "title": "登记访问记录",
+      "memo": "注意事项备注",
+      "memo_hint": "（选填，最多2000字）",
+      "memo_placeholder": "请填写访问时的情况及需要留意之处",
+      "optional": "（选填）",
+      "resident_registry_id_placeholder": "例如：1001",
+      "dwelling_unit_id": "住户单元 ID",
+      "dwelling_unit_id_placeholder": "例如：201",
+      "committee_id_placeholder": "例如：5",
+      "submit": "登记"
+    },
+    "visits_review": {
+      "title": "访问历史审阅（管理员）",
+      "search_mode": "搜索方式：",
+      "mode_resident": "居民 ID",
+      "resident_registry_id_placeholder": "请输入居民台账 ID",
+      "no_match": "没有符合条件的访问记录",
+      "prompt": "请输入搜索条件并点击“搜索”",
+      "memo": "备注（前20字）"
+    }
+  }
+}
