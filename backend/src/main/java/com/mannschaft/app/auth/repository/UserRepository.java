@@ -406,6 +406,26 @@ public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEma
     long countUserIdsByCityCodeHashIn(@Param("hashes") List<String> hashes);
 
     /**
+     * 年齢を確定しうる利用者の生年月日（<b>暗号化されたままの列値</b>）と timezone を 1 クエリで返す
+     * （CMP-261216-1823）。
+     *
+     * <p>{@code birth_year} が {@code maxBirthYear} より後（明らかな未成年）・NULL、{@code birth_date} が NULL の
+     * 利用者と、論理削除済み・存在しない利用者は返さない。</p>
+     *
+     * <p>JPQL で {@code u.birthDate} を選ぶと {@code EncryptedStringConverter} が結果の組み立て中に復号し、
+     * 1人の復号失敗で照会全体が失敗するため、native query で生の値を取り、呼び出し側
+     * （{@code UserAgeProfileQueryService}）が1件ずつ復号する。native query には
+     * {@code @SQLRestriction} が掛からないので {@code deleted_at IS NULL} を明示する。</p>
+     *
+     * @return {@code [Number id, byte[] birth_date（暗号文）, String timezone]} の行
+     */
+    @Query(value = "SELECT u.id, u.birth_date, u.timezone FROM users u "
+            + "WHERE u.id IN (:ids) AND u.birth_year <= :maxBirthYear AND u.birth_date IS NOT NULL "
+            + "AND u.deleted_at IS NULL", nativeQuery = true)
+    List<Object[]> findEncryptedAgeProfiles(@Param("ids") java.util.Collection<Long> ids,
+                                            @Param("maxBirthYear") int maxBirthYear);
+
+    /**
      * AGE_RANGE セグメント: birth_year が指定範囲（minBirthYear 以上 maxBirthYear 以下）のアクティブユーザーIDを取得する。
      *
      * <p>birth_date は AES-256-GCM 暗号化のため索引不可。

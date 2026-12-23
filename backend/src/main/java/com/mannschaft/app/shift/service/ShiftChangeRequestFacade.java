@@ -79,8 +79,12 @@ public class ShiftChangeRequestFacade {
         ShiftScheduleScope scope = changeRequestService.resolveScheduleScope(request.scheduleId());
         // CMP-260905-1630: 未公開のシフト表は、閲覧権限の無い人には不在と同じ 404（作成の 409 との差で実在を読ませない）。
         // SUPPORTER は直後のゲートで状態に依らず 403。閲覧権限のある管理者の形は tx 本体の状態判定で 409。
-        manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
-        manageGate.requireMemberOrConceal(userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, true);
+        // 評価した閲覧権限は後段へ渡す。判定時点で SUPPORTER（NON_VIEWER）なら、所属を読み直さずに 403 で確定する
+        // （判定の後に commit された MEMBER への昇格で再判定を通り、未公開の 409 へ進ませない。CMP-260903-0701 Codex P2）。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        manageGate.requireMemberOrConceal(
+                userId, scope.teamId(), ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND, true, access);
         return withRequesterName(changeRequestService.create(request, userId));
     }
 
