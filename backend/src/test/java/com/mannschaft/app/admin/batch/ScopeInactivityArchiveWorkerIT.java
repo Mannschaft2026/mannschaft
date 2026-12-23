@@ -359,14 +359,14 @@ class ScopeInactivityArchiveWorkerIT extends AbstractMySqlIntegrationTest {
 
     private Long insertTeam() {
         return new TransactionTemplate(transactions).execute(status -> {
-            String slug = "archive-" + UUID.randomUUID();
+            String slug = "archive-" + UUID.randomUUID().toString().substring(0, 20);
             return TeamOrgFixtureHelper.insertTeam(entityManager, slug, slug);
         });
     }
 
     private void insertOrganization() {
         organizationId = new TransactionTemplate(transactions).execute(status -> {
-            String slug = "archive-" + UUID.randomUUID();
+            String slug = "archive-" + UUID.randomUUID().toString().substring(0, 20);
             return TeamOrgFixtureHelper.insertOrganization(entityManager, slug, slug);
         });
     }
