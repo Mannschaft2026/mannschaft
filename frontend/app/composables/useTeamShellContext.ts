@@ -64,7 +64,7 @@ export interface TeamShellContext {
   roleResolved: Ref<boolean>
   /** ロール取得に失敗したか（roleResolved=true かつ true のときエラー表示を出す）。 */
   roleLoadFailed: Ref<boolean>
-  /** 管理権限（ADMIN / SYSTEM_ADMIN）を持つか。 */
+  /** 管理権限（ADMIN）を持つか。 */
   isAdmin: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
@@ -84,7 +84,7 @@ export interface TeamShellContext {
   canManagePermissionGroups: ComputedRef<boolean>
   /**
    * 権限グループを作成・更新・削除・割当できるか（BE の checkScopeAdminOnly と同じ結果。CMP-261211-1354 以降は権限名を問わない）。
-   * 副管理者・SYSTEM_ADMIN とチーム ADMIN の兼任者は false（画面は読み取り専用で出し、理由を注記する）。
+   * スコープ ADMIN 本人以外は false（画面は読み取り専用で出し、理由を注記する）。
    */
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
   /**

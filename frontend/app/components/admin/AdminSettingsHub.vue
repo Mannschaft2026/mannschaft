@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { getScopeAdminMenuItems, resolveScopeAdminMenuLink, type ScopeAdminMenuItem } from '~/composables/useScopeAdminMenuItems'
 import { isSidebarItemVisible } from '~/composables/useSidebarItemVisibility'
 import type { SidebarItem } from '~/types/sidebar'
@@ -14,16 +13,14 @@ const props = defineProps<{
 const { t } = useI18n()
 const slug = computed(() => props.slug)
 const { roleName, isScopeAdmin: isAdmin, can, loadPermissions } = useRoleAccess(props.scopeType, slug)
-const { getAdminActionRequired } = useScopeTabApi()
 const flags = useFeatureFlagStore()
 const { isRouteAvailable } = useRouteAvailability()
 const loading = ref(true)
 const loadError = shallowRef<unknown>(null)
-const confirmedScopeManager = ref(false)
 const scopeManagerAccess = computed(
-  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN' || confirmedScopeManager.value,
+  () => isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
 )
-// 運営（SYSTEM_ADMIN）にはテナントの設定を出さない（戦役 Z-A PR3）。兼任のスコープ管理者だけが対象。
+// 実ロールがスコープの ADMIN / DEPUTY_ADMIN の利用者だけが対象（運営専用アカウントは所属が無く出ない。戦役 Z-A PR3/PR5）。
 const hubAccess = computed(() => scopeManagerAccess.value)
 
 // 無断欠席・ペナルティ管理（/scopes/{TYPE}/{数値ID}/...）は共通定義（useScopeAdminMenuItems）の対象外の導線。
@@ -160,28 +157,12 @@ async function loadPage() {
   const isCurrent = () => sequence === loadSequence && requestedSlug === props.slug
   loading.value = true
   loadError.value = null
-  confirmedScopeManager.value = false
   enabledModuleSlugs.value = new Set()
   modulesError.value = null
   try {
     const result = await loadPermissions()
     if (!isCurrent()) return
     if (!result.ok) throw result.error
-    if (roleName.value === 'SYSTEM_ADMIN' && !isAdmin.value) {
-      // 表示用ロールから兼任DEPUTYを推測せず、既存API入口の正準スコープ認可で確認する。
-      try {
-        await getAdminActionRequired(
-          props.scopeType === 'team' ? 'TEAM' : 'ORGANIZATION',
-          requestedSlug,
-          0,
-        )
-        if (!isCurrent()) return
-        confirmedScopeManager.value = true
-      } catch (error) {
-        if (!isCurrent()) return
-        if (getLoadErrorHttpStatus(error) !== 403) throw error
-      }
-    }
     if (scopeManagerAccess.value && !flags.publicLoaded) {
       await flags.loadPublicFlags()
       // 待機中に別スコープへ移った・破棄されたら、旧 slug のモジュール取得・現 slug の所属確認を始めない（AC-10 Codex6 P3）。

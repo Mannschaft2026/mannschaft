@@ -7,7 +7,8 @@ import com.mannschaft.app.advertising.campaign.enums.AdCampaignStatus;
 import com.mannschaft.app.advertising.campaign.enums.AdChannelType;
 import com.mannschaft.app.advertising.campaign.enums.AdModerationStatus;
 import com.mannschaft.app.advertising.campaign.repository.AdMessagingCampaignChannelRepository;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.advertising.service.AdAgeEligibilityService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,15 +46,18 @@ class AdCampaignDeliveryDispatcherTest {
     @Mock private AdFrequencyCapService frequencyCapService;
     @Mock private AdCampaignDeliveryClaimService claimService;
     @Mock private AdMessagingCampaignChannelRepository channelRepository;
-    @Mock private UserRepository userRepository;
+    @Mock private UserLocaleCache userLocaleCache;
     @Mock private AdAnnouncementChannelService announcementChannelService;
     @Mock private AdEmailChannelService emailChannelService;
     @Mock private AdPushChannelService pushChannelService;
     @Mock private AdBannerChannelService bannerChannelService;
+    @Mock private AdAgeEligibilityService adAgeEligibilityService;
     @InjectMocks private AdCampaignDeliveryDispatcher dispatcher;
 
     @BeforeEach
     void setUpWeekBoundary() {
+        // 年齢判定は別途 IT で見る。ここでは成人（配信可）とする。
+        lenient().when(adAgeEligibilityService.isEligible(anyLong())).thenReturn(true);
         lenient().when(frequencyCapService.resolveUserZone(anyLong())).thenReturn(ZoneId.of("Asia/Tokyo"));
         lenient().when(frequencyCapService.currentWeekStart(any(ZoneId.class))).thenReturn(WEEK_START);
     }
@@ -120,7 +123,7 @@ class AdCampaignDeliveryDispatcherTest {
         given(claimService.tryClaim(eq(campaign.getId()), eq(42L), any())).willReturn(true);
         given(channelRepository.findByCampaignId(campaign.getId()))
                 .willReturn(List.of(ann, email, push, banner));
-        given(userRepository.findLocaleById(42L)).willReturn(Optional.of("ja"));
+        given(userLocaleCache.getLocale(42L)).willReturn("ja");
         given(emailChannelService.deliver(eq(campaign), eq(email), eq(42L))).willReturn(true);
         given(pushChannelService.requestDelivery(eq(campaign.getId()), eq(push.getId()), eq(42L))).willReturn(true);
         given(bannerChannelService.deliver(eq(campaign), eq(banner), eq(42L))).willReturn(true);
@@ -186,7 +189,7 @@ class AdCampaignDeliveryDispatcherTest {
         given(claimService.tryClaim(eq(campaign.getId()), eq(42L), any())).willReturn(true);
         given(channelRepository.findByCampaignId(campaign.getId()))
                 .willReturn(List.of(ann, email));
-        given(userRepository.findLocaleById(42L)).willReturn(Optional.of("ja"));
+        given(userLocaleCache.getLocale(42L)).willReturn("ja");
         given(emailChannelService.deliver(eq(campaign), eq(email), eq(42L))).willReturn(true);
 
         AdDeliveryOutcome result = dispatcher.deliverForUser(campaign, 42L);
@@ -235,7 +238,7 @@ class AdCampaignDeliveryDispatcherTest {
         given(frequencyCapService.resolveUserZone(42L)).willReturn(java.time.ZoneId.of("Asia/Tokyo"));
         given(claimService.tryClaim(eq(campaign.getId()), eq(42L), any())).willReturn(true);
         given(channelRepository.findByCampaignId(campaign.getId())).willReturn(List.of(email));
-        given(userRepository.findLocaleById(42L)).willReturn(Optional.of("ja"));
+        given(userLocaleCache.getLocale(42L)).willReturn("ja");
 
         AdDeliveryOutcome result = dispatcher.deliverForUser(campaign, 42L);
 

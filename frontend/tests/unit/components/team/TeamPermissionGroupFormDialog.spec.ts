@@ -252,6 +252,53 @@ describe('TeamPermissionGroupFormDialog', () => {
     await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
     expect(w.find('[data-testid="pf-chart-role-notice"]').exists()).toBe(false)
   })
+
+  describe('担当スタッフの権限（CMP-261216-1048 AC1-5）', () => {
+    const staffCatalog = [
+      ...catalog,
+      { id: 6, name: 'SERVE_AS_STAFF', displayName: '担当スタッフになれる', scope: 'TEAM', assignableTargetRoles: BOTH },
+    ]
+    beforeEach(() => {
+      listPermissionCatalog.mockResolvedValue(staffCatalog)
+    })
+
+    it('PF-15: 対象ロールがメンバーのグループでは、既定の権限がグループの権限に切り替わる注記が出る（副管理者では出ない。保存は止めない）', async () => {
+      createPermissionGroup.mockResolvedValue({})
+      const w = await mountDialog()
+      await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+      expect(w.find('[data-testid="pf-member-group-notice"]').exists()).toBe(true)
+      await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+      expect(w.find('[data-testid="pf-member-group-notice"]').exists()).toBe(false)
+      await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+      await w.find('[data-testid="pf-name"]').setValue('担当スタッフ')
+      await w.find('[data-testid="pf-perm-6"]').setValue(true)
+      await w.find('[data-testid="pf-submit"]').trigger('click')
+      await flushPromises()
+      expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '担当スタッフ', targetRole: 'MEMBER', permissionIds: [6] })
+    })
+
+    it('PF-16: 担当スタッフの権限を副管理者向けに含めると「副管理者は権限が無くても担当になれる」注記が出る（メンバー向けでは出ない）', async () => {
+      const w = await mountDialog()
+      await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+      expect(w.find('[data-testid="pf-staff-deputy-notice"]').exists()).toBe(false)
+      await w.find('[data-testid="pf-perm-6"]').setValue(true)
+      expect(w.find('[data-testid="pf-staff-deputy-notice"]').exists()).toBe(true)
+      expect((w.find('[data-testid="pf-perm-6"]').element as HTMLInputElement).disabled).toBe(false)
+      await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+      expect(w.find('[data-testid="pf-staff-deputy-notice"]').exists()).toBe(false)
+      expect(w.find('[data-testid="pf-staff-org-notice"]').exists()).toBe(false)
+    })
+
+    it('PF-17: 組織の権限グループに担当スタッフの権限を含めると「チームの権限グループでのみ有効」の注記が出る（チームでは出ない）', async () => {
+      const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1' })
+      expect(w.find('[data-testid="pf-staff-org-notice"]').exists()).toBe(false)
+      await w.find('[data-testid="pf-perm-6"]').setValue(true)
+      expect(w.find('[data-testid="pf-staff-org-notice"]').exists()).toBe(true)
+      const team = await mountDialog()
+      await team.find('[data-testid="pf-perm-6"]').setValue(true)
+      expect(team.find('[data-testid="pf-staff-org-notice"]').exists()).toBe(false)
+    })
+  })
 })
 
 /** ロケールの読み込みとDOM反映を確認する。 */

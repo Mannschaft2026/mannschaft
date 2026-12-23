@@ -114,10 +114,16 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String inverted = base.replace("filter(module => module.isEnabled)", "filter(module => !module.isEnabled)");
         assertThat(inverted).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyModuleLoading(inverted)).isInstanceOf(AssertionError.class);
+        // メンバーでない人だけを取得前に抜ける門を反転すると検出されること
+        String guardInverted = base.replace("if (!isMember.value) {\n      loadState.value = 'loaded'",
+                "if (isMember.value) {\n      loadState.value = 'loaded'");
+        assertThat(guardInverted).isNotEqualTo(base);
+        assertThatThrownBy(() -> verifyModuleLoading(guardInverted)).isInstanceOf(AssertionError.class);
         verifyBaseSidebarDelegation(base);
-        String bypassDropped = base.replace("operatorBypass: roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive", "operatorBypass: true");
-        assertThat(bypassDropped).isNotEqualTo(base);
-        assertThatThrownBy(() -> verifyBaseSidebarDelegation(bypassDropped)).isInstanceOf(AssertionError.class);
+        // 戦役 Z-A PR5: サイドバーから運営の素通しを入力に戻すと検出されること
+        String bypassRestored = base.replace("operatorBypass: false", "operatorBypass: roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive");
+        assertThat(bypassRestored).isNotEqualTo(base);
+        assertThatThrownBy(() -> verifyBaseSidebarDelegation(bypassRestored)).isInstanceOf(AssertionError.class);
         String visibility = Files.readString(root.resolve(VISIBILITY_SOURCE));
         verifyModuleVisibility(visibility);
         String reversedCheck = visibility.replace("!ctx.enabledModuleSlugs.has(item.moduleSlug)", "ctx.enabledModuleSlugs.has(item.moduleSlug)");
@@ -280,6 +286,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 "ctx.operatorBypass && !ctx.memberLensActive",
                 "!isMember", "item.moduleSlug !== null", "ctx.memberLensActive",
                 "item.requiredRole === 'DEPUTY_ADMIN'", "item.requiredRole === 'ADMIN'");
+        // 戦役 Z-A PR5: 表示判定に SYSTEM_ADMIN の素通し枝を置かない（運営アカウントも実ロールで判定し、
+        // 所属が無ければ MEMBER 以上の項目は出さない。docs/security/03 §3.6）。素通し枝が戻れば
+        // モジュール無効・ロール不足の項目にも導線が出るため、モデルの前提が崩れる。
+        assertThat(body).as("表示判定に SYSTEM_ADMIN の素通し枝を置かない")
+                .doesNotContain("=== 'SYSTEM_ADMIN'").doesNotContain("!== 'SYSTEM_ADMIN'");
         int position = 0;
         for (String branch : orderedBranches) {
             int next = body.indexOf(branch, position);
@@ -288,11 +299,16 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         }
     }
 
-    /** BaseSidebar が共有判定へ委譲し、運営の素通しを「SYSTEM_ADMIN かつメンバーレンズでない」でだけ入力すること。 */
+    /**
+     * BaseSidebar が共有判定へ委譲し、運営の素通しを入力しない（operatorBypass は常に false）こと。
+     * 戦役 Z-A PR5: 運営専用アカウントはテナントに所属しないため、サイドバーでも実ロールだけで判定する（docs/security/03 §3.6）。
+     */
     private void verifyBaseSidebarDelegation(String base) {
         String compact = base.replaceAll("\\s+", " ");
+        assertThat(compact).as("BaseSidebar に SYSTEM_ADMIN の分岐を置かない")
+                .doesNotContain("=== 'SYSTEM_ADMIN'").doesNotContain("!== 'SYSTEM_ADMIN'");
         assertThat(compact).contains("return isSidebarItemVisible(item, {",
-                "operatorBypass: roleName.value === 'SYSTEM_ADMIN' && !props.memberLensActive",
+                "operatorBypass: false,",
                 "isFeatureVisible: featureVisibility.isVisible",
                 "linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null)",
                 "enabledModuleSlugs: enabledSlugs.value");
@@ -323,7 +339,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     }
 
     /**
-     * 領収書の access（CMP-261208-1107）の契約: 機能ゲートの後・SYSTEM_ADMIN の素通しより前で判定し
+     * 領収書の access（CMP-261208-1107）の契約: 機能ゲートの後・メンバー判定（戦役 Z-A PR5 で撤去した SYSTEM_ADMIN の素通しの旧位置）より前で判定し
      * （スコープの管理者でない SYSTEM_ADMIN に出さない）、分岐内でメンバーレンズとモジュール有効を見て、
      * ADMIN か RECEIPT_MANAGE を持つ DEPUTY_ADMIN かを BE と同じ権限名で判定する。
      */
@@ -331,8 +347,15 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String marker = "item.access === '" + RECEIPT_MANAGE_ACCESS + "'";
         int branch = body.indexOf(marker);
         assertThat(branch).as("領収書の access 分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
-        assertThat(branch).as("領収書の access 分岐は SYSTEM_ADMIN の素通しより前")
-                .isLessThan(body.indexOf("ctx.operatorBypass && !ctx.memberLensActive"));
+        // 戦役 Z-A PR5 で SYSTEM_ADMIN の素通し枝は撤去済み（不在は verifyVisibilityContract の doesNotContain で固定）。
+        // サイドバー・管理メニューとも operatorBypass は常に false だが、入力の素通し分岐・メンバー判定より前で判定する順序を固定する
+        // （スコープの管理者でない者に出さない）。
+        int bypassBranch = body.indexOf("ctx.operatorBypass && !ctx.memberLensActive");
+        assertThat(bypassBranch).as("素通し入力の分岐が存在する").isGreaterThanOrEqualTo(0);
+        assertThat(branch).as("領収書の access 分岐は素通し入力の分岐より前").isLessThan(bypassBranch);
+        int memberBranch = body.indexOf("if (!isMember) return false");
+        assertThat(memberBranch).as("メンバー判定の分岐が存在する").isGreaterThanOrEqualTo(0);
+        assertThat(branch).as("領収書の access 分岐はメンバー判定より前").isLessThan(memberBranch);
         String block = body.substring(branch, body.indexOf("\n  }", branch)).replaceAll("\\s+", " ");
         assertThat(block).contains("if (ctx.memberLensActive) return false",
                 "if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false",
@@ -378,7 +401,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
 
     private void verifyModuleLoading(String source) {
         String compact = source.replaceAll("\\s+", " ");
-        assertThat(compact).contains("if (roleName.value !== 'SYSTEM_ADMIN' || props.memberLensActive)",
+        // メンバーでない人（未所属・SUPPORTER・GUEST・所属の無い運営アカウント）は項目を出さないため、モジュールを取らずに抜ける。
+        // メンバーは実ロールどおりモジュール有効状態で絞る（戦役 Z-A PR5。旧 SYSTEM_ADMIN の取得省略は撤去）。
+        assertThat(compact).contains("if (!isMember.value) { loadState.value = 'loaded' return }",
                 "props.scopeType === 'organization' ? await getOrganizationModules(props.scopeId) : (await getTeamModules(props.scopeId)).data",
                 "modules.filter(module => module.isEnabled).map(module => module.moduleSlug)");
     }
