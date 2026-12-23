@@ -16,7 +16,7 @@
  */
 import { expect, test } from '@playwright/test'
 import {
-  BE, LANGS, campaign, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+  BE, LANGS, button, campaign, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -74,7 +74,7 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await shot(page, info, `affiliate-dialog-${lang}`)
       const [createResponse] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith(AFFILIATE_API) && r.request().method() === 'POST'),
-        dialog.getByRole('button', { name: b.create!, exact: true }).click(),
+        dialog.getByRole('button', { name: button(lang).create!, exact: true }).click(),
       ])
       createdId = ((await createResponse.json()) as { data: { id: number } }).data.id
       await expect(page.getByText(a.created!, { exact: true })).toBeVisible({ timeout: 30_000 })
