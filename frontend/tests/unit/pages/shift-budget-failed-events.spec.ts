@@ -1,5 +1,7 @@
-import { flushPromises } from '@vue/test-utils'
-import { computed } from 'vue'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { computed, defineComponent } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import FailedEvents from '~/pages/admin/shift-budget/failed-events.vue'
@@ -10,6 +12,10 @@ const state = vi.hoisted(() => ({
   events: [] as FailedEventResponse[],
   retry: vi.fn(),
   resolve: vi.fn(),
+  success: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
 }))
 
 mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: 42 } }))
@@ -18,7 +24,9 @@ mockNuxtImport('useShiftBudgetApi', () => () => ({
   retryFailedEvent: state.retry,
   resolveFailedEvent: state.resolve,
 }))
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({
+  success: state.success, info: state.info, warn: state.warn, error: state.error,
+}))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (value: string | null) => value ?? '-' }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
@@ -105,5 +113,166 @@ describe('CMP-260910-1606 失敗イベントの操作導線', () => {
     await flushPromises()
     expect(wrapper.findAll('tbody button')).toHaveLength(0)
     expect(state.retry).not.toHaveBeenCalled()
+  })
+})
+
+/** Portal を避けるための Dialog 代役。閉じる手段の可否（closable / closeOnEscape）も属性で観測する。 */
+const DialogStub = defineComponent({
+  name: 'Dialog',
+  props: {
+    visible: { type: Boolean, default: false },
+    header: { type: String, default: '' },
+    closable: { type: Boolean, default: true },
+    closeOnEscape: { type: Boolean, default: true },
+  },
+  template: `<div v-if="visible" class="dialog-stub" :data-closable="String(closable)" :data-escape="String(closeOnEscape)">
+    <h2>{{ header }}</h2><slot /><slot name="footer" />
+  </div>`,
+})
+
+/** JSON の import は i18n プラグインがコンパイル済みの形へ変換するので、生の文言はファイルから読む。 */
+function failedEventMessages(locale: string) {
+  const file = resolve(process.cwd(), `app/locales/${locale}/shiftBudget.json`)
+  return (JSON.parse(readFileSync(file, 'utf-8')) as {
+    shiftBudget: { failedEvent: { subtitle: string, summaryValue: { WORKFLOW_START: string } } }
+  }).shiftBudget.failedEvent
+}
+
+const KEY = 'shiftBudget.failedEvent'
+const CANCEL = 'shiftBudget.allocation.form.cancel'
+
+async function mountPage() {
+  const wrapper = await mountSuspended(FailedEvents, { global: { stubs: { Dialog: DialogStub } } })
+  await flushPromises()
+  return wrapper
+}
+
+function button(wrapper: VueWrapper, scope: string, label: string) {
+  const found = wrapper.findAll(`${scope} button`).find(b => b.text() === label)
+  if (!found) throw new Error(`button not found: ${scope} ${label}`)
+  return found
+}
+
+async function openAndConfirm(wrapper: VueWrapper, action: 'retry' | 'resolve') {
+  await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
+  await button(wrapper, '.dialog-stub', `${KEY}.${action}`).trigger('click')
+  await flushPromises()
+}
+
+function notified() {
+  return [state.success, state.info, state.warn, state.error].flatMap(fn => fn.mock.calls.map(c => c[0]))
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => { resolve = r })
+  return { promise, resolve }
+}
+
+describe('CMP-260909-2152 失敗イベントの再実行結果の表示', () => {
+  beforeEach(() => {
+    state.admin = true
+    state.events = [event(3001, 'WORKFLOW_START')]
+    vi.resetAllMocks()
+  })
+
+  it.each([
+    ['SUCCEEDED', 'success', 'retrySuccess'],
+    ['PENDING', 'error', 'retryFailed'],
+    ['EXHAUSTED', 'error', 'retryExhausted'],
+    ['RETRYING', 'info', 'retryProcessing'],
+    ['MANUAL_RESOLVED', 'info', 'retryManualResolved'],
+    ['FUTURE_STATUS', 'info', 'retryProcessing'],
+  ] as const)('200 でも応答の status=%s に応じて %s を1件だけ出す', async (status, severity, key) => {
+    state.retry.mockResolvedValue(event(3001, 'WORKFLOW_START', status as FailedEventStatus))
+    const wrapper = await mountPage()
+    await openAndConfirm(wrapper, 'retry')
+    expect(state[severity]).toHaveBeenCalledWith(`${KEY}.${key}`)
+    expect(notified()).toEqual([`${KEY}.${key}`])
+    expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+  })
+
+  it.each(['retry', 'resolve'] as const)('%s の送信中は操作できず、連打しても要求1回・案内1件', async (action) => {
+    const pending = deferred<FailedEventResponse>()
+    state[action].mockReturnValue(pending.promise)
+    state.events = [event(3001, 'WORKFLOW_START'), event(3002, 'NOTIFICATION_SEND')]
+    const wrapper = await mountPage()
+    await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
+    const confirm = button(wrapper, '.dialog-stub', `${KEY}.${action}`)
+    confirm.element.dispatchEvent(new MouseEvent('click'))
+    confirm.element.dispatchEvent(new MouseEvent('click'))
+    await flushPromises()
+    expect(state[action]).toHaveBeenCalledTimes(1)
+    expect(confirm.attributes('disabled')).toBeDefined()
+    expect(confirm.classes()).toContain('p-button-loading')
+    expect(button(wrapper, '.dialog-stub', CANCEL).attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.dialog-stub').attributes('data-closable')).toBe('false')
+    expect(wrapper.find('.dialog-stub').attributes('data-escape')).toBe('false')
+    pending.resolve(event(3001, 'WORKFLOW_START', action === 'retry' ? 'SUCCEEDED' : 'MANUAL_RESOLVED'))
+    await flushPromises()
+    expect(notified()).toHaveLength(1)
+    expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+    // 完了後は別の行を開いて操作できる
+    await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
+    expect(button(wrapper, '.dialog-stub', `${KEY}.${action}`).attributes('disabled')).toBeUndefined()
+  })
+
+  const conflict = { status: 409, data: { error: { code: 'SHIFT_BUDGET_031' } } }
+
+  it.each([
+    ['SUCCEEDED', [event(3001, 'WORKFLOW_START', 'SUCCEEDED')], 'info', 'retryAlreadySucceeded'],
+    ['RETRYING', [event(3001, 'WORKFLOW_START', 'RETRYING')], 'warn', 'retryConflict'],
+    ['行なし', [], 'warn', 'retryConflict'],
+  ] as const)('409 は読み直した行(%s)に合う案内にする', async (_name, reloaded, severity, key) => {
+    state.retry.mockImplementation(async () => {
+      state.events = [...reloaded]
+      throw conflict
+    })
+    const wrapper = await mountPage()
+    await openAndConfirm(wrapper, 'retry')
+    expect(state[severity]).toHaveBeenCalledWith(`${KEY}.${key}`)
+    expect(notified()).toEqual([`${KEY}.${key}`])
+  })
+
+  it.each(['retry', 'resolve'] as const)('%s の確認ダイアログに種別と対象 ID を出す', async (action) => {
+    state.events = [{ ...event(3001, 'WORKFLOW_START'), source_id: 555 }]
+    const wrapper = await mountPage()
+    await button(wrapper, 'tbody', `${KEY}.${action}`).trigger('click')
+    const text = wrapper.find('.dialog-stub').text()
+    expect(text).toContain(`${KEY}.eventTypeValue.WORKFLOW_START`)
+    expect(text).toContain(`${KEY}.sourceId`)
+    expect(text).toContain('555')
+    expect(text.includes(`${KEY}.resolveDescription`)).toBe(action === 'resolve')
+  })
+
+  it('再実行成功の行には補正済マークを出さない', async () => {
+    state.events = [event(3001, 'WORKFLOW_START', 'SUCCEEDED')]
+    const wrapper = await mountPage()
+    expect(wrapper.findAll('tbody button')).toHaveLength(0)
+  })
+
+  it('絞り込みに再実行成功を含める', async () => {
+    const wrapper = await mountPage()
+    const options = wrapper.findComponent({ name: 'Select' }).props('options') as { value: string | null }[]
+    expect(options.map(o => o.value)).toEqual(
+      [null, 'PENDING', 'RETRYING', 'SUCCEEDED', 'EXHAUSTED', 'MANUAL_RESOLVED'])
+  })
+
+  it('操作列は右に固定し、ボタンの文言を折り返さない', async () => {
+    const wrapper = await mountPage()
+    expect(wrapper.findComponent({ name: 'DataTable' }).props('scrollable')).toBe(true)
+    expect(wrapper.findAll('th').at(-1)?.classes()).toContain('p-datatable-frozen-column')
+    for (const b of wrapper.findAll('tbody button')) expect(b.classes()).toContain('whitespace-nowrap')
+  })
+
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('%s: 画面説明に内部語 hook を使わない', (locale) => {
+    expect(failedEventMessages(locale).subtitle).not.toMatch(/hook|フック|훅/i)
+  })
+
+  it.each([
+    ['ja', 'テンプレート'], ['en', 'template'], ['zh', '模板'],
+    ['ko', '템플릿'], ['es', 'plantilla'], ['de', 'Vorlage'],
+  ] as const)('%s: 承認フロー開始の概要はテンプレートの確認を案内する', (locale, word) => {
+    expect(failedEventMessages(locale).summaryValue.WORKFLOW_START).toContain(word)
   })
 })

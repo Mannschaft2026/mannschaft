@@ -55,6 +55,7 @@ const statusOptions = computed<{ label: string; value: FailedEventStatus | null 
   { label: t('shiftBudget.failedEvent.filterAll'), value: null },
   { label: t('shiftBudget.failedEvent.statusValue.PENDING'), value: 'PENDING' },
   { label: t('shiftBudget.failedEvent.statusValue.RETRYING'), value: 'RETRYING' },
+  { label: t('shiftBudget.failedEvent.statusValue.SUCCEEDED'), value: 'SUCCEEDED' },
   { label: t('shiftBudget.failedEvent.statusValue.EXHAUSTED'), value: 'EXHAUSTED' },
   { label: t('shiftBudget.failedEvent.statusValue.MANUAL_RESOLVED'), value: 'MANUAL_RESOLVED' },
 ])
@@ -63,6 +64,8 @@ const retryConfirmVisible = ref(false)
 const retryTarget = ref<FailedEventResponse | null>(null)
 const resolveConfirmVisible = ref(false)
 const resolveTarget = ref<FailedEventResponse | null>(null)
+/** 再実行・手動補正済の送信中。確定の二重送信と、送信中のダイアログの開閉を止める。 */
+const submitting = ref(false)
 
 async function load() {
   // 入口ガードの判定が通るまで API を呼ばない。
@@ -129,16 +132,57 @@ function eventSummary(type: string): string {
 }
 
 function openRetry(event: FailedEventResponse) {
-  if (!canRetry(event)) return
+  if (submitting.value || !canRetry(event)) return
   retryTarget.value = event
   retryConfirmVisible.value = true
 }
 
+/**
+ * 再試行 API は実行に失敗しても 200 を返すので、応答の status で結果を分ける（CMP-260909-2152）。
+ * MANUAL_RESOLVED は実行中に手動補正されて結果が捨てられた場合、RETRYING は後続の着手が実行中の場合に返る。
+ */
+function notifyRetryResult(status: FailedEventStatus) {
+  switch (status) {
+    case 'SUCCEEDED':
+      notification.success(t('shiftBudget.failedEvent.retrySuccess'))
+      break
+    case 'PENDING':
+      notification.error(t('shiftBudget.failedEvent.retryFailed'))
+      break
+    case 'EXHAUSTED':
+      notification.error(t('shiftBudget.failedEvent.retryExhausted'))
+      break
+    case 'MANUAL_RESOLVED':
+      notification.info(t('shiftBudget.failedEvent.retryManualResolved'))
+      break
+    default:
+      notification.info(t('shiftBudget.failedEvent.retryProcessing'))
+  }
+}
+
+/** 409 のときは、読み直した一覧のその行の状態に合わせて案内する。 */
+function notifyRetryConflict(id: number) {
+  if (events.value.find(event => event.id === id)?.status === 'SUCCEEDED') {
+    notification.info(t('shiftBudget.failedEvent.retryAlreadySucceeded'))
+    return
+  }
+  notification.warn(t('shiftBudget.failedEvent.retryConflict'))
+}
+
+function closeRetry() {
+  retryConfirmVisible.value = false
+  retryTarget.value = null
+}
+
 async function confirmRetry() {
-  if (!retryTarget.value || !organizationId.value || !canRetry(retryTarget.value)) return
+  const target = retryTarget.value
+  if (submitting.value || !target || !organizationId.value || !canRetry(target)) return
+  submitting.value = true
   try {
-    await api.retryFailedEvent(organizationId.value, retryTarget.value.id)
-    notification.success(t('shiftBudget.failedEvent.retrySuccess'))
+    const result = await api.retryFailedEvent(organizationId.value, target.id)
+    closeRetry()
+    notifyRetryResult(result.status)
+    await load()
   }
   catch (error) {
     const conflict = parseApiError(error)
@@ -146,11 +190,13 @@ async function confirmRetry() {
       notification.error(t('shiftBudget.failedEvent.retryError'))
       return
     }
-    notification.warn(t('shiftBudget.failedEvent.retryConflict'))
+    closeRetry()
+    await load()
+    notifyRetryConflict(target.id)
   }
-  retryConfirmVisible.value = false
-  retryTarget.value = null
-  await load()
+  finally {
+    submitting.value = false
+  }
 }
 
 /** 実際に再実行できる種別だけを提供する。EXHAUSTEDの運用再試行は許可する。 */
@@ -159,15 +205,23 @@ function canRetry(event: FailedEventResponse): boolean {
     && event.status !== 'SUCCEEDED' && event.status !== 'MANUAL_RESOLVED'
 }
 
+/** 解決済み（再実行成功・手動補正済）の行には補正済マークを出さない。 */
+function canResolve(event: FailedEventResponse): boolean {
+  return event.status !== 'SUCCEEDED' && event.status !== 'MANUAL_RESOLVED'
+}
+
 function openResolve(event: FailedEventResponse) {
+  if (submitting.value || !canResolve(event)) return
   resolveTarget.value = event
   resolveConfirmVisible.value = true
 }
 
 async function confirmResolve() {
-  if (!resolveTarget.value || !organizationId.value) return
+  const target = resolveTarget.value
+  if (submitting.value || !target || !organizationId.value) return
+  submitting.value = true
   try {
-    await api.resolveFailedEvent(organizationId.value, resolveTarget.value.id)
+    await api.resolveFailedEvent(organizationId.value, target.id)
     notification.success(t('shiftBudget.failedEvent.resolveSuccess'))
     resolveConfirmVisible.value = false
     resolveTarget.value = null
@@ -175,6 +229,9 @@ async function confirmResolve() {
   }
   catch {
     notification.error(t('shiftBudget.failedEvent.resolveError'))
+  }
+  finally {
+    submitting.value = false
   }
 }
 
@@ -209,7 +266,14 @@ whenAdminGuardReady(ready, load)
 
     <PageLoading v-else-if="loading" />
 
-    <DataTable v-else :value="events" striped-rows data-key="id" table-style="min-width: 95rem">
+    <DataTable
+      v-else
+      :value="events"
+      striped-rows
+      scrollable
+      data-key="id"
+      table-style="min-width: 95rem"
+    >
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ t('shiftBudget.failedEvent.empty') }}</div>
       </template>
@@ -249,19 +313,28 @@ whenAdminGuardReady(ready, load)
           <span class="text-sm">{{ formatDateTime(data.created_at) }}</span>
         </template>
       </Column>
-      <Column v-if="canManageBudget" :header="t('shiftBudget.failedEvent.actions')" style="width: 200px">
+      <!-- 表を横に送っても対象の行を追えるよう操作列を右に固定する。狭い画面はボタンを縦に積んで列幅を抑える。 -->
+      <Column
+        v-if="canManageBudget"
+        :header="t('shiftBudget.failedEvent.actions')"
+        frozen
+        align-frozen="right"
+        style="width: 1%; white-space: nowrap"
+      >
         <template #body="{ data }: { data: FailedEventResponse }">
-          <div class="flex gap-1">
+          <div class="flex flex-col gap-1 sm:flex-row">
             <Button
               v-if="canRetry(data)"
               :label="t('shiftBudget.failedEvent.retry')"
+              class="whitespace-nowrap"
               size="small"
               severity="secondary"
               @click="openRetry(data)"
             />
             <Button
-              v-if="data.status !== 'MANUAL_RESOLVED'"
+              v-if="canResolve(data)"
               :label="t('shiftBudget.failedEvent.resolve')"
+              class="whitespace-nowrap"
               size="small"
               severity="warn"
               outlined
@@ -276,19 +349,35 @@ whenAdminGuardReady(ready, load)
       v-model:visible="retryConfirmVisible"
       :header="t('shiftBudget.failedEvent.retry')"
       :style="{ width: '450px' }"
+      :closable="!submitting"
+      :close-on-escape="!submitting"
       modal
     >
-      <p v-if="retryTarget" class="py-2">
-        {{ t('shiftBudget.failedEvent.retryConfirm', { id: retryTarget.id }) }}
-      </p>
+      <div v-if="retryTarget">
+        <p class="py-2">
+          {{ t('shiftBudget.failedEvent.retryConfirm', { id: retryTarget.id }) }}
+        </p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pb-2 text-sm">
+          <dt class="text-surface-500">{{ t('shiftBudget.failedEvent.eventType') }}</dt>
+          <dd>{{ eventTypeLabel(retryTarget.event_type) }}</dd>
+          <dt class="text-surface-500">{{ t('shiftBudget.failedEvent.sourceId') }}</dt>
+          <dd>{{ retryTarget.source_id ?? '-' }}</dd>
+        </dl>
+      </div>
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
+            :disabled="submitting"
             @click="retryConfirmVisible = false"
           />
-          <Button :label="t('shiftBudget.failedEvent.retry')" @click="confirmRetry" />
+          <Button
+            :label="t('shiftBudget.failedEvent.retry')"
+            :loading="submitting"
+            :disabled="submitting"
+            @click="confirmRetry"
+          />
         </div>
       </template>
     </Dialog>
@@ -297,21 +386,35 @@ whenAdminGuardReady(ready, load)
       v-model:visible="resolveConfirmVisible"
       :header="t('shiftBudget.failedEvent.resolve')"
       :style="{ width: '450px' }"
+      :closable="!submitting"
+      :close-on-escape="!submitting"
       modal
     >
-      <p v-if="resolveTarget" class="py-2">
-        {{ t('shiftBudget.failedEvent.resolveConfirm', { id: resolveTarget.id }) }}
-      </p>
+      <div v-if="resolveTarget">
+        <p class="py-2">
+          {{ t('shiftBudget.failedEvent.resolveConfirm', { id: resolveTarget.id }) }}
+        </p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pb-2 text-sm">
+          <dt class="text-surface-500">{{ t('shiftBudget.failedEvent.eventType') }}</dt>
+          <dd>{{ eventTypeLabel(resolveTarget.event_type) }}</dd>
+          <dt class="text-surface-500">{{ t('shiftBudget.failedEvent.sourceId') }}</dt>
+          <dd>{{ resolveTarget.source_id ?? '-' }}</dd>
+        </dl>
+        <p class="py-2 text-sm">{{ t('shiftBudget.failedEvent.resolveDescription') }}</p>
+      </div>
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
             :label="t('shiftBudget.allocation.form.cancel')"
             severity="secondary"
+            :disabled="submitting"
             @click="resolveConfirmVisible = false"
           />
           <Button
             :label="t('shiftBudget.failedEvent.resolve')"
             severity="warn"
+            :loading="submitting"
+            :disabled="submitting"
             @click="confirmResolve"
           />
         </div>
