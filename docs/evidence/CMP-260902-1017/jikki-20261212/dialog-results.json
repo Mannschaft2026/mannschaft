@@ -1,0 +1,21 @@
+{
+ "actions": [
+  {
+   "type": "teams",
+   "action": "issue dialog recipient select",
+   "options": [
+    "外部受領者（手入力）",
+    "田中太郎",
+    "佐藤花子",
+    "渡辺健太",
+    "鈴木一郎"
+   ],
+   "targetDisplayName": "田中太郎",
+   "selected": {
+    "name": "田中太郎",
+    "postal": 1
+   },
+   "submitDisabledBeforeAmount": true
+  }
+ ]
+}

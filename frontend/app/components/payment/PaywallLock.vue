@@ -40,6 +40,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const { isRouteAvailable, filterAvailable } = useRouteAvailability()
 
 const isLocked = computed<boolean>(() => {
   if (props.loading) return false
@@ -54,7 +55,18 @@ const unsatisfiedItems = computed(() => {
   return props.gateResult.requiredItems.filter((item) => !item.satisfied)
 })
 
-const payableItems = computed(() => unsatisfiedItems.value.filter((item) => item.payable === true))
+// 購入ボタンは遷移先（/payments/subscribe/*）が出せるときだけ出す。閉鎖中（範囲外）は出さない（A4-2）
+const payableItems = computed(() =>
+  filterAvailable(
+    unsatisfiedItems.value.filter((item) => item.payable === true),
+    (item) => `/payments/subscribe/${item.paymentItemId}`,
+  ),
+)
+
+// 購入できる項目があるのに遷移先が出せない（閉鎖中）とき、ボタンの代わりに案内を出す（行き止まりの無言を避ける）
+const hasPurchaseClosedItem = computed<boolean>(
+  () => unsatisfiedItems.value.some((item) => item.payable === true) && payableItems.value.length === 0,
+)
 
 const hasNotPayableItem = computed<boolean>(() =>
   unsatisfiedItems.value.some((item) => item.payable !== true),
@@ -67,6 +79,7 @@ const scopeLinkLabel = computed<string>(() =>
 )
 
 function goToSubscribe(paymentItemId: number) {
+  if (!isRouteAvailable(`/payments/subscribe/${paymentItemId}`)) return
   navigateTo(`/payments/subscribe/${paymentItemId}`)
 }
 
@@ -135,6 +148,14 @@ function formatAmount(amount: number): string {
               @click="goToSubscribe(item.paymentItemId)"
             />
           </div>
+
+          <p
+            v-if="hasPurchaseClosedItem"
+            class="mt-4 text-sm text-surface-700 dark:text-surface-300"
+            data-testid="paywall-purchase-unavailable"
+          >
+            {{ t('payment.paywall.purchaseUnavailable') }}
+          </p>
 
           <!-- 購入できない項目がある: 案内文＋スコープのページへのリンク（購入ボタンは出さない） -->
           <div v-if="hasNotPayableItem" class="mt-4 space-y-2" data-testid="paywall-not-payable">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EventResponse } from '~/types/event'
+import { createLatestGuard } from '~/utils/latestRequest'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -15,12 +16,15 @@ const emit = defineEmits<{
 const eventApi = useEventApi()
 const notification = useNotification()
 const { formatDate } = useDatetime()
+const { markIfDenied } = useScopeNotFound()
 
 const events = ref<EventResponse[]>([])
 const totalRecords = ref(0)
 const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
+/** 一覧の取得失敗（null は失敗なし）。denied は共通の「見つかりません」へ任せる 403/404 */
+const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 
 // フィルター
 const statusFilter = ref('')
@@ -63,20 +67,31 @@ function statusLabel(status: string) {
   }
 }
 
+/** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
+const loadGuard = createLatestGuard()
+
 async function loadEvents() {
+  const isLatest = loadGuard.next()
   loading.value = true
+  loadFailure.value = null
   try {
     const res = await eventApi.listEvents(props.scopeType, props.scopeId, {
       status: statusFilter.value || undefined,
       page: page.value,
       size: rows.value,
     })
+    if (!isLatest()) return
     events.value = res.data
     totalRecords.value = res.meta.total
-  } catch {
+  } catch (error) {
+    if (!isLatest()) return
+    // 古い行・件数を残さない
     events.value = []
+    totalRecords.value = 0
+    // 403/404 はシェルが「見つかりません」に差し替える。空表示もトーストも出さない
+    loadFailure.value = { error, denied: markIfDenied(error) }
   } finally {
-    loading.value = false
+    if (isLatest()) loading.value = false
   }
 }
 
@@ -128,12 +143,21 @@ defineExpose({ refresh: loadEvents })
       </div>
     </div>
 
+    <!-- 取得失敗（空表示と区別する） -->
+    <DashboardErrorState
+      v-if="loadFailure && !loadFailure.denied"
+      :error="loadFailure.error"
+      @retry="loadEvents"
+    />
+
     <!-- テーブル -->
     <DataTable
+      v-else-if="!loadFailure"
       :value="events"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"
@@ -219,7 +243,7 @@ defineExpose({ refresh: loadEvents })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-calendar" message="イベントはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-calendar" message="イベントはありません" />
       </template>
     </DataTable>
   </div>

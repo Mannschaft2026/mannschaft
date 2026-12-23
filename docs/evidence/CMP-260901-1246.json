@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260901-1246",
+  "scope": "app",
+  "implementation": {
+    "pr": 3584,
+    "sha": "b714f34d1aa2c730f13060d05f196e2145a52eb4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "レイヤー未掲載の予定・TODO・混在スコープのチップにサーバーの自動色を表示する",
+      "tests": [
+        {
+          "name": "独立した scopeAutoColor と予定・TODOの合流",
+          "evidence": "frontend/app/composables/useMyCalendarData.spec.ts"
+        },
+        {
+          "name": "予定のみ・TODOのみ・混在の色を実画面と実APIで照合",
+          "evidence": "frontend/tests/e2e/real/cmp260901-1246-calendar-color.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存パレット、既知レイヤーの利用者色、予定色とTODOの優先度色を保つ",
+      "tests": [
+        {
+          "name": "共通パレット色の互換性",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/calendar/CalendarScopeAutoColorTest.java"
+        },
+        {
+          "name": "予定色の優先順位と独立自動色",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/service/CalendarColorResolutionTest.java"
+        },
+        {
+          "name": "既知レイヤーと予定・TODOの画面色",
+          "evidence": "frontend/tests/e2e/real/cmp260901-1246-calendar-color.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "カレンダーの選択状態を保持し、従来の閲覧範囲を適用する",
+      "tests": [
+        {
+          "name": "レイヤーとイベントの到着順にかかわらず選択を復元",
+          "evidence": "frontend/app/composables/useMyCalendarData.initialization.spec.ts"
+        },
+        {
+          "name": "本人の再入場と選択保持、別の利用者のカレンダーの表示",
+          "evidence": "docs/evidence/CMP-260901-1246-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 50837177705
+    },
+    {
+      "runId": 50837177504
+    },
+    {
+      "runId": 50837177608
+    },
+    {
+      "runId": 50837471321
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3584"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260901-1246-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260901-1246-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "レイヤー未掲載の予定からサーバーが指定した独立自動色をチップへ渡す",
+      "test": "BE自動色が予定個別色や中立色で上書きされない",
+      "redEvidence": "docs/evidence/CMP-260901-1246-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260901-1246-verification.md"
+    }
+  ]
+}

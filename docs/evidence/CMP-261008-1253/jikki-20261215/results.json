@@ -1,0 +1,119 @@
+{
+  "world": {
+    "teamA": "n1t-mxog97sl-2fkpe",
+    "teamB": "n1t-mxog97sl-kylhk",
+    "scheduleA": 489,
+    "scheduleB": 490,
+    "slots": [
+      536,
+      537,
+      538
+    ],
+    "slotB": 539
+  },
+  "ac1": {
+    "status": 200,
+    "request": {
+      "targetSlotId": 537,
+      "userId": 992029,
+      "sourceSlotVersion": 1,
+      "targetSlotVersion": 0
+    },
+    "persistedAfterReload": true
+  },
+  "ac1SameSlot": {
+    "assignmentRequests": 0
+  },
+  "ac1Busy": {
+    "draggableDuring": null,
+    "sentDuring": 1,
+    "status": 200
+  },
+  "ac4Move": {
+    "status": 409,
+    "code": "SHIFT_018",
+    "toast": "エラーが発生しました 他のユーザーによって更新されています。再度お試しください",
+    "retryStatus": 200
+  },
+  "ac4Patch": {
+    "status": 409,
+    "code": "SHIFT_018",
+    "toast": "エラーが発生しました 他のユーザーによって更新されています。再度お試しください",
+    "retryStatus": 200
+  },
+  "ac4Big": {
+    "patchStatus": 200,
+    "sentSlotVersion": 2147483650,
+    "returnedVersion": 2147483651,
+    "moveStatus": 200,
+    "moveSent": {
+      "targetSlotId": 536,
+      "userId": 992030,
+      "sourceSlotVersion": 2147483651,
+      "targetSlotVersion": 4
+    }
+  },
+  "ac2": {
+    "draggableCount": 0,
+    "addButtons": 0,
+    "poolCount": 0,
+    "masked": 3,
+    "chipVisible": false,
+    "uiRequests": 0,
+    "apiMove": {
+      "status": 403,
+      "code": "COMMON_002"
+    },
+    "apiPatch": {
+      "status": 403,
+      "code": "COMMON_002"
+    },
+    "unchanged": true
+  },
+  "ac3": {
+    "urlTeamA": "Mannschaft チーム 組織 1 ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 見つかりません お探しのページは表示できません。 ダッシュボードへ戻る",
+    "urlOwnSlug": "Mannschaft チーム 組織 1 ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 頑張り記録 マイページ Q&A 設定 自動収縮中 見つかりません お探しのページは表示できません。 ダッシュボードへ戻る",
+    "api": {
+      "getSlots": {
+        "status": 404,
+        "code": "SHIFT_001",
+        "message": "シフトスケジュールが見つかりません"
+      },
+      "move": {
+        "status": 404,
+        "code": "SHIFT_002",
+        "message": "シフト枠が見つかりません"
+      },
+      "patch": {
+        "status": 404,
+        "code": "SHIFT_002",
+        "message": "シフト枠が見つかりません"
+      },
+      "moveNonexistent": {
+        "status": 404,
+        "code": "SHIFT_002",
+        "message": "シフト枠が見つかりません"
+      },
+      "patchNonexistent": {
+        "status": 404,
+        "code": "SHIFT_002",
+        "message": "シフト枠が見つかりません"
+      },
+      "moveToOtherTenantSlot": {
+        "status": 404,
+        "code": "SHIFT_002",
+        "message": "シフト枠が見つかりません"
+      }
+    },
+    "unchanged": true
+  },
+  "flagOff": {
+    "gatedScreen": true
+  },
+  "teardown": {
+    "failures": [],
+    "teams": 0,
+    "schedules": 0,
+    "extFlag": "0"
+  }
+}

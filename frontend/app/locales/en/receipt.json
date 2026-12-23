@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Draft",
-        "ISSUED": "Issued"
+        "ISSUED": "Issued",
+        "VOIDED": "Voided"
       },
       "action": {
         "approve": "Approve",
@@ -76,6 +77,7 @@
         "approveFailed": "Failed to approve",
         "voided": "Voided",
         "voidFailed": "Failed to void",
+        "voidTargetGone": "The receipt to void is no longer in the current list, so the dialog was closed. Please select it again from the list.",
         "reissued": "Reissued",
         "reissueFailed": "Failed to reissue",
         "pdfDownloaded": "PDF saving has started",
@@ -96,6 +98,21 @@
       },
       "forbidden": {
         "title": "You do not have permission"
+      },
+      "search": {
+        "recipient_name": "Recipient",
+        "issued_from": "Issued from",
+        "issued_to": "Issued to",
+        "amount_min": "Minimum amount",
+        "amount_max": "Maximum amount",
+        "is_voided": "Void status",
+        "all": "All",
+        "active": "Active",
+        "voided": "Voided",
+        "submit": "Search",
+        "clear": "Clear filters",
+        "empty": "No receipts match the filters.",
+        "limit": "Too many candidates. Narrow the date or amount and search again."
       }
     },
     "settings": {

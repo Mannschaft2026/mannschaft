@@ -18,6 +18,11 @@ describe('useChartApi — BE の受け口との一致', () => {
     mockApi.mockResolvedValue({ data: {} })
   })
 
+  it('CMP-261207-0105: 担当者候補は GET /api/v1/teams/{teamId}/charts/staff-candidates', async () => {
+    await useChartApi().listStaffCandidates('team-a')
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/teams/team-a/charts/staff-candidates')
+  })
+
   it('AC-6: ピン留めは { isPinned } を本文に入れて PATCH する', async () => {
     await useChartApi().togglePin('team-a', 7, true)
     expect(mockApi).toHaveBeenCalledWith('/api/v1/teams/team-a/charts/7/pin', {

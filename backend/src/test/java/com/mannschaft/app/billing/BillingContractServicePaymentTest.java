@@ -9,6 +9,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -25,6 +27,8 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -58,7 +62,6 @@ class BillingContractServicePaymentTest {
     @Mock private PlanRepository planRepository;
     @Mock private PlanFeatureRepository planFeatureRepository;
     @Mock private FeatureCatalogRepository featureCatalogRepository;
-    @Mock private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Mock private ScopeMemberCountService scopeMemberCountService;
     @Mock private EntitlementCacheEvictor cacheEvictor;
     @Mock private BillingPaymentGateway billingPaymentGateway;
@@ -66,6 +69,7 @@ class BillingContractServicePaymentTest {
     @Mock private BillingOperationAuthorizer billingOperationAuthorizer;
     /** PR6a: 旧経路の pointer ガード（AC-20/21）・D3 の検疫貫通で新たに必要になった協調相手。 */
     @Mock private BillingContractOperationSagaService billingContractOperationSagaService;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private BillingContractService service;
 
@@ -312,7 +316,15 @@ class BillingContractServicePaymentTest {
         // PR6a（AC-15 陽性対照）: 旧経路の有償期末解約も operation Saga に載る。期待は緩めず、
         // 新しい協調相手の振る舞い（予約 → 反映処理をそのまま実行）だけをモックで与える。
         UUID operationId = UUID.randomUUID();
-        given(billingContractOperationSagaService.reserve(any()))
+        var preflight = new SimpleTransactionStatus();
+        var cancellation = new SimpleTransactionStatus();
+        given(transactionManager.getTransaction(any())).willReturn(preflight, cancellation);
+        var snapshot = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
+        var customerLink = mock(BillingContractOperationSagaService.PreparedCustomerLink.class);
+        given(billingContractOperationSagaService.captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef())).willReturn(snapshot);
+        given(billingContractOperationSagaService.prepareCustomerLink(snapshot)).willReturn(customerLink);
+        given(billingContractOperationSagaService.reserve(any(), eq(customerLink)))
                 .willReturn(new BillingContractOperationSagaService.OperationReservation(
                         operationId, id, BillingOperationKind.CANCEL,
                         BillingOperationStatus.CREATED, BillingOperationStep.RECEIVED, 0L));
@@ -329,6 +341,16 @@ class BillingContractServicePaymentTest {
 
         BillingContractService.ContractResult result =
                 service.cancelContract(EntitlementScopeKind.USER, 9L, id, 9L);
+
+        var order = inOrder(transactionManager, billingOperationAuthorizer, billingContractOperationSagaService);
+        order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);
+        order.verify(billingContractOperationSagaService).captureCustomerLink(paid.getId(), paid.getScopeKind(), paid.getScopeId(),
+                paid.getOrganizationId(), paid.getPspCustomerRef());
+        order.verify(transactionManager).commit(preflight);
+        order.verify(billingContractOperationSagaService).prepareCustomerLink(snapshot);
+        order.verify(billingOperationAuthorizer).requireCanManage(9L, EntitlementScopeKind.USER, 9L);
+        order.verify(billingContractOperationSagaService).reserve(any(), eq(customerLink));
+        order.verify(transactionManager).commit(cancellation);
 
         // 契約は ACTIVE のまま（EXPIRED 化は subscription.deleted webhook）・cancelled_at セット・期末を応答。
         assertThat(result.status()).isEqualTo(ContractStatus.ACTIVE);

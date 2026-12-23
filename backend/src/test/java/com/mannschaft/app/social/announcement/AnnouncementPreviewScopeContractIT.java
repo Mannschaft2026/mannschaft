@@ -40,6 +40,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.annotation.Transactional;
@@ -936,7 +937,7 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("PAYWALL-03 ゲートなしの FULL は paywall=null。ADMIN / SYSTEM_ADMIN はお知らせゲートがあっても FULL・paywall=null")
+    @DisplayName("PAYWALL-03 ゲートなしの FULL は paywall=null。ADMIN はお知らせゲートがあっても FULL・paywall=null。非所属の SYSTEM_ADMIN は非所属者と完全に同一の応答（§3.6、戦役 Z-A PR4）")
     void paywallFULLと管理者はnull() throws Exception {
         preview(feed, memberId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessState").value("FULL"))
@@ -946,11 +947,17 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
         Long systemAdmin = saveUser("pw-system-" + UUID.randomUUID());
         MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
-        for (Long viewer : new Long[] {admin, systemAdmin}) {
-            preview(feed, viewer).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.accessState").value("FULL"))
-                    .andExpect(jsonPath("$.data.paywall").value(nullValue()));
-        }
+        preview(feed, admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.paywall").value(nullValue()));
+        // §3.6: 可視性の SYSTEM_ADMIN 短絡は撤去済み。メンバー限定のお知らせは、非所属の SYSTEM_ADMIN には
+        // 非所属者（outsider）と status・本文まで完全に同一の応答（不在と同じ 404）になり、本文も課金情報も漏れない
+        MvcResult sys = preview(feed, systemAdmin).andReturn();
+        MvcResult outsider = preview(feed, outsiderId).andReturn();
+        assertThat(sys.getResponse().getStatus()).isEqualTo(404);
+        assertThat(sys.getResponse().getStatus()).isEqualTo(outsider.getResponse().getStatus());
+        assertThat(sys.getResponse().getContentAsString()).isEqualTo(outsider.getResponse().getContentAsString())
+                .doesNotContain("最新の本文").doesNotContain("お知らせ購読");
     }
 
     @Test
@@ -1290,5 +1297,52 @@ class AnnouncementPreviewScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private long countReads() {
         return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM announcement_read_status").getSingleResult()).longValue();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261218-1621 PR2 試練 AC-2: 告知プレビュー（通常閲覧）で退会者の旧ユーザー ID を返さない。
+    //   退会者 = deleted_at あり（受付中）／users 行が物理削除（パージ済み・正の孤児 ID）／ID 0。
+    //   有効作者は従来どおり ID を返す（setUp の blog が陽性対照）。LOCKED の秘匿（blogPost=null）は既存試練で維持。
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"DELETED_AT", "PURGED", "ZERO"})
+    @DisplayName("CMP-261218-1621 AC-2 通常閲覧のプレビューで退会者の blogPost.scope.authorId は null、有効作者は従来どおり")
+    void cmp1621_通常閲覧プレビューで退会者のauthorIdを返さない(String state) throws Exception {
+        Long withdrawn = withdrawnWriter1621(state);
+        BlogPostEntity post = BlogPostEntity.builder().teamId(teamId).authorId(withdrawn).title("退会者の記事")
+                .slug("post-wd-" + UUID.randomUUID()).body("退会者の本文").visibility(Visibility.MEMBERS_ONLY)
+                .status(PostStatus.PUBLISHED).postType(PostType.BLOG).build();
+        em.persist(post);
+        AnnouncementFeedEntity withdrawnFeed = saveFeed(AnnouncementScopeType.TEAM, teamId,
+                AnnouncementSourceType.BLOG_POST, post.getId());
+
+        String json = preview(withdrawnFeed, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessState").value("FULL"))
+                .andExpect(jsonPath("$.data.blogPost.content.body").value("退会者の本文"))
+                .andReturn().getResponse().getContentAsString();
+        com.fasterxml.jackson.databind.JsonNode scope = paywallObjectMapper.readTree(json)
+                .path("data").path("blogPost").path("scope");
+        assertThat(scope.get("authorId") == null || scope.get("authorId").isNull())
+                .as("退会者(" + state + ") の scope.authorId=" + scope.get("authorId")).isTrue();
+
+        preview(feed, memberId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.blogPost.scope.authorId").value(authorId));
+    }
+
+    /** 退会者の作者 ID（受付中・パージ済みは正の ID、ZERO は 0）。 */
+    private Long withdrawnWriter1621(String state) {
+        if ("ZERO".equals(state)) {
+            return 0L;
+        }
+        Long id = saveUser("wd1621-" + UUID.randomUUID().toString().substring(0, 8));
+        em.flush();
+        String sql = "DELETED_AT".equals(state)
+                ? "UPDATE users SET deleted_at = NOW() WHERE id = :id"
+                : "DELETE FROM users WHERE id = :id";
+        em.createNativeQuery(sql).setParameter("id", id).executeUpdate();
+        em.flush();
+        em.clear();
+        return id;
     }
 }

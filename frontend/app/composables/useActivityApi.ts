@@ -1,4 +1,6 @@
 import type {
+  ActivityAttachment,
+  ActivityAttachmentDownloadUrl,
   ActivityRecordResponse,
   ActivityDetailResponse,
   ActivityTemplate,
@@ -54,6 +56,21 @@ export function useActivityApi() {
 
   async function getActivity(id: number) {
     return api<{ data: ActivityDetailResponse }>(`/api/v1/activities/${id}`)
+  }
+
+  /**
+   * 活動記録の添付のメタを保存順で一括取得する（A4-5 T7。添付が何件でも 1 本）。
+   * 見られない添付は `available: false`（名前なし）で返る。汎用のファイル共有 API は使わない。
+   */
+  async function getActivityAttachments(activityId: number) {
+    return api<{ data: ActivityAttachment[] }>(`/api/v1/activities/${activityId}/attachments`)
+  }
+
+  /** 活動記録の添付の DL 用署名 URL（記録の添付に無い fileId は 404。DL のたびに再認可される）。 */
+  async function getActivityAttachmentDownloadUrl(activityId: number, fileId: number) {
+    return api<{ data: ActivityAttachmentDownloadUrl }>(
+      `/api/v1/activities/${activityId}/attachments/${fileId}/download-url`,
+    )
   }
 
   /**
@@ -132,7 +149,10 @@ export function useActivityApi() {
     body: Record<string, unknown>,
   ) {
     const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
-    return api<{ data: ActivityTemplate }>(`/api/v1/activity-templates?${qs}`, { method: 'POST', body })
+    return api<{ data: ActivityTemplate }>(`/api/v1/activity-templates?${qs}`, {
+      method: 'POST',
+      body,
+    })
   }
 
   async function getTemplate(id: number) {
@@ -288,6 +308,8 @@ export function useActivityApi() {
 
   return {
     getActivities,
+    getActivityAttachments,
+    getActivityAttachmentDownloadUrl,
     getActivity,
     createActivity,
     createDraftActivity,

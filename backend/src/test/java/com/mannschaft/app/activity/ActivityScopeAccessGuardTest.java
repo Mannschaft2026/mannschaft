@@ -160,8 +160,6 @@ class ActivityScopeAccessGuardTest {
         void 真偽版() {
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
             assertThat(guard.canAccessScopeContent(USER_ID, ActivityScopeType.TEAM, SCOPE_ID)).isFalse();
-            assertThat(guard.isMember(USER_ID, ActivityScopeType.TEAM, SCOPE_ID))
-                    .as("isMember は common の AutomaticActivityActualPolicy 用の別名").isFalse();
             assertThat(guard.canAccessScopeContent(USER_ID, ActivityScopeType.COMMITTEE, SCOPE_ID)).isFalse();
             verifyNoInteractions(accessControlService);
         }

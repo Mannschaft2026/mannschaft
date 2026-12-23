@@ -1,0 +1,144 @@
+
+import { chromium } from '@playwright/test'
+import { API, FE, login, q, SCR, EVID } from './alic3605-lib.mjs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+mkdirSync(EVID,{recursive:true})
+const man=JSON.parse(readFileSync(SCR+'/alic-manifest.json','utf8'))
+const [T,TF,O]=man.scopes
+const rcpt=(s,l)=>man.receipts.find(r=>r.scopeId===s.id&&r.recipientName.endsWith('-'+l))
+const obs=[]; const log=(who,m)=>{const l='['+who+'] '+m; obs.push(l); console.log(l)}
+const br=await chromium.launch()
+async function P(fn){ try{ await fn() }catch(e){ log('ERR','探索中断: '+String(e).slice(0,300)) } }
+async function shot(page,who,name){ const f=who+'-'+name+'.png'; await page.screenshot({path:EVID+'/'+f}); log(who,'screenshot '+f) }
+async function geom(page,who,tag){
+  const g=await page.evaluate(()=>{
+    const vw=document.documentElement.clientWidth, vh=innerHeight
+    const small=[],out=[],clip=[]
+    for(const e of document.querySelectorAll('button,a[href],input,textarea,select,[role=button],[role=tab]')){
+      const r=e.getBoundingClientRect(); const cs=getComputedStyle(e)
+      if(r.width===0||r.height===0||cs.visibility==='hidden'||cs.display==='none') continue
+      const t=(e.innerText||e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.tagName).trim().slice(0,24)
+      if(r.width<44||r.height<44) small.push(t+' '+Math.round(r.width)+'x'+Math.round(r.height))
+      if(r.right>vw+1||r.left<-1) out.push(t+' left='+Math.round(r.left)+' right='+Math.round(r.right))
+    }
+    for(const e of document.querySelectorAll('body *')){
+      const cs=getComputedStyle(e); if(!/hidden|clip/.test(cs.overflowX+cs.overflowY)) continue
+      const r=e.getBoundingClientRect(); if(r.width===0) continue
+      if(e.scrollWidth>e.clientWidth+1 && e.children.length===0 && e.innerText) clip.push((e.innerText||'').trim().slice(0,30)+' sw='+e.scrollWidth+' cw='+e.clientWidth)
+    }
+    return {pageHPan: document.documentElement.scrollWidth>vw, sw:document.documentElement.scrollWidth, vw, smallCount:small.length, small:small.slice(0,12), out:out.slice(0,8), clip:clip.slice(0,8)}
+  })
+  log(who,'geom['+tag+'] '+JSON.stringify(g)); return g
+}
+function watch(page,who){
+  page.on('console',m=>{ if(m.type()==='error') log(who,'console.error '+m.text().slice(0,200)) })
+  page.on('response',r=>{ const u=new URL(r.url()); if(u.pathname.startsWith('/api/')&&r.status()>=400) log(who,'HTTP '+r.status()+' '+r.request().method()+' '+u.pathname+u.search.slice(0,60)) })
+}
+async function settle(page,ms=6000){ await page.waitForLoadState('domcontentloaded'); await page.waitForTimeout(ms) }
+async function body(page,n=300){ return (await page.locator('body').innerText()).replace(/\s+/g,' ').slice(0,n) }
+async function links(page,who,tag){
+  const l=await page.evaluate(()=>[...document.querySelectorAll('a[href],button')].map(e=>({t:(e.innerText||'').trim().replace(/\s+/g,' ').slice(0,30),h:e.getAttribute('href')||''})).filter(x=>/領収|receipt|Receipt|請求|決済|payment/i.test(x.t+x.h)))
+  log(who,'receiptLinks['+tag+'] '+JSON.stringify(l.slice(0,10))); return l }
+async function rowInfo(page,name){
+  const row=page.getByRole('row').filter({hasText:name}).filter({visible:true})
+  const n=await row.count(); if(!n) return 'row-not-found'
+  const cells=await row.first().locator('td').allInnerTexts()
+  const btns=await row.first().getByRole('button').allInnerTexts()
+  return JSON.stringify({cells:cells.map(c=>c.replace(/\s+/g,' ').trim().slice(0,30)),buttons:btns.map(b=>b.trim())})
+}
+async function setScope(page,s,t){ await page.evaluate(([type,id,slug,name])=>localStorage.setItem('currentScope',JSON.stringify({type,id,slug,name})),[t,String(s.id),s.slug,s.name]) }
+
+// ===== 住民1: ADMIN × 素直 (一般) desktop =====
+await P(async()=>{ const who='住民1(ADMIN×素直×一般)'; const {context,page}=await login(br,'owner'); watch(page,who)
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,10000); await shot(page,who,'01-scope-admin'); await links(page,who,'scope-admin'); log(who,'url='+page.url())
+  const lk=page.locator('a[href*="receipt"]').first()
+  if(await lk.count()){ await lk.click(); await settle(page,8000); log(who,'導線クリック後 url='+page.url()) }
+  else { log(who,'【導線】スコープ管理画面に領収書への a[href*=receipt] なし。URL直打ちへ移行'); await page.goto('/admin/receipts'); await settle(page,10000) }
+  await shot(page,who,'02-receipts-list'); log(who,'body='+await body(page,250)); await geom(page,who,'list-1280x720')
+  const A1=rcpt(T,'A1'),A2=rcpt(T,'A2'),A3=rcpt(T,'A3'),A4=rcpt(T,'A4')
+  log(who,'A1行(前) '+await rowInfo(page,A1.recipientName))
+  // A1: 空理由→入力→連打
+  const row=page.getByRole('row').filter({hasText:A1.recipientName}).filter({visible:true})
+  await row.getByRole('button',{name:'無効化'}).first().click(); await page.waitForTimeout(1500)
+  const dlg=page.getByRole('dialog'); await shot(page,who,'03-void-dialog')
+  const submit=dlg.getByRole('button',{name:'無効化する'}); log(who,'理由空での送信ボタン disabled='+await submit.isDisabled())
+  await geom(page,who,'void-dialog')
+  await dlg.locator('textarea').fill('アリシゼーション金額誤記'); 
+  let posts=0; page.on('request',r=>{ if(r.method()==='POST'&&/\/void/.test(r.url())) posts++ })
+  await Promise.allSettled([submit.click({timeout:3000}),submit.click({timeout:3000}),submit.click({timeout:3000})]); await page.waitForTimeout(5000)
+  log(who,'連打3回→ void POST 発行数='+posts+' dialogVisible='+await dlg.isVisible())
+  await shot(page,who,'04-after-void')
+  log(who,'【既知1再確認】A1行(無効化直後) '+await rowInfo(page,A1.recipientName))
+  await page.reload(); await settle(page,10000); log(who,'A1行(リロード後) '+await rowInfo(page,A1.recipientName)); await shot(page,who,'05-after-reload')
+  // A2: キャンセル
+  await page.getByRole('row').filter({hasText:A2.recipientName}).filter({visible:true}).getByRole('button',{name:'無効化'}).first().click(); await page.waitForTimeout(1000)
+  await page.getByRole('dialog').locator('textarea').fill('途中放棄'); 
+  const cancel=page.getByRole('dialog').getByRole('button',{name:/キャンセル|閉じる|Cancel/}); log(who,'cancelButtons='+await cancel.count())
+  if(await cancel.count()) await cancel.first().click(); else await page.keyboard.press('Escape'); await page.waitForTimeout(800)
+  log(who,'キャンセル後 dialogVisible='+await page.getByRole('dialog').isVisible()+' A2='+await rowInfo(page,A2.recipientName))
+  // A3: ダイアログ→ブラウザバック(中断)
+  await page.getByRole('row').filter({hasText:A3.recipientName}).filter({visible:true}).getByRole('button',{name:'無効化'}).first().click(); await page.waitForTimeout(800)
+  await page.goBack(); await settle(page,4000); log(who,'ダイアログ中ブラウザバック url='+page.url())
+  // 一括
+  await page.goto('/admin/receipts'); await settle(page,8000)
+  log(who,'checkbox数='+await page.getByRole('checkbox').count()+' 一括系ボタン='+JSON.stringify(await page.getByRole('button').allInnerTexts().then(a=>a.map(s=>s.trim()).filter(s=>/一括|選択|bulk/i.test(s)))))
+  await context.close() })
+
+// ===== 住民2: ADMIN × スマホ片手 × 表示崩れ =====
+for (const vp of [{width:390,height:844},{width:360,height:800}]) await P(async()=>{ const who='住民2(ADMIN×スマホ×表示崩れ '+vp.width+')'; const {context,page}=await login(br,'owner',{viewport:vp,mobile:true}); watch(page,who)
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,10000); await shot(page,who,'01-scope-admin'); await geom(page,who,'scope-admin')
+  await page.goto('/admin/receipts'); await settle(page,10000); await shot(page,who,'02-receipts'); await geom(page,who,'receipts')
+  const b=page.getByRole('button',{name:'無効化'}).first()
+  if(await b.count()){ await b.scrollIntoViewIfNeeded(); log(who,'無効化ボタン box='+JSON.stringify(await b.boundingBox())); await b.click(); await page.waitForTimeout(1200); await shot(page,who,'03-dialog'); await geom(page,who,'dialog'); await page.keyboard.press('Escape') }
+  else log(who,'無効化ボタンなし')
+  await context.close() })
+
+// ===== 住民3: DEPUTY_ADMIN × 素直 =====
+await P(async()=>{ const who='住民3(DEPUTY_ADMIN×素直)'; const {context,page}=await login(br,'deputy'); watch(page,who)
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,10000); await shot(page,who,'01-scope-admin'); await links(page,who,'scope-admin'); log(who,'url='+page.url())
+  const lk=page.locator('a[href*="receipt"]').first()
+  if(await lk.count()){ await lk.click(); await settle(page,8000) } else { log(who,'【導線】領収書リンクなし→直打ち'); await page.goto('/admin/receipts'); await settle(page,10000) }
+  await shot(page,who,'02-receipts'); log(who,'url='+page.url()+' 無効化ボタン数='+await page.getByRole('button',{name:'無効化'}).count()+' 発行ボタン='+await page.getByRole('button').allInnerTexts().then(a=>a.map(s=>s.trim()).filter(s=>/発行|承認|再発行|無効/.test(s)).join('|')))
+  const A4=rcpt(T,'A4'); log(who,'A4行 '+await rowInfo(page,A4.recipientName)); await geom(page,who,'receipts')
+  for (const [m,p,d] of [['POST','/admin/receipts/'+A4.id+'/void',{reason:'権限確認'}],['POST','/admin/receipts/bulk-void',{receiptIds:[A4.id],reason:'権限確認'}]]) { const r=await page.request.post(API+'/api/v1'+p+'?'+q(T),{data:d}); log(who,'API '+m+' '+p+' -> '+r.status()) }
+  await context.close() })
+
+// ===== 住民4: MEMBER × 隙間狙い =====
+await P(async()=>{ const who='住民4(MEMBER×隙間狙い)'; const {context,page}=await login(br,'member'); watch(page,who)
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,10000); log(who,'scope admin -> '+new URL(page.url()).pathname+' body='+await body(page,150)); await shot(page,who,'01-scope-admin')
+  await setScope(page,T,'team'); await page.goto('/admin/receipts'); await settle(page,12000); log(who,'/admin/receipts -> '+new URL(page.url()).pathname+' 無効化ボタン='+await page.getByRole('button',{name:'無効化'}).count()+' body='+await body(page,200)); await shot(page,who,'02-receipts-direct')
+  const A5=rcpt(T,'A5')
+  for (const [lab,u] of [['team 一覧 GET','/admin/receipts?'+q(T)],['team 詳細 GET(既知2)','/admin/receipts/'+A5.id+'?'+q(T)],['team PDF/他 GET','/admin/receipts/'+A5.id+'/pdf?'+q(T)],['org 詳細 GET(MEMBER)','/admin/receipts/'+rcpt(O,'O1').id+'?'+q(O)]]) { const r=await page.request.get(API+'/api/v1'+u); log(who,'【'+lab+'】 -> '+r.status()+(r.status()===200?' body='+(await r.text()).slice(0,140):'')) }
+  const v=await page.request.post(API+'/api/v1/admin/receipts/'+A5.id+'/void?'+q(T),{data:{reason:'隙間'}}); log(who,'void POST -> '+v.status())
+  await context.close() })
+
+// ===== 住民5: 別テナントADMIN × 隙間狙い =====
+await P(async()=>{ const who='住民5(別テナントADMIN×隙間狙い)'; const {context,page}=await login(br,'foreign'); watch(page,who)
+  await page.goto('/teams/'+TF.slug+'/admin'); await settle(page,10000); await shot(page,who,'01-own-scope-admin')
+  await page.goto('/admin/receipts'); await settle(page,10000); await shot(page,who,'02-own-receipts'); log(who,'自スコープ 無効化ボタン='+await page.getByRole('button',{name:'無効化'}).count()+' F1行 '+await rowInfo(page,rcpt(TF,'F1').recipientName))
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,10000); log(who,'他テナント /teams/slug/admin -> '+new URL(page.url()).pathname+' body='+await body(page,150)); await shot(page,who,'03-foreign-scope-admin')
+  await setScope(page,T,'team'); await page.goto('/admin/receipts'); await settle(page,12000); log(who,'他テナントscope偽装 /admin/receipts 行表示='+await page.getByText(rcpt(T,'A5').recipientName).count()+' 無効化ボタン='+await page.getByRole('button',{name:'無効化'}).count()+' body='+await body(page,160)); await shot(page,who,'04-spoofed-scope')
+  const A5=rcpt(T,'A5')
+  for (const [lab,m,u,d] of [['他テナント一覧 GET','GET','/admin/receipts?'+q(T)],['他テナント詳細 GET','GET','/admin/receipts/'+A5.id+'?'+q(T)],['他テナント void','POST','/admin/receipts/'+A5.id+'/void?'+q(T),{reason:'x'}],['自scope指定で他ID void','POST','/admin/receipts/'+A5.id+'/void?'+q(TF),{reason:'x'}]]) { const r=m==='GET'?await page.request.get(API+'/api/v1'+u):await page.request.post(API+'/api/v1'+u,{data:d}); log(who,'【'+lab+'】 -> '+r.status()) }
+  await context.close() })
+
+// ===== 住民6: ADMIN × 多言語(en) =====
+await P(async()=>{ const who='住民6(ADMIN×多言語en)'; const {context,page}=await login(br,'owner',{locale:'en-US'}); watch(page,who)
+  await page.goto('/teams/'+T.slug+'/admin'); await settle(page,8000); await page.evaluate(()=>{try{localStorage.setItem('i18n_redirected','en');localStorage.setItem('locale','en')}catch(e){}})
+  await page.goto('/admin/receipts'); await settle(page,10000); const t=await body(page,500); log(who,'body='+t); await shot(page,who,'01-receipts-en')
+  const leak=await page.evaluate(()=>(document.body.innerText.match(/\b[a-z]+(\.[a-zA-Z]+){2,}\b/g)||[]).slice(0,10)); log(who,'i18nキー露出候補='+JSON.stringify(leak)+' 日本語残り='+((await page.locator('body').innerText()).match(/[ぁ-んァ-ヶ一-龠]+/g)||[]).slice(0,8).join(','))
+  const vb=page.getByRole('button',{name:/void/i}); log(who,'voidボタン数='+await vb.count()); if(await vb.count()){ await vb.first().click(); await page.waitForTimeout(1200); await shot(page,who,'02-dialog-en'); log(who,'dialog='+await page.getByRole('dialog').innerText().then(s=>s.replace(/\s+/g,' ').slice(0,250)).catch(()=>'none')); await page.keyboard.press('Escape') }
+  await context.close() })
+
+// ===== 住民7: ADMIN × 素直 (組織スコープ) =====
+await P(async()=>{ const who='住民7(ADMIN×素直×組織)'; const {context,page}=await login(br,'owner'); watch(page,who)
+  await page.goto('/organizations/'+O.slug+'/admin'); await settle(page,10000); await shot(page,who,'01-org-admin'); await links(page,who,'org-admin')
+  const lk=page.locator('a[href*="receipt"]').first(); if(await lk.count()){ await lk.click(); await settle(page,8000) } else { log(who,'【導線】組織管理画面に領収書リンクなし→直打ち'); await page.goto('/admin/receipts'); await settle(page,10000) }
+  await shot(page,who,'02-org-receipts'); const O1=rcpt(O,'O1'); log(who,'O1行(前) '+await rowInfo(page,O1.recipientName))
+  const b=page.getByRole('row').filter({hasText:O1.recipientName}).filter({visible:true}).getByRole('button',{name:'無効化'}); log(who,'無効化ボタン='+await b.count())
+  if(await b.count()){ await b.first().click(); await page.waitForTimeout(1000); await page.getByRole('dialog').locator('textarea').fill('組織 金額誤記'); await page.getByRole('dialog').getByRole('button',{name:'無効化する'}).click(); await page.waitForTimeout(5000); log(who,'【既知1(org)】O1行(直後) '+await rowInfo(page,O1.recipientName)); await shot(page,who,'03-after-void') }
+  // scope切替: team -> org (stale canVoid)
+  await page.goto('/admin/receipts'); await settle(page,8000); log(who,'org O2行 '+await rowInfo(page,rcpt(O,'O2').recipientName))
+  await context.close() })
+await br.close()
+writeFileSync(EVID+'/alicization-observations.txt',obs.join('\n'))

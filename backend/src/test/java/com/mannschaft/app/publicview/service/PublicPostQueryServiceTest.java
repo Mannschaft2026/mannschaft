@@ -236,15 +236,18 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("AC-8: SystemAdmin → ゲート無視で全文（checkAccess を呼ばない）")
-        void AC8_SystemAdmin_全文() {
+        @DisplayName("AC-8: SystemAdmin 単独も課金結果に従う（未課金は bodyHtml=null。ゲート無視の全文は返さない）")
+        void AC8_SystemAdmin_課金結果に従う() {
             stubDetail(post("要約"));
+            given(paymentGateService.checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class)))
+                    .willReturn(new GateCheckResponse(false, false, List.of()));
 
             PublicPostDetail result = service.findPublicPostDetailByTeam(
-                    TEAM_ID, POST_ID, ViewerContext.systemAdmin(999L));
+                    TEAM_ID, POST_ID, new ViewerContext(999L, com.mannschaft.app.publicview.visibility.ViewerStatus.SYSTEM_ADMIN,
+                            java.util.Set.of(), java.util.Set.of()));
 
-            assertThat(result.bodyHtml()).isEqualTo(BODY);
-            verify(paymentGateService, never()).checkAccess(any(), any(), any(), any(ContentGateTarget.class));
+            assertThat(result.bodyHtml()).isEqualTo((String) null);
+            verify(paymentGateService).checkAccess(eq(ContentGateType.POST), eq(POST_ID), eq(999L), any(ContentGateTarget.class));
         }
 
         @Test
@@ -333,22 +336,23 @@ class PublicPostQueryServiceTest {
         }
 
         @Test
-        @DisplayName("ALIC-1: SYSTEM_ADMIN は公開詳細と同じく有料ゲートを迂回し、課金判定を呼ばない")
-        void ALIC1_システム管理者は迂回() {
+        @DisplayName("ALIC-1: 運営アカウント（立場 SYSTEM_ADMIN）も公開詳細と同じく課金結果に従い、titleHidden の未課金記事を一覧から除く（戦役 Z-A PR4・§3.6）")
+        void ALIC1_システム管理者も課金結果に従う() {
             given(teamRepository.findPublicTeamById(TEAM_ID)).willReturn(Optional.of(publicTeam()));
             Pageable pageable = PageRequest.of(0, 10);
-            given(blogPostRepository.findPublicPostsByTeamId(TEAM_ID, pageable))
-                    .willReturn(new PageImpl<>(List.of(post(null)), pageable, 1));
-            given(userRepository.findByIdIn(Set.of(AUTHOR_ID))).willReturn(List.of(author()));
-            lenient().when(mediaUrlResolver.resolve(any())).thenReturn(null);
-            lenient().when(identityVisibilityResolver.resolveIdentityForViewer(any(), any(), any(), any()))
-                    .thenReturn(new DisplayIdentity("投稿者", null, false, true));
+            given(paymentGateService.hasHidingGateInScope(ContentGateType.POST, TEAM_ID, null)).willReturn(true);
+            given(blogPostRepository.scanPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class)))
+                    .willReturn(new SliceImpl<>(List.of(post(null))));
+            given(paymentGateService.checkAccessBatch(eq(ContentGateType.POST), any(), eq(9L), any()))
+                    .willReturn(java.util.Map.of(POST_ID, new GateCheckResponse(false, true, List.of())));
 
             Page<PublicPostSummary> result = service.listPublicPostsByTeam(
-                    TEAM_ID, pageable, ViewerContext.systemAdmin(9L));
+                    TEAM_ID, pageable, new ViewerContext(9L, ViewerStatus.SYSTEM_ADMIN, Set.of(), Set.of()));
 
-            assertThat(result.getContent()).hasSize(1);
-            verify(paymentGateService, never()).checkAccessBatch(any(), any(), any(), any());
+            assertThat(result.getContent()).isEmpty();
+            assertThat(result.getTotalElements()).isZero();
+            verify(paymentGateService).checkAccessBatch(eq(ContentGateType.POST), any(), eq(9L), any());
+            verify(blogPostRepository, never()).findPublicPostsByTeamId(eq(TEAM_ID), any(Pageable.class));
         }
 
         @Test

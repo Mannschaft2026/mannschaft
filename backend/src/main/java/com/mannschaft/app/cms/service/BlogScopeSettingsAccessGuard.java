@@ -48,6 +48,22 @@ public class BlogScopeSettingsAccessGuard {
      * @throws BusinessException 不存在・部外者は 404、所属者だが管理者でなければ 403
      */
     public void requireScopeManager(boolean team, Long scopeId, Long userId) {
+        requireScopeManager(team, scopeId, userId, false);
+    }
+
+    /**
+     * 設定の読み取り（GET）用の {@link #requireScopeManager}（CMP-261124-0159 PR-ALIC-BE。F00 §20.2 規則 9）。
+     *
+     * <p>{@code hasAdminOrPermissionInScope} は {@code user_roles} だけを見るため、非公開チーム（{@code MEMBERS_AND_ABOVE}）では
+     * 在籍を失ってロールだけが残った元管理者も管理者として通っていた。読み取りでは親チーム上限（区分 (b)。docs/security/03 §3.6
+     * により SYSTEM_ADMIN も免除しない）を AND し、上限を越える人は部外者と同じ 404 に畳む。更新（PUT）は本戦役前と同一
+     * （書き込みの管理者判定は不変。F00 §20.2 規則 9）。公開側のチーム・組織では {@link #requireScopeManager} と同一。</p>
+     */
+    public void requireScopeManagerForRead(boolean team, Long scopeId, Long userId) {
+        requireScopeManager(team, scopeId, userId, true);
+    }
+
+    private void requireScopeManager(boolean team, Long scopeId, Long userId, boolean read) {
         String scopeType = team ? "TEAM" : "ORGANIZATION";
         CmsErrorCode notFound = team ? CmsErrorCode.TEAM_NOT_FOUND : CmsErrorCode.ORG_NOT_FOUND;
         try {
@@ -61,7 +77,8 @@ public class BlogScopeSettingsAccessGuard {
             throw new BusinessException(notFound);
         }
         if (accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType,
-                BlogPostViewAccessGuard.MANAGE_CONTENT)) {
+                BlogPostViewAccessGuard.MANAGE_CONTENT)
+                && !(read && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType))) {
             return;
         }
         if (scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {

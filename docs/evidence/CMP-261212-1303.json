@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261212-1303",
+  "scope": "app",
+  "implementation": {
+    "pr": 5857,
+    "sha": "5e198c56da8fd09c1ffacde4154d2791fc90e717",
+    "note": "検証用 PR #5857（マージ済、2026-12-16、試験コードのみ）を実装 PR とする。修正本体は #5721（マージ済、head f0c2ddd4d32982700b18486fe2e42bb241a58bd7、main 上の squash commit 95b32dd25fabd9152889d03c57b1dac21b39b63d）。#5721 の head の PR 軽量検査（run 48953282252）は、PR 自身の試験値による gitleaks の failure（のちに #5834 で除外）を含むため baseFailureWaivers を宣言できない。裁定により Gate の規則は変えず、いまの main で全チェック緑の #5857 を実装 PR とする。#5857 は #5721 の修正を前提に、プレビュー以外の 5 ルートの実 DB・ログの IT を足した"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "document-uri が絶対 URL で、パスが FE のトークンページ 6 ルートのいずれかのとき、保存値・集約 hash の入力・INFO ログが scheme://host:port/<route>/{token} になり、どの列・どのログにも平文トークンが残らない",
+      "tests": [
+        { "name": "トークンページのトークンを伏せた同一値を保存とハッシュとログへ渡す", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "表のルートのトークンを {token} にする（base64url・hex・短い小文字のどれでも）", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "プレビュー以外のトークンページでもトークンだけが違う違反を伏せた値で1行に集約しDBとログに平文を残さない", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java" },
+        { "name": "実機 R1・R4〜R8b・横断 1・2: 実ブラウザが送ったレポートが 6 ルートとも {token} で保存され、平文は DB・BE ログとも 0", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "blocked-uri も AC-1 と同じに伏せる",
+      "tests": [
+        { "name": "blockedUri側の共有リンクのトークンも伏せる", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java" },
+        { "name": "実機 R9・アリシゼーション V16: 実ブラウザの frame-src 違反の blocked-uri が /shared/{token} で保存される", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "相対パスの形でも同じに伏せる",
+      "tests": [
+        { "name": "相対パスのトークンも伏せる", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "アリシゼーション V11: 相対 URL /committee-invitations/<t> は /committee-invitations/{token}", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "トークンだけが違う 2 件のレポートは 1 行に集約され occurrence_count が 2 になる（実 DB）",
+      "tests": [
+        { "name": "トークンだけが違うプレビューの違反を伏せた値で1行に集約しDBとログに平文トークンを残さない", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java" },
+        { "name": "プレビュー以外のトークンページでもトークンだけが違う違反を伏せた値で1行に集約しDBとログに平文を残さない", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyHttpIT.java" },
+        { "name": "トークンだけが違うレポートは同じハッシュに集約する", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "実機 R2: 再発行した別トークンで開くと行は増えず occurrence_count が 1→2", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "変形（末尾スラッシュ・大文字小文字・percent-encoding・後続セグメント・query/fragment）も伏せ、トークンの無いパス・似た名前・通常ページは変えない",
+      "tests": [
+        { "name": "変形（大小文字・末尾スラッシュ・percent-encoding・後続セグメント）も伏せる", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "トークンの無いパス・似た名前・通常ページは変えない", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "パスの変形と保険と対照", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "アリシゼーション V1〜V7・V14・V17・V18: 実 HTTP で変形が {token} になる", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "保険: 表に無いパスでも UUID・16 進 32 字以上・大小英字と数字を含む 22 字以上のセグメントは {redacted}。スラッグと数値 ID は変えない。病的入力でもすぐ終わる",
+      "tests": [
+        { "name": "保険: 表に無いパスの高エントロピーのセグメントを {redacted} にする", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "保険: 境界の手前・スラッグ・数値 ID は残す", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "ReDoS: 1000 字の病的入力でもすぐ終わる", "evidence": "backend/src/test/java/com/mannschaft/app/common/security/CapabilityUrlPathsTest.java" },
+        { "name": "実機 R10・アリシゼーション V19・V20・X3〜X6: 表に無いパスは {redacted}、1 MB の入力でも 0.2 秒程度", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "CMP-261117-0408 の契約（分類値・data/blob・1000 字上限は伏せた後の長さ・/invalid-uri・204・raw body と例外本文を出さない）を保つ",
+      "tests": [
+        { "name": "上限判定は伏せた後の長さで行う", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "CSP分類と通常パスを保持し埋込み内容を残さない", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "パース失敗の本文と例外本文をログへ残さず204を返す", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "アリシゼーション X1・X2: 伏せる前 1,010 字は保存、伏せた後 1,001 字は /invalid-uri", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "番人: FE pages の token 系ルートがすべて表にあり、表の各ルートが FE に実在する。[token] ページを足すと赤になる",
+      "tests": [
+        { "name": "実際の FE pages のトークン系ルートがすべて表にあり、表の各ルートが FE に実在する", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CapabilityPageRouteCoverageGuardTest.java" },
+        { "name": "番人が効くこと: 表に無い [token] ページを 1 つ足すと赤になる（合成ディレクトリ）", "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CapabilityPageRouteCoverageGuardTest.java" },
+        { "name": "実機: 実際の FE に [token]・[shareToken]・[code] のページを 3 つ足すと番人が赤、消すと緑", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "レポートの referrer・source-file にトークンがあっても保存・ログされない",
+      "tests": [
+        { "name": "referrerとsourceFileのトークンは保存もログもしない", "evidence": "backend/src/test/java/com/mannschaft/app/cspreport/CspReportPrivacyTest.java" },
+        { "name": "アリシゼーション V1〜V20: referrer・source-file にも同じ URL を入れた実 HTTP で、平文は DB 全列・ログとも 0", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "実機: スクリプト入りの下書きにプレビューリンクを発行し、ログインなしで開くと csp_reports.document_uri が …/blog/preview/{token} になり、BE ログに平文が出ない。ほかのルートも確かめる",
+      "tests": [
+        { "name": "実機 R1〜R10・R8b（実ブラウザ chromium）", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "docs/security/03 §4.1 と CspReportService の Javadoc を本件の内容に改める",
+      "tests": [
+        { "name": "docs/security/03 §4.1 の改訂（#5721 の文書 commit）", "evidence": "docs/security/03_security_headers_and_csp.md" }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "既存データは migration を作らず、1736 の実機 DB の該当行を削除する。過去ログは対象外",
+      "tests": [
+        { "name": "1736 の実機 DB（残っていたボリューム）の該当 2 行を削除し 0 行を確認、ボリュームも削除", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 49680406476, "note": "実装PR #5857 head 5e198c56 の Backend — CI (PR Check) success（CspReportPrivacyHttpIT は shard 5 で SUCCESS。新しい 5 ルートの IT を含む）" },
+    { "runId": 49680406604, "note": "PR 軽量検査 success（gitleaks を含む）" },
+    { "runId": 49680406376, "note": "OpenAPI Drift Check success" },
+    { "runId": 49680406575, "note": "ER Diagram Drift Check success" },
+    { "runId": 49680406676, "note": "Task-List PR Gate (trigger) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5721", "note": "修正本体の検分は #5721。#5857 は試験コードのみの検証用 PR" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261212-1303-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261212-1303-real.md" }
+  },
+  "regressions": []
+}

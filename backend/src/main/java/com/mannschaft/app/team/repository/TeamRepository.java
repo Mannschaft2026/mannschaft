@@ -114,6 +114,29 @@ public interface TeamRepository
      */
     boolean existsBySlugAndDeletedAtIsNull(String slug);
 
+    /**
+     * 論理削除済み・PROVISIONEDを含めて slug の使用件数を数える（slug 永久予約の判定用）。
+     *
+     * <p>{@code @SQLRestriction} を回避するネイティブクエリ。DB の一意索引は論理削除行も含めて一意のため、
+     * 存在確認も論理削除済みを含めないと INSERT が一意制約違反（500）になる。
+     * 論理削除済みの slug は永久予約（再利用不可）。</p>
+     *
+     * @param slug チェック対象のスラッグ
+     * @return 使用件数（0 または 1）
+     */
+    @Query(value = "SELECT COUNT(*) FROM teams WHERE slug = :slug", nativeQuery = true)
+    long countBySlugIncludingDeleted(@Param("slug") String slug);
+
+    /**
+     * slug が論理削除済みを含めて使用中か。永久予約の判定に使う。
+     *
+     * @param slug チェック対象のスラッグ
+     * @return 使用中なら true
+     */
+    default boolean existsBySlugIncludingDeleted(String slug) {
+        return countBySlugIncludingDeleted(slug) > 0;
+    }
+
     List<TeamEntity> findByVisibility(TeamEntity.Visibility visibility);
 
     /**
@@ -359,6 +382,8 @@ public interface TeamRepository
                     SELECT ur.team_id AS team_id, ur.user_id AS user_id
                       FROM user_roles ur
                       WHERE ur.team_id IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM teams tv
+                                        WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
                     UNION
                     SELECT ms.scope_id AS team_id, ms.user_id AS user_id
                       FROM memberships ms
@@ -601,10 +626,14 @@ public interface TeamRepository
     /**
      * 1 チームの在籍実勢（{@link #recalculateMemberCounts} と同じ条件: user_roles ∪ 在籍中の memberships、
      * 生存している ACTIVE な利用者）を数える（1 本。CMP-261124-0159）。
+     * 非公開チーム（{@code MEMBERS_AND_ABOVE}）では user_roles だけの人（在籍を失った元管理者・GUEST）を数えない
+     * （CMP-261124-0159 PR-ALIC-BE。{@code ScopeMemberCountSql} と同じ定義）。
      */
     @Query(value = """
             SELECT COUNT(*) FROM (
                 SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND NOT EXISTS (SELECT 1 FROM teams tv
+                                  WHERE tv.id = ur.team_id AND tv.visibility = 'MEMBERS_AND_ABOVE')
                 UNION
                 SELECT ms.user_id AS user_id FROM memberships ms
                   WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
@@ -613,6 +642,28 @@ public interface TeamRepository
             WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
             """, nativeQuery = true)
     long countLiveMembers(@Param("teamId") Long teamId);
+
+    /**
+     * {@link #countLiveMembers} と同じ定義で、公開範囲を引数で明示して数える（1 本。CMP-261124-0159 PR-ALIC-BE）。
+     *
+     * <p>非公開化（{@code TeamVisibilityTransitionFacade}）は、チーム行の公開範囲を書き換える前に在籍数を確定する。
+     * チーム行の公開範囲を見る {@link #countLiveMembers} ではまだ変更前の公開範囲で数え、在籍の無い元管理者を
+     * {@code member_count} に含めてしまうため、遷移先の公開範囲をここで渡す。</p>
+     *
+     * @param visibility 数えるときの公開範囲（{@code TeamEntity.Visibility#name()}）
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM (
+                SELECT ur.user_id AS user_id FROM user_roles ur WHERE ur.team_id = :teamId
+                  AND :visibility <> 'MEMBERS_AND_ABOVE'
+                UNION
+                SELECT ms.user_id AS user_id FROM memberships ms
+                  WHERE ms.scope_type = 'TEAM' AND ms.scope_id = :teamId AND ms.left_at IS NULL
+            ) cand
+            JOIN users u ON u.id = cand.user_id
+            WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+            """, nativeQuery = true)
+    long countLiveMembersAs(@Param("teamId") Long teamId, @Param("visibility") String visibility);
 
     /** 在籍数を確定値で書き込む（{@link #lockForMemberCount} の下で {@link #countLiveMembers} の結果を入れる）。 */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

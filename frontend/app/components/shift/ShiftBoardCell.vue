@@ -37,6 +37,8 @@
         :removable="canAssign"
         :disabled="busy"
         :remove-label="$t('shift.board.removeAssignment', { name: assignment.displayName })"
+        :draggable="canAssign && !busy ? 'true' : undefined"
+        @dragstart="onDragStart($event, assignment.userId)"
         @remove="onRemove(assignment.userId)"
       />
     </div>
@@ -93,11 +95,14 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  drop: [userId: number]
+  /** fromSlotId: 割当済みchipを別の枠から移すときの移動元。メンバー一覧からの追加は null */
+  drop: [payload: { fromSlotId: number | null; userId: number }]
   removeUser: [userId: number]
   addUser: []
 }>()
 
+/** 割当済みchipのドラッグで移動元の枠IDを運ぶ dataTransfer の型 */
+const sourceSlotType = 'application/x-mannschaft-shift-slot-id'
 const isDragOver = ref(false)
 
 const isFull = computed(() => !props.masked && props.assignments.length >= props.requiredCount)
@@ -137,12 +142,33 @@ function onDragLeave(): void {
   isDragOver.value = false
 }
 
+function onDragStart(event: DragEvent, userId: number): void {
+  if (!props.canAssign || props.busy || !event.dataTransfer) return
+  event.dataTransfer.setData('text/plain', String(userId))
+  event.dataTransfer.setData(sourceSlotType, String(props.slotId))
+  event.dataTransfer.effectAllowed = 'move'
+}
+
+function parsePositiveId(value: string): number | null {
+  if (!/^[1-9][0-9]*$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : null
+}
+
 function onDrop(event: DragEvent): void {
   isDragOver.value = false
   if (!droppable.value) return
-  const userId = Number(event.dataTransfer?.getData('text/plain'))
-  if (!isNaN(userId) && userId > 0) {
-    emit('drop', userId)
+  const transfer = event.dataTransfer
+  if (!transfer) return
+  const userId = parsePositiveId(transfer.getData('text/plain'))
+  if (userId === null) return
+
+  let fromSlotId: number | null = null
+  if (Array.from(transfer.types).includes(sourceSlotType)) {
+    fromSlotId = parsePositiveId(transfer.getData(sourceSlotType))
+    // 不正な移動元をメンバー一覧からの追加に読み替えない。同じ枠への drop は何も書き込まない
+    if (fromSlotId === null || fromSlotId === props.slotId) return
   }
+  emit('drop', { fromSlotId, userId })
 }
 </script>

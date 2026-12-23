@@ -46,7 +46,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 退会猶予中・凍結・組織だけの ADMIN・在籍の無いロールだけの ADMIN）は 422 {@code CHART_022} で、カルテを保存しない。
  * null は「担当者なし」として通す。</p>
  *
- * <p>更新は担当者を<b>変えたときだけ</b>検証し、null への変更は常に許す（裁可 (b)）。</p>
+ * <p>更新は送られた担当者が null でなければ、<b>変えていなくても毎回</b>検証し、null（担当者なし）は常に許す
+ * （CMP-261207-0105 で裁可 (b) の「変えたときだけ」を改めた。総当たりは {@code ChartStaffMatrixIT}）。</p>
  *
  * <p>判定の順序: 作成は「管理権限（403）→ 顧客（422 CHART_015）→ 担当者（422 CHART_022）→ テンプレート（404）」、
  * 更新は「管理権限（403）→ カルテ（404）→ 担当者（422）」、コピーは「管理権限（403）→ 元カルテ（404）→
@@ -295,13 +296,26 @@ class ChartStaffMembershipIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC7: 更新で担当者を変えずに送れば、その担当者が今は脱退済みでも 200（回帰。裁可 (b)）")
-    void update_unchangedLeftStaff_200() throws Exception {
+    @DisplayName("AC7（CMP-261207-0105 で改訂）: 更新で担当者を変えずに送っても、その担当者が今は脱退済みなら 422 CHART_022 で行は変わらない")
+    void update_unchangedLeftStaff_422() throws Exception {
         Long chartId = persistChart(customer, leftAdmin);
         setAuth(admin);
         MvcResult result = mockMvc.perform(update(chartId, leftAdmin, true)).andReturn();
+        expectStaffNotInTeam(result, "変えずに送った脱退済みの担当者");
+        em.clear();
+        ChartRecordEntity after = chartRecordRepository.findById(chartId).orElseThrow();
+        assertThat(after.getStaffUserId()).isEqualTo(leftAdmin);
+        assertThat(after.getChiefComplaint()).isEqualTo("CHARTSTAFF 主訴");
+    }
+
+    @Test
+    @DisplayName("CMP-261207-0105: 更新で担当者を変えずに送り、その担当者が今も管理者として在籍していれば 200")
+    void update_unchangedValidStaff_200() throws Exception {
+        Long chartId = persistChart(customer, admin);
+        setAuth(admin);
+        MvcResult result = mockMvc.perform(update(chartId, admin, true)).andReturn();
         assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(200);
-        assertThat(staffOf(chartId)).isEqualTo(leftAdmin);
+        assertThat(staffOf(chartId)).isEqualTo(admin);
     }
 
     @Test
@@ -503,25 +517,25 @@ class ChartStaffMembershipIT extends AbstractMySqlIntegrationTest {
 
     private Long insertUser(String key) {
         String email = key + "@example.com";
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
-                                + "email, last_name, first_name, display_name, status, "
+                                + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                                 + "is_searchable, handle_searchable, contact_approval_required, "
                                 + "online_visibility, dm_receive_from, encryption_key_version, "
                                 + "locale, timezone, reporting_restricted, follow_list_visibility, "
                                 + "care_notification_enabled, offline_only, "
                                 + "created_at, updated_at) "
-                                + "VALUES (:email, 'CHARTSTAFF', 'テスト', 'CHARTSTAFF テスト', 'ACTIVE', "
+                                + "VALUES (:email, :emailLookup, 'CHARTSTAFF', 'テスト', 'CHARTSTAFF テスト', 'ACTIVE', "
                                 + "1, 1, 1, "
                                 + "'NOBODY', 'ANYONE', 1, "
                                 + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                                 + "1, 0, "
                                 + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {

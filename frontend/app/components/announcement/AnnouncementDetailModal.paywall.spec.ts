@@ -5,6 +5,12 @@ import DetailModal from './AnnouncementDetailModal.vue'
 import type { AnnouncementPreviewState } from '~/composables/useAnnouncementPreview'
 import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 /**
  * CMP-261205-0005: お知らせ本文プレビュー（ブログ型・掲示板型）が LOCKED のとき、モーダルに実物の PaywallLock を出す。
  * 項目名・金額・購入ボタン（subscribe へ遷移）／購入できない閲覧者には案内文とスコープのリンク。

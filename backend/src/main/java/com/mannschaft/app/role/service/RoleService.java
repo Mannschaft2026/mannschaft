@@ -106,6 +106,15 @@ public class RoleService {
     private static final Set<String> ADMIN_ROLE_NAMES = Set.of("ADMIN", "DEPUTY_ADMIN");
 
     /**
+     * ロール変更（{@link #changeRole}）の変更先として指定できるロール名（F01.2 03「ロール変更フロー」手順 3。
+     * CMP-261212-2146）。SYSTEM_ADMIN（スコープを持たないプラットフォームロール）や登録外の並行ロールを
+     * スコープ付きの user_roles 行にすると、有効ロールの算出がその名前と priority をそのまま採り、そのスコープで
+     * ADMIN 以上になるため、名前の完全一致で許可リストに限る。ADMIN への昇格は別途 ADMIN 限定ガードで絞る。
+     */
+    private static final Set<String> CHANGE_ROLE_TARGET_NAMES =
+            Set.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST");
+
+    /**
      * 指定スコープのロール割当を持つ利用者の ID を取得する。
      *
      * <p>非公開チームでは正式メンバー以上だけ（{@link UserRoleRepository#findUserIdsByScope} の CMP-261124-0159 PR-N の
@@ -360,8 +369,11 @@ public class RoleService {
         // 束1 権限昇格根治（Service 層二重防御）: 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを要求。
         requireActorAdmin(scopeId, scopeType, changedBy);
 
-        // 新ロール存在確認
+        // 新ロール存在確認＋変更先の許可リスト（CMP-261212-2146）。操作者の認可（上の requireActorAdmin）の後、
+        // 対象の状態を読む前・副作用の前に判定する。許可リスト外（SYSTEM_ADMIN・登録外ロール）は存在しない roleId と
+        // 同じ ROLE_001 に畳む（変更できないロールの存在を教えない）。
         RoleEntity requestedRole = roleRepository.findById(req.getRoleId())
+                .filter(role -> role.getName() != null && CHANGE_ROLE_TARGET_NAMES.contains(role.getName()))
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
         boolean requestedAdmin = "ADMIN".equals(requestedRole.getName());
         if (requestedAdmin) {
@@ -745,6 +757,27 @@ public class RoleService {
         LinkedHashSet<Long> ids = new LinkedHashSet<>(
                 userRoleRepository.findActiveAdminUserIdsByTeamId(teamId));
         ids.addAll(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(teamId, permissionName));
+        return new ArrayList<>(ids);
+    }
+
+    /**
+     * 指定組織の「ADMIN、または指定権限を持つ DEPUTY_ADMIN」のユーザー ID 一覧を返す
+     * （CMP-261207-0834。{@link #getAdminAndPermittedDeputyUserIdsByTeamId} の組織版）。
+     *
+     * <p>ブログの掲載申請の管理者宛通知（ADMIN ＋ {@code MANAGE_CONTENT} を持つ DEPUTY_ADMIN）の受信者解決用。
+     * {@link #getAdminUserIdsByOrganizationId} は名前に反して ADMIN と DEPUTY_ADMIN を権限で絞らずに返すため使えない。
+     * 所属中の ADMIN と、権限を持つ所属中の DEPUTY_ADMIN（判定は認可の門の組織経路と同一）を合わせる。
+     * 宛先は引数の組織の管理者だけで、配下チーム・他組織の管理者は含まれない。宛先の人数に依らず 2 クエリ。</p>
+     *
+     * @param organizationId 対象組織 ID
+     * @param permissionName 副管理者に要求する権限名（例: {@code "MANAGE_CONTENT"}）
+     * @return 重複のない受信者のユーザー ID 一覧
+     */
+    public List<Long> getAdminAndPermittedDeputyUserIdsByOrganizationId(Long organizationId, String permissionName) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(
+                userRoleRepository.findActiveAdminUserIdsByOrganizationId(organizationId));
+        ids.addAll(userRoleRepository.findDeputyAdminUserIdsByOrganizationIdAndPermission(organizationId,
+                permissionName));
         return new ArrayList<>(ids);
     }
 

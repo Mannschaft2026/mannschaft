@@ -85,6 +85,35 @@ describe('resolveReceiptManage（管理者判定の純関数）', () => {
 })
 
 describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] — RECEIPT_MANAGE（CMP-261208-1107）', (type) => {
+  it('検索条件を適用し、上限超過後も修正・解除できる', async () => {
+    setScope(type, 'ADMIN', [])
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    await wrapper.get('[name="recipient_name"]').setValue('架空')
+    await wrapper.get('[name="amount_min"]').setValue('0')
+    await wrapper.get('[name="is_voided"]').setValue('false')
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(1)
+    mocks.getReceipts.mockRejectedValueOnce({ data: { error: { code: 'RECEIPT_035' } } })
+    await wrapper.get('[data-testid="receipt-search"]').trigger('submit')
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenLastCalledWith(type === 'team' ? 'TEAM' : 'ORGANIZATION', 5, { page: 0, size: 20, recipient_name: '架空', amount_min: 0, is_voided: false })
+    expect(wrapper.find('[data-testid="receipt-search-limit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    await wrapper.get('[name="issued_from"]').setValue('2026-01-01')
+    await wrapper.get('[data-testid="receipt-search"]').trigger('submit')
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenLastCalledWith(type === 'team' ? 'TEAM' : 'ORGANIZATION', 5, { page: 0, size: 20, recipient_name: '架空', issued_from: '2026-01-01', amount_min: 0, is_voided: false })
+    expect(wrapper.text()).toContain('条件に一致する領収書はありません')
+    await wrapper.get('[name="recipient_name"]').setValue('未適用')
+    wrapper.findComponent({ name: 'DataTable' }).vm.$emit('page', { page: 1, rows: 20 })
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenLastCalledWith(type === 'team' ? 'TEAM' : 'ORGANIZATION', 5, { page: 1, size: 20, recipient_name: '架空', issued_from: '2026-01-01', amount_min: 0, is_voided: false })
+    await wrapper.findAll('[data-testid="receipt-search"] button')[1]!.trigger('click')
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenLastCalledWith(type === 'team' ? 'TEAM' : 'ORGANIZATION', 5, { page: 0, size: 20 })
+    wrapper.unmount()
+  })
+
   it('委譲なし DEPUTY_ADMIN には一覧 API を呼ばずに「権限がありません」だけを出す（案内先のリンクは置かない）', async () => {
     setScope(type, 'DEPUTY_ADMIN', ['MANAGE_SHIFTS'])
     const wrapper = await mountSuspended(Page)
@@ -216,5 +245,63 @@ describe.each(['team', 'organization'] as const)('pages/admin/receipts.vue [%s] 
     expect(wrapper.find('[data-testid="receipt-forbidden"]').exists()).toBe(false)
     teamFetch.mockRestore()
     orgFetch.mockRestore()
+  })
+})
+
+describe('pages/admin/receipts.vue — 取得失敗の再試行と権限確認の追い越し（PR #3605 5回目検分）', () => {
+  it('一覧 API が 403 で失敗しても再試行ボタンを出し、押すと権限確認から一覧を取り直す', async () => {
+    setScope('team', 'ADMIN', [])
+    mocks.getReceipts.mockReset()
+      .mockRejectedValueOnce(Object.assign(new Error('403'), { statusCode: 403 }))
+      .mockResolvedValue({ data: [], meta: { total: 0 } })
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(true)
+    const retry = wrapper.find('[data-testid="receipt-list-error-retry"]')
+    expect(retry.exists()).toBe(true)
+    await retry.trigger('click')
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+  })
+
+  it('A の権限確認中に B へ切り替え、B の一覧表示後に A の確認が終わっても B の一覧を取り直さない', async () => {
+    const scopeStore = useScopeStore()
+    scopeStore.current = { type: 'team', id: '5', name: 'スコープA' }
+    const member = { nickname1: null, iconUrl: null, role: 'ADMIN', memberCount: 3, template: 'DEFAULT' }
+    useTeamStore().myTeams = [
+      { ...member, id: 5, slug: 'scope-a', name: 'スコープA' },
+      { ...member, id: 6, slug: 'scope-b', name: 'スコープB' },
+    ]
+    useOrganizationStore().myOrganizations = []
+    let resolveA: (value: unknown) => void = () => {}
+    mocks.api.mockImplementation((url: string) => {
+      if (url === '/api/v1/teams/scope-a/me/permissions') {
+        return new Promise((resolve) => { resolveA = resolve })
+      }
+      if (url === '/api/v1/teams/scope-b/me/permissions') {
+        return Promise.resolve({ data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } })
+      }
+      return Promise.reject(new Error(`unexpected ${url}`))
+    })
+    const row = { id: 61, receiptNumber: 'R-0061', recipientName: 'B の受領者', amount: 1000, isVoided: false, issuedAt: null }
+    mocks.getReceipts.mockReset().mockResolvedValue({ data: [row], meta: { total: 1 } })
+    const wrapper = await mountSuspended(Page)
+    await flush()
+    expect(mocks.getReceipts).not.toHaveBeenCalled()
+
+    scopeStore.current = { type: 'team', id: '6', name: 'スコープB' }
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(1)
+    expect(mocks.getReceipts.mock.calls[0]?.[1]).toBe(6)
+    expect(wrapper.text()).toContain('B の受領者')
+
+    // A の確認が後から終わる。古い refresh は B の一覧を取り直さず、表示済みの行も消さない。
+    mocks.getReceipts.mockRejectedValue(Object.assign(new Error('500'), { statusCode: 500 }))
+    resolveA({ data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true } })
+    await flush()
+    expect(mocks.getReceipts).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="receipt-list-error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('B の受領者')
   })
 })

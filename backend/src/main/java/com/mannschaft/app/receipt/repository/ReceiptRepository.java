@@ -3,13 +3,17 @@ package com.mannschaft.app.receipt.repository;
 import com.mannschaft.app.receipt.ReceiptScopeType;
 import com.mannschaft.app.receipt.ReceiptSourceType;
 import com.mannschaft.app.receipt.entity.ReceiptEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +27,31 @@ public interface ReceiptRepository extends JpaRepository<ReceiptEntity, Long>, J
      */
     Page<ReceiptEntity> findByScopeTypeAndScopeIdOrderByIssuedAtDesc(
             ReceiptScopeType scopeType, Long scopeId, Pageable pageable);
+
+    String SEARCH_FILTER = " r.scopeType = :scopeType AND r.scopeId = :scopeId "
+            + "AND (:issuedFrom IS NULL OR r.issuedAt >= :issuedFrom) "
+            + "AND (:issuedTo IS NULL OR r.issuedAt <= :issuedTo) "
+            + "AND (:amountMin IS NULL OR r.amount >= :amountMin) "
+            + "AND (:amountMax IS NULL OR r.amount <= :amountMax) "
+            + "AND (:voided IS NULL OR (:voided = true AND r.voidedAt IS NOT NULL) "
+            + "OR (:voided = false AND r.voidedAt IS NULL))";
+
+    @Query("SELECT r.id FROM ReceiptEntity r WHERE " + SEARCH_FILTER + " ORDER BY r.issuedAt DESC, r.id DESC")
+    List<Long> findSearchCandidateIds(@Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("issuedFrom") LocalDateTime issuedFrom, @Param("issuedTo") LocalDateTime issuedTo,
+            @Param("amountMin") BigDecimal amountMin, @Param("amountMax") BigDecimal amountMax,
+            @Param("voided") Boolean voided, Pageable pageable);
+
+    @Query("SELECT r FROM ReceiptEntity r WHERE " + SEARCH_FILTER + " ORDER BY r.issuedAt DESC, r.id DESC")
+    Page<ReceiptEntity> findSearchPage(@Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId,
+            @Param("issuedFrom") LocalDateTime issuedFrom, @Param("issuedTo") LocalDateTime issuedTo,
+            @Param("amountMin") BigDecimal amountMin, @Param("amountMax") BigDecimal amountMax,
+            @Param("voided") Boolean voided, Pageable pageable);
+
+    @Query("SELECT r FROM ReceiptEntity r WHERE r.scopeType = :scopeType AND r.scopeId = :scopeId "
+            + "AND r.id IN :ids ORDER BY r.issuedAt DESC, r.id DESC")
+    List<ReceiptEntity> findSearchCandidates(@Param("scopeType") ReceiptScopeType scopeType,
+            @Param("scopeId") Long scopeId, @Param("ids") List<Long> ids);
 
     /**
      * 受領者ユーザー ID で領収書を発行日降順で取得する。
@@ -45,6 +74,16 @@ public interface ReceiptRepository extends JpaRepository<ReceiptEntity, Long>, J
      * ID とスコープで検索する。
      */
     Optional<ReceiptEntity> findByIdAndScopeTypeAndScopeId(Long id, ReceiptScopeType scopeType, Long scopeId);
+
+    /**
+     * ID とスコープで排他ロック付きで取得する（承認の状態確認と採番を原子的にするため。F08.4 §承認時採番）。
+     * 同じ下書きへの並行承認は、先に取った側がコミットするまでここで待ち、後続は確定後の状態（ISSUED）を読む。
+     * ロック順は「領収書行 → 発行者設定行」で固定する（発行者設定を先に取って既存の領収書行を更新する経路は無い）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM ReceiptEntity r WHERE r.id = :id AND r.scopeType = :scopeType AND r.scopeId = :scopeId")
+    Optional<ReceiptEntity> findByIdAndScopeTypeAndScopeIdForUpdate(
+            @Param("id") Long id, @Param("scopeType") ReceiptScopeType scopeType, @Param("scopeId") Long scopeId);
 
     /**
      * 受領者ユーザー ID と領収書 ID で検索する（マイページ用）。

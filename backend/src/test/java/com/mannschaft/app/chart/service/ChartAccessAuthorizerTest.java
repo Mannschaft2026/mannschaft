@@ -143,4 +143,12 @@ class ChartAccessAuthorizerTest {
         assertThatCode(() -> authorizer.requireStaffInTeam(null, TEAM_ID)).doesNotThrowAnyException();
         verify(scopeContentAccessGate, never()).isActiveTeamStaff(any(), any());
     }
+
+    @Test
+    @DisplayName("担当者候補は門の listActiveTeamStaffIds（isActiveTeamStaff を共有）の結果をそのまま返す（CMP-261207-0105）")
+    void 担当者候補_門へ委譲() {
+        given(scopeContentAccessGate.listActiveTeamStaffIds(TEAM_ID)).willReturn(java.util.List.of(5L, 9L));
+        assertThat(authorizer.listStaffCandidateIds(TEAM_ID)).containsExactly(5L, 9L);
+        verify(scopeContentAccessGate).listActiveTeamStaffIds(TEAM_ID);
+    }
 }

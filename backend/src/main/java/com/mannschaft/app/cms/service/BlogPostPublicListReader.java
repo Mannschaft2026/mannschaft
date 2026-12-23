@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  *       ページ送りは除外後の並びで行う（件数・ページ数から存在が分からないようにする）。</li>
  *   <li>課金判定ができない（判定結果に記事が無い・例外）記事も除く（fail-closed）。</li>
  *   <li>{@code titleHidden=false} で未課金（ロック中）の記事は従来どおり一覧に出す（公開詳細もタイトルは返す）。</li>
- *   <li>SYSTEM_ADMIN は公開詳細と同じく有料ゲートを迂回する（呼び出し側が {@code bypassPaywall} で渡す）。</li>
+ *   <li>運営アカウント（SYSTEM_ADMIN）も一般の閲覧者と同じく課金結果に従う（迂回しない。戦役 Z-A PR4・docs/security/03 §3.6）。</li>
  * </ul>
  *
  * <p><b>走査の費用を抑える早期判定</b>: 未ログインでも叩ける API なので、まずスコープ（チーム／組織）に
@@ -77,29 +77,27 @@ public final class BlogPostPublicListReader {
      *
      * @param teamId        チーム ID（公開状態の確認は呼び出し側で済んでいること）
      * @param viewerUserId  閲覧者 ID（未ログインは null）
-     * @param bypassPaywall 有料ゲートを迂回するか（SYSTEM_ADMIN のみ true）
      * @param pageable      ページ指定
      * @return 除外後のページ（件数も除外後）
      */
-    public Page<BlogPostEntity> findPublicPostsByTeam(Long teamId, Long viewerUserId, boolean bypassPaywall,
-                                                      Pageable pageable) {
+    public Page<BlogPostEntity> findPublicPostsByTeam(Long teamId, Long viewerUserId, Pageable pageable) {
         return read(request -> postRepository.findPublicPostsByTeamId(teamId, request),
                 request -> postRepository.scanPublicPostsByTeamId(teamId, request),
                 () -> paymentGateService.hasHidingGateInScope(ContentGateType.POST, teamId, null),
-                viewerUserId, bypassPaywall, pageable);
+                viewerUserId, pageable);
     }
 
     /**
      * 組織の公開記事一覧を、titleHidden の有料ゲートを通して返す。
      *
-     * @see #findPublicPostsByTeam(Long, Long, boolean, Pageable)
+     * @see #findPublicPostsByTeam(Long, Long, Pageable)
      */
     public Page<BlogPostEntity> findPublicPostsByOrganization(Long organizationId, Long viewerUserId,
-                                                              boolean bypassPaywall, Pageable pageable) {
+                                                              Pageable pageable) {
         return read(request -> postRepository.findPublicPostsByOrganizationId(organizationId, request),
                 request -> postRepository.scanPublicPostsByOrganizationId(organizationId, request),
                 () -> paymentGateService.hasHidingGateInScope(ContentGateType.POST, null, organizationId),
-                viewerUserId, bypassPaywall, pageable);
+                viewerUserId, pageable);
     }
 
     /**
@@ -110,8 +108,8 @@ public final class BlogPostPublicListReader {
     private Page<BlogPostEntity> read(Function<Pageable, Page<BlogPostEntity>> pageSource,
                                       Function<Pageable, Slice<BlogPostEntity>> scanSource,
                                       BooleanSupplier hidingProbe, Long viewerUserId,
-                                      boolean bypassPaywall, Pageable pageable) {
-        if (bypassPaywall || !mayHide(hidingProbe)) {
+                                      Pageable pageable) {
+        if (!mayHide(hidingProbe)) {
             return pageSource.apply(pageable);
         }
         int scanSize = Math.max(SCAN_SIZE, pageable.getPageSize());

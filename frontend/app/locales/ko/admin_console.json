@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "접근할 수 없습니다",
-      "accessDeniedBody": "관리자 권한이 필요합니다"
+      "accessDeniedBody": "관리자 권한이 필요합니다",
+      "scopeSwitchFailedTitle": "범위를 전환할 수 없습니다",
+      "scopeSwitchFailedBody": "소속 정보를 가져오지 못해 화면과 입력 중인 내용은 그대로 유지했습니다. 잠시 후 다시 시도해 주세요"
     },
     "error": {
       "fetchFailedTitle": "권한 정보를 가져오지 못했습니다",
@@ -128,7 +130,23 @@
       }
     },
     "settingsHub": {
-      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다."
+      "readOnly": "조회 전용입니다. 관리자만 라벨을 수정할 수 있습니다.",
+      "empty": "표시할 수 있는 관리 메뉴가 없습니다.",
+      "groups": {
+        "operations": "운영·설정",
+        "communication": "연락·공개",
+        "members": "멤버",
+        "money": "금전",
+        "facility": "시설"
+      },
+      "scopeIdUnresolved": {
+        "title": "관리 메뉴 일부를 표시할 수 없습니다",
+        "message": "소속 정보에서 이 팀 또는 조직의 번호를 확인할 수 없어 관리 화면 링크를 표시하지 않았습니다. 잠시 후 다시 시도해 주세요."
+      },
+      "modulesLoadError": {
+        "title": "관리 메뉴의 일부를 표시할 수 없습니다",
+        "message": "기능의 활성화 상태를 가져오지 못해 기능에 따른 설정 링크를 표시할 수 없습니다. 다시 시도해 주세요."
+      }
     },
     "permissionGroups": {
       "title": "권한 그룹 관리",
@@ -164,6 +182,16 @@
       "userId": "사용자 ID"
     },
     "personReports": {
+    "destination": "신고 대상",
+    "platform": "운영팀",
+    "loading": "불러오는 중",
+    "retry": "다시 시도",
+    "rateLimited": "신고 한도에 도달했습니다. 나중에 다시 시도하세요.",
+    "rateLimitedSeconds": "신고 한도에 도달했습니다. 약 {seconds}초 후 다시 시도하세요.",
+    "conflict": "다른 관리자가 신고를 변경했습니다. 다시 불러오세요.",
+    "contentTab": "콘텐츠 신고",
+    "personTab": "사람 신고",
+
       "title": "사람 신고",
       "description": "신고 검토 및 처리",
       "report": "신고하기",
@@ -206,6 +234,12 @@
         "RESOLVED": "처리 완료",
         "DISMISSED": "기각",
         "WITHDRAWN": "탈퇴로 종료"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "관리 메뉴의 일부를 표시할 수 없습니다",
+        "message": "소속 정보를 가져오지 못해 관리 화면 링크를 표시할 수 없습니다. 다시 시도해 주세요."
       }
     }
   },

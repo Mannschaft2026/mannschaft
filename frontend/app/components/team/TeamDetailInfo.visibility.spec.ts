@@ -12,9 +12,15 @@ import zh from '~/locales/zh/common.json'
 import ko from '~/locales/ko/common.json'
 import es from '~/locales/es/common.json'
 import de from '~/locales/de/common.json'
+import jaTeam from '~/locales/ja/team_sidebar.json'
+import enTeam from '~/locales/en/team_sidebar.json'
+import zhTeam from '~/locales/zh/team_sidebar.json'
+import koTeam from '~/locales/ko/team_sidebar.json'
+import esTeam from '~/locales/es/team_sidebar.json'
+import deTeam from '~/locales/de/team_sidebar.json'
 
 // CMP-261124-0159 AC-0159-60 / 60b / 60c: 公開範囲の変更（事前問い合わせ → 確認 → PATCH）。
-const messages = { ja, en, zh, ko, es, de }
+const messages = { ja: { ...ja, ...jaTeam }, en: { ...en, ...enTeam }, zh: { ...zh, ...zhTeam }, ko: { ...ko, ...koTeam }, es: { ...es, ...esTeam }, de: { ...de, ...deTeam } }
 // createI18n は messages の値を書き換える（AST 化）ため、期待文言は t() / 生 JSON の複製で取る。
 // vite の i18n 変換で import した JSON は AST 化されているため、生 JSON はファイルから読む。
 const load = (l: string): Record<string, unknown> => JSON.parse(readFileSync(resolve('app/locales', l, 'common.json'), 'utf-8'))
@@ -31,6 +37,11 @@ vi.mock('~/composables/useTeamApi', () => ({ useTeamApi: () => ({ getVisibilityC
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: mocks.success, error: mocks.error }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: mocks.handleApiError }) }))
 vi.mock('~/composables/useMatchingApi', () => ({ useMatchingApi: () => ({ getPrefectures: vi.fn().mockResolvedValue({ data: [] }), getCities: vi.fn() }) }))
+// CMP-261010-1127: 基本情報がサポーター受け入れのスイッチのためにゲート（useExtendedScopeOpen）を読む。この spec の対象外なので閉鎖で固定する
+vi.mock('~/composables/useRouteAvailability', async () => {
+  const { computed } = await import('vue')
+  return { useExtendedScopeOpen: () => computed(() => false) }
+})
 vi.stubGlobal('useTeamApi', () => ({ getVisibilityChangePreview: mocks.preview, updateTeam: mocks.updateTeam }))
 vi.stubGlobal('useNotification', () => ({ success: mocks.success, error: mocks.error }))
 vi.stubGlobal('useErrorHandler', () => ({ handleApiError: mocks.handleApiError }))
@@ -61,7 +72,7 @@ async function mountInfo(over: Record<string, unknown> = {}, locale: keyof typeo
       teamId: 'team-a', name: 'A', nameKana: null, nickname1: null, nickname2: null, template: 'CLUB', templateLabel: 'Club',
       prefecture: null, city: null, prefectureCode: null, cityCode: null, visibility: 'PUBLIC', visibilityLabel: 'Public',
       memberCount: 1, teamFriendCount: 0, supporterCount: 0, supporterEnabled: true, description: null, isAdmin: true,
-      canEditVisibility: true, mapEmbedUrl: null, timezone: 'Asia/Tokyo', ...over,
+      canEditVisibility: true, mapEmbedUrl: null, timezone: 'Asia/Tokyo', version: 7, reloadDetail: async () => 'ok' as const, ...over,
     },
     global: {
       plugins: [createI18n({ legacy: false, locale, messages })],
@@ -123,6 +134,18 @@ describe('公開範囲の変更 UI（AC-0159-60）', () => {
     await flushPromises()
     expect(mocks.updateTeam).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="team-visibility-confirm-dialog"]').exists()).toBe(false)
+  })
+
+  it('確認ダイアログで「やめる」を押すと、選択欄も確定済みの値に戻る（ALIC-5）', async () => {
+    mocks.preview.mockResolvedValue(previewOf())
+    const wrapper = await mountInfo()
+    await choose(wrapper, 'MEMBERS_AND_ABOVE')
+    await wrapper.find('[data-testid="team-visibility-save"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="team-visibility-confirm-cancel"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-testid="team-visibility-select"]').element as HTMLSelectElement).value).toBe('PUBLIC')
+    expect(wrapper.find('[data-testid="team-visibility-save"]').attributes('disabled')).toBeDefined()
   })
 
   it('了承すると confirmSupporterRemoval と事前問い合わせの version で PATCH し、応答を親へ渡し実数のトーストを出す', async () => {
@@ -252,5 +275,22 @@ describe('409 の分岐（AC-0159-60c）', () => {
     await flushPromises()
     expect(mocks.error).toHaveBeenCalledWith(t('team_visibility.confirmRequired'))
     expect(wrapper.emitted('reload-requested')).toBeUndefined()
+  })
+})
+
+
+describe('チーム詳細の翻訳', () => {
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'] as const)('%s で固定文言と人数を表示し、保存値を保持する', async (locale) => {
+    const wrapper = await mountInfo({ name: '日本語の団体名', description: '自由記述', memberCount: 1, teamFriendCount: 2, supporterCount: 0 }, locale)
+    const text = wrapper.text()
+    const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, messages })
+    expect(text).toContain(i18n.global.t('teamDetail.name'))
+    expect(text).toContain(i18n.global.t('teamDetail.unset'))
+    expect(text).toContain(i18n.global.t('teamDetail.peopleCount', { count: 1 }, 1))
+    expect(text).toContain(i18n.global.t('teamDetail.peopleCount', { count: 0 }, 0))
+    expect(text).toContain(i18n.global.t('teamDetail.teamsCount', { count: 2 }, 2))
+    expect(text).toContain('日本語の団体名')
+    expect(text).toContain('自由記述')
+    expect(text).not.toContain('teamDetail.')
   })
 })

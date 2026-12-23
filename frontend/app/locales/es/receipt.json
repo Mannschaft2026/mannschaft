@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Borrador",
-        "ISSUED": "Emitido"
+        "ISSUED": "Emitido",
+        "VOIDED": "Anulado"
       },
       "action": {
         "approve": "Aprobar",
@@ -76,6 +77,7 @@
         "approveFailed": "No se pudo aprobar",
         "voided": "Anulado",
         "voidFailed": "No se pudo anular",
+        "voidTargetGone": "El recibo que iba a anular ya no está en la lista actual, por lo que se cerró el diálogo. Vuelva a seleccionarlo en la lista.",
         "reissued": "Reemitido",
         "reissueFailed": "No se pudo reemitir",
         "pdfDownloaded": "Se ha iniciado el guardado del PDF",
@@ -96,6 +98,21 @@
       },
       "forbidden": {
         "title": "No tienes permiso"
+      },
+      "search": {
+        "recipient_name": "Destinatario",
+        "issued_from": "Emitido desde",
+        "issued_to": "Emitido hasta",
+        "amount_min": "Importe mínimo",
+        "amount_max": "Importe máximo",
+        "is_voided": "Estado de anulación",
+        "all": "Todos",
+        "active": "Vigente",
+        "voided": "Anulado",
+        "submit": "Buscar",
+        "clear": "Borrar filtros",
+        "empty": "No hay recibos que coincidan con los filtros.",
+        "limit": "Hay demasiados candidatos. Acota la fecha o el importe y vuelve a buscar."
       }
     },
     "settings": {

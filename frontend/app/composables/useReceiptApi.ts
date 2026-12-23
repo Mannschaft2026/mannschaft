@@ -1,5 +1,6 @@
 import type {
   ReceiptResponse,
+  ReceiptSummary,
   ReceiptIssuerSettings,
   ReceiptPreset,
   MyReceiptResponse,
@@ -17,6 +18,12 @@ export type ReceiptScopeType = 'TEAM' | 'ORGANIZATION'
 export interface ReceiptListParams {
   page?: number
   size?: number
+  recipient_name?: string
+  issued_from?: string
+  issued_to?: string
+  amount_min?: number
+  amount_max?: number
+  is_voided?: boolean
 }
 
 /** BE PagedResponse の meta 部。 */
@@ -29,7 +36,7 @@ export interface ReceiptPageMeta {
 
 /** BE PagedResponse の実体（data + meta）。 */
 export interface PagedReceiptResponse {
-  data: ReceiptResponse[]
+  data: ReceiptSummary[]
   meta: ReceiptPageMeta
 }
 

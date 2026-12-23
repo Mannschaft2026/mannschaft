@@ -65,5 +65,22 @@
       "signage": "Señalización digital",
       "blogSettings": "Configuración del blog"
     }
+  },
+  "teamDetail": {
+    "name": "Nombre del equipo",
+    "nameKana": "Nombre del equipo (kana)",
+    "nickname1": "Apodo 1",
+    "nickname2": "Apodo 2",
+    "genre": "Categoría",
+    "location": "Ubicación",
+    "unset": "Sin establecer",
+    "visibility": "Visibilidad",
+    "memberCount": "Miembros",
+    "supporterFeature": "Función de seguidores",
+    "enabled": "Activada",
+    "disabled": "Desactivada",
+    "description": "Descripción",
+    "peopleCount": "ninguna persona | {count} persona | {count} personas",
+    "teamsCount": "ningún equipo | {count} equipo | {count} equipos"
   }
 }

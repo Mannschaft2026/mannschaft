@@ -7,6 +7,8 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * カルテの管理経路の認可（CMP-261205-2113）。
  *
@@ -62,8 +64,10 @@ public class ChartAccessAuthorizer {
      * 満たさなければ 422（CHART_022）。存在しない利用者・他チーム・脱退・SUPPORTER・MEMBER・GUEST・
      * ACTIVE でない利用者も同じ 422 にし、利用者の有無や理由を漏らさない。
      *
-     * <p>null は「担当者なし」として照会せずに通す。作成・コピーでは顧客の検証の後、更新では担当者を変えたときだけ、
-     * いずれも {@link #requireManage} の後・保存の前に呼ぶ。</p>
+     * <p>null は「担当者なし」として照会せずに通す。作成・コピーでは顧客の検証の後、更新では送られた担当者が null でなければ
+     * 変えていなくても毎回（CMP-261207-0105）、いずれも {@link #requireManage} の後・保存の前に呼ぶ。</p>
+     *
+     * <p>判定から保存までの間に担当者の在籍・ロールが変わる競合（TOCTOU）は扱わない（設計書 F07.4「担当者（staff_user_id）の条件」）。</p>
      *
      * @param staffUserId 担当者の利用者 ID（null 可）
      * @param teamId      経路のチーム ID
@@ -75,5 +79,19 @@ public class ChartAccessAuthorizer {
         if (!scopeContentAccessGate.isActiveTeamStaff(staffUserId, teamId)) {
             throw new BusinessException(ChartErrorCode.STAFF_NOT_IN_TEAM);
         }
+    }
+
+    /**
+     * カルテの担当者候補（{@link #requireStaffInTeam} を通る利用者）の ID 一覧（昇順。CMP-261207-0105）。
+     *
+     * <p>判定は {@link ScopeContentAccessGate#listActiveTeamStaffIds} に委ね、{@link #requireStaffInTeam} と同じ
+     * {@link ScopeContentAccessGate#isActiveTeamStaff} を共有する（候補に出る ⇔ 作成・更新・コピーが通る）。
+     * 呼び出し側は先に {@link #requireManage} を呼ぶこと。</p>
+     *
+     * @param teamId 経路のチーム ID
+     * @return 担当者になれる利用者 ID
+     */
+    public List<Long> listStaffCandidateIds(Long teamId) {
+        return scopeContentAccessGate.listActiveTeamStaffIds(teamId);
     }
 }

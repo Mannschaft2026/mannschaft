@@ -705,6 +705,22 @@ class PermissionGroupServiceTest {
     }
 
     @Test
+    @DisplayName("MANAGE_VOTESを含むグループの作成は対象スコープADMIN専用")
+    void createManageVotesGroupRejectsDeputyBeforeSaving() {
+        // PERM_ID_1 は MANAGE_VOTES の想定。CMP-261211-1354 以降、作成は含む権限名を見ずにスコープ ADMIN 専用で判定する
+        // （権限の読み込みより前に拒否するため、権限カタログの stub は置かない）
+        PermissionGroupRequest request = new PermissionGroupRequest("投票担当", "DEPUTY_ADMIN", List.of(PERM_ID_1));
+        doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(accessControlService)
+                .checkScopeAdminOnly(USER_ID, SCOPE_ID, "TEAM");
+
+        assertThatThrownBy(() -> permissionGroupService.createPermissionGroup(SCOPE_ID, "TEAM", request, USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+        verify(permissionGroupRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("CMP-261211-1354: 更新（既存の権限を外す・改名を含む）は権限名を問わずスコープ ADMIN 専用、拒否時は保存しない")
     void updatePermissionGroup_requiresScopeAdminOnly() {
         PermissionGroupEntity group = createGroupEntity(GROUP_ID, "paid");

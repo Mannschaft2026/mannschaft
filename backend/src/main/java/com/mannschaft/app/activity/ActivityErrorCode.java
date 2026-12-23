@@ -76,7 +76,19 @@ public enum ActivityErrorCode implements ErrorCode {
     STATS_DATE_RANGE_INVERTED("ACTIVITY_024", "終了日は開始日以降の日付にしてください", Severity.WARN),
 
     /** 活動統計の期間が上限（3 年）を超える（400。CMP-261124-0159 F06.4 §15） */
-    STATS_DATE_RANGE_TOO_LONG("ACTIVITY_025", "集計期間は 3 年以内で指定してください", Severity.WARN);
+    STATS_DATE_RANGE_TOO_LONG("ACTIVITY_025", "集計期間は 3 年以内で指定してください", Severity.WARN),
+
+    /**
+     * 添付できないファイル（403。F06.4 §添付ファイルの検証）。記録と別スコープ（別チーム・種別違い・PERSONAL）、
+     * 不在、または操作者が閲覧できないファイル。不在と他スコープを同じコードに畳み、他スコープのファイルの存在を漏らさない。
+     */
+    ATTACHMENT_NOT_ALLOWED("ACTIVITY_026", "このファイルは活動記録に添付できません", Severity.WARN),
+
+    /** 記録の添付（{@code attachments.file_ids} の先頭 10 件）に含まれないファイル（404。CMP-261201-2347 A4-5） */
+    ATTACHMENT_NOT_FOUND("ACTIVITY_027", "活動記録の添付ファイルが見つかりません", Severity.WARN),
+
+    /** 添付ファイル ID の重複（400。CMP-261201-2347 A4-5） */
+    ATTACHMENT_DUPLICATED("ACTIVITY_028", "同じファイルが重複して指定されています", Severity.WARN);
 
     private final String code;
     private final String message;

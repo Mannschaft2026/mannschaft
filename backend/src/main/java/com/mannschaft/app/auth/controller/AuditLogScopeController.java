@@ -46,6 +46,10 @@ public class AuditLogScopeController {
     @Operation(summary = "チーム監査ログ一覧（チームADMIN）")
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
             reason = "チームの監査証跡をGate状態にかかわらず確認可能にするため")
+    // CMP-261124-0159 PR-Z4: 管理者・権限の判定は user_roles だけを見るため、非公開チームでは在籍を失ってロールだけが残った元管理者を
+    // 部外者と同一の 403 にする（isScopeAdminWithinContentCap。SYSTEM_ADMIN は従来の判定どおりで新たな短絡は足さない）。
+    // 構築子の署名が凍結されている Service に門を足さずに上限を AND する
+    @org.springframework.security.access.prepost.PreAuthorize("@accessGuard.isScopeAdminWithinContentCap(authentication, #teamId, 'TEAM')")
     @GetMapping("/api/v1/teams/{teamId}/audit-logs")
     public CursorPagedResponse<AuditLogResponse> getTeamAuditLogs(
             @PathVariable Long teamId,

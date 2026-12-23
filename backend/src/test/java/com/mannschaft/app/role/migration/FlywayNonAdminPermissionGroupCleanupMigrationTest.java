@@ -45,10 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FlywayNonAdminPermissionGroupCleanupMigrationTest {
 
     /**
-     * 本 CMP の削除 migration（V301）の直前の最新 migration（main の V300）。削除 migration は main の最大 major + 1 で採番する
+     * 本 CMP の削除 migration（V308）の直前の最新 migration（main の V307）。削除 migration は main の最大 major + 1 で採番する
      * （backend/.claudecode.md §18）。この版まで当ててからデータを入れ、最新まで当てて削除を確かめる。
      */
-    private static final String BEFORE_CLEANUP = "300.20261215050000";
+    private static final String BEFORE_CLEANUP = "307.20261217184932";
 
     private static final long TEAM = 990_001L;
     private static final long OTHER_TEAM = 990_002L;

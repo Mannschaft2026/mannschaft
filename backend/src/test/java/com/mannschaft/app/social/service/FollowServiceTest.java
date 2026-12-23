@@ -2,7 +2,9 @@ package com.mannschaft.app.social.service;
 
 import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.judged;
 import static com.mannschaft.app.role.service.PlatformAccountJudgedFixture.general;
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.user.service.UserBlockQueryService;
 import com.mannschaft.app.social.FollowerType;
 import com.mannschaft.app.social.SocialErrorCode;
 import com.mannschaft.app.social.SocialMapper;
@@ -20,12 +22,14 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -47,6 +51,12 @@ class FollowServiceTest {
 
     @org.mockito.Mock
     private com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
+
+    @Mock
+    private UserRowLockService userRowLockService;
+
+    @Mock
+    private UserBlockQueryService userBlockQueryService;
 
     @InjectMocks
     private FollowService followService;
@@ -71,6 +81,7 @@ class FollowServiceTest {
                     .followedType(FollowerType.USER).followedId(FOLLOWED_ID).build();
             FollowResponse expected = new FollowResponse(1L, "USER", USER_ID, "USER", FOLLOWED_ID, LocalDateTime.now());
 
+            givenBothActive();
             given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.USER, USER_ID, FollowerType.USER, FOLLOWED_ID)).willReturn(false);
             given(followRepository.save(any(FollowEntity.class))).willReturn(saved);
@@ -98,6 +109,7 @@ class FollowServiceTest {
         @DisplayName("異常系: 既にフォロー済みの場合はエラー")
         void 既にフォロー済みの場合はエラー() {
             // given
+            givenBothActive();
             given(followRepository.existsByFollowerTypeAndFollowerIdAndFollowedTypeAndFollowedId(
                     FollowerType.USER, USER_ID, FollowerType.USER, FOLLOWED_ID)).willReturn(true);
 
@@ -106,6 +118,53 @@ class FollowServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SocialErrorCode.FOLLOW_ALREADY_EXISTS));
+        }
+
+        @Test
+        @DisplayName("CMP-261008-1704: 相手が有効でない（lockAll が ACTIVE 以外）なら 404 でフォロー行を作らない")
+        void 有効でない相手は404() {
+            given(userRowLockService.lockAll(USER_ID, FOLLOWED_ID)).willReturn(Map.of(
+                    USER_ID, UserRowLockService.UserState.ACTIVE,
+                    FOLLOWED_ID, UserRowLockService.UserState.INELIGIBLE_EXISTING));
+
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow("USER", FOLLOWED_ID, USER_ID)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SocialErrorCode.FOLLOW_USER_NOT_FOUND));
+            verify(followRepository, never()).save(any(FollowEntity.class));
+        }
+
+        @Test
+        @DisplayName("CMP-261008-1704: 自分がブロックしている相手は 403、相手にブロックされている場合は不存在と同じ 404")
+        void ブロック関係() {
+            givenBothActive();
+            given(userBlockQueryService.isBlocking(USER_ID, FOLLOWED_ID)).willReturn(true);
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow("USER", FOLLOWED_ID, USER_ID)))
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SocialErrorCode.FOLLOW_BLOCKED_BY_SELF));
+
+            given(userBlockQueryService.isBlocking(USER_ID, FOLLOWED_ID)).willReturn(false);
+            given(userBlockQueryService.isBlocking(FOLLOWED_ID, USER_ID)).willReturn(true);
+            assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow("USER", FOLLOWED_ID, USER_ID)))
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SocialErrorCode.FOLLOW_USER_NOT_FOUND));
+            verify(followRepository, never()).save(any(FollowEntity.class));
+        }
+
+        @Test
+        @DisplayName("CMP-261008-1704 AC-45: USER・TEAM 以外のフォロー対象種別は 400（UNSUPPORTED_FOLLOW_TYPE）")
+        void 未対応の種別は400() {
+            for (String type : List.of("ORGANIZATION", "SOCIAL_PROFILE", "NO_SUCH_TYPE")) {
+                assertThatThrownBy(() -> judged(general(USER_ID), () -> followService.follow(type, FOLLOWED_ID, USER_ID)))
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                                .isEqualTo(SocialErrorCode.UNSUPPORTED_FOLLOW_TYPE));
+            }
+        }
+
+        private void givenBothActive() {
+            given(userRowLockService.lockAll(USER_ID, FOLLOWED_ID)).willReturn(Map.of(
+                    USER_ID, UserRowLockService.UserState.ACTIVE,
+                    FOLLOWED_ID, UserRowLockService.UserState.ACTIVE));
         }
     }
 

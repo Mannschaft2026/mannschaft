@@ -121,8 +121,7 @@ public class TournamentService {
     public Page<TournamentResponse> listTournaments(Long orgId, String status, Pageable pageable,
                                                     Long viewerUserId) {
         boolean orgManager = viewerUserId != null
-                && (accessControlService.isSystemAdmin(viewerUserId)
-                    || accessControlService.isAdminOrAbove(viewerUserId, orgId, "ORGANIZATION"));
+                && accessControlService.isAdminOrAbove(viewerUserId, orgId, "ORGANIZATION");
         if (orgManager) {
             Page<TournamentEntity> page = status != null
                     ? tournamentRepository.findByOrganizationIdAndStatusOrderByCreatedAtDesc(
@@ -147,7 +146,8 @@ public class TournamentService {
         // visibilityNames は非空（IN () の不正 SQL は起きない）。
 
         Page<TournamentEntity> page = tournamentRepository.findVisibleByOrganizationId(
-                orgId, status, visibilityNames, viewerUserId, snapshot.isSystemAdmin(), pageable);
+                orgId, status, visibilityNames, viewerUserId,
+                snapshot.isMemberOf(scope), snapshot.hasRoleOrAbove(scope, "DEPUTY_ADMIN"), pageable);
 
         List<TournamentEntity> content = page.getContent();
         if (content.isEmpty()) {

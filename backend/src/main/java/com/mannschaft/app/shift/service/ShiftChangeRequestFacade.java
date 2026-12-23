@@ -183,9 +183,10 @@ public class ShiftChangeRequestFacade {
             if (!manageGate.belongsToTeam(userId, scope.teamId())) {
                 throw new BusinessException(ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
             }
-            if (manageGate.canAccessContent(userId, scope.teamId())) {
-                // CMP-260905-1630: 親シフト表が未公開なら、閲覧権限の無い在籍者（一般メンバー）には不在と同じ 404。
-                // SUPPORTER は状態に依らず SHIFT_019。在籍の無い所属者（user_roles のみの管理者）は従来どおり SHIFT_019。
+            // CMP-260905-1630: 親シフト表が未公開なら、閲覧権限の無い在籍者（一般メンバー）には不在と同じ 404。
+            // SUPPORTER は状態に依らず SHIFT_019。在籍の無い所属者（user_roles のみの管理者）は従来どおり SHIFT_019。
+            // 公開側では秘匿しないので在籍の読み直し（canAccessContent）をせず、追加の認可読取を未公開経路に限る。
+            if (scope.isHidden() && manageGate.canAccessContent(userId, scope.teamId())) {
                 manageGate.concealHiddenFromNonViewer(userId, scope, ShiftErrorCode.CHANGE_REQUEST_NOT_FOUND);
             }
             throw new BusinessException(ShiftErrorCode.ACCESS_DENIED);

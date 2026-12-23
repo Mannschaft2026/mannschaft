@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260929-1517",
+  "scope": "app",
+  "implementation": {
+    "pr": 4339,
+    "sha": "8c7a8647200faa1815f58460a407bd7654fa4574"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "投稿詳細・投票・みたよ・ブックマークの全入口で、本人以外（同スコープの他メンバー・非メンバー）には DRAFT/SCHEDULED/HIDDEN の投稿が不在時と同じ POST_NOT_FOUND 相当になり、本人は既存スコープ内で全入口を使える",
+      "tests": [
+        {
+          "name": "非公開投稿は既存scope内の本人だけが全入口を使える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        },
+        {
+          "name": "予約時刻を過ぎても状態が予約の間は他人に公開しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "リプライ（一覧・作成）の入口でも非公開の親投稿を他人から秘匿し、公開済み返信自身の独立性は維持する",
+      "tests": [
+        {
+          "name": "非公開親は返信入口も拒否し公開済み返信自身の独立性は維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        },
+        {
+          "name": "返信作成も非公開の対象親を他人から秘匿する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他人の非公開投稿はリポストできず元投稿のカウンタを変えない。不在・論理削除済みの元投稿は同じ404で保存しない",
+      "tests": [
+        {
+          "name": "他人の非公開投稿はリポストも作成せず元のカウンタを変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        },
+        {
+          "name": "不在と論理削除済みの元投稿への新規リポストは同じ404で保存しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "投稿者本人でも所属を失えば、また投稿者不在・状態不明・論理削除なら非公開投稿を読めず、公開システム投稿（PUBLISHED）は従来どおり見える",
+      "tests": [
+        {
+          "name": "投稿者本人も所属を失えば非公開投稿を読めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        },
+        {
+          "name": "投稿者不在の非公開投稿を本人不在として拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        },
+        {
+          "name": "状態不明と論理削除は本人にも不可視で公開システム投稿は維持する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostStatusVisibilityContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 44368933217
+    },
+    {
+      "runId": 44368941715
+    },
+    {
+      "runId": 44368941958
+    },
+    {
+      "runId": 44368941950
+    },
+    {
+      "runId": 44368942151
+    },
+    {
+      "runId": 44368941933
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4339"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260929-1517/real-e2e-20261216.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260929-1517/exploratory-20261216.md"
+    }
+  },
+  "regressions": []
+}

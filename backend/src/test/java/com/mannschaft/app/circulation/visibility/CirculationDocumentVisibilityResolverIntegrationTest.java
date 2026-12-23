@@ -1,5 +1,6 @@
 package com.mannschaft.app.circulation.visibility;
 
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.RecipientStatus;
 import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
@@ -102,29 +103,28 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
     }
 
     private Long insertUser(String email, String lastName, String firstName) {
+        var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                 "INSERT INTO users ("
-                        + "email, last_name, first_name, display_name, status, "
+                        + "email_ciphertext, email_lookup, last_name, first_name, display_name, status, "
                         + "is_searchable, handle_searchable, contact_approval_required, "
                         + "online_visibility, dm_receive_from, encryption_key_version, "
                         + "locale, timezone, reporting_restricted, follow_list_visibility, "
                         + "care_notification_enabled, offline_only, "
                         + "created_at, updated_at) "
-                        + "VALUES (:email, :ln, :fn, :dn, 'ACTIVE', "
+                        + "VALUES (:email, :emailLookup, :ln, :fn, :dn, 'ACTIVE', "
                         + "1, 1, 1, "
                         + "'NOBODY', 'ANYONE', 1, "
                         + "'ja', 'Asia/Tokyo', 0, 'PUBLIC', "
                         + "1, 0, "
                         + "NOW(), NOW())")
-                .setParameter("email", email)
+                .setParameter("email", emailColumns.ciphertext())
+                .setParameter("emailLookup", emailColumns.lookup())
                 .setParameter("ln", lastName)
                 .setParameter("fn", firstName)
                 .setParameter("dn", lastName + " " + firstName)
                 .executeUpdate();
-        return ((Number) em.createNativeQuery(
-                "SELECT id FROM users WHERE email = :email")
-                .setParameter("email", email)
-                .getSingleResult()).longValue();
+        return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
     private Long insertTeam(String name) {
@@ -224,29 +224,29 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
     }
 
     @Test
-    @DisplayName("ACTIVE 文書: SystemAdmin は recipients 未登録でも閲覧可")
-    void active_visible_to_system_admin() {
+    @DisplayName("ACTIVE 文書: 所属の無い SYSTEM_ADMIN は recipients 未登録の非所属者と同じく不可視（docs/security/03 §3.6）")
+    void active_invisible_to_unaffiliated_system_admin() {
         Long docId = saveDocument("回覧C", authorUserId, CirculationStatus.ACTIVE);
         em.clear();
 
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
     }
 
     @Test
-    @DisplayName("DRAFT 文書: 作成者と SystemAdmin のみ閲覧可（recipients 登録があっても弾く）")
-    void draft_visible_only_to_author_or_sysadmin() {
+    @DisplayName("DRAFT 文書: 作成者のみ閲覧可（recipients 登録があっても弾く。所属の無い SYSTEM_ADMIN も §3.6 により不可視）")
+    void draft_visible_only_to_author() {
         Long docId = saveDocument("下書き", authorUserId, CirculationStatus.DRAFT);
         saveRecipient(docId, recipientUserId, 0);
         em.clear();
 
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isFalse();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, nonRecipientUserId)).isFalse();
     }
 
     @Test
-    @DisplayName("CANCELLED 文書: 公開済みと同じ受信者 ACL（作成者・あて先・SystemAdmin は可、非あて先は不可）— CMP-261206-0222")
+    @DisplayName("CANCELLED 文書: 公開済みと同じ受信者 ACL（作成者・あて先は可、非あて先と所属の無い SYSTEM_ADMIN は不可。§3.6）— CMP-261206-0222")
     void cancelled_uses_recipient_acl() {
         Long docId = saveDocument("中止", authorUserId, CirculationStatus.CANCELLED);
         saveRecipient(docId, recipientUserId, 0);
@@ -254,7 +254,7 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
 
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, authorUserId)).isTrue();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, recipientUserId)).isTrue();
-        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, sysAdminUserId)).as("§3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視").isFalse();
         assertThat(checker.canView(ReferenceType.CIRCULATION_DOCUMENT, docId, nonRecipientUserId)).isFalse();
     }
 
@@ -291,7 +291,8 @@ class CirculationDocumentVisibilityResolverIntegrationTest extends AbstractMySql
 
         Set<Long> sysAdminView = checker.filterAccessible(
                 ReferenceType.CIRCULATION_DOCUMENT, List.of(d1, d2, d3), sysAdminUserId);
-        assertThat(sysAdminView).containsExactlyInAnyOrder(d1, d2, d3);
+        // §3.6: 所属の無い SYSTEM_ADMIN は recipients 未登録の非所属者と同じ（何も見えない）。
+        assertThat(sysAdminView).isEmpty();
     }
 
     @Test

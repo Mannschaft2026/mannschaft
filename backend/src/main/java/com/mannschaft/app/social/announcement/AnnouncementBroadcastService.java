@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapter;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapterRegistry;
 import com.mannschaft.app.social.announcement.audience.ResolvedBroadcastAudience;
@@ -38,6 +39,8 @@ public class AnnouncementBroadcastService {
     private final AccessControlService accessControlService;
     private final ObjectMapper objectMapper;
     private final AnnouncementPushEnqueuer pushEnqueuer;
+    /** 送信者の在籍確認（中身を返さない書き込み。F00 §20.5.1・CMP-261124-0159 PR-Z）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * 告知ウィザードを実行し、コンテンツを作成してお知らせフィードに登録する。
@@ -58,7 +61,7 @@ public class AnnouncementBroadcastService {
     public BroadcastResult broadcast(BroadcastRequest req) {
 
         // 1. メンバーシップ検証
-        accessControlService.checkMembership(
+        scopeContentAccessGate.checkMembershipForWrite(
                 req.getCallerUserId(), req.getScopeId(), req.getScopeType());
 
         // 2. MEMBER の priority 制限

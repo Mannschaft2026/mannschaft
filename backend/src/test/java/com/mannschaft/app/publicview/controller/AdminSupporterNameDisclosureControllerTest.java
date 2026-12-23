@@ -215,6 +215,24 @@ class AdminSupporterNameDisclosureControllerTest {
     }
 
     @Test
+    @DisplayName("GET /admin/teams/{teamId}/supporter-name-disclosure/history: 変更者が退会済みの行は changedBy が null で 200")
+    void getTeamDisclosureHistory_withdrawnChanger_returnsNullChangedBy() throws Exception {
+        given(service.getTeamChangeHistory(eq(TEAM_ID), eq(OPERATOR_USER_ID)))
+                .willReturn(List.of(new NameDisclosureChangeLogResponse(
+                        UUID.randomUUID(),
+                        NameDisclosureMode.DISPLAY_NAME,
+                        NameDisclosureMode.REAL_NAME,
+                        true,
+                        null,
+                        LocalDateTime.of(2026, 5, 19, 10, 0, 0))));
+
+        mockMvc.perform(get("/api/v1/admin/teams/{teamId}/supporter-name-disclosure/history", TEAM_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].newMode").value("REAL_NAME"))
+                .andExpect(jsonPath("$[0].changedBy").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     @DisplayName("GET /admin/teams/{teamId}/supporter-name-disclosure/history: 履歴なし → 200 + 空リスト")
     void getTeamDisclosureHistory_noHistory_returns200EmptyList() throws Exception {
         given(service.getTeamChangeHistory(eq(TEAM_ID), eq(OPERATOR_USER_ID))).willReturn(List.of());

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-0245",
+  "scope": "app",
+  "implementation": { "pr": 5819, "sha": "e0256cca453c35c596c955baec6778b9d749c032" },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "延期先を固定日時で書いた時限テストを実行時刻からの相対時刻にし、時間経過で前提が崩れない",
+      "tests": [{ "name": "既に完了した予定を未来へ延期するとHTTP応答も活動も予定へ戻る", "evidence": "backend/src/test/java/com/mannschaft/app/activity/ActivityAutomaticScheduleIntegrationTest.java" }]
+    },
+    {
+      "id": "AC-2",
+      "description": "同型の固定日時を backend/src/test・frontend/tests で走査し、崩れうるものが他に無い",
+      "tests": [{ "name": "固定日時の同型走査", "evidence": "docs/evidence/CMP-261216-0245.md" }]
+    }
+  ],
+  "ci": [{ "runId": 49606223154 }, { "runId": 49606223239 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5819" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-260902-1454-real-and-exploratory.md" }
+  },
+  "regressions": []
+}

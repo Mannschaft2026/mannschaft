@@ -679,27 +679,41 @@ class ChartRecordServiceTest {
         }
 
         @Test
-        @DisplayName("更新: 担当者を変えなければ検証しない（今は在籍していない担当者でも保存できる。裁可 (b)）")
-        void 更新_担当者を変えない_検証しない() {
+        @DisplayName("更新: 担当者を変えずに送っても毎回検証し、今は担当者になれない人なら 422 で行を変えない（CMP-261207-0105）")
+        void 更新_担当者を変えない_不正なら422() {
+            ChartRecordEntity entity = existing(STAFF_ID);
+            rejectStaff(STAFF_ID);
+
+            assertStaffNotInTeam(() -> service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(STAFF_ID)));
+
+            verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
+            verify(recordRepository, never()).save(any());
+            assertThat(entity.getStaffUserId()).isEqualTo(STAFF_ID);
+            assertThat(entity.getChiefComplaint()).isNull();
+        }
+
+        @Test
+        @DisplayName("更新: 担当者を変えずに送り、今も担当者になれる人なら検証して保存する（CMP-261207-0105）")
+        void 更新_担当者を変えない_正しければ保存() {
             ChartRecordEntity entity = existing(STAFF_ID);
             saveReturnsArgument();
 
             service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(STAFF_ID));
 
-            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+            verify(chartAccessAuthorizer).requireStaffInTeam(STAFF_ID, TEAM_ID);
             assertThat(entity.getStaffUserId()).isEqualTo(STAFF_ID);
             assertThat(entity.getChiefComplaint()).isEqualTo("更新後");
         }
 
         @Test
-        @DisplayName("更新: 担当者を null（担当者なし）に変えるときは検証しない（裁可 (b)）")
-        void 更新_担当者をnullにする_検証しない() {
+        @DisplayName("更新: 担当者を null（担当者なし）にするときは null のまま検証へ渡し（照会せずに通る）、担当者を外す")
+        void 更新_担当者をnullにする_通す() {
             ChartRecordEntity entity = existing(STAFF_ID);
             saveReturnsArgument();
 
             service.updateChart(TEAM_ID, CHART_ID, USER_ID, updateWithStaff(null));
 
-            verify(chartAccessAuthorizer, never()).requireStaffInTeam(any(), any());
+            verify(chartAccessAuthorizer).requireStaffInTeam(null, TEAM_ID);
             assertThat(entity.getStaffUserId()).isNull();
         }
 

@@ -45,7 +45,9 @@
     },
     "middleware": {
       "accessDeniedTitle": "Zugriff verweigert",
-      "accessDeniedBody": "Administratorrechte sind erforderlich"
+      "accessDeniedBody": "Administratorrechte sind erforderlich",
+      "scopeSwitchFailedTitle": "Der Bereich konnte nicht gewechselt werden",
+      "scopeSwitchFailedBody": "Die Mitgliedschaftsinformationen konnten nicht geladen werden. Die Seite und nicht gespeicherte Eingaben bleiben erhalten. Bitte versuchen Sie es in Kürze erneut"
     },
     "error": {
       "fetchFailedTitle": "Berechtigungen konnten nicht geladen werden",
@@ -128,7 +130,23 @@
       }
     },
     "settingsHub": {
-      "readOnly": "Nur Ansicht. Nur Administratoren können diese Bezeichnungen bearbeiten."
+      "readOnly": "Nur Ansicht. Nur Administratoren können diese Bezeichnungen bearbeiten.",
+      "empty": "Es stehen keine Verwaltungsmenüpunkte zur Verfügung.",
+      "groups": {
+        "operations": "Betrieb & Einstellungen",
+        "communication": "Kommunikation & Veröffentlichung",
+        "members": "Mitglieder",
+        "money": "Zahlungen",
+        "facility": "Einrichtungen"
+      },
+      "scopeIdUnresolved": {
+        "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
+        "message": "Die Kennung dieses Teams oder dieser Organisation konnte in deinen Mitgliedschaften nicht bestätigt werden, daher werden die Links zu den Verwaltungsseiten ausgeblendet. Bitte versuche es später erneut."
+      },
+      "modulesLoadError": {
+        "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
+        "message": "Wir konnten nicht laden, welche Funktionen aktiviert sind. Daher werden Links zu funktionsabhängigen Einstellungen ausgeblendet. Bitte versuche es erneut."
+      }
     },
     "permissionGroups": {
       "title": "Berechtigungsgruppen",
@@ -164,6 +182,16 @@
       "userId": "Benutzer-ID"
     },
     "personReports": {
+    "destination": "Empfänger",
+    "platform": "Plattform",
+    "loading": "Wird geladen",
+    "retry": "Erneut versuchen",
+    "rateLimited": "Das Meldelimit wurde erreicht. Bitte später erneut versuchen.",
+    "rateLimitedSeconds": "Das Meldelimit wurde erreicht. Bitte in etwa {seconds} Sekunden erneut versuchen.",
+    "conflict": "Eine andere Administration hat die Meldung geändert. Bitte neu laden.",
+    "contentTab": "Inhaltsmeldungen",
+    "personTab": "Personenmeldungen",
+
       "title": "Personenmeldungen",
       "description": "Meldungen bearbeiten",
       "report": "Person melden",
@@ -206,6 +234,12 @@
         "RESOLVED": "Erledigt",
         "DISMISSED": "Abgelehnt",
         "WITHDRAWN": "Nach Austritt geschlossen"
+      }
+    },
+    "sidebarAdminMenu": {
+      "loadError": {
+        "title": "Einige Einträge des Verwaltungsmenüs können nicht angezeigt werden",
+        "message": "Die Mitgliedschaftsdaten konnten nicht geladen werden, daher werden die Links zu den Verwaltungsseiten nicht angezeigt. Bitte versuche es erneut."
       }
     }
   },

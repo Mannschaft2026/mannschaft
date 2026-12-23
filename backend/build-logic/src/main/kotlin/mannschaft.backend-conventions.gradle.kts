@@ -235,6 +235,14 @@ tasks.withType<Test> {
     // だけが実行する。純ロジックの単体テストはタグを付けず通常の `test` で走る。
     // =====================================================================
     val isErDiagramTask = name == "generateErDiagrams" || name == "checkErDiagrams"
+    // =====================================================================
+    // @Tag("authz-patrol") 運用（戦役 CMP-261216-0851・認可の機械巡回試験）
+    // ---------------------------------------------------------------------
+    // 先行リリース範囲内の全 API を複数の主体で叩く巡回試験（Docker の MySQL を使う IT 4 shard ＋ 非 Docker の番人）は、
+    // 現状の違反を数え上げるのが目的で壁時計も食うため、通常の `test` と `archTest` からはタグ "authz-patrol" を除外し、
+    // 専用タスク `authzPatrolTest`（下で register）だけが実行する（当面は夜間実行の想定。PR 必須ジョブには載せない）。
+    // =====================================================================
+    val isAuthzPatrolTask = name == "authzPatrolTest"
     // main 側（CMP-261002-1606 以前からの既存機構）: archUnitTest は各 runner で
     // 全 ArchUnit エンジンの番人（@AnalyzeClasses による走査）を Spring テストとは別の JVM で
     // まとめて実行する（includeEngines("archunit") により junit-jupiter 側のテストは含めない）。
@@ -257,11 +265,12 @@ tasks.withType<Test> {
             isPerfTask -> includeTags("perf")
             isArchTask -> {
                 includeTags("archunit")
-                excludeTags("perf", "er-diagram")
+                excludeTags("perf", "er-diagram", "authz-patrol")
             }
             isArchUnitTask -> excludeTags("perf")
             isErDiagramTask -> includeTags("er-diagram")
-            else -> excludeTags("perf", "archunit", "er-diagram")
+            isAuthzPatrolTask -> includeTags("authz-patrol")
+            else -> excludeTags("perf", "archunit", "er-diagram", "authz-patrol")
         }
     }
     // テスト数が 180+ の SpringBootTest を含み、累積でヒープが膨らむ。
@@ -326,14 +335,14 @@ tasks.withType<Test> {
     // fork し直すと取り込みが JVM の数だけ繰り返され、並列 fork すると取り込みの複製がワーカー数だけ増える。
     // ArchUnit engine も全 compiled class を選別する。通常の180 class毎の再起動では
     // 毎runnerで多数JVMを作るため、全ルールの取り込みを1 JVMにまとめる。
-    setForkEvery(if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask) 0L else ((project.findProperty("fork.every") as String?)?.toLong() ?: 180L))
+    setForkEvery(if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask || isAuthzPatrolTask) 0L else ((project.findProperty("fork.every") as String?)?.toLong() ?: 180L))
     // ローカル（WSL2 Docker）環境では Testcontainers の並列コンテナ起動が WSL2 ポートミラーリングの
     // タイミング問題を引き起こすため、-Pmax.parallel.forks=1 で上書きできるようにする。
     // CI 環境ではデフォルト 2 のまま動作する。
     // perfTask は単一クラスのため並列 fork しない（Testcontainer/測定の相互干渉を避ける）。
     // archUnitTest（main 既存機構・archunit エンジン分離）も main と同様に並列 fork 1 を維持する。
     maxParallelForks =
-        if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask) 1 else (
+        if (isPerfTask || isArchTask || isArchUnitTask || isErDiagramTask || isAuthzPatrolTask) 1 else (
             (project.findProperty("max.parallel.forks") as String?)?.toInt() ?: 2
             )
     // GC を明示し OOM 時にヒープダンプを残す（CI で再発時の調査用）
@@ -532,7 +541,7 @@ tasks.withType<Test> {
         // 取り込みが shard 数だけ繰り返されるだけで速くならない）。CI では専用ジョブで 1 回だけ走らせる。
         logger.lifecycle("[archTest] -Pshard.* は archTest には適用しない（全 ArchUnit テストを 1 JVM で実行する）")
     }
-    if (!isArchTask && !isArchUnitTask && !isErDiagramTask && !isFreezeIntegrityTask && shardTotal != null && shardIndex != null && shardTotal > 1) {
+    if (!isArchTask && !isArchUnitTask && !isErDiagramTask && !isAuthzPatrolTask && !isFreezeIntegrityTask && shardTotal != null && shardIndex != null && shardTotal > 1) {
         require(shardIndex in 0 until shardTotal) {
             "shard.index ($shardIndex) は 0..${shardTotal - 1} の範囲でなければならない（shard.total=$shardTotal）"
         }
@@ -739,6 +748,21 @@ val archTest = tasks.register<Test>("archTest") {
 }
 tasks.named("check") {
     dependsOn(archTest)
+}
+
+// =============================================================================
+// authzPatrolTest: @Tag("authz-patrol") の認可の機械巡回試験だけを実行する専用タスク（戦役 CMP-261216-0851）
+// -----------------------------------------------------------------------------
+// 通常の `test` / `archTest` には含まれない（withType<Test> のタグ分岐）。check/build にも載せない（明示実行のみ）。
+// 使い方・読み方: docs/security/authz_matrix_patrol.md   例: ./scripts/gradle-turnstile.sh ./gradlew authzPatrolTest
+// =============================================================================
+tasks.register<Test>("authzPatrolTest") {
+    group = "verification"
+    description = "@Tag(\"authz-patrol\") の認可の機械巡回試験（先行リリース範囲内の全 API × 複数の主体）だけを実行する（CMP-261216-0851）"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
 }
 
 // =============================================================================

@@ -18,21 +18,25 @@ import type {
   VendorResponse,
 } from '~/types/vendor'
 import type { ScopeName } from '~/types/property'
+import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+import { parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 
-definePageMeta({ middleware: 'auth' })
+// スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
+definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const route = useRoute()
 const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 
-const scope = computed<ScopeName>(() => {
-  const raw = (route.query.scope as string | undefined) ?? 'teams'
-  return raw === 'organizations' ? 'organizations' : 'teams'
+// スコープは /admin/* 共通のパーサー（ミドルウェア admin-scope-query と同じ解釈）で読む。画面独自に解釈すると、
+// ミドルウェアが所属確認したスコープと別のスコープの API を呼び得る（配列クエリ等。AC-7 Codex9 P2）。
+// 指定なし・不正なら scopeId を空にして API を呼ばない（不正はミドルウェアが先に拒否する）。
+const requestedScope = computed(() => {
+  const parsed = parseAdminScopeQuery(route.query)
+  return parsed !== null && parsed !== 'invalid' ? parsed : null
 })
-const scopeId = computed<string>(() => {
-  const raw = route.query.scopeId
-  return String(Array.isArray(raw) ? raw[0] : raw ?? '')
-})
+const scope = computed<ScopeName>(() => (requestedScope.value?.scopeType === 'organization' ? 'organizations' : 'teams'))
+const scopeId = computed<string>(() => (requestedScope.value ? String(requestedScope.value.numericScopeId) : ''))
 
 // 業者マスタは repair_longterm_plan モジュールの管理項目（DEPUTY_ADMIN 以上）。
 // 直リンク防御（CMP-260917-1351 課題B）。scope クエリは 'teams'/'organizations' 表記のため

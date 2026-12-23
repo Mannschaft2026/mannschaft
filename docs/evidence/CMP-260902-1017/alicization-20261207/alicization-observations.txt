@@ -1,0 +1,95 @@
+[住民1(ADMIN×素直×一般)] screenshot 住民1(ADMIN×素直×一般)-01-scope-admin.png
+[住民1(ADMIN×素直×一般)] receiptLinks[scope-admin] []
+[住民1(ADMIN×素直×一般)] url=http://localhost:3011/teams/alic3605-o-t-mxcwpcpq/admin
+[住民1(ADMIN×素直×一般)] 【導線】スコープ管理画面に領収書への a[href*=receipt] なし。URL直打ちへ移行
+[住民1(ADMIN×素直×一般)] screenshot 住民1(ADMIN×素直×一般)-02-receipts-list.png
+[住民1(ADMIN×素直×一般)] body=Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 マイページ Q&A 設定 戻る 領収書管理 発行者設定 新規発行 発行日 領収書番号 宛名 金額 ステータス 操作 2026/12/07 A3605-00005 ALIC3605-alic3605-o-t-mxcwp
+[住民1(ADMIN×素直×一般)] geom[list-1280x720] {"pageHPan":false,"sw":1280,"vw":1280,"smallCount":24,"small":["全体を検索 240x40","発行者設定 130x42","発行者設定 130x42","新規発行 114x42","無効化 64x35","BUTTON 32x35","BUTTON 32x35","無効化 64x35","BUTTON 32x35","BUTTON 32x35","無効化 64x35","BUTTON 32x35"],"out":[],"clip":[]}
+[住民1(ADMIN×素直×一般)] A1行(前) {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-o-t-mxcwpcpq","1,100円","","無効化"],"buttons":["無効化","",""]}
+[住民1(ADMIN×素直×一般)] screenshot 住民1(ADMIN×素直×一般)-03-void-dialog.png
+[住民1(ADMIN×素直×一般)] 理由空での送信ボタン disabled=true
+[住民1(ADMIN×素直×一般)] geom[void-dialog] {"pageHPan":false,"sw":1280,"vw":1280,"smallCount":27,"small":["全体を検索 240x40","発行者設定 130x42","発行者設定 130x42","新規発行 114x42","無効化 64x35","BUTTON 32x35","BUTTON 32x35","無効化 64x35","BUTTON 32x35","BUTTON 32x35","無効化 64x35","BUTTON 32x35"],"out":[],"clip":[]}
+[住民1(ADMIN×素直×一般)] 連打3回→ void POST 発行数=1 dialogVisible=false
+[住民1(ADMIN×素直×一般)] screenshot 住民1(ADMIN×素直×一般)-04-after-void.png
+[住民1(ADMIN×素直×一般)] 【既知1再確認】A1行(無効化直後) {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-o-t-mxcwpcpq","1,100円","","無効化 再発行プレビュー"],"buttons":["無効化","再発行プレビュー","",""]}
+[住民1(ADMIN×素直×一般)] A1行(リロード後) {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-o-t-mxcwpcpq","1,100円","","無効化 再発行プレビュー"],"buttons":["無効化","再発行プレビュー","",""]}
+[住民1(ADMIN×素直×一般)] screenshot 住民1(ADMIN×素直×一般)-05-after-reload.png
+[住民1(ADMIN×素直×一般)] cancelButtons=2
+[住民1(ADMIN×素直×一般)] キャンセル後 dialogVisible=false A2={"cells":["2026/12/07","A3605-00002","ALIC3605-alic3605-o-t-mxcwpcpq","1,100円","","無効化"],"buttons":["無効化","",""]}
+[住民1(ADMIN×素直×一般)] ダイアログ中ブラウザバック url=http://localhost:3011/teams/alic3605-o-t-mxcwpcpq/admin
+[住民1(ADMIN×素直×一般)] checkbox数=0 一括系ボタン=[]
+[住民2(ADMIN×スマホ×表示崩れ 390)] screenshot 住民2(ADMIN×スマホ×表示崩れ 390)-01-scope-admin.png
+[住民2(ADMIN×スマホ×表示崩れ 390)] geom[scope-admin] {"pageHPan":false,"sw":390,"vw":390,"smallCount":0,"small":[],"out":[],"clip":[]}
+[住民2(ADMIN×スマホ×表示崩れ 390)] screenshot 住民2(ADMIN×スマホ×表示崩れ 390)-02-receipts.png
+[住民2(ADMIN×スマホ×表示崩れ 390)] geom[receipts] {"pageHPan":false,"sw":390,"vw":390,"smallCount":0,"small":[],"out":["無効化 left=460 right=504","BUTTON left=460 right=504","BUTTON left=460 right=504","無効化 left=460 right=504","再発行プレビュー left=460 right=504","BUTTON left=460 right=504","BUTTON left=460 right=504","無効化 left=460 right=504"],"clip":[]}
+[住民2(ADMIN×スマホ×表示崩れ 390)] 無効化ボタン box={"x":314.15625,"y":409,"width":44,"height":77}
+[住民2(ADMIN×スマホ×表示崩れ 390)] screenshot 住民2(ADMIN×スマホ×表示崩れ 390)-03-dialog.png
+[住民2(ADMIN×スマホ×表示崩れ 390)] geom[dialog] {"pageHPan":false,"sw":390,"vw":390,"smallCount":0,"small":[],"out":[],"clip":[]}
+[住民2(ADMIN×スマホ×表示崩れ 360)] screenshot 住民2(ADMIN×スマホ×表示崩れ 360)-01-scope-admin.png
+[住民2(ADMIN×スマホ×表示崩れ 360)] geom[scope-admin] {"pageHPan":false,"sw":360,"vw":360,"smallCount":0,"small":[],"out":[],"clip":[]}
+[住民2(ADMIN×スマホ×表示崩れ 360)] screenshot 住民2(ADMIN×スマホ×表示崩れ 360)-02-receipts.png
+[住民2(ADMIN×スマホ×表示崩れ 360)] geom[receipts] {"pageHPan":false,"sw":360,"vw":360,"smallCount":0,"small":[],"out":["無効化 left=460 right=504","BUTTON left=460 right=504","BUTTON left=460 right=504","無効化 left=460 right=504","再発行プレビュー left=460 right=504","BUTTON left=460 right=504","BUTTON left=460 right=504","無効化 left=460 right=504"],"clip":[]}
+[住民2(ADMIN×スマホ×表示崩れ 360)] 無効化ボタン box={"x":284.15625,"y":409,"width":44,"height":77}
+[住民2(ADMIN×スマホ×表示崩れ 360)] screenshot 住民2(ADMIN×スマホ×表示崩れ 360)-03-dialog.png
+[住民2(ADMIN×スマホ×表示崩れ 360)] geom[dialog] {"pageHPan":false,"sw":360,"vw":360,"smallCount":0,"small":[],"out":[],"clip":[]}
+[住民3(DEPUTY_ADMIN×素直)] screenshot 住民3(DEPUTY_ADMIN×素直)-01-scope-admin.png
+[住民3(DEPUTY_ADMIN×素直)] receiptLinks[scope-admin] [{"t":"請求管理 チームへの請求を作成・管理します →","h":"/teams/alic3605-o-t-mxcwpcpq/payment-requests"}]
+[住民3(DEPUTY_ADMIN×素直)] url=http://localhost:3011/teams/alic3605-o-t-mxcwpcpq/admin
+[住民3(DEPUTY_ADMIN×素直)] 【導線】領収書リンクなし→直打ち
+[住民3(DEPUTY_ADMIN×素直)] screenshot 住民3(DEPUTY_ADMIN×素直)-02-receipts.png
+[住民3(DEPUTY_ADMIN×素直)] url=http://localhost:3011/admin/receipts 無効化ボタン数=0 発行ボタン=発行者設定|新規発行|再発行プレビュー
+[住民3(DEPUTY_ADMIN×素直)] A4行 {"cells":["2026/12/07","A3605-00004","ALIC3605-alic3605-o-t-mxcwpcpq","1,100円","",""],"buttons":["",""]}
+[住民3(DEPUTY_ADMIN×素直)] geom[receipts] {"pageHPan":false,"sw":1280,"vw":1280,"smallCount":20,"small":["全体を検索 240x40","発行者設定 130x42","発行者設定 130x42","新規発行 114x42","BUTTON 32x35","BUTTON 32x35","再発行プレビュー 134x35","BUTTON 32x35","BUTTON 32x35","BUTTON 32x35","BUTTON 32x35","BUTTON 32x35"],"out":[],"clip":[]}
+[住民3(DEPUTY_ADMIN×素直)] API POST /admin/receipts/75/void -> 403
+[住民3(DEPUTY_ADMIN×素直)] API POST /admin/receipts/bulk-void -> 403
+[住民4(MEMBER×隙間狙い)] scope admin -> /teams/alic3605-o-t-mxcwpcpq/admin body=l o a d i n g
+[住民4(MEMBER×隙間狙い)] screenshot 住民4(MEMBER×隙間狙い)-01-scope-admin.png
+[住民4(MEMBER×隙間狙い)] HTTP 403 GET /api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20
+[住民4(MEMBER×隙間狙い)] console.error Failed to load resource: the server responded with a status of 403 ()
+[住民4(MEMBER×隙間狙い)] console.error [receipts] 領収書一覧の取得に失敗しました FetchError: [GET] "http://localhost:8081/api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20": 403 
+    at async $fetch2 (http://localhost:3011/_nuxt/@fs/C:/Cla
+[住民4(MEMBER×隙間狙い)] console.error [ErrorReport:quiet] {context: receipts.load} FetchError: [GET] "http://localhost:8081/api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20": 403 
+    at async $fetch2 (http://localhost:301
+[住民4(MEMBER×隙間狙い)] /admin/receipts -> /dashboard 無効化ボタン=0 body=Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 マイページ Q&A 設定 個人 チーム 組織 容量 詳細を見る 個人 0.0% 0 B / 1.0 GB ALIC3
+[住民4(MEMBER×隙間狙い)] screenshot 住民4(MEMBER×隙間狙い)-02-receipts-direct.png
+[住民4(MEMBER×隙間狙い)] 【team 一覧 GET】 -> 403
+[住民4(MEMBER×隙間狙い)] 【team 詳細 GET(既知2)】 -> 200 body={"data":{"id":76,"receiptNumber":"A3605-00005","status":"ISSUED","recipientName":"ALIC3605-alic3605-o-t-mxcwpcpq-A5","recipientPostalCode":n
+[住民4(MEMBER×隙間狙い)] 【team PDF/他 GET】 -> 200 body=%PDF-1.5
+%����
+5 0 obj
+<</Filter/FlateDecode/Length 697>>stream
+x����j1�O��,��~�M�.Th���׶�����X��J-�W�E��Oԭo�����x2��$�+��%�L���r��\�
+[住民4(MEMBER×隙間狙い)] 【org 詳細 GET(MEMBER)】 -> 403
+[住民4(MEMBER×隙間狙い)] void POST -> 403
+[住民5(別テナントADMIN×隙間狙い)] screenshot 住民5(別テナントADMIN×隙間狙い)-01-own-scope-admin.png
+[住民5(別テナントADMIN×隙間狙い)] screenshot 住民5(別テナントADMIN×隙間狙い)-02-own-receipts.png
+[住民5(別テナントADMIN×隙間狙い)] 自スコープ 無効化ボタン=1 F1行 {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-f-t-mxcwpcpq","1,100円","","無効化"],"buttons":["無効化","",""]}
+[住民5(別テナントADMIN×隙間狙い)] HTTP 403 GET /api/v1/teams/alic3605-o-t-mxcwpcpq
+[住民5(別テナントADMIN×隙間狙い)] console.error Failed to load resource: the server responded with a status of 403 ()
+[住民5(別テナントADMIN×隙間狙い)] 他テナント /teams/slug/admin -> /teams/alic3605-o-t-mxcwpcpq body=Mannschaft チーム 組織 99+ ダッシュボード カレンダー インボックス 村 タイムライン ブログ チャット 市 求人 マッチング 予約確認 ポイントカード TODO シフト管理 マイファイル マイシフト 会員QR 受付申請 マイページ Q&A 設定 自動収縮中 見つかりません お探しの
+[住民5(別テナントADMIN×隙間狙い)] screenshot 住民5(別テナントADMIN×隙間狙い)-03-foreign-scope-admin.png
+[住民5(別テナントADMIN×隙間狙い)] HTTP 403 GET /api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20
+[住民5(別テナントADMIN×隙間狙い)] console.error Failed to load resource: the server responded with a status of 403 ()
+[住民5(別テナントADMIN×隙間狙い)] console.error [receipts] 領収書一覧の取得に失敗しました FetchError: [GET] "http://localhost:8081/api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20": 403 
+    at async $fetch2 (http://localhost:3011/_nuxt/@fs/C:/Cla
+[住民5(別テナントADMIN×隙間狙い)] console.error [ErrorReport:quiet] {context: receipts.load} FetchError: [GET] "http://localhost:8081/api/v1/admin/receipts?scopeType=TEAM&scopeId=2053&page=0&size=20": 403 
+    at async $fetch2 (http://localhost:301
+[住民5(別テナントADMIN×隙間狙い)] 他テナントscope偽装 /admin/receipts 行表示=0 無効化ボタン=0 body=Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 マイページ Q&A 設定 管理 代理
+[住民5(別テナントADMIN×隙間狙い)] screenshot 住民5(別テナントADMIN×隙間狙い)-04-spoofed-scope.png
+[住民5(別テナントADMIN×隙間狙い)] 【他テナント一覧 GET】 -> 403
+[住民5(別テナントADMIN×隙間狙い)] 【他テナント詳細 GET】 -> 403
+[住民5(別テナントADMIN×隙間狙い)] 【他テナント void】 -> 403
+[住民5(別テナントADMIN×隙間狙い)] 【自scope指定で他ID void】 -> 404
+[住民6(ADMIN×多言語en)] body=Mannschaft チーム 組織 99+ ホーム ダッシュボード カレンダー インボックス つながり 村 タイムライン ブログ チャット くらし 市 求人 マッチング 予約確認 ポイントカード しごと TODO シフト管理 マイファイル マイシフト アカウント 会員QR 受付申請 マイページ Q&A 設定 戻る 領収書管理 発行者設定 新規発行 領収書管理は個人スコープでは利用できません。チームまたは組織スコープに切り替えてください。 切り替えは、画面上部の「チーム」「組織」メニューから対象を選んで開くと行われます。開いた団体が、そのまま現在のスコープになります。 チームを選ぶ 組織を選ぶ
+[住民6(ADMIN×多言語en)] screenshot 住民6(ADMIN×多言語en)-01-receipts-en.png
+[住民6(ADMIN×多言語en)] i18nキー露出候補=[] 日本語残り=チ,ム,組織,ホ,ム,ダッシュボ,ド,カレンダ
+[住民6(ADMIN×多言語en)] voidボタン数=0
+[住民7(ADMIN×素直×組織)] screenshot 住民7(ADMIN×素直×組織)-01-org-admin.png
+[住民7(ADMIN×素直×組織)] receiptLinks[org-admin] [{"t":"支払 請求・支払の状況を確認します →","h":"/organizations/alic3605-o-o-mxcwpcpq/payments"},{"t":"請求管理 チームへの請求を作成・管理します →","h":"/organizations/alic3605-o-o-mxcwpcpq/payment-requests"}]
+[住民7(ADMIN×素直×組織)] 【導線】組織管理画面に領収書リンクなし→直打ち
+[住民7(ADMIN×素直×組織)] screenshot 住民7(ADMIN×素直×組織)-02-org-receipts.png
+[住民7(ADMIN×素直×組織)] O1行(前) {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-o-o-mxcwpcpq","1,100円","","無効化"],"buttons":["無効化","",""]}
+[住民7(ADMIN×素直×組織)] 無効化ボタン=1
+[住民7(ADMIN×素直×組織)] 【既知1(org)】O1行(直後) {"cells":["2026/12/07","A3605-00001","ALIC3605-alic3605-o-o-mxcwpcpq","1,100円","","無効化 再発行プレビュー"],"buttons":["無効化","再発行プレビュー","",""]}
+[住民7(ADMIN×素直×組織)] screenshot 住民7(ADMIN×素直×組織)-03-after-void.png
+[住民7(ADMIN×素直×組織)] org O2行 {"cells":["2026/12/07","A3605-00002","ALIC3605-alic3605-o-o-mxcwpcpq","1,100円","","無効化"],"buttons":["無効化","",""]}

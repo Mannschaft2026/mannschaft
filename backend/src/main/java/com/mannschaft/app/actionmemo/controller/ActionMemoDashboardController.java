@@ -50,6 +50,11 @@ public class ActionMemoDashboardController {
      * @param limit    取得件数（デフォルト 50、最大 200）
      */
     @GetMapping
+    // CMP-261124-0159 PR-Z4: 非公開チームでは在籍を失ってロールだけが残った元管理者・サポーター等を部外者と同一の 403 にする
+    // （親チーム上限だけを AND。管理職の判定と ACTION_MEMO_024 は従来どおり Service が行う。公開側のチームでは応答を変えない）。
+    // 構築子の署名が凍結されている Service に門を足さずに上限を AND する。Service の管理職の判定は user_roles の行の有無だけを見るため、
+    // 利用停止・論理削除済みのアカウントも入口で拒否する（isActiveAccount）
+    @org.springframework.security.access.prepost.PreAuthorize("@accessGuard.withinTeamContentCapForRead(authentication, #teamId) and @accessGuard.isActiveAccount(authentication)")
     @Operation(summary = "チームメンバーの WORK メモ一覧取得（管理職向け）")
     @AuthorizedInService
     public ResponseEntity<ActionMemoListResponse> listMemberMemos(

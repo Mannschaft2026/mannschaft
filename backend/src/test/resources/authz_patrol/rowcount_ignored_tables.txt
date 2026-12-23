@@ -1,0 +1,5 @@
+# 書き込み系の巡回の前後で行数の変化を無視するテーブル（AC-13）。列（タブ区切り）: テーブル名	理由
+# 巡回自身の要求の記録など、認可の欠陥ではない副作用だけを、理由を書いて載せる。
+# audit_logs はここに載せない（丸ごと外すと既存の監査ログの改ざん・削除を見逃す）。巡回由来の行の増加だけを数えない検査を
+# AuthzMatrixPatrolBase#checkAuditLogs が行う（docs/security/authz_matrix_patrol.md「監査ログの扱い」）。
+error_reports	5xx 応答のとき GlobalExceptionHandler が error_reports へ記録する副作用（認可の欠陥ではない。5xx 自体は SERVER_5XX で数える）

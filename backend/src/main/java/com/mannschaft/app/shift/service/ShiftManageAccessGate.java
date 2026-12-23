@@ -17,7 +17,7 @@ import java.util.Objects;
  *
  * <h2>方針（マスター裁定 2026-11-25）</h2>
  * <ul>
- *   <li><b>管理操作</b>（作成・更新・削除・遷移・割当・自動割当・承認・勤務制約・時給の登録削除・ポジション・設定変更・
+ *   <li><b>管理操作</b>（作成・更新・削除・遷移・割当・自動割当・承認・勤務制約・時給の登録・訂正・ポジション・設定変更・
  *       リマインド）は ADMIN と {@value #MANAGE_SHIFTS} を持つ DEPUTY_ADMIN だけに許可する
  *       （{@link AccessControlService#hasAdminOrPermissionInScope}）。DEPUTY_ADMIN だというだけでは許可しない。</li>
  *   <li><b>閲覧</b>（未公開シフト表・割当の非マスク・他人の交代/変更依頼・希望一覧/サマリー・PDF の管理者出力・
@@ -118,9 +118,12 @@ public class ShiftManageAccessGate {
      * {@link #requireManageOrConceal(Long, Long, ErrorCode)} の、秘匿ゲートで評価済みの結果を使う版。
      * {@code prior} が評価済みなら {@link #canManage} を再評価しない（拒否の作り分けは同じ {@code denial}）。
      *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     *
      * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
      */
-    public void requireManageOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
+    void requireManageOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
         if (prior == null || !prior.evaluated()) {
             requireManageOrConceal(userId, teamId, notFoundCode);
             return;
@@ -181,9 +184,12 @@ public class ShiftManageAccessGate {
     /**
      * {@link #canView(Long, Long)} の、秘匿ゲートで評価済みの結果を使う版。{@code prior} が評価済みなら再評価しない。
      *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     *
      * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
      */
-    public boolean canView(Long userId, Long teamId, ViewAccess prior) {
+    boolean canView(Long userId, Long teamId, ViewAccess prior) {
         if (prior == null || !prior.evaluated()) {
             return canView(userId, teamId);
         }
@@ -207,7 +213,7 @@ public class ShiftManageAccessGate {
 
     /**
      * 他メンバーの時給の閲覧を許すか（例外を投げない）。管理操作ができる人、または時給閲覧切替が ON のとき
-     * 当該チームの DEPUTY_ADMIN。時給の登録・削除は対象外（{@link #canManage}）。
+     * 当該チームの DEPUTY_ADMIN。時給の登録・訂正は対象外（{@link #canManage}）。
      *
      * <p>切替（team ドメインの設定）を読むので、{@code @Transactional} のサービスの中からは呼ばないこと
      * （D-3T: tx 入口から他ドメインの Repository へ到達させない）。時給の閲覧認可は
@@ -236,9 +242,12 @@ public class ShiftManageAccessGate {
      * {@link #requireViewOrConceal(Long, Long, ErrorCode)} の、秘匿ゲートで評価済みの結果を使う版。
      * {@code prior} が評価済みなら {@link #canView} を再評価しない（拒否の作り分けは同じ {@code denial}）。
      *
+     * <p><b>{@code prior} には同じリクエストで得た {@link #concealHiddenFromNonViewer} の戻り値以外を渡さないこと。</b>
+     * 渡された値を信じて判定を省くため、package-private にして呼び出し元を shift.service の Facade に限っている。</p>
+     *
      * @param prior {@link #concealHiddenFromNonViewer} の戻り値（null は {@link ViewAccess#UNCHECKED} と同じ）
      */
-    public void requireViewOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
+    void requireViewOrConceal(Long userId, Long teamId, ErrorCode notFoundCode, ViewAccess prior) {
         if (canView(userId, teamId, prior)) {
             return;
         }

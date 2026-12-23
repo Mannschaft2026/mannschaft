@@ -1,0 +1,51 @@
+実機E2E＋アリシゼーション（やり直し） PR #3605 / CMP-260902-1017 （2026-12-15 実施。ディレクトリ名は指示どおり jikki-20261212）
+対象: head 0a6a8fdae2fa6c6b7893f5ce18f165676559be9d（main の #5651 RECEIPT_MANAGE 委譲・#5803 受領者記憶を統合済み）
+
+[環境]
+BE: WSL native clone に detached worktree /home/kenta/src-3605-1212 を作り、scripts/verification-run.mjs 経由で bootJar（BUILD SUCCESSFUL、receipt sourceHead=0a6a8fdae2…、cleanup=removed）。
+    systemd-run --user（unit be-3605-1212）で 8081 起動。暗号鍵は本陣 start-be.bat、設定は本陣 application-local.yml を additional-location で参照（start-be.sh.txt）。CORS=3001,8081。
+    起動時 Flyway が共有開発 DB に main 由来の 8 本を適用（now at v295.20261214191000）。PR の migration は 0 本。失敗行なし。
+FE: 作業場所 frontend で NUXT_PUBLIC_API_BASE=http://localhost:8081 npx nuxt dev --port 3001（node_modules は本陣への junction をそのまま使用。npm ci/install は打っていない）。
+本陣 8080 は開始時点で停止していた（触っていない）。本陣 3000 は稼働のまま未接触。
+閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED: 開始時 is_enabled=0 → 実施中 ON → 終了後 OFF（GET enabled=false、DB is_enabled=0 を確認）。
+ユーザー: owner=e2e-dummy-1(ADMIN) / deputy=e2e-dummy-2(DEPUTY_ADMIN＋RECEIPT_MANAGE 権限グループ委譲) / deputy2=e2e-dummy-5(DEPUTY_ADMIN・委譲なし) / member=e2e-dummy-3(MEMBER) / foreign=e2e-dummy-4(他テナント ADMIN)。
+  /me/permissions 実測（setup-observations.txt）: owner scopeAdmin=true / deputy RECEIPT_MANAGE=true・scopeAdmin=false / deputy2・member RECEIPT_MANAGE=false。
+
+[実機 合否]（run-observations.txt・jikki-results-*.json・db-receipt-numbers.json・各 PNG）
+チーム・組織とも同一結果:
+ OK ADMIN 一覧表示（見出し・新規発行あり、一覧 API 200）
+ OK ADMIN 下書き承認 → PATCH 200、即「発行済」・番号 J3605C-00005 付与、DB status=ISSUED
+ OK ADMIN 発行済の無効化 → 理由空で送信不可、POST 200、ダイアログ閉、即「無効」・無効化ボタン消失、再読込後も同じ、DB voided_at/voided_by=3
+ OK 無効化済み行に無効化ボタン無し（再発行プレビューのみ）
+ OK 委譲 DEPUTY 一覧表示・承認 PATCH 200（番号 00006）・画面上の無効化ボタン 0 個・無効化 API 403 / 一括無効化 API 403（COMMON_002）・対象は未変更
+ OK 委譲なし DEPUTY: 「権限がありません」表示、/admin/receipts 系 API 呼び出し 0 件、直叩き 一覧/無効化/承認 すべて 403
+ OK MEMBER: /admin/receipts 直打ちでダッシュボードへ戻され API 呼び出し 0 件、直叩き 403
+ OK 他テナント ADMIN: スコープ画面は「見つかりません」、currentScope を偽装して /admin/receipts 直打ち → ダッシュボードへ戻され API 0 件、直叩き 403
+ OK 承認ボタン連打（同一座標を 6 回クリック）→ PATCH 1 回・200、番号 00007 のみ
+ OK 承認 API 5 並行 → 200×1 / 409 RECEIPT_019×4、番号 00008 のみ。スコープ内番号は 00001〜00008 連番・欠番重複なし（db-receipt-numbers.json）
+ OK 新規発行ダイアログ（#5803）: 登録受領者 select に会員 4 名、選択で宛名「田中太郎」が入り郵便番号・住所欄が出る。金額未入力で発行ボタン無効（送信はしていない）
+
+[アリシゼーション]（alic-observations.txt・alic3-observations.txt・住民*.png・alic3-*.png）
+住民1 ADMIN（チーム/組織）、住民2 委譲 DEPUTY（チーム/組織）、住民3 ADMIN スマホ 390（チーム）
+ 導線: ダッシュボード・スコープトップの可視領域に直接リンクは無いが、スコープ画面タブ列の「≡ メニュー」→ チーム「運営・予算」／組織「収益・外部連携」→「領収書」で /admin/receipts に到達（ADMIN・委譲 DEPUTY・390 幅で確認）。
+       委譲なし DEPUTY のメニューには「領収書」が出ず「領収書の発行者設定」のみ（権限どおり）。
+ 観測（欠陥ではない/本 PR 範囲外）:
+  - 新規作成直後のスコープでは「メンバーの権限を初期設定」モーダルが自動で開き、閉じるまでメニューが押せない（初回のみ。「あとで決める」で解消）。
+  - 390 幅の一覧: ページ全体の横スクロールは無いが、表は列が収まらず操作列（承認・無効化）が表の横スクロールの先（x≈498〜542）。宛名が 4 行に折り返し縦に長い。前回記録済みの CMP-261208-1109 と同じ事象。
+  - 390 幅の新規発行ダイアログ: 登録受領者 select の高さ 26px と小さく枠線が無い（#5803 由来の見た目）。
+  - ADMIN には下書き行にも「無効化」ボタンが出る（下書きの無効化可否は今回未検証）。
+  - アリシゼーション中、委譲 DEPUTY のブラウザで console に net::ERR_INSUFFICIENT_RESOURCES が多数（alic-observations.txt。同じページに監視を二重登録したため行が倍化）。
+    直後に同じ導線（ダッシュボード 15 秒・発行者設定 20 秒・領収書一覧 20 秒）の要求数を計測したが API の繰り返し要求は無く再現せず（alic3-observations.txt 前段・probe-request-loop.mjs.txt）。dev サーバー初回コンパイル中の資源枯渇と判断、欠陥扱いにしない。
+
+[見つけた欠陥] なし（PR 範囲で受け入れ条件に反するものは無し）
+
+[後始末]
+作成: teams 2060(owner)・2061(foreign) / organizations 1121(owner)・1122(foreign) / 権限グループ 44・45 / receipts 88〜107（20 件）
+ receipts → id+scope_id+scope_type で限定 DELETE 各 1 行、残存 0
+ receipt_issuer_settings → 4 スコープ各 1 行削除 / receipt_number_sequences → 該当 0
+ 権限グループ 44・45 → 作成者 API DELETE 204
+ スコープ 4 件 → 作成者 API DELETE 204、deleted_at 設定を確認
+ 閉鎖キー → OFF に戻し確認
+ BE unit be-3605-1212 停止・8081 解放 / FE 3001 停止・解放 / WSL の src-3605-1212（worktree remove＋prune）・verify-3605-1212（jar）・ev-3605-1212・ビルド/起動ログを削除
+ verification-run --check の「要処置」は他戦役の scratch のみ（本回の run は cleanup=removed）。触っていない。
+ 991783/991784 は未接触。本陣の作業木・node_modules は未変更。

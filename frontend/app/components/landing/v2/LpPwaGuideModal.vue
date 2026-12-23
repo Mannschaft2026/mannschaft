@@ -88,7 +88,7 @@ const activeTab = computed<PlatformTab>(() => tabs.find((tab) => tab.key === act
       <div
         role="tablist"
         :aria-label="t('landing.v2.pwa.guide.guide_title')"
-        class="flex rounded-full border border-surface-200 bg-surface-50 p-1 dark:border-surface-700 dark:bg-surface-900"
+        class="flex rounded-full field-bordered bg-surface-50 p-1 dark:bg-surface-900"
       >
         <button
           v-for="tab in tabs"

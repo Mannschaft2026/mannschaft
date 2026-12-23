@@ -44,8 +44,17 @@ class AnnouncementBroadcastServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private AnnouncementBroadcastService broadcastService;
+
+    /** CMP-261124-0159 PR-Z: 送信者の在籍確認は門の書き込み用の別名（checkMembership と同一の判定）へ委譲する。 */
+    @org.junit.jupiter.api.BeforeEach
+    void delegateGate() {
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
+    }
 
     // ──────────────────────────────────────────────────────────────────────────
     // テストデータ定数

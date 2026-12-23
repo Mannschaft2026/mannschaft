@@ -93,7 +93,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "events/[eventId]/roll-call.vue": { api: ["/teams/a/events/1/advance-notices","/teams/a/events/1/roll-call/candidates"], ui: ["roll-call-history-drawer-stub"] },
   "events/index.vue": { api: ["/teams/a/me/permissions"], ui: ["event-list-stub","event-form-stub"] },
   "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"], ui: ["textarea-stub"] },
-  "facilities.vue": { api: ["/teams/a/facilities"] },
+  "facilities.vue": { api: ["/teams/a/me/permissions", "/teams/42/facilities"] },
   "files.vue": { ui: ["file-browser-stub"] },
   "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/a/form-templates"], ui: ["form-submission-list-stub"] },
   "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","form-template-editor-stub"] },
@@ -122,6 +122,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "onboarding.vue": { api: ["/teams/a/me/permissions","/teams/a/onboarding/templates","/teams/a/onboarding/progresses"] },
   "parking.vue": { ui: ["parking-scope-page-stub"] },
   "recruitment-templates.vue": { ui: ["recruitment-management-page-stub","teamnumericid=\"42\"","kind=\"templates\""] },
+  "settings/blog.vue": { ui: ["blog-scope-settings-panel-stub","scopeid=\"a\""] },
   "settings/billing.vue": { api: ["/teams/a/me/permissions"], ui: ["billing-manage-panel-stub","scopeid=\"a\""] },
   "settings/care-overrides.vue": { api: ["/me/care-links/watchers","/me/care-links/recipients"] },
   "settings/confirmable-notifications.vue": { ui: ["confirmable-notification-sender-stub","scopeid=\"42\""] },
@@ -234,7 +235,16 @@ async function mountPage(file: string) {
   mocks.noScheduleId = Boolean(BODY_EXPECTATIONS[file]?.noScheduleId)
   const wrapper = mount(page, {
     shallow: true,
-    global: { mocks: { $t: (key: string) => key, $route: mocks.route }, plugins: [createPinia()], stubs: { ScopeNotFound: NotFound, ...(file === 'shifts.vue' ? { Tabs: PassThrough, TabPanels: PassThrough, TabPanel: PassThrough } : {}) }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
+    global: {
+      mocks: { $t: (key: string) => key, $route: mocks.route },
+      plugins: [createPinia()],
+      stubs: {
+        ScopeNotFound: NotFound,
+        ...(file === 'shifts.vue' ? { Tabs: PassThrough, TabPanels: PassThrough, TabPanel: PassThrough } : {}),
+        ...(file === 'facilities.vue' ? { FacilityWorkspace: false } : {}),
+      },
+      config: { errorHandler: (e: unknown) => { errors.push(e) } },
+    },
   })
   return wrapper
 }
@@ -251,7 +261,10 @@ beforeEach(() => {
   // 本文の描画に成功応答が必要な一覧は空の結果を返し、それ以外の本文 API は呼び出しだけを観測する。
   mocks.api.mockImplementation(async (url: unknown) => {
     if (typeof url === 'string' && /\/me\/permissions$/.test(url.split('?')[0]!)) {
-      return { data: { roleName: 'ADMIN', permissions: [], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+      return { data: { roleName: 'ADMIN', permissions: ['MANAGE_RECRUITMENTS'], scopeAdmin: true, scopeAdminOrDeputy: true, canGrantAdminOnlyPermissions: true } }
+    }
+    if (typeof url === 'string' && url.split('?')[0] === '/api/v1/teams/42/facilities') {
+      return { data: [] }
     }
     if (typeof url === 'string' && url.split('?')[0]!.endsWith('/attendance/permissions')) {
       return { data: { canView: true, canRecordDaily: true, canRecordPeriod: true } }

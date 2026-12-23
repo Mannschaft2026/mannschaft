@@ -78,7 +78,7 @@ describe('ShiftBoardCell', () => {
   })
 
   it('満員・処理中・権限なしの枠にはドロップできない', async () => {
-    const dataTransfer = { getData: () => '5' }
+    const dataTransfer = { types: ['text/plain'], getData: () => '5' }
     for (const props of [{ requiredCount: 2 }, { busy: true }, { canAssign: false }]) {
       const w = await mountCell(props)
       await w.get('[data-testid="shift-cell-10"]').trigger('drop', { dataTransfer })
@@ -86,6 +86,6 @@ describe('ShiftBoardCell', () => {
     }
     const ok = await mountCell()
     await ok.get('[data-testid="shift-cell-10"]').trigger('drop', { dataTransfer })
-    expect(ok.emitted('drop')?.[0]).toEqual([5])
+    expect(ok.emitted('drop')?.[0]).toEqual([{ fromSlotId: null, userId: 5 }])
   })
 })

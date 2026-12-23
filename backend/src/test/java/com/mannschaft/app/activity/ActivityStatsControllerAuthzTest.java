@@ -99,7 +99,7 @@ class ActivityStatsControllerAuthzTest {
                 .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                         .isEqualTo("COMMON_002"));
         verify(statsService, never()).exportCsvWithAutomaticAccess(any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+                any(), any());
     }
 
     // AC-0159-77: MEMBER は設定 OFF なら上位参加者を見せない、管理者は常に見せる

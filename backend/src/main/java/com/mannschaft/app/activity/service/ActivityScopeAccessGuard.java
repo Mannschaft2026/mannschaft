@@ -103,14 +103,6 @@ public class ActivityScopeAccessGuard {
         scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, scopeType.name());
     }
 
-    /**
-     * {@link #canAccessScopeContent} の別名。common の {@code AutomaticActivityActualPolicy}（auto 実績の読み取り段取り。
-     * 担当 PR 未割当のため PR-Z で棚卸し）だけが呼ぶ。activity パッケージ内では使わない（判定は親チーム上限込み）。
-     */
-    public boolean isMember(Long userId, ActivityScopeType scopeType, Long scopeId) {
-        return canAccessScopeContent(userId, scopeType, scopeId);
-    }
-
     /** auto actualの所属要件をF00のSYSTEM_ADMIN短絡より前で適用するために使う。 */
     public boolean isSystemAdmin(Long userId) {
         return userId != null && accessControlService.isSystemAdmin(userId);

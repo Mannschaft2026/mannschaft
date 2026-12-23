@@ -84,6 +84,7 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         operations = {
             ("GET", "/api/v1/person-reports/eligible-scopes"),
             ("POST", "/api/v1/person-reports"),
+            ("POST", "/api/v1/person-reports/platform"),
         }
         self.assertTrue(operations.isdisjoint(d["api"]), "閉鎖中の巡回に人への通報APIが含まれる")
         dialog = next(g for g in d["gated"] if g["key"] == "person-report-dialog")
@@ -161,6 +162,361 @@ class ScreenApiDepsTsvTest(unittest.TestCase):
         self.assertEqual([(m.group(1), m.group(2)) for m in deps.GATED_WIDGET_RE.finditer(sample)],
                          [("recruitment-feed", "components/widgets/WidgetRecruitmentFeed.vue"),
                           ("favorites", "components/widgets/WidgetFavorites.vue")])
+
+
+_ANALYZED = []
+
+
+def analyzed():
+    """実リポジトリの抽出結果（1 回だけ走らせて使い回す。数十秒かかるため）。"""
+    if not _ANALYZED:
+        _ANALYZED.append(deps.analyze())
+    return _ANALYZED[0]
+
+
+def _ep(method, path, in_scope=False, pkg="x"):
+    return dict(method=method, path=path, segs=tuple(x for x in path.split("/") if x), pkg=pkg, rel=pkg + "/C.java",
+                cls="C", in_scope=in_scope, closed_method=False)
+
+
+def _by_len(eps):
+    out = {}
+    for ep in eps:
+        out.setdefault(len(ep["segs"]), []).append(ep)
+    return out
+
+
+def _calls(text, eps, rel="composables/useX.ts"):
+    """本文 text の API 呼び出しを (所属関数, メソッド（照合に使った値）, 当たった BE の (method, path) の集合) で返す。"""
+    src = deps.Src.from_text(text, rel)
+    return [(owner, method, sorted((ep["method"], ep["path"]) for ep in hits))
+            for (owner, segs, method, hits) in deps.file_api_calls(src, _by_len(eps))]
+
+
+class CallUnitExtractionTest(unittest.TestCase):
+    """陣 A4-5 T1（AC-5a）: メソッド判定を呼び出し単位にする・基底パス関数を解く・型引数をタグと誤認しない・
+    FE の変数セグメントを BE の固定語より BE のパス変数に優先して照合する。"""
+
+    SEAL = ("export function useSealApi() {\n"
+            "  const api = useApi()\n"
+            "  async function getSeals(userId: number) {\n"
+            "    const res = await api<{ data: ElectronicSeal[] }>(`/api/v1/users/${userId}/seals`)\n"
+            "    return res.data\n"
+            "  }\n"
+            "  async function createSeal(userId: number, body: Record<string, unknown>) {\n"
+            "    const res = await api<{ data: ElectronicSeal }>(`/api/v1/users/${userId}/seals`, {\n"
+            "      method: 'POST',\n"
+            "      body,\n"
+            "    })\n"
+            "    return res.data\n"
+            "  }\n"
+            "  return { getSeals, createSeal }\n"
+            "}\n")
+
+    def test_AC5a_1_後続の別呼び出しのmethodを拾わない_一覧GETはGET(self):
+        eps = [_ep("GET", "/api/v1/users/{userId}/seals"), _ep("POST", "/api/v1/users/{userId}/seals")]
+        self.assertEqual(_calls(self.SEAL, eps), [
+            ("getSeals", "GET", [("GET", "/api/v1/users/{userId}/seals")]),
+            ("createSeal", "POST", [("POST", "/api/v1/users/{userId}/seals")]),
+        ])
+
+    def test_AC5a_2_methodが変数のときは決めつけない(self):
+        text = "async function send(m: string) { return api('/api/v1/things', { method: m }) }\n"
+        eps = [_ep("GET", "/api/v1/things"), _ep("POST", "/api/v1/things")]
+        self.assertEqual(_calls(text, eps), [("send", None, [("GET", "/api/v1/things"), ("POST", "/api/v1/things")])])
+
+    def test_AC5a_3_基底パス関数とラッパー関数を解く(self):
+        # useTeamLoyaltyApi の形: `${team(id)}/operation-catalog` を get<T>(url) ラッパーで呼ぶ
+        text = ("export function useL() {\n"
+                "  const api = useApi()\n"
+                "  const team = (id: number) => `/api/v1/teams/${id}/loyalty`\n"
+                "  async function get<T>(url: string) {\n"
+                "    return (await api<{ data: T }>(url)).data\n"
+                "  }\n"
+                "  async function put<T>(url: string, body: object) {\n"
+                "    return (await api<{ data: T }>(url, { method: 'PUT', body })).data\n"
+                "  }\n"
+                "  return {\n"
+                "    catalog: (id: number) => get<Catalog>(`${team(id)}/operation-catalog`),\n"
+                "    saveSettings: (id: number, body: object) => put<S>(`${team(id)}/settings`, body),\n"
+                "  }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog"),
+               _ep("GET", "/api/v1/teams/{teamId}/loyalty/settings"),
+               _ep("PUT", "/api/v1/teams/{teamId}/loyalty/settings")]
+        self.assertEqual(_calls(text, eps), [
+            ("catalog", "GET", [("GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog")]),
+            ("saveSettings", "PUT", [("PUT", "/api/v1/teams/{teamId}/loyalty/settings")]),
+        ])
+
+    def test_AC5a_4_三項式を返す基底パス関数は両方の候補に展開する(self):
+        # useMatchApi の形: base(orgId, teamId) がチーム／組織配下の 2 通りを返す
+        text = ("export function useM() {\n"
+                "  const api = useApi()\n"
+                "  const base = (orgId: number | null, teamId: number) => orgId === null\n"
+                "    ? `/api/v1/teams/${teamId}/matches`\n"
+                "    : `/api/v1/organizations/${orgId}/teams/${teamId}/matches`\n"
+                "  async function resolveMatchBySchedule(orgId: number | null, teamId: number, scheduleId: number) {\n"
+                "    const res = await api<{ data: X | null }>(\n"
+                "      `${base(orgId, teamId)}/by-schedule/${scheduleId}`,\n"
+                "    )\n"
+                "    return res.data\n"
+                "  }\n"
+                "  return { resolveMatchBySchedule }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"),
+               _ep("GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"),
+               _ep("GET", "/api/v1/teams/{teamId}/matches"),
+               _ep("POST", "/api/v1/teams/{teamId}/matches")]
+        got = _calls(text, eps)
+        self.assertEqual(sorted(h for (o, m, hs) in got for h in hs), [
+            ("GET", "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"),
+            ("GET", "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}"),
+        ])
+        self.assertEqual({o for (o, _, _) in got}, {"resolveMatchBySchedule"})
+
+    def test_AC5a_4b_束縛した基底パスを第1引数にそのまま渡す呼び出しも数える(self):
+        # useMatchApi の作成: api(base(orgId, teamId), { method: 'POST' })。戻り値の型 Promise<X> と呼び出しの型引数を跨がない
+        text = ("export function useM() {\n"
+                "  const api = useApi()\n"
+                "  const base = (orgId: number | null, teamId: number) => orgId === null\n"
+                "    ? `/api/v1/teams/${teamId}/matches`\n"
+                "    : `/api/v1/organizations/${orgId}/teams/${teamId}/matches`\n"
+                "  async function createMatch(orgId: number | null, teamId: number): Promise<Res> {\n"
+                "    try {\n"
+                "      return await api<{ data: Res }>(base(orgId, teamId), { method: 'POST', body: {} })\n"
+                "    } finally { done() }\n"
+                "  }\n"
+                "  return { createMatch }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/teams/{teamId}/matches"), _ep("POST", "/api/v1/teams/{teamId}/matches"),
+               _ep("POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches")]
+        self.assertEqual(sorted(_calls(text, eps)), [
+            ("createMatch", "POST", [("POST", "/api/v1/organizations/{orgId}/teams/{teamId}/matches")]),
+            ("createMatch", "POST", [("POST", "/api/v1/teams/{teamId}/matches")]),
+        ])
+
+    def test_AC5a_4c_呼び出しの引数の中の三項は基底パスにしない(self):
+        # Codex #5934 所見 2: 戻り値そのものが三項式でないとき（api(...) の引数の中の三項）は呼び出しとして数える
+        text = ("export function useT() {\n"
+                "  const api = useApi()\n"
+                "  const list = () => api(flag ? '/api/v1/things' : '/api/v1/other')\n"
+                "  return { list }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/things"), _ep("GET", "/api/v1/other")]
+        self.assertEqual(sorted(_calls(text, eps)), [
+            ("list", None, [("GET", "/api/v1/other")]),
+            ("list", None, [("GET", "/api/v1/things")]),
+        ])
+
+    def test_AC5a_4d_明示定義のgetラッパーに束縛名を渡す呼び出しも数える(self):
+        # Codex #5934 所見 3: get は KEYWORDS だが明示定義のラッパーなら束縛名の呼び出しでも除外しない
+        text = ("export function useT() {\n"
+                "  const api = useApi()\n"
+                "  const BASE = '/api/v1/things'\n"
+                "  async function get<T>(url: string) {\n"
+                "    return api<T>(url)\n"
+                "  }\n"
+                "  async function a() { return get<X>(BASE) }\n"
+                "  async function b() { return get<X>('/api/v1/things') }\n"
+                "  return { a, b }\n"
+                "}\n")
+        eps = [_ep("GET", "/api/v1/things"), _ep("POST", "/api/v1/things")]
+        self.assertEqual(sorted(_calls(text, eps)), [
+            ("a", "GET", [("GET", "/api/v1/things")]),
+            ("b", "GET", [("GET", "/api/v1/things")]),
+        ])
+
+    def test_AC5a_5_FEの変数セグメントはBEの固定語よりパス変数に当てる(self):
+        text = "async function getFileMetadata(fileId: number) { return api(`/api/v1/files/${fileId}`) }\n"
+        eps = [_ep("GET", "/api/v1/files/{fileId}"), _ep("GET", "/api/v1/files/folders")]
+        self.assertEqual(_calls(text, eps), [("getFileMetadata", "GET", [("GET", "/api/v1/files/{fileId}")])])
+        # 固定語にしか当たらないときは従来どおり当てる（取りこぼしより過大検出の側）
+        self.assertEqual(_calls(text, eps[1:]), [("getFileMetadata", "GET", [("GET", "/api/v1/files/folders")])])
+
+    def test_AC5a_6_型引数をテンプレートのタグと誤認しない(self):
+        text = ("<script setup lang=\"ts\">\n"
+                "const detail = ref<EventDetail | null>(null)\n"
+                "const m = new Map<string, Foo>()\n"
+                "</script>\n"
+                "<template>\n"
+                "  <div><EventCard :e=\"detail\" /><template #x><lazy-bar /></template></div>\n"
+                "</template>\n")
+        src = deps.Src.from_text(text, "pages/calendar.vue")
+        self.assertEqual(src.tags, {"div", "EventCard", "template", "lazy-bar"})
+
+    def test_AC5a_7_実リポジトリで除外前の抽出が範囲外のGETを正しいメソッドで検出する(self):
+        raw = analyzed()["api_raw"]
+        for path in ("/api/v1/users/{userId}/seals",
+                     "/api/v1/users/{userId}/stamps",
+                     "/api/v1/me/ad-preferences",
+                     "/api/v1/teams/{teamId}/loyalty/operation-catalog",
+                     "/api/v1/teams/{teamId}/matches/by-schedule/{scheduleId}",
+                     "/api/v1/organizations/{orgId}/teams/{teamId}/matches/by-schedule/{scheduleId}"):
+            with self.subTest(path=path):
+                self.assertIn(("GET", path), raw)
+
+    def test_AC5a_8_実リポジトリで誤認していた行が消える(self):
+        raw = analyzed()["api_raw"]
+        # 印鑑の作成（createSeal）は画面から呼ばない。一覧 GET の直後の POST を拾っていた
+        self.assertNotIn(("POST", "/api/v1/users/{userId}/seals"), raw)
+        # calendar.vue の型引数 <EventDetail> をタグと誤認して届いていたイベントの GET
+        for path in ("/api/v1/events/{eventId}/channel", "/api/v1/events/{eventId}/checkins",
+                     "/api/v1/events/{eventId}/delegations"):
+            with self.subTest(path=path):
+                self.assertNotIn(("GET", path), raw)
+        # FE の変数セグメントが BE の固定語に当たって届いていた forms・property・workflow の GET
+        for path in ("/api/v1/{scopeType}/{scopeId}/form-submissions/{submissionId}",
+                     "/api/v1/{scopeType}/{scopeId}/form-templates/{templateId}",
+                     "/api/v1/{scope}/{scopeId}/property-history/{packageId}",
+                     "/api/v1/{scope}/{scopeId}/vendors/{vendorId}",
+                     "/api/v1/{scopeType}/{scopeId}/workflow-requests/{requestId}",
+                     "/api/v1/{scopeType}/{scopeId}/workflow-templates/{templateId}"):
+            with self.subTest(path=path):
+                self.assertNotIn(("GET", path), raw)
+
+
+class ClosureGuardedSourcesTest(unittest.TestCase):
+    """陣 A4-5 T1（AC-5b・AC-5c、Codex P2-7）: CLOSURE_GUARDED_SOURCES は呼び出し経路単位で外す。
+    判定済みの部品（閉鎖判定を持つ）経由の経路だけを外し、同じ API 関数を判定なしで呼ぶ画面の経路は残す。"""
+
+    FILES = {
+        "pages/judged.vue": "<template><GuardBox /></template>\n",
+        "pages/unjudged.vue": ("<script setup lang=\"ts\">\nconst { load } = useThingApi()\nonMounted(() => load())\n"
+                               "</script>\n<template><div /></template>\n"),
+        "pages/other.vue": "<template><div /></template>\n",
+        "components/GuardBox.vue": ("<script setup lang=\"ts\">\nconst open = useExtendedScopeOpen()\n"
+                                    "const { load } = useThingApi()\nwatch(open, (v) => { if (v) load() })\n"
+                                    "</script>\n<template><div /></template>\n"),
+        "components/PlainBox.vue": "<script setup lang=\"ts\">\nconst { load } = useThingApi()\n</script>\n",
+        "composables/useThingApi.ts": ("export function useThingApi() {\n  const api = useApi()\n"
+                                       "  async function load() { return api('/api/v1/things') }\n"
+                                       "  async function save() { return api('/api/v1/things', { method: 'POST' }) }\n"
+                                       "  return { load, save }\n}\n"),
+    }
+    EPS = [_ep("GET", "/api/v1/things"), _ep("POST", "/api/v1/things")]
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.fe = os.path.join(self.tmp.name, "app")
+        for rel, text in self.FILES.items():
+            p = os.path.join(self.fe, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(text)
+        self.files = deps.load_fe(self.fe)
+        eps_by_len = _by_len(self.EPS)
+        for s in self.files.values():
+            s.api_calls = deps.file_api_calls(s, eps_by_len)
+        self.graph = deps.Graph(self.files, self.fe)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, registry):
+        screens = [("pages/" + n, os.path.join(self.fe, "pages", n)) for n in ("judged.vue", "unjudged.vue", "other.vue")]
+        full = {screen: self.graph.reach(path) for screen, path in screens}
+        return deps.apply_guarded_sources(screens, full, registry, self.graph, self.fe)
+
+    def test_AC5b_判定済み経路だけ外れ_未判定経路は残る(self):
+        reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない"}
+        excluded, used = self._run(reg)
+        self.assertEqual(excluded, {"pages/judged.vue": {("GET", "/api/v1/things")}})
+        self.assertEqual(used, set(reg))
+
+    def test_AC5b_未判定経路が判定済み経路と並んでも未判定の画面は残る(self):
+        # judged が PlainBox（判定なし）も描くと、GuardBox を切っても API に届く → 外さない
+        self.FILES = dict(self.FILES, **{"pages/judged.vue": "<template><GuardBox /><PlainBox /></template>\n"})
+        self.tearDown()
+        self.setUp()
+        reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない"}
+        excluded, used = self._run(reg)
+        self.assertEqual(excluded, {})
+        self.assertEqual(deps.check_guarded_sources(reg, used, self.fe),
+                         ["CLOSURE_GUARDED_SOURCES の行が、どの範囲内画面の経路も外していない（陳腐化。消すこと）: "
+                          "('components/GuardBox.vue', 'GET', '/api/v1/things')"])
+
+    def test_AC5b_同じ画面の判定済み部品が並んで同じAPIを呼んでも外れる(self):
+        # Codex #5934 所見 1: GuardBox と GuardBox2（どちらも判定済み）を並べた画面。片方ずつ切ると他方から届くが、
+        # API ごとに登録済み部品をまとめて切って判定するので外れ、両登録とも使われた扱いになる
+        self.FILES = dict(self.FILES, **{
+            "pages/judged.vue": "<template><GuardBox /><GuardBox2 /></template>\n",
+            "components/GuardBox2.vue": self.FILES["components/GuardBox.vue"],
+        })
+        self.tearDown()
+        self.setUp()
+        reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない",
+               ("components/GuardBox2.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない"}
+        excluded, used = self._run(reg)
+        self.assertEqual(excluded, {"pages/judged.vue": {("GET", "/api/v1/things")}})
+        self.assertEqual(used, set(reg))
+        self.assertEqual(deps.check_guarded_sources(reg, used, self.fe), [])
+
+    def test_AC5c_1_陳腐化した登録を検出する(self):
+        reg = {("components/GuardBox.vue", "GET", "/api/v1/things"): "閉鎖中は読み込まない",
+               ("components/GuardBox.vue", "POST", "/api/v1/things"): "呼んでいない"}
+        excluded, used = self._run(reg)
+        problems = deps.check_guarded_sources(reg, used, self.fe)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("('components/GuardBox.vue', 'POST', '/api/v1/things')", problems[0])
+        self.assertIn("陳腐化", problems[0])
+
+    def test_AC5c_2_閉鎖判定の印が無い部品の登録を拒む(self):
+        reg = {("components/PlainBox.vue", "GET", "/api/v1/things"): "印が無い"}
+        _, used = self._run(reg)
+        problems = deps.check_guarded_sources(reg, used, self.fe)
+        self.assertTrue(any("閉鎖判定" in p and "components/PlainBox.vue" in p for p in problems), problems)
+
+    def test_AC5c_3_画面そのものは登録できない(self):
+        reg = {("pages/judged.vue", "GET", "/api/v1/things"): "画面は CLOSURE_GUARDED_CALLS へ"}
+        _, used = self._run(reg)
+        problems = deps.check_guarded_sources(reg, used, self.fe)
+        self.assertTrue(any("CLOSURE_GUARDED_CALLS" in p for p in problems), problems)
+
+    def test_AC5c_4_実リポジトリの登録は整合し_除外は登録の行に限られる(self):
+        d = analyzed()
+        self.assertEqual(deps.check_guarded_sources(deps.CLOSURE_GUARDED_SOURCES, d["guarded_sources_used"], deps.FE), [])
+        removed = set(d["api_raw"]) - set(d["api"])
+        allowed = {(m, p) for (_, m, p) in deps.CLOSURE_GUARDED_SOURCES} | {(m, p) for (_, m, p) in deps.CLOSURE_GUARDED_CALLS}
+        self.assertTrue(removed <= allowed, sorted(removed - allowed))
+
+
+class TypeOnlyImportTest(unittest.TestCase):
+    """陣 A4-5 T5: 型だけの import（`import type` / `import { type X }`）は到達を作らない。
+    型を借りただけの画面が、その composable の中の同名関数（save・remove など）を呼んだことにしない（名前衝突の過大計上）。"""
+
+    COMPOSABLE = ("export interface Thing { id: string }\n"
+                  "export function useThingApi() {\n  const api = useApi()\n"
+                  "  async function save() { return api('/api/v1/things', { method: 'POST' }) }\n"
+                  "  return { save }\n}\n")
+
+    def _calls(self, page_script):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            fe = os.path.join(tmp, "app")
+            for rel, text in {"pages/p.vue": f"<script setup lang=\"ts\">\n{page_script}\n</script>\n<template><div /></template>\n",
+                              "composables/useThingApi.ts": self.COMPOSABLE}.items():
+                path = os.path.join(fe, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+            files = deps.load_fe(fe)
+            eps = _by_len([_ep("POST", "/api/v1/things")])
+            for f in files.values():
+                f.api_calls = deps.file_api_calls(f, eps)
+            graph = deps.Graph(files, fe)
+            return deps.call_keys(graph.reach(os.path.join(fe, "pages/p.vue")))
+
+    def test_import_type_は到達を作らない(self):
+        self.assertEqual(self._calls("import type { Thing } from '~/composables/useThingApi'\nconst save = () => 1\nconst t: Thing | null = null"), set())
+
+    def test_波括弧内の_type_だけの_import_も到達を作らない(self):
+        self.assertEqual(self._calls("import { type Thing } from '~/composables/useThingApi'\nconst save = () => 1\nconst t: Thing | null = null"), set())
+
+    def test_値の_import_が混ざれば到達する(self):
+        self.assertEqual(self._calls("import { useThingApi, type Thing } from '~/composables/useThingApi'\nconst { save } = useThingApi()\nsave()"),
+                         {("POST", "/api/v1/things")})
 
 
 class PathNormalizationTest(unittest.TestCase):

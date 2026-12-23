@@ -43,13 +43,15 @@ class AnnouncementBroadcastServicePushLinkTest {
     @Mock private AnnouncementRangeTemplateRepository templateRepository;
     @Mock private AccessControlService accessControlService;
     @Mock private AnnouncementPushEnqueuer pushEnqueuer;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     private AnnouncementBroadcastService service;
 
     @BeforeEach
     void setUp() {
         service = new AnnouncementBroadcastService(announcementFeedService, adapterRegistry, templateRepository,
-                accessControlService, new ObjectMapper(), pushEnqueuer);
+                accessControlService, new ObjectMapper(), pushEnqueuer, scopeContentAccessGate);
+        com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
         given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         AnnouncementChannelAdapter adapter = mock(AnnouncementChannelAdapter.class);
         given(adapter.getSourceType()).willReturn(AnnouncementSourceType.SURVEY);

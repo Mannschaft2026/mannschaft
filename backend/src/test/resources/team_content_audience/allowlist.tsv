@@ -8,3 +8,5 @@ com.mannschaft.app.school.service.SchoolAttendanceAccessPolicy#requireEnrolledSt
 com.mannschaft.app.shift.service.ShiftHourlyRateFacade#listEffectiveRatesForTeam	通知の宛先ではない（時給一覧の対象者。閲覧者の認可はシフトの門・区分 (b)。PR-W5）
 com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#assignableSubset	通知の宛先ではない（選手登録の候補の照合。閲覧者の認可は門で済ませた後。PR-W9）
 com.mannschaft.app.tournament.roster.FixtureRosterPlayerFacade#listCandidates	通知の宛先ではない（選手登録の候補の一覧。閲覧者の認可は門で済ませた後。PR-W9）
+com.mannschaft.app.common.ScopeContentAccessGate#listActiveTeamStaffIds	通知の宛先ではない（カルテの担当者候補の一覧。在籍者を isActiveTeamStaff で MEMBER 種別の在籍中の ADMIN / DEPUTY_ADMIN に絞る。閲覧者の認可はカルテの門で済ませた後。CMP-261207-0105）
+com.mannschaft.app.common.ScopeContentAccessGate#filterOrganizationMembersWithoutExemption	通知の宛先ではない（シフト予算の締め後追加の対象者が組織に在籍しているかの照合。渡された候補を在籍者に絞るだけで母集団を広げない。閲覧者の認可は ShiftBudgetScopeAccessPolicy で済ませた後。CMP-260909-2152）

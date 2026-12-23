@@ -2,6 +2,7 @@ package com.mannschaft.app.social.announcement.audience;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipStatsQueryService;
 import com.mannschaft.app.organization.service.OrganizationService;
@@ -82,6 +83,8 @@ public class BroadcastAudienceResolver {
     private final MembershipStatsQueryService membershipStatsQueryService;
     private final AnnouncementRangeTemplateRepository templateRepository;
     private final OrganizationService organizationService;
+    /** 送信者の在籍確認（CMP-261124-0159 PR-Z。送信は中身を返さない書き込み、宛先プレビューは組織スコープの読み取り。F00 §20.5.1）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
      * broadcast 用に宛先を解決する。グループ指定で宛先チームも直属メンバーも 0 なら 400 {@code BROADCAST_009}。
@@ -97,7 +100,7 @@ public class BroadcastAudienceResolver {
     public ResolvedBroadcastAudience resolveForBroadcast(
             Long callerUserId, String scopeType, Long scopeId, BroadcastAudienceSpec spec,
             AnnouncementChannel channel) {
-        accessControlService.checkMembership(callerUserId, scopeId, scopeType);
+        scopeContentAccessGate.checkMembershipForWrite(callerUserId, scopeId, scopeType);
         ResolvedBroadcastAudience resolved = resolve(callerUserId, scopeType, scopeId, spec);
         if (resolved.mode() == ResolvedBroadcastAudience.Mode.GROUPS
                 && resolved.resolvedTeamIds().isEmpty()
@@ -124,7 +127,8 @@ public class BroadcastAudienceResolver {
      * @return 件数・サンプル・展開後のグループ・push の可否
      */
     public AudiencePreviewResponseDto preview(Long callerUserId, Long organizationId, AudiencePreviewRequestDto request) {
-        accessControlService.checkMembership(callerUserId, organizationId, ORGANIZATION);
+        // 組織スコープの読み取り（門は ORGANIZATION では checkMembership と同一の判定）
+        scopeContentAccessGate.checkScopeContentAccess(callerUserId, organizationId, ORGANIZATION);
         ResolvedBroadcastAudience resolved = resolve(callerUserId, ORGANIZATION, organizationId, request.toSpec());
 
         List<Long> teamIds = resolved.mode() == ResolvedBroadcastAudience.Mode.ALL

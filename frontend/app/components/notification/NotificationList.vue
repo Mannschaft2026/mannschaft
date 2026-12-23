@@ -226,9 +226,15 @@ async function onMarkAllRead() {
 
 function onClickNotification(notif: NotificationResponse) {
   const snapshot = session.capture()
+  const actionUrl = notif.actionUrl
+  const openBillingPage = notif.notificationType === 'BILLING_PRICE_RECONCILE_HELD'
+    && actionUrl !== null
+    && /^\/(teams|organizations)\/[a-z0-9-]+\/settings\/billing\?priceReconcileContractId=[a-f0-9-]+$/i.test(actionUrl)
+
   if (!notif.isRead) {
     // 遷移は待たない。既読化の失敗は静かに記録し、未読のまま残す（再クリックで再試行できる）。
-    markAsRead(notif.id)
+    const read = openBillingPage ? markAsRead(notif.id, { keepalive: true }) : markAsRead(notif.id)
+    read
       .then(() => {
         if (!current(snapshot)) return
         mutationSucceeded()
@@ -239,8 +245,10 @@ function onClickNotification(notif: NotificationResponse) {
         captureQuiet(error, { context: 'NotificationList: 通知クリックの既読化' })
       })
   }
-  if (notif.actionUrl) {
-    router.push(notif.actionUrl)
+  if (actionUrl) {
+    // 課金設定を開くときは閉鎖状態とスコープをページ要求から確定させる。
+    if (openBillingPage) void navigateTo(actionUrl, { external: true })
+    else router.push(actionUrl)
   }
 }
 

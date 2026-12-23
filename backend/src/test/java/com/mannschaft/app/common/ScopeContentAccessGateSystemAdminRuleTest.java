@@ -104,6 +104,61 @@ class ScopeContentAccessGateSystemAdminRuleTest {
     }
 
     @Test
+    @DisplayName("PR-Z: 管理者専用の読み取り（checkScopeAdminOrAboveContentAccess）は、管理者ロールを兼ねる SYSTEM_ADMIN に上限を課さない（区分 (a)）")
+    void 管理者専用の読み取りはSYSTEM_ADMINを免除する() {
+        membersOnly(true);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.getTeamMembershipStates(anyCollection())).thenReturn(Map.of());
+        when(accessControlService.isRegularMemberOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
+        when(accessControlService.isSystemAdmin(USER)).thenReturn(true);
+
+        // checkAdminOrAbove（user_roles の ADMIN）は通過する前提。SYSTEM_ADMIN は本戦役前どおり読める
+        org.assertj.core.api.Assertions.assertThatCode(
+                () -> gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM")).doesNotThrowAnyException();
+        verify(accessControlService).isAdminOrAbove(USER, TEAM, "TEAM");
+        verify(accessControlService, never()).checkAdminOrAbove(anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    @DisplayName("PR-Z: 管理者専用の読み取りで、ロールだけが残った元管理者（SYSTEM_ADMIN でない）は部外者と同一の 403 COMMON_002")
+    void 管理者専用の読み取りはロールだけの元管理者を拒否する() {
+        membersOnly(true);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.getTeamMembershipStates(anyCollection())).thenReturn(Map.of());
+        when(accessControlService.isRegularMemberOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
+        when(accessControlService.isSystemAdmin(USER)).thenReturn(false);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM"))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+    }
+
+    @Test
+    @DisplayName("PR-Z: 管理者専用の読み取りで、管理者でない利用者は checkAdminOrAbove と同じ 403 COMMON_002（管理者の照会は 1 回だけ）")
+    void 管理者専用の読み取りは非管理者を拒否する() {
+        membersOnly(false);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(false);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM"))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class)
+                .extracting(e -> ((com.mannschaft.app.common.BusinessException) e).getErrorCode())
+                .isEqualTo(CommonErrorCode.COMMON_002);
+        verify(accessControlService, times(1)).isAdminOrAbove(USER, TEAM, "TEAM");
+        verify(accessControlService, never()).checkAdminOrAbove(anyLong(), anyLong(), org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    @DisplayName("PR-Z: 管理者専用の読み取りで、公開側のチームでは SYSTEM_ADMIN を照会しない")
+    void 管理者専用の読み取りは公開側で照会しない() {
+        membersOnly(false);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
+        gate().checkScopeAdminOrAboveContentAccess(USER, TEAM, "TEAM");
+        verify(accessControlService, never()).isSystemAdmin(anyLong());
+    }
+
+    @Test
     @DisplayName("在籍しない SYSTEM_ADMIN は従来どおり在籍確認で拒否（新たなバイパスを作らない）")
     void 非在籍のSYSTEM_ADMINは拒否() {
         membersOnly(true);

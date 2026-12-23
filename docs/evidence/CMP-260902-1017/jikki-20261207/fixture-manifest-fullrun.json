@@ -1,0 +1,201 @@
+{
+ "scopes": [
+  {
+   "type": "teams",
+   "id": 2047,
+   "slug": "c1017-o-t-mxcvcnin",
+   "name": "CMP1017-c1017-o-t-mxcvcnin",
+   "owner": "owner",
+   "ownerId": 3
+  },
+  {
+   "type": "teams",
+   "id": 2048,
+   "slug": "c1017-f-t-mxcvcq8h",
+   "name": "CMP1017-c1017-f-t-mxcvcq8h",
+   "owner": "foreign",
+   "ownerId": 6
+  },
+  {
+   "type": "teams",
+   "id": 2049,
+   "slug": "c1017-s-t-mxcvcr79",
+   "name": "CMP1017-c1017-s-t-mxcvcr79",
+   "owner": "system",
+   "ownerId": 24
+  },
+  {
+   "type": "organizations",
+   "id": 1110,
+   "slug": "c1017-o-o-mxcvcs4n",
+   "name": "CMP1017-c1017-o-o-mxcvcs4n",
+   "owner": "owner",
+   "ownerId": 3
+  },
+  {
+   "type": "organizations",
+   "id": 1111,
+   "slug": "c1017-f-o-mxcvcuh3",
+   "name": "CMP1017-c1017-f-o-mxcvcuh3",
+   "owner": "foreign",
+   "ownerId": 6
+  },
+  {
+   "type": "organizations",
+   "id": 1112,
+   "slug": "c1017-s-o-mxcvcv9o",
+   "name": "CMP1017-c1017-s-o-mxcvcv9o",
+   "owner": "system",
+   "ownerId": 24
+  }
+ ],
+ "receipts": [
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 50,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-UI-1"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 51,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-deputy-2"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 52,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-member-3"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 53,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-system-4"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 54,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-foreign-5"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 55,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-bulk-valid-6"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 56,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-bulk-already-7"
+  },
+  {
+   "scopeId": 2048,
+   "scopeType": "TEAM",
+   "ownerId": 6,
+   "id": 57,
+   "recipientName": "CMP1017-c1017-f-t-mxcvcq8h-bulk-foreign-8"
+  },
+  {
+   "scopeId": 2049,
+   "scopeType": "TEAM",
+   "ownerId": 24,
+   "id": 58,
+   "recipientName": "CMP1017-c1017-s-t-mxcvcr79-SYS-dual-single-9"
+  },
+  {
+   "scopeId": 2049,
+   "scopeType": "TEAM",
+   "ownerId": 24,
+   "id": 59,
+   "recipientName": "CMP1017-c1017-s-t-mxcvcr79-SYS-dual-bulk-10"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 60,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-UI-11"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 61,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-deputy-12"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 62,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-member-13"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 63,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-system-14"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 64,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-foreign-15"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 65,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-bulk-valid-16"
+  },
+  {
+   "scopeId": 1110,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 3,
+   "id": 66,
+   "recipientName": "CMP1017-c1017-o-o-mxcvcs4n-bulk-already-17"
+  },
+  {
+   "scopeId": 1111,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 6,
+   "id": 67,
+   "recipientName": "CMP1017-c1017-f-o-mxcvcuh3-bulk-foreign-18"
+  },
+  {
+   "scopeId": 1112,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 24,
+   "id": 68,
+   "recipientName": "CMP1017-c1017-s-o-mxcvcv9o-SYS-dual-single-19"
+  },
+  {
+   "scopeId": 1112,
+   "scopeType": "ORGANIZATION",
+   "ownerId": 24,
+   "id": 69,
+   "recipientName": "CMP1017-c1017-s-o-mxcvcv9o-SYS-dual-bulk-20"
+  },
+  {
+   "scopeId": 2047,
+   "scopeType": "TEAM",
+   "ownerId": 3,
+   "id": 70,
+   "recipientName": "CMP1017-c1017-o-t-mxcvcnin-direct-url-21"
+  }
+ ]
+}

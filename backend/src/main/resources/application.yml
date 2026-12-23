@@ -250,6 +250,11 @@ mannschaft:
   encryption:
     key: ${MANNSCHAFT_ENCRYPTION_KEY:}
     hmac-key: ${MANNSCHAFT_HMAC_KEY:}
+  user-email:
+    lookup-key-id: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY_ID:}
+    lookup-key: ${MANNSCHAFT_USER_EMAIL_LOOKUP_KEY:}
+    lookup-next-key-id: ${MANNSCHAFT_USER_EMAIL_LOOKUP_NEXT_KEY_ID:}
+    lookup-next-key: ${MANNSCHAFT_USER_EMAIL_LOOKUP_NEXT_KEY:}
   # F12.1 §5.14 / F09.15 §9.4 — 内部 PDF 署名トークン用秘密鍵（v1 簡易方式 HMAC-SHA256）
   # 本番は MANNSCHAFT_INTERNAL_SIGNING_KEY を必ず設定（256bit 以上推奨）。
   # 未設定でも起動自体は成功するが、誓約 PDF 生成 / 検証時に PDF_007 例外で fail-fast する。
@@ -366,6 +371,10 @@ mannschaft:
   # （鍵が無いまま署名してしまうことは無い）。鍵ローテーション時は新鍵を末尾に足し、
   # 旧鍵は active: false のまま残して検証だけ継続させる。
   billing:
+    # Enable only after all price writers and readers have been upgraded.
+    multiple-future-reservations-enabled: false
+    # 旧 worker を排出し全 worker が heartbeat 対応後にのみ有効化する。
+    price-revision-heartbeat-enabled: ${MANNSCHAFT_BILLING_PRICE_REVISION_HEARTBEAT_ENABLED:false}
     return-state:
       signing-keys:
         - kid: ${MANNSCHAFT_BILLING_RETURN_SIGNING_KID:v1}

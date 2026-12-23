@@ -120,6 +120,14 @@ class ScopeContentRouteLedgerCoverageTest {
     }
 
     @Test
+    @DisplayName("V-0159-25-1: 経路台帳に未移行の行が無い（1 行でもあれば赤。締め PR-Z で全経路の移行を終えた）")
+    void 未移行の行が無い() {
+        assertThat(unmigrated(readLedger(ROUTES)))
+                .as("未移行の経路（分類・担当 PR・テスト名を入れて移行済みにする。新しい経路は門・Resolver・書き込み・対象外のどれかに分類して登録する）")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("V-0159-107-2: 経路台帳の各行の書式（補助 ID・分類・状態・移行済みのテスト名の実在）")
     void 台帳の書式() {
         assertThat(validateLedger(readLedger(ROUTES), TestSourceIndex.load())).isEmpty();
@@ -150,6 +158,16 @@ class ScopeContentRouteLedgerCoverageTest {
 
         private LedgerRow row(String id, CodeRoute r, String cls, String state, String test) {
             return new LedgerRow(id, r.kind(), r.target(), r.handler(), cls, "PR-D1", test, state);
+        }
+
+        @Test
+        @DisplayName("V-0159-25-2: 未移行の行を 1 件足すと赤（移行済みだけなら緑）")
+        void 未移行を足すと赤() {
+            List<LedgerRow> done = List.of(row("R-bulletin-1", a, "門", "移行済み", "X#y"));
+            assertThat(unmigrated(done)).isEmpty();
+            List<LedgerRow> withPending = new ArrayList<>(done);
+            withPending.add(row("R-aud-1", b, "宛先", "未移行", ""));
+            assertThat(unmigrated(withPending)).containsExactly("R-aud-1");
         }
 
         @Test
@@ -380,6 +398,11 @@ class ScopeContentRouteLedgerCoverageTest {
             }
         }
         return errors;
+    }
+
+    /** 状態が未移行の行の補助 ID（AC-0159-25。締めで 0 件にした）。 */
+    static List<String> unmigrated(List<LedgerRow> ledger) {
+        return ledger.stream().filter(r -> "未移行".equals(r.state())).map(LedgerRow::id).toList();
     }
 
     static List<String> validateLedger(List<LedgerRow> ledger, TestSourceIndex tests) {

@@ -178,7 +178,9 @@
         "0": {
           "title": "Sports Teams",
           "desc": "Practice & game schedules, shift coordination, attendance tracking, and standings.",
+          "desc_closed": "Practice & game schedules and attendance tracking. Shift coordination and standings are under construction.",
           "detail": "From practice and game scheduling to attendance confirmation and dues collection — everything a sports team needs.",
+          "detail_closed": "From practice and game scheduling to attendance confirmation. Dues collection is under construction.",
           "benefits": [
             "Easy sharing of practice & game schedules",
             "Reduce communication effort with attendance reminders",
@@ -194,6 +196,7 @@
         "1": {
           "title": "Local Communities",
           "desc": "Centralize event announcements, newsletters, and fee management online. Also great for reunions, neighborhood associations, and volunteer groups.",
+          "desc_closed": "Centralize event announcements and newsletters online. Also great for reunions, neighborhood associations, and volunteer groups. Fee management is under construction.",
           "detail": "Digital support for local connections like neighborhood associations, civic groups, and volunteer organizations. From announcements to activity records.",
           "benefits": [
             "Centralized announcements and communications",
@@ -210,7 +213,9 @@
         "2": {
           "title": "Businesses & Workplaces",
           "desc": "Cross-department project management, approval workflows, and internal communication. Also perfect for small businesses like salons and chiropractic clinics.",
+          "desc_closed": "Cross-department information sharing and internal communication. Approval workflows are under construction.",
           "detail": "From cross-department information sharing to shift management. A flexible organizational management tool for businesses of all sizes.",
+          "detail_closed": "Department- and project-level information sharing. A flexible organizational management tool for businesses of all sizes. Shift management is under construction.",
           "benefits": [
             "Cross-department information sharing",
             "Digitize shift & attendance management",
@@ -246,11 +251,13 @@
       "items": {
         "0": {
           "q": "Is it free to use?",
-          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs."
+          "a": "Core features are free. We also offer paid plans for larger teams with advanced needs.",
+          "a_closed": "Core features are currently free to use. Paid plans are under construction."
         },
         "1": {
           "q": "How many members can I invite?",
-          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans."
+          "a": "Even on the free plan, you can invite multiple members. For large-scale teams, consider our dedicated plans.",
+          "a_closed": "Core features are currently free, and you can invite multiple members. Paid plans are under construction."
         },
         "2": {
           "q": "Can I use it on my smartphone?",
@@ -569,7 +576,9 @@
       "title": "Mannschaft - All-in-One Team Management Platform",
       "description": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, payments, and more.",
       "og_title": "Mannschaft - Maximize your team's potential",
-      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments."
+      "og_description": "Everything for team management in one place. Members, schedules, chat, and payments.",
+      "description_closed": "Mannschaft is an all-in-one management platform for sports teams, communities, and businesses — member management, scheduling, chat, and more.",
+      "og_description_closed": "Everything for team management in one place. Members, schedules, and chat."
     },
     "era_themes": {
       "switcher": {
@@ -597,6 +606,10 @@
         "made_with": "♦ Made with Notepad ♦",
         "welcome_message": "★ Welcome to Mannschaft! The all-in-one platform to maximize your team's power ★"
       }
+    },
+    "under_construction": {
+      "badge": "Under construction",
+      "note": "Features marked \"Under construction\" will be released as soon as they are ready."
     },
     "v2": {
       "seo_title": "Mannschaft — Which door is yours?",
@@ -649,9 +662,7 @@
         "users": "Users",
         "teams": "Teams",
         "organizations": "Organizations",
-        "heading_segments": [
-          "This many people are already on board"
-        ]
+        "heading_segments": ["People using Mannschaft"]
       },
       "features": {
         "detail_link": "Learn more",
@@ -811,6 +822,10 @@
         "pricing_note_segments": [
           "Core features are free. Add-on modules are opt-in — pick only what you need (picking many may require a paid plan)."
         ],
+        "pricing_note_closed_segments": [
+          "Core features are currently free. ",
+          "Paid plans are under construction."
+        ],
         "growing_title": "Mannschaft is still growing.",
         "growing_note_segments": [
           "Features keep being added, shaped by the voices of the people who use it."
@@ -845,7 +860,8 @@
         "faq": {
           "0": {
             "q": "Is it free to use?",
-            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan."
+            "a": "Personal accounts and core features are free. Add-on modules are opt-in, and picking many may require a paid plan.",
+            "a_closed": "Core features are currently free to use. Paid plans are under construction."
           },
           "1": {
             "q": "Can I use it on my phone?",
@@ -878,12 +894,14 @@
           "8": {
             "q": "Can people under 18 use it?",
             "a": "Users under 18 can use the service only after linking to a parent (legal guardian) account and receiving their consent approval. The service cannot be used until linking is complete. In particular, children of elementary-school age or younger (before entering junior high school) are covered by \"Watch Mode\", in which a parent can view their schedules, attendance, memberships, and announcements to keep an eye on them and pay membership fees on their behalf (this ends automatically when the child enters junior high school).",
+            "a_closed": "Users under 18 can use the service only after linking to a parent (legal guardian) account and receiving their consent approval. The service cannot be used until linking is complete. In particular, children of elementary-school age or younger (before entering junior high school) are covered by \"Watch Mode\", in which a parent can view their schedules, attendance, memberships, and announcements to keep an eye on them (this ends automatically when the child enters junior high school). Paying membership fees on their behalf is currently under construction.",
             "a_terms_note": "See {link} for details.",
             "a_terms_link": "Article 4 of the Terms of Service"
           },
           "9": {
             "q": "Can I keep an eye on an elderly family member?",
-            "a": "Yes. With the consent of the person or their family, you can register a \"watcher\", and their family is automatically notified of attendance, arrival, and departure at events, as well as an absence alert when someone who is expected to attend cannot be confirmed as having arrived. There is no automatic registration based on age; it is always set up based on the consent of the person and their family."
+            "a": "Yes. With the consent of the person or their family, you can register a \"watcher\", and their family is automatically notified of attendance, arrival, and departure at events, as well as an absence alert when someone who is expected to attend cannot be confirmed as having arrived. There is no automatic registration based on age; it is always set up based on the consent of the person and their family.",
+            "a_closed": "Yes. With the consent of the person or their family, you can register a \"watcher\". Automatic notifications of arrival and departure at events, and absence alerts when someone who is expected to attend cannot be confirmed as having arrived, are currently under construction. There is no automatic registration based on age; it is always set up based on the consent of the person and their family."
           }
         },
         "retro_hint": "🎮 Sometimes the screen goes retro… maybe?",
@@ -1082,6 +1100,11 @@
         }
       },
       "pwa": {
+        "points": [
+          "Open it with one tap from your home screen",
+          "No app store downloads or updates",
+          "Works on iPhone, Android and PC"
+        ],
         "heading_segments": [
           "No app store needed. Use it as an app, right here."
         ],
@@ -1105,6 +1128,50 @@
           "desktop_step4": "Click “Install” to finish",
           "close": "Close"
         }
+      },
+      "sections": {
+        "top": "Top",
+        "scope": "Where to start",
+        "nav_label": "Page sections",
+        "features": "What you can do",
+        "usecases": "Use cases",
+        "pwa": "Always at hand",
+        "trust": "Safety & trust",
+        "cta": "Get started"
+      },
+      "vision": {
+        "label": "Our Vision",
+        "heading": "From cradle to grave.",
+        "tagline_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "lifeline_label": "Stages of life",
+        "stages": {
+          "family": "Family",
+          "school": "School",
+          "club": "Clubs",
+          "work": "Work",
+          "community": "Community"
+        },
+        "read_more": "Read the Mannschaft vision",
+        "dialog_title": "The Mannschaft Vision",
+        "intro": [
+          "Throughout our lives, we belong to many different organizations, meet many people, and build up experience.",
+          "Mannschaft aims to be a platform that stays by your side through life, connecting your plans, activities, experiences, efforts, and memories."
+        ],
+        "wishes": [
+          "So you can worry less about forgetting and focus on what matters now.",
+          "So you can look back on your past self and notice how much you have grown.",
+          "So that, precisely in an age of advancing AI, you can nurture the ability to think for yourself and express yourself in your own words."
+        ],
+        "outro": "Even when the organizations you belong to change, the record of your life remains yours.",
+        "closing_segments": [
+          "Connecting each person's life ",
+          "into one."
+        ],
+        "signature": "That is Mannschaft.",
+        "close": "Close"
       },
       "trust": {
         "heading": "Our commitment to safety and security",

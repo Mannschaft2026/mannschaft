@@ -14,18 +14,18 @@
 |---|---|---|
 | merge_method | SQUASH | |
 | grouping | ALLGREEN | |
-| max_entries_to_build | 2 | BE CI は1回で約12ジョブを使う。実行枠60は混雑時間帯にほぼ常に埋まり、その約77%は PR 時の CI。3件以上にしても枠が増えないので処理量は上がらず、ランナー待ちが伸びるだけ（2026-11-26 に 5→2 へ暫定変更し、2026-12-16 に正式化） |
+| max_entries_to_build | 2 | queue の1エントリは同時に最大15枠（構成上。BE CI が最大11枠、ER・OpenAPI・PR 軽量検査・台帳ゲートが各1枠。実測の最大は12、BE CI の run の間の平均は約6枠）を使う。実行枠60は混雑時間帯にほぼ常に埋まり、その約77%は PR 時の CI。3件以上にすると増えた分がランナー待ちに回り、処理量はほとんど上がらないと見込む（推定。3件での実測は無い）（2026-11-26 に 5→2 へ暫定変更し、2026-12-16 に正式化） |
 | max_entries_to_merge | 5 | 検証済みの連続エントリをまとめてマージするだけで、追加のジョブを使わない |
 | min_entries_to_merge | 1 | |
 | wait | 5 分 | |
-| check_response_timeout | 360 分 | 2026-11-23 に 150 分から延長（混雑時の BE PR の `checks_timed_out` 脱落対策）。2026-12-11〜16 の最大所要は 170 分で、時間切れは0件。下げると脱落→全再構築の悪循環が戻る危険があるため維持。最大所要が1か月 180 分未満で推移したら 240 分を検討 |
+| check_response_timeout | 360 分 | 2026-11-23 に 150 分から延長（混雑時の BE PR の `checks_timed_out` 脱落対策）。2026-12-11〜16 の最大所要は 170 分。queue に入った PR 226 件の脱落 105 件はどれも投入から 222 分以内で、時間切れは0件。下げると脱落→全再構築の悪循環が戻る危険があるため維持。最大所要が1か月 180 分未満で推移したら 240 分を検討 |
 | strict（up-to-date 必須） | **解除** | |
 
 見直しの合図: 実行枠の上限が上がる（プラン変更・大型ランナー）か PR 時 CI の使用割合が50%を下回ったら `max_entries_to_build` を3〜4へ上げる余地がある。queue の BE CI の最大所要が300分を超える、または `checks_timed_out` の脱落が出たら、ランナー待ちかテストの伸びかを先に調べる。
 
 孤児 run と落ちたグループの後始末（CMP-261126-1645 (1)）: キューから外れたグループの run は `.github/workflows/merge-queue-sweep.yml` が取り消し、数分で終わる必須チェックが赤になったら同じグループの他の run も止める。merge queue 内の BE CI は shard が1つ落ちたら残りを止める（PR 時は最後まで流す）。
 
-必須チェック4本（Compile & Test / OpenAPI Drift Check / Task-List PR Gate / ER Diagram Drift Check）は `merge_group` イベントに対応済み。Task-List PR Gate の merge_group 経路は `.github/workflows/task-list-pr-gate-merge-group.yml`（合成コミットの `docs/task-list.md` 構造検査）。merge group の差分は「そのエントリ自身の変更」で判定する（先行エントリは各自の group で検証済み。失敗時は queue が再構築する）。
+必須チェック5本（Compile & Test / OpenAPI Drift Check / Task-List PR Gate / ER Diagram Drift Check / Secret Scan (gitleaks)）は `merge_group` イベントに対応済み。Secret Scan (gitleaks) は `.github/workflows/pr-light-checks.yml` のジョブ `secret-scan`（2026-12-16 に必須化。PR 軽量検査の他の検査は非必須のまま）。Task-List PR Gate の merge_group 経路は `.github/workflows/task-list-pr-gate-merge-group.yml`（合成コミットの `docs/task-list.md` 構造検査）。merge group の差分は「そのエントリ自身の変更」で判定する（先行エントリは各自の group で検証済み。失敗時は queue が再構築する）。
 
 ## 投入とマージ（queue 有効時）
 

@@ -315,6 +315,8 @@
       "line_linked_at": "Connected: {date}",
       "line_unlink_button": "Disconnect LINE",
       "line_not_linked": "No LINE account connected",
+      "line_loading": "Loading the LINE connection status",
+      "line_load_failed": "Could not load the LINE connection status",
       "line_link_instruction": "Connect LINE from the LINE app",
       "toast": {
         "load_error": "Failed to load linked accounts",
@@ -322,6 +324,7 @@
         "unlink_error": "Failed to disconnect",
         "line_unlink_success": "LINE disconnected",
         "line_unlink_error": "Failed to disconnect LINE",
+        "line_load_error": "Failed to load the LINE connection status",
         "link_success": "Linked with {provider}",
         "link_error": "Failed to get link URL",
         "already_linked": "This account is already linked to {provider}",
@@ -426,7 +429,9 @@
         "regenerate_success": "Seal regenerated",
         "regenerate_error": "Failed to regenerate (up to 3 times per hour)",
         "save_defaults_success": "Default settings saved",
-        "save_defaults_error": "Failed to save settings"
+        "save_defaults_error": "Failed to save settings",
+        "load_error": "Failed to load your seals.",
+        "load_defaults_error": "Failed to load the default seal settings."
       },
       "scope_defaults": {
         "section_title": "Default seals by scope",
@@ -582,7 +587,8 @@
         "description": "Login and authentication history"
       },
       "linkedAccounts": {
-        "description": "Manage OAuth and LINE connections"
+        "description": "Manage OAuth and LINE connections",
+        "descriptionOauthOnly": "Manage OAuth connections"
       },
       "appearance": {
         "description": "Theme, background color, display settings"

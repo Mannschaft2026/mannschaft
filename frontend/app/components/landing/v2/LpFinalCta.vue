@@ -1,12 +1,25 @@
 <script setup lang="ts">
+import { LP_CLOSED_VARIANT_FAQ_IDS } from '~/utils/lpUnderConstruction'
+
 const { t } = useI18n()
 
 const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+// /pricing は閉鎖中は 404。閉鎖中・未取得は料金の文言を工事中の札付きで出し（リンクにしない）、
+// 範囲外の機能に触れる FAQ（0 有料プラン・8 会費の代理支払い・9 到着/退場と不在アラート）は工事中の文言に差し替える（A4-5 T10）。
+const { isRouteAvailable } = useRouteAvailability()
+const scopeOpen = useExtendedScopeOpen()
+function faqAnswerKey(id: number): string {
+  return !scopeOpen.value && LP_CLOSED_VARIANT_FAQ_IDS.includes(id)
+    ? `landing.v2.cta.faq.${id}.a_closed`
+    : `landing.v2.cta.faq.${id}.a`
+}
 </script>
 
 <template>
-  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="py-20 dark:bg-surface-900">
+  <section id="lp-cta" aria-labelledby="lp-cta-heading" class="scroll-mt-16 pt-14 pb-20 dark:bg-surface-900">
     <div class="mx-auto max-w-2xl px-4 text-center">
+      <LpSectionEyebrow :label="t('landing.v2.sections.cta')" />
       <h2 id="lp-cta-heading" class="text-3xl font-black text-surface-900 dark:text-white md:text-4xl">
         <LpWrapText path="landing.v2.cta.heading_segments" />
       </h2>
@@ -24,11 +37,16 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
             class="px-10"
           />
         </NuxtLink>
-        <p class="text-sm text-surface-500">
+        <p v-if="isRouteAvailable('/pricing')" class="text-sm text-surface-500">
           {{ t('landing.v2.cta.pricing_prompt') }}
           <NuxtLink to="/pricing" class="font-medium text-primary hover:underline">
             {{ t('landing.v2.cta.pricing_link') }}
           </NuxtLink>
+        </p>
+        <p v-else data-testid="lp-cta-pricing-under-construction" class="text-sm text-surface-500">
+          {{ t('landing.v2.cta.pricing_prompt') }}
+          <span aria-disabled="true" class="font-medium text-surface-400">{{ t('landing.v2.cta.pricing_link') }}</span>
+          <UnderConstructionBadge class="ml-1" />
         </p>
       </div>
 
@@ -41,7 +59,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
           <details
             v-for="id in faqIds"
             :key="id"
-            class="group rounded-xl border border-surface-200 bg-white px-4 py-3 dark:border-surface-700 dark:bg-surface-800"
+            class="group rounded-xl field-bordered bg-white px-4 py-3 dark:bg-surface-800"
           >
             <summary
               class="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-surface-800 dark:text-surface-100"
@@ -50,7 +68,7 @@ const faqIds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
               <i class="pi pi-chevron-down shrink-0 text-xs text-surface-400 transition-transform duration-200 group-open:rotate-180" />
             </summary>
             <p class="mt-2.5 text-sm leading-relaxed text-surface-500">
-              {{ t(`landing.v2.cta.faq.${id}.a`) }}
+              {{ t(faqAnswerKey(id)) }}
               <template v-if="id === 8">
                 <i18n-t keypath="landing.v2.cta.faq.8.a_terms_note" tag="span" scope="global">
                   <template #link>

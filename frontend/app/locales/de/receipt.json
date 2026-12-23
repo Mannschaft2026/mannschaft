@@ -20,7 +20,8 @@
       },
       "status": {
         "DRAFT": "Entwurf",
-        "ISSUED": "Ausgestellt"
+        "ISSUED": "Ausgestellt",
+        "VOIDED": "Storniert"
       },
       "action": {
         "approve": "Genehmigen",
@@ -76,6 +77,7 @@
         "approveFailed": "Genehmigung fehlgeschlagen",
         "voided": "Storniert",
         "voidFailed": "Stornierung fehlgeschlagen",
+        "voidTargetGone": "Die zu stornierende Quittung ist nicht mehr in der aktuellen Liste, daher wurde der Dialog geschlossen. Bitte wählen Sie sie erneut in der Liste aus.",
         "reissued": "Neu ausgestellt",
         "reissueFailed": "Neuausstellung fehlgeschlagen",
         "pdfDownloaded": "Das Speichern der PDF wurde gestartet",
@@ -96,6 +98,21 @@
       },
       "forbidden": {
         "title": "Keine Berechtigung"
+      },
+      "search": {
+        "recipient_name": "Empfänger",
+        "issued_from": "Ausgestellt ab",
+        "issued_to": "Ausgestellt bis",
+        "amount_min": "Mindestbetrag",
+        "amount_max": "Höchstbetrag",
+        "is_voided": "Stornostatus",
+        "all": "Alle",
+        "active": "Gültig",
+        "voided": "Storniert",
+        "submit": "Suchen",
+        "clear": "Filter zurücksetzen",
+        "empty": "Keine Belege entsprechen den Filtern.",
+        "limit": "Zu viele Trefferkandidaten. Grenzen Sie Datum oder Betrag ein und suchen Sie erneut."
       }
     },
     "settings": {

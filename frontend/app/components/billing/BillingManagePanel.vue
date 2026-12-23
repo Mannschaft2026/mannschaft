@@ -17,6 +17,7 @@ import type {
   BillingPendingChange,
   BillingScopeKind,
 } from '~/composables/useBillingApi'
+import BillingPriceReconcileTodo from '~/components/billing/BillingPriceReconcileTodo.vue'
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
@@ -45,6 +46,11 @@ const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
 const { formatDate } = useDatetime()
+
+// 価格確認 API はプラン変更と同じ BillingAccessGuard で判定される。
+const priceChangeAuthorized = ref(false)
+const canManagePriceChange = computed(() => props.canManage || priceChangeAuthorized.value)
+watch(() => [props.scopeKind, props.scopeId], () => { priceChangeAuthorized.value = false }, { flush: 'sync' })
 
 const loading = ref(true)
 const loadFailure = shallowRef<{ error: unknown } | null>(null)
@@ -575,6 +581,8 @@ defineExpose({ load })
     />
 
     <template v-else>
+      <BillingPriceReconcileTodo v-if="scopeKind === 'TEAM' || scopeKind === 'ORG'" :key="`${scopeKind}-${scopeId}`" :scope-kind="scopeKind" :scope-id="scopeId" @authorized="priceChangeAuthorized = $event" />
+
       <!-- 契約中のプラン -->
       <SectionCard :title="t('billing.manage.activeContract')">
         <div v-if="activePlan" class="flex flex-wrap items-center justify-between gap-3">
@@ -618,7 +626,7 @@ defineExpose({ load })
             data-testid="cancel-pending-change"
             @click="cancelPendingChange"
           />
-          <div v-if="canManage" class="flex items-center gap-2">
+          <div v-if="canManagePriceChange" class="flex items-center gap-2">
             <Button
               :label="t('billing.manage.planChange.title')"
               severity="secondary"
@@ -628,6 +636,7 @@ defineExpose({ load })
               @click="openPlanChange(activePlan)"
             />
             <Button
+              v-if="canManage"
               :label="t('billing.manage.cancelCta')"
               severity="danger"
               outlined

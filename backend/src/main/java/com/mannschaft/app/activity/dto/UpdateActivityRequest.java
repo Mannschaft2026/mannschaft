@@ -38,7 +38,12 @@ public class UpdateActivityRequest {
 
     private final List<Long> participantUserIds;
 
-    private final List<Long> fileIds;
+    /**
+     * 添付ファイル（F05.5 {@code shared_files.id}）。最大 10 件（F06.4 §attachments）。null 要素・0 以下の ID は 400。
+     * 重複・他スコープの検査は Controller 前段の {@code ActivityAttachmentService} が行う（CMP-261201-2347 A4-5）。
+     */
+    @Size(max = 10)
+    private final List<@NotNull @jakarta.validation.constraints.Positive Long> fileIds;
 
     private final LocalDate activityEndDate;
 

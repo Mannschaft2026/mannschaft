@@ -1838,7 +1838,7 @@ D&D UI 用の差分割当 API。個別ユーザーの追加・削除を `shift_s
 
 - `add_user_ids`: 追加する user_id の配列（0件可）
 - `remove_user_ids`: 削除する user_id の配列（0件可）
-- `slot_version`: 必須。スロットの楽観的ロック
+- `slot_version`: 必須。スロットの楽観的ロック。**【CMP-261008-1253】** 64 bit 整数（`Long`・OpenAPI `int64`）。`shift_slots.version`（BIGINT）と同じ幅で、2^31 以上の版もそのまま送れる。欠落は 400、現行値と不一致は 409 `SHIFT_018`（どちらも書き込まない）
 - 両配列が空の場合は 400 エラー
 
 **レスポンス（200 OK）**
@@ -2309,6 +2309,7 @@ Content-Length: {バイト数}
 
 **含まれる情報**
 - ヘッダ: チーム名・期間（`start_date`〜`end_date`）・バージョン文言（例: 「v1 - 2026-04-23 公開」）・出力日時・生成者氏名
+- 出力項目の実装（`layout=team`・CMP-261005-2105）: チーム名（`NameResolverService#resolveTeamNames`）、担当者は氏名（`resolveUserFullNames`。外部公開用 displayName は使わない。複数担当者は全員を「, 」区切りで表示）、時刻は `HH:mm`（翌日終了の枠は終了時刻に「（翌日）」を付す）、ポジション未設定・参照欠損は「未設定」、担当者 0 人は「—」、退会者・解決できない ID は「退会したユーザー」（ID は出さない）、枠 0 件でも生成する。氏名・ポジション名は一括取得し（枠数に依らない SQL 本数）、氏名解決の障害は退会者扱いにせず PDF 生成を失敗させる。出力言語は ja 固定
 - 本文（`layout=team`）: 横軸＝日付（曜日付き）、縦軸＝メンバー。セル＝その日のスロット時間帯＋ポジション。必要人数未達スロットは赤系記号（✕）と「欠員N名」表記で視覚的に警告
 - 本文（`layout=personal`）: 対象者氏名・期間内の全スロット時系列（日付・曜日・開始-終了時刻・ポジション・備考）、合計勤務時間
 - 注意書き: 管理者が事前に `schedule.note` または PDF 出力時オプションで設定したカスタム文言（未設定時は既定文「本シフトは YYYY-MM-DD 時点の確定版。変更がある場合は追って連絡します」）
@@ -2372,4 +2373,4 @@ Authorization: Bearer ...
 
 全項目が任意の部分更新。切替だけを送ってもリマインド 3 項目は現在値のまま維持される（CMP-261125-2114: 以前はリマインド 3 項目が必須の primitive で、切替だけの送信が 400 になる・省略項目が false で上書きされる不具合があった）。
 
-切替が ON でも許されるのは閲覧だけで、操作（作成・更新・削除・承認・時給の登録削除など）は常に `MANAGE_SHIFTS` が必要。DB 列は `team_shift_settings.deputy_shift_view_enabled` / `deputy_hourly_rate_view_enabled`（BOOLEAN NOT NULL DEFAULT FALSE。Flyway V269）。
+切替が ON でも許されるのは閲覧だけで、操作（作成・更新・削除・承認・時給の登録・訂正など）は常に `MANAGE_SHIFTS` が必要。DB 列は `team_shift_settings.deputy_shift_view_enabled` / `deputy_hourly_rate_view_enabled`（BOOLEAN NOT NULL DEFAULT FALSE。Flyway V269）。

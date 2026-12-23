@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260902-1017",
+  "scope": "app",
+  "implementation": {
+    "pr": 3605,
+    "sha": "e4c7ef11a6d280c6ac494bc20d9ac74a5c5fdeb6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "領収書の無効化（単発・一括）が所属スコープの ADMIN だけに許可され、DEPUTY_ADMIN・MEMBER・他スコープ ADMIN は拒否される（設計書 F08.4 §6）",
+      "tests": [
+        {
+          "name": "ReceiptAuthzContractTest（実DB）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptAuthzContractTest.java"
+        },
+        {
+          "name": "ReceiptServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/receipt/ReceiptServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "FE の無効化ボタンは所属スコープの ADMIN にだけ表示され、DEPUTY_ADMIN・MEMBER には出ない",
+      "tests": [
+        {
+          "name": "ReceiptVoidAccess.spec",
+          "evidence": "frontend/tests/unit/pages/ReceiptVoidAccess.spec.ts"
+        },
+        {
+          "name": "E2E Real — Receipt Void",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/49570945295"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機でチーム・組織の両スコープについて ADMIN／DEPUTY_ADMIN／MEMBER／他テナント ADMIN の役割横断と URL 直打ちを確認する",
+      "tests": [
+        {
+          "name": "実機E2E（役割横断・URL直打ち）",
+          "evidence": "docs/evidence/CMP-260902-1017/jikki-20261212/summary-and-cleanup.txt"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 49570945050
+    },
+    {
+      "runId": 49570944990
+    },
+    {
+      "runId": 49570945295
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/3605"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-1017/jikki-20261212/summary-and-cleanup.txt"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260902-1017/jikki-20261212/alic-observations.txt"
+    }
+  },
+  "regressions": []
+}

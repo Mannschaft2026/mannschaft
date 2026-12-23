@@ -3,6 +3,12 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import PaywallLock from './PaywallLock.vue'
 import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
 
+// 先行リリース A4-2: 導線の出し分け（閉鎖状態）はこの spec の関心外なので、常に出せる側に固定する。
+mockNuxtImport('useRouteAvailability', () => () => ({
+  isRouteAvailable: () => true,
+  filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
 /**
  * CMP-261203-1523: ペイウォールで購入できない閲覧者（非所属・純SUPPORTER・非所属の保護者）に購入ボタンを出さず、
  * 案内文＋スコープのページへのリンクを出す（AC-1 / AC-2 / AC-9）。

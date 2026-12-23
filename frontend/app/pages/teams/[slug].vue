@@ -33,6 +33,7 @@ import {
 } from '~/utils/teamAffiliationAccess'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { isScopeNotFound } from '~/utils/loadError'
+import { useDetailReloadLock } from '~/utils/detailReloadLock'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -91,6 +92,9 @@ const {
  * お知らせ配信の BLOG_POST チャネルはこの人にだけ出す（それ以外は BE の書込の門で 403。CMP-261207-0832）。
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
+
+/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
+const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
 
 const {
   settings: widgetVisibilitySettings,
@@ -226,6 +230,17 @@ const displayName = computed(
  * - AC-11: 取得失敗が 403（権限喪失）のときは team を null にして保護された詳細表示を閉じる。
  */
 let fetchTeamSeq = 0
+/**
+ * 保存・409 の後の編集禁止の状態を、タブの往復で作り直される設定欄ではなくシェルが持つ（CMP-261010-1127 検分 高①）。
+ * 同一スコープでは維持し、最新の取得が ok になったとき（後発の取得の成功も含む）か、スコープが変わったときだけ解除する。
+ */
+const reloadLock = useDetailReloadLock(() => fetchTeam())
+/** 取得の結果を編集禁止の状態へ知らせる（stale は後発に追い越されたので知らせない。後発の成功でも解除される）。 */
+function noteFetch(result: TeamFetchResult): TeamFetchResult {
+  if (result !== 'stale') reloadLock.noteFetchResult(result)
+  return result
+}
+
 async function fetchTeam(): Promise<TeamFetchResult> {
   const seq = ++fetchTeamSeq
   const requestedSlug = teamSlug.value
@@ -237,7 +252,7 @@ async function fetchTeam(): Promise<TeamFetchResult> {
     if (!isCurrent()) return 'stale'
     team.value = result.data
     shellDenied.value = false
-    return 'ok'
+    return noteFetch('ok')
   }
   catch (error) {
     if (!isCurrent()) return 'stale'
@@ -255,10 +270,10 @@ async function fetchTeam(): Promise<TeamFetchResult> {
     if (isScopeNotFound(error)) {
       team.value = null
       shellDenied.value = true
-      return 'denied'
+      return noteFetch('denied')
     }
     handleApiError(error, 'チーム詳細取得')
-    return 'failed'
+    return noteFetch('failed')
   }
   finally {
     // 後発の要求が無いときだけ解く（後発がある場合はその要求の完了で解く）
@@ -304,6 +319,14 @@ async function refresh() {
   await Promise.all([fetchTeam(), loadPermissions()])
   await fetchFollowStatus()
   await fetchJoinRequestStatus()
+}
+
+/**
+ * 詳細だけを取り直し、結果（ok/denied/failed/stale）を返す（CMP-261010-1127 AC-27）。
+ * 設定の保存後・409 の後に、結果で「表示の更新に失敗」を出して編集を止めるために使う（refresh は結果を捨てる）。
+ */
+function reloadDetail(): Promise<TeamFetchResult> {
+  return fetchTeam()
 }
 
 // =============================================================================
@@ -518,6 +541,7 @@ watch(() => route.fullPath, () => {
 // useRoleAccess / useDashboardWidgetVisibility は内部で teamSlug を watch して再取得するが、
 // team 本体・follow・予約フラグは本ページ側で明示的に再ロードする必要がある。
 watch(teamSlug, () => {
+  reloadLock.reset()
   shellDenied.value = false
   teamLoaded.value = false
   team.value = null
@@ -584,6 +608,7 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  canManageScope: () => canManageScope.value,
   // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
   routeDenied: () => isRouteDenied(route.path),
   policy: TEAM_ADMIN_SEGMENT_POLICY,
@@ -614,7 +639,17 @@ watch(
 // =============================================================================
 // タブ定義（権限出し分けは visible に移植）
 // =============================================================================
-const featureVisibility = useScopeFeatureVisibility('team', teamSlug, roleName, () => !adminLens.value)
+/**
+ * 機能の表示設定（feature-display-policies）は、シェルの判定（チーム詳細の取得）が終わって閲覧できると決まってから取得する
+ * （CMP-261124-0159 PR-E2EFIX・AC-0159-98: 拒否のとき子の API は 0 本）。判定前・拒否（team=null）の間は実ロールを渡さない
+ * （渡すと SUPPORTER 等の実ロールだけで取得が走り、拒否されるチームに要求を撃つ）。
+ */
+const featureVisibility = useScopeFeatureVisibility(
+  'team',
+  teamSlug,
+  () => (team.value !== null ? roleName.value : null),
+  () => !adminLens.value,
+)
 
 /**
  * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
@@ -625,6 +660,19 @@ const canViewMemberProfiles = computed(() =>
   && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
 )
 const canViewMembers = computed(() => featureVisibility.isVisible('members'))
+
+/**
+ * 子ページ（NuxtPage）を描かずに、シェルが最終的な表示を出しているか（テンプレートの分岐と同じ条件）。
+ * 非シェルルートは子の拒否（ScopeNotFound）のとき。シェルルートは読み込みを終えて、詳細の拒否・取得失敗（team=null）
+ * または子の拒否のとき。このとき遷移の読み込み表示をシェルが終える（CMP-261124-0159 PR-E2EFIX）。
+ */
+const childPageSkipped = computed(() => {
+  if (!isShellRoute.value) return childNotFound.value
+  // シェルの読み込みを始める前（setup 直後）と読み込み中は、まだ判定していない
+  if (!teamLoaded.value || loading.value || roleLoading.value) return false
+  return team.value === null || childNotFound.value
+})
+useSettleNavigationWithoutChildPage(() => childPageSkipped.value)
 const memberTabs = computed<ScopeTab[]>(() => {
   const base = `/teams/${teamSlug.value}`
   return [
@@ -687,7 +735,9 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/supporters`,
       icon: 'pi pi-heart',
       labelKey: 'teamShell.tab.supporters',
-      visible: isAdmin.value && (team.value?.visibility?.supporterEnabled ?? false) && adminLens.value,
+      // CMP-261010-1127 C1'': supporterEnabled は条件にしない（OFF でも既存の PENDING・サポーターを管理できる）。
+      // 開放中（filterAvailable）・設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）・管理者レンズのとき。
+      visible: canManageScope.value && adminLens.value,
     },
     {
       key: 'join-requests',
@@ -778,6 +828,8 @@ provideTeamShellContext({
   templateLabel,
   visibilityLabel,
   refresh,
+  reloadDetail,
+  reloadLock,
   mutators: teamMutators,
 })
 </script>
@@ -819,7 +871,7 @@ provideTeamShellContext({
         :member-tab-active="memberTabActive"
         member-navigation-label-key="teamShell.tab.members"
         :sidebar="TeamSidebar"
-        :sidebar-props="{ teamId: teamSlug, memberLensActive: !adminLens }"
+        :sidebar-props="{ teamId: teamSlug, teamTemplate: team?.location?.template, teamNumericId: team?.numericId, memberLensActive: !adminLens && isAdminOrDeputy }"
         :show-sidebar="showSidebar"
         :show-lens="isAdminOrDeputy"
         :lens="adminLens"
@@ -833,6 +885,7 @@ provideTeamShellContext({
             :is-admin="isAdmin"
             :is-admin-or-deputy="isAdminOrDeputy"
             :can-post-blog="canPostBlog"
+            :can-create-listing="canCreateListing"
             :follow-status="followStatus"
             :follow-loading="followLoading"
             :follow-permission-sync-error="followPermissionSyncError"

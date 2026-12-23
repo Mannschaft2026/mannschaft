@@ -10,8 +10,10 @@ definePageMeta({ middleware: 'auth' })
 
 const { t } = useI18n()
 // 週ビューの「今日」判定はユーザー設定タイムゾーンで行う（Codex 検分 [3]）。
-const { userTimezone } = useDatetime()
+const { userTimezone, formatCalendarDay, formatTime, formatTimeRange } = useDatetime()
 const router = useRouter()
+const { isRouteAvailable } = useRouteAvailability()
+const extendedScopeOpen = useExtendedScopeOpen()
 const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
@@ -187,6 +189,8 @@ async function onToday() {
 const dayEvents = computed(() => {
   if (!selectedDay.value) return []
   return extendedEvents.value.filter((e) => {
+    // 振り返りは範囲外。閉鎖中・未取得は出さない（A4-2）
+    if (e.isReflection && !extendedScopeOpen.value) return false
     const start = e.startAt.slice(0, 10)
     const end = e.endAt.slice(0, 10)
     return selectedDay.value! >= start && selectedDay.value! <= end
@@ -218,13 +222,18 @@ function onRangeSelect(startAt: string, endAt: string) {
  * - それ以外（REFLECTION_ENTRY 等）: エントリ詳細へ遷移。
  */
 async function onReflectionClick(referenceUuid: string, referenceKind: string) {
+  // 遷移先（振り返り）は範囲外。閉鎖中は遷移しない（A4-2）
   if (referenceKind === 'REFLECTION_RECALL') {
-    await router.push(`/reflections/recall?entry=${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/recall?entry=${referenceUuid}`)) {
+      await router.push(`/reflections/recall?entry=${referenceUuid}`)
+    }
   }
   else if (referenceKind === 'REFLECTION_PRE_EXAM') {
-    await router.push(`/reflections/themes/${referenceUuid}`)
+    if (isRouteAvailable(`/reflections/themes/${referenceUuid}`)) {
+      await router.push(`/reflections/themes/${referenceUuid}`)
+    }
   }
-  else {
+  else if (isRouteAvailable(`/reflections/entries/${referenceUuid}`)) {
     await router.push(`/reflections/entries/${referenceUuid}`)
   }
 }
@@ -1077,11 +1086,11 @@ onMounted(async () => {
           <SectionCard v-else-if="showDayPanel && selectedDay">
             <div class="space-y-3">
               <div class="flex items-center justify-between">
-                <h3 class="font-bold text-sm">{{ selectedDay }} の予定</h3>
-                <Button icon="pi pi-plus" size="small" text @click="openCreateDialog()" />
+                <h3 class="font-bold text-sm">{{ t('schedule.dayEvents', { date: formatCalendarDay(selectedDay) }) }}</h3>
+                <Button icon="pi pi-plus" size="small" text :aria-label="t('schedule.form.addPersonal')" @click="openCreateDialog()" />
               </div>
               <div v-if="dayEvents.length === 0" class="text-sm text-surface-400 text-center py-4">
-                予定はありません
+                {{ t('schedule.noDayEvents') }}
               </div>
               <div
                 v-for="ev in dayEvents"
@@ -1096,7 +1105,7 @@ onMounted(async () => {
                   <span class="text-sm font-medium truncate">{{ ev.title }}</span>
                 </div>
                 <div v-if="!ev.allDay" class="text-xs text-surface-400 mt-0.5 pl-4">
-                  {{ ev.startAt.slice(11, 16) }} - {{ ev.endAt.slice(11, 16) }}
+                  {{ formatTimeRange(formatTime(ev.startAt), formatTime(ev.endAt)) }}
                 </div>
               </div>
             </div>

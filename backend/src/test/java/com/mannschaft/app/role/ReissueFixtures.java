@@ -59,6 +59,7 @@ final class ReissueFixtures {
         InviteGenerationItSupport.Scope scope = it.scope(type);
         makePrivate(scope);
         Long admin = it.admin(scope);
+        seat(scope, admin);
         return requestIn(scope, admin, originalRole, it.utcNow().minusHours(1));
     }
 
@@ -106,6 +107,17 @@ final class ReissueFixtures {
         return id;
     }
 
+    /**
+     * 招待権限者に在籍（memberships の MEMBER）を置く。実際のロール付与は在籍も伴い、在籍を失って user_roles の
+     * ロールだけが残った人は非公開チームでは部外者と同一に扱われる（F00 §20.2 規則 9。CMP-261124-0159 PR-ALIC-BE）。
+     * 後始末は基底の所有利用者の削除（memberships を含む）が行う。
+     */
+    void seat(InviteGenerationItSupport.Scope scope, Long userId) {
+        it.jdbc.update("INSERT INTO memberships (user_id, scope_type, scope_id, role_kind, joined_at, created_at, updated_at) "
+                + "VALUES (?, ?, ?, 'MEMBER', UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+                userId, scope.type(), scope.id());
+    }
+
     void makePrivate(InviteGenerationItSupport.Scope scope) {
         it.jdbc.update("UPDATE " + scope.table() + " SET visibility = ? WHERE id = ?",
                 "TEAM".equals(scope.type()) ? "MEMBERS_AND_ABOVE" : "PRIVATE", scope.id());
@@ -150,6 +162,7 @@ final class ReissueFixtures {
     /** INVITE_MEMBERS を持つ DEPUTY_ADMIN（権限グループで付与）。 */
     Long deputyWithInviteMembers(InviteGenerationItSupport.Scope scope) {
         Long deputy = it.actorWithRole(scope, "DEPUTY_ADMIN", 3);
+        seat(scope, deputy);
         grantInviteMembers(scope, deputy);
         return deputy;
     }

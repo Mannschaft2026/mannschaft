@@ -48,7 +48,7 @@ class FlywayExistingDataRoleChangeMembershipRepairMigrationTest {
 
     /**
      * 検証対象（{@value #MIGRATION}）の版。BEFORE より後で V298 以前に挟まる版（V295 等）は流すが、V298 より後の
-     * migration は流さない。後続の V301（CMP-261211-1354。開発用 DB の、今の ADMIN が作成・割当していない権限グループと
+     * migration は流さない。後続の V308（CMP-261211-1354。開発用 DB の、今の ADMIN が作成・割当していない権限グループと
      * 割当を消す）まで流すと、assigned_by・created_by の無いシードの権限グループ・割当が消え、V298 の効果
      * （SUPPORTER 向けの割当が残る・正常な割当は不変）を観測できなくなるため。
      */

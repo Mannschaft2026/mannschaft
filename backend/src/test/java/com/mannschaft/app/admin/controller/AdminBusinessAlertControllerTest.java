@@ -74,6 +74,10 @@ public class AdminBusinessAlertControllerTest {
     @MockitoBean
     private AccessGuard accessGuard;
 
+    /** CMP-261124-0159 PR-ALIC-BE: 親チーム上限でサマリーを絞る門（既定のモックは上限を越えるチーム無し＝従来どおり）。 */
+    @MockitoBean
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
         private AdminBusinessAlertSummaryResponse buildSummaryResponse(
                 int newReservations, int pendingApproval, int unreadInquiries) {
             return AdminBusinessAlertSummaryResponse.builder()

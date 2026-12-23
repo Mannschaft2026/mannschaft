@@ -1,0 +1,28 @@
+
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { chromium } from '@playwright/test'
+export const API='http://localhost:8081', FE='http://localhost:3011', PW='TestPass2026!'
+export const SCR='C:/Users/kenta/AppData/Local/Temp/claude/33c710df61a51bdf/65f703d3-cc5e-4642-8668-30f09dc35322/scratchpad'
+export const EVID=process.env.EVID
+export const emails={owner:'e2e-dummy-1@test.mannschaft.local',deputy:'e2e-dummy-2@test.mannschaft.local',member:'e2e-dummy-3@test.mannschaft.local',foreign:'e2e-dummy-4@test.mannschaft.local'}
+export async function db(){
+  const require=createRequire('file:///C:/Claude/mannschaft/backend/scripts/package.json')
+  const mysql=require('mysql2/promise')
+  const yml=readFileSync('C:/Claude/mannschaft/backend/src/main/resources/application-local.yml','utf8')
+  const pw=/username: mannschaft\s*\n\s*password:\s*(\S+)/.exec(yml)[1]
+  return mysql.createConnection({host:'127.0.0.1',port:3306,database:'mannschaft',user:'mannschaft',password:pw})
+}
+export async function login(browser,key,opts={}){
+  const context=await browser.newContext({baseURL:FE,locale:opts.locale||'ja-JP',viewport:opts.viewport||{width:1280,height:720},isMobile:opts.mobile,hasTouch:opts.mobile,timezoneId:'Asia/Tokyo'})
+  context.setDefaultNavigationTimeout(150000); context.setDefaultTimeout(30000)
+  const page=await context.newPage(); const og=page.goto.bind(page); page.goto=(u,o)=>og(u,{waitUntil:'domcontentloaded',...o})
+  const r=await page.request.post(API+'/api/v1/auth/login',{data:{email:emails[key],password:PW}})
+  if(!r.ok()) throw new Error('login '+key+' '+r.status())
+  const me=(await (await page.request.get(API+'/api/v1/users/me')).json()).data
+  await page.goto('/robots.txt',{waitUntil:'domcontentloaded'})
+  await page.evaluate(m=>localStorage.setItem('currentUser',JSON.stringify(m)),me)
+  return {context,page,me}
+}
+export const typeName=s=>s.type==='teams'?'TEAM':'ORGANIZATION'
+export const q=s=>'scopeType='+typeName(s)+'&scopeId='+s.id

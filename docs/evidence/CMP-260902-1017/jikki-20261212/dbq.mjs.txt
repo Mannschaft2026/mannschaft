@@ -1,0 +1,5 @@
+import { createRequire } from 'node:module'; import { readFileSync } from 'node:fs'
+const r=createRequire('file:///C:/Claude/mannschaft/backend/scripts/package.json'); const mysql=r('mysql2/promise')
+const yml=readFileSync('C:/Claude/mannschaft/backend/src/main/resources/application-local.yml','utf8'); const pw=/username: mannschaft\s*\n\s*password:\s*(\S+)/.exec(yml)[1]
+const c=await mysql.createConnection({host:'127.0.0.1',port:3306,database:'mannschaft',user:'mannschaft',password:pw})
+const [x]=await c.query(process.argv[2]); console.log(JSON.stringify(x,null,0)); await c.end()

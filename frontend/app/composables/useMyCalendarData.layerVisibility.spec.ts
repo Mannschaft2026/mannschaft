@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+
+// 先行リリース A4-2: 範囲外（振り返り）の出し分けはこの spec の関心外なので、開放側に固定する。
+mockNuxtImport('useExtendedScopeOpen', () => () => ({ value: true }))
 
 /**
  * CMP-260901-1247: 統合カレンダーのレイヤー表示/非表示をサーバーの `hidden` を正本として
