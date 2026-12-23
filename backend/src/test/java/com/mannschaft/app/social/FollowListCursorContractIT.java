@@ -380,7 +380,7 @@ class FollowListCursorContractIT extends AbstractMySqlIntegrationTest {
             assertMeta(next, 20, false);
             observed.add(pageStatement("seek", capture));
         }
-        var output = java.nio.file.Path.of("build/ci-diagnostics/follow-list/sql-" + api.name() + "-" + mode + ".json");
+        var output = java.nio.file.Path.of("build/reports/tests/follow-list-sql/sql-" + api.name() + "-" + mode + ".json");
         java.nio.file.Files.createDirectories(output.getParent());
         java.nio.file.Files.writeString(output, mapper.writerWithDefaultPrettyPrinter()
                 .writeValueAsString(java.util.Map.of("api", api.name(), "targetId", owner, "statements", observed)));
