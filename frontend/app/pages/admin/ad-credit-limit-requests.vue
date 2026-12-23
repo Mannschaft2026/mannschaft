@@ -3,6 +3,7 @@ import type { CreditLimitRequestDetailResponse, CreditLimitRequestStatus } from 
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 const advertiserApi = useAdvertiserApi()
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 
 const requests = ref<CreditLimitRequestDetailResponse[]>([])
@@ -14,12 +15,12 @@ const showRejectDialog = ref(false)
 const selectedRequestId = ref<number>(0)
 const rejectNote = ref('')
 
-const statusOptions = [
-  { label: 'すべて', value: null },
-  { label: '審査待ち', value: 'PENDING' },
-  { label: '承認済み', value: 'APPROVED' },
-  { label: '却下', value: 'REJECTED' },
-]
+const statusOptions = computed(() => [
+  { label: t('admin_ads.credit_limit_requests.filter_all'), value: null },
+  { label: t('admin_ads.credit_limit_requests.status_pending'), value: 'PENDING' },
+  { label: t('admin_ads.credit_limit_requests.status_approved'), value: 'APPROVED' },
+  { label: t('admin_ads.credit_limit_requests.status_rejected'), value: 'REJECTED' },
+])
 
 async function load() {
   loading.value = true
@@ -40,10 +41,10 @@ async function load() {
 async function approve(id: number) {
   try {
     await advertiserApi.adminApproveCreditLimitRequest(id)
-    success('承認しました。与信枠が更新されました。')
+    success(t('admin_ads.credit_limit_requests.approved'))
     await load()
   }
-  catch { showError('承認に失敗しました') }
+  catch { showError(t('admin_ads.credit_limit_requests.approve_failed')) }
 }
 
 function openReject(id: number) {
@@ -57,11 +58,11 @@ async function reject() {
     await advertiserApi.adminRejectCreditLimitRequest(selectedRequestId.value, {
       reviewNote: rejectNote.value || undefined,
     })
-    success('却下しました')
+    success(t('admin_ads.credit_limit_requests.rejected'))
     showRejectDialog.value = false
     await load()
   }
-  catch { showError('却下に失敗しました') }
+  catch { showError(t('admin_ads.credit_limit_requests.reject_failed')) }
 }
 
 function statusSeverity(status: CreditLimitRequestStatus) {
@@ -75,7 +76,7 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="与信枠 増額申請管理" />
+      <PageHeader :title="$t('admin_ads.credit_limit_requests.title')" />
       <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" class="w-40" />
     </div>
 
@@ -89,45 +90,45 @@ onMounted(load)
     />
 
     <DataTable v-else :value="requests" striped-rows>
-      <Column field="companyName" header="広告主" />
-      <Column field="currentLimit" header="現在の限度額">
+      <Column field="companyName" :header="$t('admin_ads.credit_limit_requests.column_advertiser')" />
+      <Column field="currentLimit" :header="$t('admin_ads.credit_limit_requests.column_current_limit')">
         <template #body="{ data }">¥{{ data.currentLimit.toLocaleString() }}</template>
       </Column>
-      <Column field="requestedLimit" header="希望額">
+      <Column field="requestedLimit" :header="$t('admin_ads.credit_limit_requests.column_requested_limit')">
         <template #body="{ data }">¥{{ data.requestedLimit.toLocaleString() }}</template>
       </Column>
-      <Column field="reason" header="理由" style="max-width: 200px">
+      <Column field="reason" :header="$t('admin_ads.credit_limit_requests.column_reason')" style="max-width: 200px">
         <template #body="{ data }">
           <span class="line-clamp-2">{{ data.reason }}</span>
         </template>
       </Column>
-      <Column field="status" header="ステータス">
+      <Column field="status" :header="$t('label.status')">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column field="createdAt" header="申請日">
+      <Column field="createdAt" :header="$t('admin_ads.credit_limit_requests.column_created_at')">
         <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
       </Column>
-      <Column header="操作">
+      <Column :header="$t('label.actions')">
         <template #body="{ data }">
           <div v-if="data.status === 'PENDING'" class="flex gap-1">
-            <Button label="承認" size="small" severity="success" @click="approve(data.id)" />
-            <Button label="却下" size="small" severity="danger" @click="openReject(data.id)" />
+            <Button :label="$t('admin_ads.credit_limit_requests.approve')" size="small" severity="success" @click="approve(data.id)" />
+            <Button :label="$t('admin_ads.credit_limit_requests.reject')" size="small" severity="danger" @click="openReject(data.id)" />
           </div>
           <span v-else-if="data.reviewNote" class="text-xs text-surface-400">{{ data.reviewNote }}</span>
         </template>
       </Column>
     </DataTable>
 
-    <Dialog v-model:visible="showRejectDialog" header="申請却下" :style="{ width: '400px' }" modal>
+    <Dialog v-model:visible="showRejectDialog" :header="$t('admin_ads.credit_limit_requests.reject_dialog_title')" :style="{ width: '400px' }" modal>
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">却下理由（任意）</label>
-        <Textarea v-model="rejectNote" rows="3" class="w-full" placeholder="却下理由を記入してください" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.credit_limit_requests.reject_reason') }}</label>
+        <Textarea v-model="rejectNote" rows="3" class="w-full" :placeholder="$t('admin_ads.credit_limit_requests.reject_reason_placeholder')" />
       </div>
       <div class="flex justify-end gap-2">
-        <Button label="キャンセル" severity="secondary" @click="showRejectDialog = false" />
-        <Button label="却下する" severity="danger" @click="reject" />
+        <Button :label="$t('button.cancel')" severity="secondary" @click="showRejectDialog = false" />
+        <Button :label="$t('admin_ads.credit_limit_requests.reject_confirm')" severity="danger" @click="reject" />
       </div>
     </Dialog>
   </div>

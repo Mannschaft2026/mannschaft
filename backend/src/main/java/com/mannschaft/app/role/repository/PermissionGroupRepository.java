@@ -19,6 +19,18 @@ public interface PermissionGroupRepository extends JpaRepository<PermissionGroup
 
     List<PermissionGroupEntity> findByOrganizationId(Long organizationId);
 
+    /**
+     * スコープの権限グループ ID だけを返す（Entity を永続化コンテキストへ載せない）。
+     * 割当はこの後でグループ行を {@link #findByIdInForUpdateOrderByIdAsc} でロックして対象ロールを確かめるため、
+     * 先に Entity を読み込むと、ロックのクエリが最新の行を返しても管理中の古い Entity が使われる（陣 A4-7 T3a）。
+     */
+    @Query("select g.id from PermissionGroupEntity g where g.teamId = :teamId")
+    List<Long> findIdsByTeamId(@Param("teamId") Long teamId);
+
+    /** {@link #findIdsByTeamId} の組織版。 */
+    @Query("select g.id from PermissionGroupEntity g where g.organizationId = :organizationId")
+    List<Long> findIdsByOrganizationId(@Param("organizationId") Long organizationId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from PermissionGroupEntity g where g.id = :id")
     Optional<PermissionGroupEntity> findByIdForUpdate(@Param("id") Long id);

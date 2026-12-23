@@ -3,6 +3,7 @@ import type { AdvertiserAccountDetailResponse, AdvertiserAccountStatus } from '~
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 const advertiserApi = useAdvertiserApi()
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 
 const accounts = ref<AdvertiserAccountDetailResponse[]>([])
@@ -16,12 +17,12 @@ const newCreditLimit = ref<number>(0)
 const showSuspendDialog = ref(false)
 const suspendReason = ref('')
 
-const statusOptions = [
-  { label: 'すべて', value: null },
-  { label: '審査待ち', value: 'PENDING' },
-  { label: '有効', value: 'ACTIVE' },
-  { label: '停止', value: 'SUSPENDED' },
-]
+const statusOptions = computed(() => [
+  { label: t('admin_ads.advertiser_accounts.filter_all'), value: null },
+  { label: t('admin_ads.advertiser_accounts.status_pending'), value: 'PENDING' },
+  { label: t('admin_ads.advertiser_accounts.status_active'), value: 'ACTIVE' },
+  { label: t('admin_ads.advertiser_accounts.status_suspended'), value: 'SUSPENDED' },
+])
 
 async function load() {
   loading.value = true
@@ -42,10 +43,10 @@ async function load() {
 async function approve(id: number) {
   try {
     await advertiserApi.adminApproveAccount(id)
-    success('承認しました')
+    success(t('admin_ads.advertiser_accounts.approved'))
     await load()
   }
-  catch { showError('承認に失敗しました') }
+  catch { showError(t('admin_ads.advertiser_accounts.approve_failed')) }
 }
 
 function openSuspend(id: number) {
@@ -57,11 +58,11 @@ function openSuspend(id: number) {
 async function suspend() {
   try {
     await advertiserApi.adminSuspendAccount(selectedAccountId.value, { reason: suspendReason.value || undefined })
-    success('停止しました')
+    success(t('admin_ads.advertiser_accounts.suspended'))
     showSuspendDialog.value = false
     await load()
   }
-  catch { showError('停止に失敗しました') }
+  catch { showError(t('admin_ads.advertiser_accounts.suspend_failed')) }
 }
 
 function openCreditLimit(id: number, currentLimit: number) {
@@ -73,11 +74,11 @@ function openCreditLimit(id: number, currentLimit: number) {
 async function updateCreditLimit() {
   try {
     await advertiserApi.adminUpdateCreditLimit(selectedAccountId.value, { creditLimit: newCreditLimit.value })
-    success('与信枠を更新しました')
+    success(t('admin_ads.advertiser_accounts.credit_updated'))
     showCreditDialog.value = false
     await load()
   }
-  catch { showError('更新に失敗しました') }
+  catch { showError(t('admin_ads.advertiser_accounts.update_failed')) }
 }
 
 function statusSeverity(status: AdvertiserAccountStatus) {
@@ -91,7 +92,7 @@ onMounted(load)
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="広告主アカウント管理" />
+      <PageHeader :title="$t('admin_ads.advertiser_accounts.title')" />
       <Select v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" class="w-40" />
     </div>
 
@@ -105,25 +106,25 @@ onMounted(load)
     />
 
     <DataTable v-else :value="accounts" striped-rows>
-      <Column field="companyName" header="会社名" />
-      <Column field="contactEmail" header="メール" />
-      <Column field="billingMethod" header="決済" />
-      <Column field="creditLimit" header="与信枠">
+      <Column field="companyName" :header="$t('admin_ads.advertiser_accounts.column_company')" />
+      <Column field="contactEmail" :header="$t('admin_ads.advertiser_accounts.column_email')" />
+      <Column field="billingMethod" :header="$t('admin_ads.advertiser_accounts.column_billing')" />
+      <Column field="creditLimit" :header="$t('admin_ads.advertiser_accounts.column_credit_limit')">
         <template #body="{ data }">¥{{ data.creditLimit.toLocaleString() }}</template>
       </Column>
-      <Column field="status" header="ステータス">
+      <Column field="status" :header="$t('label.status')">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column field="createdAt" header="登録日">
+      <Column field="createdAt" :header="$t('admin_ads.advertiser_accounts.column_created_at')">
         <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
       </Column>
-      <Column header="操作">
+      <Column :header="$t('label.actions')">
         <template #body="{ data }">
           <div class="flex gap-1">
-            <Button v-if="data.status === 'PENDING'" label="承認" size="small" severity="success" @click="approve(data.id)" />
-            <Button v-if="data.status === 'ACTIVE'" label="停止" size="small" severity="danger" @click="openSuspend(data.id)" />
+            <Button v-if="data.status === 'PENDING'" :label="$t('admin_ads.advertiser_accounts.approve')" size="small" severity="success" @click="approve(data.id)" />
+            <Button v-if="data.status === 'ACTIVE'" :label="$t('admin_ads.advertiser_accounts.suspend')" size="small" severity="danger" @click="openSuspend(data.id)" />
             <Button icon="pi pi-wallet" size="small" severity="secondary" text @click="openCreditLimit(data.id, data.creditLimit)" />
           </div>
         </template>
@@ -131,26 +132,26 @@ onMounted(load)
     </DataTable>
 
     <!-- 停止ダイアログ -->
-    <Dialog v-model:visible="showSuspendDialog" header="アカウント停止" :style="{ width: '400px' }" modal>
+    <Dialog v-model:visible="showSuspendDialog" :header="$t('admin_ads.advertiser_accounts.suspend_dialog_title')" :style="{ width: '400px' }" modal>
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">停止理由（任意）</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.advertiser_accounts.suspend_reason') }}</label>
         <Textarea v-model="suspendReason" rows="3" class="w-full" />
       </div>
       <div class="flex justify-end gap-2">
-        <Button label="キャンセル" severity="secondary" @click="showSuspendDialog = false" />
-        <Button label="停止する" severity="danger" @click="suspend" />
+        <Button :label="$t('button.cancel')" severity="secondary" @click="showSuspendDialog = false" />
+        <Button :label="$t('admin_ads.advertiser_accounts.suspend_confirm')" severity="danger" @click="suspend" />
       </div>
     </Dialog>
 
     <!-- 与信枠ダイアログ -->
-    <Dialog v-model:visible="showCreditDialog" header="与信枠変更" :style="{ width: '400px' }" modal>
+    <Dialog v-model:visible="showCreditDialog" :header="$t('admin_ads.advertiser_accounts.credit_dialog_title')" :style="{ width: '400px' }" modal>
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">新しい与信枠（円）</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('admin_ads.advertiser_accounts.new_credit_limit') }}</label>
         <InputNumber v-model="newCreditLimit" :min="1" mode="currency" currency="JPY" locale="ja-JP" class="w-full" />
       </div>
       <div class="flex justify-end gap-2">
-        <Button label="キャンセル" severity="secondary" @click="showCreditDialog = false" />
-        <Button label="更新" @click="updateCreditLimit" />
+        <Button :label="$t('button.cancel')" severity="secondary" @click="showCreditDialog = false" />
+        <Button :label="$t('button.update')" @click="updateCreditLimit" />
       </div>
     </Dialog>
   </div>

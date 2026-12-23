@@ -50,7 +50,8 @@ async function checkInitialSetup(): Promise<void> {
     )
     if (currentRequestId !== requestId) return
     const settings = response.data.permissions
-    if (settings.length !== 3 || !settings.every(setting => setting.inherited)) return
+    // 件数は固定しない。先行リリースの閉鎖中は範囲外の MANAGE_FILES を除いた 2 件、開放中は 3 件が返る。
+    if (settings.length === 0 || !settings.every(setting => setting.inherited)) return
     permissions.value = settings.map(setting => ({ ...setting }))
     visible.value = true
   }
@@ -61,7 +62,8 @@ async function checkInitialSetup(): Promise<void> {
 }
 
 async function save(): Promise<void> {
-  if (!props.scopeId || permissions.value.length !== 3 || saving.value) return
+  // 保存は GET で受け取った件数のまま送る（サーバーが閉鎖中 2 件・開放中 3 件の完全指定を検証する）。
+  if (!props.scopeId || permissions.value.length === 0 || saving.value) return
   const requestedScopeType = props.scopeType
   const requestedScopeId = props.scopeId
   saving.value = true
