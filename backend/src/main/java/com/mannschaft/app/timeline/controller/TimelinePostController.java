@@ -7,6 +7,9 @@ import com.mannschaft.app.timeline.dto.PostDetailResponse;
 import com.mannschaft.app.timeline.dto.PostResponse;
 import com.mannschaft.app.timeline.dto.TimelineFeedResponse;
 import com.mannschaft.app.timeline.dto.UpdatePostRequest;
+import com.mannschaft.app.timeline.service.ReachableTimelinePost;
+import com.mannschaft.app.timeline.service.TimelinePostAccessGuard;
+import com.mannschaft.app.timeline.service.TimelinePostAccessGuard.ManagementOperation;
 import com.mannschaft.app.timeline.service.TimelinePostService;
 import com.mannschaft.app.timeline.service.TimelineScopeIdResolver;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,6 +47,11 @@ public class TimelinePostController {
     private final TimelineScopeIdResolver scopeIdResolver;
     /** F06.4.1 努力由来の投稿を F00 に通す共通 source guard（timeline の read TX の外で判定する）。 */
     private final com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
+    /**
+     * CMP-261216-0924: 編集・削除・ピン留めで、見えない投稿を不在と同じ 404 にする判定（判定順 1・2）。
+     * 可視性は配下配信・村の在籍を引くため、書き込みトランザクションの外（ここ）で判定する。資格（403）は Service が判定する。
+     */
+    private final TimelinePostAccessGuard postAccessGuard;
 
 
     /**
@@ -90,7 +98,10 @@ public class TimelinePostController {
     public ResponseEntity<ApiResponse<PostResponse>> updatePost(
             @PathVariable Long id,
             @Valid @RequestBody UpdatePostRequest request) {
-        PostResponse response = postService.updatePost(id, request, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        // 到達判定で取得した投稿をそのまま渡す（Service で取り直さない。取得は 1 回）
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.EDIT);
+        PostResponse response = postService.updatePost(post, request, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -101,7 +112,9 @@ public class TimelinePostController {
     @Operation(summary = "投稿削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePost(@PathVariable Long id) {
-        postService.deletePost(id, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.DELETE);
+        postService.deletePost(post, userId);
         return ResponseEntity.noContent().build();
     }
 
@@ -143,7 +156,9 @@ public class TimelinePostController {
     public ResponseEntity<ApiResponse<PostResponse>> togglePin(
             @PathVariable Long id,
             @RequestParam boolean pinned) {
-        PostResponse response = postService.togglePin(id, pinned, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.PIN);
+        PostResponse response = postService.togglePin(post, pinned, userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

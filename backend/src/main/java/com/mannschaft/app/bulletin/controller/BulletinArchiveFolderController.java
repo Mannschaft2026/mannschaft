@@ -64,7 +64,7 @@ public class BulletinArchiveFolderController {
     public ResponseEntity<ArchiveFolderTreeResponse> getFolderTree(
             @PathVariable String scopeType,
             @PathVariable String scopeId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ArchiveFolderTreeResponse response =
                 folderService.getFolderTree(type, resolvedScopeId, SecurityUtils.getCurrentUserId());
@@ -81,7 +81,7 @@ public class BulletinArchiveFolderController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @Valid @RequestBody CreateArchiveFolderRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ArchiveFolderResponse response =
                 folderService.createFolder(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
@@ -99,7 +99,7 @@ public class BulletinArchiveFolderController {
             @PathVariable String scopeId,
             @PathVariable UUID folderId,
             @Valid @RequestBody UpdateArchiveFolderRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ArchiveFolderResponse response =
                 folderService.updateFolder(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), folderId, request);
@@ -116,7 +116,7 @@ public class BulletinArchiveFolderController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable UUID folderId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         DeleteArchiveFolderResponse response =
                 folderService.deleteFolder(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), folderId);
@@ -138,7 +138,7 @@ public class BulletinArchiveFolderController {
             @RequestParam(name = "folder_id", required = false) String folderId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
 
         boolean allFolders = false;
         UUID folderUuid = null;
@@ -177,7 +177,7 @@ public class BulletinArchiveFolderController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @RequestBody(required = false) MoveThreadFolderRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         UUID archiveFolderId = request == null ? null : request.getArchiveFolderId();
         ThreadResponse response = threadService.moveThreadToFolder(

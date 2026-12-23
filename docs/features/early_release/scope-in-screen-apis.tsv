@@ -678,8 +678,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		31
-GET	/api/v1/me/teams	in	role	MeController		32
+GET	/api/v1/me/organizations	in	role	MeController		32
+GET	/api/v1/me/teams	in	role	MeController		33
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -948,10 +948,10 @@ GET	/api/v1/timeline/mutes	in	timeline	TimelineMuteController		4
 POST	/api/v1/timeline/mutes	in	timeline	TimelineMuteController		4
 GET	/api/v1/timeline/my	in	timeline	TimelineFeedController		4
 POST	/api/v1/timeline/posts	in	timeline	TimelinePostController		5
-DELETE	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		4
+DELETE	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		5
 GET	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		2
 PATCH	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		5
-POST	/api/v1/timeline/posts/{id}/pin	in	timeline	TimelinePostController		4
+POST	/api/v1/timeline/posts/{id}/pin	in	timeline	TimelinePostController		5
 GET	/api/v1/timeline/posts/{id}/replies	in	timeline	TimelinePostController		5
 DELETE	/api/v1/timeline/posts/{postId}/reactions	in	timeline	TimelineReactionController		5
 POST	/api/v1/timeline/posts/{postId}/reactions	in	timeline	TimelineReactionController		5

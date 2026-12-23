@@ -820,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "権限を確認できなかったため、操作を表示できません",
     "refresh": "更新",
     "detail": {
       "back": "戻る",
