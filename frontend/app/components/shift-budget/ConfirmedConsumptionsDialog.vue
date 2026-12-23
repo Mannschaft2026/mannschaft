@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { parseApiError } from '~/utils/apiError'
+import { ALLOCATION_AMOUNT_KEYS } from '~/utils/shiftBudgetCorrection'
 import type {
   AllocationResponse,
   ConfirmedConsumptionItem,
@@ -107,10 +108,27 @@ async function release() {
 }
 
 watch(
-  () => [visible.value, props.allocation?.id] as const,
-  ([isVisible]) => {
-    if (isVisible) load()
-    else ++loadRequest
+  [
+    () => visible.value,
+    () => props.allocation?.id,
+    () => ALLOCATION_AMOUNT_KEYS.map(key => props.allocation?.[key]).join(),
+  ],
+  ([isVisible, id], [wasVisible, previousId]) => {
+    if (!isVisible) {
+      ++loadRequest
+      return
+    }
+    if (!wasVisible || id !== previousId) {
+      load()
+      return
+    }
+    // 開いたまま親の一覧の金額が変わった。取得中か表示と違えば取り直す（入力した解除理由は残す）。
+    // 一覧の値が変わったときだけ動くので、一覧と詳細が食い違ったままでも繰り返さない
+    const current = latest.value
+    if (!loading.value && (!current || ALLOCATION_AMOUNT_KEYS.every(key => current[key] === props.allocation?.[key]))) return
+    const typed = reason.value
+    load()
+    reason.value = typed
   },
   { immediate: true },
 )

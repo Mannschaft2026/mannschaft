@@ -705,6 +705,7 @@ const dialogTitle = computed(() => {
             <InputText
               :model-value="formHours"
               data-testid="correction-hours"
+              :disabled="submitting"
               type="number"
               min="0.01"
               max="999.99"
@@ -717,6 +718,7 @@ const dialogTitle = computed(() => {
             <InputText
               :model-value="formRate"
               data-testid="correction-rate"
+              :disabled="submitting"
               type="number"
               min="0"
               step="0.01"
@@ -726,7 +728,7 @@ const dialogTitle = computed(() => {
         </template>
         <label class="flex flex-col gap-1 text-sm">
           <span>{{ t('shiftBudget.corrections.reason') }}</span>
-          <Textarea v-model="formReason" data-testid="correction-reason" rows="3" :maxlength="CORRECTION_REASON_MAX" />
+          <Textarea v-model="formReason" data-testid="correction-reason" :disabled="submitting" rows="3" :maxlength="CORRECTION_REASON_MAX" />
         </label>
         <p class="text-xs text-surface-500" data-testid="correction-visibility-note">{{ t('shiftBudget.corrections.visibilityNote') }}</p>
         <ul v-if="validation.errors.length > 0" class="text-xs text-orange-600">

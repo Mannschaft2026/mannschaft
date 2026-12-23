@@ -276,7 +276,7 @@ export async function fetchAllCorrections(
 export function createCorrectionCommandTracker(generateId: () => string): {
   prepare: <T extends object>(intent: T, revision: number) => T & { command_id: string; expected_revision: number }
   settle: (outcome: 'success' | 'rejected' | 'unknown') => void
-  discardStale: (latestRevision: number) => void
+  discardStale: (latestRevision: number) => boolean
 } {
   let held: { key: string; request: { expected_revision: number } } | null = null
 
@@ -295,8 +295,11 @@ export function createCorrectionCommandTracker(generateId: () => string): {
     settle(outcome) {
       if (outcome !== 'unknown') held = null
     },
+    /** 保留していた要求を捨てたら true。 */
     discardStale(latestRevision) {
-      if (held && held.request.expected_revision !== latestRevision) held = null
+      if (!held || held.request.expected_revision === latestRevision) return false
+      held = null
+      return true
     },
   }
 }
@@ -315,6 +318,11 @@ export function classifyCorrectionError(error: unknown): { action: CorrectionErr
   if (status === 409 && code === 'BUDGET_024') return { action: 'notClosed', message }
   return { action: 'reason', message }
 }
+
+/** 割当一覧の行と確定済み消化ダイアログに出る、金額・件数・訂正累計の項目。 */
+export const ALLOCATION_AMOUNT_KEYS = [
+  'allocated_amount', 'consumed_amount', 'confirmed_amount', 'confirmed_consumption_count', 'correction_delta_total',
+] as const
 
 /** 訂正ダイアログを開いた時点と比べるための、対象明細の状態。 */
 export interface CorrectionLineState {
@@ -359,10 +367,15 @@ export function isSameLineState(a: CorrectionLineState, b: CorrectionLineState):
  * 後から送り直していなければ `settle` で反映する（捨てた要求の遅い応答が、新しい要求の保留を壊さない）。
  */
 export function createCorrectionCommandStore(generateId: () => string) {
-  const entries = new Map<string, { tracker: ReturnType<typeof createCorrectionCommandTracker>; sends: number }>()
+  const entries = new Map<string, {
+    tracker: ReturnType<typeof createCorrectionCommandTracker>
+    sends: number
+    /** 結果が分からないうちに要求を捨てた（利用者の確認が済むまで残す）。 */
+    lost: boolean
+  }>()
   return {
     begin(key: string) {
-      const entry = entries.get(key) ?? { tracker: createCorrectionCommandTracker(generateId), sends: 0 }
+      const entry = entries.get(key) ?? { tracker: createCorrectionCommandTracker(generateId), sends: 0, lost: false }
       entries.set(key, entry)
       const send = ++entry.sends
       return {
@@ -370,15 +383,24 @@ export function createCorrectionCommandStore(generateId: () => string) {
           return entry.tracker.prepare(intent, revision)
         },
         settle(outcome: 'success' | 'rejected' | 'unknown') {
-          if (send === entry.sends) entry.tracker.settle(outcome)
+          if (send !== entry.sends) return
+          entry.tracker.settle(outcome)
+          if (outcome !== 'unknown') entry.lost = false
         },
       }
     },
     /** 取り直した締め期間（キーが prefix で始まる対象）の、古くなった要求を捨てる。 */
     discardStale(latestRevision: number, prefix = '') {
       for (const [key, entry] of entries) {
-        if (key.startsWith(prefix)) entry.tracker.discardStale(latestRevision)
+        if (key.startsWith(prefix) && entry.tracker.discardStale(latestRevision)) entry.lost = true
       }
+    },
+    isLost(key: string) {
+      return entries.get(key)?.lost ?? false
+    },
+    acknowledge(key: string) {
+      const entry = entries.get(key)
+      if (entry) entry.lost = false
     },
     clear() {
       entries.clear()

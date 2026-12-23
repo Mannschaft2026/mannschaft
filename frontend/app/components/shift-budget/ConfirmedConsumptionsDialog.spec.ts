@@ -188,6 +188,22 @@ describe('確定済み消化ダイアログ', () => {
     expect(wrapper.emitted('released')).toBeUndefined()
   })
 
+  it('一覧の金額が変わって取り直しても、入力中の解除理由は残す。同じ金額なら取り直さない', async () => {
+    api.listConfirmedConsumptions.mockResolvedValue(listResponse(true))
+    const wrapper = mountDialog()
+    await flushPromises()
+    await wrapper.find('[data-testid="confirmed-consumptions-reason"]').setValue('後始末')
+    await wrapper.setProps({ allocation: { ...allocation } })
+    await flushPromises()
+    expect(api.getAllocation).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ allocation: { ...allocation, confirmed_amount: 20000 } })
+    await flushPromises()
+    expect(api.getAllocation).toHaveBeenCalledTimes(2)
+    expect((wrapper.find('[data-testid="confirmed-consumptions-reason"]').element as HTMLTextAreaElement).value)
+      .toBe('後始末')
+  })
+
   it('一覧の取得に失敗したら、理由を示す（空表示に化けさせない）', async () => {
     api.listConfirmedConsumptions.mockRejectedValue({
       status: 403,

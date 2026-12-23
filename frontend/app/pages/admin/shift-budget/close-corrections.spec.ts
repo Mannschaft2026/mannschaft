@@ -1000,3 +1000,37 @@ describe('再競合で取り直しに失敗', () => {
     expect(exists(w, 'close-corrections-conflict')).toBe(true)
   })
 })
+
+// CMP-260909-2152 検分4回目
+describe('送信中の入力と、登録後に取り消された明細', () => {
+  it('送信中は時間・時給・理由を編集できない', async () => {
+    const pending = deferred<unknown>()
+    api.createMonthlyCloseCorrection.mockReturnValue(pending.promise)
+    const w = await mountPage()
+    await openModify(w)
+    const ids = ['correction-hours', 'correction-rate', 'correction-reason']
+    expect(ids.map(id => disabled(w, id))).toEqual([false, false, false])
+    await click(w, 'correction-submit')
+    expect(ids.map(id => disabled(w, id))).toEqual([true, true, true])
+    pending.reject(new TypeError('Failed to fetch'))
+    await flushPromises()
+    expect(ids.map(id => disabled(w, id))).toEqual([false, false, false])
+  })
+
+  it('結果不明の訂正が登録後に取り消され、値が元に戻っていても、確認を求める', async () => {
+    const w = await mountPage()
+    // 別の明細の送信が後から成功し、その取り直しで 60 の訂正と取消が見える
+    const slow = await sendOtherThenOpen60(w)
+    api.createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'correction-submit')
+    history([
+      row({ id: 'c1', revision: 6 }),
+      row({ id: 'c2', revision: 7, kind: 'REVERSAL', after_hours: 2, after_hourly_rate: 3000, after_amount: 6000 }),
+    ], { close: { revision: 7 } })
+    slow.resolve({ id: 'x', kind: 'MODIFY' })
+    await flushPromises()
+
+    expect(exists(w, 'correction-latest')).toBe(true)
+    expect(disabled(w, 'correction-submit')).toBe(true)
+  })
+})

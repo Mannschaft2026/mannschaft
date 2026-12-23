@@ -2,7 +2,11 @@
 import { useShiftBudgetAdminAccess } from '~/composables/shift/useShiftBudgetAdminAccess'
 import { useShiftBudgetViewGuard } from '~/composables/shift/useShiftBudgetViewGuard'
 import { parseApiError } from '~/utils/apiError'
-import { classifyCorrectionError, createCorrectionCommandStore } from '~/utils/shiftBudgetCorrection'
+import {
+  ALLOCATION_AMOUNT_KEYS,
+  classifyCorrectionError,
+  createCorrectionCommandStore,
+} from '~/utils/shiftBudgetCorrection'
 import { UNCOUNTED_SHIFT_ADD_CONTENT } from '~/utils/shiftBudgetCorrectionContent'
 import type {
   AllocationCreateRequest,
@@ -122,10 +126,9 @@ function confirmedCount(allocation: AllocationResponse | null): number {
   return allocation?.confirmed_consumption_count ?? 0
 }
 
-/** 一覧の行に出る金額・件数・訂正累計の項目。 */
-const ALLOCATION_AMOUNT_KEYS = [
-  'allocated_amount', 'consumed_amount', 'confirmed_amount', 'confirmed_consumption_count', 'correction_delta_total',
-] as const
+/** 開いている確定済み消化ダイアログには、取り直した一覧の行を渡す（金額が変わればダイアログも取り直す）。 */
+const confirmedRow = computed(() =>
+  allocations.value.find(a => a.id === confirmedTarget.value?.id) ?? confirmedTarget.value)
 
 /**
  * 確定済み消化ダイアログが取り直した割当詳細が一覧の行と違えば、一覧を取り直す。詳細の取得は一覧の取得と順序の保証が
@@ -293,6 +296,8 @@ const addConflict = ref(false)
 let addConflictPending = false
 /** 一覧の取り直しで対象の中身が変わった。最新の値を確認するまで送れない。 */
 const addChanged = ref(false)
+/** 結果の分からない送信の後に別の訂正が入り、保留していた要求を捨てた。確認するまで送れない。 */
+const addLost = ref(false)
 /** 利用者が時給の欄を触った。触っていなければ、取り直した最新の時給に合わせる。 */
 const addRateTouched = ref(false)
 /** 利用者が時給を触った後に勤務日の時給の初期値が変わった（新しい初期値。無ければ null）。 */
@@ -419,6 +424,11 @@ async function openUncounted(allocation: AllocationResponse) {
   await loadUncountedDialog()
 }
 
+/** 追加の要求を保留する単位（割当・締め期間・勤務枠×人）。 */
+function addCommandKey(item: UncountedShift) {
+  return `${uncountedTarget.value?.id}:${uncountedMonth.value}:${item.slot_id}:${item.user_id}`
+}
+
 function openAdd(item: UncountedShift) {
   ++addOperation
   addSubmitting.value = false
@@ -427,6 +437,7 @@ function openAdd(item: UncountedShift) {
   addRate.value = item.hourly_rate == null ? '' : String(item.hourly_rate)
   addRateTouched.value = false
   addChanged.value = false
+  addLost.value = addCommands.isLost(addCommandKey(item))
   addRateChangedTo.value = null
   addReason.value = ''
   addConflict.value = false
@@ -463,6 +474,7 @@ function syncAddTarget() {
     addConflictPending = false
     addConflict.value = true
   }
+  addLost.value = addCommands.isLost(addCommandKey(fresh))
   const changed = fresh.shift_id !== target.shift_id || fresh.work_date !== target.work_date
     || fresh.hours !== target.hours || fresh.hourly_rate !== target.hourly_rate
   if (!changed) return
@@ -474,6 +486,8 @@ function syncAddTarget() {
 }
 
 function confirmAddLatest() {
+  if (addTarget.value) addCommands.acknowledge(addCommandKey(addTarget.value))
+  addLost.value = false
   addChanged.value = false
   addRateChangedTo.value = null
 }
@@ -490,6 +504,7 @@ const addReady = computed(() =>
   && !uncountedLoading.value
   && !uncountedError.value
   && !addChanged.value
+  && !addLost.value
   && addReason.value.trim().length > 0
   && Number.isFinite(addRateValue.value)
   && addRateValue.value > 0)
@@ -517,6 +532,9 @@ async function confirmAdd() {
   const orgAtSend = organizationId.value
   const allocationAtSend = uncountedTarget.value.id
   const monthAtSend = uncountedMonth.value
+  // 送る時給と理由は確定を押した時点の値（結果が出るまで入力欄も編集させない）
+  const rateAtSend = addRateValue.value
+  const reasonAtSend = addReason.value.trim()
   // 勤務枠の時間は訂正番号を変えずに変わるため、送信の直前に一覧を取り直して照合する（照合は syncAddTarget）
   addVerifying.value = true
   addConflict.value = false
@@ -528,7 +546,7 @@ async function confirmAdd() {
   // 照合で閉じた・中身が変わった・取得に失敗した・後の取得がまだ終わっていない場合は送らない
   const target = addTarget.value
   if (!addVisible.value || !target || addBlocked.value || !addReady.value) return
-  const command = addCommands.begin(`${allocationAtSend}:${monthAtSend}:${target.slot_id}:${target.user_id}`)
+  const command = addCommands.begin(addCommandKey(target))
   addSubmitting.value = true
   addError.value = ''
   try {
@@ -543,10 +561,10 @@ async function confirmAdd() {
         slot_id: target.slot_id,
         shift_id: target.shift_id,
         hours: target.hours ?? null,
-        hourly_rate: addRateValue.value,
+        hourly_rate: rateAtSend,
         // 摘要は画面の言語の文言ではなく言語に依存しないコードで保存する（表示側で訳す）
         content: UNCOUNTED_SHIFT_ADD_CONTENT,
-        reason: addReason.value.trim(),
+        reason: reasonAtSend,
       }, uncountedRevision.value),
     )
     command.settle('success')
@@ -844,7 +862,7 @@ whenAdminGuardReady(ready, load)
     <ConfirmedConsumptionsDialog
       v-model:visible="confirmedVisible"
       :organization-id="organizationId"
-      :allocation="confirmedTarget"
+      :allocation="confirmedRow"
       @released="onConfirmedReleased"
       @refreshed="onAllocationRefreshed"
     />
@@ -956,10 +974,11 @@ whenAdminGuardReady(ready, load)
         <Message v-if="addConflict" severity="warn" :closable="false" data-testid="uncounted-add-conflict">
           {{ t('shiftBudget.uncounted.conflictRetry') }}
         </Message>
-        <Message v-if="addChanged" severity="warn" :closable="false" data-testid="uncounted-add-latest">
+        <Message v-if="addChanged || addLost" severity="warn" :closable="false" data-testid="uncounted-add-latest">
           <div class="flex flex-col items-start gap-2">
-            <span>{{ t('shiftBudget.uncounted.latestChanged') }}</span>
-            <span>{{ t('shiftBudget.uncounted.latestValues', {
+            <span v-if="addLost" data-testid="uncounted-add-lost">{{ t('shiftBudget.uncounted.lostResult') }}</span>
+            <span v-if="addChanged">{{ t('shiftBudget.uncounted.latestChanged') }}</span>
+            <span v-if="addChanged">{{ t('shiftBudget.uncounted.latestValues', {
               date: addTarget.work_date, hours: addTarget.hours ?? '-', rate: addTarget.hourly_rate ?? '-',
             }) }}</span>
             <span v-if="addRateChangedTo != null" data-testid="uncounted-add-rate-changed">
@@ -988,6 +1007,7 @@ whenAdminGuardReady(ready, load)
             type="number"
             min="1"
             step="1"
+            :disabled="addVerifying || addSubmitting"
             @update:model-value="inputAddRate"
           />
         </label>
@@ -996,6 +1016,7 @@ whenAdminGuardReady(ready, load)
           <InputText
             v-model="addReason"
             data-testid="uncounted-shift-add-reason"
+            :disabled="addVerifying || addSubmitting"
             maxlength="500"
             :placeholder="t('shiftBudget.uncounted.reasonPlaceholder')"
           />
