@@ -62,7 +62,11 @@ class PermissionExtendedScopeUsageGuardTest {
             // 呼び出し元は shiftbudget（範囲外・画面と API は閉鎖）だけで、範囲内の API の認可判定ではない。
             // 宛先は既存の保持者（A）に限られ、新規付与は閉鎖中に拒否される（B）ので、閉鎖の抜け道にならない
             "role/api/ShiftBudgetThresholdRecipientsApi.java: BUDGET_ADMIN",
-            "role/fanout/OrganizationBudgetAdminsFanoutRecipientSource.java: BUDGET_ADMIN");
+            "role/fanout/OrganizationBudgetAdminsFanoutRecipientSource.java: BUDGET_ADMIN",
+            // 担当スタッフの判定（CMP-261216-1048）。呼び出し元は ScopeContentAccessGate の isActiveTeamStaff /
+            // filterActiveTeamStaff / listActiveTeamStaffIds 経由のカルテ（chart）とサービス記録（service）だけで、
+            // どちらも範囲外（画面と API は閉鎖）。範囲内の API の認可判定ではないので、閉鎖の抜け道にならない
+            "common/TeamRecipientAccessQuery.java: SERVE_AS_STAFF");
 
     /** MEMBER の上限にある範囲外権限（既定への戻りがある。陣立て書 §2-4 B の例外）。 */
     private static final Set<String> MEMBER_CEILING_OUT_OF_SCOPE = Set.of("MANAGE_FILES", "VIEW_OWN_HOURLY_RATE");

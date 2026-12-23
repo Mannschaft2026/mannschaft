@@ -26,6 +26,8 @@ import java.util.Set;
  *   <li>{@code SEND_PAID_TIMELINE}・{@code VIEW_TIMELINE_COST}: 有料配信（F09.14 前払いクレジット）は範囲外。</li>
  *   <li>{@code SEND_SAFETY_CONFIRMATION}: 安否確認（safetycheck）は範囲内。</li>
  *   <li>{@code jobs.manage}: 求人（jobmatching）は範囲外。陣立て書 §3 の調査で漏れていた（小文字の名前）。</li>
+ *   <li>{@code SERVE_AS_STAFF}: カルテ（chart）とサービス記録（service）の担当者判定にだけ使う（CMP-261216-1048）。
+ *       どちらも範囲外なので範囲外。</li>
  * </ul>
  */
 public final class PermissionExtendedScope {
@@ -52,7 +54,7 @@ public final class PermissionExtendedScope {
             "MANAGE_SUCCESSION_UNSEAL", "MANAGE_MEMBER", "MANAGE_TOURNAMENT", "BUDGET_ADMIN", "BUDGET_MANAGE",
             "TEAM_BUDGET_MANAGE", "MANAGE_TODO", "MANAGE_RESIDENCE_STATUS", "MANAGE_ADS",
             // T3a が確定したもの
-            "SEND_PAID_TIMELINE", "VIEW_TIMELINE_COST", "jobs.manage");
+            "SEND_PAID_TIMELINE", "VIEW_TIMELINE_COST", "jobs.manage", "SERVE_AS_STAFF");
 
     /** MEMBER の既定権限のうち、範囲外のもの（閉鎖中の既定権限の画面と保存から外す）。 */
     public static final String MEMBER_DEFAULT_OUT_OF_SCOPE = "MANAGE_FILES";
