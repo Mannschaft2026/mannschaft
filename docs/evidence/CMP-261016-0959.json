@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261016-0959",
+  "scope": "app",
+  "implementation": {
+    "pr": 6188,
+    "sha": "22c6bb145f5058ecb89b9d34a28ecbfc5e4871f2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "JST月初3時の登録と12暦月の厳密な境界、全在籍者と未ログインの扱い",
+      "tests": [
+        {
+          "name": "固定Clockの境界と暦日",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveWindowTest.java"
+        },
+        {
+          "name": "月次スケジュールとShedLockの登録",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/MonthlyScopeArchiveBatchContractIT.java"
+        },
+        {
+          "name": "実MySQLへのJSTログイン保存と境界保護",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveWorkerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム先行、直属・ACTIVE加盟・有効支払による組織保護",
+      "tests": [
+        {
+          "name": "チーム0件・除外・失敗時のフェーズ制御",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveBatchTest.java"
+        },
+        {
+          "name": "期限・猶予・支払い状態と組織スコープ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/repository/MemberPaymentOrganizationArchiveEligibilityIT.java"
+        },
+        {
+          "name": "C1・C2・C3の実機データ保護",
+          "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "確定データで競合を処理し、途中失敗のロールバックと再試行が重複しない",
+      "tests": [
+        {
+          "name": "実MySQLで先着・後着を固定し監査失敗から再実行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveWorkerIT.java"
+        },
+        {
+          "name": "画面からの同時起動拒否と再実行",
+          "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "対象のみ休止し、招待世代と他スコープ・承諾待ちを保護する",
+      "tests": [
+        {
+          "name": "既存の個人招待と閉鎖世代のライフサイクル",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/InviteGenerationLifecycleIT.java"
+        },
+        {
+          "name": "承諾待ちスコープと既存在籍の維持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveWorkerIT.java"
+        },
+        {
+          "name": "世代と監査の実機照合",
+          "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "権限別の管理画面と許可された起動・履歴",
+      "tests": [
+        {
+          "name": "匿名・部外者・チーム／組織管理者と運用者の正規画面操作",
+          "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "有限ページ、候補減少、件数表示と実行計画",
+      "tests": [
+        {
+          "name": "100件と次ページ、上限、途中失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/batch/ScopeInactivityArchiveBatchTest.java"
+        },
+        {
+          "name": "実機の処理件数と専用MySQLでの索引・読取測定",
+          "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51264201951
+    },
+    {
+      "runId": 51264201943
+    },
+    {
+      "runId": 51264201954
+    },
+    {
+      "runId": 51264201979
+    },
+    {
+      "runId": 51264202008
+    },
+    {
+      "runId": 51264201973
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6188"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261016-0959-verification.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "最終ログインから12暦月ちょうどのスコープを保護する",
+      "test": "ScopeInactivityArchiveWindowTest",
+      "redEvidence": "docs/evidence/CMP-261016-0959-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261016-0959-verification.md"
+    },
+    {
+      "description": "同じ管理入口にJSTの月次実行と単一ロックを登録する",
+      "test": "MonthlyScopeArchiveBatchContractIT",
+      "redEvidence": "docs/evidence/CMP-261016-0959-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261016-0959-verification.md"
+    },
+    {
+      "description": "期限当日、猶予内と無期限のPAIDを組織スコープで保護する",
+      "test": "MemberPaymentOrganizationArchiveEligibilityIT",
+      "redEvidence": "docs/evidence/CMP-261016-0959-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261016-0959-verification.md"
+    }
+  ]
+}
