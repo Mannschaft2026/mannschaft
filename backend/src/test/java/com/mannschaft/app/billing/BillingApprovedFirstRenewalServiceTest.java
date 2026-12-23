@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,6 +85,26 @@ class BillingApprovedFirstRenewalServiceTest {
                 LocalDateTime.ofInstant(Instant.ofEpochSecond(END), clock.getZone()));
         verify(idempotency).markProcessed("evt_renewal", WebhookProcessStatus.PROCESSED);
         verifyNoInteractions(stripe, contractRows, planChanges, handover, recovery);
+    }
+
+    @Test
+    void UTCの時計を使う場合も初回更新の開始と終了は日本時間の月初になる() {
+        Clock utcClock = Clock.fixed(Instant.ofEpochSecond(START), ZoneOffset.UTC);
+        service = new BillingSubscriptionWebhookService(stripe, idempotency, contracts, contractRows,
+                projection, new BillingWebhookEventGate(idempotency, parser), parser, handover, recovery,
+                planChanges, utcClock);
+        when(invoice.id()).thenReturn("in_renewal");
+        when(invoice.subscriptionRef()).thenReturn("sub_renewal");
+        var owner = new BillingInvoiceOwner(customerId, contractId, EntitlementScopeKind.USER, 123L, null);
+        when(projection.resolveBoundOwner(invoice)).thenReturn(Optional.of(owner));
+        when(idempotency.tryBegin("evt_renewal", "invoice.paid", false, parser.sha256(PAYLOAD),
+                "in_renewal", contractId, customerId)).thenReturn(true);
+
+        assertThat(service.handleApprovedFirstRenewal(PAYLOAD, event("evt_renewal"), invoice,
+                contractId, "sub_renewal", START, END)).isTrue();
+
+        verify(contracts).completeApprovedFirstRenewal(contractId, "sub_renewal",
+                LocalDateTime.of(2027, 1, 1, 0, 0), LocalDateTime.of(2027, 2, 1, 0, 0));
     }
 
     @Test
