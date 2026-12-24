@@ -417,3 +417,57 @@ describe('D. LINE 設定', () => {
     expect(saveButton().attributes('disabled')).toBeDefined()
   })
 })
+
+describe('E. 保存ボタンの連打', () => {
+  const dialogSave = () => [...document.querySelectorAll<HTMLButtonElement>('.p-dialog button')]
+    .find((b) => b.textContent!.trim() === '保存')!
+  const openDialog = async (wrapper: Awaited<ReturnType<typeof mountSuspended>>, label: string) => {
+    await wrapper.findAll('button').find((b) => b.text() === label)!.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('.p-dialog input[type="text"]')!
+    input.value = 'name'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+  }
+
+  it.each([
+    ['スケジュールのカテゴリ', 'POST /api/v1/teams/7/event-categories', async () => {
+      const wrapper = await mountSuspended(ScheduleSettingsPage, { attachTo: document.body })
+      await flushPromises()
+      await openDialog(wrapper, 'カテゴリを追加')
+      return { wrapper, saveButton: dialogSave }
+    }],
+    ['SNS', 'POST /api/v1/teams/7/sns/feeds', async () => {
+      const wrapper = await mountSuspended(SnsSettingsPage, { attachTo: document.body })
+      await flushPromises()
+      await openDialog(wrapper, 'アカウントを追加')
+      return { wrapper, saveButton: dialogSave }
+    }],
+    ['LINE', 'POST /api/v1/teams/7/line/config', async () => {
+      routes['GET /api/v1/teams/7/line/config'] = () => { throw new Error('404') }
+      const wrapper = await mountSuspended(LineSettingsPage, { attachTo: document.body })
+      await flushPromises()
+      for (const input of wrapper.findAll('input:not([role="switch"]):not([readonly])')) await input.setValue('123')
+      const saveButton = () => wrapper.findAll('button').find((b) => b.text() === '保存')!.element as HTMLButtonElement
+      return { wrapper, saveButton }
+    }],
+  ] as const)('%s: 応答を待つ間の連打は1回だけ送り、失敗後はもう一度保存できる', async (_name, route, mountForm) => {
+    let fail!: (reason: unknown) => void
+    routes[route] = () => new Promise((_resolve, reject) => { fail = reject })
+    const { wrapper, saveButton } = await mountForm()
+
+    // 描画更新を挟まない（同じ tick の）連打
+    for (let i = 0; i < 8; i++) saveButton().click()
+    await flushPromises()
+    expect(callsOf('POST')).toHaveLength(1)
+
+    fail(new Error('x'))
+    await flushPromises()
+    saveButton().click()
+    await flushPromises()
+    expect(callsOf('POST')).toHaveLength(2)
+    fail(new Error('x'))
+    await flushPromises()
+    wrapper.unmount()
+  })
+})

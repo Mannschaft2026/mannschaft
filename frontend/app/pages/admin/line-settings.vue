@@ -61,7 +61,7 @@ async function load() {
 }
 
 async function save() {
-  if (!canSave.value) return
+  if (saving.value || !canSave.value) return
   saving.value = true
   try {
     const res = config.value

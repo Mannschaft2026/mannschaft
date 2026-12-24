@@ -71,7 +71,7 @@ function openEdit(item: CategoryItem) {
 }
 
 async function save() {
-  if (!form.value.name) return
+  if (saving.value || !form.value.name) return
   saving.value = true
   try {
     if (editingItem.value) {
