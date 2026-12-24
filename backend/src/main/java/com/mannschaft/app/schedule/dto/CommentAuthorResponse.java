@@ -7,20 +7,22 @@ import lombok.Getter;
 /**
  * F03.16 予定コメントの投稿者情報（設計書 §4.2）。
  *
- * <p>退会・匿名化済みユーザーのコメントは {@code author} 自体が {@code null} で返る
- * （本クラスのインスタンスが作られない）。</p>
+ * <p>予定のチーム・組織に在籍していない投稿者（脱退・退会など）は {@code anonymous=true} で返り、
+ * {@code userId} / {@code displayName} / {@code avatarUrl} はすべて {@code null}
+ * （名無しさん CMP-261222-2300）。「名無しさん」の文言は FE が持つ。</p>
  */
 @Getter
 @Builder
 public class CommentAuthorResponse {
+    @Schema(description = "名無し（予定のチーム・組織に在籍していない投稿者）なら true")
+    private final boolean anonymous;
+
+    @Schema(nullable = true, description = "投稿者のユーザーID。名無しは null")
     private final Long userId;
+
+    @Schema(nullable = true, description = "投稿者の表示名。名無しは null")
     private final String displayName;
 
-    /**
-     * {@code common.NameResolverService#resolveUserAvatarUrls} は avatarUrl 未設定／解決不能の
-     * ユーザーを Map に含めないため（{@code ScheduleCommentService#loadAuthors}）、その場合
-     * ここは {@code null} になる（{@code auth.UserEntity#avatarUrl} 自体も DB 上 nullable）。
-     */
-    @Schema(nullable = true, description = "アバター画像URL。未設定のユーザーは null")
+    @Schema(nullable = true, description = "アバター画像URL。未設定のユーザーと名無しは null")
     private final String avatarUrl;
 }

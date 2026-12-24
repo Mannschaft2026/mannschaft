@@ -2,8 +2,12 @@ package com.mannschaft.app.schedule.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
+import com.mannschaft.app.common.authorship.AuthorDirectory;
+import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.common.authorship.NameStyle;
+import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
@@ -69,7 +73,8 @@ public class ScheduleCommentService {
     private final ScheduleCommentAccessGuard accessGuard;
     private final ScheduleCommentViewerFilter viewerFilter;
     private final AccessControlService accessControlService;
-    private final NameResolverService nameResolverService;
+    private final ScopedAuthorResolver authorResolver;
+    private final ScheduleMentionCandidateLoader mentionCandidateLoader;
     private final MembershipService membershipService;
     private final OrganizationMembershipService organizationMembershipService;
     private final ApplicationEventPublisher eventPublisher;
@@ -112,11 +117,11 @@ public class ScheduleCommentService {
 
         Map<UUID, List<ScheduleCommentEntity>> repliesByRoot = fetchEmbeddedReplies(topLevel);
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        Map<Long, AuthorSummary> authors = loadAuthors(collectAuthorIds(topLevel, repliesByRoot));
+        AuthorDirectory authors = loadAuthors(schedule, collectAuthorIds(topLevel, repliesByRoot));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(topLevel.size());
         for (ScheduleCommentEntity c : topLevel) {
-            data.add(toResponse(c, viewerId, ctx, authors, repliesByRoot.get(c.getId()), true));
+            data.add(toResponse(schedule, c, viewerId, ctx, authors, repliesByRoot.get(c.getId()), true));
         }
 
         int totalPages = clampedSize == 0 ? 0 : (int) Math.ceil((double) total / clampedSize);
@@ -234,11 +239,11 @@ public class ScheduleCommentService {
                 .getSingleResult();
 
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        Map<Long, AuthorSummary> authors = loadAuthors(collectAuthorIds(replies, Map.of()));
+        AuthorDirectory authors = loadAuthors(schedule, collectAuthorIds(replies, Map.of()));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(replies.size());
         for (ScheduleCommentEntity c : replies) {
-            data.add(toResponse(c, viewerId, ctx, authors, null, false));
+            data.add(toResponse(schedule, c, viewerId, ctx, authors, null, false));
         }
         int totalPages = clampedSize == 0 ? 0 : (int) Math.ceil((double) total / clampedSize);
         return PagedResponse.of(data, new PagedResponse.PageMeta(total, safePage, clampedSize, totalPages));
@@ -291,12 +296,12 @@ public class ScheduleCommentService {
         if (visible.isEmpty()) {
             return List.of();
         }
-        Map<Long, AuthorSummary> users = loadAuthors(visible);
+        Map<Long, ScheduleMentionCandidateLoader.Candidate> users = mentionCandidateLoader.load(visible);
 
         String needle = (q == null) ? null : q.trim();
-        List<AuthorSummary> filtered = new ArrayList<>();
+        List<ScheduleMentionCandidateLoader.Candidate> filtered = new ArrayList<>();
         for (Long id : visible) {
-            AuthorSummary user = users.get(id);
+            ScheduleMentionCandidateLoader.Candidate user = users.get(id);
             if (user == null) {
                 continue;
             }
@@ -327,7 +332,7 @@ public class ScheduleCommentService {
 
         // 5) size で切る。
         List<MentionCandidateResponse> result = new ArrayList<>();
-        for (AuthorSummary user : filtered) {
+        for (ScheduleMentionCandidateLoader.Candidate user : filtered) {
             if (result.size() >= limit) {
                 break;
             }
@@ -396,8 +401,8 @@ public class ScheduleCommentService {
                 replyRecipientId));
 
         ModerationContext ctx = buildModerationContext(schedule, userId);
-        Map<Long, AuthorSummary> authors = loadAuthors(userId == null ? Set.of() : Set.of(userId));
-        return toResponse(saved, userId, ctx, authors, null, depth == 0);
+        AuthorDirectory authors = loadAuthors(schedule, userId == null ? Set.of() : Set.of(userId));
+        return toResponse(schedule, saved, userId, ctx, authors, null, depth == 0);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -416,8 +421,8 @@ public class ScheduleCommentService {
         ScheduleCommentEntity saved = scheduleCommentRepository.save(comment);
 
         ModerationContext ctx = buildModerationContext(schedule, userId);
-        Map<Long, AuthorSummary> authors = loadAuthors(userId == null ? Set.of() : Set.of(userId));
-        return toResponse(saved, userId, ctx, authors, null, saved.isTopLevel());
+        AuthorDirectory authors = loadAuthors(schedule, userId == null ? Set.of() : Set.of(userId));
+        return toResponse(schedule, saved, userId, ctx, authors, null, saved.isTopLevel());
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -570,27 +575,20 @@ public class ScheduleCommentService {
     }
 
     /**
-     * 投稿者・メンション候補の表示情報をバッチ解決する。
+     * コメントの投稿者の表示内容を、予定が置かれたチーム・組織の在籍でまとめて判定する
+     * （名無しさん CMP-261222-2300）。在籍していない投稿者は名無しになる。
      *
-     * <p>{@code auth} ドメインの {@code UserRepository} を直接注入せず、{@code common} 共有ドメインの
-     * {@link NameResolverService}（既存の cross-domain 公開窓口。D-5 ArchUnit 準拠）経由で
-     * 表示名・アバターURLを取得する。{@code auth.entity.UserEntity} は一切受け渡さない（D-1 準拠）。</p>
+     * <p>個人予定はコメント機能の対象外で、入口の {@link ScheduleCommentAccessGuard} が 404 にするため
+     * ここへは来ない。一覧1回につき1回だけ呼ぶ。</p>
      */
-    private Map<Long, AuthorSummary> loadAuthors(Collection<Long> ids) {
-        if (ids == null || ids.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(ids);
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(ids);
-        Map<Long, AuthorSummary> map = new LinkedHashMap<>();
-        for (Map.Entry<Long, String> e : displayNames.entrySet()) {
-            map.put(e.getKey(), new AuthorSummary(e.getKey(), e.getValue(), avatarUrls.get(e.getKey())));
-        }
-        return map;
+    private AuthorDirectory loadAuthors(ScheduleEntity schedule, Collection<Long> userIds) {
+        return authorResolver.resolveInScope(authorScopeOf(schedule), userIds, NameStyle.DISPLAY_NAME);
     }
 
-    /** 投稿者・メンション候補の表示用サマリ（{@code auth.entity.UserEntity} を持ち出さないための値表現）。 */
-    private record AuthorSummary(Long userId, String displayName, String avatarUrl) {
+    private static AuthorScope authorScopeOf(ScheduleEntity schedule) {
+        return schedule.getTeamId() != null
+                ? AuthorScope.team(schedule.getTeamId())
+                : AuthorScope.organization(schedule.getOrganizationId());
     }
 
     private ModerationContext buildModerationContext(ScheduleEntity schedule, Long viewerId) {
@@ -607,7 +605,8 @@ public class ScheduleCommentService {
     }
 
     private ScheduleCommentResponse toResponse(
-            ScheduleCommentEntity c, Long viewerId, ModerationContext ctx, Map<Long, AuthorSummary> authors,
+            ScheduleEntity schedule, ScheduleCommentEntity c, Long viewerId, ModerationContext ctx,
+            AuthorDirectory authors,
             List<ScheduleCommentEntity> embeddedReplies, boolean includeRepliesField) {
         boolean deleted = c.isDeleted();
         // トゥームストーン判定は「表示述語」ではなく個別行の deleted_at そのもの。
@@ -616,16 +615,17 @@ public class ScheduleCommentService {
         String body = null;
         if (!deleted) {
             body = c.getBody();
-            if (c.getUserId() != null) {
-                AuthorSummary user = authors.get(c.getUserId());
-                if (user != null) {
-                    author = CommentAuthorResponse.builder()
-                            .userId(user.userId())
-                            .displayName(user.displayName())
-                            .avatarUrl(user.avatarUrl())
-                            .build();
-                }
-            }
+        }
+        // user_id が NULL の行（FK の SET NULL）は投稿者そのものが無いので author は null のまま（AC-28）。
+        if (!deleted && c.getUserId() != null) {
+            // 名無しでも author は消さず anonymous=true で返す（userId・名前・アバターは null）。
+            AuthorView view = authors.get(authorScopeOf(schedule), c.getUserId());
+            author = CommentAuthorResponse.builder()
+                    .anonymous(view.anonymous())
+                    .userId(view.userId())
+                    .displayName(view.displayName())
+                    .avatarUrl(view.avatarUrl())
+                    .build();
         }
 
         boolean canEdit = !deleted && viewerId != null && c.getUserId() != null && viewerId.equals(c.getUserId());
@@ -637,7 +637,7 @@ public class ScheduleCommentService {
             if (embeddedReplies != null) {
                 List<ScheduleCommentResponse> list = new ArrayList<>(embeddedReplies.size());
                 for (ScheduleCommentEntity r : embeddedReplies) {
-                    list.add(toResponse(r, viewerId, ctx, authors, null, false));
+                    list.add(toResponse(schedule, r, viewerId, ctx, authors, null, false));
                 }
                 repliesOut = list;
             } else {
