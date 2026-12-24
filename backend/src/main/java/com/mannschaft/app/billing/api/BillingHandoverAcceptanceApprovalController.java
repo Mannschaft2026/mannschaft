@@ -48,7 +48,8 @@ class BillingHandoverAcceptanceApprovalController {
     public ApiResponse<BillingHandoverAcceptanceApprovalService.State> state(
             @PathVariable String scopeType, @PathVariable Long scopeId, @PathVariable UUID handoverId,
             HttpServletRequest request) {
-        return ApiResponse.of(acceptance.state(kind(scopeType), scopeId, handoverId, actor(request)));
+        return ApiResponse.of(acceptance.state(kind(scopeType), scopeId, handoverId,
+                PaymentApprovalActor.require(request)));
     }
 
     @PostMapping("/prepare")
