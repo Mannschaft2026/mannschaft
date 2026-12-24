@@ -13,7 +13,7 @@ const { api, notice } = vi.hoisted(() => ({
     listFeeds: vi.fn(),
     deleteFeed: vi.fn(),
     getDashboard: vi.fn(),
-    listModules: vi.fn(),
+    getModuleCatalog: vi.fn(),
     toggleModule: vi.fn(),
     getCategories: vi.fn(),
     createCategory: vi.fn(),
@@ -83,7 +83,9 @@ describe('チーム・組織の設定画面の表示言語', () => {
   ] as const)('%s: ダッシュボードのモジュールの切替の通知', async (locale, title, notices, failed) => {
     await setLocale(locale)
     api.getDashboard.mockResolvedValue({})
-    api.listModules.mockResolvedValue([{ moduleId: '1', name: 'M', enabled: true }])
+    api.getModuleCatalog.mockResolvedValue({
+      modules: [{ moduleId: 1, name: 'M', isEnabled: true, levelAvailable: true }], planLimit: 10, enabledCount: 1,
+    })
     const wrapper = await mountSuspended(DashboardPage)
     await flushPromises()
     expect(wrapper.find('h1').text()).toBe(title)

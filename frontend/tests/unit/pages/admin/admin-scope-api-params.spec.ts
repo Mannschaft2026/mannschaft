@@ -25,12 +25,12 @@ import PermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  */
 
 const getDashboard = vi.fn()
-const listModules = vi.fn()
+const getModuleCatalog = vi.fn()
 const getFeedbacks = vi.fn()
 const apiMock = vi.fn()
 
 vi.mock('~/composables/useAdminDashboardApi', () => ({
-  useAdminDashboardApi: () => ({ getDashboard, listModules, toggleModule: vi.fn() }),
+  useAdminDashboardApi: () => ({ getDashboard, getModuleCatalog, toggleModule: vi.fn() }),
 }))
 vi.mock('~/composables/useAdminReportApi', () => ({
   useAdminReportApi: () => ({
@@ -54,7 +54,7 @@ async function settle() {
 
 beforeEach(() => {
   getDashboard.mockReset().mockResolvedValue({})
-  listModules.mockReset().mockResolvedValue([])
+  getModuleCatalog.mockReset().mockResolvedValue({ modules: [] })
   getFeedbacks.mockReset().mockResolvedValue({ data: [] })
   apiMock.mockReset().mockResolvedValue({ data: [] })
 })
@@ -74,13 +74,13 @@ describe.each([
   ['AAP-DASH-002', 'team', '7', (s: ReturnType<typeof useScopeStore>) => s.setTeamScope(7, 'テストチーム')],
   ['AAP-DASH-003', 'organization', '9', (s: ReturnType<typeof useScopeStore>) => s.setOrganizationScope(9, 'テスト組織')],
 ])('pages/admin/dashboard — %s', (_id, type, id, setScope) => {
-  it(`${type}スコープで getDashboard / listModules を呼び、読み込みが完了する`, async () => {
+  it(`${type}スコープで getDashboard / getModuleCatalog を呼び、読み込みが完了する`, async () => {
     setScope(useScopeStore())
     getDashboard.mockResolvedValue({ totalMembers: 12 })
     const wrapper = await mountSuspended(DashboardPage)
     await settle()
     expect(getDashboard).toHaveBeenCalledWith(type, id)
-    expect(listModules).toHaveBeenCalledWith(type, id)
+    expect(getModuleCatalog).toHaveBeenCalledWith(type, id)
     expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
     expect(wrapper.find('[data-testid="personal-scope-unsupported"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dashboard-summary-totalMembers"]').text()).toContain('12')

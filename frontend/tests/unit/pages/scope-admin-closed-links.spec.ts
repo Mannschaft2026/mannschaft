@@ -22,7 +22,6 @@ function setClosure(state: ClosureState) {
 mockNuxtImport('useAdminDashboardApi', () => () => ({
   getModuleCatalog: vi.fn().mockResolvedValue({ modules: [], planLimit: 3, enabledCount: 1 }),
   getDashboard: vi.fn().mockResolvedValue({}),
-  listModules: vi.fn().mockResolvedValue([]),
   toggleModule: vi.fn(),
 }))
 mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: vi.fn().mockResolvedValue([]) }))

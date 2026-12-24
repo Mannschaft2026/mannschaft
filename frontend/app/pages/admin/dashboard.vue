@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AdminDashboardSummary } from '~/composables/useAdminDashboardApi'
+import type { AdminDashboardSummary, ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
 import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 
 // スコープ種別＋ID の組ごとにページを作り直す（他の /admin/* 画面と同じ）
@@ -17,10 +17,13 @@ const canOpenReports = computed(() => isRouteAvailable('/admin/reports'))
 /** 集計の表示順。表示名は admin_scope.dashboard.summary.<キー>。 */
 const SUMMARY_KEYS = ['totalMembers', 'activeMembers', 'pendingFeedbacks', 'openReports', 'upcomingSchedules'] as const
 
-type ModuleItem = Awaited<ReturnType<typeof adminApi.listModules>>[number]
-
 const dashboard = ref<AdminDashboardSummary | null>(null)
-const modules = ref<ModuleItem[]>([])
+// 切り替えられるのは選択式の機能だけなので、常時有効を含むモジュール一覧ではなく機能カタログを読む
+const modules = ref<ModuleCatalogItem[]>([])
+const planLimit = ref(0)
+const enabledCount = ref(0)
+const hasPaidPlan = ref(false)
+const togglingIds = ref<number[]>([])
 const dashboardError = shallowRef<unknown>(null)
 const modulesError = shallowRef<unknown>(null)
 // モジュールの切替は BE が ADMIN 限定（DEPUTY_ADMIN は 403）
@@ -57,15 +60,16 @@ async function loadData() {
   loading.value = true
   dashboard.value = null
   modules.value = []
+  togglingIds.value = []
   dashboardError.value = null
   modulesError.value = null
   canToggleModules.value = false
   // ロールの確認は表示を待たせない（確認できるまでスイッチは操作できない）
   void resolveToggleRole(request, type, id)
   // 集計とモジュール一覧は、片方が失敗してももう片方を表示する
-  const [summary, list] = await Promise.allSettled([
+  const [summary, catalog] = await Promise.allSettled([
     adminApi.getDashboard(type, id),
-    adminApi.listModules(type, id),
+    adminApi.getModuleCatalog(type, id),
   ])
   if (request !== latestLoad) return
   if (summary.status === 'fulfilled') dashboard.value = summary.value
@@ -73,9 +77,14 @@ async function loadData() {
     dashboardError.value = summary.reason
     notification.error(t('admin_scope.dashboard.summary_load_failed'))
   }
-  if (list.status === 'fulfilled') modules.value = list.value
+  if (catalog.status === 'fulfilled') {
+    modules.value = catalog.value.modules ?? []
+    planLimit.value = catalog.value.planLimit ?? 0
+    enabledCount.value = catalog.value.enabledCount ?? 0
+    hasPaidPlan.value = catalog.value.hasPaidPlan ?? false
+  }
   else {
-    modulesError.value = list.reason
+    modulesError.value = catalog.reason
     notification.error(t('admin_scope.dashboard.modules_load_failed'))
   }
   loading.value = false
@@ -93,19 +102,32 @@ async function resolveToggleRole(request: number, type: 'team' | 'organization',
   }
 }
 
-async function toggleModule(moduleId: string, enabled: boolean) {
+function isToggleDisabled(item: ModuleCatalogItem): boolean {
+  const reason = moduleDisabledReason(item, {
+    hasPaidPlan: hasPaidPlan.value,
+    enabledCount: enabledCount.value,
+    planLimit: planLimit.value,
+  })
+  return !canToggleModules.value || reason !== null || togglingIds.value.includes(item.moduleId!)
+}
+
+async function toggleModule(item: ModuleCatalogItem, enabled: boolean) {
+  const id = item.moduleId
+  if (id == null || isToggleDisabled(item)) return
+  const request = latestLoad
+  togglingIds.value.push(id)
   try {
-    await adminApi.toggleModule(
-      scopeType.value as 'team' | 'organization',
-      scopeId.value,
-      moduleId,
-      enabled,
-    )
-    const mod = modules.value.find((m) => m.moduleId === moduleId)
-    if (mod) mod.enabled = enabled
+    await adminApi.toggleModule(scopeType.value as 'team' | 'organization', scopeId.value, String(id), enabled)
+    // 切替中に読み直した場合、有効数は読み直した値が正
+    if (request === latestLoad) {
+      item.isEnabled = enabled
+      enabledCount.value += enabled ? 1 : -1
+    }
     notification.success(t(enabled ? 'admin_scope.dashboard.module_enabled' : 'admin_scope.dashboard.module_disabled'))
   } catch {
     notification.error(t('admin_scope.dashboard.module_toggle_failed'))
+  } finally {
+    if (request === latestLoad) togglingIds.value = togglingIds.value.filter((tid) => tid !== id)
   }
 }
 
@@ -168,13 +190,13 @@ watch([scopeType, scopeId], loadData)
                 class="flex items-center justify-between rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-700 dark:bg-surface-800"
               >
                 <p :data-testid="`dashboard-module-${mod.moduleId}`" class="font-medium">
-                  {{ moduleName({ slug: mod.moduleSlug, name: mod.name }) }}
+                  {{ moduleName(mod) }}
                 </p>
                 <ToggleSwitch
-                  :model-value="mod.enabled"
-                  :disabled="!canToggleModules"
-                  :aria-label="moduleName({ slug: mod.moduleSlug, name: mod.name })"
-                  @update:model-value="(v: boolean) => toggleModule(mod.moduleId, v)"
+                  :model-value="mod.isEnabled"
+                  :disabled="isToggleDisabled(mod)"
+                  :aria-label="moduleName(mod)"
+                  @update:model-value="(v: boolean) => toggleModule(mod, v)"
                 />
               </div>
             </div>

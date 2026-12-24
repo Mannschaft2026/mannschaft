@@ -105,13 +105,16 @@ describe('A. スケジュールのカテゴリ', () => {
 
 describe('B. 管理者ダッシュボード', () => {
   const DASHBOARD = 'GET /api/v1/admin/dashboard'
-  const MODULES = 'GET /api/v1/teams/7/modules'
+  const MODULES = 'GET /api/v1/teams/7/modules/catalog'
   const summary = { totalMembers: 12, activeMembers: 8, pendingFeedbacks: 3, openReports: 2, upcomingSchedules: 5 }
-  const modules = [{ moduleId: 4, moduleName: '決済', moduleSlug: 'payment', isEnabled: true }]
+  const item = (moduleId: number, name: string, slug: string, extra: object = {}) =>
+    ({ moduleId, name, slug, isEnabled: true, levelAvailable: true, requiresPaidPlan: false, ...extra })
+  const catalog = (modules: object[], extra: object = {}) =>
+    ({ data: { modules, planLimit: 10, enabledCount: 1, hasPaidPlan: false, ...extra } })
 
   beforeEach(() => {
     routes[DASHBOARD] = () => ({ data: summary })
-    routes[MODULES] = () => ({ data: modules })
+    routes[MODULES] = () => catalog([item(4, '決済', 'payment')])
   })
 
   it.each([
@@ -120,12 +123,6 @@ describe('B. 管理者ダッシュボード', () => {
   ] as const)('getDashboard(%s) は /api/v1/admin/dashboard を scopeType・数値 scopeId 付きで呼ぶ', async (type, scopeType) => {
     await useAdminDashboardApi().getDashboard(type, '7')
     expect(api.mock.calls).toEqual([['/api/v1/admin/dashboard', { query: { scopeType, scopeId: 7 } }]])
-  })
-
-  it('listModules は slug も返す', async () => {
-    expect(await useAdminDashboardApi().listModules('team', '7')).toEqual([
-      { moduleId: '4', moduleSlug: 'payment', name: '決済', enabled: true },
-    ])
   })
 
   async function mountPage() {
@@ -181,7 +178,7 @@ describe('B. 管理者ダッシュボード', () => {
     routes[DASHBOARD] = (options) => (options!.query as { scopeId: number }).scopeId === 7
       ? new Promise((resolve) => { release = resolve })
       : { data: { ...summary, totalMembers: 99 } }
-    routes['GET /api/v1/teams/8/modules'] = () => ({ data: [] })
+    routes['GET /api/v1/teams/8/modules/catalog'] = () => catalog([])
     const { wrapper } = await mountPage()
     useScopeStore().setTeamScope(8, '別チーム')
     await flushPromises()
@@ -199,6 +196,56 @@ describe('B. 管理者ダッシュボード', () => {
     expect(callsOf('PATCH')).toEqual([
       { url: '/api/v1/teams/7/modules/4/toggle', method: 'PATCH', body: { moduleId: 4, enabled: false } },
     ])
+  })
+
+  it('選択式のカタログだけを読み、常時有効を含むモジュール一覧（/modules）は呼ばない', async () => {
+    routes['GET /api/v1/teams/7/modules'] = () => ({
+      data: [{ moduleId: 1, moduleName: 'ダッシュボード', moduleSlug: 'dashboard', isEnabled: true }],
+    })
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    expect(calls().map((c) => c.url)).toContain('/api/v1/teams/7/modules/catalog')
+    expect(calls().map((c) => c.url)).not.toContain('/api/v1/teams/7/modules')
+    expect(wrapper.find('[data-testid="dashboard-module-1"]').exists()).toBe(false)
+    expect(wrapper.findAll('input[role="switch"]')).toHaveLength(1)
+  })
+
+  it('上限到達・有料プラン限定・レベル対象外のモジュールは切り替えられない', async () => {
+    routes[MODULES] = () => catalog([
+      item(4, '決済', 'payment'),
+      item(5, '上限', 'a', { isEnabled: false }),
+      item(6, '有料', 'b', { requiresPaidPlan: true }),
+      item(7, '対象外', 'c', { levelAvailable: false }),
+    ], { planLimit: 1 })
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    expect(wrapper.findAll('input[role="switch"]').map((s) => s.attributes('disabled') !== undefined))
+      .toEqual([false, true, true, true])
+  })
+
+  it('切り替えに成功すると有効数を数え直し、上限に達したモジュールは操作できなくなる', async () => {
+    routes[MODULES] = () => catalog([item(4, '決済', 'payment', { isEnabled: false }), item(5, '上限', 'a', { isEnabled: false })],
+      { planLimit: 1, enabledCount: 0 })
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    const switches = () => wrapper.findAll('input[role="switch"]')
+    await switches()[0]!.trigger('change')
+    await flushPromises()
+    expect(switches()[1]!.attributes('disabled')).toBeDefined()
+    expect(switches()[0]!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('切り替えの応答を待つ間はそのスイッチを操作できない', async () => {
+    let release!: (value: unknown) => void
+    routes['PATCH /api/v1/teams/7/modules/4/toggle'] = () => new Promise((resolve) => { release = resolve })
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    await switchOf(wrapper).trigger('change')
+    await flushPromises()
+    expect(switchOf(wrapper).attributes('disabled')).toBeDefined()
+    release({})
+    await flushPromises()
+    expect(switchOf(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('DEPUTY_ADMIN はスイッチが disabled で、理由を示す', async () => {

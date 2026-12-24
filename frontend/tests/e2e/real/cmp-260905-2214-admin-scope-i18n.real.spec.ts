@@ -112,12 +112,13 @@ async function toggleTarget(page: Page, scopeApi: string) {
     page.request.patch(`${scopeApi}/modules/${moduleId}/toggle`, { data: { moduleId, enabled } })
   const enabled = usable.find((m) => m.isEnabled)
   expect(catalog.enabledCount, '無料枠を超えていない').toBeLessThanOrEqual(catalog.planLimit)
-  if (enabled) return { module: enabled, restore: () => set(enabled.moduleId, true), cleanup: async () => {} }
+  if (enabled) return { module: enabled, count: catalog.modules.length, restore: () => set(enabled.moduleId, true), cleanup: async () => {} }
   const added = usable[0]
   expect(added, '切り替えられるモジュール').toBeDefined()
   expect((await set(added!.moduleId, true)).ok()).toBe(true)
   return {
     module: added!,
+    count: catalog.modules.length,
     restore: () => set(added!.moduleId, true),
     cleanup: async () => {
       expect((await set(added!.moduleId, false)).ok()).toBe(true)
@@ -290,6 +291,7 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     const moduleName = page.getByTestId(`dashboard-module-${target.module.moduleId}`)
     await expect(moduleName).toBeVisible()
     if (lang === 'ja') await expect(moduleName).toHaveText(target.module.name)
+    await expect(page.locator('[data-testid^="dashboard-module-"]'), '選択式の機能がすべて並ぶ').toHaveCount(target.count)
     const moduleSwitch = moduleName.locator('..').getByRole('switch')
     await expect(moduleSwitch).toBeChecked()
     undo.set('module', target.restore)

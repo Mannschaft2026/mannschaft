@@ -38,7 +38,6 @@ export function useAdminDashboardApi() {
     }>(`${scopeBase(scopeType, scopeId)}/modules`)
     return res.data.map((m) => ({
       moduleId: String(m.moduleId),
-      moduleSlug: m.moduleSlug,
       name: m.moduleName,
       enabled: m.isEnabled,
     }))
