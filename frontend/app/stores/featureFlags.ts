@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import type { ClosureState } from '~/constants/featureGates'
 import { EXTENDED_SCOPE_FLAG_KEY } from '~/composables/useExtendedScope'
-import type { PublicFeatureFlag } from '~/composables/useFeatureFlagsApi'
 
 export const useFeatureFlagStore = defineStore('featureFlags', () => {
   const flags = ref<Record<string, boolean>>({})
@@ -83,28 +82,60 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    * ref なので pinia の SSR state としてクライアントへ引き継がれ、ハイドレーション後に取り直さない。
    */
   const closureState = ref<ClosureState>('unknown')
-  let closureInFlight: Promise<void> | null = null
-  let closureRefreshInFlight: Promise<void> | null = null
-  /** 取得の通し番号。後から始めた取得があれば、先の応答は書き込まない。 */
-  let closureSequence = 0
   /** 強制再取得に失敗し、手元の公開フラグの閉鎖キーが古いかもしれないか。 */
   const closureInvalidated = ref(false)
 
-  async function fetchClosureState(): Promise<void> {
-    const sequence = ++closureSequence
-    const { getAnonymousFlags } = useFeatureFlagsApi()
-    let anonymousFlags: PublicFeatureFlag[]
-    try {
-      anonymousFlags = await getAnonymousFlags()
-    } catch (error) {
-      if (sequence === closureSequence) throw error
-      // 捨てた取得の失敗は、後続の取得の結果で置き換える。
-      return closureRefreshInFlight ?? undefined
+  /**
+   * 閉鎖状態の取得はこの窓口（最新の世代 1 件）だけで扱う。新しい取得を始めると前の世代は捨てられ、
+   * 応答も失敗も反映されない。待つ側は {@link awaitLatestClosure} で最新の世代の成否を受け取る。
+   */
+  interface ClosureFetch {
+    /** 強制再取得（refresh・食い違いの取り直し）か。 */
+    forced: boolean
+    done: boolean
+    result: Promise<void>
+  }
+  let latestFetch: ClosureFetch | null = null
+
+  function startClosureFetch(forced: boolean): void {
+    const fetch: ClosureFetch = { forced, done: false, result: Promise.resolve() }
+    latestFetch = fetch
+    fetch.result = (async () => {
+      try {
+        const { getAnonymousFlags } = useFeatureFlagsApi()
+        const anonymousFlags = await getAnonymousFlags()
+        if (fetch !== latestFetch) return
+        const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
+        closureState.value = entry?.enabled === true ? 'open' : 'closed'
+      } catch (error) {
+        if (fetch === latestFetch && forced) {
+          // 強制再取得の失敗は、古い開閉を信じない。
+          closureState.value = 'unknown'
+          closureInvalidated.value = true
+        }
+        throw error
+      } finally {
+        fetch.done = true
+      }
+    })()
+  }
+
+  /**
+   * 最新の世代の成否を受け取る。待っている間に新しい世代が始まったら、そちらへ乗り換える
+   * （新しい世代が先に確定済みでも、その成否を受け取る）。
+   */
+  async function awaitLatestClosure(): Promise<void> {
+    for (;;) {
+      const awaited = latestFetch
+      if (!awaited) throw new Error('閉鎖状態の取得が始まっていません')
+      try {
+        await awaited.result
+      } catch (error) {
+        if (awaited === latestFetch) throw error
+        continue
+      }
+      if (awaited === latestFetch) return
     }
-    // 後続の強制再取得に追い越されたら、その結果を待つ（古い応答で上書きしない）。
-    if (sequence !== closureSequence) return closureRefreshInFlight ?? undefined
-    const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
-    closureState.value = entry?.enabled === true ? 'open' : 'closed'
   }
 
   /**
@@ -117,18 +148,17 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    */
   async function reconcileClosureState(publicOpen: boolean | undefined): Promise<void> {
     if (publicOpen === undefined) return
-    const fetching = closureRefreshInFlight !== null || closureInFlight !== null
+    const fetching = latestFetch !== null && !latestFetch.done
     const disagrees =
       closureState.value !== 'unknown' && publicOpen !== (closureState.value === 'open')
     if (!disagrees && !(fetching && !publicOpen)) return
 
-    closureSequence++
-    closureRefreshInFlight = null
-    closureInFlight = null
     closureState.value = 'unknown'
     closureInvalidated.value = true
+    // 進行中の取得には相乗りせず、新しい世代を始める（新しい情報が勝つ）。
+    startClosureFetch(true)
     try {
-      await refreshClosureState()
+      await awaitLatestClosure()
     } catch (error) {
       // 公開フラグの取得自体は成功しているので失敗にはしない。閉鎖状態は unknown（閉鎖側）のまま。
       console.error('[featureFlags] 食い違った閉鎖状態の取り直しに失敗しました', error)
@@ -142,18 +172,8 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    */
   async function loadClosureState(): Promise<void> {
     if (closureState.value !== 'unknown') return
-    if (closureRefreshInFlight) return closureRefreshInFlight
-    if (closureInFlight) return closureInFlight
-
-    const request = fetchClosureState()
-    closureInFlight = request
-
-    try {
-      await request
-    } finally {
-      // 捨てられた取得の後始末で、後続の要求を消さない。
-      if (closureInFlight === request) closureInFlight = null
-    }
+    if (!latestFetch || latestFetch.done) startClosureFetch(false)
+    await awaitLatestClosure()
   }
 
   /**
@@ -161,24 +181,8 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    * 同時の呼び出しは 1 本に束ねる。失敗したら `unknown` に戻して呼び出し元へ伝える（古い開閉を信じない）。
    */
   async function refreshClosureState(): Promise<void> {
-    if (closureRefreshInFlight) return closureRefreshInFlight
-
-    const request = (async () => {
-      try {
-        await fetchClosureState()
-      } catch (error) {
-        closureState.value = 'unknown'
-        closureInvalidated.value = true
-        throw error
-      }
-    })()
-    closureRefreshInFlight = request
-
-    try {
-      await request
-    } finally {
-      if (closureRefreshInFlight === request) closureRefreshInFlight = null
-    }
+    if (!latestFetch || latestFetch.done || !latestFetch.forced) startClosureFetch(true)
+    await awaitLatestClosure()
   }
 
   /**

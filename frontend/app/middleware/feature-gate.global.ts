@@ -109,7 +109,8 @@ export async function runFeatureGate(
    */
   async function settleClosure(current: GateDecision): Promise<GateDecision | 'defer'> {
     // 範囲外ルートの閉鎖状態が未取得: 匿名で読める公開 API から取得する（SSR・未ログインでも）。
-    if (current.action === 'ensure-closure') {
+    // 2 回まで: 解決直後に取り直しが始まって未確定に戻ったら、その取得を待ち直す。
+    for (let attempt = 0; attempt < 2 && current.action === 'ensure-closure'; attempt++) {
       try {
         await store.loadClosureState()
       } catch (error) {
@@ -132,9 +133,9 @@ export async function runFeatureGate(
         })
       }
       current = evaluate()
-      // 取得が解決したのに閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）で扱う。
-      if (current.action === 'ensure-closure') current = { action: 'deny-closed' }
     }
+    // 取得が解決したのに閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）で扱う。
+    if (current.action === 'ensure-closure') current = { action: 'deny-closed' }
 
     // 閉鎖中: ロールの抜け道なく全画面の閉鎖表示（HTTP 404）。reason 以外の情報は載せない。
     if (current.action === 'deny-closed') {

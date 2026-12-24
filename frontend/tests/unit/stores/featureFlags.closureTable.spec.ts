@@ -33,6 +33,21 @@
  * |22 | unknown（失敗後）| あり  | 開   | unknown / false          | そのまま |
  * |23 | unknown（失敗後）| あり  | 閉   | unknown / false          | 取り直す |
  * |24 | unknown（失敗後）| あり  | 無   | unknown / false          | そのまま |
+ *
+ * 完了順序の表。先行の取得 A（初回の取得 load または強制再取得 refresh）を、後続の強制再取得 B（明示の
+ * refreshClosureState または公開フラグの食い違い）が追い越す。A・B の呼び出し元はどちらも B の結果を受け取る
+ * （成功は解決、失敗は例外。黙って終わる経路は無い）。A の応答・失敗は反映しない。
+ *
+ * | #  | 先に確定 | A（先行） | B（後続） | 両方の呼び出し元 | 最終状態 |
+ * |----|----------|-----------|-----------|------------------|----------|
+ * | O1 | A        | 成功      | 成功      | 解決             | B の値   |
+ * | O2 | A        | 成功      | 失敗      | 例外             | unknown  |
+ * | O3 | A        | 失敗      | 成功      | 解決             | B の値   |
+ * | O4 | A        | 失敗      | 失敗      | 例外             | unknown  |
+ * | O5 | B        | 成功      | 成功      | 解決             | B の値   |
+ * | O6 | B        | 成功      | 失敗      | 例外             | unknown  |
+ * | O7 | B        | 失敗      | 成功      | 解決             | B の値   |
+ * | O8 | B        | 失敗      | 失敗      | 例外             | unknown  |
  */
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
@@ -160,5 +175,69 @@ describe('閉鎖キーの状態遷移の表', () => {
     old.reject(new Error('offline'))
     await waiting
     expect(store.closureState).toBe('closed')
+  })
+})
+
+type Outcome = '成功' | '失敗'
+type Order = [string, 'A' | 'B', Outcome, Outcome]
+const ORDERS: Order[] = [
+  ['O1', 'A', '成功', '成功'],
+  ['O2', 'A', '成功', '失敗'],
+  ['O3', 'A', '失敗', '成功'],
+  ['O4', 'A', '失敗', '失敗'],
+  ['O5', 'B', '成功', '成功'],
+  ['O6', 'B', '成功', '失敗'],
+  ['O7', 'B', '失敗', '成功'],
+  ['O8', 'B', '失敗', '失敗'],
+]
+
+describe.each([
+  ['load', 'refresh'],
+  ['load', '公開フラグ'],
+  ['refresh', '公開フラグ'],
+] as const)('完了順序の表（A=%s / B=%s）', (kindA, kindB) => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    getAnonymousFlags.mockReset()
+    getPublicFlags.mockReset()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it.each(ORDERS)('%s: 先に %s が確定（A %s・B %s）', async (_id, first, resultA, resultB) => {
+    const a = deferred()
+    const b = deferred()
+    getAnonymousFlags.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    getPublicFlags.mockResolvedValue(flag(false))
+    const store = useFeatureFlagStore()
+    if (kindA === 'refresh') store.closureState = 'open'
+    const settled = (p: Promise<unknown>) => p.then(() => '解決', () => '例外')
+    const waiterA = settled(kindA === 'load' ? store.loadClosureState() : store.refreshClosureState())
+    // 公開フラグの呼び出し元は取り直しの失敗を例外にせず記録するので、B の呼び出し元は明示の再取得で見る
+    let publics: Promise<void> | undefined
+    let waiterB: Promise<string>
+    if (kindB === '公開フラグ') {
+      publics = store.loadPublicFlags()
+      await flushPromises()
+      waiterB = settled(store.refreshClosureState())
+    } else {
+      waiterB = settled(store.refreshClosureState())
+    }
+    expect(getAnonymousFlags).toHaveBeenCalledTimes(2)
+
+    // A は古い開放を返す。B は閉鎖を返す
+    const settleA = () => resultA === '成功' ? a.resolve(flag(true)) : a.reject(new Error('A'))
+    const settleB = () => resultB === '成功' ? b.resolve(flag(false)) : b.reject(new Error('B'))
+    for (const step of first === 'A' ? [settleA, settleB] : [settleB, settleA]) {
+      step()
+      await flushPromises()
+      expect(store.closureState).not.toBe('open')
+    }
+
+    const expected = resultB === '成功' ? '解決' : '例外'
+    expect(await waiterA).toBe(expected)
+    expect(await waiterB).toBe(expected)
+    await publics
+    expect(store.closureState).toBe(resultB === '成功' ? 'closed' : 'unknown')
+    expect(store.isEnabled(KEY)).toBe(false)
   })
 })
