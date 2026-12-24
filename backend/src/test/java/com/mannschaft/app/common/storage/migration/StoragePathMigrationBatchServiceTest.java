@@ -54,6 +54,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
@@ -100,6 +101,13 @@ class StoragePathMigrationBatchServiceTest {
     /** 行ロックの取得（{@code EntityManager#find}）が対象行を返すようにする。 */
     private <E> void stubLockedRow(Class<E> type, E row) {
         given(entityManager.find(eq(type), any(), eq(LockModeType.PESSIMISTIC_WRITE))).willReturn(row);
+    }
+
+    /** エラー記録の前の行ロック（native の SELECT … FOR UPDATE）が返すキーを差し込む。 */
+    private void stubRowKey(String key) {
+        Query ownRow = mock(Query.class);
+        given(ownRow.getResultList()).willReturn(List.of(key));
+        given(entityManager.createNativeQuery(anyString())).willReturn(ownRow);
     }
 
     // ==================== isOldPath 判定テスト ====================
@@ -301,6 +309,7 @@ class StoragePathMigrationBatchServiceTest {
             given(chatMessageRepository.findById(messageId)).willReturn(Optional.empty());
 
             given(errorRepository.save(any())).willReturn(null);
+            stubRowKey(oldKey);
 
             // When
             long migrated = service.migrateChatAttachments();
@@ -526,6 +535,7 @@ class StoragePathMigrationBatchServiceTest {
             given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(first, second)));
             stubLockedRows(first, second);
+            stubRowKey(FIRST_KEY);
             lenient().doAnswer(inv -> {
                 if (FIRST_KEY.equals(inv.getArgument(0))) {
                     throw new IllegalStateException("コピー失敗-AC17");
@@ -536,7 +546,8 @@ class StoragePathMigrationBatchServiceTest {
             long migrated = service.migrateTimetableNoteAttachments();
 
             assertThat(migrated).isEqualTo(1L);
-            verify(entityManager, never()).createNativeQuery(anyString());
+            // エラー記録の行ロックは走るが、参照確認（COUNT）は走らない
+            verify(entityManager, never()).createNativeQuery(startsWith("SELECT COUNT"));
             verify(r2StorageService, never()).delete(anyString());
         }
     }
@@ -557,6 +568,7 @@ class StoragePathMigrationBatchServiceTest {
             given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
                     .willReturn(new PageImpl<>(List.of(first, second)));
             stubLockedRows(first, second);
+            stubRowKey(firstKey);
             lenient().doAnswer(inv -> {
                 if (firstKey.equals(inv.getArgument(0))) {
                     throw new IllegalStateException("元の失敗理由-AC16");

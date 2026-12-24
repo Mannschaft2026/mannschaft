@@ -71,6 +71,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -522,6 +523,87 @@ class StoragePathMigrationErrorRecoveryIT extends AbstractMySqlIntegrationTest {
                 s.assertThat(keys).as("変わったキーを上書きしない").containsExactly(expectedKey);
             }
         });
+    }
+
+    @Test
+    @DisplayName("AC-11 走査後に添付行と親メッセージが消えた場合（newKey を作れない）もエラーに数えない")
+    void 走査後に親ごと消えた行はエラーにしない() {
+        Row first = seed(scope(Feature.CHAT));
+        Scope secondScope = scope(Feature.CHAT);
+        Row second = seed(secondScope);
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        stubCopy(src -> {
+            if (src.equals(first.oldKey())) {
+                requiresNew.executeWithoutResult(tx -> {
+                    jdbcTemplate.update("DELETE FROM chat_message_attachments WHERE id = ?", second.id());
+                    jdbcTemplate.update("DELETE FROM chat_messages WHERE id = ?", secondScope.parentId());
+                });
+            }
+        });
+
+        long migrated = run(Feature.CHAT);
+
+        assertSoftly(s -> {
+            s.assertThat(migrated).as("件数には先行行だけを数える").isEqualTo(1);
+            s.check(() -> verify(r2StorageService, never()).copyObject(second.oldKey(), second.newKey()));
+            s.assertThat(errorCount(second)).as("消えた行はエラーにしない").isZero();
+        });
+    }
+
+    @ParameterizedTest(name = "並行実行 {0}")
+    @EnumSource(value = Feature.class, names = {"NOTES", "SCHEDULE"})
+    @DisplayName("失敗のロールバック後、エラー記録の前に別の実行が移行を済ませた行には未解決エラーを残さない")
+    void 別の実行が移行済みの行にはエラーを記録しない(Feature feature) {
+        Row row = seed(scope(feature));
+        AtomicInteger calls = new AtomicInteger();
+        AtomicLong otherMigrated = new AtomicLong(-1);
+        AtomicReference<Throwable> otherFailure = new AtomicReference<>();
+        stubCopy(src -> {
+            if (calls.incrementAndGet() == 1) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        // ロールバックで行ロックが外れた後、エラー記録より前に、別の実行を最後まで走らせる。
+                        runInOtherThread(() -> otherMigrated.set(run(feature)), otherFailure);
+                    }
+                });
+                throw new IllegalStateException(COPY_INJECTED);
+            }
+        });
+
+        long migrated = run(feature);
+
+        assertThat(otherFailure.get()).as("別の実行の例外").isNull();
+        assertThat(otherMigrated.get()).as("前提: 別の実行は移行に成功する").isEqualTo(1);
+        assertThat(migrated).isZero();
+        assertThat(keyOf(row)).isEqualTo(row.newKey());
+        assertSoftly(s -> {
+            s.assertThat(unresolvedCount(row)).as("移行済みの行の未解決エラー").isZero();
+            s.assertThat(service.getStatus().errorCount()).as("getStatus の errorCount").isZero();
+        });
+    }
+
+    /** 別スレッドで最後まで実行して待つ。例外とタイムアウトは failure に残す。 */
+    private static void runInOtherThread(Runnable task, AtomicReference<Throwable> failure) {
+        Thread thread = new Thread(() -> {
+            try {
+                task.run();
+            } catch (Throwable e) {
+                failure.set(e);
+            }
+        });
+        thread.start();
+        try {
+            thread.join(60_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            failure.set(e);
+        }
+        if (thread.isAlive()) {
+            thread.interrupt();
+            failure.set(new AssertionError("別の実行が60秒以内に終わらない"));
+        }
     }
 
     @ParameterizedTest(name = "AC-12 {0}")

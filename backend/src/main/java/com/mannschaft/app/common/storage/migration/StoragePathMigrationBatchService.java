@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -66,7 +67,8 @@ import java.util.function.Supplier;
  *   <li>CopyObject のみ実行。旧パスの削除は R2 ライフサイクルルールで 30 日後に自動削除される。</li>
  *   <li>1件ずつ {@code REQUIRES_NEW} トランザクションで処理し、1件失敗しても他が巻き戻らない。</li>
  *   <li>エラーは {@code storage_migration_errors} に記録してスキップ（バッチ続行）。再実行で移行できた行の
- *       未解決エラーは、キー更新と同じトランザクションで解消する。</li>
+ *       未解決エラーは、キー更新と同じトランザクションで解消する。記録は対象行を行ロックしてから行い、
+ *       行が消えた・キーが旧キーでない場合は記録しない。</li>
  *   <li>コピー成功後に DB 更新・コミットが失敗した場合は、どこからも参照されないコピー先だけを削除する。
  *       旧キーは削除しない。</li>
  *   <li>ページング処理: 一度に最大 500 件ずつ処理してメモリ枯渇を防ぐ。</li>
@@ -491,10 +493,7 @@ public class StoragePathMigrationBatchService {
     public CleanupResult discardCopyUnlessCommitted(MigrationTarget target, Object id,
                                                     String oldKey, String newKey) {
         // 参照確認のスナップショットがロック取得後に作られるよう、ロック文を最初に発行する
-        Query ownRow = entityManager.createNativeQuery(
-                "SELECT " + target.keyColumn + " FROM " + target.table + " WHERE id = :id FOR UPDATE");
-        ownRow.setParameter("id", id);
-        if (ownRow.getResultList().contains(newKey)) {
+        if (lockRowKey(target, id).contains(newKey)) {
             return new CleanupResult(true, null);
         }
         // oldKey を共有する行も見る: その行が未コミットのまま同じ newKey へ移行中かもしれないため
@@ -518,6 +517,20 @@ public class StoragePathMigrationBatchService {
         return new CleanupResult(false, null);
     }
 
+    /**
+     * 対象行を行ロックして、コミット済みのキーを読む。
+     *
+     * <p>native で読むのは、論理削除された行も対象にするため。</p>
+     *
+     * @return キー1件のリスト。行が無ければ空
+     */
+    private List<?> lockRowKey(MigrationTarget target, Object id) {
+        Query query = entityManager.createNativeQuery(
+                "SELECT " + target.keyColumn + " FROM " + target.table + " WHERE id = :id FOR UPDATE");
+        query.setParameter("id", id);
+        return query.getResultList();
+    }
+
     private boolean isKeyReferenced(String countSql, String newKey) {
         Query query = entityManager.createNativeQuery(countSql);
         query.setParameter("newKey", newKey);
@@ -531,11 +544,7 @@ public class StoragePathMigrationBatchService {
     /** エラー記録を保存する。保存できなくてもバッチは止めず、元の失敗理由をログに残す。 */
     private void recordFailure(MigrationTarget target, Object id, String oldKey, String newKey, String reason) {
         try {
-            if (id instanceof UUID uuid) {
-                self().recordUuidError(target.table, uuid, oldKey, newKey, reason);
-            } else {
-                self().recordError(target.table, (Long) id, oldKey, newKey, reason);
-            }
+            self().recordError(target, id, oldKey, newKey, reason);
         } catch (Exception saveFailure) {
             log.error("ストレージ移行エラーの記録に失敗: referenceType={}, id={}, oldKey={}, newKey={}, 元の失敗理由={}",
                     target.table, id, oldKey, newKey, reason, saveFailure);
@@ -811,41 +820,37 @@ public class StoragePathMigrationBatchService {
     /**
      * 移行エラーを {@code storage_migration_errors} に記録する。
      *
-     * @param referenceType 対象テーブル名
-     * @param referenceId   対象レコードID
-     * @param oldKey        移行前R2キー
-     * @param newKey        移行先R2キー（構築失敗時は空文字）
-     * @param errorMessage  エラーメッセージ
+     * <p>対象行を行ロックしてから記録し、移行成功側の「キー更新＋エラー解消」と直列化する。
+     * 行が消えた・キーが oldKey でない（別の実行が移行した等）場合は、再実行の対象にならず
+     * 解消できないため記録しない。</p>
+     *
+     * @param target       移行対象
+     * @param id           対象レコードID（Long か UUID）
+     * @param oldKey       移行前R2キー
+     * @param newKey       移行先R2キー（構築失敗時は空文字）
+     * @param errorMessage エラーメッセージ
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordError(String referenceType, Long referenceId,
+    public void recordError(MigrationTarget target, Object id,
                             String oldKey, String newKey, String errorMessage) {
-        StorageMigrationErrorEntity error = StorageMigrationErrorEntity.builder()
-                .referenceType(referenceType)
-                .referenceId(referenceId)
+        if (!lockRowKey(target, id).contains(oldKey)) {
+            log.warn("ストレージ移行エラーは記録しない（行が無いか、キーが旧キーではない）: "
+                            + "referenceType={}, id={}, oldKey={}, newKey={}, 元の失敗理由={}",
+                    target.table, id, oldKey, newKey, errorMessage);
+            return;
+        }
+        StorageMigrationErrorEntity.StorageMigrationErrorEntityBuilder builder = StorageMigrationErrorEntity.builder()
+                .referenceType(target.table)
                 .oldFileKey(oldKey)
                 .newFileKey(newKey)
-                .errorMessage(errorMessage)
-                .build();
-        errorRepository.save(error);
-        log.warn("ストレージ移行エラー記録: referenceType={}, referenceId={}, error={}",
-                referenceType, referenceId, errorMessage);
-    }
-
-    /** UUID主キーを持つ対象の移行エラーを記録する。 */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void recordUuidError(String referenceType, UUID referenceUuid,
-                                String oldKey, String newKey, String errorMessage) {
-        StorageMigrationErrorEntity error = StorageMigrationErrorEntity.builder()
-                .referenceType(referenceType)
-                .referenceUuid(referenceUuid)
-                .oldFileKey(oldKey)
-                .newFileKey(newKey)
-                .errorMessage(errorMessage)
-                .build();
-        errorRepository.save(error);
-        log.warn("ストレージ移行エラー記録: referenceType={}, referenceUuid={}, error={}",
-                referenceType, referenceUuid, errorMessage);
+                .errorMessage(errorMessage);
+        if (id instanceof UUID uuid) {
+            builder.referenceUuid(uuid);
+        } else {
+            builder.referenceId((Long) id);
+        }
+        errorRepository.save(builder.build());
+        log.warn("ストレージ移行エラー記録: referenceType={}, id={}, error={}", target.table, id, errorMessage);
     }
 
     // ==================== ステータス集計ヘルパー ====================
