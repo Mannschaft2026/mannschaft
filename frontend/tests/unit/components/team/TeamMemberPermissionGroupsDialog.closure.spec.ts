@@ -18,6 +18,7 @@ async function settle() {
   for (let i = 0; i < 6; i++) await flushPromises()
 }
 async function mountDialog(current: number[] = [], props: Record<string, unknown> = {}) {
+  server.assignments = { 42: current }
   const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
     props: {
       visible: true, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true,

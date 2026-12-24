@@ -60,6 +60,8 @@ export function createPermissionGroupServer() {
     rejectOnce: null as null | [number, string],
     /** GET の失敗（取り直しの失敗の再現）。 */
     failGroups: false,
+    /** 書き込みが届いた後の一覧 GET を失敗させる（送る直前の照合は成功させる）。 */
+    failGroupsAfterWrite: false,
     /** 公開フラグの取得の失敗。 */
     failFlags: false,
     /** カタログだけが返し続ける表示版（食い違いの再現）。 */
@@ -88,6 +90,7 @@ export function createPermissionGroupServer() {
       server.gets = { groups: 0, catalog: 0, members: 0 }
       server.rejectOnce = null
       server.failGroups = false
+      server.failGroupsAfterWrite = false
       server.failFlags = false
       server.catalogView = null
       server.holdGroups = null
@@ -104,6 +107,7 @@ export function createPermissionGroupServer() {
     async api(url: string, options?: FakeRequest) {
       const method = options?.method ?? 'GET'
       if (method !== 'GET') {
+        if (server.failGroupsAfterWrite) server.failGroups = true
         if (takesGroupBody(url, method)) validatePermissionGroupBody(options?.body)
         if (server.holdWrite) {
           const hold = server.holdWrite

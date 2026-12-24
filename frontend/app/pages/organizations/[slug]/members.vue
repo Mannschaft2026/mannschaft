@@ -16,11 +16,17 @@ const orgSlug = computed(() => String(route.params.slug))
 
 const { org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
 type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage?: { page: number, size: number } }
-const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
-const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
+/** クリックした行。開いている間の対象は、この ID で一覧の今の行を引く。 */
+const clickedTarget = ref<PermissionGroupTarget | null>(null)
+const memberTable = ref<{ refresh: () => Promise<void> , permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null } | null>(null)
+const permissionGroupTarget = computed(() => {
+  const clicked = clickedTarget.value
+  if (!clicked) return null
+  return memberTable.value?.permissionGroupTargetOf(clicked.userId) ?? clicked
+})
 const showPermissionGroups = ref(false)
-function openPermissionGroups(member: PermissionGroupTarget) { permissionGroupTarget.value = member; showPermissionGroups.value = true }
-watch(orgSlug, () => { showPermissionGroups.value = false; permissionGroupTarget.value = null }, { flush: 'sync' })
+function openPermissionGroups(member: PermissionGroupTarget) { clickedTarget.value = member; showPermissionGroups.value = true }
+watch(orgSlug, () => { showPermissionGroups.value = false; clickedTarget.value = null }, { flush: 'sync' })
 
 /**
  * オーナー委譲オファーの承諾/辞退カードを表示するための offerId（`?offerId=` クエリ由来）。

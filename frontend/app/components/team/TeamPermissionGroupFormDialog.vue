@@ -3,8 +3,8 @@ import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { groupListScopes, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
+import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -27,6 +27,11 @@ import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedSco
  * /admin/permission-groups も本ダイアログを使う。保存先は `submit`（admin API）に差し替え、slug が無いので
  * メンバー一覧への案内は出さない。
  */
+/** 照合で比べる、グループの保存対象の値。 */
+type GroupSnapshot = { id: number, name: string, targetRole?: string, permissions?: string[] }
+const snapshotOf = ({ name, targetRole, permissions }: GroupSnapshot) =>
+  JSON.stringify([name, targetRole ?? null, [...(permissions ?? [])].sort()])
+
 const props = defineProps<{
   teamSlug: string
   scopeType?: 'team' | 'organization'
@@ -51,6 +56,8 @@ const props = defineProps<{
   generation?: number
   /** 親の一覧の取り直し（書き込みの後に使う）。 */
   reloadSince?: (mark: number) => Promise<boolean>
+  /** 送信直前の照合に使う一覧の取得（管理画面の API）。無ければ `scopeType`・`teamSlug` の一覧。 */
+  fetchGroups?: () => Promise<Viewed<{ data: GroupSnapshot[] }>>
   /** 名前の入力欄の data-testid（管理画面は画面固有の名前にする）。 */
   nameTestid?: string
   /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
@@ -87,6 +94,10 @@ const targetRole = ref<string>('MEMBER')
 const selected = ref<Set<number>>(new Set())
 const saving = ref(false)
 const saveFailed = ref(false)
+/** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
+const outdated = ref(false)
+/** 編集を始めた時点の値（`snapshotOf`）。 */
+let baseline: string | null = null
 const savedOk = ref(false)
 
 const roleOptions = computed(() => [
@@ -128,6 +139,8 @@ async function init() {
   catalog.value = []
   catalogView.value = null
   selected.value = new Set()
+  outdated.value = false
+  baseline = null
   // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
   const key = lockKey()
   if (key !== null && writes.isLocked(key)) {
@@ -145,6 +158,7 @@ async function init() {
     }
   }
   name.value = props.group?.name ?? ''
+  baseline = props.group ? snapshotOf(props.group) : null
   targetRole.value = props.group?.targetRole ?? 'MEMBER'
   if (props.teamId === null) {
     loadFailed.value = true
@@ -311,7 +325,7 @@ const valid = computed(() => name.value.trim().length > 0 && selected.value.size
 
 async function save() {
   const target = lockKey()
-  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
+  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || outdated.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
@@ -324,10 +338,21 @@ async function save() {
     targetRole: targetRole.value,
     permissionIds: [...selected.value].sort((a, b) => a - b),
   }
+  const started = baseline
+  const fetchGroups = props.fetchGroups ?? (() => scopeApi.getPermissionGroupsWithView(teamSlug))
+  /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
+  async function verifyUnchanged(id: number) {
+    const latest = await fetchGroups()
+    // 開閉が変わっていれば、内容を比べられない。送れば BE が表示版の不一致として拒否する。
+    if (latest.view !== view) return
+    const found = latest.data.data.find(group => group.id === id)
+    if (!found || snapshotOf(found) !== started) throw new StaleBaselineError()
+  }
   await writes.run({
     target,
     hold: 'refetch',
-    write: () => {
+    write: async () => {
+      if (groupId !== null) await verifyUnchanged(groupId)
       if (submit) return submit(groupId, body, view)
       return groupId === null
         ? scopeApi.createPermissionGroup(teamSlug, body, view)
@@ -339,10 +364,12 @@ async function save() {
       savedOk.value = true
       emit('saved')
     },
-    onFailure: (current) => {
+    onFailure: (current, error) => {
       // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
-      if (current) saveFailed.value = true
-      else notifyError(t('teamAffiliations.group_form.save_error'))
+      const stale = error instanceof StaleBaselineError
+      if (!current) notifyError(t(stale ? 'teamAffiliations.group_form.changed_elsewhere' : 'teamAffiliations.group_form.save_error'))
+      else if (stale) outdated.value = true
+      else saveFailed.value = true
     },
     onFinish: () => {
       saving.value = false
@@ -491,6 +518,13 @@ function submitByClick(event?: Event) {
             {{ t('teamAffiliations.group_form.admin_only_locked') }}
           </Message>
 
+          <div v-if="outdated" class="space-y-2">
+            <Message severity="warn" data-testid="pf-changed">
+              {{ t('teamAffiliations.group_form.changed_elsewhere') }}
+            </Message>
+            <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pf-reload" @click="emit('reload')" />
+          </div>
+
           <Message v-if="saveFailed" severity="error" data-testid="pf-error">
             {{ t('teamAffiliations.group_form.save_error') }}
           </Message>
@@ -504,7 +538,7 @@ function submitByClick(event?: Event) {
           v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
           :label="t('teamAffiliations.group_form.save')"
           :loading="saving"
-          :disabled="saving || !valid"
+          :disabled="saving || outdated || !valid"
           data-testid="pf-submit"
           type="submit"
           @click="submitByClick"

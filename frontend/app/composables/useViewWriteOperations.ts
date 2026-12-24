@@ -7,6 +7,9 @@
  *   どの画面からの書き換え（置き換え・1 件の追加）も `memberAssignment`（スコープ種別・スコープ ID・userId）で直列化する。
  * - 書き込みの間にスコープが切り替わったら、成功も失敗も切替先に出さない（`run` がまとめて判定する）。ダイアログを
  *   閉じただけ・対象を切り替えただけの失敗は知らせる。
+ * - 全置換する書き込み（メンバーの割当・グループの更新）は、送る直前に対象の今の値を取り直し、利用者が編集を始めた値と
+ *   違えば `StaleBaselineError` を投げて送らない。古い画面の状態による上書きは、出どころを問わずここで止める
+ *   （ロックは書き込み中の再送と、書き込み後の古い値の表示を防ぐためのもの）。
  * - ダイアログの開閉・対象の切替で `invalidate()` する。応答が届いた時点で操作が古ければ、呼び出し側は今のフォーム・
  *   選択を書き換えない（FRONTEND_CODING_CONVENTION.md §5）。
  * - 対象キーのロック: 書き込みが終わり、最新の値を取り直すまで、同じ対象を開いたダイアログは保存させない
@@ -49,15 +52,29 @@ export const viewTargetKeys = {
   memberAssignment: (scope: ViewScope, userId: number) => targetKey(scope, 'member', userId),
 }
 
-/** 画面が今見ているスコープと、切り替わった回数。 */
-let activeScope: string | null = null
+/** 送る直前の照合で、対象が編集を始めた値から変わっていた（送っていない）。 */
+export class StaleBaselineError extends Error {
+  constructor() {
+    super('the target changed since editing started')
+    this.name = 'StaleBaselineError'
+  }
+}
+
+/**
+ * 画面が今見ているスコープと、切り替わった回数。知らせる元は呼び名が違うので別々に比べる
+ * （`route`: URL のスコープ、`store`: スコープ切替の選択。どちらも plugins/view-scope が全画面で監視する。
+ * `view`: 画面が持つ数値 ID のスコープ）。
+ */
+type ScopeSource = 'route' | 'store' | 'view'
+const activeScopes = new Map<ScopeSource, string>()
 let scopeGeneration = 0
 
 /** 画面が見ているスコープを知らせる。`run` は切り替わりをまたいだ結果を切替先に出さない。 */
-export function noteViewScope(scope: string): void {
-  if (activeScope === scope) return
-  if (activeScope !== null) scopeGeneration++
-  activeScope = scope
+export function noteViewScope(source: ScopeSource, scope: string): void {
+  const previous = activeScopes.get(source)
+  if (previous === scope) return
+  if (previous !== undefined) scopeGeneration++
+  activeScopes.set(source, scope)
 }
 
 interface WriteLock {
@@ -151,7 +168,7 @@ export function resetViewWriteLocks(): void {
   openInputs.clear()
   idleTasks.length = 0
   subscribers.clear()
-  activeScope = null
+  activeScopes.clear()
 }
 
 export interface ViewWriteOptions {
@@ -185,8 +202,8 @@ export interface ViewWriteRequest {
   write: () => Promise<unknown>
   /** 成功。`current` が false なら、今の入力・選択は書き換えない。 */
   onSuccess: (current: boolean) => void
-  /** 開閉に由来せず示すべき失敗（古い操作の拒否を含む）。 */
-  onFailure: (current: boolean) => void
+  /** 開閉に由来せず示すべき失敗（古い操作の拒否を含む）。照合の不一致は `StaleBaselineError`。 */
+  onFailure: (current: boolean, error: unknown) => void
   /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
   onFinish?: () => void
 }
@@ -216,7 +233,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     return scope === null ? null : viewScopeKey(scope)
   }
   watch(currentScope, (scope) => {
-    if (scope !== null) noteViewScope(scope)
+    if (scope !== null) noteViewScope('view', scope)
   }, { immediate: true, flush: 'sync' })
 
   const inCurrentScope = (key: string): boolean => {
@@ -340,8 +357,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       async failed(error: unknown): Promise<boolean> {
         mark = loadTick
         if (!extendedScopeRejection(error)) {
-          // 今の操作は入力を残して再試行する。閉じた後は、開き直しで最新を取り直す。
-          finish(!isCurrent())
+          // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
+          finish(!isCurrent() || error instanceof StaleBaselineError)
           return false
         }
         await refreshClosure()
@@ -371,7 +388,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       await request.write()
     }
     catch (error) {
-      if (!await operation.failed(error) && sameScope()) request.onFailure(operation.isCurrent())
+      if (!await operation.failed(error) && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()
       return
     }

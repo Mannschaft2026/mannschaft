@@ -25,12 +25,18 @@ const { team, isAdminOrDeputy, displayName, refresh, isAdmin, canManagePermissio
 
 /** 権限グループ割当ダイアログ（F01.2.1 8-D。チーム ADMIN・管理レンズ ON のときだけ入口を出す）。 */
 type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage?: { page: number, size: number } }
-const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
-const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
+/** クリックした行。開いている間の対象は、この ID で一覧の今の行を引く。 */
+const clickedTarget = ref<PermissionGroupTarget | null>(null)
+const memberTable = ref<{ refresh: () => Promise<void> , permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null } | null>(null)
+const permissionGroupTarget = computed(() => {
+  const clicked = clickedTarget.value
+  if (!clicked) return null
+  return memberTable.value?.permissionGroupTargetOf(clicked.userId) ?? clicked
+})
 const showPermissionGroups = ref(false)
 
 function openPermissionGroups(member: PermissionGroupTarget) {
-  permissionGroupTarget.value = member
+  clickedTarget.value = member
   showPermissionGroups.value = true
 }
 

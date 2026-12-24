@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -284,19 +284,30 @@ async function save() {
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   const groupIds = [...selected.value].sort((a, b) => a - b)
   const savedView = view.value
+  const started = baselineKey
   await writes.run({
     target: context.lockKey,
     hold: 'refetch',
-    write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
+    write: async () => {
+      // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
+      const latest = await fetchAssigned(context)
+      if (latest === null || assignedKey(latest) !== started) throw new StaleBaselineError()
+      await scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView)
+    },
     onSuccess: (current) => {
       toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
       emit('assigned')
       if (current) visible.value = false
     },
-    onFailure: (current) => {
+    onFailure: (current, error) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
+      const stale = error instanceof StaleBaselineError
       if (!current) {
-        notifyError(t('teamAffiliations.member_menu.save_error'))
+        notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
+        return
+      }
+      if (stale) {
+        outdated.value = true
         return
       }
       saveFailed.value = true

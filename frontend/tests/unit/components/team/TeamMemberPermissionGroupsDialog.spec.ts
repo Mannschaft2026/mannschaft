@@ -33,9 +33,12 @@ import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
  *   PD-15 対象メンバーのロールと targetRole が一致するグループだけ選べる（BE は不一致を 404 にし保存全体が失敗する）。不一致は理由つきで無効
  */
 
+// 割当は送る直前にメンバー一覧を取り直して照合する。一覧は開いたメンバーの割当を返す（変わっていない）。
+const listed = vi.hoisted(() => ({ member: null as unknown }))
+const getMembers = () => Promise.resolve({ data: [listed.member] })
 const orgGet = vi.fn()
 const orgAssign = vi.fn()
-vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(orgGet(...args)).then(data => ({ data, view: null })), assignPermissionGroups: orgAssign }) }))
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(orgGet(...args)).then(data => ({ data, view: null })), assignPermissionGroups: orgAssign, getMembers }) }))
 
 const getPermissionGroups = vi.fn()
 const assignPermissionGroups = vi.fn()
@@ -44,6 +47,7 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
   useTeamMembers: () => ({
     getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(getPermissionGroups(...args)).then(data => ({ data, view: null })),
     assignPermissionGroups,
+    getMembers,
   }),
 }))
 
@@ -60,6 +64,7 @@ const groups = [
 ]
 
 async function mountDialog(props: Record<string, unknown> = {}) {
+  listed.member = props.member ?? member
   const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
     props: { visible: true, teamSlug: 'team-1', scopeId: 7, member, canGrantAdminOnly: true, ...props },
     global: { stubs },

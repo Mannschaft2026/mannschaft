@@ -159,7 +159,8 @@ describe('/admin/permission-groups の作成・更新（実 DTO の本文）', (
       server.rejectOnce = [status, code]
       await submit(w)
       expect(server.writes).toHaveLength(0)
-      expect(server.gets.groups).toBe(2)
+      // 初回の取得、送る直前の照合、拒否後の取り直しの 3 回。
+      expect(server.gets.groups).toBe(3)
       expect(checked(w, 2)).toBe(true)
       expect(checked(w, 4)).toBe(false)
       expect(boundary.warn).toHaveBeenCalledTimes(1)
@@ -243,7 +244,7 @@ describe('/admin/permission-groups の取得失敗', () => {
     const { w, vm } = await mountPage()
     await openEdit(vm, 3)
     server.rejectOnce = [409, 'FEATURE_GATE_002']
-    server.failGroups = true
+    server.failGroupsAfterWrite = true
     await submit(w)
     expect(vm.groups).toEqual([])
     expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)

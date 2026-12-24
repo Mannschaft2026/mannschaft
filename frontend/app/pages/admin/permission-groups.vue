@@ -218,7 +218,7 @@ function currentScope(): ViewScope | null {
   return { type: apiScopeType.value === 'TEAM' ? 'team' : 'organization', id: apiScopeId.value }
 }
 // 個人スコープへ切り替えた場合も、切り替えとして数える。
-watch(() => `${scopeStore.current.type}:${scopeStore.current.id}`, noteViewScope, { immediate: true, flush: 'sync' })
+watch(() => `${scopeStore.current.type}:${scopeStore.current.id}`, scope => noteViewScope('view', scope), { immediate: true, flush: 'sync' })
 /** 表示中のスコープのキー。操作ボタンは hasValidScope のときだけ出る。 */
 const keyOf = {
   group: (groupId: number) => viewTargetKeys.group(currentScope()!, groupId),
@@ -422,6 +422,7 @@ whenAdminGuardReady(ready, () => {
       :generation="generation"
       :reload-since="reloadSince"
       :submit="submitForm"
+      :fetch-groups="() => groupApi.getPermissionGroupsWithView(apiScope)"
       :hide-file-options="!fileOptionsAvailable"
       name-testid="admin-pg-name"
       @saved="onSaved"

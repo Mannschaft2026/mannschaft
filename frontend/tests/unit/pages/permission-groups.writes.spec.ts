@@ -287,6 +287,7 @@ describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 
 
   it.each(OUTCOMES)('保存 %s', async (outcome) => {
     server.view = 'OPEN'
+    server.assignments = { 42: [] }
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
       props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: member([]) },
       global: { stubs: primeStubs },
@@ -466,6 +467,103 @@ describe('保存中にスコープを切り替えた後の通知（全経路）'
       expect(boundary.error).toHaveBeenCalledTimes(errors)
       w.unmount()
     }
+  })
+})
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+  ['管理', AdminPermissionGroupsPage],
+] as const)('%sの画面: グループの更新の送信直前の照合', (label, page) => {
+  async function openEdit() {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    if (label === '管理') (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    return w
+  }
+  async function save(w: Page) {
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+  }
+  const checked = (w: Page, id: number) => (w.find(`[data-testid="pf-perm-${id}"]`).element as HTMLInputElement).checked
+
+  it('一致すれば送る', async () => {
+    const w = await openEdit()
+    await save(w)
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('別の場所で変わっていれば送らず、読み込み直すと最新の権限になる', async () => {
+    const w = await openEdit()
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    await save(w)
+    expect(sent()).toHaveLength(0)
+    expect(w.find('[data-testid="pf-changed"]').exists()).toBe(true)
+    expect(disabled(w, 'pf-submit')).toBe(true)
+    await w.find('[data-testid="pf-reload"]').trigger('click')
+    await settle()
+    expect(checked(w, 4)).toBe(true)
+    expect(checked(w, 2)).toBe(false)
+    expect(w.find('[data-testid="pf-changed"]').exists()).toBe(false)
+    await save(w)
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('照合の取得に失敗したら送らず、エラーを示す', async () => {
+    const w = await openEdit()
+    server.failGroups = true
+    await save(w)
+    expect(sent()).toHaveLength(0)
+    expect(w.find('[data-testid="pf-error"]').exists()).toBe(true)
+  })
+})
+
+describe('別のスコープのルートへ移った後の通知', () => {
+  it.each([
+    ['/teams/probe-b/__probe', 0],
+    ['/organizations/probe-a/__probe', 0],
+    ['/teams/probe-a/__probe2', 1],
+  ] as const)('チーム A で保存中に %s へ移って失敗: エラー通知 %i 回', async (to, errors) => {
+    const router = useRouter()
+    const empty = { render: () => null }
+    router.addRoute({ path: '/teams/:slug/__probe', component: empty })
+    router.addRoute({ path: '/teams/:slug/__probe2', component: empty })
+    router.addRoute({ path: '/organizations/:slug/__probe', component: empty })
+    await router.push('/teams/probe-a/__probe')
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    await router.push(to)
+    arrange('failure')
+    await release()
+    expect(sent()).toHaveLength(1)
+    expect(boundary.error).toHaveBeenCalledTimes(errors)
+  })
+})
+
+describe('画面の外で選択中のスコープを切り替えた後の通知', () => {
+  it('チーム A で保存中にチーム B を選んで失敗: エラー通知を出さない', async () => {
+    useScopeStore().setTeamScope(101, 'A')
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    useScopeStore().setTeamScope(102, 'B')
+    arrange('failure')
+    await release()
+    expect(sent()).toHaveLength(1)
+    expect(boundary.error).not.toHaveBeenCalled()
   })
 })
 

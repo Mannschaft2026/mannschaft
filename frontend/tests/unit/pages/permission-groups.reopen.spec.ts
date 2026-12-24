@@ -181,6 +181,86 @@ describe.each([
   })
 })
 
+describe.each([
+  ['チーム', TeamMembersPage],
+  ['組織', OrgMembersPage],
+] as const)('%sのメンバー一覧: ダイアログを開いたまま変わる割当と、送信直前の照合', (_, page) => {
+  async function openDialog() {
+    const w = await mountSuspended(page, { global: { stubs } })
+    await settle()
+    await w.find('[data-testid="member-permission-groups-42"]').trigger('click')
+    await settle()
+    return w
+  }
+  type Page = Awaited<ReturnType<typeof openDialog>>
+  const checked = (w: Page, id: number) => (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+  const check = (w: Page, id: number) => w.find(`[data-testid="pg-check-${id}"]`).setValue(true)
+  const submit = (w: Page) => w.find('[data-testid="pg-assign-submit"]')
+  async function save(w: Page) {
+    await submit(w).trigger('click')
+    await settle()
+  }
+  /** クリックし直さず、開いたまま一覧だけを取り直す。 */
+  async function refreshBehind(w: Page, ids: number[]) {
+    server.assignments = { 42: ids }
+    await (w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }).refresh()
+    await settle()
+  }
+
+  it('未操作なら、新しい割当で初期化し直す', async () => {
+    const w = await openDialog()
+    await refreshBehind(w, [1])
+    expect(checked(w, 1)).toBe(true)
+  })
+
+  it('操作済みなら、保存を止めて読み込み直しを促す', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    await refreshBehind(w, [1])
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    expect((submit(w).element as HTMLButtonElement).disabled).toBe(true)
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+  })
+
+  it('照合が一致すれば送る', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    const before = server.gets.members
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [3] })
+    expect(server.gets.members - before).toBeGreaterThanOrEqual(1)
+  })
+
+  it('一覧が知らない変更があれば送らず、読み込み直すと最新の割当で保存できる', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.assignments = { 42: [1] }
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    expect((submit(w).element as HTMLButtonElement).disabled).toBe(true)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(checked(w, 1)).toBe(true)
+    await check(w, 3)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [1, 3] })
+  })
+
+  it('照合の取得に失敗したら送らず、取得できるようになれば送れる', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.failMembers = true
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    expect(w.find('[data-testid="pg-assign-error"]').exists()).toBe(true)
+    server.failMembers = false
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [3] })
+  })
+})
+
 describe('権限グループ画面とその作成・編集ダイアログ', () => {
   async function mountPage() {
     const w = await mountSuspended(TeamPermissionGroupsPage, { global: { stubs: { ...stubs, NuxtLink: true } } })

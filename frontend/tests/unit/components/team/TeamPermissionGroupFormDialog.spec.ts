@@ -26,9 +26,10 @@ import { expectedPermissionLabel } from '../../helpers/permissionLabelExpectatio
 
 const orgCreate = vi.fn()
 const orgUpdate = vi.fn()
-vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ createPermissionGroup: orgCreate, updatePermissionGroup: orgUpdate }) }))
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroupsWithView: () => Promise.resolve({ data: { data: editing.group ? [editing.group] : [] }, view: 'OPEN' }), createPermissionGroup: orgCreate, updatePermissionGroup: orgUpdate }) }))
 
 const listPermissionCatalog = vi.fn()
+const editing = vi.hoisted(() => ({ group: null as unknown }))
 const createPermissionGroup = vi.fn()
 const updatePermissionGroup = vi.fn()
 
@@ -38,7 +39,12 @@ vi.mock('~/composables/usePermissionCatalogApi', () => ({
   }),
 }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
-  useTeamMembers: () => ({ createPermissionGroup, updatePermissionGroup }),
+  useTeamMembers: () => ({
+    createPermissionGroup,
+    updatePermissionGroup,
+    // 更新は送る直前に一覧を取り直して照合する。編集中のグループは変わっていないものとする。
+    getPermissionGroupsWithView: () => Promise.resolve({ data: { data: editing.group ? [editing.group] : [] }, view: 'OPEN' }),
+  }),
 }))
 
 const BOTH = ['DEPUTY_ADMIN', 'MEMBER']
@@ -52,6 +58,7 @@ const catalog = [
 const stubs = { ...primeStubs, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }
 
 async function mountDialog(props: Record<string, unknown> = {}) {
+  editing.group = props.group ?? null
   const w = await mountSuspended(TeamPermissionGroupFormDialog, {
     props: { visible: true, teamSlug: 'team-1', teamId: 77, group: null, canGrantAdminOnly: true, ...props },
     global: { stubs },

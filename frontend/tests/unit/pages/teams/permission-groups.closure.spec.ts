@@ -164,7 +164,7 @@ describe('チームの権限グループ画面の表示版（S11b）', () => {
     const w = await mountPage()
     await openEdit(w, 3)
     server.rejectOnce = [409, 'FEATURE_GATE_002']
-    server.failGroups = true
+    server.failGroupsAfterWrite = true
     await submit(w).trigger('click')
     await settle()
     expect(submit(w).exists()).toBe(false)

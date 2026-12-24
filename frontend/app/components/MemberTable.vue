@@ -358,7 +358,14 @@ watch(scopeOpen, (open) => {
 })
 onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
-defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
+/** 一覧の今の行から、権限グループの割当の対象を作る（この一覧に居なければ null）。呼んだ computed は一覧の変化を追う。 */
+function permissionGroupTargetOf(userId: number) {
+  const member = members.value.find(item => item.userId === userId)
+  if (!member) return null
+  return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
+}
+
+defineExpose({ refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>

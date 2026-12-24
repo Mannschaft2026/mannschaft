@@ -452,6 +452,9 @@ describe.each(['team', 'organization'] as const)('%s: 割当の保存中ロッ�
     let releaseMembers!: () => void
     server.holdMembers = new Promise<void>((resolve) => { releaseMembers = resolve })
     await reopen(first)
+    // 2 つ目の画面も親の一覧の取り直しを受ける（古い割当のままなら、送る直前の照合で止まる）。
+    await second.setProps({ member: { ...member(), permissionGroups: [{ id: 1, name: '1' }] } })
+    await settle()
     const releaseWrite = holdNextWrite()
     await save(second, 3)
     const before = server.gets.members
@@ -766,6 +769,7 @@ describe.each([
 describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {
   const member = (userId: number) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: [] })
   async function mountDialog() {
+    server.assignments = { 42: [] }
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
       props: { visible: true, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: member(42) },
       global: { stubs: primeStubs },
