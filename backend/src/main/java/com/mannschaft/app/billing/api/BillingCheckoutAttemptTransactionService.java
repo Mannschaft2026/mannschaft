@@ -272,10 +272,12 @@ class BillingCheckoutAttemptTransactionService {
                 || now.isBefore(attempt.getNextStartAt())
                 || !now.isBefore(attempt.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant()))) throw conflict();
         attempt.attachSchedule(e.scheduleId(), now);
-        activation.activateIfReady(attempt);
         if (firstPhaseStarted) {
-            // 初回入金がまだなら、正本が揃うまで同じ通知でGET回収し直す。
+            activation.activateRecoveredFirstPhase(attempt, started);
+            // 初回の条件が揃わない場合は、同じ取引での紐付けも確定せずGET回収を待つ。
             subscriptionBinding.bind(attempt.getId(), started);
+        } else {
+            activation.activateIfReady(attempt);
         }
     }
 

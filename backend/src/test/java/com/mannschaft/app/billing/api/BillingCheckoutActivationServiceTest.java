@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -83,4 +84,52 @@ class BillingCheckoutActivationServiceTest {
         verifyNoInteractions(invoices);
         assertThat(verified.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
     }
+    @ParameterizedTest
+    @ValueSource(strings = {"complete", "missing_setup", "wrong_card", "phase_ended", "ordinary"})
+    void 月初を越えた初回0円は同じ署名済みsetupと稼働中phaseの回収だけを受理する(String condition) {
+        var invoices = mock(BillingInvoiceJpaRepository.class);
+        var contracts = mock(BillingContractRepository.class);
+        var billing = mock(BillingContractService.class);
+        var start = Instant.parse("2026-12-31T15:00:00Z");
+        var end = Instant.parse("2027-01-31T15:00:00Z");
+        var now = "phase_ended".equals(condition) ? end : start.plusSeconds(60);
+        var service = new BillingCheckoutActivationService(invoices, contracts, billing, Clock.fixed(now, ZoneOffset.UTC));
+        UUID attemptId = UUID.randomUUID();
+        UUID contractId = UUID.randomUUID();
+        var a = BillingCheckoutAttemptEntity.builder().contractId(contractId).stripeCustomerRef("cus_fixed")
+                .stripeScheduleRef("sched_fixed").stripeSessionRef("cs_fixed").stripeInitialIntentRef("seti_fixed")
+                .stripePaymentMethodRef("pm_fixed").stripeLivemode(false).initialAmount(0L).monthlyAmount(3300L)
+                .stripePriceRef("price_fixed").currency("JPY").nextStartAt(start)
+                .verifiedCheckoutEventRef("missing_setup".equals(condition) ? null : "evt_setup")
+                .status(BillingCheckoutAttemptStatus.SCHEDULED).build();
+        a.setId(attemptId);
+        var contract = BillingContractEntity.builder().stripeCheckoutSessionRef("cs_fixed").status(ContractStatus.PENDING).build();
+        contract.setId(contractId);
+        when(contracts.findByIdForUpdate(contractId)).thenReturn(Optional.of(contract));
+        var evidence = new BillingCheckoutSubscriptionBindingService.Evidence("sub_fixed", "sched_fixed", "cus_fixed",
+                "wrong_card".equals(condition) ? "pm_other" : "pm_fixed", "cus_fixed", "price_fixed", "jpy", 3300,
+                "month", 1, "txr_fixed", start, end, false, Map.of(
+                    "billingCheckoutAttemptId", attemptId.toString(), "billingContractId", contractId.toString(),
+                    "stripeTaxRate", "txr_fixed"));
+
+        if ("complete".equals(condition)) {
+            var result = mock(BillingContractService.ContractResult.class);
+            when(result.status()).thenReturn(ContractStatus.ACTIVE);
+            when(result.contractId()).thenReturn(contractId);
+            when(billing.activateApprovedCheckout(contractId, "cus_fixed", LocalDateTime.of(2027, 1, 1, 0, 0)))
+                    .thenReturn(result);
+            service.activateRecoveredFirstPhase(a, evidence);
+            verify(billing).activateApprovedCheckout(contractId, "cus_fixed", LocalDateTime.of(2027, 1, 1, 0, 0));
+            assertThat(a.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
+        } else {
+            assertThatThrownBy(() -> {
+                if ("ordinary".equals(condition)) service.activateIfReady(a);
+                else service.activateRecoveredFirstPhase(a, evidence);
+            }).isInstanceOf(com.mannschaft.app.payment.service.StripeWebhookRetryableException.class);
+            verifyNoInteractions(billing);
+            assertThat(a.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.SCHEDULED);
+        }
+        verifyNoInteractions(invoices);
+    }
+
 }
