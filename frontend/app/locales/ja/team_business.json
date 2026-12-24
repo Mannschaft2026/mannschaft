@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "追加",
+      "register": "登録",
+      "description": "説明"
+    },
+    "ticket": {
+      "title": "回数券",
+      "add": "回数券を追加",
+      "tab_products": "商品",
+      "tab_books": "発行済み",
+      "per_tickets": "{count}回",
+      "valid_days": "有効{count}日",
+      "remaining": "残 {remaining}/{total}",
+      "status": {
+        "PENDING": "決済待ち",
+        "ACTIVE": "利用可能",
+        "EXPIRED": "期限切れ",
+        "EXHAUSTED": "使い切り",
+        "CANCELLED": "キャンセル"
+      },
+      "form": {
+        "title": "商品を追加",
+        "name": "商品名",
+        "name_placeholder": "例: 10回コース",
+        "total": "枚数",
+        "validity_days": "有効日数",
+        "price": "価格（税抜）",
+        "tax_rate": "税率",
+        "online_purchase": "オンライン購入を有効にする"
+      }
+    },
+    "service_record": {
+      "title": "サービス履歴",
+      "add": "記録を追加",
+      "load_failed": "サービス履歴の取得に失敗しました",
+      "created": "サービス履歴を登録しました",
+      "create_failed": "サービス履歴の登録に失敗しました",
+      "confirmed": "確定",
+      "draft": "下書き",
+      "empty": "サービス履歴がありません",
+      "form": {
+        "title": "サービス履歴を追加",
+        "name": "タイトル",
+        "name_placeholder": "例: カット・カラー",
+        "date": "施術日",
+        "memo": "詳細メモ"
+      }
+    },
+    "gamification": {
+      "title": "ポイント・バッジ",
+      "load_failed": "ゲーミフィケーションデータの取得に失敗しました",
+      "ranking_load_failed": "ランキングの取得に失敗しました",
+      "total_points": "累計ポイント",
+      "monthly_points": "今月のポイント",
+      "badge_count": "獲得バッジ",
+      "tab_badges": "バッジ",
+      "tab_ranking": "ランキング",
+      "badges_empty": "まだバッジを獲得していません",
+      "ranking_empty": "ランキングデータがありません",
+      "period": {
+        "WEEKLY": "週間",
+        "MONTHLY": "月間",
+        "YEARLY": "年間"
+      }
+    },
+    "equipment": {
+      "title": "備品管理",
+      "add": "備品登録",
+      "list_load_failed": "備品一覧の取得に失敗しました",
+      "empty": "備品がありません",
+      "remaining": "残 {available}/{total}",
+      "status": {
+        "AVAILABLE": "利用可能",
+        "ASSIGNED": "貸出中",
+        "MAINTENANCE": "メンテナンス",
+        "RETIRED": "廃棄"
+      },
+      "updated_hours_ago": "{count}時間前更新",
+      "updated_days_ago": "{count}日前更新",
+      "created": "備品を登録しました",
+      "create_failed": "備品の登録に失敗しました",
+      "form": {
+        "title": "備品を登録",
+        "name": "備品名",
+        "name_placeholder": "例: サッカーボール",
+        "quantity": "数量",
+        "type": "種別",
+        "category": "カテゴリ",
+        "category_placeholder": "例: ボール類"
+      },
+      "type": {
+        "REUSABLE": "再利用可能",
+        "CONSUMABLE": "消耗品"
+      }
+    },
+    "performance": {
+      "title": "パフォーマンス",
+      "load_failed": "パフォーマンスデータの取得に失敗しました",
+      "team_average": "チーム平均",
+      "team_average_unit": "チーム平均 ({unit})",
+      "best": "最高記録",
+      "records": "{count}件のデータ",
+      "empty": "パフォーマンスデータがありません"
+    },
+    "skill": {
+      "title": "スキル・資格",
+      "load_failed": "データの取得に失敗しました",
+      "list_title": "スキル一覧",
+      "matrix_title": "スキルマトリクス",
+      "category_title": "カテゴリ管理",
+      "category": "カテゴリ",
+      "status_label": "ステータス",
+      "status": {
+        "ACTIVE": "有効",
+        "EXPIRED": "期限切れ",
+        "PENDING_REVIEW": "確認待ち",
+        "NONE": "未登録"
+      },
+      "list": {
+        "all": "すべて",
+        "all_categories": "すべてのカテゴリ",
+        "load_failed": "スキル一覧の取得に失敗しました",
+        "deleted": "スキルを削除しました",
+        "delete_failed": "スキルの削除に失敗しました",
+        "verified": "スキルを承認しました",
+        "verify_failed": "スキルの承認に失敗しました",
+        "certificate_failed": "証明書の取得に失敗しました",
+        "register": "スキル登録",
+        "keyword": "キーワード検索",
+        "empty": "スキル・資格がありません",
+        "acquired": "取得: {date}",
+        "expires": "有効期限: {date}",
+        "approved_on": "承認済み ({date})"
+      },
+      "matrix": {
+        "load_failed": "スキルマトリクスの取得に失敗しました",
+        "empty": "マトリクスデータがありません",
+        "member": "メンバー"
+      },
+      "category_form": {
+        "load_failed": "カテゴリの取得に失敗しました",
+        "updated": "カテゴリを更新しました",
+        "created": "カテゴリを作成しました",
+        "save_failed": "カテゴリの保存に失敗しました",
+        "deleted": "カテゴリを削除しました",
+        "delete_failed": "カテゴリの削除に失敗しました",
+        "add": "カテゴリ追加",
+        "edit": "カテゴリ編集",
+        "empty": "カテゴリがありません",
+        "inactive": "無効",
+        "active": "有効",
+        "order_value": "表示順: {order}",
+        "order": "表示順",
+        "name": "カテゴリ名",
+        "name_placeholder": "例: 運転免許",
+        "description_placeholder": "カテゴリの説明",
+        "icon": "アイコン",
+        "icon_placeholder": "例: pi pi-car",
+        "icon_hint": "PrimeIcons のクラス名を入力"
+      },
+      "form": {
+        "edit_title": "スキル編集",
+        "create_title": "スキル登録",
+        "upload_failed": "証明書のアップロードに失敗しました",
+        "updated": "スキルを更新しました",
+        "created": "スキルを登録しました",
+        "save_failed": "スキルの保存に失敗しました",
+        "category_placeholder": "カテゴリを選択",
+        "name": "スキル名",
+        "name_placeholder": "例: 普通自動車免許",
+        "issuer": "発行元",
+        "issuer_placeholder": "例: 公安委員会",
+        "number": "資格番号",
+        "number_placeholder": "例: ABC-12345",
+        "acquired_on": "取得日",
+        "expires_at": "有効期限",
+        "certificate": "証明書",
+        "certificate_uploaded": "証明書アップロード済み"
+      }
+    }
+  }
+}

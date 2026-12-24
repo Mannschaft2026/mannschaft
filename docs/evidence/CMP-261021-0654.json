@@ -1,0 +1,261 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0654",
+  "scope": "app",
+  "implementation": {
+    "pr": 6225,
+    "sha": "335ecaa4f14df1b2d86d88fc02d0e8420f75f2a0"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "手動アーカイブの取消理由は SHIFT_ARCHIVED",
+      "tests": [
+        {
+          "name": "手動アーカイブで消化が取り消される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftManualArchiveConsumptionCancelIT.java"
+        },
+        {
+          "name": "実機 項目1・2",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "自動アーカイブの取消理由も SHIFT_ARCHIVED",
+      "tests": [
+        {
+          "name": "自動アーカイブの取消理由はアーカイブ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftManualArchiveConsumptionCancelIT.java"
+        },
+        {
+          "name": "実機 項目7",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "公開取消の取消理由は SHIFT_UNPUBLISHED",
+      "tests": [
+        {
+          "name": "公開取消で消化が取り消される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftManualArchiveConsumptionCancelIT.java"
+        },
+        {
+          "name": "ClosePeriodRepublishHistoryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodRepublishHistoryIT.java"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "論理削除は SHIFT_DELETED。理由は取消処理が親を読んだ時点の状態で決まる",
+      "tests": [
+        {
+          "name": "取消理由は親の状態で決まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "再公開・担当解除の理由は変わらない",
+      "tests": [
+        {
+          "name": "ClosePeriodRepublishHistoryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodRepublishHistoryIT.java"
+        },
+        {
+          "name": "AC_38_E1_差分割当のremoveで消化とToDoが取り消される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftAssignmentRemovalBudgetTodoContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "監査の詳細に組織ごとの理由と件数が残る（通常・遅延回収・孤児整合。0件なら監査しない）",
+      "tests": [
+        {
+          "name": "ShiftBudgetCancellationAuditServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetCancellationAuditServiceTest.java"
+        },
+        {
+          "name": "監査の理由内訳は組織ごとに件数と一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "旧形式の確定結果の読込み",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetReservedPublicationCleanupLegacyResultTest.java"
+        },
+        {
+          "name": "実機 項目1〜4・7",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "締め中の遅延回収と孤児整合でも、親の状態どおりの理由になる",
+      "tests": [
+        {
+          "name": "ClosePeriodConcurrencyIT 131c・145a",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodConcurrencyIT.java"
+        },
+        {
+          "name": "ShiftBudgetConsumptionReconcileBatchIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionReconcileBatchIT.java"
+        },
+        {
+          "name": "実機 項目7（孤児整合）",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "再実行や競合で二重に取り消さない",
+      "tests": [
+        {
+          "name": "逐次重複取消と取消対象外は無作用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "整合バッチと取消リスナーが競合しても二重減算しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "アリシゼーション 住民3（連打）",
+          "evidence": "docs/evidence/CMP-261021-0654-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "アーカイブ→解除→公開取消で、解除前の行の理由は変わらない",
+      "tests": [
+        {
+          "name": "アーカイブ解除後の公開取消は解除前の理由を書き換えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "アーカイブには確認画面が出て、取り消せば何も変わらない（詳細・一覧）",
+      "tests": [
+        {
+          "name": "実機 項目1・2",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "0円の行も取り消して理由を残す",
+      "tests": [
+        {
+          "name": "逐次重複取消と取消対象外は無作用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "監査の理由内訳は組織ごとに件数と一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "確定済み・取消済み・削除済みの行は変えない",
+      "tests": [
+        {
+          "name": "逐次重複取消と取消対象外は無作用",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        },
+        {
+          "name": "実機 項目5（アーカイブ後の削除）",
+          "evidence": "docs/evidence/CMP-261021-0654-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "途中で失敗したら消化と割当がまとめて巻き戻る",
+      "tests": [
+        {
+          "name": "AC12 2件目の実SQL減算が失敗したら同時rollbackする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "公開取消の処理前に削除されたら SHIFT_DELETED。遅れて届いた旧アーカイブは新しい世代に触れない",
+      "tests": [
+        {
+          "name": "ShiftBudgetPublicationGenerationIT AC-14",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        },
+        {
+          "name": "遅れて届いた旧アーカイブは新世代に触れない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetConsumptionCancelRaceIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51452571022
+    },
+    {
+      "runId": 51452571010
+    },
+    {
+      "runId": 51452570963
+    },
+    {
+      "runId": 51452570915
+    },
+    {
+      "runId": 51452571141
+    },
+    {
+      "runId": 51452571067
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6225"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0654-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0654-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "アーカイブと公開取消の取消理由が SHIFT_DELETED で記録され、監査からも区別できない不具合。実装前に IT 6クラス84件中16件が狙いどおりの理由で失敗し、実装後に全件成功した。",
+      "test": "ShiftManualArchiveConsumptionCancelIT・ShiftBudgetConsumptionCancelRaceIT ほか",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/626f0bbb29f02c4f165f0d22efb351a4b73f30e0",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51452571067"
+    }
+  ]
+}
