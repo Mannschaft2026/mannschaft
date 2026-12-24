@@ -83,6 +83,8 @@ class OrganizationControllerTest {
     @Mock private BlockService blockService;
     @Mock private SupporterService supporterService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    /** CMP-261010-1128: follow の事前検査（閲覧者か・入口の資格者か）はこの門が決める。 */
+    @Mock private com.mannschaft.app.common.SupporterEntryAccessGate supporterEntryAccessGate;
     @Mock private com.mannschaft.app.member.service.MemberSubtabVisibilityService memberSubtabVisibilityService;
 
     @InjectMocks
@@ -386,11 +388,13 @@ class OrganizationControllerTest {
     @DisplayName("followOrganization: 201 Created（申請/即時承認）")
     void followOrganization_201() {
         given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(supporterEntryAccessGate.requireViewerOrEntryEligible("ORGANIZATION", ORG_ID, USER_ID))
+                .willReturn(com.mannschaft.app.common.SupporterEntryAccessGate.ApplicantAccess.VIEWER);
         given(supporterService.follow(USER_ID, "ORGANIZATION", ORG_ID))
                 .willReturn(ApiResponse.of(FollowStatusResponse.approved()));
         assertThat(controller.followOrganization(ORG_SLUG).getStatusCode()).isEqualTo(HttpStatus.CREATED);
         // 認可根治 Wave6: 可視性ゲート・受け入れ可否ゲートを通過してから本体を呼ぶ
-        verify(contentVisibilityChecker).assertCanView(ReferenceType.ORGANIZATION, ORG_ID, USER_ID);
+        verify(supporterEntryAccessGate).requireViewerOrEntryEligible("ORGANIZATION", ORG_ID, USER_ID);
         verify(organizationService).assertSupporterEnabled(ORG_ID);
         verify(supporterService).follow(USER_ID, "ORGANIZATION", ORG_ID);
     }
@@ -399,9 +403,10 @@ class OrganizationControllerTest {
     @DisplayName("followOrganization: 可視性ラダー未満は例外伝播し、サポーター登録本体を呼ばない")
     void followOrganization_denied_whenNotVisible() {
         given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        // CMP-261010-1128: 閲覧できず入口の資格も無い（門が閲覧判定の例外をそのまま投げる）
         willThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
-                .given(contentVisibilityChecker)
-                .assertCanView(ReferenceType.ORGANIZATION, ORG_ID, USER_ID);
+                .given(supporterEntryAccessGate)
+                .requireViewerOrEntryEligible("ORGANIZATION", ORG_ID, USER_ID);
         assertThatThrownBy(() -> controller.followOrganization(ORG_SLUG))
                 .isInstanceOf(BusinessException.class);
         verify(organizationService, never()).assertSupporterEnabled(ORG_ID);
@@ -412,6 +417,8 @@ class OrganizationControllerTest {
     @DisplayName("followOrganization: サポーター受け入れ無効は例外伝播し、サポーター登録本体を呼ばない")
     void followOrganization_denied_whenSupporterDisabled() {
         given(organizationService.resolveOrgId(ORG_SLUG)).willReturn(ORG_ID);
+        given(supporterEntryAccessGate.requireViewerOrEntryEligible("ORGANIZATION", ORG_ID, USER_ID))
+                .willReturn(com.mannschaft.app.common.SupporterEntryAccessGate.ApplicantAccess.VIEWER);
         willThrow(new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_SUPPORTER_DISABLED))
                 .given(organizationService).assertSupporterEnabled(ORG_ID);
         assertThatThrownBy(() -> controller.followOrganization(ORG_SLUG))
