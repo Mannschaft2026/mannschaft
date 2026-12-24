@@ -1,6 +1,7 @@
 package com.mannschaft.app.gamification;
 
 import com.mannschaft.app.gamification.dto.BadgeResponse;
+import com.mannschaft.app.gamification.dto.MyBadgeResponse;
 import com.mannschaft.app.gamification.dto.GamificationConfigResponse;
 import com.mannschaft.app.gamification.dto.GamificationUserSettingResponse;
 import com.mannschaft.app.gamification.dto.PointRuleResponse;
@@ -13,6 +14,8 @@ import com.mannschaft.app.gamification.entity.PointRuleEntity;
 import com.mannschaft.app.gamification.entity.PointTransactionEntity;
 import com.mannschaft.app.gamification.entity.RankingSnapshotEntity;
 import org.springframework.stereotype.Component;
+
+import java.time.LocalDate;
 
 /**
  * ゲーミフィケーション用Mapper。Entity → DTO変換を担う。
@@ -76,6 +79,16 @@ public class GamificationMapper {
     }
 
     /**
+     * BadgeEntity と獲得日 → MyBadgeResponse 変換。
+     */
+    public MyBadgeResponse toMyBadgeResponse(BadgeEntity entity, LocalDate earnedOn) {
+        BadgeResponse badge = toBadgeResponse(entity);
+        return new MyBadgeResponse(badge.id(), badge.name(), badge.badgeType(), badge.conditionType(),
+                badge.conditionValue(), badge.conditionPeriod(), badge.iconEmoji(), badge.iconKey(),
+                badge.isSystem(), badge.isRepeatable(), badge.isActive(), badge.version(), earnedOn);
+    }
+
+    /**
      * PointTransactionEntity → PointTransactionResponse 変換。
      */
     public PointTransactionResponse toTransactionResponse(PointTransactionEntity entity) {
@@ -103,12 +116,12 @@ public class GamificationMapper {
 
     /**
      * RankingSnapshotEntity → RankingResponse 変換。
-     * displayName はスナップショットに含まれないため userId の文字列表現を使用する。
+     * displayName はスナップショットに含まれないため、呼び出し側が解決した実名を受け取る。
      */
-    public RankingResponse toRankingResponse(RankingSnapshotEntity entity) {
+    public RankingResponse toRankingResponse(RankingSnapshotEntity entity, String displayName) {
         return new RankingResponse(
                 entity.getUserId(),
-                String.valueOf(entity.getUserId()),
+                displayName,
                 entity.getTotalPoints(),
                 entity.getRankPosition()
         );
