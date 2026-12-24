@@ -1907,6 +1907,8 @@ public class GlobalExceptionHandler {
             // CMP-261216-1048: 施術記録の担当者がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない → 422
             //（カルテの CHART_022 と同じ判定・同じ扱い。存在しない利用者も同じ 422 にして利用者の有無を漏らさない）。
             Map.entry("SERVICE_RECORD_023", HttpStatus.UNPROCESSABLE_ENTITY), // STAFF_NOT_IN_TEAM
+            // サービス記録の対象者がチームに MEMBER 種別で在籍する有効な利用者でない → 422（担当者と同じ扱い。利用者の有無を漏らさない）
+            Map.entry("SERVICE_RECORD_024", HttpStatus.UNPROCESSABLE_ENTITY), // TARGET_MEMBER_NOT_ELIGIBLE
             // 認可根治戦役 Wave7: proxyvote（F08.3 議案の投票開始/終了）は motionId → session の
             // entity 由来スコープで認可する。存在しない／越境の議案・セッションは同一コードで
             // 秘匿するため 404（Severity.WARN 既定の 400 を上書き）。
@@ -2002,8 +2004,6 @@ public class GlobalExceptionHandler {
             Map.entry("DISCLOSURE_013", HttpStatus.UNPROCESSABLE_ENTITY),// カスタム様式の件数上限超過 → 422
             Map.entry("DISCLOSURE_014", HttpStatus.FORBIDDEN),           // システム提供様式の編集／削除拒否 → 403
             // F09.12 備品ランキング §エラー表: 404/409 を契約として明示している。
-            // ERANK_001（初回バッチ未実行）は設計書が 503 を宣言しているが、5xx は
-            // error_reports 記録・Slack エスカレーション経路に乗るため運用判断が必要で保留。
             Map.entry("ERANK_002", HttpStatus.CONFLICT),                 // 二重 opt-out → 409
             Map.entry("ERANK_003", HttpStatus.NOT_FOUND),                // opt-out 未設定で DELETE → 404
             Map.entry("ERANK_004", HttpStatus.NOT_FOUND),                // 除外設定不在 → 404
@@ -2645,11 +2645,6 @@ public class GlobalExceptionHandler {
             // F09.17 メッセージ型キャンペーン（AdCampaignErrorCode）の残り未登録分。
             Map.entry("AD_REPORT_RATE_LIMITED", HttpStatus.TOO_MANY_REQUESTS),
             // AD_PREFERENCES_BLOCKED_LIMIT は上限超過のため変更なし（既定 400 のまま）。
-            // 備品ランキング機能 ERANK_001（RANKING_NOT_READY）は登録しない。javadoc は 503 を明記するが、
-            // ErrorCodeHttpStatusDeclarationGuardTest.DECLARATION_EXCEPTIONS に既存の判断が記録済み:
-            // 5xx 登録は GlobalExceptionHandler の error_reports 記録 + Slack エスカレーション経路に乗るため、
-            // 「初回バッチ未実行」という平常状態を障害として通知してよいかは別途運用判断が必要（暫定・要再判断）。
-            // 本ロットではこの既存の意図的な保留を尊重し、変更しない。
 
             // ErrorCode ステータス写像 是正戦役 最終ロット（残8件）: 489件全数調査で確定した誤りを是正する。
             //  - NOTIFICATION_006/007（既読/未読の二重操作）は Severity.INFO のため

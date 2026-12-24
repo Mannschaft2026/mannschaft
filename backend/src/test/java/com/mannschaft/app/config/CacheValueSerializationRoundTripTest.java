@@ -300,4 +300,13 @@ class CacheValueSerializationRoundTripTest {
         assertThat(or.get(0).getIsEnabled()).isFalse();
         assertThat(or.get(0).getEnabledAt()).isEqualTo(at);
     }
+
+    @Test
+    @DisplayName("equipment:trending: 停止中・未集計の空の結果も往復後に optOut と空のランキングが保たれる")
+    void equipmentTrending_emptyResult_roundTrips() {
+        var result = new com.mannschaft.app.advertising.ranking.service.EquipmentRankingService.EquipmentTrendingResult(
+                "soccer_youth", null, true, new java.util.ArrayList<>(), null, null, 0L);
+
+        assertThat(roundTrip(result)).isEqualTo(result);
+    }
 }
