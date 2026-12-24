@@ -30,11 +30,13 @@ const api = vi.hoisted(() => ({
   lists: vi.fn(), items: vi.fn(), createItem: vi.fn(), checkItem: vi.fn(), deleteItem: vi.fn(), deleteChecked: vi.fn(), deleteList: vi.fn(),
 }))
 const showError = vi.hoisted(() => vi.fn())
+const showSuccess = vi.hoisted(() => vi.fn())
+const showWarn = vi.hoisted(() => vi.fn())
 const confirmMock = vi.fn()
 
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
-mockNuxtImport('useNotification', () => () => ({ showError }))
+mockNuxtImport('useNotification', () => () => ({ showError, showSuccess, showWarn }))
 mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
@@ -70,8 +72,9 @@ function text(locale: Locale, key: string, values: Record<string, string | numbe
 const passthrough = (name: string) => defineComponent({
   name, inheritAttrs: false, emits: ['update:modelValue'],
   setup: (_, { attrs, slots }) => () => h('div', {
-    ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'value', 'icon'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
+    ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'value', 'icon', 'aria-label'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
     ...(Array.isArray(attrs.options) ? { 'data-options': JSON.stringify(attrs.options) } : {}),
+    'data-testid': attrs['data-testid'],
     onClick: attrs.onClick,
   }, [slots.header?.(), slots.default?.(), slots.footer?.()]),
 })
@@ -84,7 +87,7 @@ const modelStub = (name: string, attr: string) => defineComponent({
 async function render(component: Parameters<typeof mount>[0], locale: Locale) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
   const names = ['PageHeader', 'SectionCard', 'Button', 'Select', 'Column', 'Dialog', 'InputText', 'InputNumber', 'Checkbox', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'Tag', 'DataTable', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound']
-  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough(n)])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button') }
+  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough(n)])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button'), NuxtLink: passthrough('NuxtLink') }
   const wrapper = mount(component, { global: { plugins: [i18n], stubs } })
   await flushPromises()
   return { wrapper, i18n }
@@ -331,6 +334,99 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
     await clickIcon(wrapper, 'pi-trash')
     expect(confirmMock).toHaveBeenCalledWith(text(locale, 'common.delete_confirm', { name: 'N' }))
     expect(showError).toHaveBeenCalledWith(text(locale, 'common.delete_failed'))
+  })
+
+  it('当番: 担当メンバーの選択と保存の失敗', async () => {
+    const members = (...names: string[]) => ({ data: names.map((displayName, i) => ({ userId: i + 1, displayName, roleName: 'MEMBER' })) })
+    const openCreate = async () => {
+      const { wrapper } = await render(Duties, locale)
+      await clickIcon(wrapper, 'pi-plus')
+      return wrapper
+    }
+    const form = (...keys: string[]) => keys.map(k => `duty.form.${k}`)
+
+    api.members.mockResolvedValue(members('A', 'B'))
+    const picker = await openCreate()
+    expectTexts(picker, locale, form('members', 'members_required'))
+    await picker.find('[data-testid="duty-add-1"]').trigger('click')
+    for (const [key, name] of [['member_add', 'B'], ['member_up', 'A'], ['member_down', 'A'], ['member_remove', 'A']] as const) {
+      expect(picker.html(), key).toContain(text(locale, `duty.form.${key}`, { name }))
+    }
+    expectTranslated(picker, locale)
+
+    // 候補に居ない担当者
+    api.duties.mockResolvedValue({ data: [{ id: 9, dutyName: 'N', rotationType: 'DAILY', memberOrder: [99], startDate: '2026-05-01', icon: '*', enabled: true }] })
+    const unavailable = (await render(Duties, locale)).wrapper
+    await clickIcon(unavailable, 'pi-pencil')
+    expectTexts(unavailable, locale, form('member_unavailable', 'member_unavailable_remove'))
+    expectTranslated(unavailable, locale)
+
+    api.create.mockRejectedValue(Object.assign(new Error('x'), { statusCode: 400, data: { error: { code: 'FAMILY_033' } } }))
+    const rejected = await openCreate()
+    rejected.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'N')
+    await rejected.find('[data-testid="duty-add-1"]').trigger('click')
+    await rejected.find('[data-testid="duty-save"]').trigger('click')
+    await flushPromises()
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'duty.form.member_reselect'))
+
+    api.members.mockReturnValue(new Promise(() => {}))
+    expectTexts(await openCreate(), locale, form('members_loading'))
+    api.members.mockResolvedValue({ data: [] })
+    expectTexts(await openCreate(), locale, form('members_empty'))
+    api.members.mockRejectedValue(new Error('x'))
+    const failed = await openCreate()
+    expectTexts(failed, locale, [...form('members_load_failed'), 'common.retry'])
+    expectTranslated(failed, locale)
+  })
+
+  it('コイントス: 共有ダイアログと共有後の表示', async () => {
+    // 共有に成功すると画面が結果を書き換えるので、開くたびに新しい結果を返す
+    api.toss.mockImplementation(async () => ({ data: { id: 1, mode: 'COIN', resultIndex: 1, result: '裏', question: null, sharedToChat: false } }))
+    const open = async () => {
+      const { wrapper } = await render(CoinToss, locale)
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      try {
+        await wrapper.find(`[data-label="${text(locale, 'coin_toss.action.COIN')}"]`).trigger('click')
+        await vi.advanceTimersByTimeAsync(1100)
+      }
+      finally {
+        vi.useRealTimers()
+      }
+      await clickIcon(wrapper, 'pi-share-alt')
+      return wrapper
+    }
+    const keys = (...names: string[]) => names.map(k => `coin_toss.${k}`)
+    const submit = async (wrapper: Wrapper) => {
+      await wrapper.find('[data-testid="coin-share-submit"]').trigger('click')
+      await flushPromises()
+    }
+    const apiError = (status: number, code: string) => Object.assign(new Error(code), { statusCode: status, data: { error: { code } } })
+
+    const ready = await open()
+    expectTexts(ready, locale, keys('share_dialog_title', 'share_channel_label', 'share_submit'))
+    expectTranslated(ready, locale)
+    api.share.mockRejectedValueOnce(apiError(404, 'FAMILY_034'))
+    await submit(ready)
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_channel_not_found'))
+    api.share.mockResolvedValueOnce({})
+    await submit(ready)
+    expect(showSuccess).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_succeeded'))
+    expectTexts(ready, locale, keys('shared', 'share_view_chat'))
+
+    api.share.mockRejectedValueOnce(apiError(409, 'FAMILY_009'))
+    await submit(await open())
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_already'))
+
+    api.channels.mockReturnValue(new Promise(() => {}))
+    expectTexts(await open(), locale, keys('share_channels_loading'))
+    api.channels.mockResolvedValue({ data: [] })
+    const empty = await open()
+    expectTexts(empty, locale, keys('share_no_channel', 'share_open_chat'))
+    expectTranslated(empty, locale)
+    api.channels.mockRejectedValue(new Error('x'))
+    const failed = await open()
+    expectTexts(failed, locale, [...keys('share_channels_load_failed'), 'common.retry'])
+    expectTranslated(failed, locale)
   })
 
   it('買い物リスト: 一覧・入力欄・チェック済みの削除', async () => {

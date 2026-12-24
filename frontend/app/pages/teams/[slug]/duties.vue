@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { DutyRotationResponse, DutyRotationRequest, DutyTodayResponse } from '~/types/duty'
+import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -10,7 +11,8 @@ const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { listDuties, createDuty, updateDuty, deleteDuty, getTodayDuties } = useDutyApi()
-const { showError } = useNotification()
+const { showError, showWarn } = useNotification()
+const errorReport = useErrorReport()
 const { userTimezone } = useDatetime()
 const {
   candidates,
@@ -93,8 +95,8 @@ const memberOrder = computed({
   },
 })
 
-/** 候補の取得が済んだときだけ、チームを離れた担当を判定できる */
-const hasDepartedMember = computed(
+/** 候補の取得が済んだときだけ、担当にできないメンバーを判定できる */
+const hasUnavailableMember = computed(
   () =>
     candidateStatus.value === 'ready'
     && memberOrder.value.some((id) => !candidates.value.some((m) => m.userId === id)),
@@ -106,7 +108,7 @@ const canSave = computed(
     && Boolean(form.dutyName?.trim())
     && Boolean(form.startDate)
     && memberOrder.value.length > 0
-    && !hasDepartedMember.value,
+    && !hasUnavailableMember.value,
 )
 
 async function save() {
@@ -120,11 +122,24 @@ async function save() {
     }
     showDialog.value = false
     await load()
-  } catch {
-    showError(t('familyTeam.common.save_failed'))
+  } catch (error) {
+    const { status: httpStatus, code } = parseApiError(error)
+    errorReport.captureQuiet(error, { context: 'duty-save' })
+    if (httpStatus === 400 && code === 'FAMILY_033') {
+      showWarn(t('familyTeam.duty.form.member_reselect'))
+      // 候補が古くなっているので取り直し、担当にできない人を画面に示す
+      await loadCandidates()
+    } else {
+      showError(t('familyTeam.common.save_failed'))
+    }
   } finally {
     saving.value = false
   }
+}
+
+/** 保存中に閉じて別の当番を開くと、前の応答で入力中のダイアログが閉じるため、送信中は閉じない */
+function closeDialog() {
+  if (!saving.value) showDialog.value = false
 }
 
 async function remove(duty: DutyRotationResponse) {
@@ -211,10 +226,12 @@ onGateOk(async () => {
 
           <!-- 作成/編集ダイアログ -->
           <Dialog
-            v-model:visible="showDialog"
+            :visible="showDialog"
+            :closable="!saving"
             :header="editingDuty ? $t('familyTeam.duty.edit') : $t('familyTeam.duty.add')"
             modal
             class="w-full max-w-lg"
+            @update:visible="closeDialog"
           >
             <div class="flex flex-col gap-4">
               <div>
@@ -257,13 +274,13 @@ onGateOk(async () => {
                 >
                   {{ $t('familyTeam.duty.form.members_required') }}
                 </p>
-                <p v-else-if="hasDepartedMember" class="mt-1 text-sm text-red-600 dark:text-red-400">
-                  {{ $t('familyTeam.duty.form.member_departed_remove') }}
+                <p v-else-if="hasUnavailableMember" class="mt-1 text-sm text-red-600 dark:text-red-400">
+                  {{ $t('familyTeam.duty.form.member_unavailable_remove') }}
                 </p>
               </div>
             </div>
             <template #footer>
-              <Button :label="$t('button.cancel')" text @click="showDialog = false" />
+              <Button :label="$t('button.cancel')" text :disabled="saving" @click="closeDialog" />
               <Button
                 :label="editingDuty ? $t('button.update') : $t('button.create')"
                 :disabled="!canSave"

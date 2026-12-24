@@ -16,14 +16,15 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-/** 選んだ人。候補の取得が済むまでは、脱退者と断定せず ID だけを出す。 */
+/** 選んだ人。候補に居なくても、取得が済むまでは担当にできないと断定せず ID だけを出す。 */
 const selected = computed(() =>
   props.modelValue.map((id) => {
     const member = props.candidates.find((m) => m.userId === id)
-    const departed = props.status === 'ready' && !member
+    // 脱退した人のほか、サポーターに変わった人なども候補から外れる
+    const unavailable = props.status === 'ready' && !member
     const name = member?.displayName
-      ?? (departed ? t('familyTeam.duty.form.member_departed') : t('familyTeam.duty.assignee_id', { id }))
-    return { id, name, departed }
+      ?? (unavailable ? t('familyTeam.duty.form.member_unavailable') : t('familyTeam.duty.assignee_id', { id }))
+    return { id, name, unavailable }
   }),
 )
 
@@ -58,7 +59,7 @@ function move(index: number, offset: -1 | 1) {
         <span class="shrink-0 text-sm text-surface-500">{{ index + 1 }}.</span>
         <span
           class="min-w-0 flex-1 break-words text-sm"
-          :class="item.departed ? 'text-red-600 dark:text-red-400' : ''"
+          :class="item.unavailable ? 'text-red-600 dark:text-red-400' : ''"
           data-testid="duty-selected-name"
         >{{ item.name }}</span>
         <Button

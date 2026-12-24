@@ -207,9 +207,63 @@ describe('当番の担当メンバー', () => {
     await flushPromises()
   })
 
-  it('脱退者は示して、外すまで保存できない', async () => {
+  it('保存中はキャンセル・×・Esc で閉じられない', async () => {
+    const d = deferred<unknown>()
+    api.createDuty.mockReturnValue(d.promise)
+    const w = await openCreate()
+    await fillName(w)
+    await click(w, 'duty-add-1')
+    const dialog = w.findComponent({ name: 'Dialog' })
+    expect(dialog.vm.$attrs.closable).toBe(true)
+    await click(w, 'duty-save')
+    expect(dialog.vm.$attrs.closable).toBe(false)
+    expect((w.find('[data-label="キャンセル"]').element as HTMLButtonElement).disabled).toBe(true)
+    // × と Esc はどちらも Dialog の update:visible で閉じる
+    dialog.vm.$emit('update:visible', false)
+    await flushPromises()
+    expect(w.find('[data-dialog]').exists()).toBe(true)
+    d.resolve({})
+    await flushPromises()
+    expect(w.find('[data-dialog]').exists()).toBe(false)
+  })
+
+  it('保存していないときは閉じられる', async () => {
+    const w = await openCreate()
+    w.findComponent({ name: 'Dialog' }).vm.$emit('update:visible', false)
+    await flushPromises()
+    expect(w.find('[data-dialog]').exists()).toBe(false)
+  })
+
+  it('FAMILY_033 は担当者の選び直しを案内し、ダイアログは開いたまま', async () => {
+    api.createDuty.mockRejectedValue(apiError(400, 'FAMILY_033'))
+    const w = await openCreate()
+    await fillName(w)
+    await click(w, 'duty-add-1')
+    await click(w, 'duty-add-2')
+    // 保存までの間に井上が担当にできなくなった
+    api.members.mockResolvedValue({ data: [member(1, '青木', 'ADMIN'), member(2, '井上', 'SUPPORTER')] })
+    await click(w, 'duty-save')
+    expect(notify.showWarn).toHaveBeenCalledWith('担当にできないメンバーが含まれています。担当者を選び直してください')
+    expect(notify.showError).not.toHaveBeenCalled()
+    expect(w.find('[data-dialog]').exists()).toBe(true)
+    expect(selected(w)).toEqual(['青木', '担当にできないメンバー'])
+    expect(disabled(w, 'duty-save')).toBe(true)
+  })
+
+  it('その他の保存の失敗は従来の失敗通知', async () => {
+    api.createDuty.mockRejectedValue(apiError(400, 'COMMON_001'))
+    const w = await openCreate()
+    await fillName(w)
+    await click(w, 'duty-add-1')
+    await click(w, 'duty-save')
+    expect(notify.showError).toHaveBeenCalledWith('保存に失敗しました')
+    expect(notify.showWarn).not.toHaveBeenCalled()
+    expect(w.find('[data-dialog]').exists()).toBe(true)
+  })
+
+  it('担当にできないメンバーは示して、外すまで保存できない', async () => {
     const w = await openEdit([2, 99])
-    expect(selected(w)).toEqual(['井上', 'チームを離れたメンバー'])
+    expect(selected(w)).toEqual(['井上', '担当にできないメンバー'])
     expect(disabled(w, 'duty-save')).toBe(true)
     await click(w, 'duty-remove-99')
     expect(disabled(w, 'duty-save')).toBe(false)
@@ -217,11 +271,11 @@ describe('当番の担当メンバー', () => {
     expect(api.updateDuty).toHaveBeenCalledWith('s', 9, expect.objectContaining({ memberOrder: [2] }))
   })
 
-  it('候補の取得に失敗している間は脱退者と断定せず、再試行できる', async () => {
+  it('候補の取得に失敗している間は担当にできないと断定せず、再試行できる', async () => {
     api.members.mockRejectedValueOnce(new Error('x'))
     const w = await openEdit([2])
     expect(q(w, 'duty-members-error').exists()).toBe(true)
-    expect(w.text()).not.toContain('チームを離れたメンバー')
+    expect(w.text()).not.toContain('担当にできないメンバー')
     await click(w, 'duty-members-retry')
     expect(selected(w)).toEqual(['井上'])
     expect(q(w, 'duty-members-error').exists()).toBe(false)
@@ -350,6 +404,20 @@ describe('コイントスのチャット共有', () => {
     expect(api.channels).toHaveBeenCalledTimes(2)
     expect(choices(w)).toEqual(['ch31'])
     expect(q(w, 'coin-shared').exists()).toBe(false)
+  })
+
+  it('1回目が失敗しても、2回目が成功すれば共有済みになる', async () => {
+    api.share.mockRejectedValueOnce(new Error('x'))
+    const w = await tossAndOpen()
+    await click(w, 'coin-share-submit')
+    expect(q(w, 'coin-shared').exists()).toBe(false)
+    expect(disabled(w, 'coin-share-submit')).toBe(false)
+    await click(w, 'coin-share-submit')
+    expect(api.share).toHaveBeenCalledTimes(2)
+    expect(notify.showSuccess).toHaveBeenCalledTimes(1)
+    expect(q(w, 'coin-shared').exists()).toBe(true)
+    expect(q(w, 'coin-share-open').exists()).toBe(false)
+    expect(w.find('a').attributes('href')).toBe('/teams/s/chat?channel=30')
   })
 
   it('その他の失敗は従来の失敗通知', async () => {
