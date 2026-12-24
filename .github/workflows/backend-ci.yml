@@ -292,6 +292,12 @@ jobs:
           python3 scripts/test_verify_archunit_execution.py
           python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'
 
+      # CMP-261223-1751: 依存キャッシュ検証スクリプト（全 shard が通る）の振る舞いを、Gradle を偽装して検証する。
+      # 数秒で終わり、スクリプトの変更は backend_changed の判定対象外なので、常に実行する。
+      - name: Gradle 依存キャッシュ検証スクリプトのテスト
+        working-directory: .
+        run: python3 .github/scripts/test_verify_gradle_dependency_cache.py
+
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.backend_changed == 'true'
         uses: actions/setup-java@v6
@@ -579,6 +585,9 @@ jobs:
       # cache-cleanup: never も同じ理由（未使用 jar だけを削る cleanup を止める）。
       # 復元直後に「Gradle 依存キャッシュの整合性検証」ステップで必要な構成を全て解決し、
       # jar 欠落があれば modules-2 を破棄して再取得する（失敗ジョブが壊れた状態を保存する経路への保険）。
+      # 注意: merge_group の実行が読めるのは main とその列の ref のキャッシュだけで、backend-ci は main で走らない。
+      # そのため列の shard は、main の push で書く ER drift-check のキャッシュを restore-key で復元する
+      # （shard 0 の書き込みが他の PR・列に効くわけではない。CMP-261223-1751）。
       # cache-encryption-key 等は使わず既定キーに任せる。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
         uses: gradle/actions/setup-gradle@v4
@@ -595,7 +604,9 @@ jobs:
       - name: Grant Gradle wrapper execute permission
         run: chmod +x gradlew
 
-      # 復元した依存キャッシュの整合性を検証し、jar 欠落があれば破棄して再取得する（CMP-261120-1042）。
+      # 復元した依存キャッシュを検証し、不足分は online で取得、jar 欠落なら破棄して再取得する（CMP-261120-1042）。
+      # Gradle を上げた直後は全 shard が同時に不足分を取りに行くため、キャッシュは捨てずに差分だけを取り、
+      # 429/5xx は間隔を空けてやり直す（CMP-261223-1751。docs/development/ci_gradle_dependency_cache.md）。
       - name: Gradle 依存キャッシュの整合性検証
         run: bash ../.github/scripts/verify-gradle-dependency-cache.sh
 
