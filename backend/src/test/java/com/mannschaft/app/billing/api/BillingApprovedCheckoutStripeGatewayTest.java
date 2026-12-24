@@ -3,6 +3,10 @@ package com.mannschaft.app.billing.api;
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
 import com.stripe.model.TaxRateCollection;
+import com.stripe.model.Customer;
+import com.stripe.model.Discount;
+import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionItem;
 import com.stripe.model.SubscriptionSchedule;
 import com.stripe.model.SubscriptionScheduleCollection;
 import com.stripe.model.checkout.Session;
@@ -17,6 +21,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -30,6 +36,52 @@ class BillingApprovedCheckoutStripeGatewayTest {
                 UUID.fromString("00000000-0000-0000-0000-000000000002"), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000,
                 initial, 3300, "jpy", Instant.parse("2026-12-31T15:00:00Z"), Instant.parse("2026-12-30T15:00:00Z"), "プラン", "https://example.test/s", "https://example.test/c");
     }
+    @Test
+    void phaseに割引指定がなくてもCustomerが割引を継承させる場合は回収しない() throws Exception {
+        var customer = new Customer();
+        customer.setId("cus_fixed");
+        customer.setLivemode(false);
+        customer.setTaxExempt("none");
+        try (var customers = mockStatic(Customer.class)) {
+            customers.when(() -> Customer.retrieve("cus_fixed")).thenReturn(customer);
+            gateway.verifyRecoveryCustomer("cus_fixed", false);
+
+            customer.setDiscount(new Discount());
+            assertThatThrownBy(() -> gateway.verifyRecoveryCustomer("cus_fixed", false))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default","send_invoice","trial","discount","item_discount","pause","metered"})
+    void 稼働中Subscriptionの実際の徴収条件をSDK実体で照合する(String condition) {
+        var sub = new Subscription();
+        sub.setCollectionMethod("charge_automatically");
+        sub.setDiscounts(java.util.List.of());
+        var item = new SubscriptionItem();
+        item.setDiscounts(java.util.List.of());
+        var price = new Price();
+        price.setBillingScheme("per_unit");
+        var recurring = new Price.Recurring();
+        recurring.setUsageType("metered".equals(condition) ? "metered" : "licensed");
+        price.setRecurring(recurring);
+        item.setPrice(price);
+        switch (condition) {
+            case "send_invoice" -> sub.setCollectionMethod("send_invoice");
+            case "trial" -> sub.setTrialEnd(1798761600L);
+            case "discount" -> sub.setDiscount(new Discount());
+            case "item_discount" -> item.setDiscounts(java.util.List.of("di_fixture"));
+            case "pause" -> sub.setPauseCollection(new Subscription.PauseCollection());
+            default -> { }
+        }
+        if ("default".equals(condition)) {
+            BillingApprovedCheckoutStripeGateway.requireApprovedSubscriptionCollection(sub, item);
+        } else {
+            assertThatThrownBy(() -> BillingApprovedCheckoutStripeGateway.requireApprovedSubscriptionCollection(sub, item))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
     @Test
     void Customerを固定してScheduleの最終ページまで読み取る() throws Exception {
         var first = new SubscriptionSchedule();

@@ -3,6 +3,7 @@ package com.mannschaft.app.billing.api;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 
 import com.stripe.exception.StripeException;
+import com.stripe.model.Customer;
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
 import com.stripe.model.SubscriptionSchedule;
@@ -10,6 +11,7 @@ import com.stripe.model.PaymentIntent;
 import com.stripe.model.SetupIntent;
 import com.stripe.model.PaymentMethod;
 import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionItem;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
@@ -73,6 +75,71 @@ class BillingApprovedCheckoutStripeGateway {
     }
 
     Subscription retrieveSubscription(String id) throws StripeException { return Subscription.retrieve(id); }
+
+    void verifyRecoveryCustomer(String customerId, boolean livemode) throws StripeException {
+        Customer customer = Customer.retrieve(customerId);
+        // Acacia では phase.discounts が省略された場合に Customer の割引が継承される。
+        if (customer == null || !customerId.equals(customer.getId()) || !Objects.equals(livemode, customer.getLivemode())
+                || Boolean.TRUE.equals(customer.getDeleted()) || customer.getDiscount() != null
+                || (customer.getTaxExempt() != null && !"none".equals(customer.getTaxExempt()))) {
+            throw new IllegalStateException("Stripe Customer の適用条件が承認内容と一致しません");
+        }
+    }
+
+    static void requireApprovedScheduleCollection(SubscriptionSchedule schedule, SubscriptionSchedule.Phase phase,
+                                                  SubscriptionSchedule.Phase.Item item) {
+        var defaults = schedule.getDefaultSettings();
+        // default_settings.collection_method の省略は自動徴収、phase の省略はその既定値を継承する。
+        if (defaults == null || !automaticCollection(defaults.getCollectionMethod())
+                || !automaticCollection(phase.getCollectionMethod())
+                || (phase.getCurrency() != null && !"jpy".equalsIgnoreCase(phase.getCurrency()))
+                || phase.getTrialEnd() != null || phase.getCoupon() != null || hasEntries(phase.getAddInvoiceItems())
+                || hasEntries(phase.getDiscounts()) || hasEntries(item.getDiscounts()) || hasEntries(phase.getDefaultTaxRates())
+                || (defaults.getAutomaticTax() != null && !Boolean.FALSE.equals(defaults.getAutomaticTax().getEnabled()))
+                || (phase.getAutomaticTax() != null && !Boolean.FALSE.equals(phase.getAutomaticTax().getEnabled()))
+                || defaults.getBillingThresholds() != null || phase.getBillingThresholds() != null || item.getBillingThresholds() != null
+                || defaults.getOnBehalfOf() != null || phase.getOnBehalfOf() != null
+                || defaults.getTransferData() != null || phase.getTransferData() != null
+                || hasApplicationFee(defaults.getApplicationFeePercent()) || hasApplicationFee(phase.getApplicationFeePercent())) {
+            throw new IllegalStateException("Stripe Schedule の徴収条件が承認内容と一致しません");
+        }
+    }
+
+    static void requireApprovedSubscriptionCollection(Subscription subscription, SubscriptionItem item) {
+        if (!"charge_automatically".equals(subscription.getCollectionMethod())
+                || !isFixedUnitPrice(item.getPrice())
+                || subscription.getTrialStart() != null || subscription.getTrialEnd() != null
+                || subscription.getDiscount() != null || hasEntries(subscription.getDiscounts()) || hasEntries(item.getDiscounts())
+                || hasEntries(subscription.getDefaultTaxRates())
+                || (subscription.getAutomaticTax() != null && !Boolean.FALSE.equals(subscription.getAutomaticTax().getEnabled()))
+                || subscription.getBillingThresholds() != null || item.getBillingThresholds() != null
+                || subscription.getPendingInvoiceItemInterval() != null || subscription.getPauseCollection() != null
+                || subscription.getCancelAt() != null || Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                || subscription.getTransferData() != null || hasApplicationFee(subscription.getApplicationFeePercent())
+                || subscription.getOnBehalfOf() != null) {
+            throw new IllegalStateException("Stripe Subscription の徴収条件が承認内容と一致しません");
+        }
+    }
+
+    private static boolean isFixedUnitPrice(Price price) {
+        return price != null && price.getRecurring() != null
+                && (price.getBillingScheme() == null || "per_unit".equals(price.getBillingScheme()))
+                && (price.getRecurring().getUsageType() == null || "licensed".equals(price.getRecurring().getUsageType()))
+                && price.getCustomUnitAmount() == null && price.getTransformQuantity() == null;
+    }
+
+    private static boolean automaticCollection(String method) {
+        return method == null || "charge_automatically".equals(method);
+    }
+
+    private static boolean hasApplicationFee(BigDecimal percent) {
+        return percent != null && percent.signum() != 0;
+    }
+
+    private static boolean hasEntries(List<?> values) {
+        return values != null && !values.isEmpty();
+    }
+
     void verifyScheduleTerms(Terms terms, boolean livemode) throws StripeException { validate(terms); verifyStripeTerms(terms, livemode); }
 
     Session createCheckout(Terms t) throws StripeException {
@@ -126,7 +193,7 @@ class BillingApprovedCheckoutStripeGateway {
         Price p = Price.retrieve(t.price()); TaxRate tax = TaxRate.retrieve(t.taxRate());
         if ((livemode != null && (!Objects.equals(livemode, p.getLivemode()) || !Objects.equals(livemode, tax.getLivemode())))
                 || !Boolean.TRUE.equals(p.getActive()) || !"jpy".equalsIgnoreCase(p.getCurrency())
-                || !Objects.equals(p.getUnitAmount(), t.monthlyAmount())
+                || !Objects.equals(p.getUnitAmount(), t.monthlyAmount()) || !isFixedUnitPrice(p)
                 || !("inclusive".equals(p.getTaxBehavior()) || "unspecified".equals(p.getTaxBehavior()))
                 || p.getRecurring() == null || !"month".equals(p.getRecurring().getInterval())
                 || !Objects.equals(p.getRecurring().getIntervalCount(), 1L)

@@ -33,18 +33,28 @@ class BillingCheckoutScheduleFlowTest {
         when(gateway.createSchedule(terms, "pm_fixed", false, terms.nextStart())).thenReturn(created); when(created.getId()).thenReturn("sched_fixed");
         when(gateway.retrieveSchedule("sched_fixed")).thenReturn(actual);
         when(actual.getId()).thenReturn("sched_fixed"); when(actual.getStatus()).thenReturn("not_started");
+        var defaults = new SubscriptionSchedule.DefaultSettings();
+        defaults.setCollectionMethod("charge_automatically");
+        when(actual.getDefaultSettings()).thenReturn(defaults);
         when(actual.getCustomer()).thenReturn("cus_fixed"); when(actual.getLivemode()).thenReturn(false);
         when(actual.getMetadata()).thenReturn(BillingApprovedCheckoutStripeGateway.metadataOf(terms));
-        var phase = mock(SubscriptionSchedule.Phase.class); var item = mock(SubscriptionSchedule.Phase.Item.class); var tax = mock(TaxRate.class);
-        when(actual.getPhases()).thenReturn(List.of(phase)); when(phase.getStartDate()).thenReturn(terms.nextStart().getEpochSecond());
-        when(phase.getDefaultPaymentMethod()).thenReturn("pm_fixed"); when(phase.getMetadata()).thenReturn(BillingApprovedCheckoutStripeGateway.metadataOf(terms));
-        when(phase.getItems()).thenReturn(List.of(item)); when(item.getPrice()).thenReturn("price_fixed"); when(item.getQuantity()).thenReturn(1L);
-        when(item.getTaxRates()).thenReturn(List.of(tax)); when(tax.getId()).thenReturn("txr_fixed");
+        var phase = new SubscriptionSchedule.Phase();
+        phase.setStartDate(terms.nextStart().getEpochSecond());
+        phase.setDefaultPaymentMethod("pm_fixed");
+        phase.setMetadata(BillingApprovedCheckoutStripeGateway.metadataOf(terms));
+        var item = new SubscriptionSchedule.Phase.Item();
+        item.setPrice("price_fixed");
+        item.setQuantity(1L);
+        var tax = new TaxRate();
+        tax.setId("txr_fixed");
+        item.setTaxRates(List.of(tax));
+        phase.setItems(List.of(item));
+        when(actual.getPhases()).thenReturn(List.of(phase));
         flow.schedule(attempt);
         var evidence = ArgumentCaptor.forClass(BillingCheckoutAttemptTransactionService.VerifiedScheduleEvidence.class);
         verify(tx).acceptVerifiedSchedule(eq(attempt), evidence.capture());
         assertThat(evidence.getValue().subscriptionId()).isNull();
-        when(item.getPrice()).thenReturn("price_other");
+        item.setPrice("price_other");
         assertThatThrownBy(() -> flow.schedule(attempt)).isInstanceOf(RuntimeException.class);
         verify(tx, times(1)).acceptVerifiedSchedule(any(), any());
     }
@@ -86,7 +96,8 @@ class BillingCheckoutScheduleFlowTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not_started", "active", "completed", "wrong_customer"})
+    @ValueSource(strings = {"not_started", "active", "completed", "wrong_customer", "send_invoice",
+            "inherited_send_invoice", "extra_invoice_item", "discount", "item_discount", "trial", "automatic_tax", "missing_defaults"})
     void 同一候補が未開始または最初の稼働中phaseなら作成せず証拠を保存する(String status) throws Exception {
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
@@ -97,22 +108,39 @@ class BillingCheckoutScheduleFlowTest {
         var start = terms.nextStart();
         var end = Instant.parse("2027-02-28T15:00:00Z");
         boolean active = "active".equals(status);
+        boolean verified = active || "not_started".equals(status);
         var schedule = new SubscriptionSchedule();
         schedule.setId("sched_existing");
-        schedule.setStatus("wrong_customer".equals(status) ? "not_started" : status);
+        schedule.setStatus(active || "completed".equals(status) ? status : "not_started");
         schedule.setCustomer("wrong_customer".equals(status) ? "cus_other" : "cus_fixed");
         schedule.setLivemode(false);
         schedule.setEndBehavior("release");
         schedule.setMetadata(metadata);
+        if (!"missing_defaults".equals(status)) {
+            var defaults = new SubscriptionSchedule.DefaultSettings();
+            if ("inherited_send_invoice".equals(status)) defaults.setCollectionMethod("send_invoice");
+            schedule.setDefaultSettings(defaults);
+        }
         if (active) schedule.setSubscription("sub_fixed");
         var phase = new SubscriptionSchedule.Phase();
         phase.setStartDate(start.getEpochSecond());
         phase.setEndDate(end.getEpochSecond());
         phase.setDefaultPaymentMethod("pm_fixed");
         phase.setMetadata(metadata);
+        phase.setAddInvoiceItems(List.of());
+        if ("send_invoice".equals(status)) phase.setCollectionMethod("send_invoice");
+        if ("extra_invoice_item".equals(status)) phase.setAddInvoiceItems(List.of(new SubscriptionSchedule.Phase.AddInvoiceItem()));
+        if ("discount".equals(status)) phase.setDiscounts(List.of(new SubscriptionSchedule.Phase.Discount()));
+        if ("trial".equals(status)) phase.setTrialEnd(end.getEpochSecond());
+        if ("automatic_tax".equals(status)) {
+            var automaticTax = new SubscriptionSchedule.Phase.AutomaticTax();
+            automaticTax.setEnabled(true);
+            phase.setAutomaticTax(automaticTax);
+        }
         var item = new SubscriptionSchedule.Phase.Item();
         item.setPrice("price_fixed");
         item.setQuantity(1L);
+        if ("item_discount".equals(status)) item.setDiscounts(List.of(new SubscriptionSchedule.Phase.Item.Discount()));
         var tax = new TaxRate();
         tax.setId("txr_fixed");
         item.setTaxRates(List.of(tax));
@@ -127,12 +155,12 @@ class BillingCheckoutScheduleFlowTest {
         when(gateway.listSchedules("cus_fixed")).thenReturn(List.of(schedule));
         when(gateway.retrieveSchedule("sched_existing")).thenReturn(schedule);
 
-        if (active || "not_started".equals(status)) {
-            when(gateway.retrievePaymentMethod("pm_fixed")).thenReturn(method);
+        when(gateway.retrievePaymentMethod("pm_fixed")).thenReturn(method);
+        if (verified) {
             var binding = new BillingCheckoutSubscriptionBindingService.Evidence("sub_fixed", "sched_existing",
                     "cus_fixed", "pm_fixed", "cus_fixed", "price_fixed", "jpy", 3300, "month", 1L,
                     "txr_fixed", start, end, false, metadata);
-            if (active) when(verifier.verifyStartedSubscription("sub_fixed", false, metadata)).thenReturn(binding);
+            if (active) when(verifier.verifyStartedSubscription("sub_fixed", false, metadata, true)).thenReturn(binding);
 
             flow.schedule(terms.attemptId());
 

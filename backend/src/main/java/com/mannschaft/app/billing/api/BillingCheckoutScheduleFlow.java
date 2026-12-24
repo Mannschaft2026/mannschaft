@@ -59,6 +59,10 @@ class BillingCheckoutScheduleFlow {
             if (item == null || !Objects.equals(t.price(), item.getPrice()) || !Objects.equals(1L, item.getQuantity())
                     || item.getTaxRates() == null || item.getTaxRates().size() != 1
                     || item.getTaxRates().get(0) == null || !Objects.equals(t.taxRate(), item.getTaxRates().get(0).getId())) throw retry();
+            BillingApprovedCheckoutStripeGateway.requireApprovedScheduleCollection(schedule, phase, item);
+            if (d.recoverOnly()) {
+                stripe.verifyRecoveryCustomer(t.customer(), d.livemode());
+            }
             stripe.verifyScheduleTerms(t, d.livemode());
             verifyMethod(stripe.retrievePaymentMethod(d.paymentMethod()), d);
             var evidence = new BillingCheckoutAttemptTransactionService.VerifiedScheduleEvidence(
@@ -67,7 +71,7 @@ class BillingCheckoutScheduleFlow {
                     d.livemode(), schedule.getSubscription(), schedule.getMetadata());
             if (d.recoverOnly()) {
                 var subscription = started
-                        ? subscriptionVerifier.verifyStartedSubscription(schedule.getSubscription(), d.livemode(), schedule.getMetadata())
+                        ? subscriptionVerifier.verifyStartedSubscription(schedule.getSubscription(), d.livemode(), schedule.getMetadata(), true)
                         : null;
                 transactions.acceptRecoveredSchedule(attemptId, evidence, subscription);
             } else {

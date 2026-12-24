@@ -36,7 +36,7 @@ public class BillingCheckoutSubscriptionWebhookDispatcher {
                     || root.path("livemode").booleanValue() != verified.livemode()) throw retry();
             UUID attemptId = UUID.fromString(object.path("metadata").path("billingCheckoutAttemptId").asText());
             Map<String,String> metadata = mapper.convertValue(object.path("metadata"), new TypeReference<Map<String,String>>() { });
-            binding.bind(attemptId, verifyStartedSubscription(verified.subscriptionId(), verified.livemode(), metadata));
+            binding.bind(attemptId, verifyStartedSubscription(verified.subscriptionId(), verified.livemode(), metadata, false));
             return true;
         } catch (StripeWebhookRetryableException e) { throw e; }
         catch (JsonProcessingException | StripeException | RuntimeException e) {
@@ -45,7 +45,7 @@ public class BillingCheckoutSubscriptionWebhookDispatcher {
     }
     /** 開始時の Subscription と Schedule を現在の Stripe 正本で再照合する。 */
     BillingCheckoutSubscriptionBindingService.Evidence verifyStartedSubscription(
-            String subscriptionId, boolean livemode, Map<String, String> metadata) throws StripeException {
+            String subscriptionId, boolean livemode, Map<String, String> metadata, boolean recovery) throws StripeException {
         var sub = stripe.retrieveSubscription(subscriptionId);
         if (sub == null || !Objects.equals(subscriptionId, sub.getId()) || !"active".equals(sub.getStatus())
                 || !Objects.equals(livemode, sub.getLivemode()) || !metadata.equals(sub.getMetadata())
@@ -79,6 +79,10 @@ public class BillingCheckoutSubscriptionWebhookDispatcher {
         if (phaseItem == null || !Objects.equals(price.getId(), phaseItem.getPrice()) || !Objects.equals(1L, phaseItem.getQuantity())
                 || phaseItem.getTaxRates() == null || phaseItem.getTaxRates().size() != 1 || phaseItem.getTaxRates().get(0) == null
                 || !Objects.equals(tax.getId(), phaseItem.getTaxRates().get(0).getId())) throw retry();
+        if (recovery) {
+            BillingApprovedCheckoutStripeGateway.requireApprovedScheduleCollection(schedule, phase, phaseItem);
+            BillingApprovedCheckoutStripeGateway.requireApprovedSubscriptionCollection(sub, item);
+        }
         var method = stripe.retrievePaymentMethod(sub.getDefaultPaymentMethod());
         if (method == null || !Objects.equals(sub.getDefaultPaymentMethod(), method.getId())
                 || !Objects.equals(sub.getCustomer(), method.getCustomer()) || !Objects.equals(livemode, method.getLivemode())) throw retry();
