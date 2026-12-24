@@ -55,8 +55,7 @@
       "locked": "完成前面的步骤后即可继续",
       "profile_auto": "设置显示名称和头像后会自动完成",
       "profile_link": "打开个人资料设置",
-      "auto_form": "提交表单后会自动完成",
-      "auto_knowledge": "阅读文章后会自动完成"
+      "needs_admin": "此步骤无法由您自行完成，请联系管理员"
     },
     "mine": {
       "load_failed": "获取入门引导信息失败",

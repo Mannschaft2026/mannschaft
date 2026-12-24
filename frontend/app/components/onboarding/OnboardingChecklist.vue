@@ -35,20 +35,17 @@ const scopeLabel = computed(() =>
     : t('onboarding.checklist.scope_organization', { name: props.progress.scopeName }),
 )
 
-/** 参照先の完了で自動的に完了するステップの案内 */
-function autoCompleteHint(step: OnboardingStepProgress) {
-  if (step.referenceId === null) return null
-  if (step.stepType === 'FORM') return t('onboarding.checklist.auto_form')
-  if (step.stepType === 'KNOWLEDGE_BASE') return t('onboarding.checklist.auto_knowledge')
-  return null
+/** 参照先つきのフォーム・ナレッジベースは本人の操作では完了できない（自動検知は未提供） */
+function needsAdmin(step: OnboardingStepProgress) {
+  return step.referenceId != null && (step.stepType === 'FORM' || step.stepType === 'KNOWLEDGE_BASE')
 }
 
 /** http/https かサイト内の絶対パスだけをリンク先にする（javascript: や //host は弾く） */
 function safeUrl(url: string | null) {
   if (!url) return null
   if (/^https?:\/\//i.test(url)) return url
-  const base = 'https://site.invalid'
-  return url.startsWith('/') && new URL(url, base).origin === base ? url : null
+  // ブラウザは「/＋バックスラッシュ」も「//」と同じく別サイトとして解釈する
+  return /^\/(?![/\\])/.test(url) ? url : null
 }
 
 function stepIcon(stepType: string) {
@@ -115,8 +112,8 @@ function stepIcon(stepType: string) {
                   {{ $t('onboarding.checklist.profile_link') }}
                 </NuxtLink>
               </p>
-              <p v-if="autoCompleteHint(step)" class="mt-1 text-xs text-surface-500">
-                {{ autoCompleteHint(step) }}
+              <p v-if="needsAdmin(step)" class="mt-1 text-xs text-surface-500">
+                {{ $t('onboarding.checklist.needs_admin') }}
               </p>
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <a

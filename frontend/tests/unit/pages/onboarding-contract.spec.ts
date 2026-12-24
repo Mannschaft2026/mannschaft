@@ -262,7 +262,7 @@ describe('テンプレートの作成・編集（要求の形）', () => {
     expect(w.find('[data-dialog] textarea[maxlength="500"]').exists()).toBe(true)
     await w.find('[data-dialog] select').setValue('URL')
     expect(w.find('[data-dialog] input[maxlength="500"]').exists()).toBe(true)
-    expect(numbers(w).map(n => [n.attributes('data-min'), n.attributes('data-max')])).toEqual([['1', '365'], ['1', '365']])
+    expect(numbers(w).map(n => [n.attributes('data-min'), n.attributes('data-max')])).toEqual([['0', '365'], ['0', '365']])
   })
 
   it('保存中は連打できない', async () => {
@@ -347,7 +347,7 @@ describe('自分のオンボーディング', () => {
     expect(rows(w)[1]!.text()).toContain('前のステップを終えると進めます')
   })
 
-  it('自動で完了するステップは案内を出し、安全でない URL はリンクにしない', async () => {
+  it('本人が完了できないステップは案内を出し、安全でない URL はリンクにしない', async () => {
     mine = async () => ({ data: [detail([
       step(1, { stepType: 'PROFILE_COMPLETION', canComplete: false }),
       step(2, { stepType: 'FORM', referenceId: 3, canComplete: false }),
@@ -357,15 +357,20 @@ describe('自分のオンボーディング', () => {
       step(6, { stepType: 'URL', referenceUrl: 'javascript:alert(1)' }),
       step(7, { stepType: 'URL', referenceUrl: '//evil.example' }),
       step(8, { stepType: 'URL', referenceUrl: '/\\evil.example' }),
+      step(9, { stepType: 'URL', referenceUrl: '//[' }),
+      step(10, { stepType: 'FORM', referenceId: null }),
     ])] })
     const w = await render(MyOnboarding)
     expect(rows(w)[0]!.text()).toContain('表示名とプロフィール画像を設定すると自動で完了します')
     expect(rows(w)[0]!.find('a').attributes('href')).toBe('/settings/profile')
-    expect(rows(w)[1]!.text()).toContain('フォームを提出すると自動で完了します')
-    expect(rows(w)[2]!.text()).toContain('記事を閲覧すると自動で完了します')
+    expect(rows(w)[1]!.text()).toContain('管理者に連絡してください')
+    expect(rows(w)[2]!.text()).toContain('管理者に連絡してください')
+    // 参照先の無いフォームは本人が完了できる
+    expect(rows(w)[9]!.text()).not.toContain('管理者に連絡してください')
+    expect(rows(w)[9]!.find('button').exists()).toBe(true)
     expect(rows(w)[3]!.find('a').attributes()).toMatchObject({ href: 'https://example.com/x', rel: 'noopener noreferrer' })
     expect(rows(w)[4]!.find('a').attributes('href')).toBe('/teams/a')
-    expect([5, 6, 7].map(i => rows(w)[i]!.find('a').exists())).toEqual([false, false, false])
+    expect([5, 6, 7, 8].map(i => rows(w)[i]!.find('a').exists())).toEqual([false, false, false, false])
   })
 
   it.each([

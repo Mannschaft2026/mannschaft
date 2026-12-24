@@ -191,14 +191,14 @@ const canSave = computed(
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.builder.deadline_days') }}</label>
-          <InputNumber v-model="form.deadlineDays" class="w-full" :min="1" :max="365" :placeholder="$t('onboarding.builder.not_set')" />
+          <InputNumber v-model="form.deadlineDays" class="w-full" :min="0" :max="365" :placeholder="$t('onboarding.builder.not_set')" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.builder.reminder_days') }}</label>
           <InputNumber
             v-model="form.reminderDaysBefore"
             class="w-full"
-            :min="1"
+            :min="0"
             :max="365"
             :placeholder="$t('onboarding.builder.not_set')"
           />

@@ -55,8 +55,7 @@
       "locked": "Termina los pasos anteriores para continuar",
       "profile_auto": "Se completa automáticamente al configurar un nombre visible y una foto de perfil",
       "profile_link": "Abrir ajustes del perfil",
-      "auto_form": "Se completa automáticamente al enviar el formulario",
-      "auto_knowledge": "Se completa automáticamente al leer el artículo"
+      "needs_admin": "No puedes completar este paso por tu cuenta. Contacta con un administrador"
     },
     "mine": {
       "load_failed": "No se pudo cargar la información de incorporación",

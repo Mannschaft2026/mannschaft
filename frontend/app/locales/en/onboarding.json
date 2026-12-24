@@ -55,8 +55,7 @@
       "locked": "Finish the previous steps to continue",
       "profile_auto": "Completes automatically once you set a display name and profile picture",
       "profile_link": "Open profile settings",
-      "auto_form": "Completes automatically when you submit the form",
-      "auto_knowledge": "Completes automatically when you read the article"
+      "needs_admin": "You can't complete this step yourself. Please contact an administrator"
     },
     "mine": {
       "load_failed": "Failed to load onboarding information",
