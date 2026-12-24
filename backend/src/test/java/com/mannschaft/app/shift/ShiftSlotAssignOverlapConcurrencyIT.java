@@ -208,6 +208,8 @@ class ShiftSlotAssignOverlapConcurrencyIT extends AbstractMySqlIntegrationTest {
         Long z = insertSlot(11, 14, List.of());
         Long swapId = swapRepository.save(ShiftSwapRequestEntity.builder()
                 .slotId(x).requesterId(workerId).accepterId(otherId)
+                // CMP-261223-1753: 承認時にも指名を確かめるので、受諾者 other を指名した依頼にする。
+                .recipientMode("SPECIFIC").targetUserIds("[" + otherId + "]")
                 .status(SwapRequestStatus.ACCEPTED).reason("AC18 交代").build()).getId();
 
         List<MockHttpServletResponse> responses = raceBehindParent(
