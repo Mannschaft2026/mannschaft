@@ -17,6 +17,7 @@ import MemberProfileList from '~/components/member-profile/MemberProfileList.vue
 import OnboardingChecklist from '~/components/onboarding/OnboardingChecklist.vue'
 import OnboardingProgressList from '~/components/onboarding/OnboardingProgressList.vue'
 import OnboardingTemplateBuilder from '~/components/onboarding/OnboardingTemplateBuilder.vue'
+import type { WirePageMeta, WireProgressDetail, WireProgressSummary, WireTemplate, WireTemplateStep } from '../onboarding-wire'
 
 /**
  * CMP-260905-2214: オンボーディングとメンバー紹介の画面・部品を、本番の辞書（6言語）で描画して検証する。
@@ -109,23 +110,25 @@ const click = async (w: Wrapper, selector: string) => {
 const last = (kind: 'success' | 'error') => notify[kind].mock.lastCall?.[0]
 
 // 以下のモックは BE の応答の形（OnboardingTemplateResponse / OnboardingProgressResponse / OnboardingProgressDetailResponse）。
-const templateStep = (id: number) => ({ id, title: `S${id}`, description: null, stepType: 'MANUAL', referenceId: null, referenceUrl: null, deadlineOffsetDays: null, sortOrder: id - 1 })
+/** 未知のコードの表示も試すので、status だけは任意の文字列を許す。 */
+type AnyStatus<T> = Omit<T, 'status'> & { status: string }
+const templateStep = (id: number) => ({ id, title: `S${id}`, description: null, stepType: 'MANUAL', referenceId: null, referenceUrl: null, deadlineOffsetDays: null, sortOrder: id - 1 }) satisfies WireTemplateStep
 const template = (id: number, status: string) => ({
   id, scopeType: 'TEAM', scopeId: 1, name: `T${id}`, description: null, welcomeMessage: null, status, isOrderEnforced: false, deadlineDays: null,
   reminderDaysBefore: null, isAdminNotifiedOnComplete: true, isTimelinePostedOnComplete: false, steps: [templateStep(1), templateStep(2)], version: 0, createdAt: 'd0',
-})
-const summary = (over: Record<string, unknown> = {}) => ({
+}) satisfies AnyStatus<WireTemplate>
+const summary = (over: Partial<AnyStatus<WireProgressSummary>> = {}) => ({
   id: 1, user: { id: 2, displayName: 'U', avatarUrl: null }, templateName: 'T', status: 'IN_PROGRESS', totalSteps: 5, completedSteps: 2,
   completionRate: 40, deadlineAt: 'd1', startedAt: 'd2', completedAt: null, ...over,
-})
-const progress = (over: Record<string, unknown> = {}) => ({
+}) satisfies AnyStatus<WireProgressSummary>
+const progress = (over: Partial<AnyStatus<WireProgressDetail>> = {}) => ({
   id: 1, scopeType: 'TEAM', scopeId: 1, scopeName: 'N', templateName: 'T', welcomeMessage: null, status: 'IN_PROGRESS', totalSteps: 5, completedSteps: 2,
   completionRate: 40, deadlineAt: 'd1', startedAt: 'd2', completedAt: null,
   steps: [{ stepId: 1, title: 'S', description: null, stepType: 'URL', referenceId: null, referenceUrl: 'https://example.com', isCompleted: false, completedAt: null, completionType: null, deadlineAt: null, canComplete: true, isLocked: false }],
   ...over,
-})
+}) satisfies AnyStatus<WireProgressDetail>
 const listProps = (progresses: unknown[] = []) => ({ progresses, total: progresses.length, page: 0, status: 'ALL' })
-const emptyPage = { data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } }
+const emptyPage = { data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } satisfies WirePageMeta }
 const STATUSES = ['IN_PROGRESS', 'COMPLETED', 'SKIPPED']
 
 beforeEach(() => {

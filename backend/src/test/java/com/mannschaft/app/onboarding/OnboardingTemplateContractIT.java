@@ -2,6 +2,7 @@ package com.mannschaft.app.onboarding;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -216,6 +217,65 @@ class OnboardingTemplateContractIT extends OnboardingItSupport {
         Long sys = newSystemAdmin();
         ObjectNode body = preset("[]").put(field, "あ".repeat(max + 1));
         assertThat(callAsSystemAdmin(sys, HttpMethod.POST, ADMIN_PRESETS, body).status()).isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("プリセットから作成しても、空にして送った項目はプリセットの値に戻らない")
+    void プリセット作成で空にした項目は戻らない() throws Exception {
+        Long sys = newSystemAdmin();
+        Long team = newTeam("プリセット空欄");
+        Long admin = newAdmin(ScopeType.TEAM, team);
+        ObjectNode source = preset("[{\"title\":\"x\",\"stepType\":\"MANUAL\"}]")
+                .put("description", "プリセット説明").put("welcomeMessage", "プリセット挨拶")
+                .put("isOrderEnforced", true).put("deadlineDays", 30);
+        Res created = callAsSystemAdmin(sys, HttpMethod.POST, ADMIN_PRESETS, source);
+        assertThat(created.status()).as("%s", created.body()).isEqualTo(201);
+        long presetId = created.data().path("id").asLong();
+        try {
+            ObjectNode body = template("空にした", false, step("s", "MANUAL")).put("presetId", presetId);
+            body.putNull("description");
+            body.putNull("welcomeMessage");
+            body.putNull("isOrderEnforced");
+            body.putNull("deadlineDays");
+            Long id = createTemplate(admin, ScopeType.TEAM, team, body);
+
+            JsonNode saved = get(admin, TEMPLATES + id).data();
+            assertThat(saved.path("description").isNull()).as("説明: %s", saved).isTrue();
+            assertThat(saved.path("welcomeMessage").isNull()).as("挨拶: %s", saved).isTrue();
+            assertThat(saved.path("deadlineDays").isNull()).as("期限: %s", saved).isTrue();
+            assertThat(saved.path("isOrderEnforced").asBoolean()).as("順序強制: %s", saved).isFalse();
+            assertThat(jdbc.queryForObject("SELECT preset_id FROM onboarding_templates WHERE id = ?",
+                    Long.class, id)).isEqualTo(presetId);
+        } finally {
+            jdbc.update("DELETE FROM system_onboarding_presets WHERE id = ?", presetId);
+        }
+    }
+
+    @Test
+    @DisplayName("完了記録のあるアーカイブ済みを削除しても、ステップ行は残り、本人の進捗一覧は落ちない")
+    void 削除してもステップ定義は残る() throws Exception {
+        Long team = newTeam("削除");
+        Long admin = newAdmin(ScopeType.TEAM, team);
+        Long id = createActiveTemplate(admin, ScopeType.TEAM, team, template("削除対象", false, step("s", "MANUAL")));
+        Long member = newUser("部", "員", "部員", false);
+        insertMembership(member, ScopeType.TEAM, team, RoleKind.MEMBER);
+        Long progress = insertProgress(id, member, ScopeType.TEAM, team, "IN_PROGRESS", 1, "2026-01-01 00:00:00");
+        long stepId = jdbc.queryForObject("SELECT id FROM onboarding_template_steps WHERE template_id = ?",
+                Long.class, id);
+        Res done = completeStep(member, progress, stepId);
+        assertThat(done.status()).as("完了: %s", done.body()).isEqualTo(200);
+        assertThat(post(admin, TEMPLATES + id + "/archive").status()).isEqualTo(200);
+
+        Res deleted = call(admin, HttpMethod.DELETE, TEMPLATES + id, null);
+        assertThat(deleted.status()).as("削除: %s", deleted.body()).isEqualTo(204);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM onboarding_template_steps WHERE id = ?",
+                Integer.class, stepId)).isEqualTo(1);
+        Res mine = get(member, "/api/v1/onboarding/progresses/me");
+        assertThat(mine.status()).as("%s", mine.body()).isEqualTo(200);
+        assertThat(mine.data()).hasSize(1);
+        assertThat(mine.data().get(0).path("templateName").isNull()).isTrue();
+        assertThat(mine.data().get(0).path("steps")).isEmpty();
     }
 
     // ── 補助 ────────────────────────────────────────────────────

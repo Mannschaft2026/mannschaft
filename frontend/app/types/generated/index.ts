@@ -80029,7 +80029,13 @@ export interface components {
             templateName?: string;
             /** Format: int32 */
             totalSteps?: number;
-            user?: components["schemas"]["UserSummary"];
+            user?: components["schemas"]["OnboardingUserSummary"];
+        };
+        OnboardingUserSummary: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         PagedResponseOnboardingProgressResponse: {
             data?: components["schemas"]["OnboardingProgressResponse"][];

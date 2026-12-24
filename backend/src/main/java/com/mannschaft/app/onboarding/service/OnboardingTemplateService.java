@@ -9,7 +9,6 @@ import com.mannschaft.app.onboarding.OnboardingTemplateStatus;
 import com.mannschaft.app.onboarding.dto.*;
 import com.mannschaft.app.onboarding.entity.OnboardingTemplateEntity;
 import com.mannschaft.app.onboarding.entity.OnboardingTemplateStepEntity;
-import com.mannschaft.app.onboarding.entity.SystemOnboardingPresetEntity;
 import com.mannschaft.app.onboarding.event.OnboardingTemplateActivatedEvent;
 import com.mannschaft.app.onboarding.repository.OnboardingProgressRepository;
 import com.mannschaft.app.onboarding.repository.OnboardingTemplateRepository;
@@ -46,34 +45,28 @@ public class OnboardingTemplateService {
     private final DomainEventPublisher eventPublisher;
 
     /**
-     * テンプレートを作成する。presetId指定時はプリセットからコピー。
+     * テンプレートを作成する。
+     *
+     * <p>値はすべて要求のものを使う（null は「未設定」）。画面はプリセットの値を入力欄に写してから全項目を送るので、
+     * null をプリセットの値で補うと管理者が欄を空にできなくなる。{@code presetId} は存在確認と由来の記録だけに使う。</p>
      */
     @Transactional
     public OnboardingTemplateResponse create(String scopeType, Long scopeId, Long userId,
                                               CreateOnboardingTemplateRequest request) {
+        if (request.presetId() != null && !presetRepository.existsById(request.presetId())) {
+            throw new BusinessException(OnboardingErrorCode.ONBOARDING_012);
+        }
         OnboardingTemplateEntity.OnboardingTemplateEntityBuilder builder = OnboardingTemplateEntity.builder()
                 .scopeType(scopeType)
                 .scopeId(scopeId)
-                .createdBy(userId);
-
-        // プリセットからコピー or リクエスト値
-        if (request.presetId() != null) {
-            SystemOnboardingPresetEntity preset = presetRepository.findById(request.presetId())
-                    .orElseThrow(() -> new BusinessException(OnboardingErrorCode.ONBOARDING_012));
-            builder.name(request.name() != null ? request.name() : preset.getName())
-                    .description(request.description() != null ? request.description() : preset.getDescription())
-                    .welcomeMessage(request.welcomeMessage() != null ? request.welcomeMessage() : preset.getWelcomeMessage())
-                    .isOrderEnforced(request.isOrderEnforced() != null ? request.isOrderEnforced() : preset.getIsOrderEnforced())
-                    .deadlineDays(request.deadlineDays() != null ? request.deadlineDays().shortValue() : preset.getDeadlineDays())
-                    .presetId(request.presetId());
-        } else {
-            builder.name(request.name())
-                    .description(request.description())
-                    .welcomeMessage(request.welcomeMessage())
-                    .isOrderEnforced(request.isOrderEnforced() != null ? request.isOrderEnforced() : false)
-                    .deadlineDays(request.deadlineDays() != null ? request.deadlineDays().shortValue() : null);
-        }
-        builder.reminderDaysBefore(request.reminderDaysBefore() != null ? request.reminderDaysBefore().shortValue() : null)
+                .createdBy(userId)
+                .name(request.name())
+                .description(request.description())
+                .welcomeMessage(request.welcomeMessage())
+                .isOrderEnforced(request.isOrderEnforced() != null ? request.isOrderEnforced() : false)
+                .deadlineDays(toShort(request.deadlineDays()))
+                .presetId(request.presetId())
+                .reminderDaysBefore(toShort(request.reminderDaysBefore()))
                 .isAdminNotifiedOnComplete(request.isAdminNotifiedOnComplete() != null ? request.isAdminNotifiedOnComplete() : false)
                 .isTimelinePostedOnComplete(request.isTimelinePostedOnComplete() != null ? request.isTimelinePostedOnComplete() : false);
 
@@ -210,6 +203,8 @@ public class OnboardingTemplateService {
 
     /**
      * テンプレートを論理削除する。条件: DRAFT or (ARCHIVED かつ進行中進捗なし)。
+     *
+     * <p>ステップ定義は残す。完了記録が参照しており（{@code fk_osc_step ON DELETE RESTRICT}）、物理削除できない。</p>
      */
     @Transactional
     public void delete(Long templateId) {
@@ -229,9 +224,6 @@ public class OnboardingTemplateService {
 
         template.softDelete();
         templateRepository.save(template);
-
-        // ステップも削除
-        stepRepository.deleteByTemplateId(templateId);
 
         log.info("オンボーディングテンプレート削除: id={}", templateId);
     }

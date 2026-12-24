@@ -9,6 +9,7 @@ import { createI18n } from 'vue-i18n'
 import TeamOnboarding from '~/pages/teams/[slug]/onboarding.vue'
 import OrgOnboarding from '~/pages/organizations/[slug]/onboarding.vue'
 import MyOnboarding from '~/pages/my/onboarding.vue'
+import type { WirePageMeta, WirePreset, WireProgressDetail, WireProgressSummary, WireStepProgress, WireTemplate } from './onboarding-wire'
 
 /**
  * CMP-261224-1538: オンボーディングの画面を、実際の API の要求・応答の形で検証する。
@@ -112,9 +113,9 @@ const click = async (w: Wrapper, label: string) => {
 }
 const calls = (method: string, part = '') => http.mock.calls.filter(([url, o]) => (o?.method ?? 'GET') === method && url.includes(part))
 const bodyOf = (method: string) => calls(method).at(-1)?.[1]?.body
-const page = <T>(data: T[], meta: Partial<{ total: number, page: number }> = {}) => ({ data, meta: { total: data.length, page: 0, size: 20, totalPages: 1, ...meta } })
+const page = <T>(data: T[], meta: Partial<WirePageMeta> = {}) => ({ data, meta: { total: data.length, page: 0, size: 20, totalPages: 1, ...meta } satisfies WirePageMeta })
 
-const template = (over: Record<string, unknown> = {}) => ({
+const template = (over: Partial<WireTemplate> = {}) => ({
   id: 7, scopeType: 'TEAM', scopeId: 1, name: '新人向け', description: '説明A', welcomeMessage: 'ようこそ', status: 'DRAFT', isOrderEnforced: true,
   deadlineDays: 14, reminderDaysBefore: 3, isAdminNotifiedOnComplete: false, isTimelinePostedOnComplete: true, version: 0, createdAt: '2026-12-01T00:00:00',
   steps: [
@@ -122,18 +123,18 @@ const template = (over: Record<string, unknown> = {}) => ({
     { id: 72, title: 'サイト', description: null, stepType: 'URL', referenceId: null, referenceUrl: 'https://example.com/a', deadlineOffsetDays: null, sortOrder: 1 },
   ],
   ...over,
-})
+}) satisfies WireTemplate
 const preset = {
   id: 4, name: 'スポーツ', description: 'プリセット説明', category: 'SPORTS', welcomeMessage: 'プリセット歓迎', isOrderEnforced: true, deadlineDays: 30,
   steps: [
     { title: '記事を読む', description: null, stepType: 'KNOWLEDGE_BASE', referenceUrl: null, deadlineOffsetDays: 7, sortOrder: 1 },
     { title: 'プロフィール', description: '顔写真', stepType: 'PROFILE_COMPLETION', referenceUrl: null, deadlineOffsetDays: 3, sortOrder: 0 },
   ],
-}
-const summary = (id: number, over: Record<string, unknown> = {}) => ({
+} satisfies WirePreset
+const summary = (id: number, over: Partial<WireProgressSummary> = {}) => ({
   id, user: { id: id + 100, displayName: `氏名${id}`, avatarUrl: null }, templateName: 'T', status: 'IN_PROGRESS', totalSteps: 4, completedSteps: 1,
   completionRate: 25, deadlineAt: null, startedAt: '2026-12-01T00:00:00', completedAt: null, ...over,
-})
+}) satisfies WireProgressSummary
 
 let templates: unknown[]
 let progressPage: (query: Record<string, unknown>) => Promise<unknown>
@@ -323,14 +324,14 @@ describe.each([['チーム', TeamOnboarding, '/api/v1/teams/s'], ['組織', OrgO
   })
 })
 
-const step = (stepId: number, over: Record<string, unknown> = {}) => ({
+const step = (stepId: number, over: Partial<WireStepProgress> = {}) => ({
   stepId, title: `ステップ${stepId}`, description: null, stepType: 'MANUAL', referenceId: null, referenceUrl: null, isCompleted: false,
   completedAt: null, completionType: null, deadlineAt: null, canComplete: true, isLocked: false, ...over,
-})
-const detail = (steps: unknown[], over: Record<string, unknown> = {}) => ({
+}) satisfies WireStepProgress
+const detail = (steps: WireStepProgress[], over: Partial<WireProgressDetail> = {}) => ({
   id: 5, scopeType: 'TEAM', scopeId: 1, scopeName: '青空FC', templateName: '新人向け', welcomeMessage: 'ようこそ', status: 'IN_PROGRESS',
   totalSteps: steps.length, completedSteps: 0, completionRate: 0, deadlineAt: null, startedAt: '2026-12-01T00:00:00', completedAt: null, steps, ...over,
-})
+}) satisfies WireProgressDetail
 
 describe('自分のオンボーディング', () => {
   const rows = (w: Wrapper) => w.findAll('[data-step]')

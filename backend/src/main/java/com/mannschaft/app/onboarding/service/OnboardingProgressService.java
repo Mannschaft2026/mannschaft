@@ -6,7 +6,6 @@ import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.onboarding.OnboardingCompletionType;
 import com.mannschaft.app.onboarding.OnboardingErrorCode;
-import com.mannschaft.app.onboarding.OnboardingMapper;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.OnboardingStepType;
 import com.mannschaft.app.onboarding.OnboardingTemplateStatus;
@@ -59,7 +58,6 @@ public class OnboardingProgressService {
     private final OnboardingStepCompletionRepository stepCompletionRepository;
     private final OnboardingTemplateRepository templateRepository;
     private final OnboardingTemplateStepRepository stepRepository;
-    private final OnboardingMapper mapper;
     private final DomainEventPublisher domainEventPublisher;
     /**
      * Issue #2834 / CMP-056: 付随通知は業務トランザクションの外（AFTER_COMMIT）で発火させるため、
