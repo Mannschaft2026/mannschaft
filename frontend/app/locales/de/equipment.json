@@ -13,11 +13,11 @@
       "no_data": "Zu wenige Teams in dieser Kategorie für ein Ranking.",
       "preparing": "Das Ranking wird vorbereitet. Bitte morgen wieder prüfen.",
       "opt_out_title": "Datenweitergabe stoppen",
-      "opt_out_message": "Die Gerätedaten dieses Teams werden nicht mehr in anonymen Rankings einbezogen. Änderungen gelten ab der nächsten täglichen Berechnung.",
+      "opt_out_message": "Die Inventardaten dieses Teams werden nicht mehr in anonymen Rankings einbezogen. Änderungen gelten ab der nächsten täglichen Berechnung.",
       "opt_out_confirm": "Datenweitergabe stoppen",
       "opt_out_success": "Datenweitergabe gestoppt.",
       "opt_in_title": "Datenweitergabe fortsetzen",
-      "opt_in_message": "Die Gerätedaten dieses Teams werden wieder in Rankings einbezogen. Änderungen gelten ab der nächsten täglichen Berechnung.",
+      "opt_in_message": "Die Inventardaten dieses Teams werden wieder in Rankings einbezogen. Änderungen gelten ab der nächsten täglichen Berechnung.",
       "opt_in_confirm": "Datenweitergabe fortsetzen",
       "opt_in_success": "Datenweitergabe fortgesetzt.",
       "opt_out_error": "Einstellungen konnten nicht aktualisiert werden."

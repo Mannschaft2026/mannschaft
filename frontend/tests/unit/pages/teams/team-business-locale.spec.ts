@@ -220,7 +220,7 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
       expect(header.wrapper.text()).toContain(expected)
       expect(header.wrapper.find('h3').text()).toBe(String(((messages[locale].equipment as Tree).trending as Tree).title))
     }
-    // 初回の集計前は日時が無いので、更新時刻の行を出さない
+    // 機能が無効・テンプレート未設定のときは日時が無いので、更新時刻の行を出さない
     expect((await render(EquipmentTrendingHeader, locale, { totalTeams: 0, optOut: false, calculatedAt: null })).wrapper.findAll('p')).toHaveLength(1)
   })
 
@@ -368,6 +368,15 @@ it('日本語の文言は直書きだったときのまま', () => {
     'service_record.title': 'サービス履歴', 'service_record.form.date': '施術日', 'gamification.title': 'ポイント・バッジ',
     'equipment.title': '備品管理', 'equipment.status.RETIRED': '廃棄', 'performance.records': '{count}件のデータ',
     'skill.title': 'スキル・資格', 'skill.status.ACTIVE': '有効', 'skill.status.PENDING_REVIEW': '確認待ち', 'skill.status.NONE': '未登録',
+    // 入れ替わっても描画の検査では気づけない、近い意味の組
+    'ticket.tab_products': '商品', 'ticket.tab_books': '発行済み', 'ticket.form.total': '枚数', 'ticket.form.validity_days': '有効日数', 'ticket.form.tax_rate': '税率',
+    'ticket.status.PENDING': '決済待ち', 'ticket.status.ACTIVE': '利用可能', 'ticket.status.EXPIRED': '期限切れ', 'ticket.status.EXHAUSTED': '使い切り', 'ticket.status.CANCELLED': 'キャンセル',
+    'service_record.confirmed': '確定', 'service_record.draft': '下書き', 'gamification.total_points': '累計ポイント', 'gamification.monthly_points': '今月のポイント',
+    'gamification.period.WEEKLY': '週間', 'gamification.period.MONTHLY': '月間', 'gamification.period.YEARLY': '年間',
+    'equipment.status.AVAILABLE': '利用可能', 'equipment.status.ASSIGNED': '貸出中', 'equipment.status.MAINTENANCE': 'メンテナンス',
+    'equipment.type.REUSABLE': '再利用可能', 'equipment.type.CONSUMABLE': '消耗品', 'equipment.updated_hours_ago': '{count}時間前更新', 'equipment.updated_days_ago': '{count}日前更新',
+    'performance.team_average': 'チーム平均', 'performance.best': '最高記録', 'skill.status.EXPIRED': '期限切れ', 'skill.category_form.active': '有効', 'skill.category_form.inactive': '無効',
+    'skill.list.acquired': '取得: {date}', 'skill.list.expires': '有効期限: {date}', 'skill.form.acquired_on': '取得日', 'skill.form.expires_at': '有効期限',
   }
   for (const [key, value] of Object.entries(expected)) expect(text('ja', key), key).toBe(value)
 })

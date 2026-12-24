@@ -38,7 +38,7 @@
       "created": "서비스 기록을 등록했습니다",
       "create_failed": "서비스 기록을 등록하지 못했습니다",
       "confirmed": "확정",
-      "draft": "임시 저장",
+      "draft": "초안",
       "empty": "서비스 기록이 없습니다",
       "form": {
         "title": "서비스 기록 추가",
