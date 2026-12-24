@@ -49,7 +49,17 @@ function install() {
 async function mountPanel() {
   const wrapper = await mountSuspended(ModuleSettingsPanel, {
     props: { scopeType: 'team', scopeId: 'team-a' },
-    global: { stubs: { FeatureDisplaySettingsPanel: true, ModuleSettingsGuideModal: true, LoadingBounce: true } },
+    global: {
+      stubs: {
+        FeatureDisplaySettingsPanel: true,
+        ModuleSettingsGuideModal: true,
+        LoadingBounce: true,
+        DashboardErrorState: {
+          emits: ['retry'],
+          template: `<button data-testid="catalog-retry" @click="$emit('retry')">retry</button>`,
+        },
+      },
+    },
   })
   await flushPromises()
   return wrapper
@@ -107,6 +117,58 @@ describe('ModuleSettingsPanel の閉鎖中の文言（S10）', () => {
     expect(useFeatureFlagStore().closureState).toBe('closed')
     expect(boundary.api.mock.calls.length).toBeGreaterThan(before + 1)
     expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+  })
+
+  const gets = () => boundary.api.mock.calls.filter(([, o]) => (o as FakeRequest | undefined)?.method !== 'PATCH')
+  const catalog = (name: string) => ({
+    data: { planLimit: 10, enabledCount: 0, hasPaidPlan: false, modules: [{ moduleId: 9, name, isEnabled: false, requiresPaidPlan: true, levelAvailable: true }] },
+  })
+
+  it('開閉の変化後の再取得に失敗したら古い一覧を捨て、再試行できる（検分 P2）', async () => {
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('paid')
+    server.view = 'CLOSED'
+    boundary.api.mockRejectedValueOnce(new Error('offline'))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'ToggleSwitch' })).toHaveLength(0)
+    expect(wrapper.text()).not.toContain('module_settings.badge.paid_plan')
+    expect(wrapper.text()).not.toContain('module_settings.empty')
+
+    await wrapper.get('[data-testid="catalog-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAllComponents({ name: 'ToggleSwitch' })).toHaveLength(2)
+    expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+  })
+
+  it.each(['open', 'unknown'] as const)(
+    '初回の取得中（開始時 %s）に閉鎖へ変わったら、古い OPEN の応答を使わない（検分 P2）', async (started) => {
+      let finishOld!: () => void
+      boundary.api.mockImplementationOnce((_url: string, options?: FakeRequest) => new Promise((resolve) => {
+        finishOld = () => resolve(respond('OPEN', options, catalog('open-only')))
+      }))
+      useFeatureFlagStore().closureState = started
+      const wrapper = await mountPanel()
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      finishOld()
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('open-only')
+      expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+      expect(gets()).toHaveLength(2)
+    })
+
+  it('FEATURE_GATE_001 の後の再取得は 1 回だけ（検分 P3）', async () => {
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountPanel()
+    server.view = 'CLOSED'
+    server.toggleError = 'FEATURE_GATE_001'
+    wrapper.findAllComponents({ name: 'ToggleSwitch' })[1]!.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(gets()).toHaveLength(2)
   })
 
   it('応答の表示版と公開フラグが食い違ったら強制で取り直し、応答の表示版に従う', async () => {

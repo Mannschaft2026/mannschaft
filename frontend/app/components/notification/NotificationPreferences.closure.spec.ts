@@ -50,7 +50,11 @@ async function mountPrefs() {
       stubs: {
         SectionCard: { template: '<section><slot /></section>' },
         LoadingBounce: true, ToggleSwitch: true, Checkbox: true, Tag: true,
-        Button: { props: ['label'], emits: ['click'], template: '<button data-testid="btn" @click="$emit(\'click\')">{{ label }}</button>' },
+        DashboardErrorState: {
+          emits: ['retry'],
+          template: `<button data-testid="types-retry" @click="$emit('retry')">retry</button>`,
+        },
+        Button: { props: ['label', 'disabled'], emits: ['click'], template: '<button data-testid="btn" :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>' },
       },
     },
   })
@@ -89,6 +93,30 @@ describe('NotificationPreferences の表示版（S11）', () => {
     expect(boundary.error).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('RESERVATION')
     expect(useFeatureFlagStore().closureState).toBe('open')
+  })
+
+  it('409 の後の再取得に失敗したら保存を止め、再試行で取り直せる（検分 P2）', async () => {
+    const wrapper = await mountPrefs()
+    server.view = 'OPEN'
+    const original = boundary.api.getMockImplementation()!
+    boundary.api.mockImplementation(async (url: string, options?: FakeRequest) => {
+      if (url === '/api/v1/notification-type-preferences' && options?.method !== 'PUT') throw new Error('offline')
+      return original(url, options)
+    })
+    await clickSave(wrapper)
+    const saveButton = () => wrapper.findAll('[data-testid="btn"]').at(-1)!
+    expect(saveButton().attributes('disabled')).toBeDefined()
+    await clickSave(wrapper)
+    expect(puts()).toHaveLength(1)
+
+    boundary.api.mockImplementation(original)
+    await wrapper.get('[data-testid="types-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="types-retry"]').exists()).toBe(false)
+    expect(saveButton().attributes('disabled')).toBeUndefined()
+    await clickSave(wrapper)
+    expect((puts()[1]![1] as FakeRequest).headers).toEqual({ 'X-Extended-Scope-View': 'OPEN' })
+    expect(server.saved).toBe(1)
   })
 
   it.each([[400, 'FEATURE_GATE_003'], [403, 'FEATURE_GATE_001']] as const)('%i %s でも取り直す', async (status, code) => {

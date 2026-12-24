@@ -54,12 +54,17 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     if (inFlight) return inFlight
 
     inFlight = (async () => {
+      const refreshesAtStart = closureRefreshCount
       const { getPublicFlags } = useFeatureFlagsApi()
       const publicFlags = await getPublicFlags()
+      const refreshedMeanwhile = refreshesAtStart !== closureRefreshCount
+      const refreshedClosureFlag = flags.value[EXTENDED_SCOPE_FLAG_KEY] ?? false
       flags.value = {
         ...flags.value,
         ...Object.fromEntries(publicFlags.map((f) => [f.flagKey, f.enabled])),
       }
+      // 取得中に閉鎖状態を取り直していたら、古いかもしれないこの応答の閉鎖キーは使わない。
+      if (refreshedMeanwhile) flags.value[EXTENDED_SCOPE_FLAG_KEY] = refreshedClosureFlag
       loaded.value = true
       publicLoaded.value = true
     })()
@@ -84,6 +89,14 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
   let closureRefreshInFlight: Promise<void> | null = null
   /** 取得の通し番号。後から始めた取得があれば、先の応答は書き込まない。 */
   let closureSequence = 0
+  /** 強制再取得の回数。先に始まった公開フラグ取得が閉鎖キーを古い値に戻さないために使う。 */
+  let closureRefreshCount = 0
+
+  /** 認証側の公開フラグ（`useExtendedScope` が読む）の閉鎖キーを、取り直した閉鎖状態に合わせる。 */
+  function applyRefreshedClosureFlag(open: boolean): void {
+    closureRefreshCount++
+    flags.value = { ...flags.value, [EXTENDED_SCOPE_FLAG_KEY]: open }
+  }
 
   async function fetchClosureState(): Promise<void> {
     const sequence = ++closureSequence
@@ -124,8 +137,10 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     closureRefreshInFlight = (async () => {
       try {
         await fetchClosureState()
+        applyRefreshedClosureFlag(closureState.value === 'open')
       } catch (error) {
         closureState.value = 'unknown'
+        applyRefreshedClosureFlag(false)
         throw error
       }
     })()

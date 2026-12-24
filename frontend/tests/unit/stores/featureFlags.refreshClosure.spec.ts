@@ -6,8 +6,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 
-const { getAnonymousFlags } = vi.hoisted(() => ({ getAnonymousFlags: vi.fn() }))
-mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags, getPublicFlags: vi.fn() }))
+const { getAnonymousFlags, getPublicFlags } = vi.hoisted(() => ({ getAnonymousFlags: vi.fn(), getPublicFlags: vi.fn() }))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags, getPublicFlags }))
 
 const flag = (enabled: boolean) => [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled }]
 
@@ -15,6 +15,40 @@ describe('featureFlags.refreshClosureState', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     getAnonymousFlags.mockReset()
+    getPublicFlags.mockReset()
+  })
+
+  const KEY = 'FEATURE_EXTENDED_SCOPE_ENABLED'
+
+  it.each([true, false])('認証側の公開フラグ（useExtendedScope が読む）も %s に追従する', async (enabled) => {
+    getPublicFlags.mockResolvedValue(flag(!enabled))
+    getAnonymousFlags.mockResolvedValue(flag(enabled))
+    const store = useFeatureFlagStore()
+    await store.loadPublicFlags()
+    await store.refreshClosureState()
+    expect(store.isEnabled(KEY)).toBe(enabled)
+  })
+
+  it('再取得に失敗したら認証側の公開フラグも閉鎖側にする', async () => {
+    getPublicFlags.mockResolvedValue(flag(true))
+    getAnonymousFlags.mockRejectedValue(new Error('offline'))
+    const store = useFeatureFlagStore()
+    await store.loadPublicFlags()
+    await expect(store.refreshClosureState()).rejects.toThrow('offline')
+    expect(store.isEnabled(KEY)).toBe(false)
+  })
+
+  it('再取得より前に始まった公開フラグの取得は、開閉を古い値に戻さない', async () => {
+    let finishOld!: (v: ReturnType<typeof flag>) => void
+    getPublicFlags.mockImplementation(() => new Promise((resolve) => { finishOld = resolve }))
+    getAnonymousFlags.mockResolvedValue(flag(false))
+    const store = useFeatureFlagStore()
+    const old = store.loadPublicFlags()
+    await store.refreshClosureState()
+    finishOld([...flag(true), { flagKey: 'OTHER', enabled: true }])
+    await old
+    expect(store.isEnabled(KEY)).toBe(false)
+    expect(store.isEnabled('OTHER')).toBe(true)
   })
 
   it('取得済みでも取り直して開閉を更新する', async () => {

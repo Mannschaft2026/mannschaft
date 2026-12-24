@@ -27,6 +27,8 @@ const typePrefs = ref<NotificationTypePreference[]>([])
 /** 表示中の種別一覧を取得したときの表示版。保存に添える。 */
 const typeView = ref<ExtendedScopeView | null>(null)
 let typeRequestId = 0
+/** 種別一覧の取得に失敗したか。成功するまで保存を止める。 */
+const typeLoadFailed = ref(false)
 const priorityAutoDelivery = ref(true)
 const loading = ref(false)
 const saving = ref(false)
@@ -34,11 +36,30 @@ const saving = ref(false)
 /** 種別一覧と表示版を一緒に差し替える。後から始めた取得があれば、この応答は捨てる。 */
 async function loadTypePreferences() {
   const requestId = ++typeRequestId
-  const res = await getTypePreferencesWithView()
-  if (requestId !== typeRequestId) return
-  typePrefs.value = res.data
-  typeView.value = res.view
-  void syncClosure(res.view)
+  try {
+    const res = await getTypePreferencesWithView()
+    if (requestId !== typeRequestId) return
+    typePrefs.value = res.data
+    typeView.value = res.view
+    typeLoadFailed.value = false
+    void syncClosure(res.view)
+  } catch (error) {
+    // 古い一覧と表示版は残さない。
+    if (requestId === typeRequestId) {
+      typePrefs.value = []
+      typeView.value = null
+      typeLoadFailed.value = true
+    }
+    throw error
+  }
+}
+
+async function retryTypePreferences() {
+  try {
+    await loadTypePreferences()
+  } catch {
+    showError(t('settings.notification.load_error'))
+  }
 }
 
 async function load() {
@@ -121,6 +142,7 @@ function buildEntry(tp: NotificationTypePreference): NotificationTypePreferenceU
 }
 
 async function saveTypePreferences() {
+  if (typeLoadFailed.value) return
   saving.value = true
   try {
     await updateTypePreferencesWithView(
@@ -136,13 +158,7 @@ async function saveTypePreferences() {
     }
     await refreshClosure()
     showWarn(t('extended_scope.reloaded'))
-    try {
-      await loadTypePreferences()
-    } catch {
-      // 古い一覧と表示版は残さない。
-      typePrefs.value = []
-      showError(t('settings.notification.load_error'))
-    }
+    await retryTypePreferences()
   } finally {
     saving.value = false
   }
@@ -225,6 +241,11 @@ onMounted(() => load())
       <p class="mb-4 text-sm text-surface-500">
         {{ $t('settings.notification.type_section_desc') }}
       </p>
+      <DashboardErrorState
+        v-if="typeLoadFailed"
+        :message="t('settings.notification.load_error')"
+        @retry="retryTypePreferences"
+      />
       <div class="space-y-2">
         <div
           v-for="tp in typePrefs"
@@ -298,6 +319,7 @@ onMounted(() => load())
         :label="$t('settings.notification.save_button')"
         icon="pi pi-check"
         :loading="saving"
+        :disabled="typeLoadFailed"
         @click="saveTypePreferences"
       />
     </div>
