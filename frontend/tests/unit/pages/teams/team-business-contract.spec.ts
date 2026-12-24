@@ -253,10 +253,10 @@ describe('パフォーマンス', () => {
     expect(wrapper.text()).toContain('4件のデータ')
   })
 
-  it('記録が無く teamBest が null なら「—」を出す', async () => {
+  it('記録が無い指標は、平均も最高記録も 0 ではなく「—」を出す', async () => {
     routes['GET /teams/s/performance/stats'] = { data: { ...teamStatsWire, metrics: [{ ...metricWire, teamTotal: 0, teamAvg: 0, teamBest: null, recordCount: 0, ranking: [] }] } }
     const wrapper = await open(PerformancePage)
-    expect(values(wrapper)).toEqual(['0.0', '—'])
+    expect(values(wrapper)).toEqual(['—', '—'])
     expect(wrapper.text()).toContain('0件のデータ')
   })
 

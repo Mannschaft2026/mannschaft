@@ -110,6 +110,8 @@ class EquipmentTrendingOptOutContractIT extends AbstractMySqlIntegrationTest {
         String body = call(fx.admin, get(TRENDING, fx.teamA), 200);
         assertThat((List<String>) JsonPath.read(body, "$.data.ranking[*].itemName")).containsExactly("ビブス");
         assertThat((Object) JsonPath.read(body, "$.data.calculatedAt")).isNotNull();
+        // 全カテゴリ横断の行が DB で持つ番兵値 __ALL__ は、画面に出る API の応答へ漏らさない
+        assertThat((Object) JsonPath.read(body, "$.data.ranking[0].category")).isNull();
     }
 
     @Test

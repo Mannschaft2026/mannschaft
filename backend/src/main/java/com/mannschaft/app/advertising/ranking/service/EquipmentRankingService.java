@@ -77,7 +77,7 @@ public class EquipmentRankingService {
         }
 
         // ランキングデータ取得
-        String cacheCategory = category != null ? category : "__ALL__";
+        String cacheCategory = category != null ? category : EquipmentRankingEntity.ALL_CATEGORIES;
         List<EquipmentRankingEntity> rankings = rankingRepository
                 .findByTeamTemplateAndCategoryOrderByRankAsc(template, cacheCategory);
 

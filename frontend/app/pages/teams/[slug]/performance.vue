@@ -60,7 +60,7 @@ onGateOk(() => load())
       >
         <div class="flex items-end gap-4">
           <div>
-            <p class="text-2xl font-bold text-primary" data-testid="team-avg">{{ metric.teamAvg.toFixed(1) }}</p>
+            <p class="text-2xl font-bold text-primary" data-testid="team-avg">{{ metric.recordCount > 0 ? metric.teamAvg.toFixed(1) : '—' }}</p>
             <p class="text-xs text-surface-400">
               {{ metric.unit ? $t('teamBusiness.performance.team_average_unit', { unit: metric.unit }) : $t('teamBusiness.performance.team_average') }}
             </p>
