@@ -64,10 +64,6 @@ public class BillingCheckoutController {
     private final ObjectMapper objectMapper;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BillingCheckoutApprovedFlow approvedFlow;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier stripeEnvironment;
-    @org.springframework.beans.factory.annotation.Value("${mannschaft.billing.approved-checkout-test-enabled:false}")
-    private boolean approvedCheckoutTestEnabled;
 
     /**
      * 見積り（quote）を発行する。有効期間は 10 分で、Checkout 直前に再照合される。
@@ -105,11 +101,12 @@ public class BillingCheckoutController {
                     @RequestHeader("Idempotency-Key") String idempotencyKey,
                     HttpServletRequest httpRequest) {
         var actor = PaymentApprovalActor.require(httpRequest);
-        checkoutApprovals.requireConfirmed(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId());
-        if (!approvedCheckoutTestEnabled || approvedFlow == null || stripeEnvironment == null
-                || !"test".equals(stripeEnvironment.environmentId())) {
+        if (!checkoutApprovals.approvedCheckoutTestEnabled() || approvedFlow == null) {
+            checkoutApprovals.requireConfirmed(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId());
             throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
         }
+        // 新規は税率固定 binding を consume、既存試行は所有者・session・approval を耐久正本で照合する。
+        // 消費済みの承認へ requireVerified を重ねると同一試行の再送を阻害する。
         var result = approvedFlow.create(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }

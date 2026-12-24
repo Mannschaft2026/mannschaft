@@ -54,7 +54,7 @@ public class BillingCheckoutApprovalController {
     public ApiResponse<BillingCheckoutApprovalService.Prepared> prepare(@Valid @RequestBody PrepareRequest body,
                                                                           HttpServletRequest request) {
         var actor = actor(request);
-        return ApiResponse.of(service.prepare(actor.userId(), actor.sessionHash(), body.quoteId()));
+        return ApiResponse.of(service.prepareForCurrentGate(actor.userId(), actor.sessionHash(), body.quoteId()));
     }
 
     @PostMapping("/passkey/begin")
@@ -62,14 +62,14 @@ public class BillingCheckoutApprovalController {
     public ApiResponse<WebAuthnReauthenticateBeginResponse> begin(@Valid @RequestBody ApprovalRequest body,
                                                                   HttpServletRequest request) {
         var actor = actor(request);
-        return approvals.beginPasskey(body.transactionId(), service.resolve(actor.userId(), actor.sessionHash(), body.quoteId()).binding());
+        return approvals.beginPasskey(body.transactionId(), service.resolveForCurrentGate(actor.userId(), actor.sessionHash(), body.quoteId()).binding());
     }
 
     @PostMapping("/passkey/complete")
     @Operation(operationId = "completeBillingCheckoutApprovalPasskey")
     public ApiResponse<String> complete(@Valid @RequestBody PasskeyRequest body, HttpServletRequest request) {
         var actor = actor(request);
-        approvals.completePasskey(body.transactionId(), service.resolve(actor.userId(), actor.sessionHash(), body.quoteId()).binding(), body.assertion());
+        approvals.completePasskey(body.transactionId(), service.resolveForCurrentGate(actor.userId(), actor.sessionHash(), body.quoteId()).binding(), body.assertion());
         return ApiResponse.of("OK");
     }
 
@@ -77,14 +77,14 @@ public class BillingCheckoutApprovalController {
     @Operation(operationId = "sendBillingCheckoutApprovalEmailCode")
     public ApiResponse<MfaEmailSendResponse> send(@Valid @RequestBody ApprovalRequest body, HttpServletRequest request) {
         var actor = actor(request);
-        return ApiResponse.of(approvals.sendEmail(body.transactionId(), service.resolve(actor.userId(), actor.sessionHash(), body.quoteId()).binding()));
+        return ApiResponse.of(approvals.sendEmail(body.transactionId(), service.resolveForCurrentGate(actor.userId(), actor.sessionHash(), body.quoteId()).binding()));
     }
 
     @PostMapping("/email/verify")
     @Operation(operationId = "verifyBillingCheckoutApprovalEmailCode")
     public ApiResponse<String> verify(@Valid @RequestBody EmailRequest body, HttpServletRequest request) {
         var actor = actor(request);
-        approvals.verifyEmail(body.transactionId(), service.resolve(actor.userId(), actor.sessionHash(), body.quoteId()).binding(), body.code());
+        approvals.verifyEmail(body.transactionId(), service.resolveForCurrentGate(actor.userId(), actor.sessionHash(), body.quoteId()).binding(), body.code());
         return ApiResponse.of("OK");
     }
 }

@@ -27,6 +27,23 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class BillingCheckoutApprovalService {
+    @org.springframework.beans.factory.annotation.Value("${mannschaft.billing.approved-checkout-test-enabled:false}")
+    private boolean approvedCheckoutTestEnabled;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier stripeEnvironment;
+
+    boolean approvedCheckoutTestEnabled() {
+        return approvedCheckoutTestEnabled && stripeEnvironment != null && "test".equals(stripeEnvironment.environmentId());
+    }
+
+    Prepared prepareForCurrentGate(long userId, String session, UUID quoteId) {
+        return approvedCheckoutTestEnabled() ? prepareForApprovedCheckout(userId, session, quoteId) : prepare(userId, session, quoteId);
+    }
+
+    Resolved resolveForCurrentGate(long userId, String session, UUID quoteId) {
+        return resolve(userId, session, quoteId, approvedCheckoutTestEnabled());
+    }
+
     private final BillingQuoteRepository quotes;
     private final BillingCheckoutAccessGuard guard;
     private final BillingCheckoutCustomerRepository customers;
@@ -87,7 +104,7 @@ public class BillingCheckoutApprovalService {
         if (approvalId == null) {
             throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
         }
-        approvals.requireVerified(approvalId, resolve(userId, session, quoteId).binding());
+        approvals.requireVerified(approvalId, resolveForCurrentGate(userId, session, quoteId).binding());
     }
 
     Resolved resolve(long userId, String session, UUID quoteId) {
