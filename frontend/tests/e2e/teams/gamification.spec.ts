@@ -221,6 +221,7 @@ test.describe('F04.7: ゲーミフィケーション - ランキング表示', (
     await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
       timeout: 10_000,
     })
+    await page.getByRole('tab', { name: 'ランキング' }).click()
     // ランキング1位のユーザー名が表示される
     await expect(page.getByText('田中太郎')).toBeVisible({ timeout: 10_000 })
   })
@@ -231,34 +232,19 @@ test.describe('F04.7: ゲーミフィケーション - ランキング表示', (
     await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
       timeout: 10_000,
     })
-    // 月次ランキングの期間ラベルが表示される
-    await expect(page.getByText('月次').first()).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('tab', { name: 'ランキング' }).click()
+    // 期間は月間が選ばれている
+    await expect(page.getByRole('button', { name: '月間' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 })
   })
 
   test('GM-008: ランキング期間の切り替えができる', async ({ page }) => {
-    // 週次ランキングのモック
-    await page.route(`**/api/v1/teams/${TEAM_ID}/gamification/rankings?periodType=WEEKLY**`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_RANKINGS }),
-      })
-    })
     await page.goto(`/teams/${TEAM_ID}/gamification`)
     await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-      timeout: 10_000,
-    })
-    // 週次ボタンが存在する場合クリック
-    const weeklyBtn = page.getByRole('button', { name: '週次' }).or(page.getByText('週次'))
-    const weeklyBtnCount = await weeklyBtn.count()
-    if (weeklyBtnCount > 0) {
-      await weeklyBtn.first().click()
-      // ページが壊れていない
-      await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-        timeout: 5_000,
-      })
-    }
+    await page.getByRole('tab', { name: 'ランキング' }).click()
+    const weekly = page.waitForRequest(r => r.url().includes('/gamification/rankings') && r.url().includes('periodType=WEEKLY'))
+    await page.getByRole('button', { name: '週間' }).click()
+    await weekly
+    await expect(page.getByText('田中太郎')).toBeVisible({ timeout: 10_000 })
   })
 
   test('GM-009: 自分のランキング順位が表示される', async ({ page }) => {

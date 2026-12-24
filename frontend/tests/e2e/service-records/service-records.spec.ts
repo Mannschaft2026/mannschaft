@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 import { serviceRecordWire } from '../../unit/pages/teams/teamBusinessWire'
@@ -40,6 +41,9 @@ async function mockServiceRecordApis(page: Page): Promise<void> {
       body: JSON.stringify({ data: [] }),
     })
   })
+
+  // 機能の閉鎖を開にする（受け皿の空配列のままだと閉鎖中の扱いになる）
+  await mockExtendedScopeOpen(page)
 
   // チーム情報と権限
   await mockTeam(page)
@@ -106,18 +110,9 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   })
 
   test('SVC-003: 新規サービス記録を作成できる（POST）', async ({ page }) => {
+    await mockServiceRecordApis(page)
 
-    await mockTeam(page)
-    // キャッチオール
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/service-records`, async (route) => {
+    await page.route(`**/api/v1/teams/${TEAM_ID}/service-records**`, async (route) => {
       if (route.request().method() === 'POST') {
         await route.fulfill({
           status: 201,
@@ -141,34 +136,12 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
     // 「記録を追加」ボタンをクリック
     await page.getByRole('button', { name: '記録を追加' }).click()
 
-    // ボタンのクリックでPOSTが呼び出されることを確認（直接トリガーでなく、ボタン存在確認も含む）
-    // ページ表示の確認
-    await expect(page.getByRole('heading', { name: 'サービス履歴' })).toBeVisible({
-      timeout: 10_000,
-    })
+    // 対象者を選ぶ欄を持つ登録ダイアログが開く
+    await expect(page.getByRole('dialog').getByText('対象者')).toBeVisible({ timeout: 10_000 })
   })
 
   test('SVC-004: サービス記録を編集できる（PUT）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/service-records`, async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_RECORDS_LIST),
-        })
-      } else {
-        await route.continue()
-      }
-    })
+    await mockServiceRecordApis(page)
 
     await page.route(`**/api/v1/teams/${TEAM_ID}/service-records/${RECORD_ID}`, async (route) => {
       if (route.request().method() === 'PUT') {
@@ -190,26 +163,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   })
 
   test('SVC-005: サービス記録を削除できる（DELETE）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/service-records`, async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_RECORDS_LIST),
-        })
-      } else {
-        await route.continue()
-      }
-    })
+    await mockServiceRecordApis(page)
 
     await page.route(`**/api/v1/teams/${TEAM_ID}/service-records/${RECORD_ID}`, async (route) => {
       if (route.request().method() === 'DELETE') {
