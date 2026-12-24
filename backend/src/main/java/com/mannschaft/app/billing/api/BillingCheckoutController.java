@@ -62,6 +62,12 @@ public class BillingCheckoutController {
     private final BillingCheckoutApprovalService checkoutApprovals;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingCheckoutApprovedFlow approvedFlow;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier stripeEnvironment;
+    @org.springframework.beans.factory.annotation.Value("${mannschaft.billing.approved-checkout-test-enabled:false}")
+    private boolean approvedCheckoutTestEnabled;
 
     /**
      * 見積り（quote）を発行する。有効期間は 10 分で、Checkout 直前に再照合される。
@@ -100,8 +106,12 @@ public class BillingCheckoutController {
                     HttpServletRequest httpRequest) {
         var actor = PaymentApprovalActor.require(httpRequest);
         checkoutApprovals.requireConfirmed(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId());
-        // 旧方式の保存済みURLも対象。請求条件の照合後にだけ起票できる方式へ切り替える。
-        throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
+        if (!approvedCheckoutTestEnabled || approvedFlow == null || stripeEnvironment == null
+                || !"test".equals(stripeEnvironment.environmentId())) {
+            throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
+        }
+        var result = approvedFlow.create(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId(), idempotencyKey);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
 
     /**

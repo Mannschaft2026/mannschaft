@@ -73,6 +73,9 @@ class BillingCheckoutControllerAuthorizationTest {
     private BillingQuoteService quoteService;
     @MockitoBean
     private BillingCheckoutApprovalService checkoutApprovals;
+    @MockitoBean private BillingCheckoutApprovedFlow approvedFlow;
+    @MockitoBean private com.mannschaft.app.payment.stripe.StripeEnvironmentIdentifier stripeEnvironment;
+    @Autowired private BillingCheckoutController controller;
     /**
      * BC-23 根治で入口が耐久冪等性を通るようになったため、slice へ mock を供給する。
      * 本クラスが測るのは<b>認可</b>であり、冪等性は素通り（ACQUIRED）に固定して影響を与えない
@@ -188,6 +191,7 @@ class BillingCheckoutControllerAuthorizationTest {
     @DisplayName("Checkout 作成: 現セッションの承認を検証し、未照合の起票を停止する")
     void createCheckoutSession_現セッションの承認を照合する() throws Exception {
         authenticate("100", "ROLE_USER");
+        org.mockito.Mockito.when(stripeEnvironment.environmentId()).thenReturn("test");
 
         mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
                         .header("Idempotency-Key", "checkout-ok")
@@ -212,6 +216,35 @@ class BillingCheckoutControllerAuthorizationTest {
                 .andExpect(status().isBadRequest());
 
         verify(checkoutApprovals, never()).requireConfirmed(anyLong(), anyString(), any(), any());
+    }
+
+    @Test
+    void test環境かつ明示許可の本人確認済み購入は正規入口から起票する() throws Exception {
+        authenticate("100", "ROLE_USER");
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "approvedCheckoutTestEnabled", true);
+        org.mockito.Mockito.when(stripeEnvironment.environmentId()).thenReturn("test");
+        org.mockito.Mockito.when(approvedFlow.create(eq(100L), eq(SessionHashUtil.hash(TOKEN_ID)), eq(QUOTE_ID), eq(APPROVAL_ID), eq(APPROVAL_ID.toString())))
+                .thenReturn(new BillingCheckoutApplicationService.CheckoutSessionResponse("https://checkout.stripe.com/c/pay/test", Instant.parse("2028-02-10T03:10:00Z")));
+        try {
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                    .header("Idempotency-Key", APPROVAL_ID.toString()).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isCreated());
+            org.mockito.Mockito.verify(approvedFlow).create(eq(100L), eq(SessionHashUtil.hash(TOKEN_ID)), eq(QUOTE_ID), eq(APPROVAL_ID), eq(APPROVAL_ID.toString()));
+        } finally { org.springframework.test.util.ReflectionTestUtils.setField(controller, "approvedCheckoutTestEnabled", false); }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"live", "unknown"})
+    void 明示許可でもtest以外は起票しない(String environment) throws Exception {
+        authenticate("100", "ROLE_USER");
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "approvedCheckoutTestEnabled", true);
+        org.mockito.Mockito.when(stripeEnvironment.environmentId()).thenReturn(environment);
+        try {
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                    .header("Idempotency-Key", "live-denied").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isBadGateway());
+            org.mockito.Mockito.verifyNoInteractions(approvedFlow);
+        } finally { org.springframework.test.util.ReflectionTestUtils.setField(controller, "approvedCheckoutTestEnabled", false); }
     }
 
     private BillingQuoteResponse quoteResponse() {
