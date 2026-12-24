@@ -175,9 +175,10 @@ describe.each(['team', 'organization'] as const)('AC-1128-35 承認失敗の理�
 })
 
 describe('AC-1128-35・39 一覧の取り直しが失敗したときは「更新した」と言わない（6 言語）', () => {
-  const REFRESHED: Record<string, string> = { ja: '更新しました', en: 'refreshed', zh: '刷新', ko: '새로 고쳤', es: 'actualizó', de: 'aktualisiert' }
+  const REFRESHED = { ja: '更新しました', en: 'refreshed', zh: '刷新', ko: '새로 고쳤', es: 'actualizó', de: 'aktualisiert' } as const
 
-  for (const [locale, claim] of Object.entries(REFRESHED)) {
+  for (const locale of Object.keys(REFRESHED) as Array<keyof typeof REFRESHED>) {
+    const claim = REFRESHED[locale]
     for (const [status, code] of [[403, 'TEAM_004'], [409, 'MEMBERSHIP_ACTIVE_EXISTS']] as const) {
       it(`${locale}: ${code} の理由に一覧の更新成功を含めない`, async () => {
         const wrapper = mount(SupporterManagementPanel, {

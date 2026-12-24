@@ -4,8 +4,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { computed, onMounted, ref, type Ref } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import InviteTokenList from './InviteTokenList.vue'
+import de from '~/locales/de/common.json'
 import en from '~/locales/en/common.json'
+import es from '~/locales/es/common.json'
 import ja from '~/locales/ja/common.json'
+import ko from '~/locales/ko/common.json'
+import zh from '~/locales/zh/common.json'
 
 /**
  * CMP-261010-1128 AC-1128-38（FE 試練）: 招待発行 UI の SUPPORTER の選択肢。
@@ -14,8 +18,8 @@ import ja from '~/locales/ja/common.json'
  * - 閉鎖中に SUPPORTER を選んだ状態の値（roleId 5）が残っていても、作成の要求に SUPPORTER を載せない（既定の MEMBER に戻す）。
  * マウント流儀は InviteTokenList.membersOnly.spec.ts に合わせる。
  */
-const messages = { ja, en }
-const t = createI18n({ legacy: false, locale: 'en', messages: structuredClone({ ja, en }) }).global.t
+const messages = { ja, en, zh, ko, es, de }
+const t = createI18n({ legacy: false, locale: 'en', messages: structuredClone({ ja, en, zh, ko, es, de }) }).global.t
 // gateOpen は ref にして、途中の閉鎖（開放→閉鎖）が useExtendedScopeOpen の computed を通って部品に伝わるようにする
 const mocks = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn(), confirmRequire: vi.fn(), gateOpen: null as unknown as Ref<boolean> }))
 mocks.gateOpen = ref(false)
