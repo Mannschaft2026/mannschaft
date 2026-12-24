@@ -206,7 +206,7 @@ async function requestSupportAccess(feedback: FeedbackResponse) {
       <Column field="title" :header="t('feedback.title.label')">
         <template #body="{ data }">
           <div>
-            <p class="font-medium text-surface-800 dark:text-surface-100">{{ data.title || '（タイトルなし）' }}</p>
+            <p class="font-medium text-surface-800 dark:text-surface-100">{{ data.title || $t('admin_system.feedbacks.untitled') }}</p>
             <p class="mt-0.5 line-clamp-2 text-xs text-surface-500">{{ data.body }}</p>
           </div>
         </template>
@@ -297,7 +297,7 @@ async function requestSupportAccess(feedback: FeedbackResponse) {
         <!-- 元のフィードバック内容（参考表示） -->
         <div class="rounded-lg bg-surface-100 p-3 dark:bg-surface-700">
           <p class="text-sm font-medium text-surface-700 dark:text-surface-200">
-            {{ respondTarget.title || '（タイトルなし）' }}
+            {{ respondTarget.title || $t('admin_system.feedbacks.untitled') }}
           </p>
           <p class="mt-1 text-sm text-surface-500">{{ respondTarget.body }}</p>
         </div>

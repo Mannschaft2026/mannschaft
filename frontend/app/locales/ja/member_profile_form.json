@@ -1,0 +1,28 @@
+{
+  "memberProfileForm": {
+    "updated": "メンバーを更新しました",
+    "created": "メンバーを追加しました",
+    "name": "名前",
+    "number": "背番号・番号",
+    "number_placeholder": "例: 10",
+    "position": "役職・ポジション",
+    "position_placeholder": "例: FW",
+    "bio": "自己紹介",
+    "bulk_placeholder": "田中太郎,10\n鈴木花子,11",
+    "fields": {
+      "load_failed": "フィールド一覧の取得に失敗しました",
+      "updated": "フィールドを更新しました",
+      "created": "フィールドを追加しました",
+      "save_failed": "保存に失敗しました",
+      "deactivated": "フィールドを無効化しました",
+      "delete_failed": "削除に失敗しました",
+      "count": "{count} 件のフィールド",
+      "required": "必須",
+      "optional": "任意",
+      "type": "型",
+      "required_check": "必須項目にする",
+      "options": "選択肢（1行に1項目）",
+      "delete_confirm": "このフィールドを削除しますか？この操作は元に戻せません。"
+    }
+  }
+}

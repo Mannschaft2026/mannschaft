@@ -147,10 +147,10 @@ Docker が必要です。CI（`er-diagram-drift-check`）は migration・Entity�
 | [visibility](visibility.md) | 2 | 0 |
 | [weather](weather.md) | 4 | 0 |
 | [webhook](webhook.md) | 5 | 0 |
-| [workflow](workflow.md) | 8 | 0 |
+| [workflow](workflow.md) | 9 | 0 |
 | [_unmapped](_unmapped.md) | 18 | 8 |
 
 - ドメイン数（`_unmapped` を除く）: 115
-- テーブル合計: 882（`flyway_schema_history` を除く）
+- テーブル合計: 883（`flyway_schema_history` を除く）
 - ビュー合計: 8
 - Entity 未紐付け（`_unmapped.md`）: テーブル 18 件 / ビュー 8 件

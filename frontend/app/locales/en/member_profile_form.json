@@ -1,0 +1,28 @@
+{
+  "memberProfileForm": {
+    "updated": "Member updated",
+    "created": "Member added",
+    "name": "Name",
+    "number": "Jersey number / No.",
+    "number_placeholder": "e.g. 10",
+    "position": "Role / position",
+    "position_placeholder": "e.g. FW",
+    "bio": "Introduction",
+    "bulk_placeholder": "Alex Smith,10\nSam Jones,11",
+    "fields": {
+      "load_failed": "Failed to load the fields",
+      "updated": "Field updated",
+      "created": "Field added",
+      "save_failed": "Failed to save",
+      "deactivated": "Field disabled",
+      "delete_failed": "Failed to delete",
+      "count": "Fields: {count}",
+      "required": "Required",
+      "optional": "Optional",
+      "type": "Type",
+      "required_check": "Make this field required",
+      "options": "Options (one per line)",
+      "delete_confirm": "Delete this field? This action cannot be undone."
+    }
+  }
+}

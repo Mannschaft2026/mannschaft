@@ -6,18 +6,29 @@
  * 初回描画で発火しなかった（SPA 内遷移だけ差し戻された）。
  *
  * 判定は「ready（シェルと権限の読み込み完了）になった時点で一度」＋以後の変化で行う。
+ *
+ * ルートミドルウェア（org-role-guard 等）が描画前にこのルートを拒否した（`setRouteDenied`）ときは、シェルが
+ * 「見つかりません」（ScopeNotFound）を出しているので、権限不足を理由に差し戻さず、その表示を保つ（CMP-261211-1354。
+ * 例: 所属の無い SYSTEM_ADMIN が組織の権限グループへ直リンク）。管理レンズ OFF の差し戻しは従来どおり行う。
  * ready 前は roleName=null で isAdmin=false に見えるため、ここで判定すると正当な管理者を追い返す。
  */
 
-/** 管理タブ key → 必要な権限（admin=ADMIN 限定 / adminOrDeputy=副管理者以上）。 */
-export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy'
+/**
+ * 管理タブ key → 必要な権限（admin=ADMIN 限定 / adminOrDeputy=副管理者以上 /
+ * scopeAdminOrDeputy=スコープの ADMIN・DEPUTY_ADMIN 割当がある者。SYSTEM_ADMIN 単独は不可）。
+ */
+export type AdminSegmentRequirement = 'admin' | 'adminOrDeputy' | 'scopeAdminOrDeputy'
 export type AdminSegmentPolicy = Readonly<Record<string, AdminSegmentRequirement>>
 
-/** 組織: 招待・参加申請・サポーター（CMP-261010-1127 B1。チームと同じ）は副管理者以上、その他（権限グループ/機能設定）は管理者のみ。 */
+/**
+ * 組織: 招待・参加申請・サポーター（CMP-261010-1127 B1。チームと同じ）は副管理者以上、権限グループはスコープの ADMIN・DEPUTY_ADMIN
+ * （チーム画面の canViewPermissionGroups と同じ基準。閲覧は副管理者も可、操作は ADMIN 本人だけ。SYSTEM_ADMIN 単独は一覧 API が
+ * 403 なので出さない。CMP-261211-1354）、機能設定は管理者のみ。
+ */
 export const ORG_ADMIN_SEGMENT_POLICY: AdminSegmentPolicy = {
   'invites': 'adminOrDeputy',
   'join-requests': 'adminOrDeputy',
-  'permission-groups': 'admin',
+  'permission-groups': 'scopeAdminOrDeputy',
   'supporters': 'adminOrDeputy',
   'modules': 'admin',
 }
@@ -47,8 +58,13 @@ export interface AdminSegmentGuardInput {
   adminLens: boolean
   isAdmin: boolean
   isAdminOrDeputy: boolean
-  /** 設定権限。渡されたとき、SCOPE_MANAGER_SEGMENTS のタブはこちらで判定する。 */
+  /**
+   * 設定権限（当該スコープの ADMIN・DEPUTY_ADMIN 割当。SYSTEM_ADMIN 単独は false）。渡されたとき SCOPE_MANAGER_SEGMENTS の
+   * タブはこちらで判定する。scopeAdminOrDeputy のタブは常にこちらで判定する（未指定は差し戻す。CMP-261211-1354）。
+   */
   canManageScope?: boolean
+  /** ルートミドルウェアがこのルートを拒否済み（ScopeNotFound を表示中）か。 */
+  routeDenied?: boolean
   policy: AdminSegmentPolicy
 }
 
@@ -58,6 +74,9 @@ export function shouldLeaveAdminSegment(input: AdminSegmentGuardInput): boolean 
   const requirement = input.policy[input.tab]
   if (!requirement) return false
   if (!input.adminLens) return true
+  // 拒否済みのルートは「見つかりません」を保つ（権限不足での差し戻しで別の画面へ移さない）
+  if (input.routeDenied) return false
+  if (requirement === 'scopeAdminOrDeputy') return !input.canManageScope
   if (SCOPE_MANAGER_SEGMENTS.has(input.tab) && input.canManageScope !== undefined) return !input.canManageScope
   return requirement === 'admin' ? !input.isAdmin : !input.isAdminOrDeputy
 }
@@ -68,8 +87,10 @@ export interface UseAdminSegmentGuardOptions {
   adminLens: () => boolean
   isAdmin: () => boolean
   isAdminOrDeputy: () => boolean
-  /** 設定権限（SYSTEM_ADMIN 単独は false）。サポーター管理タブの判定に使う。 */
+  /** 設定権限（SYSTEM_ADMIN 単独は false）。サポーター管理タブと scopeAdminOrDeputy のタブ（権限グループ）の判定に使う。 */
   canManageScope?: () => boolean
+  /** ルートミドルウェアがこのルートを拒否済みか（`useScopeNotFound().isRouteDenied(route.path)`）。 */
+  routeDenied?: () => boolean
   policy: AdminSegmentPolicy
   /** 差し戻し（ダッシュボードへの遷移）。 */
   leave: () => void
@@ -81,9 +102,12 @@ export interface UseAdminSegmentGuardOptions {
  */
 export function useAdminSegmentGuard(options: UseAdminSegmentGuardOptions): void {
   watch(
-    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy, () => options.canManageScope?.()],
-    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope]) => {
-      if (shouldLeaveAdminSegment({ tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope, policy: options.policy })) {
+    [options.tab, options.ready, options.adminLens, options.isAdmin, options.isAdminOrDeputy,
+      () => options.canManageScope?.(), () => options.routeDenied?.() ?? false],
+    ([tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope, routeDenied]) => {
+      if (shouldLeaveAdminSegment({
+        tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope, routeDenied, policy: options.policy,
+      })) {
         options.leave()
       }
     },

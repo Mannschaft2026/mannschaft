@@ -34,6 +34,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
   useRoleAccess: () => ({
     roleName,
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
+    // 実体の useRoleAccess と同じく、スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy の代用）
+    canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
     can: vi.fn(() => false),
     isAdmin: computed(() => roleName.value === 'ADMIN'),
     isAdminOrDeputy: computed(

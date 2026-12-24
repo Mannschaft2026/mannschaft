@@ -410,6 +410,7 @@ watch(isDragging, (dragging, wasDragging) => {
 - **`<ClientOnly>`**: SSR 不要なコンポーネント（チャート、地図、WebSocket 接続 UI 等）は `<ClientOnly>` でラップし、サーバー側レンダリングをスキップする。
 - **SEO メタタグ**: SSR ページでは `useHead` / `useSeoMeta` を使用して `title`, `description`, OGP タグを設定する。SPA ページでも `useHead` で基本的な `title` を設定すること。
 - **STOMP（WebSocket）接続の認証**: CONNECT ヘッダは `~/composables/stomp/stompAuth` の `buildStompConnectHeaders(accessToken)` で組み立てる。`Authorization: Bearer ${token ?? ''}` のような**空 Bearer の直書きは禁止**（トークンが無いときはヘッダを付けず Cookie 認証に任せる）。ERROR フレームは `x-error-code` を `handleStompErrorFrame` / `readStompErrorCode` で読み分け、`FORBIDDEN` / `INVALID_DESTINATION` は再接続を止めて「閲覧権限なし」、`UNAUTHENTICATED` は既存の `performTokenRefresh` で 1 回だけ更新して再接続（失敗時は `handleAuthFailureLogout`）、未知のコードは従来どおり自動再接続とする。匿名で成り立つ接続ではログアウトさせない。詳細: `docs/architecture/websocket_external_broker_valkey.md` §2.3.3。
+- **型検査のメモリ（`npm run typecheck`）**: CI は `--max-old-space-size=8192` で型検査しており、全体で上限近くまで使っている。数千行を超える生成データ・素材台帳を TS に置くときは `as const` を付けず `satisfies` か型注釈で受ける（要素ごとに readonly タプルとリテラル型が作られ、数百MB 単位でメモリを食う）。巨大な JSON を `import` しても推論型を使わない場合は、同名の `*.d.json.ts`（`allowArbitraryExtensions`）で必要な形だけ宣言する（例: `app/utils/ranch-development-*-manifest.d.json.ts`）。`*.d.json.ts` は実体を持たないので `nuxt.config.ts` の `ignore` で自動インポートの走査から外してある。
 
 ## 11. テスト (Testing)
 - **基本ツール**: **Vitest** と **Vue Test Utils** を採用する。

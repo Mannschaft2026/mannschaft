@@ -44,7 +44,10 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3877);   // 3877 = 3865 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3879);   // 3879 = 3867 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
+                                    //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー
+                                    //   @RequireFeature(FEATURE_EXTENDED_SCOPE_ENABLED) で宣言済み、未宣言増加 0。29|40 → 29|41、30|40 → 30|41）。
                                     // 3865 = 3864 + CMP-260903-0653 本人の交代申請履歴 GET /api/v1/shifts/my/swap-requests 1本
                                     //   （ShiftMyController はクラス単位の閉鎖キーで宣言済み。0|1 → 0|2）。
                                     // 3864 = 3863 + CMP-261014-1426 適用開始前の時給の一括取得 GET /shifts/hourly-rates/upcoming 1本
