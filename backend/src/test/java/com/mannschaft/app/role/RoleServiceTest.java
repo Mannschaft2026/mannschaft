@@ -1352,21 +1352,20 @@ class RoleServiceTest {
         }
 
         @Test
-        @DisplayName("changeRole: ADMIN 専用権限グループを持つ非 ADMIN メンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に COMMON_002")
+        @DisplayName("changeRole: 権限グループの割当を持つメンバーを GUEST へ変更しようとする DEPUTY_ADMIN は、公開範囲より先に ROLE_021（割当起因の 403）")
         void changeRoleは管理者専用の剥奪権限が先() {
             stubDeputyActor();
             given(userRoleRepository.findByUserIdAndTeamId(TARGET_USER_ID, SCOPE_ID)).willReturn(Optional.of(
                     UserRoleEntity.builder().id(1L).userId(TARGET_USER_ID).roleId(MEMBER_ROLE_ID).teamId(SCOPE_ID)
                             .build()));
             given(roleRepository.findById(MEMBER_ROLE_ID)).willReturn(Optional.of(createMemberRole()));
-            given(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                    TARGET_USER_ID, SCOPE_ID, "TEAM", "GUEST")).willReturn(true);
+            given(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, SCOPE_ID, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
                     new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
-                    .isEqualTo("COMMON_002");
+                    .isEqualTo("ROLE_021");
             verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         }
 
@@ -1381,15 +1380,15 @@ class RoleServiceTest {
             // isActiveUser(TARGET_USER_ID) は未スタブ（false = 凍結済み）
             // 剥奪権限の判定が先に走れば COMMON_002 になる状態にしておく（Codex 再指摘 P2: 返すエラーが
             // ROLE_001 から COMMON_002 に変わる回帰の固定）。正しい順序では呼ばれないので lenient。
-            lenient().when(rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                    TARGET_USER_ID, SCOPE_ID, "TEAM", "DEPUTY_ADMIN")).thenReturn(true);
+            lenient().when(rolePermissionCleanupService.hasAssignmentsInScope(TARGET_USER_ID, SCOPE_ID, "TEAM"))
+                    .thenReturn(true);
 
             assertThatThrownBy(() -> roleService.changeRole(SCOPE_ID, "TEAM", TARGET_USER_ID,
                     new RoleChangeRequest(DEPUTY_ROLE_ID), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                     .isEqualTo("ROLE_001");
-            verify(rolePermissionCleanupService, never()).wouldRemoveAdminOnlyAssignments(any(), any(), any(), any());
+            verify(rolePermissionCleanupService, never()).hasAssignmentsInScope(any(), any(), any());
             verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         }
 

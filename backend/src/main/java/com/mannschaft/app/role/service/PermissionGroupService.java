@@ -61,17 +61,6 @@ public class PermissionGroupService {
     private final ExtendedScopeView extendedScopeView;
 
     /**
-     * ADMIN のみが権限グループへ含めて操作できる権限。含まれる場合、DEPUTY_ADMIN 以下は
-     * 作成・更新・複製・削除・割当のいずれも 403（変更前後の権限の和集合で判定。自己昇格も封じる）。
-     * 有料配信、組織への加盟操作、募集の欠席処分免除、領収書の管理（CMP-261208-1107。委譲されていない
-     * DEPUTY_ADMIN が RECEIPT_MANAGE 入りグループを作って自分へ割り当て、管理権限を自分で得るのを封じる）、
-     * 投票セッション作成（MANAGE_VOTES。F08.3）が対象。
-     */
-    public static final List<String> ADMIN_ONLY_GRANTABLE_PERMISSIONS =
-            List.of("SEND_PAID_TIMELINE", "VIEW_TIMELINE_COST", "MANAGE_ORG_AFFILIATION",
-                    "MANAGE_RECRUITMENT_PENALTIES", "RECEIPT_MANAGE", "MANAGE_VOTES");
-
-    /**
      * 権限グループを作成する。
      */
     @Transactional
@@ -81,8 +70,8 @@ public class PermissionGroupService {
         boolean billingProtected = billingPermissionGroupGuard.authorizeMutation(
                 BillingPermissionGroupGuard.Operation.CREATE,
                 createdBy, scopeId, scopeType, null, List.of(), req.getPermissionIds());
-        // 束1 権限昇格根治: 当該スコープの ADMIN/DEPUTY_ADMIN のみ権限グループを作成できる。
-        requireMutationAuthority(createdBy, scopeId, scopeType, req.getPermissionIds());
+        // CMP-261211-1354: 当該スコープの ADMIN だけが権限グループを作成できる（権限名を問わない）。
+        requireMutationAuthority(createdBy, scopeId, scopeType);
         // A4-7: 表示版の照合 → 閉鎖中は範囲外 ID を含む作成を拒否する（原則 B）。
         extendedScopeView.requireMatch();
         if (extendedScopeView.isClosed() && containsOutOfScopePermission(req.getPermissionIds())) {
@@ -127,8 +116,9 @@ public class PermissionGroupService {
         PermissionGroupEntity group = permissionGroupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
-        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ更新できる（別スコープ ADMIN の越境改変を遮断）。
-        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN でなければ、他テナントの実在 ID も不在と同一の
+        // ROLE_006（404）へ畳む（存在オラクルの封鎖）。DEPUTY_ADMIN は一覧を読めるため存在を隠さず、下で 403 にする。
+        // 課金権限ガード等より先に行う。
         concealUnlessScopeAdmin(actorUserId, group);
         List<Long> oldPermissionIds = permissionIdsForGroup(groupId);
         Long scopeId = scopeId(group);
@@ -147,7 +137,8 @@ public class PermissionGroupService {
                 BillingPermissionGroupGuard.Operation.UPDATE,
                 actorUserId, scopeId, scopeType, groupId,
                 oldPermissionIds, effectivePermissionIds);
-        requireMutationAuthority(actorUserId, group, union(oldPermissionIds, effectivePermissionIds));
+        // CMP-261211-1354: 更新（権限の追加・剥奪・targetRole 変更・改名）はグループの所属スコープの ADMIN だけ。
+        requireMutationAuthority(actorUserId, group);
         if (duplicatedInRequest) {
             throw new BusinessException(RoleErrorCode.ROLE_007);
         }
@@ -212,8 +203,8 @@ public class PermissionGroupService {
                 BillingPermissionGroupGuard.Operation.DUPLICATE,
                 createdBy, scopeId, scopeType, groupId, permissionIds, List.of());
 
-        // 束1 BOLA 根治: 複製元が属するスコープの ADMIN/DEPUTY_ADMIN のみ複製できる。
-        requireMutationAuthority(createdBy, original, permissionIds);
+        // CMP-261211-1354: 複製は複製元が属するスコープの ADMIN だけ。
+        requireMutationAuthority(createdBy, original);
         // A4-7: 閉鎖中は範囲外を含むグループの複製を拒否する（原則 B。複製は新しい実効を生む）。
         extendedScopeView.requireMatch();
         if (extendedScopeView.isClosed() && containsOutOfScopePermission(permissionIds)) {
@@ -252,8 +243,8 @@ public class PermissionGroupService {
         PermissionGroupEntity group = permissionGroupRepository.findByIdForUpdate(groupId)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_006));
 
-        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN のみ削除できる。
-        // 他テナントの実在 ID は不在と同一の ROLE_006（404）へ畳む（存在オラクルの封鎖）。課金権限ガード等より先に行う。
+        // 束1 BOLA 根治: グループが属するスコープの ADMIN/DEPUTY_ADMIN でなければ不在と同一の ROLE_006（404）へ畳む
+        // （存在オラクルの封鎖）。課金権限ガード等より先に行う。削除そのものは下で ADMIN だけに許す（CMP-261211-1354）。
         concealUnlessScopeAdmin(actorUserId, group);
         List<Long> permissionIds = permissionGroupPermissionRepository.findByGroupId(groupId).stream()
                 .map(PermissionGroupPermissionEntity::getPermissionId).toList();
@@ -262,7 +253,7 @@ public class PermissionGroupService {
         boolean billingProtected = billingPermissionGroupGuard.authorizeMutation(
                 BillingPermissionGroupGuard.Operation.DELETE,
                 actorUserId, scopeId, scopeType, groupId, permissionIds, List.of());
-        requireMutationAuthority(actorUserId, group, permissionIds);
+        requireMutationAuthority(actorUserId, group);
         userPermissionGroupRepository.deleteByGroupId(groupId);
         permissionGroupPermissionRepository.deleteByGroupId(groupId);
         permissionGroupRepository.delete(group);
@@ -280,11 +271,7 @@ public class PermissionGroupService {
      * スコープ内の権限グループ一覧を取得する。
      */
     public List<PermissionGroupResponse> getPermissionGroups(Long scopeId, String scopeType) {
-        boolean closed = extendedScopeView.isClosed();
-        return findByScope(scopeId, scopeType)
-                .stream()
-                .map(group -> toResponse(group, closed))
-                .toList();
+        return toResponses(findByScope(scopeId, scopeType));
     }
 
     /**
@@ -410,9 +397,19 @@ public class PermissionGroupService {
         List<Long> groupIds = req.getGroupIds().stream().distinct().toList();
         // 対象userの存在・所属を参照する前にactorのscope管理権限を確認し、情報漏えいを防ぐ。
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(assignedBy, userId);
-        accessControlService.checkAdminOrAbove(assignedBy, scopeId, scopeType);
-        // 束1 権限昇格根治: 当該スコープの ADMIN/DEPUTY_ADMIN のみ権限グループを割り当てられる。
-        // 権限集合の検証は、現行割当と新割当の和集合に対して一度だけ行う。
+        // CMP-261211-1354: 割当（追加・外し・差し替え）は当該スコープの ADMIN だけ（権限名を問わない。
+        // DEPUTY_ADMIN の自己割当・他人への割当・委譲済み DEPUTY_ADMIN の再委譲を封じる）。
+        try {
+            requireMutationAuthority(assignedBy, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの割当は拒否も監査する。この拒否は課金ガードより前で起きるため、ここで記録してから
+            // 同じ 403 を投げ直す。要求された groupIds だけで判定し、対象の既存割当は読まない（全解除の要求＝空配列は
+            // 対象の旧割当を読まないと課金を含むか分からないが、認可前に対象の状態を読むと記録内容が対象の存在・
+            // 所属で変わるため読まない）。応答は対象の状態によらず同じ。
+            billingPermissionGroupGuard.recordAssignmentDenied(
+                    assignedBy, userId, scopeId, scopeType, List.of(), groupIds);
+            throw denied;
+        }
 
         // 既存の割当を削除
         UserRowLockService.UserState userState = lockedUsers
@@ -463,7 +460,6 @@ public class PermissionGroupService {
         }
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 assignedBy, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
-        requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         // A4-7: 閉鎖中は、新しく付けるグループに範囲外を含むものがあれば拒否する（原則 B）。
         // 既に付いているものを残す・外すのは可（原則 A。外した結果 MEMBER が既定権限に戻るのは例外として許容）。
         extendedScopeView.requireMatch();
@@ -511,14 +507,22 @@ public class PermissionGroupService {
      *   <li>割当済みなら、認可・対象の確認・表示版の照合を済ませた後に何もしない（200・重複行を作らない。使用者行のロックの中で存在を確認する）。
      *       新しい実効を生まないので、閉鎖中の範囲外を含むグループでも閉鎖の 403 にはしない。</li>
      *   <li>閉鎖中に範囲外を含むグループを新規に追加する場合は 403 {@code FEATURE_GATE_001}・DB 不変。</li>
-     *   <li>使用者行・グループ行のロック、課金権限ガード、{@code requireMutationAuthority}（変更前と変更後の集合）、
+     *   <li>使用者行・グループ行のロック、課金権限ガード（{@code requireMutationAuthority} はスコープ ADMIN 本人の判定として最初に行う。CMP-261211-1354）、
      *       キャッシュ世代の更新は、全件指定の割当と同じ順で行う。</li>
      * </ul>
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void addUserPermissionGroup(Long groupId, Long userId, Long scopeId, String scopeType, Long assignedBy) {
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(assignedBy, userId);
-        accessControlService.checkAdminOrAbove(assignedBy, scopeId, scopeType);
+        // CMP-261211-1354: 単件割当も当該スコープの ADMIN だけ（権限名を問わない）。対象やグループの存在を読む前に判定する。
+        try {
+            requireMutationAuthority(assignedBy, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの割当は拒否も監査する（指定グループだけで判定し、対象の状態は読まない）。
+            billingPermissionGroupGuard.recordAssignmentDenied(
+                    assignedBy, userId, scopeId, scopeType, List.of(), List.of(groupId));
+            throw denied;
+        }
         // ID の射影で取る（Entity を先に載せると、後のロックのクエリが最新の対象ロールを反映しない）。
         List<Long> scopeGroupIds = scopeGroupIds(scopeId, scopeType);
         if (!scopeGroupIds.contains(groupId)) {
@@ -539,7 +543,6 @@ public class PermissionGroupService {
         List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 assignedBy, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
-        requireMutationAuthority(assignedBy, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         extendedScopeView.requireMatch();
         if (oldGroupIds.contains(groupId)) {
             // 割当済み: 新しい実効を生まないので何もしない（冪等）。
@@ -579,7 +582,15 @@ public class PermissionGroupService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void removeUserPermissionGroup(Long groupId, Long userId, Long scopeId, String scopeType, Long actorUserId) {
         Map<Long, UserRowLockService.UserState> lockedUsers = userRowLockService.lockAll(actorUserId, userId);
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // CMP-261211-1354: 単件解除も当該スコープの ADMIN だけ（権限名を問わない）。対象やグループの存在を読む前に判定する。
+        try {
+            requireMutationAuthority(actorUserId, scopeId, scopeType);
+        } catch (BusinessException denied) {
+            // F20.1 §2: 課金権限グループの解除は拒否も監査する（指定グループだけで判定し、対象の状態は読まない）。
+            billingPermissionGroupGuard.recordAssignmentDenied(
+                    actorUserId, userId, scopeId, scopeType, List.of(groupId), List.of());
+            throw denied;
+        }
         // ID の射影で取る（Entity を先に載せると、後のロックのクエリが最新の対象ロールを反映しない）。
         List<Long> scopeGroupIds = scopeGroupIds(scopeId, scopeType);
         if (!scopeGroupIds.contains(groupId)) {
@@ -599,7 +610,6 @@ public class PermissionGroupService {
         List<Long> newPermissionIds = permissionIdsOf(permissionIdsByGroup, newGroupIds);
         boolean billingProtected = billingPermissionGroupGuard.authorizeAssignment(
                 actorUserId, userId, scopeId, scopeType, oldPermissionIds, newPermissionIds);
-        requireMutationAuthority(actorUserId, scopeId, scopeType, union(oldPermissionIds, newPermissionIds));
         extendedScopeView.requireMatch();
         if (!oldGroupIds.contains(groupId)) {
             // 割り当てていない: 何もしない（冪等）。
@@ -670,25 +680,17 @@ public class PermissionGroupService {
     }
 
     /**
-     * 束1 BOLA 根治: 権限グループが属するスコープ（teamId or organizationId）を entity から導出し、
-     * そのスコープの ADMIN/DEPUTY_ADMIN であることを要求する。別スコープの ADMIN が groupId 指定で
-     * 越境改変（BOLA）するのを遮断する。
+     * CMP-261211-1354（マスター裁定 2026-12-12）: 権限グループの作成・更新・複製・削除・割当は、TEAM・ORGANIZATION とも
+     * 当該スコープの ADMIN だけに許す。DEPUTY_ADMIN は委譲の有無を問わず 403（{@code COMMON_002}）。
+     *
+     * <p>権限名による二分（ADMIN 専用権限の一覧に入れば ADMIN、それ以外は DEPUTY_ADMIN も可）は採らない。一覧に無い
+     * MANAGE_SHIFTS・MANAGE_CHARTS 等を含むグループを DEPUTY_ADMIN が作って自分へ割り当て、権限を自己付与できたため。
+     * 判定は {@code checkScopeAdminOnly}（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN を理由に通す
+     * 分岐は持たない（docs/security/03 §3.6）。{@code /me/permissions} の {@code canGrantAdminOnlyPermissions} が同じ判定
+     * （{@code canActAsScopeAdminOnly}）を FE へ返す。</p>
      */
-    private void checkScopeAdmin(PermissionGroupEntity group, Long actorUserId) {
-        if (group.getTeamId() != null) {
-            accessControlService.checkAdminOrAbove(actorUserId, group.getTeamId(), "TEAM");
-        } else {
-            accessControlService.checkAdminOrAbove(actorUserId, group.getOrganizationId(), "ORGANIZATION");
-        }
-    }
-
-    private void requireMutationAuthority(Long actorUserId, Long scopeId, String scopeType,
-                                          List<Long> permissionIds) {
-        if (containsAdminOnlyPermission(permissionIds)) {
-            accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
-        } else {
-            accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
-        }
+    private void requireMutationAuthority(Long actorUserId, Long scopeId, String scopeType) {
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
     }
 
     /**
@@ -707,18 +709,8 @@ public class PermissionGroupService {
         }
     }
 
-    private void requireMutationAuthority(Long actorUserId, PermissionGroupEntity group,
-                                          List<Long> permissionIds) {
-        Long scopeId = group.getTeamId() != null ? group.getTeamId() : group.getOrganizationId();
-        String scopeType = group.getTeamId() != null ? "TEAM" : "ORGANIZATION";
-        requireMutationAuthority(actorUserId, scopeId, scopeType, permissionIds);
-    }
-
-    private boolean containsAdminOnlyPermission(List<Long> permissionIds) {
-        if (permissionIds == null || permissionIds.isEmpty()) return false;
-        return permissionRepository.findByIdIn(permissionIds).stream()
-                .map(PermissionEntity::getName)
-                .anyMatch(ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains);
+    private void requireMutationAuthority(Long actorUserId, PermissionGroupEntity group) {
+        requireMutationAuthority(actorUserId, scopeId(group), scopeType(group));
     }
 
     private List<Long> permissionIdsForGroup(Long groupId) {
@@ -808,31 +800,43 @@ public class PermissionGroupService {
     }
 
     private PermissionGroupResponse toResponse(PermissionGroupEntity group) {
-        return toResponse(group, extendedScopeView.isClosed());
+        return toResponses(List.of(group)).get(0);
     }
 
     /**
-     * 応答に変換する。T3a の段階では、閉鎖中でも {@code permissions} から範囲外の名前を除かない（名前の絞り込みは T3b＋T11 で、
-     * 更新ヘッダの必須化と同時に行う。先に隠すと、旧 FE が範囲外 ID を落として保存し、開放後に消える）。
-     *
-     * @param closed 閉鎖中か（一覧では 1 回だけ評価して渡す）
+     * グループごとに読まず、グループ→権限の対応と権限名をそれぞれ 1 クエリで解決する（一覧の N+1 回避。CMP-261211-1354）。
+     * 権限の並びは permission_group_permissions の取得順（従来の 1 件ずつの解決と同じ）。T3a の段階では、閉鎖中でも
+     * {@code permissions} から範囲外の名前を除かない（名前の絞り込みは T3b＋T11 で、更新ヘッダの必須化と同時に行う。
+     * 先に隠すと、旧 FE が範囲外 ID を落として保存し、開放後に消える）。閉鎖中かは一覧でも 1 回だけ評価する。
      */
-    private PermissionGroupResponse toResponse(PermissionGroupEntity group, boolean closed) {
-        List<String> permissions = permissionGroupPermissionRepository
-                .findByGroupId(group.getId())
-                .stream()
-                .map(pgp -> permissionRepository.findById(pgp.getPermissionId()).orElse(null))
-                .filter(p -> p != null)
-                .map(PermissionEntity::getName)
+    private List<PermissionGroupResponse> toResponses(List<PermissionGroupEntity> groups) {
+        if (groups.isEmpty()) {
+            return List.of();
+        }
+        boolean closed = extendedScopeView.isClosed();
+        Map<Long, List<Long>> permissionIdsByGroup = new HashMap<>();
+        for (PermissionGroupPermissionEntity pgp : permissionGroupPermissionRepository
+                .findByGroupIdIn(groups.stream().map(PermissionGroupEntity::getId).toList())) {
+            permissionIdsByGroup.computeIfAbsent(pgp.getGroupId(), id -> new ArrayList<>()).add(pgp.getPermissionId());
+        }
+        List<Long> allPermissionIds = permissionIdsByGroup.values().stream().flatMap(List::stream).distinct().toList();
+        Map<Long, String> namesById = new HashMap<>();
+        if (!allPermissionIds.isEmpty()) {
+            permissionRepository.findByIdIn(allPermissionIds).forEach(p -> namesById.put(p.getId(), p.getName()));
+        }
+        return groups.stream()
+                .map(group -> {
+                    List<String> permissions = permissionIdsByGroup.getOrDefault(group.getId(), List.of()).stream()
+                            .map(namesById::get)
+                            .filter(java.util.Objects::nonNull)
+                            .toList();
+                    List<String> retained = closed
+                            ? permissions.stream().filter(PermissionExtendedScope::isOutOfScope).sorted().toList()
+                            : List.of();
+                    return new PermissionGroupResponse(
+                            group.getId(), group.getName(), group.getTargetRole().name(),
+                            permissions, group.getCreatedAt(), !retained.isEmpty(), retained);
+                })
                 .toList();
-
-        List<String> retained = closed
-                ? permissions.stream().filter(PermissionExtendedScope::isOutOfScope).sorted().toList()
-                : List.of();
-        return new PermissionGroupResponse(
-                group.getId(), group.getName(), group.getTargetRole().name(),
-                permissions, group.getCreatedAt(),
-                permissions.stream().anyMatch(ADMIN_ONLY_GRANTABLE_PERMISSIONS::contains),
-                !retained.isEmpty(), retained);
     }
 }
