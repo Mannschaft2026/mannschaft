@@ -2,7 +2,9 @@ package com.mannschaft.app.notification;
 
 import lombok.Getter;
 
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * F04.3 通知種別カタログ（設計書 §5 通知種別一覧）。
@@ -119,6 +121,15 @@ public enum NotificationType {
     TEAM_ORG_MEMBERSHIP_LEFT(NotificationPriority.NORMAL, "TEAM_ORG_MEMBERSHIP"),
     TEAM_ORG_MEMBERSHIP_REMOVED(NotificationPriority.NORMAL, "TEAM_ORG_MEMBERSHIP");
 
+    /** 範囲外の機能に属する種別。 */
+    private static final Set<NotificationType> EXTENDED_SCOPE = EnumSet.of(
+            RESERVATION_REMINDER, RESERVATION_CONFIRMED, RESERVATION_CANCELLED, RESERVATION_RECEIVED,
+            RESERVATION_PENDING_APPROVAL, RESERVATION_CANCELLED_BY_MEMBER, RESERVATION_WAITLIST_OPENING,
+            RESERVATION_PENDING_EXPIRED,
+            BETA_PERK_GRANTED, BETA_PERK_REVOKED, BETA_PERK_EXTENDED, BETA_PERK_REVIEW_FLAGGED,
+            RECRUITMENT_PENALTY_LIFTED, RECRUITMENT_WAIVER_RESULT, RECRUITMENT_WAIVER_REPEAT_ALERT,
+            RECRUITMENT_PENALTY_APPLIED);
+
     private final NotificationPriority priority;
     private final String sourceType;
     /** 既定で受信 ON か。DAILY_DIGEST のみ false（opt-in）。 */
@@ -152,6 +163,18 @@ public enum NotificationType {
      */
     public boolean isLocked() {
         return priority == NotificationPriority.URGENT;
+    }
+
+    /**
+     * 範囲外の機能（予約・ベータ特典・募集）に属する種別か（陣 A4-7 T2。先行リリース 戦役 CMP-261201-2347）。
+     *
+     * <p>範囲外が閉じている間は、通知種別設定の一覧から外し、更新も拒否する（配信と保存値は変えない）。
+     * 種別を足すときは、{@code NotificationTypeExtendedScopeTest} でも範囲内・範囲外のどちらかに分類する。</p>
+     *
+     * @return 範囲外なら true
+     */
+    public boolean isExtendedScope() {
+        return EXTENDED_SCOPE.contains(this);
     }
 
     /**

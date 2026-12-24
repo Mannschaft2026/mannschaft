@@ -1127,3 +1127,14 @@ CMP-261010-1128 PR-1（限定公開へのサポーター申請）。承認・一
 | D-3T（296295dd） | `SupporterService.bulkApprove(BulkApproveRequest, String, Long)` | 同上（2） | 同上 |
 
 申請者の在籍の判定（一括でも 1 本）は membership の公開窓口 `MembershipService#findActiveRoleKinds`（値は `membership.dto.MembershipUserRoleKind` の record）で読み、Repository の射影 IF を supporter の取引から触らない。承認の共通手順（private）は membership に触れない手順 1〜4 だけに切り出し、入会は公開の 2 メソッドに置いた（クラス宣言の `@Transactional` で private メソッドも入口に数えられるため、共通手順が新しい入口の行を生まないようにした）。D-1・D-3・D-5・D-1 API 境界・UUID・`stored.rules` は変更していない。付け替えはマスター裁可済み（2026-12-23）。
+
+## 2026-12-23 陣 A4-7 T1 モジュール上限の直列化とテンプレート適用の資格判定の監査済み例外 4 件（マスター裁可済み（2026-12-23））
+
+モジュールの有効件数の上限（無料プラン 10）は「件数の数え → 保存」で守るので一意制約では守れず、管理者 2 人が同時に切替・適用すると 11 件目が入る。これを防ぐため、切替とテンプレート適用は、親のチーム行（組織行）を各ドメインの公開 port `team/service/TeamRowLockPort`・`organization/service/OrganizationRowLockPort` の `lockForModuleChange`（中身は既存の `findByIdForUpdate`）でロックしてから数えて保存する。port は REQUIRED で呼び出し側の取引に参加する（ドメインをまたぐ MANDATORY は D-3P-1 が禁じるので使わない）。テンプレート適用は、有料の候補があるとき `EntitlementQueryService#isEntitled` で資格を読み、無ければ `TMPL_004` で全体を拒否する。
+
+D-3T の監査済み例外（`CrossDomainTransactionalTransitiveArchTest.MODULE_LIMIT_SERIALIZATION`）に次の 4 件を足した:
+
+- `ModuleService.toggleTeamModule(Long, ToggleModuleRequest, Long)` → `team.repository.TeamRepository`（チーム行のロック）
+- `ModuleService.applyTemplate(Long, Long, Long)` → `team.repository.TeamRepository`（チーム行のロック）・`organization.repository.OrganizationRepository`・`team.repository.TeamOrgMembershipRepository`（有料資格の読み取り。`toggleTeamModule` の凍結済みの到達と同じ）
+
+書き込みは自ドメインの `team_enabled_modules` だけ。`toggleTeamModule` の資格判定の到達と `toggleOrganizationModule` → `OrganizationRepository` は従来の凍結のままで、免除していない。到達先は `ModuleLimitSerializationAuditedTxTest` が完全一致で固定し、`PermissionGroupSingleAssignmentAuditedTxTest` の監査済み例外の総数を 11 → 13 に移した。D-1・D-3・D-5・D-3P・UUID・`stored.rules` と凍結ストアは変更していない。
