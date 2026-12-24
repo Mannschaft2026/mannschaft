@@ -245,9 +245,13 @@ public class TimelineEffortReadGuard {
                 .sourceType(TimelinePostSourceType.PERSONAL_EFFORT_SHARE).effortShare(record)
                 .canEdit(false).canDelete(false);
         if (isAnonymous(record)) {
+            // 外側の投稿者も共有の著者と同じ匿名表現にそろえる（退会・purge 後は共有側の表示名をそのまま使う）
             PostResponse.PostAuthorDto author = post.getAuthor();
+            EffortSharedRecord.Author anonymous = record.author();
             builder.author(author == null ? null : new PostResponse.PostAuthorDto(null, null, author.postedAsType(), null))
-                    .user(post.getUser() == null ? null : PostResponse.PostUserDto.ANONYMOUS);
+                    .user(post.getUser() == null ? null
+                            : new PostResponse.PostUserDto(null, anonymous == null ? null : anonymous.displayName(),
+                                    anonymous == null ? null : anonymous.avatarUrl(), true));
         }
         return builder.build();
     }

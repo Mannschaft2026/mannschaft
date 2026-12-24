@@ -137,6 +137,10 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
     void setUp() {
         membershipRepository.save(membership(USER_TEAM_A_MEMBER, ScopeType.TEAM, TEAM_A));
         membershipRepository.save(membership(USER_ORG_A_MEMBER, ScopeType.ORGANIZATION, ORG_A));
+        // 名無しさん第1弾（CMP-261222-2300）: 投稿者の users 行が無いと名無しの行（孤児 ID）になり、
+        // ユーザー別一覧から外れる。在籍する投稿者として扱うため、投稿者になるユーザーを実在させる
+        MembershipTestHelper.insertActiveUser(em, USER_TEAM_A_MEMBER);
+        MembershipTestHelper.insertActiveUser(em, USER_ORG_A_MEMBER);
 
         VillageEntity village = villageRepository.save(VillageEntity.builder()
                 .slug("b7t-village-" + System.nanoTime())
@@ -388,6 +392,10 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
             childOrg = saveOrgForDelivery(parentOrg);
             membershipRepository.save(membership(
                     USER_CHILD_ORG_MEMBER, ScopeType.ORGANIZATION, childOrg));
+            // 名無しさん第1弾（CMP-261222-2300）: 投稿者が発信元の組織に在籍しないと名無しの行になり、
+            // ユーザー別一覧から外れる。在籍する投稿者として発信元の組織に所属させる
+            MembershipTestHelper.insertActiveUser(em, USER_POST_OWNER);
+            membershipRepository.save(membership(USER_POST_OWNER, ScopeType.ORGANIZATION, parentOrg));
         }
 
         @Test
