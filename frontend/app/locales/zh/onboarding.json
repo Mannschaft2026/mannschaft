@@ -78,6 +78,7 @@
       "steps": "步骤（{count}）",
       "add_step": "添加步骤",
       "step_title": "步骤标题",
+      "step_description": "步骤说明（可选）",
       "steps_empty": "请添加步骤",
       "welcome_message": "欢迎语",
       "move_up": "上移",

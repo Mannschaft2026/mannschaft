@@ -75,12 +75,12 @@ const progressPercent = (progress: OnboardingProgressSummary) =>
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('onboarding.progress.empty') }}</div>
       </template>
-      <Column :header="$t('onboarding.progress.member')">
+      <Column :header="$t('onboarding.progress.member')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           {{ data.user.displayName || $t('onboarding.progress.unknown_member') }}
         </template>
       </Column>
-      <Column :header="$t('onboarding.progress.rate')">
+      <Column :header="$t('onboarding.progress.rate')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <ProgressBar :value="progressPercent(data)" :show-value="false" class="w-24" style="height: 8px" />
@@ -88,12 +88,12 @@ const progressPercent = (progress: OnboardingProgressSummary) =>
           </div>
         </template>
       </Column>
-      <Column :header="$t('onboarding.status_label')">
+      <Column :header="$t('onboarding.status_label')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <Badge class="shrink-0 whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column :header="$t('onboarding.progress.deadline')">
+      <Column :header="$t('onboarding.progress.deadline')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <span v-if="data.deadlineAt" class="text-sm">
             {{ formatDate(data.deadlineAt) }}
@@ -101,7 +101,7 @@ const progressPercent = (progress: OnboardingProgressSummary) =>
           <span v-else class="text-surface-400">-</span>
         </template>
       </Column>
-      <Column :header="$t('onboarding.progress.started_on')">
+      <Column :header="$t('onboarding.progress.started_on')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDate(data.startedAt) }}</span>
         </template>

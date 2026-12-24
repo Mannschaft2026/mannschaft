@@ -309,7 +309,7 @@ test('1-チーム: サイドバーから入り、作成・並べ替え・編集�
   const d = dialog(page)
   await d.getByPlaceholder('新メンバー向けオンボーディング').fill(name)
   await d.locator('textarea[maxlength="500"]').fill('説明文A')
-  await d.locator('textarea[maxlength="1000"]').fill('歓迎文A\n2行目')
+  await d.locator('textarea[maxlength="1000"]').first().fill('歓迎文A\n2行目')
   await fillNumber(d.getByPlaceholder('未設定').nth(0), '10')
   await fillNumber(d.getByPlaceholder('未設定').nth(1), '3')
   const steps = d.locator('[data-step]')
@@ -319,6 +319,7 @@ test('1-チーム: サイドバーから入り、作成・並べ替え・編集�
   }
   await selectType(page, steps.nth(1), 'URL確認')
   await steps.nth(1).getByRole('textbox', { name: '参照URL' }).fill('https://example.com/rule')
+  await steps.nth(1).getByRole('textbox', { name: 'ステップの説明' }).fill('規約を読む')
   await steps.nth(2).getByRole('button', { name: '上へ移動' }).click() // あ,う,い
   await submit(page, '作成')
 
@@ -335,12 +336,15 @@ test('1-チーム: サイドバーから入り、作成・並べ替え・編集�
   await row(page, name).getByRole('button', { name: 'テンプレート編集' }).click()
   await expect(d.getByPlaceholder('新メンバー向けオンボーディング')).toHaveValue(name)
   await expect(d.locator('textarea[maxlength="500"]')).toHaveValue('説明文A')
-  await expect(d.locator('textarea[maxlength="1000"]')).toHaveValue('歓迎文A\n2行目')
+  await expect(d.locator('textarea[maxlength="1000"]').first()).toHaveValue('歓迎文A\n2行目')
   await expect(d.getByPlaceholder('未設定').nth(0)).toHaveValue('10')
   await expect(d.getByPlaceholder('未設定').nth(1)).toHaveValue('3')
   await expect(steps.nth(2).getByRole('textbox', { name: '参照URL' })).toHaveValue('https://example.com/rule')
+  await expect(steps.nth(2).getByRole('textbox', { name: 'ステップの説明' })).toHaveValue('規約を読む')
+  await steps.nth(2).getByRole('textbox', { name: 'ステップの説明' }).fill('規約を最後まで読む')
   await steps.nth(0).getByRole('button', { name: '下へ移動' }).click() // う,あ,い
   await submit(page, '更新')
+  expect(one(`select description from onboarding_template_steps where template_id=${id} and title='手順い'`)).toBe('規約を最後まで読む')
   expect(dbSteps().map((s) => s[0])).toEqual(['手順う', '手順あ', '手順い'])
   expect(dbSteps()[2]![2]).toBe('https://example.com/rule')
   expect(dbHead()).toEqual(['歓迎文A\\n2行目', '10', '3', '説明文A'])
@@ -398,7 +402,7 @@ for (const [index, preset] of PRESETS.entries()) {
     await visit(admin, `/teams/${TEAM.slug}/onboarding`)
     await admin.getByRole('button', { name: 'テンプレート作成' }).click()
     await dialog(admin).getByRole('button', { name: preset.name }).click()
-    const welcome = dialog(admin).locator('textarea[maxlength="1000"]')
+    const welcome = dialog(admin).locator('textarea[maxlength="1000"]').first()
     await expect(welcome).not.toHaveValue('')
     const welcomeText = await welcome.inputValue()
     if (preset.clearWelcome) await welcome.fill('')
@@ -750,17 +754,18 @@ async function crushedCells(page: Page) {
   })
 }
 
-test('8-幅360: 管理画面の表の見出し・氏名が1文字ずつ縦に潰れない', async ({ browser }) => {
-  const tid = await seedTemplate(TEAM, `L10N ${sfx}`, [{ title: 'Alpha' }])
+for (const width of [360, 768]) test(`8-幅${width}: 名前が長くても、管理画面の表の見出し・氏名が1文字ずつ縦に潰れない`, async ({ browser }) => {
+  const name = `L10N ${sfx} ${'あ'.repeat(80)}`
+  const tid = await seedTemplate(TEAM, name, [{ title: 'Alpha' }])
   insertProgress(tid, uid(U.member), TEAM, 1)
-  const page = await openAs(browser, U.admin, { width: 360 })
+  const page = await openAs(browser, U.admin, { width })
   await visit(page, `/teams/${TEAM.slug}/onboarding`)
-  await expect(row(page, `L10N ${sfx}`)).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/crushed-templates-360.png`, fullPage: true })
+  await expect(row(page, name)).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/crushed-templates-${width}.png`, fullPage: true })
   const templates = await crushedCells(page)
   await page.getByRole('tab', { name: 'メンバー進捗' }).click()
   await expect(page.locator('.p-datatable-tbody:visible tr').first()).toContainText('E2Eユーザー')
-  await page.screenshot({ path: `${SHOTS}/crushed-progress-360.png`, fullPage: true })
+  await page.screenshot({ path: `${SHOTS}/crushed-progress-${width}.png`, fullPage: true })
   const progresses = await crushedCells(page)
   await close(page, U.admin)
   expect({ templates, progresses }).toEqual({ templates: [], progresses: [] })

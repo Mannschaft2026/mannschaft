@@ -23,7 +23,7 @@ const emit = defineEmits<{
 interface DraftStep {
   key: number
   title: string
-  description: string | null
+  description: string
   stepType: OnboardingStepType
   /** 読み込んだときの種別。種別を変えていなければ参照先をそのまま送り返す。 */
   originalType: OnboardingStepType | null
@@ -44,7 +44,7 @@ function toDraft(step: {
   return {
     key: nextKey++,
     title: step.title,
-    description: step.description,
+    description: step.description ?? '',
     stepType: step.stepType,
     originalType: step.stepType,
     referenceId: step.referenceId ?? null,
@@ -84,7 +84,7 @@ function addStep() {
   steps.value.push({
     key: nextKey++,
     title: '',
-    description: null,
+    description: '',
     stepType: 'MANUAL',
     originalType: null,
     referenceId: null,
@@ -115,12 +115,14 @@ function loadPreset(preset: OnboardingPreset) {
   steps.value = bySortOrder(preset.steps).map(toDraft)
 }
 
+const optionalText = (value: string) => (value.trim() ? value : null)
+
 function toStepRequest(step: DraftStep, sortOrder: number): CreateStepRequest {
   // 種別を変えたステップは、変えた後の種別に関係する参照先だけを送る。
   const unchanged = step.stepType === step.originalType
   return {
     title: step.title.trim(),
-    description: step.description,
+    description: optionalText(step.description),
     stepType: step.stepType,
     referenceId: unchanged ? step.referenceId : null,
     referenceUrl: unchanged || step.stepType === 'URL' ? step.referenceUrl.trim() || null : null,
@@ -128,8 +130,6 @@ function toStepRequest(step: DraftStep, sortOrder: number): CreateStepRequest {
     sortOrder,
   }
 }
-
-const optionalText = (value: string) => (value.trim() ? value : null)
 
 function handleSave() {
   if (!canSave.value || props.saving) return
@@ -283,10 +283,18 @@ const canSave = computed(
               @click="removeStep(index)"
             />
           </div>
+          <Textarea
+            v-model="step.description"
+            class="w-full"
+            rows="2"
+            maxlength="1000"
+            :placeholder="$t('onboarding.builder.step_description')"
+            :aria-label="$t('onboarding.builder.step_description')"
+          />
           <InputText
             v-if="step.stepType === 'URL'"
             v-model="step.referenceUrl"
-            class="w-full"
+            class="mt-2 w-full"
             maxlength="500"
             placeholder="https://..."
             :aria-label="$t('onboarding.builder.reference_url')"

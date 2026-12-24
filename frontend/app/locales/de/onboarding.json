@@ -78,6 +78,7 @@
       "steps": "Schritte ({count})",
       "add_step": "Schritt hinzufügen",
       "step_title": "Titel des Schritts",
+      "step_description": "Beschreibung des Schritts (optional)",
       "steps_empty": "Mindestens einen Schritt hinzufügen",
       "welcome_message": "Willkommensnachricht",
       "move_up": "Nach oben",

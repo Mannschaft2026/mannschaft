@@ -78,6 +78,7 @@
       "steps": "Pasos ({count})",
       "add_step": "Añadir paso",
       "step_title": "Título del paso",
+      "step_description": "Descripción del paso (opcional)",
       "steps_empty": "Añade al menos un paso",
       "welcome_message": "Mensaje de bienvenida",
       "move_up": "Subir",

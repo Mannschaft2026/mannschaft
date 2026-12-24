@@ -219,6 +219,18 @@ describe('テンプレートの作成・編集（要求の形）', () => {
     expect(sent.map(s => [s.stepType, s.referenceId, s.referenceUrl])).toEqual([['MANUAL', null, null], ['KNOWLEDGE_BASE', null, null]])
   })
 
+  it('ステップの説明を直せる。空にすると未設定で送る', async () => {
+    const w = await render(TeamOnboarding)
+    await click(w, 'テンプレート作成')
+    await click(w, 'スポーツ')
+    const descriptions = w.findAll('[data-step] textarea[maxlength="1000"]')
+    expect(descriptions.map(d => (d.element as HTMLTextAreaElement).value)).toEqual(['顔写真', ''])
+    await descriptions[0]!.setValue(' ')
+    await descriptions[1]!.setValue('規約を読む')
+    await submit(w)
+    expect((bodyOf('POST') as { steps: { description: string | null }[] }).steps.map(s => s.description)).toEqual([null, '規約を読む'])
+  })
+
   it('プリセット: 全項目とステップが入り、presetId を送る', async () => {
     const w = await render(TeamOnboarding)
     await click(w, 'テンプレート作成')

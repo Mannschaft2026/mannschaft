@@ -206,7 +206,7 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
     expect(attr(wrapper, 'label')).toEqual(['Preset', ob('builder.add_step'), tx('button.cancel'), tx('button.create')])
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(wrapper.text()).toContain(ob('builder.steps', { count: 1 }))
-    expect(attr(wrapper, 'placeholder').at(-1)).toBe(ob('builder.step_title'))
+    expect(attr(wrapper, 'placeholder').slice(-2)).toEqual([ob('builder.step_title'), ob('builder.step_description')])
     expect(options(wrapper)).toEqual([['MANUAL', 'URL', 'FORM', 'KNOWLEDGE_BASE', 'PROFILE_COMPLETION'].map(k => [ob(`step_type.${k}`), k])])
     const edit = (await render(OnboardingTemplateBuilder, locale, { template: { ...template(1, 'DRAFT'), steps: [] } })).wrapper
     expect(attr(edit, 'label')).toEqual([ob('builder.add_step'), tx('button.cancel'), tx('button.update')])

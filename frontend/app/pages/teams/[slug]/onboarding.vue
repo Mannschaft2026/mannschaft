@@ -153,7 +153,7 @@ onGateOk(loadData)
                     <div class="py-8 text-center text-surface-500">{{ $t('onboarding.template.empty') }}</div>
                   </template>
                   <Column field="name" :header="$t('onboarding.template.name')" />
-                  <Column :header="$t('onboarding.status_label')">
+                  <Column :header="$t('onboarding.status_label')" header-class="whitespace-nowrap">
                     <template #body="{ data }">
                       <Badge
                         class="shrink-0 whitespace-nowrap"
@@ -162,7 +162,7 @@ onGateOk(loadData)
                       />
                     </template>
                   </Column>
-                  <Column :header="$t('onboarding.template.step_count')">
+                  <Column :header="$t('onboarding.template.step_count')" header-class="whitespace-nowrap">
                     <template #body="{ data }">{{ data.steps?.length ?? 0 }}</template>
                   </Column>
                   <Column v-if="isAdmin" :header="$t('onboarding.template.actions')" style="width: 200px">
