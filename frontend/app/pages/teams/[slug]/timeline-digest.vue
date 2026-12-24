@@ -21,7 +21,6 @@ const { isScopeAdmin, roleName, can, loadPermissions } = useRoleAccess('team', t
 const canPublishToBlog = computed(
   () => isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_CONTENT')),
 )
-void loadPermissions()
 
 const digests = ref<DigestSummaryResponse[]>([])
 const loading = ref(true)
@@ -105,7 +104,11 @@ watch(teamSlug, () => {
   showConfigDialog.value = false
   requestSeq++
 })
-onGateOk(loadDigests)
+// 権限の取得もゲートが ok になってから行う（403/404 のときに本文側の API を呼ばない）。
+onGateOk(() => {
+  void loadPermissions()
+  return loadDigests()
+})
 onBeforeUnmount(() => {
   requestSeq++
 })
