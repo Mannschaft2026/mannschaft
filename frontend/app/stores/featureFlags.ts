@@ -60,6 +60,7 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
         ...flags.value,
         ...Object.fromEntries(publicFlags.map((f) => [f.flagKey, f.enabled])),
       }
+      await reconcileClosureState(publicFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)?.enabled)
       loaded.value = true
       publicLoaded.value = true
     })()
@@ -95,6 +96,25 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     if (sequence !== closureSequence) return closureRefreshInFlight ?? undefined
     const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
     closureState.value = entry?.enabled === true ? 'open' : 'closed'
+  }
+
+  /**
+   * 公開フラグの閉鎖キーが {@link closureState}（SSR からの引き継ぎを含む）と食い違えば、どちらかが古いので取り直す。
+   * 結果が出るまで（失敗したままなら以後も）閉鎖側にする。キーが応答に無ければ比べない。
+   */
+  async function reconcileClosureState(publicOpen: boolean | undefined): Promise<void> {
+    if (publicOpen === undefined) return
+    // 進行中の閉鎖状態の取得があれば、その結果と比べる（失敗はその呼び出し元が扱う）。
+    await Promise.allSettled([closureRefreshInFlight ?? closureInFlight])
+    if (closureState.value === 'unknown' || publicOpen === (closureState.value === 'open')) return
+    closureState.value = 'unknown'
+    closureInvalidated.value = true
+    try {
+      await refreshClosureState()
+    } catch (error) {
+      // 公開フラグの取得自体は成功しているので失敗にはしない。閉鎖状態は unknown（閉鎖側）のまま。
+      console.error('[featureFlags] 食い違った閉鎖状態の取り直しに失敗しました', error)
+    }
   }
 
   /**

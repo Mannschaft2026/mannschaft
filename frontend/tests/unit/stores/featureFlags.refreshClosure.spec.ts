@@ -4,6 +4,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useExtendedScope } from '~/composables/useExtendedScope'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 const { getAnonymousFlags, getPublicFlags } = vi.hoisted(() => ({ getAnonymousFlags: vi.fn(), getPublicFlags: vi.fn() }))
@@ -115,5 +116,65 @@ describe('featureFlags.refreshClosureState', () => {
     finishOld(flag(true))
     await old
     expect(store.closureState).toBe('closed')
+  })
+
+  // 3 回目の再検分 P2: SSR のキャッシュから引き継いだ古い開閉より、後から届いた公開フラグを放置しない
+  it.each([
+    ['open', false, 'closed'],
+    ['closed', true, 'open'],
+  ] as const)('引き継いだ %s と公開フラグ %s が食い違えば閉鎖状態を取り直す', async (carried, now, expected) => {
+    getPublicFlags.mockResolvedValue(flag(now))
+    getAnonymousFlags.mockResolvedValue(flag(now))
+    const store = useFeatureFlagStore()
+    store.closureState = carried
+    const scope = useExtendedScope()
+    await scope.ensureLoaded()
+    expect(getAnonymousFlags).toHaveBeenCalledTimes(1)
+    expect(store.closureState).toBe(expected)
+    expect(scope.isOpen.value).toBe(now)
+  })
+
+  it('取り直しの結果が出るまでと、取り直しに失敗したときは閉鎖側にする', async () => {
+    getPublicFlags.mockResolvedValue(flag(false))
+    let fail!: (reason: Error) => void
+    getAnonymousFlags.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject }))
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = useFeatureFlagStore()
+    store.closureState = 'open'
+    const loading = store.loadPublicFlags()
+    await vi.waitFor(() => expect(getAnonymousFlags).toHaveBeenCalled())
+    expect(store.isEnabled(KEY)).toBe(false)
+    expect(store.closureState).toBe('unknown')
+    fail(new Error('offline'))
+    await loading
+    expect(store.publicLoaded).toBe(true)
+    expect(store.isEnabled(KEY)).toBe(false)
+    expect(logged).toHaveBeenCalled()
+    logged.mockRestore()
+  })
+
+  it('公開フラグより前に始まった閉鎖状態の取得が古い開放を返しても、取り直す', async () => {
+    let finishOld!: (v: ReturnType<typeof flag>) => void
+    getAnonymousFlags
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+      .mockResolvedValue(flag(false))
+    getPublicFlags.mockResolvedValue(flag(false))
+    const store = useFeatureFlagStore()
+    const closure = store.loadClosureState()
+    const publics = store.loadPublicFlags()
+    await Promise.resolve()
+    finishOld(flag(true))
+    await Promise.all([closure, publics])
+    expect(store.closureState).toBe('closed')
+    expect(store.isEnabled(KEY)).toBe(false)
+  })
+
+  it('一致していれば取り直さない', async () => {
+    getPublicFlags.mockResolvedValue(flag(true))
+    const store = useFeatureFlagStore()
+    store.closureState = 'open'
+    await store.loadPublicFlags()
+    expect(getAnonymousFlags).not.toHaveBeenCalled()
+    expect(store.isEnabled(KEY)).toBe(true)
   })
 })
