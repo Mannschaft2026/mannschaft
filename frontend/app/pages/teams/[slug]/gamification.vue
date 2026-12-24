@@ -1,24 +1,24 @@
 <script setup lang="ts">
-import type { PointSummary, UserBadge, RankingEntry } from '~/types/gamification'
+import type { EarnedBadge, PointSummary, RankingEntry, RankingPeriodType } from '~/types/gamification'
 import { isScopeNotFound } from '~/utils/loadError'
+import { formatLocalDateOnly } from '~/utils/localDate'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const gamificationApi = useGamificationApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const { formatDate } = useDatetime()
 
 const points = ref<PointSummary | null>(null)
-const badges = ref<UserBadge[]>([])
+const badges = ref<EarnedBadge[]>([])
 const rankings = ref<RankingEntry[]>([])
 const loading = ref(true)
 const activeTab = ref('0')
-const rankingPeriod = ref<'WEEKLY' | 'MONTHLY' | 'YEARLY'>('MONTHLY')
+const rankingPeriod = ref<RankingPeriodType>('MONTHLY')
 
 /**
  * 3 つの取得は認可が同一ではない（CMP-261125-1108）。ポイント・バッジは所属チェックのみだが、
@@ -114,26 +114,20 @@ onGateOk(loadData)
                 />
                 <div v-else class="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
                   <SectionCard
-                    v-for="ub in badges"
-                    :key="ub.id"
+                    v-for="(badge, index) in badges"
+                    :key="`${badge.id}-${badge.earnedOn}-${index}`"
                     class="flex flex-col items-center"
+                    data-testid="earned-badge"
                   >
-                    <img
-                      v-if="ub.badge.iconUrl"
-                      :src="ub.badge.iconUrl"
-                      alt=""
-                      class="mb-2 h-16 w-16"
-                    >
                     <div
-                      v-else
                       class="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-yellow-100 text-2xl"
                     >
-                      <i class="pi pi-star-fill text-yellow-500" />
+                      <span v-if="badge.iconEmoji" aria-hidden="true">{{ badge.iconEmoji }}</span>
+                      <i v-else class="pi pi-star-fill text-yellow-500" />
                     </div>
-                    <p class="text-sm font-semibold text-center">{{ ub.badge.name }}</p>
-                    <p class="text-xs text-surface-500 text-center">{{ ub.badge.description }}</p>
+                    <p class="text-sm font-semibold text-center">{{ badge.name }}</p>
                     <p class="mt-1 text-xs text-surface-400">
-                      {{ formatDate(ub.awardedAt) }}
+                      {{ formatLocalDateOnly(badge.earnedOn, locale) }}
                     </p>
                   </SectionCard>
                 </div>
@@ -161,25 +155,19 @@ onGateOk(loadData)
                     v-for="entry in rankings"
                     :key="entry.userId"
                     class="flex items-center gap-4"
+                    data-testid="ranking-entry"
                   >
                     <span
                       class="flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold"
                       :class="
-                        entry.rank <= 3
+                        entry.rankPosition <= 3
                           ? 'bg-yellow-100 text-yellow-700'
                           : 'bg-surface-100 text-surface-600'
                       "
                     >
-                      {{ entry.rank }}
+                      {{ entry.rankPosition }}
                     </span>
-                    <img
-                      v-if="entry.avatarUrl"
-                      :src="entry.avatarUrl"
-                      alt=""
-                      class="h-10 w-10 rounded-full object-cover"
-                    >
                     <div
-                      v-else
                       class="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary"
                     >
                       <i class="pi pi-user" />
@@ -187,7 +175,7 @@ onGateOk(loadData)
                     <div class="flex-1">
                       <p class="font-medium">{{ entry.displayName }}</p>
                     </div>
-                    <p class="text-lg font-bold text-primary">{{ entry.points.toLocaleString() }} pt</p>
+                    <p class="text-lg font-bold text-primary">{{ entry.totalPoints.toLocaleString() }} pt</p>
                   </SectionCard>
                 </div>
               </TabPanel>

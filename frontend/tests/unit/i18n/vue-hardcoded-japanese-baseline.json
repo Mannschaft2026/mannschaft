@@ -140,7 +140,7 @@
   "pages/my/resume/[id]/index.vue": { "template": 2, "script": 0 },
   "pages/my/resume/index.vue": { "template": 1, "script": 0 },
   "pages/my/school-attendance/[studentUserId].vue": { "template": 0, "script": 1 },
-  "pages/my/service-records.vue": { "template": 3, "script": 1 },
+  "pages/my/service-records.vue": { "template": 2, "script": 1 },
   "pages/organizations/[slug]/annual-plan.vue": { "template": 1, "script": 0 },
   "pages/organizations/[slug]/budget.vue": { "template": 5, "script": 1 },
   "pages/organizations/[slug]/chat.vue": { "template": 2, "script": 0 },

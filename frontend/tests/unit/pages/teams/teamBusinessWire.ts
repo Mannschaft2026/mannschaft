@@ -46,9 +46,9 @@ export const metricWire = {
 } satisfies Wire<Schemas['MetricStats']>
 
 export const teamStatsWire = {
-  metrics: [metricWire as Schemas['MetricStats']],
+  metrics: [metricWire],
   period: { from: '2026-04-01', to: '2026-04-30' },
-} satisfies Wire<Schemas['TeamStatsResponse']>
+} satisfies Omit<Wire<Schemas['TeamStatsResponse']>, 'metrics'> & { metrics: Wire<Schemas['MetricStats']>[] }
 
 export const pointSummaryWire = {
   totalPoints: 1250,
@@ -96,7 +96,7 @@ export const trendingWire = {
   teamTemplate: 'soccer_youth',
   category: null,
   optOut: false,
-  ranking: [trendingItemWire as Schemas['EquipmentTrendingItemResponse']],
+  ranking: [trendingItemWire],
   totalTemplatesTeams: 50,
   calculatedAt: '2026-04-14T03:00:00',
-} satisfies Wire<Schemas['EquipmentTrendingResponse']>
+} satisfies Omit<Wire<Schemas['EquipmentTrendingResponse']>, 'ranking'> & { ranking: Wire<Schemas['EquipmentTrendingItemResponse']>[] }

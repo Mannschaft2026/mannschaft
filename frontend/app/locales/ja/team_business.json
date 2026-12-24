@@ -40,11 +40,20 @@
       "confirmed": "確定",
       "draft": "下書き",
       "empty": "サービス履歴がありません",
+      "permission_load_failed": "権限を確認できませんでした。時間をおいて読み込み直してください",
+      "member_unknown": "不明なメンバー",
       "form": {
         "title": "サービス履歴を追加",
+        "member": "対象者",
+        "member_placeholder": "メンバーを選択",
+        "member_required": "対象者を選択してください",
+        "members_load_failed": "メンバー一覧を取得できませんでした",
         "name": "タイトル",
         "name_placeholder": "例: カット・カラー",
+        "name_required": "タイトルを入力してください",
         "date": "施術日",
+        "date_required": "施術日を入力してください",
+        "status": "状態",
         "memo": "詳細メモ"
       }
     },

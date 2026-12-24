@@ -40,11 +40,20 @@
       "confirmed": "Bestätigt",
       "draft": "Entwurf",
       "empty": "Keine Serviceeinträge",
+      "permission_load_failed": "Berechtigungen konnten nicht geprüft werden. Bitte lade die Seite später neu",
+      "member_unknown": "Unbekanntes Mitglied",
       "form": {
         "title": "Serviceeintrag hinzufügen",
+        "member": "Mitglied",
+        "member_placeholder": "Mitglied auswählen",
+        "member_required": "Bitte wähle ein Mitglied aus",
+        "members_load_failed": "Mitgliederliste konnte nicht geladen werden",
         "name": "Titel",
         "name_placeholder": "z. B. Schneiden und Färben",
+        "name_required": "Bitte gib einen Titel ein",
         "date": "Behandlungsdatum",
+        "date_required": "Bitte gib das Behandlungsdatum ein",
+        "status": "Status",
         "memo": "Ausführliche Notizen"
       }
     },

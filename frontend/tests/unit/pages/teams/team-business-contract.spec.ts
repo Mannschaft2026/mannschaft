@@ -293,7 +293,7 @@ describe('ポイント・バッジ', () => {
     const tab = wrapper.findAll('[role="tab"]').at(1)!
     await tab.trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="ranking-entry"]').text().replace(/\s+/g, ' ')).toBe('1 佐藤花子 1,320 pt')
+    expect(wrapper.find('[data-testid="ranking-entry"]').text()).toMatch(/^1\s*佐藤花子\s*1,320 pt$/)
     wrapper.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'YEARLY')
     await flushPromises()
     expect(sent()[1]).toEqual({ periodType: 'YEARLY' } satisfies RankingQuery)

@@ -1,3 +1,5 @@
+import type { components, paths } from '~/types/generated'
+
 export type BadgeConditionType = 'PERFECT_ATTENDANCE' | 'MVP' | 'POST_MASTER' | 'STREAK' | 'CUSTOM'
 
 export interface GamificationConfig {
@@ -26,17 +28,22 @@ export interface Badge {
   createdAt: string
 }
 
-export interface UserBadge {
-  id: number
-  badge: Badge
-  awardedAt: string
-  awardedBy: string | null
+type MyBadgesBody = paths['/api/v1/teams/{teamId}/gamification/badges/me']['get']['responses'][200]['content']['*/*']
+type EarnedBadgeWire = NonNullable<MyBadgesBody['data']>[number]
+
+/** 自分が獲得したバッジ（badges/me の 1 件）。繰り返し獲得できるバッジは同じ id が複数並ぶ。 */
+export type EarnedBadge = Omit<EarnedBadgeWire, 'id' | 'name' | 'iconEmoji' | 'earnedOn'> & {
+  id: NonNullable<EarnedBadgeWire['id']>
+  name: NonNullable<EarnedBadgeWire['name']>
+  iconEmoji: EarnedBadgeWire['iconEmoji'] | null
+  /** 獲得日（YYYY-MM-DD） */
+  earnedOn: NonNullable<EarnedBadgeWire['earnedOn']>
 }
 
-export interface PointSummary {
-  totalPoints: number
-  monthlyPoints: number
-  badgeCount: number
+type PointSummaryWire = components['schemas']['PointSummaryResponse']
+export type PointSummary = Required<PointSummaryWire> & {
+  /** 獲得バッジの数 */
+  badgeCount: NonNullable<PointSummaryWire['badgeCount']>
 }
 
 export interface PointHistory {
@@ -47,13 +54,10 @@ export interface PointHistory {
   createdAt: string
 }
 
-export interface RankingEntry {
-  rank: number
-  userId: number
-  displayName: string
-  avatarUrl: string | null
-  points: number
-}
+export type RankingEntry = Required<components['schemas']['RankingResponse']>
+
+type RankingQuery = NonNullable<paths['/api/v1/teams/{teamId}/gamification/rankings']['get']['parameters']['query']>
+export type RankingPeriodType = NonNullable<RankingQuery['periodType']>
 
 export interface GamificationPrivacy {
   showInRanking: boolean
