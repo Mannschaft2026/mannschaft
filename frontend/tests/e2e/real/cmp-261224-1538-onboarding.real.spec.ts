@@ -291,8 +291,8 @@ test.beforeAll(async () => {
   }
 })
 
-test.afterEach(async ({}, info) => {
-  if (problems.length) appendFileSync(`${SHOTS}/problems.log`, `### ${info.title}\n${problems.splice(0).join('\n')}\n`)
+test.afterEach(async () => {
+  if (problems.length) appendFileSync(`${SHOTS}/problems.log`, `### ${test.info().title}\n${problems.splice(0).join('\n')}\n`)
   await cleanup()
 })
 
