@@ -121,7 +121,7 @@ export function reverseReversalRow(over: Partial<CorrectionRow> = {}): Correctio
   })
 }
 
-/** BUDGET_VIEW のみの閲覧者への応答（時間・時給・金額・exact_delta は null）。 */
+/** BUDGET_VIEW のみの閲覧者への応答（時間・時給・金額・差額・行ごとの増減額・対応する仕訳の番号は null）。 */
 export function masked(r: CorrectionRow): CorrectionRow {
   return {
     ...r,
@@ -132,6 +132,8 @@ export function masked(r: CorrectionRow): CorrectionRow {
     after_hourly_rate: null,
     after_amount: null,
     exact_delta: null,
+    posted_delta: null,
+    budget_transaction_id: null,
   }
 }
 

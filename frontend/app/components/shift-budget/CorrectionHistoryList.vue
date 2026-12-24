@@ -2,7 +2,7 @@
 import type { CorrectionRow } from '~/utils/shiftBudgetCorrection'
 import { correctionContentLabel } from '~/utils/shiftBudgetCorrectionContent'
 
-/** CMP-260909-2152 訂正の履歴（新しい順）。前後の時間・時給・金額は BUDGET_ADMIN のみ。 */
+/** CMP-260909-2152 訂正の履歴（新しい順）。前後の時間・時給・金額と行ごとの増減額は BUDGET_ADMIN のみ。 */
 const props = defineProps<{
   rows: CorrectionRow[]
   currency: string
@@ -27,7 +27,14 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
     <p v-if="rows.length === 0" data-testid="correction-history-empty" class="py-4 text-center text-surface-500 dark:text-surface-400">
       {{ t('shiftBudget.corrections.historyEmpty') }}
     </p>
-    <ul v-else class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
+    <p
+      v-if="!showValues && rows.length > 0"
+      data-testid="correction-history-values-hidden"
+      class="pb-2 text-sm text-surface-500 dark:text-surface-400"
+    >
+      {{ t('shiftBudget.consumption.byUserHidden') }}
+    </p>
+    <ul v-if="rows.length > 0" class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
       <li v-for="row in sorted" :key="row.id" :data-testid="`history-row-${row.id}`" class="min-w-0 py-3 text-sm">
         <p class="flex flex-wrap items-center gap-2">
           <Tag severity="secondary" :value="t(`shiftBudget.corrections.kind.${row.kind}`)" />
@@ -39,7 +46,7 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
         <p class="mt-1 flex flex-wrap gap-x-3">
           <span>{{ t('shiftBudget.uncounted.user') }}: {{ t('shiftBudget.uncounted.userLabel', { id: row.user_id }) }}</span>
           <span>{{ t('shiftBudget.uncounted.workDate') }}: {{ row.work_date }}</span>
-          <span :data-testid="`history-row-${row.id}-delta`">
+          <span v-if="showValues && row.posted_delta !== null" :data-testid="`history-row-${row.id}-delta`">
             {{ t('shiftBudget.corrections.delta') }}: {{ signed(row.posted_delta) }} {{ currency }}
           </span>
         </p>

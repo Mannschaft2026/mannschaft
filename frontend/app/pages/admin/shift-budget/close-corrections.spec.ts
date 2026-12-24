@@ -185,13 +185,52 @@ describe('権限と URL 直打ち', () => {
     expect(exists(w, 'close-summary-posted-total')).toBe(true)
     expect(exists(w, 'history-row-corr-1')).toBe(true)
     expect(find(w, 'history-row-corr-1').text()).toContain('打刻の誤り')
-    expect(plain(w, 'history-row-corr-1-delta')).toContain('3000')
+    expect(exists(w, 'history-row-corr-1-delta')).toBe(false)
     expect(exists(w, 'close-corrections-view-only')).toBe(true)
     expect(exists(w, 'correction-lines')).toBe(false)
     expect(exists(w, 'history-values-corr-1')).toBe(false)
     expect(w.findAll('[data-testid^="correction-line-"]')).toHaveLength(0)
     expect(w.findAll('[data-testid^="history-reverse-"]')).toHaveLength(0)
     expect(api.listConfirmedConsumptions).not.toHaveBeenCalled()
+  })
+
+  it('UI-1: BUDGET_VIEW のみは行ごとの増減額の欄を出さず、月全体の増減の合計と権限の案内を出す', async () => {
+    canManageBudget.value = false
+    history([row(), reverseAddRow(), row({ id: 'corr-zero', revision: 3, posted_delta: 0 })].map(masked))
+    const w = await mountPage()
+    expect(plain(w, 'close-summary-correction-total')).toContain('9000')
+    expect(w.findAll('[data-testid^="history-row-"][data-testid$="-delta"]')).toHaveLength(0)
+    for (const id of ['corr-1', 'corr-rev-1', 'corr-zero']) {
+      const text = find(w, `history-row-${id}`).text()
+      expect(text).not.toContain(t('shiftBudget.corrections.delta'))
+      expect(text).not.toContain('null')
+    }
+    expect(find(w, 'correction-history-values-hidden').text())
+      .toBe(t('shiftBudget.consumption.byUserHidden'))
+  })
+
+  it('UI-1: BUDGET_ADMIN には行ごとの増減額を正・負・0 とも出し、権限の案内は出さない', async () => {
+    history([row(), reverseAddRow(), row({ id: 'corr-zero', revision: 3, posted_delta: 0 })])
+    const w = await mountPage()
+    expect(plain(w, 'history-row-corr-1-delta')).toContain('+3000')
+    expect(plain(w, 'history-row-corr-rev-1-delta')).toContain('-12000')
+    expect(plain(w, 'history-row-corr-zero-delta')).toMatch(/: 0 /)
+    expect(exists(w, 'correction-history-values-hidden')).toBe(false)
+  })
+
+  it('UI-1: BUDGET_VIEW のみは応答に値が入っていても行ごとの増減額の欄を出さない', async () => {
+    canManageBudget.value = false
+    history([row()])
+    const w = await mountPage()
+    expect(exists(w, 'history-row-corr-1')).toBe(true)
+    expect(exists(w, 'history-row-corr-1-delta')).toBe(false)
+  })
+
+  it('UI-1: BUDGET_ADMIN の表示でも値が無い行は増減額の欄を出さない', async () => {
+    history([masked(row())])
+    const w = await mountPage()
+    expect(exists(w, 'history-row-corr-1')).toBe(true)
+    expect(exists(w, 'history-row-corr-1-delta')).toBe(false)
   })
 
   it('UI-1: BUDGET_ADMIN には前後の時間・時給・金額を出す', async () => {
