@@ -172,6 +172,59 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     }
   })
 
+  /** 同じスコープのまま一覧を取り直す。 */
+  async function reload(w: Awaited<ReturnType<typeof mountPage>>) {
+    await (w.vm as unknown as { load: () => Promise<void> }).load()
+    await flushPromises()
+  }
+  const OPERATIONS = ['edit', 'duplicate', 'assign', 'delete']
+
+  it('一覧の取り直しで ADMIN でなくなっていれば、操作を消す（開いていたダイアログも閉じる）', async () => {
+    canGrant = true
+    const w = await mountPage()
+    await w.get('[data-testid="permission-group-edit-5"]').trigger('click')
+    await flushPromises()
+    canGrant = false
+    await reload(w)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    for (const op of OPERATIONS) expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(false)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    expect(document.body.querySelector('[data-testid="pf-submit"]')).toBeNull()
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+  })
+
+  it('複製の後の取り直しでも、操作可否を取り直す', async () => {
+    canGrant = true
+    const w = await mountPage()
+    mutationImpl = () => {
+      canGrant = false
+      return Promise.resolve({ data: {} })
+    }
+    await w.get('[data-testid="permission-group-duplicate-5"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('[data-testid="permission-group-edit-5"]').exists()).toBe(false)
+  })
+
+  it('一覧の取り直しで ADMIN になっていれば、操作を出す', async () => {
+    canGrant = false
+    const w = await mountPage()
+    canGrant = true
+    await reload(w)
+    for (const op of OPERATIONS) expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(true)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(false)
+  })
+
+  it('取り直しで操作可否の確認に失敗したら、操作を出さず取得失敗を示す', async () => {
+    canGrant = true
+    const w = await mountPage()
+    mePermissionsFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 500 }))
+    await reload(w)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-group-edit-5"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(true)
+  })
+
   it('Codex指摘2: 再試行で確認できたら操作を出し、取得失敗の表示を消す', async () => {
     canGrant = true
     mePermissionsFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 500 }))

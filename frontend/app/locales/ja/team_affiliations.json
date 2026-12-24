@@ -115,7 +115,8 @@
       "role_mismatch_remove": "対象ロールが一致しなくなったグループが割り当てられたままです（{groups}）。チェックを外してから保存してください（再度チェックすることはできません）",
       "assigned_admin_only": "権限グループの割当があるため、除名・ロール変更は管理者だけができます",
       "assigned_admin_only_short": "管理者のみ変更可",
-      "assigned_admin_only_forbidden": "この操作は管理者だけができます。権限グループの割当があるメンバーの除名・ロール変更・ブロックは、管理者本人だけが行えます"
+      "assigned_admin_only_forbidden": "この操作は管理者だけができます。権限グループの割当があるメンバーの除名・ロール変更・ブロックは、管理者本人だけが行えます",
+      "target_missing": "この対象は一覧にありません"
     },
     "group_form": {
       "create_title": "権限グループを作成",

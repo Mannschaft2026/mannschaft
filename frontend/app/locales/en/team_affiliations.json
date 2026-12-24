@@ -115,7 +115,8 @@
       "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
       "assigned_admin_only": "This member has permission groups assigned, so only an admin can remove them or change their role",
       "assigned_admin_only_short": "Admin only",
-      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves"
+      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves",
+      "target_missing": "This member is no longer in the list."
     },
     "group_form": {
       "create_title": "Create permission group",

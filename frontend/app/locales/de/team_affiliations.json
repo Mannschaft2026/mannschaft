@@ -115,7 +115,8 @@
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)",
       "assigned_admin_only": "Diesem Mitglied sind Berechtigungsgruppen zugewiesen, daher kann nur ein Administrator es entfernen oder seine Rolle ändern",
       "assigned_admin_only_short": "Nur Admin",
-      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten"
+      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten",
+      "target_missing": "Dieser Eintrag ist nicht mehr in der Liste."
     },
     "group_form": {
       "create_title": "Berechtigungsgruppe erstellen",

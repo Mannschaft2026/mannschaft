@@ -4,14 +4,15 @@
  * - 開閉の状態が表示版と食い違うようになったら取り直す（開閉の正本は featureFlags の closureState）。
  * - 取得に失敗したら一覧を空にする（古い内容を操作させない）。
  * - `reloadSince` は書き込みの後の取り直し（`useViewWriteOperations`）に使う。
+ * - `extra` は一覧と同じ取得で得る付随の値（操作可否など）。一覧と一緒にだけ反映し、片方だけを新しくしない。失敗したら捨てる。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { nextLoadTick, subscribeScopeWrites } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 
-export function usePermissionGroupList<T>(
-  fetcher: () => Promise<Viewed<{ data: T[] }>>,
+export function usePermissionGroupList<T, E = never>(
+  fetcher: () => Promise<Viewed<{ data: T[], extra?: E }>>,
   canLoad: () => boolean,
   scopes: () => string[],
 ) {
@@ -19,6 +20,7 @@ export function usePermissionGroupList<T>(
   const { fetchConsistent, disagrees } = useConsistentViewFetch()
 
   const groups = shallowRef<T[]>([])
+  const extra = shallowRef<E>()
   const view = ref<ExtendedScopeView | null>(null)
   const loading = ref(false)
   const loadFailed = ref(false)
@@ -55,6 +57,7 @@ export function usePermissionGroupList<T>(
     loadError.value = undefined
     if (!canLoad()) {
       groups.value = []
+      extra.value = undefined
       loading.value = false
       return
     }
@@ -63,6 +66,7 @@ export function usePermissionGroupList<T>(
       const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
       if (!response) return
       groups.value = response.data.data
+      extra.value = response.data.extra
       view.value = response.view
       generation.value++
     }
@@ -70,6 +74,7 @@ export function usePermissionGroupList<T>(
       if (seq !== requestSeq) return
       console.error('[permission-groups] 権限グループの取得に失敗しました', error)
       groups.value = []
+      extra.value = undefined
       loadFailed.value = true
       loadError.value = error
     }
@@ -90,5 +95,5 @@ export function usePermissionGroupList<T>(
     requestSeq++
   })
 
-  return { groups, view, loading, loadFailed, loadError, generation, load, reloadSince }
+  return { groups, extra, view, loading, loadFailed, loadError, generation, load, reloadSince }
 }

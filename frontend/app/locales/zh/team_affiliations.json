@@ -115,7 +115,8 @@
       "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）",
       "assigned_admin_only": "该成员已分配权限组，只有管理员可以将其移除或更改角色",
       "assigned_admin_only_short": "仅管理员可更改",
-      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人"
+      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人",
+      "target_missing": "该对象已不在列表中。"
     },
     "group_form": {
       "create_title": "创建权限组",

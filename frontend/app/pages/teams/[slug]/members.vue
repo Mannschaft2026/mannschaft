@@ -31,8 +31,10 @@ const memberTable = ref<{ refresh: () => Promise<void> , permissionGroupTargetOf
 const permissionGroupTarget = computed(() => {
   const clicked = clickedTarget.value
   if (!clicked) return null
-  return memberTable.value?.permissionGroupTargetOf(clicked.userId) ?? clicked
+  // 一覧から消えた行は、クリック時の古い値に戻さない。
+  return memberTable.value?.permissionGroupTargetOf(clicked.userId) ?? null
 })
+const permissionGroupTargetMissing = computed(() => !!clickedTarget.value && !permissionGroupTarget.value)
 const showPermissionGroups = ref(false)
 
 function openPermissionGroups(member: PermissionGroupTarget) {
@@ -93,7 +95,9 @@ async function onOfferResolved() {
         :team-slug="teamSlug"
         :scope-id="team?.numericId ?? null"
         :member="permissionGroupTarget"
+        :target-missing="permissionGroupTargetMissing"
         :can-grant-admin-only="canGrantAdminOnlyPermissions"
+        @reload-target="memberTable?.refresh()"
         @assigned="memberTable?.refresh()"
       />
       <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->

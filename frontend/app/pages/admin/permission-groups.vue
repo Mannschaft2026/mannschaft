@@ -72,36 +72,45 @@ function listScopes(): string[] {
   return groupListScopes(apiScopeType.value === 'TEAM' ? 'team' : 'organization', apiScopeId.value)
 }
 
+/**
+ * 操作可否の確認状態。editable: スコープの ADMIN 本人／readonly: 未所属・権限なし／failed: 確認の取得に失敗／
+ * checking: 確認中。操作は editable のときだけ出す。
+ */
+type EditableState = 'checking' | 'editable' | 'readonly' | 'failed'
+type ResolvedEditable = { scope: string, state: Exclude<EditableState, 'checking'> }
+const scopeKey = () => `${apiScopeType.value}:${apiScopeId.value}`
+
+/** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
+async function fetchGroupsWithEditable() {
+  const scope = scopeKey()
+  const [response, state] = await Promise.all([
+    groupApi.getPermissionGroupsWithView(apiScope.value),
+    resolveEditable(),
+  ])
+  return { view: response.view, data: { data: response.data.data, extra: { scope, state } } }
+}
+
 const {
   groups,
+  extra: resolvedEditable,
   view,
   loading,
   loadFailed,
   generation,
   load,
   reloadSince,
-} = usePermissionGroupList<AdminPermissionGroup>(
-  () => groupApi.getPermissionGroupsWithView(apiScope.value),
+} = usePermissionGroupList<AdminPermissionGroup, ResolvedEditable>(
+  fetchGroupsWithEditable,
   // 入口ガードの判定が通るまで admin API を呼ばない。
   () => ready.value && hasValidScope.value,
   () => listScopes(),
 )
 
-/**
- * 操作可否の確認状態。editable: スコープの ADMIN 本人／readonly: 未所属・権限なし／failed: 確認の取得に失敗／
- * checking: 確認中。操作は editable のときだけ出す。
- */
-type EditableState = 'checking' | 'editable' | 'readonly' | 'failed'
-const editableState = ref<EditableState>('checking')
+const editableState = computed<EditableState>(() =>
+  resolvedEditable.value?.scope === scopeKey() ? resolvedEditable.value.state : 'checking')
 /** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
 const editable = computed(() => editableState.value === 'editable')
 const retryingEditable = ref(false)
-/**
- * スコープの世代。切替で進める。操作可否の確認は開始時の世代を持ち、切替後に届いた結果は捨てる
- * （保存・割当・複製・削除の通知は `run` が同じ扱いにする）。
- */
-let scopeGen = 0
-
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
  * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
@@ -124,20 +133,16 @@ async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
   }
 }
 
-/** 表示中のスコープの操作可否を確認する。切替後に届いた古い結果は捨てる。 */
-async function checkEditable() {
-  if (!ready.value || !hasValidScope.value) return
-  const gen = scopeGen
-  const state = await resolveEditable()
-  if (gen === scopeGen) editableState.value = state
-}
-
 /** 操作可否の確認だけを取り直す（取得失敗の表示の再試行ボタン）。 */
 async function retryEditable() {
   // 再試行中も取得失敗の表示（と再試行ボタンの読み込み中表示）を残し、確認できるまで操作は出さない。
   retryingEditable.value = true
   try {
-    await checkEditable()
+    const scope = scopeKey()
+    const listed = generation.value
+    const state = await resolveEditable()
+    // 待つ間に一覧の取り直し（スコープ切替を含む）が始まっていれば、そちらの結果に任せる。
+    if (!loading.value && listed === generation.value && scope === scopeKey()) resolvedEditable.value = { scope, state }
   }
   finally {
     retryingEditable.value = false
@@ -284,19 +289,24 @@ async function assignToUser() {
   })
 }
 
+// 操作できなくなったら、開いているダイアログと入力を捨てる。
+watch(editable, (now) => {
+  if (now) return
+  closeForm()
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  assignUserId.value = null
+})
+
 watch([apiScopeType, apiScopeId], () => {
-  scopeGen++
-  editableState.value = 'checking'
   closeForm()
   showAssignDialog.value = false
   selectedGroup.value = null
   assignUserId.value = null
   void load()
-  void checkEditable()
 })
 whenAdminGuardReady(ready, () => {
   void load()
-  void checkEditable()
 })
 </script>
 
@@ -312,7 +322,7 @@ whenAdminGuardReady(ready, () => {
         v-if="editable && !loadFailed"
         :label="t('adminConsole.permissionGroups.create')"
         icon="pi pi-plus"
-        :disabled="!hasValidScope"
+        :disabled="!hasValidScope || loading"
         data-testid="permission-group-create"
         @click="openCreate()"
       />

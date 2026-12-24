@@ -223,6 +223,23 @@ describe.each([
     expect(server.writes).toHaveLength(0)
   })
 
+  it('一覧から対象の行が消えたら操作させず、読み込み直しで戻れば操作できる', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.assignments = {}
+    await (w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }).refresh()
+    await settle()
+    expect(w.find('[data-testid="pg-target-missing"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    expect(submit(w).exists()).toBe(false)
+    expect(server.writes).toHaveLength(0)
+    server.assignments = { 42: [1] }
+    await w.find('[data-testid="pg-target-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-target-missing"]').exists()).toBe(false)
+    expect(checked(w, 1)).toBe(true)
+  })
+
   it('照合が一致すれば送る', async () => {
     const w = await openDialog()
     await check(w, 3)

@@ -39,6 +39,8 @@ const props = defineProps<{
     /** 親の一覧でこのメンバーが載っていたページ。割当を取り直すときはこのページだけを取る。 */
     listPage?: { page: number, size: number }
   } | null
+  /** 開いている対象の行が、親の一覧から消えた（`member` は null）。操作させず、読み込み直しだけを出す。 */
+  targetMissing?: boolean
   /** 権限グループを割り当てられる操作者か（スコープの ADMIN 本人。副管理者・SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
 }>()
@@ -47,6 +49,8 @@ const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
   assigned: []
+  /** 親の一覧の読み込み直し（対象の行が消えたとき）。 */
+  reloadTarget: []
 }>()
 
 const { t, te } = useI18n()
@@ -332,7 +336,14 @@ async function save() {
     <div class="space-y-3 text-sm">
       <p>{{ t('teamAffiliations.member_menu.hint') }}</p>
 
-      <div v-if="loading" class="flex justify-center py-4">
+      <div v-if="targetMissing" class="space-y-2">
+        <Message severity="warn" data-testid="pg-target-missing">
+          {{ t('teamAffiliations.member_menu.target_missing') }}
+        </Message>
+        <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-target-reload" @click="emit('reloadTarget')" />
+      </div>
+
+      <div v-else-if="loading" class="flex justify-center py-4">
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
 
@@ -386,38 +397,40 @@ async function save() {
         </li>
       </ul>
 
-      <Message v-if="mismatchedSelected.length > 0" severity="warn" data-testid="pg-role-mismatch-remove">
-        {{ t('teamAffiliations.member_menu.role_mismatch_remove', { groups: mismatchedSelected.map(g => g.name).join(', ') }) }}
-      </Message>
-
-      <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
-        {{ t('teamAffiliations.member_menu.admin_only_locked') }}
-      </Message>
-
-      <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">
-        <p v-if="added.length > 0" class="text-green-700 dark:text-green-400" data-testid="pg-diff-add">
-          {{ t('teamAffiliations.member_menu.diff_add', { groups: added.map(groupName).join(', ') }) }}
-        </p>
-        <p v-if="removed.length > 0" class="text-red-700 dark:text-red-400" data-testid="pg-diff-remove">
-          {{ t('teamAffiliations.member_menu.diff_remove', { groups: removed.map(groupName).join(', ') }) }}
-        </p>
-      </div>
-
-      <div v-if="outdated" class="space-y-2">
-        <Message severity="warn" data-testid="pg-assigned-changed">
-          {{ t('teamAffiliations.member_menu.assigned_changed') }}
+      <template v-if="!targetMissing">
+        <Message v-if="mismatchedSelected.length > 0" severity="warn" data-testid="pg-role-mismatch-remove">
+          {{ t('teamAffiliations.member_menu.role_mismatch_remove', { groups: mismatchedSelected.map(g => g.name).join(', ') }) }}
         </Message>
-        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load" />
-      </div>
 
-      <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
-        {{ t('teamAffiliations.member_menu.save_error') }}
-      </Message>
+        <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
+          {{ t('teamAffiliations.member_menu.admin_only_locked') }}
+        </Message>
+
+        <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">
+          <p v-if="added.length > 0" class="text-green-700 dark:text-green-400" data-testid="pg-diff-add">
+            {{ t('teamAffiliations.member_menu.diff_add', { groups: added.map(groupName).join(', ') }) }}
+          </p>
+          <p v-if="removed.length > 0" class="text-red-700 dark:text-red-400" data-testid="pg-diff-remove">
+            {{ t('teamAffiliations.member_menu.diff_remove', { groups: removed.map(groupName).join(', ') }) }}
+          </p>
+        </div>
+
+        <div v-if="outdated" class="space-y-2">
+          <Message severity="warn" data-testid="pg-assigned-changed">
+            {{ t('teamAffiliations.member_menu.assigned_changed') }}
+          </Message>
+          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load" />
+        </div>
+
+        <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
+          {{ t('teamAffiliations.member_menu.save_error') }}
+        </Message>
+      </template>
     </div>
     <template #footer>
       <Button :label="t('button.cancel')" text @click="visible = false" />
       <Button
-        v-if="!loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
+        v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
         :disabled="saving || !changed || outdated || mismatchedSelected.length > 0"
