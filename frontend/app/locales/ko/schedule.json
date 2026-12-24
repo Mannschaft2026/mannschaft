@@ -220,7 +220,6 @@
       "delete": "삭제",
       "deleteConfirm": "이 댓글을 삭제할까요?",
       "deleted": "이 댓글은 삭제되었습니다",
-      "deletedAuthor": "탈퇴한 사용자",
       "closed": "이 일정의 댓글은 마감되었습니다",
       "cancelled": "취소된 일정에는 댓글을 달 수 없습니다",
       "updateSuccess": "댓글이 수정되었습니다",

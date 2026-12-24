@@ -36,11 +36,8 @@ const { showSuccess, showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { t } = useI18n()
 const confirm = useConfirm()
-const authStore = useAuthStore()
 
 const thread = ref<BulletinThreadResponse | null>(null)
-/** システム生成などで投稿者名がない場合もスレッド本体を描画する。 */
-const authorDisplayName = computed(() => thread.value?.author.displayName || t('bulletin.unknownAuthor'))
 /** 返信一覧（スレッド詳細とは別APIで取得: GET /api/v1/bulletin/threads/{threadId}/replies） */
 const replies = ref<BulletinReplyResponse[]>([])
 /** APIで同梱された子返信も親の直後に表示する。 */
@@ -57,9 +54,6 @@ const downloadingIds = ref<Set<number>>(new Set())
 /** 削除確認中の attachment id */
 const deletingId = ref<number | null>(null)
 
-/** 現在のユーザー ID */
-const currentUserId = computed(() => authStore.currentUser?.id ?? null)
-
 /**
  * スレッドの削除。TEAM・ORG は BE（BulletinThreadService#deleteThread）と同じく、本人は権限なしで、
  * 他人のスレッドは管理の資格（canManage）がある者だけ。村・大会・個人は従来どおり canManage だけで出す。
@@ -67,12 +61,12 @@ const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 const canDeleteThread = computed(() => {
   if (props.canManage) return true
   const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
-  return scoped && currentUserId.value !== null && thread.value?.author?.id === currentUserId.value
+  return scoped && thread.value?.canDelete === true
 })
 
-/** 本人はいつでも自分の添付を削除できる。他人の添付は管理の資格がある者だけ。 */
+/** 自分の添付の可否はサーバー判定（canDelete）。他人の添付は管理の資格がある者だけ。 */
 function canDeleteAttachment(attachment: BulletinAttachment): boolean {
-  if (currentUserId.value !== null && attachment.createdBy === currentUserId.value) return true
+  if (attachment.canDelete === true) return true
   const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
   return (props.canDeleteOthersAttachments ?? (!scoped && props.canManage)) === true
 }
@@ -204,8 +198,12 @@ watch(() => props.threadId, () => loadThread())
     <SectionCard>
       <h2 class="mb-2 break-words text-xl font-bold [overflow-wrap:anywhere]">{{ thread.title }}</h2>
       <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-surface-400">
-        <Avatar :label="authorDisplayName.charAt(0)" shape="circle" size="small" class="shrink-0" />
-        <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ authorDisplayName }}</span>
+        <AuthorIdentity
+          :anonymous="thread.author.anonymous || !thread.author.displayName"
+          :name="thread.author.displayName"
+          size="small"
+          name-class=""
+        />
         <span class="shrink-0 whitespace-nowrap">{{ relativeTime(thread.createdAt) }}</span>
         <span v-if="thread.readTrackingMode !== 'NONE'" class="shrink-0 whitespace-nowrap"><i class="pi pi-eye" /> {{ thread.readCount }}人既読</span>
       </div>
@@ -261,7 +259,12 @@ watch(() => props.threadId, () => loadThread())
           :style="{ marginLeft: `${reply.depth * 24}px` }"
         >
           <div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-surface-400">
-            <span class="font-medium text-surface-600">{{ reply.author.displayName }}</span>
+            <AuthorIdentity
+              :anonymous="reply.author.anonymous || !reply.author.displayName"
+              :name="reply.author.displayName"
+              :show-avatar="false"
+              name-class="font-medium text-surface-600"
+            />
             <span>{{ relativeTime(reply.createdAt) }}</span>
           </div>
           <p class="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{{ reply.body }}</p>

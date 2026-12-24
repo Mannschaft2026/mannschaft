@@ -20,7 +20,11 @@ export interface BulletinThreadResponse {
   categoryColor: string | null
   scopeType: BulletinScopeType
   scopeId: string
-  author: { id: number | null; displayName: string | null; avatarUrl: string | null }
+  author: { id: number | null; displayName: string | null; avatarUrl: string | null; anonymous?: boolean }
+  /** 閲覧者ごとのサーバー判定（CMP-261222-2300） */
+  isMine?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
   title: string
   body: string
   priority: BulletinPriority
@@ -48,7 +52,10 @@ export interface BulletinReplyResponse {
   threadId: number
   parentId: number | null
   authorId: number | null
-  author: { id: number | null; displayName: string; avatarUrl: string | null }
+  author: { id: number | null; displayName: string | null; avatarUrl: string | null; anonymous?: boolean }
+  isMine?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
   body: string
   depth: number
   isEdited: boolean
@@ -220,7 +227,10 @@ export interface BulletinAttachment {
   originalFilename: string
   fileSize: number
   contentType: string
-  createdBy: number
+  /** 投稿者が名無しの添付は null（CMP-261222-2300） */
+  createdBy: number | null
+  isMine?: boolean
+  canDelete?: boolean
   createdAt: string
 }
 

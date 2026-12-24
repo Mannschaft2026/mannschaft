@@ -69,9 +69,11 @@ export type RawPageMeta = components['schemas']['PageMeta']
  * null になる）。`userId`/`displayName` は BE が必ず埋めるため必須項目として扱う。
  */
 export interface ScheduleCommentAuthor {
-  userId: number
+  /** 名無しの行（`anonymous: true`）は null */
+  userId: number | null
   displayName: string
   avatarUrl: string | null
+  anonymous?: boolean
 }
 
 /**
@@ -143,7 +145,10 @@ export interface ScheduleCommentMentionCandidate {
 // 正規化関数（Raw* → 手書き型）。composable がフェッチ直後にのみ呼ぶ。
 // ─────────────────────────────────────────────────────────────────
 
-export function toScheduleCommentAuthor(raw: RawCommentAuthorResponse): ScheduleCommentAuthor {
+export function toScheduleCommentAuthor(
+  raw: RawCommentAuthorResponse & { anonymous?: boolean },
+): ScheduleCommentAuthor {
+  if (raw.anonymous) return { userId: null, displayName: '', avatarUrl: null, anonymous: true }
   return {
     userId: raw.userId ?? 0,
     displayName: raw.displayName ?? '',

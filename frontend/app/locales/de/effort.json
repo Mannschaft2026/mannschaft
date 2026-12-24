@@ -206,6 +206,7 @@
       "fromTimeline": "Im Aktivitätsverlauf ansehen",
       "notFound": "Dieser geteilte Eintrag wurde nicht gefunden",
       "sharedBy": "{name} hat einen Einsatzeintrag geteilt",
+      "sharedByAnonymous": "{name} hat einen Einsatzeintrag geteilt",
       "continueHint": "Noch keine Einträge gefunden. Beim Weiterladen können welche erscheinen."
     },
     "moderate": {

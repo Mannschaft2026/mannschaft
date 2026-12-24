@@ -220,7 +220,6 @@
       "delete": "Delete",
       "deleteConfirm": "Delete this comment?",
       "deleted": "This comment was deleted",
-      "deletedAuthor": "Deleted user",
       "closed": "Comments are closed for this event",
       "cancelled": "You cannot comment on a cancelled event",
       "updateSuccess": "Comment updated",

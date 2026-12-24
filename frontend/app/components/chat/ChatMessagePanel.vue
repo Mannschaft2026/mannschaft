@@ -39,6 +39,7 @@ const { t } = useI18n()
 
 const {
   getMessages,
+  getMessage,
   sendTyping,
   addReaction,
   removeReaction,
@@ -232,6 +233,9 @@ async function onDelete(messageId: number) {
       msg.isDeleted = true
       msg.body = null
       msg.sender = null
+      msg.isMine = false
+      msg.canEdit = false
+      msg.canDelete = false
     }
     notifyChannelContentChanged(props.channel.id)
     showSuccess(t('chat.message.deleteSuccess'))
@@ -367,33 +371,115 @@ const debouncedSendTyping = useDebounceFn(() => {
 // ============================================================
 
 /** WebSocket イベント受信ハンドラ（MESSAGE_CREATED / UPDATED / DELETED / REACTION_UPDATED） */
-const wsEventBus = useEventBus<{ type: string; data: unknown }>('chat:ws:event')
+const wsEventBus = useEventBus<{ type: string; data: unknown; fromRest?: boolean }>('chat:ws:event')
+
+/**
+ * 新規・更新の通知は内容を信用せず、単件取得で取り直す（CMP-261222-2300）。
+ * 共通配信には閲覧者ごとの判定が載らないため。取得の追い越しは messageId ごとの通番で捨てる。
+ */
+const fetchTokens = new Map<number, number>()
+/** 新規の通知を受けて、まだ一覧に出していないメッセージ */
+const pendingCreates = new Set<number>()
+/** 新規の通知を受けた順。取得の完了順ではなく、この順で並べる。 */
+const arrivalOrder = new Map<number, number>()
+let arrivalSequence = 0
+
+function nextFetchToken(messageId: number): number {
+  const token = (fetchTokens.get(messageId) ?? 0) + 1
+  fetchTokens.set(messageId, token)
+  return token
+}
+
+function upsertMessage(message: ChatMessageResponse) {
+  const isCreate = pendingCreates.delete(message.id)
+  const idx = messages.value.findIndex((m) => m.id === message.id)
+  if (idx !== -1) {
+    messages.value[idx] = message
+    return
+  }
+  if (!isCreate) return
+  const order = arrivalOrder.get(message.id) ?? 0
+  const later = messages.value.findIndex((m) => (arrivalOrder.get(m.id) ?? 0) > order)
+  if (later === -1) messages.value.push(message)
+  else messages.value.splice(later, 0, message)
+  nextTick(() => scrollToBottom())
+}
+
+function markDeleted(messageId: number) {
+  nextFetchToken(messageId)
+  pendingCreates.delete(messageId)
+  const idx = messages.value.findIndex((m) => m.id === messageId)
+  if (idx === -1) return
+  messages.value[idx] = {
+    ...messages.value[idx]!,
+    isDeleted: true,
+    loadFailed: false,
+    body: null,
+    sender: null,
+    isMine: false,
+    canEdit: false,
+    canDelete: false,
+  }
+}
+
+/** 取り直せなかった行。通知に載っていた内容は使わない（本名を推測して出さない）。 */
+function failedMessage(messageId: number): ChatMessageResponse {
+  const current = messages.value.find((m) => m.id === messageId)
+  const blank = mapBeMessage({
+    id: messageId,
+    channelId: props.channel.id,
+    senderId: null,
+    thread: null,
+    content: null,
+    engagement: null,
+    audit: null,
+  })
+  return {
+    ...blank,
+    parentId: current?.parentId ?? null,
+    createdAt: current?.createdAt ?? '',
+    loadFailed: true,
+  }
+}
+
+async function refetchMessage(messageId: number) {
+  const channelId = props.channel.id
+  const token = nextFetchToken(messageId)
+  const stale = () => fetchTokens.get(messageId) !== token || props.channel.id !== channelId
+  try {
+    const res = await getMessage(channelId, messageId)
+    if (!stale()) upsertMessage(res.data)
+  } catch (error) {
+    if (stale()) return
+    const status = (error as { statusCode?: number }).statusCode
+    if (status === 404) markDeleted(messageId)
+    // 403 などの拒否は内容を出さない。ネットワーク断・5xx は再読込の案内を出す。
+    else if (status === undefined || status >= 500) upsertMessage(failedMessage(messageId))
+  }
+}
 
 const offWsEvent = wsEventBus.on((event) => {
   const currentUserId = authStore.user?.id
-  if (event.type === 'MESSAGE_CREATED') {
-    // WS の data は BE ネスト生形状のため、マッパーで FE フラット型へ変換する
-    const newMsg = mapBeMessage(event.data as BeMessageResponse, currentUserId)
-    // 重複チェック: REST API で送信した直後にバックエンドが WS でも同一メッセージを返すことがあるため
-    if (!messages.value.some((m) => m.id === newMsg.id)) {
-      messages.value.push(newMsg)
-      nextTick(() => scrollToBottom())
+  if (event.type === 'MESSAGE_CREATED' || event.type === 'MESSAGE_UPDATED') {
+    const notified = event.data as { id: number; channelId?: number }
+    if (notified.channelId != null && notified.channelId !== props.channel.id) return
+    if (event.type === 'MESSAGE_CREATED' && !arrivalOrder.has(notified.id)) {
+      arrivalOrder.set(notified.id, ++arrivalSequence)
+    }
+    if (event.fromRest) {
+      // 再接続のキャッチアップ（REST の応答そのもの）。重複は足さない。
+      if (!messages.value.some((m) => m.id === notified.id)) {
+        messages.value.push(mapBeMessage(event.data as BeMessageResponse, currentUserId))
+        nextTick(() => scrollToBottom())
+      }
+    } else {
+      if (event.type === 'MESSAGE_CREATED') pendingCreates.add(notified.id)
+      void refetchMessage(notified.id)
     }
     // 他者の新着・自分の送信の WS 反射でも、一覧のプレビューを最新にする
     notifyChannelContentChanged(props.channel.id)
-  } else if (event.type === 'MESSAGE_UPDATED') {
-    const updated = mapBeMessage(event.data as BeMessageResponse, currentUserId)
-    const idx = messages.value.findIndex((m) => m.id === updated.id)
-    if (idx !== -1) {
-      messages.value[idx] = updated
-    }
-    notifyChannelContentChanged(props.channel.id)
   } else if (event.type === 'MESSAGE_DELETED') {
-    const deleted = event.data as { id: number }
-    const idx = messages.value.findIndex((m) => m.id === deleted.id)
-    if (idx !== -1) {
-      messages.value[idx] = { ...messages.value[idx]!, isDeleted: true, body: null, sender: null }
-    }
+    markDeleted((event.data as { id: number }).id)
     notifyChannelContentChanged(props.channel.id)
   } else if (event.type === 'REACTION_UPDATED') {
     // BE は { messageId, reactions[] }（生）を送るため、ここで集計形へ変換する
@@ -429,6 +515,9 @@ watch(
     if (oldId !== undefined) {
       unsubscribeChannel(oldId)
     }
+    fetchTokens.clear()
+    pendingCreates.clear()
+    arrivalOrder.clear()
     closeThread()
     loadMessages()
     // アクティブスレッド数をリセット
@@ -502,6 +591,7 @@ onUnmounted(() => {
           :can-delete="canDeleteOthers"
           :pending-invite-token="pendingInviteToken"
           @load-more="(cursor: string) => loadMessages(cursor)"
+          @reload="refetchMessage"
           @reaction="onReaction"
           @pin="onPin"
           @delete="onDelete"

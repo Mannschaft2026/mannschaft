@@ -14,6 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   loadMore: [cursor: string]
+  reload: [messageId: number]
   reaction: [messageId: number, emoji: string]
   pin: [messageId: number]
   delete: [messageId: number]
@@ -23,14 +24,6 @@ const emit = defineEmits<{
   inviteJoin: [messageId: number, tokenId: number]
   inviteDecline: [messageId: number, tokenId: number]
 }>()
-
-const authStore = useAuthStore()
-
-/** ログイン中ユーザー本人の投稿か（編集・削除の出し分け用・CMP-261105-1507） */
-function isMine(message: ChatMessageResponse): boolean {
-  const me = authStore.user?.id
-  return me != null && message.sender?.id === me
-}
 
 const scrollContainer = ref<HTMLElement | null>(null)
 
@@ -54,8 +47,8 @@ defineExpose({ scrollContainer })
       :message="msg"
       :can-pin="canPin"
       :can-delete="props.canDelete"
-      :is-mine="isMine(msg)"
       :pending-invite-token="pendingInviteToken"
+      @reload="(messageId: number) => emit('reload', messageId)"
       @reaction="(messageId: number, emoji: string) => emit('reaction', messageId, emoji)"
       @pin="(messageId: number) => emit('pin', messageId)"
       @delete="(messageId: number) => emit('delete', messageId)"

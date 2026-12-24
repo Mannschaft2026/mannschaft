@@ -59,9 +59,11 @@ export interface TimelineMute {
 export const CONTENT_TRUNCATE_LENGTH = 500
 
 export interface TimelineUser {
-  id: number
-  displayName: string
+  /** 名無しの行（`anonymous: true`）は null */
+  id: number | null
+  displayName: string | null
   avatarUrl: string | null
+  anonymous?: boolean
 }
 
 export interface PostedAs {
@@ -167,7 +169,8 @@ export interface PostScopeDto {
 }
 
 export interface PostAuthorDto {
-  userId: number
+  /** 名無しの行は null */
+  userId: number | null
   socialProfileId: number | null
   postedAsType: string | null
   postedAsId: number | null
@@ -229,6 +232,10 @@ export interface TimelinePostResponse {
   attachments: TimelineAttachment[]
   repostOf: RepostOf | null
   poll: TimelinePoll | null
+  /** 閲覧者ごとのサーバー判定（CMP-261222-2300）。FE は ID を比べない。 */
+  isMine?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
 }
 
 export interface TimelineFeedResponse {

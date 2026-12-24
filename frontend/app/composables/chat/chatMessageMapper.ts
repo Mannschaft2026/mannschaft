@@ -26,7 +26,8 @@ import type {
 export interface BeReaction {
   id: number
   messageId: number
-  userId: number
+  /** 名無しの人のリアクションは null */
+  userId: number | null
   emoji: string
   createdAt: string
 }
@@ -44,9 +45,10 @@ export interface BeAttachment {
 
 /** BE sender ネスト（並行 BE PR で新設中・無ければ senderId フォールバック） */
 export interface BeSender {
-  id: number
-  displayName: string
+  id: number | null
+  displayName: string | null
   avatarUrl: string | null
+  anonymous?: boolean
 }
 
 /**
@@ -71,6 +73,10 @@ export interface BeMessageResponse {
   id: number
   channelId: number
   senderId: number | null
+  /** 閲覧者ごとのサーバー判定。WebSocket の共通配信には載らない。 */
+  isMine?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
   /** メッセージ種別（F04.12）。無い場合は TEXT 扱い（後方互換） */
   messageType?: string | null
   /** 招待カードペイロード（F04.12）。INVITE_CARD 以外では null/undefined */
@@ -254,19 +260,25 @@ export function mapBeMessage(
     messageType === 'INVITE_CARD' && raw.inviteData ? mapInviteData(raw.inviteData) : null
 
   // 送信者解決: 並行 BE PR の sender ネストを最優先。無ければ senderId フォールバック。
+  // 名無しの送信者（CMP-261222-2300）は ID を持たないので、sender を null にせず残す。
   const senderId = raw.sender?.id ?? raw.senderId ?? null
-  const sender: ChatUser | null = senderId != null
-    ? {
-        id: senderId,
-        displayName: raw.sender?.displayName ?? raw.senderDisplayName ?? '',
-        avatarUrl: raw.sender?.avatarUrl ?? null,
-      }
-    : null
+  const sender: ChatUser | null = raw.sender?.anonymous
+    ? { id: null, displayName: '', avatarUrl: null, anonymous: true }
+    : senderId != null
+      ? {
+          id: senderId,
+          displayName: raw.sender?.displayName ?? raw.senderDisplayName ?? '',
+          avatarUrl: raw.sender?.avatarUrl ?? null,
+        }
+      : null
 
   return {
     id: raw.id,
     channelId: raw.channelId,
     sender,
+    isMine: raw.isMine === true,
+    canEdit: raw.canEdit === true,
+    canDelete: raw.canDelete === true,
     parentId: raw.thread?.parentId ?? null,
     body: raw.content?.body ?? null,
     isEdited: raw.content?.isEdited ?? false,

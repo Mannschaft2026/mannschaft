@@ -56,22 +56,20 @@ function confirmDelete() {
       </div>
     </template>
     <template v-else>
-      <Avatar
-        :image="comment.author?.avatarUrl ?? undefined"
-        :label="comment.author?.avatarUrl ? undefined : (comment.author?.displayName?.charAt(0) ?? '?')"
-        shape="circle"
-        size="normal"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <span class="text-sm font-medium">
-            {{ comment.author?.displayName ?? t('schedule.comment.deletedAuthor') }}
-          </span>
+      <AuthorIdentity
+        :anonymous="!comment.author || comment.author.anonymous"
+        :name="comment.author?.displayName"
+        :avatar-url="comment.author?.avatarUrl"
+        name-class="text-sm font-medium"
+        class="flex-1"
+        align-start
+      >
+        <template #suffix>
           <span class="text-xs text-surface-400">{{ formatRelative(comment.createdAt) }}</span>
           <span v-if="comment.isEdited" class="text-xs text-surface-400">
             {{ t('schedule.comment.edited') }}
           </span>
-        </div>
+        </template>
 
         <div v-if="editing" class="mt-1">
           <Textarea v-model="editBody" rows="2" class="w-full" auto-resize />
@@ -124,7 +122,7 @@ function confirmDelete() {
             />
           </div>
         </template>
-      </div>
+      </AuthorIdentity>
     </template>
   </div>
 </template>
