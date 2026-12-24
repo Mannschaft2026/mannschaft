@@ -9,7 +9,7 @@ import com.stripe.exception.ApiConnectionException;
 import com.stripe.model.Invoice;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,9 +27,10 @@ class StripeApprovedCheckoutWebhookReadTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void 署名済み専用Basil請求を再取得できない場合は再送要求にする(boolean billingDecoder) {
-        String payload = event("invoice.paid", "subscription_create", MARKER);
+    @CsvSource({"subscription_create, false", "subscription_create, true",
+            "subscription_cycle, false", "subscription_cycle, true"})
+    void 署名済み専用Basil請求を再取得できない場合は再送要求にする(String billingReason, boolean billingDecoder) {
+        String payload = event("invoice.paid", billingReason, MARKER);
         String signature = StripeWebhookPayloadFixture.signature(payload, SECRET);
         var failedLookup = new ApiConnectionException("synthetic lookup failure");
         try (var stripe = mockStatic(Invoice.class)) {
@@ -61,7 +62,7 @@ class StripeApprovedCheckoutWebhookReadTest {
 
     @Test
     void 非所有の通常継続Basil請求は従来の再取得とエラー契約を使う() {
-        String payload = event("invoice.paid", "subscription_cycle", MARKER);
+        String payload = event("invoice.paid", "subscription_cycle", "");
         String signature = StripeWebhookPayloadFixture.signature(payload, SECRET);
         var failedLookup = new ApiConnectionException("synthetic lookup failure");
         try (var stripe = mockStatic(Invoice.class)) {

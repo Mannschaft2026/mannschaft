@@ -2042,9 +2042,10 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (!eventType.startsWith("invoice.") || !"invoice".equals(type)) {
                 return false;
             }
+            String billingReason = object.path("billing_reason").asText();
             return hasCheckoutAttemptMarker(object)
                     || ("invoice.paid".equals(eventType)
-                        && "subscription_create".equals(object.path("billing_reason").asText())
+                        && ("subscription_create".equals(billingReason) || "subscription_cycle".equals(billingReason))
                         && (hasCheckoutAttemptMarker(object.path("subscription_details"))
                             || hasCheckoutAttemptMarker(object.path("parent").path("subscription_details"))));
         } catch (JsonProcessingException error) {
