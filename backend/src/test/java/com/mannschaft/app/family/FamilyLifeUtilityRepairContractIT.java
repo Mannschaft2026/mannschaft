@@ -47,7 +47,9 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -458,6 +460,21 @@ class FamilyLifeUtilityRepairContractIT extends AbstractMySqlIntegrationTest {
         assertThat(upcoming(LocalDate.of(2026, 12, 23))).isEmpty();
     }
 
+    @Test
+    @DisplayName("AC-11: 近日の記念日の「今日」は利用者のタイムゾーンで決まる（同じ瞬間でも返る・返らないが変わる）")
+    void ac11_今日は利用者のタイムゾーンで決まる() throws Exception {
+        jdbc.update("UPDATE users SET timezone = 'America/Los_Angeles' WHERE id = ?", admin);
+        anniversary("12/23の記念日", LocalDate.of(2010, 12, 23), true);
+        anniversary("1/23の記念日", LocalDate.of(2010, 1, 23), true);
+        // ロサンゼルスは 12/23 09:00、東京は 12/24 02:00
+        Instant now = Instant.parse("2026-12-23T17:00:00Z");
+
+        assertThat(upcomingAt(now, admin)).as("ロサンゼルスでは 12/23 が当日、1/23 は31日後")
+                .containsExactly("12/23の記念日");
+        assertThat(upcomingAt(now, otherMember)).as("東京では 12/23 は過ぎ、1/23 は30日後")
+                .containsExactly("1/23の記念日");
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // helpers
     // ═════════════════════════════════════════════════════════════════════
@@ -469,6 +486,26 @@ class FamilyLifeUtilityRepairContractIT extends AbstractMySqlIntegrationTest {
                 "now".equals(call.getMethod().getName()) ? today : call.callRealMethod())) {
             res = http(get("/api/v1/teams/{t}/anniversaries/upcoming", teamA), otherMember, null, 200);
         }
+        return names(res);
+    }
+
+    /** 瞬間だけを固定し、{@code LocalDate.now(zone)} が渡されたゾーンの日付を返すようにして近日の記念日を取る。 */
+    private List<String> upcomingAt(Instant now, Long actor) throws Exception {
+        MvcResult res;
+        try (var clock = mockStatic(LocalDate.class, call -> {
+            if (!"now".equals(call.getMethod().getName())) {
+                return call.callRealMethod();
+            }
+            Object[] args = call.getArguments();
+            ZoneId zone = args.length == 1 && args[0] instanceof ZoneId given ? given : ZoneId.systemDefault();
+            return now.atZone(zone).toLocalDate();
+        })) {
+            res = http(get("/api/v1/teams/{t}/anniversaries/upcoming", teamA), actor, null, 200);
+        }
+        return names(res);
+    }
+
+    private List<String> names(MvcResult res) throws Exception {
         return StreamSupport.stream(data(res).spliterator(), false).map(n -> n.path("name").asText()).toList();
     }
 
