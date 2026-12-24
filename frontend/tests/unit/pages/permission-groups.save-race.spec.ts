@@ -534,7 +534,7 @@ describe.each([
   ['organization', '/api/v1/organizations'],
 ] as const)('%s: 割当の保存待ち中にスコープを切り替える', (scopeType, base) => {
   const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
-  const path = (slug: string) => `${base}/${slug}/members${scopeType === 'team' ? '/all' : ''}`
+  const path = (slug: string) => `${base}/${slug}/members`
 
   it.each(['保存の完了待ち', '割当の取り直し中'] as const)('%s に切り替える', async (phase) => {
     server.view = 'OPEN'
@@ -647,6 +647,118 @@ describe('管理の画面: 保存待ち中のスコープ切替と、他のダ�
       await settle()
       expect(server.gets.groups - before).toBe(1)
     })
+})
+
+/*
+ * 割当の取り直しは、親の一覧で対象が載っていたページだけを 1 回取る（全ページを順に取らない。
+ * BE はページごとに所属を全件走査するため）。
+ */
+describe.each([
+  ['team', '/api/v1/teams/team-1/members'],
+  ['organization', '/api/v1/organizations/team-1/members'],
+] as const)('%s: 割当の取り直しは対象が載っていたページだけ', (scopeType, path) => {
+  /** メンバー一覧 GET の URL（ページ指定つき）。 */
+  const urls = () => boundary.api.mock.calls
+    .map(call => call[0] as string)
+    .filter(url => /\/members(\/all)?(\?|$)/.test(url))
+
+  it.each([['対象がある', true], ['対象がもう無い', false]] as const)('%s', async (_, found) => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    server.memberTotalPages = 5
+    const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [], listPage: { page: 2, size: 10 } }
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    await w.find('[data-testid="pg-check-1"]').setValue(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    await w.setProps({ visible: false })
+    if (!found) server.assignments = {}
+    boundary.api.mockClear()
+    await w.setProps({ visible: true })
+    await settle()
+    expect(urls()).toEqual([`${path}?page=2&size=10`])
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(!found)
+  })
+})
+
+/*
+ * 画面を離れて保存の完了前に戻る。古い画面は取り直せないので、同じスコープの一覧へ書き込みの完了を知らせる。
+ */
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+  ['管理', AdminPermissionGroupsPage],
+] as const)('%sの画面: 離脱 → 完了前に再訪 → 完了', (label, page) => {
+  async function open(w: Page, id: number) {
+    if (label !== '管理') return openEdit(w, id)
+    ;(w.vm as unknown as { openEdit: (g: { id: number }) => void }).openEdit({ id })
+    await settle()
+  }
+  /** 保存を保留して画面を離れる。 */
+  async function saveAndLeave(operation: 'create' | 'update') {
+    const w = await mountPage(page)
+    if (operation === 'update') await open(w, 3)
+    else {
+      await w.find('[data-testid="permission-group-create"]').trigger('click')
+      await settle()
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+    }
+    await w.find('[data-testid="pf-name"]').setValue('離脱後に反映')
+    const release = holdNextWrite()
+    await submit(w)
+    w.unmount()
+    return release
+  }
+
+  it.each(['create', 'update'] as const)('%s: 戻った画面は 1 回だけ取り直して表示する', async (operation) => {
+    const release = await saveAndLeave(operation)
+    const back = await mountPage(page)
+    expect(back.text()).not.toContain('離脱後に反映')
+    const before = server.gets.groups
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+    expect(back.text()).toContain('離脱後に反映')
+  })
+
+  it.each(['create', 'update'] as const)('%s: 戻った画面の初回 GET が完了前の応答を後から返しても、古い一覧にしない', async (operation) => {
+    const release = await saveAndLeave(operation)
+    let releaseList!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { releaseList = resolve })
+    const back = await mountPage(page)
+    const before = server.gets.groups
+    await release()
+    releaseList()
+    await settle()
+    expect(server.gets.groups - before).toBe(1)
+    expect(back.text()).toContain('離脱後に反映')
+  })
+
+  it('戻った画面で入力中なら、閉じた後に取り直す', async () => {
+    const release = await saveAndLeave('create')
+    const back = await mountPage(page)
+    await open(back, 1)
+    await back.find('[data-testid="pf-name"]').setValue('入力中')
+    const before = server.gets.groups
+    await release()
+    expect(server.gets.groups - before).toBe(0)
+    expect(nameValue(back)).toBe('入力中')
+    await closeForm(back)
+    expect(server.gets.groups - before).toBe(1)
+    expect(back.text()).toContain('離脱後に反映')
+  })
+
+  it('完了した後に戻れば、初回の取得で足りる', async () => {
+    const release = await saveAndLeave('create')
+    await release()
+    const before = server.gets.groups
+    const back = await mountPage(page)
+    expect(server.gets.groups - before).toBe(1)
+    expect(back.text()).toContain('離脱後に反映')
+  })
 })
 
 describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {

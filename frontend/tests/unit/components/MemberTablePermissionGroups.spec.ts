@@ -150,6 +150,8 @@ describe('MemberTable — 権限グループ', () => {
         displayName: '佐藤',
         roleName: 'DEPUTY_ADMIN',
         permissionGroups: [{ id: 5, name: '加盟担当' }],
+        // 割当の取り直しで同じページだけを取るための、行を取ったページ。
+        listPage: { page: 0, size: 20 },
       }),
     ])
   })

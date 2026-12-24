@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { groupListScopes, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -102,6 +102,7 @@ const writes = useViewWriteOperations({
     return true
   },
   scopeKey: () => scopeKey(),
+  listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
 })
 useInputRegistration(() => visible.value)
 const scopeKey = () => `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}`

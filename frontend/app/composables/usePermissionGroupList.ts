@@ -7,12 +7,13 @@
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { nextLoadTick } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, subscribeScopeWrites } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 
 export function usePermissionGroupList<T>(
   fetcher: () => Promise<Viewed<{ data: T[] }>>,
   canLoad: () => boolean,
+  scopes: () => string[],
 ) {
   const store = useFeatureFlagStore()
   const { fetchConsistent, disagrees } = useConsistentViewFetch()
@@ -77,6 +78,12 @@ export function usePermissionGroupList<T>(
 
   watch(() => store.closureState, () => {
     if (disagrees(view.value)) void load()
+  })
+
+  // 別の画面で始めた書き込み（保存中に離れた場合）の完了を受け取り、まだ反映していなければ取り直す。
+  // 完了後に始めた取得があればそれで足りる（失敗していればエラー区画から再試行する）。
+  subscribeScopeWrites(scopes, (mark) => {
+    if (startedTick <= mark) void load()
   })
 
   onScopeDispose(() => {

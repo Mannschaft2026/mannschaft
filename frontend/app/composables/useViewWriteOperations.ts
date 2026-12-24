@@ -11,6 +11,8 @@
  * - 書き込み・取り直しは開始時の文脈（スコープ・対象）だけで行う。待っている間に切り替わったら、今の画面も
  *   そのロックも書き換えない（切替先の値で旧い対象のロックを解除しない）。
  * - 一覧の取り直しは、画面のどれかの入力ダイアログが開いている間（`useInputRegistration`）は閉じた後に回す。
+ * - 一覧を書き換える書き込みの完了は、同じスコープでマウント中の一覧へ知らせる（`subscribeScopeWrites`）。保存中に画面を
+ *   離れて戻ると、古い画面は取り直せず、新しい画面の初回取得は完了前の内容でありうるため。
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
@@ -46,6 +48,48 @@ function flushIdle(): void {
   for (const task of idleTasks.splice(0)) task()
 }
 
+/** 入力中でなければ実行し、入力中ならすべて閉じた後に実行する。 */
+function whenInputIdle(task: () => void): void {
+  idleTasks.push(task)
+  flushIdle()
+}
+
+/** 一覧のスコープの呼び名。画面によって数値 ID と slug の持ち方が違うので、分かるものをすべて挙げる。 */
+export function groupListScopes(scopeType: 'team' | 'organization', id: number | null | undefined, slug?: string): string[] {
+  return [
+    ...(id === null || id === undefined ? [] : [`${scopeType}#${id}:groups`]),
+    ...(slug ? [`${scopeType}@${slug}:groups`] : []),
+  ]
+}
+
+interface ScopeWriteSubscriber {
+  scopes: () => string[]
+  written: (mark: number) => void
+}
+const subscribers = new Set<ScopeWriteSubscriber>()
+
+/** 同じスコープの一覧として、書き込みの完了を受け取る。`written` の `mark` より後に始まった取得が最新。 */
+export function subscribeScopeWrites(scopes: () => string[], written: (mark: number) => void): void {
+  let disposed = false
+  const subscriber: ScopeWriteSubscriber = {
+    scopes,
+    written: mark => whenInputIdle(() => {
+      if (!disposed) written(mark)
+    }),
+  }
+  subscribers.add(subscriber)
+  onScopeDispose(() => {
+    disposed = true
+    subscribers.delete(subscriber)
+  })
+}
+
+function notifyScopeWritten(scopes: string[], mark: number): void {
+  for (const subscriber of [...subscribers]) {
+    if (subscriber.scopes().some(scope => scopes.includes(scope))) subscriber.written(mark)
+  }
+}
+
 /** 入力を持つダイアログを「入力中」として登録する（作成編集・割当など、すべての入力ダイアログで呼ぶ）。 */
 export function useInputRegistration(isOpen: () => boolean): void {
   const id = Symbol('input')
@@ -63,6 +107,7 @@ export function resetViewWriteLocks(): void {
   latestValues = new WeakMap()
   openInputs.clear()
   idleTasks.length = 0
+  subscribers.clear()
 }
 
 export interface ViewWriteOptions {
@@ -73,6 +118,8 @@ export interface ViewWriteOptions {
    * 別のスコープの対象は取り直さず、ロックも解除しない。
    */
   scopeKey?: () => string
+  /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。成功の完了を知らせる。 */
+  listScopes?: () => string[]
   /**
    * 成功の後に一覧を取り直すか。false の画面（割当）は一覧に割当が無いので、ロックを残して次に開いたときに
    * 最新の値を取りに行かせる。
@@ -95,10 +142,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
   function applyWhenIdle(apply: () => unknown): void {
-    idleTasks.push(() => {
+    whenInputIdle(() => {
       if (!disposed) void apply()
     })
-    flushIdle()
   }
 
   const inCurrentScope = (key: string): boolean =>
@@ -166,6 +212,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const started = session
     const isCurrent = () => started === session
     const scope = options.scopeKey?.()
+    const listScopes = options.listScopes?.() ?? []
 
     let release = () => {}
     const lock: WriteLock = {
@@ -198,9 +245,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         mark = loadTick
         notify?.()
         finish(true)
-        if (!reloadOnSuccess) return
-        if (isCurrent()) void refresh()
-        else applyWhenIdle(refresh)
+        if (reloadOnSuccess) {
+          if (isCurrent()) void refresh()
+          else applyWhenIdle(refresh)
+        }
+        notifyScopeWritten(listScopes, mark)
       },
       /**
        * 失敗が開閉に由来すれば、公開フラグを取り直す。操作が今も有効なら知らせて取り直し true を返す。

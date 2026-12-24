@@ -6,7 +6,7 @@ import {
 } from '~/composables/useAdminPermissionGroupApi'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
-import { useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { groupListScopes, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -42,6 +42,11 @@ const canGrantAdminOnly = computed(() => {
   return list.find(item => item.id === apiScopeId.value)?.role === 'ADMIN'
 })
 
+function listScopes(): string[] {
+  if (!apiScopeType.value) return []
+  return groupListScopes(apiScopeType.value === 'TEAM' ? 'team' : 'organization', apiScopeId.value)
+}
+
 const {
   groups,
   view,
@@ -55,6 +60,7 @@ const {
   () => groupApi.getPermissionGroupsWithView(apiScope.value),
   // 入口ガードの判定が通るまで admin API を呼ばない。
   () => ready.value && hasValidScope.value,
+  () => listScopes(),
 )
 
 /** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
@@ -114,6 +120,7 @@ watch(loading, (now) => {
 const writes = useViewWriteOperations({
   reloadSince,
   scopeKey: () => `${apiScopeType.value}:${apiScopeId.value}`,
+  listScopes,
 })
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
 useInputRegistration(() => showAssignDialog.value)

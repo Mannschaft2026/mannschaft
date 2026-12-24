@@ -30,6 +30,8 @@ const props = defineProps<{
     displayName: string
     roleName: string
     permissionGroups?: { id: number, name: string }[] | null
+    /** 親の一覧でこのメンバーが載っていたページ。割当を取り直すときはこのページだけを取る。 */
+    listPage?: { page: number, size: number }
   } | null
   /** ADMIN 専用権限を含む権限グループを付与・剥奪できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
@@ -88,6 +90,7 @@ interface MemberContext {
   readonly scopeType: 'team' | 'organization'
   readonly teamSlug: string
   readonly userId: number
+  readonly listPage: { readonly page: number, readonly size: number }
   /** 親が渡した割当（無い・分からないときは null）。 */
   readonly source: { id: number, name: string }[] | null
   readonly lockKey: string
@@ -98,6 +101,8 @@ function currentContext(member: NonNullable<typeof props.member>): MemberContext
     scopeType,
     teamSlug: props.teamSlug,
     userId: member.userId,
+    // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
+    listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
     source: member.permissionGroups ?? null,
     lockKey: `${scopeType}:${props.teamSlug}:member:${member.userId}`,
   })
@@ -107,18 +112,15 @@ let loaded: MemberContext | null = null
 /** このダイアログで基準にする割当（通常は親が渡した値。保存した後は取り直した最新）。 */
 const assigned = ref<{ id: number, name: string }[] | null>(null)
 
-/** メンバーの現在の割当を取り直す。見つからない・返らないときは null（置き換え保存をさせない）。 */
-async function fetchAssigned({ scopeType, teamSlug, userId }: MemberContext): Promise<{ id: number, name: string }[] | null> {
-  if (scopeType !== 'organization') {
-    const all = await teamApi.getAllMembers(teamSlug)
-    return all.data.find(m => m.userId === userId)?.permissionGroups ?? null
-  }
-  for (let page = 0; ; page++) {
-    const res = await orgApi.getMembers(teamSlug, { page, size: 100 })
-    const found = res.data.find(m => m.userId === userId)
-    if (found) return found.permissionGroups ?? null
-    if (page + 1 >= res.meta.totalPages) return null
-  }
+/**
+ * メンバーの現在の割当を取り直す。割当だけを取る API は無いので、親の一覧で載っていたページを 1 回だけ取る
+ * （BE はページごとに所属を全件走査するので、全ページは順に取らない）。そのページに居ない・返らないときは null
+ * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
+ */
+async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberContext): Promise<{ id: number, name: string }[] | null> {
+  const scopeApi = scopeType === 'organization' ? orgApi : teamApi
+  const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
+  return res.data.find(m => m.userId === userId)?.permissionGroups ?? null
 }
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)

@@ -15,7 +15,7 @@ const router = useRouter()
 const orgSlug = computed(() => String(route.params.slug))
 
 const { org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
-type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }
+type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage?: { page: number, size: number } }
 const permissionGroupTarget = ref<PermissionGroupTarget | null>(null)
 const memberTable = ref<{ refresh: () => Promise<void> } | null>(null)
 const showPermissionGroups = ref(false)

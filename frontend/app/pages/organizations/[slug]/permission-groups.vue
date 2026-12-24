@@ -4,6 +4,7 @@
  * ヘッダ・タブは親 `pages/organizations/[slug].vue`（ScopePageShell）が常駐描画する。
  * 直リンク防御として、権限確定後に非管理者はダッシュボードへ戻す（二重ガード）。
  */
+import { groupListScopes } from '~/composables/useViewWriteOperations'
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 
@@ -21,6 +22,7 @@ const api = useOrganizationApi()
 const { groups, view, loading, loadFailed, generation, load, reloadSince } = usePermissionGroupList(
   () => api.getPermissionGroupsWithView(orgSlug.value),
   () => isAdmin.value && adminLens.value,
+  () => groupListScopes('organization', org.value?.numericId, orgSlug.value),
 )
 const showForm = ref(false)
 const editingId = ref<number | null>(null)

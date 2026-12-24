@@ -74,6 +74,8 @@ export function createPermissionGroupServer() {
     holdMembers: null as null | Promise<void>,
     /** メンバー一覧 GET の失敗。 */
     failMembers: false,
+    /** メンバー一覧の総ページ数（1 ページ分だけを返す偽の BE）。 */
+    memberTotalPages: 1,
     reset() {
       server.view = 'CLOSED'
       server.namesHidden = false
@@ -93,6 +95,7 @@ export function createPermissionGroupServer() {
       server.assignments = {}
       server.holdMembers = null
       server.failMembers = false
+      server.memberTotalPages = 1
     },
     flags() {
       if (server.failFlags) throw new Error('flags unavailable')
@@ -117,6 +120,15 @@ export function createPermissionGroupServer() {
         // 更新と割当は保存内容に反映する（取り直した最新値で初期化することを確かめるため）。
         const assigned = url.match(/\/members\/(\d+)\/permission-groups$/)
         if (assigned) server.assignments[Number(assigned[1])] = (options?.body as { groupIds: number[] }).groupIds
+        if (method === 'POST' && /\/permission-groups$/.test(url)) {
+          const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
+          server.stored.push({
+            id: server.stored.length + 1,
+            name: body.name,
+            targetRole: body.targetRole,
+            permissions: ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name),
+          })
+        }
         const updated = !assigned && server.stored.find(g => url.endsWith(`/permission-groups/${g.id}`))
         if (updated && (method === 'PATCH' || method === 'PUT')) {
           const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
@@ -143,7 +155,7 @@ export function createPermissionGroupServer() {
           server.holdMembers = null
           await hold
         }
-        return { data, meta: { page: 0, size: 100, total: data.length, totalPages: 1 } }
+        return { data, meta: { page: 0, size: 20, total: data.length, totalPages: server.memberTotalPages } }
       }
       server.gets.groups++
       if (server.failGroups) throw apiError(500, 'COMMON_999')

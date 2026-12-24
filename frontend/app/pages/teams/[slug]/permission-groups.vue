@@ -13,6 +13,7 @@
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
+import { groupListScopes } from '~/composables/useViewWriteOperations'
 
 definePageMeta({
   middleware: 'auth',
@@ -29,6 +30,7 @@ const { getPermissionGroupsWithView } = useTeamMembers()
 const { groups, view, loading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup>(
   () => getPermissionGroupsWithView(teamSlug.value),
   () => canManagePermissionGroups.value,
+  () => groupListScopes('team', team.value?.numericId, teamSlug.value),
 )
 
 const showForm = ref(false)
