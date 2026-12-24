@@ -52466,7 +52466,7 @@ export interface components {
             displayName?: string;
             /**
              * Format: int64
-             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             * @description 投稿者のユーザー ID。退会した作者やシステム投稿では null
              */
             id: number | null;
         };
@@ -52524,7 +52524,7 @@ export interface components {
         ReplyResponse: {
             author?: components["schemas"]["ReplyAuthorResponse"];
             /** Format: int64 */
-            authorId?: number;
+            authorId?: number | null;
             body?: string;
             children?: components["schemas"]["ReplyResponse"][];
             /** Format: date-time */
@@ -62088,12 +62088,12 @@ export interface components {
         };
         PostAuthorDto: {
             /** Format: int64 */
-            postedAsId?: number;
+            postedAsId?: number | null;
             postedAsType?: string;
             /** Format: int64 */
-            socialProfileId?: number;
+            socialProfileId?: number | null;
             /** Format: int64 */
-            userId?: number;
+            userId?: number | null;
         };
         PostContentDto: {
             content?: string;
@@ -62172,7 +62172,7 @@ export interface components {
             avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
-            id?: number;
+            id?: number | null;
         };
         TimelineAttachmentResponse: {
             attachmentType?: string;
@@ -69124,11 +69124,14 @@ export interface components {
             /** @description アバター画像URL。未設定のユーザーは null */
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 退会した作者は null
+             */
+            userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。削除済み・退会/匿名化済みユーザーは null */
+            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
             author?: components["schemas"]["CommentAuthorResponse"];
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string;
@@ -69374,7 +69377,7 @@ export interface components {
         };
         /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
-            /** @description 投稿者の表示名（退会者は「退会済みユーザー」） */
+            /** @description 投稿者の表示名（退会者は閲覧言語に応じた匿名表示） */
             authorDisplayName: string;
             /** @description コメント UUID */
             commentId: string;
@@ -78835,6 +78838,8 @@ export interface components {
              */
             sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
+            /** @description 退会した作者の匿名表示。通常の詳細には含めない */
+            user?: components["schemas"]["PostUserDto"];
         };
         FeedData: {
             pinned?: components["schemas"]["PostResponse"][];

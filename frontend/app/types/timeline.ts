@@ -59,7 +59,7 @@ export interface TimelineMute {
 export const CONTENT_TRUNCATE_LENGTH = 500
 
 export interface TimelineUser {
-  id: number
+  id: number | null
   displayName: string
   avatarUrl: string | null
 }
@@ -167,7 +167,7 @@ export interface PostScopeDto {
 }
 
 export interface PostAuthorDto {
-  userId: number
+  userId: number | null
   socialProfileId: number | null
   postedAsType: string | null
   postedAsId: number | null

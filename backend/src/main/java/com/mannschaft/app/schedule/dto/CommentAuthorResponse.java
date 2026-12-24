@@ -7,12 +7,12 @@ import lombok.Getter;
 /**
  * F03.16 予定コメントの投稿者情報（設計書 §4.2）。
  *
- * <p>退会・匿名化済みユーザーのコメントは {@code author} 自体が {@code null} で返る
- * （本クラスのインスタンスが作られない）。</p>
+ * <p>退会した作者は userId と avatarUrl を返さず、表示名は閲覧言語の匿名名を返す。</p>
  */
 @Getter
 @Builder
 public class CommentAuthorResponse {
+    @Schema(types = {"integer", "null"}, format = "int64", description = "退会した作者は null")
     private final Long userId;
     private final String displayName;
 
