@@ -114,6 +114,11 @@ export default defineNuxtConfig({
 
   components: [{ path: '~/components', pathPrefix: false }],
 
+  // JSON の型宣言（*.d.json.ts。allowArbitraryExtensions で JSON の推論型の代わりに使う）は型専用で実体を持たない。
+  // utils/ の自動インポート走査に拾われると実行時に存在しない値を import してしまうため、走査から外す
+  // （Nuxt 既定の ignore は *.d.ts だけを除外し、*.d.json.ts は除外しない）。
+  ignore: ['**/*.d.json.ts'],
+
   imports: {
     dirs: [
       'composables',
