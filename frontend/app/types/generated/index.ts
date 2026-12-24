@@ -73985,7 +73985,7 @@ export interface components {
             data?: components["schemas"]["TransactionResponse"];
         };
         TransactionResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -89609,7 +89609,7 @@ export interface components {
             data?: components["schemas"]["TransactionDetailResponse"];
         };
         TransactionDetailResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             approvedBy?: components["schemas"]["UserSummary"];
             attachments?: components["schemas"]["AttachmentResponse"][];

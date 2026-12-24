@@ -362,6 +362,17 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 当該スコープに在籍し（{@link #canAccessScopeContent}）、指定 permission を<b>有効権限として持つ</b>か
+     * （{@link AccessControlService#hasPermission} への委譲。ADMIN であることは権限の代わりにしない）。
+     * {@code @Transactional} な読み取り入口から、role の Repository へ越境せずに表示の可否を照会するための経路
+     * （CMP-261224-1312）。
+     */
+    public boolean hasScopeEffectivePermission(Long userId, Long scopeId, String scopeType, String permissionName) {
+        return canAccessScopeContent(userId, scopeId, scopeType)
+                && accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
+    }
+
+    /**
      * 候補スコープのうち、閲覧者が ADMIN、または指定 permission を持つ DEPUTY_ADMIN で、かつ親チーム上限の内側にあるものを
      * 入力順で返す（{@link #hasScopeAdminOrPermission} の横断版。CMP-261124-0159 PR-SA）。
      *

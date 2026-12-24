@@ -73,6 +73,7 @@ public class BudgetTransactionService {
     private final DomainEventPublisher domainEventPublisher;
     private final StorageService storageService;
     private final StorageAclService storageAclService;
+    private final ShiftBudgetCorrectionAmountPolicy correctionAmountPolicy;
 
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(15);
 
@@ -125,7 +126,7 @@ public class BudgetTransactionService {
         log.info("取引を作成しました: id={}, type={}, amount={}, status={}",
                 saved.getId(), txType, request.amount(), approvalStatus);
 
-        return toTransactionResponse(saved, category.getName());
+        return toTransactionResponse(saved, category.getName(), saved.getAmount());
     }
 
     /**
@@ -148,6 +149,8 @@ public class BudgetTransactionService {
                 .stream()
                 .map(budgetMapper::toAttachmentResponse)
                 .toList();
+        var hiddenAmountIds = correctionAmountPolicy.hiddenAmountIds(
+                currentUserId, entity.getFiscalYearId(), List.of(entity));
 
         return new TransactionDetailResponse(
                 entity.getId(),
@@ -155,7 +158,7 @@ public class BudgetTransactionService {
                 entity.getCategoryId(),
                 category.name(),
                 entity.getTransactionType().name(),
-                entity.getAmount(),
+                ShiftBudgetCorrectionAmountPolicy.visibleAmount(entity, hiddenAmountIds),
                 entity.getTransactionDate(),
                 entity.getTitle(),
                 entity.getPaymentMethod(),
@@ -181,11 +184,13 @@ public class BudgetTransactionService {
 
         Page<BudgetTransactionEntity> page = transactionRepository.findByFiscalYearId(fiscalYearId, pageable);
         var categories = categoryService.historicalByFiscalYear(fiscalYearId);
+        var hiddenAmountIds = correctionAmountPolicy.hiddenAmountIds(currentUserId, fiscalYearId, page.getContent());
 
         List<TransactionResponse> data = page.getContent().stream()
                 .map(entity -> {
                     var category = categoryService.requireHistoricalById(categories, entity.getCategoryId());
-                    return toTransactionResponse(entity, category.name());
+                    return toTransactionResponse(entity, category.name(),
+                            ShiftBudgetCorrectionAmountPolicy.visibleAmount(entity, hiddenAmountIds));
                 })
                 .toList();
 
@@ -245,7 +250,7 @@ public class BudgetTransactionService {
 
         var category = categoryService.findHistoricalById(fy.getId(), reversal.getCategoryId());
         log.info("取引を取消しました: originalId={}, reversalId={}", id, savedReversal.getId());
-        return toTransactionResponse(savedReversal, category.name());
+        return toTransactionResponse(savedReversal, category.name(), savedReversal.getAmount());
     }
 
     /**
@@ -511,14 +516,15 @@ public class BudgetTransactionService {
     }
 
     private TransactionResponse toTransactionResponse(BudgetTransactionEntity entity,
-                                                       String categoryName) {
+                                                       String categoryName,
+                                                       BigDecimal amount) {
         return new TransactionResponse(
                 entity.getId(),
                 entity.getFiscalYearId(),
                 entity.getCategoryId(),
                 categoryName,
                 entity.getTransactionType().name(),
-                entity.getAmount(),
+                amount,
                 entity.getTransactionDate(),
                 entity.getTitle(),
                 entity.getPaymentMethod(),

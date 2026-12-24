@@ -8,7 +8,6 @@ import com.mannschaft.app.budget.entity.BudgetFiscalYearEntity;
 import com.mannschaft.app.budget.entity.BudgetTransactionEntity;
 import com.mannschaft.app.budget.repository.BudgetFiscalYearRepository;
 import com.mannschaft.app.budget.repository.BudgetTransactionRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import org.junit.jupiter.api.AfterEach;
@@ -118,8 +117,8 @@ class ShiftBudgetCorrectionAmountVisibilityTest {
         List<TransactionResponse> data = construct(BudgetTransactionService.class)
                 .listByScope(FY_ID, PageRequest.of(0, 20)).getData();
 
-        Mockito.verify(dependency(AccessControlService.class), times(1))
-                .hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        verify(dependency(ScopeContentAccessGate.class), times(1))
+                .hasScopeEffectivePermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
         org.assertj.core.api.Assertions.assertThat(data).extracting(TransactionResponse::amount)
                 .containsExactly(null, null, new BigDecimal("1200"));
     }
@@ -132,8 +131,8 @@ class ShiftBudgetCorrectionAmountVisibilityTest {
 
         construct(BudgetCsvService.class).export(FY_ID);
 
-        verify(dependency(AccessControlService.class), times(1))
-                .hasPermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+        verify(dependency(ScopeContentAccessGate.class), times(1))
+                .hasScopeEffectivePermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
     }
 
     @Test
@@ -144,7 +143,7 @@ class ShiftBudgetCorrectionAmountVisibilityTest {
         construct(BudgetTransactionService.class).listByScope(FY_ID, PageRequest.of(0, 20));
         construct(BudgetCsvService.class).export(FY_ID);
 
-        verify(dependency(AccessControlService.class), never())
-                .hasPermission(anyLong(), anyLong(), anyString(), anyString());
+        verify(dependency(ScopeContentAccessGate.class), never())
+                .hasScopeEffectivePermission(anyLong(), anyLong(), anyString(), anyString());
     }
 }
