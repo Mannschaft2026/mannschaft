@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "Incorporación",
+    "manage_title": "Gestión de la incorporación",
+    "load_failed": "No se pudieron cargar los datos",
+    "tab_templates": "Plantillas",
+    "tab_progress": "Progreso de los miembros",
+    "status_label": "Estado",
+    "template": {
+      "create": "Crear plantilla",
+      "edit": "Editar plantilla",
+      "empty": "No hay plantillas",
+      "name": "Nombre de la plantilla",
+      "step_count": "N.º de pasos",
+      "actions": "Acciones",
+      "status": {
+        "DRAFT": "Borrador",
+        "ACTIVE": "Activa",
+        "ARCHIVED": "Archivada"
+      },
+      "created": "Plantilla creada",
+      "updated": "Plantilla actualizada",
+      "save_failed": "No se pudo guardar la plantilla",
+      "activated": "Plantilla activada",
+      "activate_failed": "No se pudo activar",
+      "archived": "Plantilla archivada",
+      "archive_failed": "No se pudo archivar"
+    },
+    "progress": {
+      "all": "Todos",
+      "status": {
+        "IN_PROGRESS": "En curso",
+        "COMPLETED": "Completado",
+        "SKIPPED": "Omitido"
+      },
+      "remind": "Recordar a los pendientes",
+      "reminded": "Recordatorio enviado",
+      "remind_failed": "No se pudo enviar el recordatorio",
+      "empty": "No hay miembros en proceso de incorporación",
+      "member": "Miembro",
+      "rate": "Progreso",
+      "deadline": "Fecha límite",
+      "started_on": "Fecha de inicio"
+    },
+    "checklist": {
+      "steps_done": "{done} / {total} pasos completados",
+      "deadline": "Fecha límite: {date}",
+      "open_link": "Abrir enlace",
+      "complete": "Marcar como completado"
+    },
+    "mine": {
+      "load_failed": "No se pudo cargar la información de incorporación",
+      "step_completed": "Paso completado",
+      "step_failed": "No se pudo completar el paso",
+      "empty": "Ahora mismo no hay ninguna incorporación",
+      "active_heading": "En curso",
+      "done_heading": "Completadas"
+    },
+    "builder": {
+      "from_preset": "Crear a partir de un ajuste predefinido",
+      "name_placeholder": "Incorporación para nuevos miembros",
+      "description": "Descripción",
+      "deadline_days": "Plazo (días)",
+      "reminder_days": "Recordatorio (días antes del plazo)",
+      "not_set": "Sin definir",
+      "enforce_order": "Exigir que los pasos se completen en orden",
+      "notify_admin": "Avisar a los administradores al completar todos los pasos",
+      "post_timeline": "Publicar automáticamente en la cronología al completar",
+      "steps": "Pasos ({count})",
+      "add_step": "Añadir paso",
+      "step_title": "Título del paso",
+      "steps_empty": "Añade al menos un paso"
+    },
+    "step_type": {
+      "MANUAL": "Marcado manual",
+      "URL": "Visitar URL",
+      "FORM": "Envío de formulario",
+      "KNOWLEDGE_BASE": "Base de conocimientos",
+      "PROFILE_COMPLETION": "Completar perfil"
+    }
+  }
+}
