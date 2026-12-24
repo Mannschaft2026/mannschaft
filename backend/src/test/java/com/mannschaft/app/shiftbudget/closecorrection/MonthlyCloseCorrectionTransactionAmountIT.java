@@ -12,6 +12,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -221,5 +222,100 @@ class MonthlyCloseCorrectionTransactionAmountIT extends MonthlyCloseCorrectionTe
 
         assertHidden(detailOf(teamAdmin, id, "TEAM", teamId));
         assertThat(csvAmount(csvLines(teamAdmin, teamFy), "差額の行")).isEmpty();
+    }
+
+    // ───────────── 並びの指定（AC8） ─────────────
+
+    /** 差額仕訳の金額だけが違う年度を作る。id の順は 高い・訂正・低い で、金額の順とは一致させない。 */
+    private Long sortFixture(String correctionAmount) {
+        Long fy = tx.execute(s -> insertFiscalYear(orgId, adminId));
+        Long category = tx.execute(s -> insertCategory(fy));
+        insertDated(fy, category, "-1199", null, "高い", "2026-06-10");
+        insertDated(fy, category, correctionAmount, SOURCE_CORRECTION, "訂正", "2026-06-20");
+        insertDated(fy, category, "-1201", null, "低い", "2026-06-20");
+        return fy;
+    }
+
+    /** 訂正仕訳は DB トリガーで更新できないため、日付を指定して作る。 */
+    private void insertDated(Long fy, Long category, String amount, String sourceType, String title, String date) {
+        jdbc.update("INSERT INTO budget_transactions (fiscal_year_id, category_id, scope_type, scope_id, "
+                        + "transaction_type, amount, transaction_date, title, is_auto_recorded, source_type, source_id, "
+                        + "approval_status, recorded_by, version, created_at, updated_at) VALUES (?, ?, 'TEAM', ?, "
+                        + "'EXPENSE', ?, ?, ?, 0, ?, NULL, 'APPROVED', ?, 0, NOW(), NOW())",
+                fy, category, teamId, new BigDecimal(amount), date, title, sourceType, adminId);
+    }
+
+    /** 応答の状態と、並んだ行の摘要。解決できない並びの指定はエラーの種類を返す。 */
+    private String order(Long actorId, Long fy, String... query) {
+        var request = get("/api/v1/organizations/" + orgId + "/budget/transactions").param("fiscalYearId",
+                fy.toString());
+        for (String pair : query) {
+            String[] kv = pair.split("=", 2);
+            request = request.param(kv[0], kv[1]);
+        }
+        try {
+            var response = mvc.perform(as(request, actorId, orgId)).andReturn().getResponse();
+            if (response.getStatus() != 200) {
+                return "status " + response.getStatus();
+            }
+            List<String> titles = new ArrayList<>();
+            objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("data")
+                    .forEach(r -> titles.add(r.path("description").asText()));
+            return String.join(",", titles);
+        } catch (Exception e) {
+            return "error " + e.getClass().getSimpleName();
+        }
+    }
+
+    @Test
+    @DisplayName("AC8 BUDGET_ADMIN でない閲覧者の金額順の指定は効かない（差額仕訳の位置が金額で決まらない）")
+    void 並び_予算管理者でなければ金額順は効かない() {
+        Long small = sortFixture("-1200");
+        Long large = sortFixture("99999");
+
+        for (Long fy : List.of(small, large)) {
+            assertThat(order(viewer, fy, "sort=amount,asc")).isEqualTo("高い,訂正,低い");
+            assertThat(order(viewer, fy, "sort=amount,desc")).isEqualTo("高い,訂正,低い");
+            // 残りの並びは保ち、同じ順位は id 順
+            assertThat(order(viewer, fy, "sort=transactionDate,desc", "sort=amount,asc")).isEqualTo("訂正,低い,高い");
+            assertThat(order(viewer, fy, "sort=amount,asc", "sort=transactionDate,desc")).isEqualTo("訂正,低い,高い");
+            // 1件ずつ送っても重複・欠落が無い
+            List<String> pages = new ArrayList<>();
+            for (int page = 0; page < 3; page++) {
+                pages.add(order(viewer, fy, "sort=amount,desc", "size=1", "page=" + page));
+            }
+            assertThat(pages).containsExactly("高い", "訂正", "低い");
+        }
+    }
+
+    @Test
+    @DisplayName("AC8 属性の指定ゆれでも差額仕訳の金額で並びが変わらない")
+    void 並び_指定ゆれでも金額順にならない() {
+        Long small = sortFixture("-1200");
+        Long large = sortFixture("99999");
+
+        for (String sort : List.of("Amount,asc", "AMOUNT,asc", "amount_,asc", "_amount,asc", "amount.value,asc",
+                "amount,asc,ignorecase", "title,Amount,desc", " amount,asc")) {
+            assertThat(order(viewer, large, "sort=" + sort)).as("sort=%s", sort)
+                    .isEqualTo(order(viewer, small, "sort=" + sort));
+            System.out.println("SORTPROBE [" + sort + "] admin small=" + order(budgetAdmin, small, "sort=" + sort)
+                    + " large=" + order(budgetAdmin, large, "sort=" + sort));
+        }
+    }
+
+    @Test
+    @DisplayName("AC8 回帰: 予算管理者と、差額仕訳の無い年度の閲覧者は従来どおり金額順")
+    void 並び_予算管理者と訂正の無い年度は金額順() {
+        Long fy = sortFixture("99999");
+        Long plain = tx.execute(s -> insertFiscalYear(orgId, adminId));
+        Long category = tx.execute(s -> insertCategory(plain));
+        insertTransaction(plain, category, "TEAM", teamId, "300", null, "中");
+        insertTransaction(plain, category, "TEAM", teamId, "500", null, "大");
+        insertTransaction(plain, category, "TEAM", teamId, "100", null, "小");
+
+        assertThat(order(budgetAdmin, fy, "sort=amount,asc")).isEqualTo("低い,高い,訂正");
+        assertThat(order(budgetAdmin, fy, "sort=amount,desc")).isEqualTo("訂正,高い,低い");
+        assertThat(order(viewer, plain, "sort=amount,asc")).isEqualTo("小,中,大");
+        assertThat(order(viewer, plain, "sort=amount,desc")).isEqualTo("大,中,小");
     }
 }
