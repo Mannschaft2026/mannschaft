@@ -1,0 +1,235 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1612",
+  "scope": "app",
+  "implementation": {
+    "pr": 6240,
+    "sha": "57beab01e3490aaf61bebd0538ddf32935203abb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "時給 100000 と 0.01 は 201 で保存される",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "100000.01・100001 は 400 COMMON_001 で hourlyRate に上限入りの文言。行は増えず既存値も変わらない",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "100000000（桁あふれ）は 500 でなく 400",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "0・負数・null は従来どおり 400",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "上限の文言は利用者の言語（6言語）で返る",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "正しい金額の未認証は 401、権限なし・他チームは拒否。権限なしの超過額は 400。どれも DB 不変",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        },
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "画面で上限を超えて離れると案内が出る。保存・Enter でも送信しない。値は丸めず、負数も正の金額に化けない",
+      "tests": [
+        {
+          "name": "時給設定画面",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "HourlyRateAmountInput の打鍵",
+          "evidence": "frontend/tests/unit/components/shift/HourlyRateAmountInput.spec.ts"
+        },
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "上限ちょうどは保存できる。打ち直す（IME を含む）と案内と aria-describedby が消え、再び超過すると出る",
+      "tests": [
+        {
+          "name": "時給設定画面",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "クリック・タップ・Tab で選んで打つと前の値と置き換わる",
+      "tests": [
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "フォーカス済みの欄のクリックでカーソルを置ける。空欄への入力・Backspace は従来どおり",
+      "tests": [
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "上限の案内が6言語にある",
+      "tests": [
+        {
+          "name": "useShiftHourlyRateApi の検証",
+          "evidence": "frontend/tests/unit/composables/useShiftHourlyRateApi.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "既存の上限超過の行は元の額で読める。超過の再保存は拒否、上限への訂正は同じ行・同じ開始日",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT 「5. 時給の上限」",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        },
+        {
+          "name": "時給設定画面",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "保存に失敗してもダイアログと入力値が残り、再試行できる",
+      "tests": [
+        {
+          "name": "時給設定画面",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "実機の表",
+          "evidence": "docs/evidence/CMP-261223-1612-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51379166947
+    },
+    {
+      "runId": 51379166986
+    },
+    {
+      "runId": 51379167050
+    },
+    {
+      "runId": 51379167156
+    },
+    {
+      "runId": 51379167102
+    },
+    {
+      "runId": 51379166964
+    },
+    {
+      "runId": 51379167112
+    },
+    {
+      "runId": 51379167126
+    },
+    {
+      "runId": 51379167061
+    },
+    {
+      "runId": 51379167055
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6240"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1612-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1612-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "1,150 の欄を押して 1200 と打つと ￥11,120,050 になる（7b1828b3・cbeaee7c で修正）",
+      "test": "frontend/tests/e2e/real/cmp-261223-1612-hourly-rate-limit.real.spec.ts の AC-9",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/ab46c1f9",
+      "greenEvidence": "docs/evidence/CMP-261223-1612-real.md"
+    },
+    {
+      "description": "-1200 と打つと 1,200 円になる（検分で発見。93f04371 で修正）",
+      "test": "frontend/tests/unit/components/shift/HourlyRateAmountInput.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/9d2c7224",
+      "greenEvidence": "docs/evidence/CMP-261223-1612-real.md"
+    },
+    {
+      "description": "IME で正しい金額に直しても上限の案内が残る（再検分で発見。67b71c55 で修正）",
+      "test": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/5c9311e2",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/67b71c55"
+    }
+  ]
+}

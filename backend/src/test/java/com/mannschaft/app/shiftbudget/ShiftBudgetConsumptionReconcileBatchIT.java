@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,7 +91,7 @@ class ShiftBudgetConsumptionReconcileBatchIT extends AbstractMySqlIntegrationTes
     }
 
     @Test
-    @DisplayName("AC-09 ARCHIVED シフトに残った孤児 PLANNED 消化を取り消し、再実行では 0 件（冪等）")
+    @DisplayName("AC-09 ARCHIVED シフトに残った孤児 PLANNED 消化を取り消し、再実行では 0 件（冪等。CMP-261021-0654 AC-6 AC-7）")
     void 孤児消化を取り消し再実行は0件() {
         Fixture orphan = seedConsumption(ShiftScheduleStatus.ARCHIVED, false);
 
@@ -104,6 +105,9 @@ class ShiftBudgetConsumptionReconcileBatchIT extends AbstractMySqlIntegrationTes
                 .as("取消と対で consumed_amount が減算されること")
                 .isEqualByComparingTo(BigDecimal.ZERO);
 
+        assertThat(cancelReason(orphan.consumptionId)).isEqualTo("SHIFT_ARCHIVED");
+        assertReconcileAudit(orphan.scheduleId, "SHIFT_ARCHIVED");
+
         int second = reconcileBatchService.reconcileOrphanConsumptions();
 
         assertThat(second)
@@ -112,10 +116,12 @@ class ShiftBudgetConsumptionReconcileBatchIT extends AbstractMySqlIntegrationTes
         assertThat(consumedAmount(orphan.allocationId))
                 .as("再実行後も残高が動かないこと")
                 .isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(cancelReason(orphan.consumptionId)).isEqualTo("SHIFT_ARCHIVED");
+        assertThat(cancelAudits(orphan.scheduleId)).as("取消0件の再実行は監査を増やさない").hasSize(1);
     }
 
     @Test
-    @DisplayName("AC-09 論理削除済みシフトに残った孤児 PLANNED 消化も取り消される")
+    @DisplayName("AC-09 論理削除済みシフトに残った孤児 PLANNED 消化も取り消される（CMP-261021-0654 AC-7）")
     void 論理削除シフトの孤児消化も取り消される() {
         Fixture orphan = seedConsumption(ShiftScheduleStatus.PUBLISHED, true);
 
@@ -123,6 +129,8 @@ class ShiftBudgetConsumptionReconcileBatchIT extends AbstractMySqlIntegrationTes
 
         assertThat(consumptionStatus(orphan.consumptionId)).isEqualTo("CANCELLED");
         assertThat(consumedAmount(orphan.allocationId)).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(cancelReason(orphan.consumptionId)).isEqualTo("SHIFT_DELETED");
+        assertReconcileAudit(orphan.scheduleId, "SHIFT_DELETED");
     }
 
     @Test
@@ -208,6 +216,27 @@ class ShiftBudgetConsumptionReconcileBatchIT extends AbstractMySqlIntegrationTes
                             .build());
 
             return new Fixture(scheduleId, allocation.getId(), consumption.getId());
+        });
+    }
+
+    private String cancelReason(Long consumptionId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT cancel_reason FROM shift_budget_consumptions WHERE id = ?", String.class, consumptionId);
+    }
+
+    private List<String> cancelAudits(Long scheduleId) {
+        return jdbcTemplate.queryForList("SELECT metadata FROM audit_logs "
+                + "WHERE event_type = 'SHIFT_BUDGET_CONSUMPTION_CANCELLED' AND team_id = ? "
+                + "AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.shift_schedule_id')) = ?",
+                String.class, teamId, scheduleId.toString());
+    }
+
+    /** 監査の書き込みは非同期なので待つ。 */
+    private void assertReconcileAudit(Long scheduleId, String reason) {
+        org.awaitility.Awaitility.await().atMost(20, java.util.concurrent.TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(cancelAudits(scheduleId)).hasSize(1);
+            assertThat(cancelAudits(scheduleId).get(0))
+                    .contains("RECONCILE_BATCH", "cancel_reasons", "\"" + reason + "\": 1");
         });
     }
 

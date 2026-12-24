@@ -11,6 +11,7 @@ const scopeId = computed(() => scopeStore.current.id ?? '')
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 // checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { getConfig, createConfig, updateConfig, deleteConfig } = useLineConfigApi()
 
@@ -76,24 +77,24 @@ async function save() {
         notificationEnabled: form.value.notificationEnabled,
       })
     }
-    success('LINE設定を保存しました')
+    success(t('admin_scope.line_settings.saved'))
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_scope.line_settings.save_failed'))
   } finally {
     saving.value = false
   }
 }
 
 async function remove() {
-  if (!confirm('LINE連携設定を削除しますか？')) return
+  if (!confirm(t('admin_scope.line_settings.delete_confirm'))) return
   try {
     await deleteConfig(scopeType.value, scopeId.value)
-    success('設定を削除しました')
+    success(t('admin_scope.line_settings.deleted'))
     config.value = null
     form.value = { channelId: '', channelSecret: '', channelAccessToken: '', webhookSecret: '', notificationEnabled: true }
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_scope.line_settings.delete_failed'))
   }
 }
 
@@ -106,8 +107,8 @@ onMounted(() => { if (scopeId.value) load() })
     <PageHeader class="md:-mt-1.5" :title="$t('orgSidebar.lineSettings')" :subtitle="$t('integrationSettings.lineSubtitle')">
       <template #actions>
         <div class="flex gap-2">
-          <Button v-if="config && !isPersonalScope" label="削除" severity="danger" outlined size="small" @click="remove" />
-          <Button v-if="!isPersonalScope" label="保存" icon="pi pi-check" :loading="saving" @click="save" />
+          <Button v-if="config && !isPersonalScope" :label="$t('button.delete')" severity="danger" outlined size="small" @click="remove" />
+          <Button v-if="!isPersonalScope" :label="$t('button.save')" icon="pi pi-check" :loading="saving" @click="save" />
         </div>
       </template>
     </PageHeader>
@@ -123,11 +124,11 @@ onMounted(() => { if (scopeId.value) load() })
         class="flex items-center gap-2 rounded-lg bg-green-50 px-4 py-3 text-green-700 dark:bg-green-950 dark:text-green-300"
       >
         <i class="pi pi-check-circle" />
-        <span class="text-sm font-medium">LINE連携が設定されています（Channel ID: {{ config.channelId }}）</span>
+        <span class="text-sm font-medium">{{ $t('admin_scope.line_settings.configured', { id: config.channelId }) }}</span>
       </div>
 
       <!-- API設定 -->
-      <SectionCard title="API設定">
+      <SectionCard :title="$t('admin_scope.line_settings.api_settings')">
         <div class="flex flex-col gap-3">
           <div>
             <label class="mb-1 block text-sm font-medium">Channel ID <span class="text-red-500">*</span></label>
@@ -136,7 +137,7 @@ onMounted(() => { if (scopeId.value) load() })
           <div>
             <label class="mb-1 block text-sm font-medium">
               Channel Secret
-              <span v-if="config" class="ml-1 text-xs text-surface-400">（変更する場合のみ入力）</span>
+              <span v-if="config" class="ml-1 text-xs text-surface-400">{{ $t('admin_scope.line_settings.only_when_changing') }}</span>
               <span v-else class="text-red-500"> *</span>
             </label>
             <InputText v-model="form.channelSecret" type="password" class="w-full" />
@@ -144,7 +145,7 @@ onMounted(() => { if (scopeId.value) load() })
           <div>
             <label class="mb-1 block text-sm font-medium">
               Channel Access Token
-              <span v-if="config" class="ml-1 text-xs text-surface-400">（変更する場合のみ入力）</span>
+              <span v-if="config" class="ml-1 text-xs text-surface-400">{{ $t('admin_scope.line_settings.only_when_changing') }}</span>
               <span v-else class="text-red-500"> *</span>
             </label>
             <InputText v-model="form.channelAccessToken" type="password" class="w-full" />
@@ -152,7 +153,7 @@ onMounted(() => { if (scopeId.value) load() })
           <div>
             <label class="mb-1 block text-sm font-medium">
               Webhook Secret
-              <span class="ml-1 text-xs text-surface-400">（任意）</span>
+              <span class="ml-1 text-xs text-surface-400">{{ $t('admin_scope.line_settings.optional') }}</span>
             </label>
             <InputText v-model="form.webhookSecret" type="password" class="w-full" />
           </div>
@@ -160,9 +161,9 @@ onMounted(() => { if (scopeId.value) load() })
       </SectionCard>
 
       <!-- 通知設定 -->
-      <SectionCard title="通知設定">
+      <SectionCard :title="$t('admin_scope.line_settings.notification_settings')">
         <div class="flex items-center justify-between">
-          <span class="text-sm">通知を有効にする</span>
+          <span class="text-sm">{{ $t('admin_scope.line_settings.notification_enabled') }}</span>
           <ToggleSwitch v-model="form.notificationEnabled" />
         </div>
       </SectionCard>
