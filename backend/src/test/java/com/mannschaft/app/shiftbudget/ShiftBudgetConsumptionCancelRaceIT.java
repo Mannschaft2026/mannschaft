@@ -1,5 +1,7 @@
 package com.mannschaft.app.shiftbudget;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.shift.ShiftScheduleStatus;
@@ -9,6 +11,7 @@ import com.mannschaft.app.shift.repository.ShiftSlotRepository;
 import com.mannschaft.app.shiftbudget.batch.ShiftBudgetConsumptionReconcileBatchService;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetCancellationAuditService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.LockDataPageResidency;
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.awaitility.core.ConditionTimeoutException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,6 +42,7 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -72,6 +78,7 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
     @Autowired private DomainEventPublisher eventPublisher;
     @Autowired private ShiftBudgetConsumptionReconcileBatchService batch;
     @Autowired private ShiftBudgetConsumptionService consumptionService;
+    @Autowired private ShiftBudgetCancellationAuditService cancellationAuditService;
     @Autowired private ShiftScheduleRepository schedules;
     @Autowired private ShiftSlotRepository slots;
     @Autowired private ShiftBudgetAllocationRepository allocations;
@@ -172,7 +179,7 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC08 逐次再実行は0件、CONFIRMED・CANCELLED・削除済み・対象0件は不変")
+    @DisplayName("AC08 逐次再実行は0件、CONFIRMED・CANCELLED・削除済み・対象0件は不変（CMP-261021-0654 AC-8 AC-11 AC-12）")
     void 逐次重複取消と取消対象外は無作用() {
         Long zero = transactionTemplate.execute(tx -> saveConsumption(fixture.allocationId(),
                 fixture.shiftId(), BigDecimal.ZERO, ShiftBudgetConsumptionStatus.PLANNED));
@@ -195,7 +202,7 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
         assertThat(amount()).isEqualByComparingTo(OTHER_SHIFT);
         assertThat(status(zero)).isEqualTo("CANCELLED");
         assertThat(jdbc.queryForObject("SELECT cancel_reason FROM shift_budget_consumptions WHERE id = ?",
-                String.class, zero)).isEqualTo("SHIFT_DELETED");
+                String.class, zero)).isEqualTo("SHIFT_ARCHIVED");
         assertThat(jdbc.queryForObject("SELECT amount FROM shift_budget_consumptions WHERE id = ?",
                 BigDecimal.class, zero)).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(status(unchanged.getFirst())).isEqualTo("CONFIRMED");
@@ -207,11 +214,11 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo(untouchedBefore);
         assertThat(jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE shift_id = ? "
                 + "AND deleted_at IS NULL AND cancel_reason IS NOT NULL", String.class, fixture.shiftId()))
-                .containsExactly("SHIFT_DELETED", "SHIFT_DELETED", "SHIFT_DELETED");
+                .containsExactly("SHIFT_ARCHIVED", "SHIFT_ARCHIVED", "SHIFT_ARCHIVED");
     }
 
     @Test
-    @DisplayName("AC09/12 2件目の実SQL減算が失敗したら、先行分を含め消化と割当が同時rollbackする")
+    @DisplayName("AC09/12 2件目の実SQL減算が失敗したら、先行分を含め消化と割当が同時rollbackする（CMP-261021-0654 AC-13）")
     void 減算途中失敗時は消化更新も全件巻き戻る() {
         String trigger = "cmp0717_cancel_" + fixture.allocationId();
         // 共通Hibernate schemaにはFlywayのCHECKが無い。対象IDの2件目減算だけを実DBで拒否する。
@@ -263,6 +270,103 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT cancel_reason FROM shift_budget_consumptions WHERE id = ?",
                 String.class, id)).isEqualTo("RE_PUBLISHED");
         assertThat(amount()).isEqualByComparingTo(TOTAL.subtract(cancelledAmount));
+    }
+
+    @ParameterizedTest(name = "親={0} 論理削除={1} → {2}")
+    @CsvSource({
+            "ARCHIVED,   false, SHIFT_ARCHIVED",
+            "ADJUSTING,  false, SHIFT_UNPUBLISHED",
+            "COLLECTING, false, SHIFT_UNPUBLISHED",
+            "DRAFT,      false, SHIFT_UNPUBLISHED",
+            "PUBLISHED,  true,  SHIFT_DELETED",
+            "ADJUSTING,  true,  SHIFT_DELETED",
+            "COLLECTING, true,  SHIFT_DELETED",
+            "DRAFT,      true,  SHIFT_DELETED",
+            "ARCHIVED,   true,  SHIFT_DELETED"
+    })
+    @DisplayName("CMP-261021-0654 AC-4 取消理由は取消処理が親を読んだ時点の状態で決まる（論理削除済みは削除）")
+    void 取消理由は親の状態で決まる(String status, boolean deleted, String expected) {
+        jdbc.update("UPDATE shift_schedules SET status = ?, deleted_at = IF(?, NOW(), NULL) WHERE id = ?",
+                status, deleted, fixture.shiftId());
+
+        assertThat(consumptionService.cancelAllForShift(fixture.shiftId())).isEqualTo(2);
+
+        assertThat(cancelReasons()).containsExactly(expected, expected);
+        assertThat(amount()).isEqualByComparingTo(OTHER_SHIFT);
+    }
+
+    @Test
+    @DisplayName("CMP-261021-0654 AC-14 解除・再公開の後に届いた旧世代のアーカイブイベントは、新世代のPLANNEDに触れない")
+    void 遅れて届いた旧アーカイブは新世代に触れない() {
+        jdbc.update("UPDATE shift_schedules SET status = 'PUBLISHED', publication_generation = 2 WHERE id = ?",
+                fixture.shiftId());
+        jdbc.update("UPDATE shift_budget_consumptions SET publication_generation = 2 WHERE shift_id = ?",
+                fixture.shiftId());
+        var before = jdbc.queryForList("SELECT * FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id",
+                fixture.shiftId());
+
+        transactionTemplate.executeWithoutResult(tx -> eventPublisher.publish(
+                new ShiftArchivedEvent(fixture.shiftId(), teamId, null, 1L)));
+        awaitEventsFinished();
+
+        assertThat(jdbc.queryForList("SELECT * FROM shift_budget_consumptions WHERE shift_id = ? ORDER BY id",
+                fixture.shiftId())).isEqualTo(before);
+        assertThat(amount()).isEqualByComparingTo(TOTAL);
+    }
+
+    @Test
+    @DisplayName("CMP-261021-0654 AC-6 AC-11 複数組織・複数理由（0円を含む）の監査は、組織ごとの理由内訳の合計が件数に一致する")
+    void 監査の理由内訳は組織ごとに件数と一致する() {
+        jdbc.update("UPDATE shift_schedules SET status = 'PUBLISHED', publication_generation = 1 WHERE id = ?",
+                fixture.shiftId());
+        // 組織A: 旧世代1件（再公開）＋現世代で担当を外れた2件（うち1件は0円）
+        jdbc.update("UPDATE shift_budget_consumptions SET publication_generation = 1 WHERE id = ?",
+                fixture.targetIds().getLast());
+        Long zero = transactionTemplate.execute(tx -> saveConsumption(fixture.allocationId(),
+                fixture.shiftId(), BigDecimal.ZERO, ShiftBudgetConsumptionStatus.PLANNED));
+        jdbc.update("UPDATE shift_budget_consumptions SET publication_generation = 1 WHERE id = ?", zero);
+        // 組織B: 旧世代2件（再公開）
+        Long otherOrgId = transactionTemplate.execute(tx -> {
+            Long organization = TeamOrgFixtureHelper.insertOrganization(em, "0654組織B",
+                    "o-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20));
+            Long allocationId = allocations.save(ShiftBudgetConsumptionCancelRaceTestFixture
+                    .allocation(organization, teamId, FIRST.add(SECOND))).getId();
+            saveConsumption(allocationId, fixture.shiftId(), FIRST, ShiftBudgetConsumptionStatus.PLANNED);
+            saveConsumption(allocationId, fixture.shiftId(), SECOND, ShiftBudgetConsumptionStatus.PLANNED);
+            return organization;
+        });
+        try {
+            var outcome = consumptionService.cancelForShift(fixture.shiftId(), 1L);
+            cancellationAuditService.recordCancelled(fixture.shiftId(), teamId, null, outcome, null);
+
+            assertCancellationAudit(orgId, 3, Map.of("RE_PUBLISHED", 1, "USER_UNASSIGNED", 2));
+            assertCancellationAudit(otherOrgId, 2, Map.of("RE_PUBLISHED", 2));
+        } finally {
+            awaitEventsFinished();
+            jdbc.update("DELETE FROM audit_logs WHERE organization_id = ?", otherOrgId);
+            jdbc.update("DELETE FROM shift_budget_consumptions WHERE allocation_id IN "
+                    + "(SELECT id FROM shift_budget_allocations WHERE organization_id = ?)", otherOrgId);
+            jdbc.update("DELETE FROM shift_budget_allocations WHERE organization_id = ?", otherOrgId);
+            jdbc.update("DELETE FROM organizations WHERE id = ?", otherOrgId);
+        }
+    }
+
+    private void assertCancellationAudit(Long organizationId, int count, Map<String, Integer> reasons) {
+        await().atMost(LIMIT).untilAsserted(() -> {
+            List<String> rows = jdbc.queryForList("SELECT metadata FROM audit_logs WHERE organization_id = ? "
+                    + "AND event_type = 'SHIFT_BUDGET_CONSUMPTION_CANCELLED'", String.class, organizationId);
+            assertThat(rows).hasSize(1);
+            var metadata = new ObjectMapper().readTree(rows.getFirst());
+            assertThat(metadata.path("shift_schedule_id").asLong()).isEqualTo(fixture.shiftId());
+            assertThat(metadata.path("cancelled_count").asInt()).isEqualTo(count);
+            assertThat(new ObjectMapper().convertValue(metadata.path("cancel_reasons"),
+                    new TypeReference<Map<String, Integer>>() { })).isEqualTo(reasons);
+        });
+    }
+
+    private List<String> cancelReasons() {
+        return jdbc.queryForList("SELECT cancel_reason FROM shift_budget_consumptions WHERE id IN (?, ?) ORDER BY id",
+                String.class, fixture.targetIds().getFirst(), fixture.targetIds().getLast());
     }
 
     private Long saveConsumption(Long allocationId, Long shiftId, BigDecimal value, ShiftBudgetConsumptionStatus state) {

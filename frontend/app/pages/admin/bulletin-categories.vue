@@ -9,6 +9,7 @@ const scopeType = computed(() => scopeStore.current.type as 'team' | 'organizati
 const scopeId = computed(() => scopeStore.current.id ?? '')
 // カテゴリ CRUD は requireManageContent（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { getCategories, createCategory, updateCategory, deleteCategory } = useBulletinApi()
 
@@ -39,7 +40,7 @@ async function load() {
     const res = await getCategories(scopeType.value, scopeId.value)
     categories.value = (res as unknown as { data: CategoryItem[] }).data
   } catch {
-    showError('カテゴリの取得に失敗しました')
+    showError(t('admin_scope.bulletin_categories.load_failed'))
   } finally {
     loading.value = false
   }
@@ -63,28 +64,28 @@ async function save() {
   try {
     if (editingItem.value) {
       await updateCategory(editingItem.value.id, form.value)
-      success('カテゴリを更新しました')
+      success(t('admin_scope.bulletin_categories.updated'))
     } else {
       await createCategory({ ...form.value, scopeType: scopeType.value, scopeId: scopeId.value })
-      success('カテゴリを作成しました')
+      success(t('admin_scope.bulletin_categories.created'))
     }
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_scope.bulletin_categories.save_failed'))
   } finally {
     saving.value = false
   }
 }
 
 async function remove(item: CategoryItem) {
-  if (!confirm(`「${item.name}」を削除しますか？`)) return
+  if (!confirm(t('admin_scope.bulletin_categories.delete_confirm', { name: item.name }))) return
   try {
     await deleteCategory(item.id)
-    success('カテゴリを削除しました')
+    success(t('admin_scope.bulletin_categories.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_scope.bulletin_categories.delete_failed'))
   }
 }
 
@@ -95,17 +96,17 @@ onMounted(() => { if (scopeId.value) load() })
 <template>
   <div class="mx-auto max-w-4xl">
     <div class="mb-6 flex items-center justify-between">
-      <PageHeader title="掲示板カテゴリ管理" />
-      <Button label="カテゴリを追加" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('orgSidebar.bulletinCategories')" />
+      <Button :label="$t('admin_scope.bulletin_categories.add')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PageLoading v-if="loading" />
 
     <DataTable v-else :value="categories" striped-rows data-key="id">
       <template #empty>
-        <DashboardEmptyState icon="pi pi-list" message="カテゴリがありません" />
+        <DashboardEmptyState icon="pi pi-list" :message="$t('admin_scope.bulletin_categories.empty')" />
       </template>
-      <Column header="色" style="width: 60px">
+      <Column :header="$t('admin_scope.bulletin_categories.column_color')" style="width: 60px">
         <template #body="{ data }">
           <span
             class="inline-block h-4 w-4 rounded-full"
@@ -113,18 +114,18 @@ onMounted(() => { if (scopeId.value) load() })
           />
         </template>
       </Column>
-      <Column field="name" header="カテゴリ名" />
-      <Column field="description" header="説明">
+      <Column field="name" :header="$t('admin_scope.bulletin_categories.name')" />
+      <Column field="description" :header="$t('admin_scope.bulletin_categories.description')">
         <template #body="{ data }">
           <span class="text-sm text-surface-500">{{ data.description ?? '-' }}</span>
         </template>
       </Column>
-      <Column header="デフォルト" style="width: 100px">
+      <Column :header="$t('admin_scope.bulletin_categories.column_default')" style="width: 100px">
         <template #body="{ data }">
           <i :class="data.isDefault ? 'pi pi-check text-green-500' : 'pi pi-minus text-surface-300'" />
         </template>
       </Column>
-      <Column header="操作" style="width: 120px">
+      <Column :header="$t('label.actions')" style="width: 120px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button icon="pi pi-pencil" size="small" text severity="info" @click="openEdit(data)" />
@@ -143,21 +144,21 @@ onMounted(() => { if (scopeId.value) load() })
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingItem ? 'カテゴリ編集' : 'カテゴリ追加'"
+      :header="editingItem ? $t('admin_scope.bulletin_categories.dialog_edit_title') : $t('admin_scope.bulletin_categories.dialog_add_title')"
       :style="{ width: '420px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">カテゴリ名 <span class="text-red-500">*</span></label>
-          <InputText v-model="form.name" class="w-full" placeholder="例: お知らせ" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_scope.bulletin_categories.name') }} <span class="text-red-500">*</span></label>
+          <InputText v-model="form.name" class="w-full" :placeholder="$t('admin_scope.bulletin_categories.name_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">説明</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_scope.bulletin_categories.description') }}</label>
           <Textarea v-model="form.description" class="w-full" rows="2" />
         </div>
         <div>
-          <label class="mb-2 block text-sm font-medium">カラー</label>
+          <label class="mb-2 block text-sm font-medium">{{ $t('admin_scope.bulletin_categories.color') }}</label>
           <div class="flex flex-wrap gap-2">
             <button
               v-for="color in COLOR_PRESETS"
@@ -172,8 +173,8 @@ onMounted(() => { if (scopeId.value) load() })
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showDialog = false" />
-        <Button label="保存" :loading="saving" :disabled="!form.name" @click="save" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
+        <Button :label="$t('button.save')" :loading="saving" :disabled="!form.name" @click="save" />
       </template>
     </Dialog>
   </div>

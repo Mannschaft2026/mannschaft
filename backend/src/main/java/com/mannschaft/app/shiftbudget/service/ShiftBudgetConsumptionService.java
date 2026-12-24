@@ -33,6 +33,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -169,20 +170,36 @@ public class ShiftBudgetConsumptionService {
      *
      * <p>{@code cancelledByOrganization} は今回実際に取り消した PLANNED 行の件数を、その行が紐づく割当の組織ごとに数えたもの
      * （計上時の組織。F01.2.1 AC-G125）。{@code cancelledAllocationOrganizations} は実際に取り消した行の割当 ID → 組織 ID。
-     * 監査ログ・閾値の再判定は取消前の集計ではなくこれを使う（整合取消で有効枠の行が残る・遅延・締め後の行は数えない）。</p>
+     * 監査ログ・閾値の再判定は取消前の集計ではなくこれを使う（整合取消で有効枠の行が残る・遅延・締め後の行は数えない）。
+     * {@code cancelReasonsByOrganization} は同じ行を組織ごと・取消理由ごとに数えたもの（合計は組織ごとの件数と一致する。
+     * キーは enum の定義順。CMP-261021-0654）。この区別の導入前に保存した公開清掃の確定結果には無いので、空として読む。</p>
      */
     public record CancelOutcome(int cancelled, int deferred, int cancelAfterClose,
                                 Map<Long, Long> cancelledByOrganization,
-                                Map<Long, Long> cancelledAllocationOrganizations) {
+                                Map<Long, Long> cancelledAllocationOrganizations,
+                                Map<Long, Map<ShiftBudgetCancelReason, Long>> cancelReasonsByOrganization) {
 
         public CancelOutcome {
             cancelledByOrganization = Map.copyOf(cancelledByOrganization);
             cancelledAllocationOrganizations = Map.copyOf(cancelledAllocationOrganizations);
+            cancelReasonsByOrganization = cancelReasonsByOrganization == null ? Map.of()
+                    : copyReasons(cancelReasonsByOrganization);
+        }
+
+        private static Map<Long, Map<ShiftBudgetCancelReason, Long>> copyReasons(
+                Map<Long, Map<ShiftBudgetCancelReason, Long>> source) {
+            Map<Long, Map<ShiftBudgetCancelReason, Long>> copy = new HashMap<>();
+            source.forEach((organizationId, reasons) -> {
+                Map<ShiftBudgetCancelReason, Long> ordered = new EnumMap<>(ShiftBudgetCancelReason.class);
+                ordered.putAll(reasons);
+                copy.put(organizationId, Collections.unmodifiableMap(ordered));
+            });
+            return Map.copyOf(copy);
         }
 
         /** 変更なし。 */
         public static CancelOutcome none() {
-            return new CancelOutcome(0, 0, 0, Map.of(), Map.of());
+            return new CancelOutcome(0, 0, 0, Map.of(), Map.of(), Map.of());
         }
     }
 
@@ -692,7 +709,7 @@ public class ShiftBudgetConsumptionService {
         }
         // 再公開の掃除は締め後の取消を促さないので、締め後訂正の状態は読まない（cancelOnce と同じ。CMP-260909-2152）
         return cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
-                Set.of(), null, ShiftBudgetSlotCorrectionState.EMPTY, 0, List.of());
+                null, Set.of(), null, ShiftBudgetSlotCorrectionState.EMPTY, 0, List.of());
     }
 
     /** シフト所有の有効な予約で読み取った勤務枠と担当者の組。 */
@@ -726,9 +743,9 @@ public class ShiftBudgetConsumptionService {
         int afterClose = noteLiveAddsAfterClose(shiftScheduleId, scope, true, currentPairs, null, corrections, notes);
         var locked = lockCancellationRows(shiftScheduleId);
         CancelOutcome outcome = locked.isEmpty()
-                ? (afterClose == 0 ? CancelOutcome.none() : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of()))
+                ? (afterClose == 0 ? CancelOutcome.none() : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of(), Map.of()))
                 : cancelBudgetRows(shiftScheduleId, scope, locked.orElseThrow(), true, reservedGeneration,
-                        currentPairs, null, corrections, afterClose, notes);
+                        null, currentPairs, null, corrections, afterClose, notes);
         for (FailureNote note : notes) {
             failedEventService.recordFailureInCurrentTransaction(note.organizationId(),
                     ShiftBudgetFailedEventType.MONTHLY_CLOSE, note.allocationId(), note.payload(), note.message());
@@ -783,11 +800,26 @@ public class ShiftBudgetConsumptionService {
         var locked = lockCancellationRows(shiftId);
         if (locked.isEmpty()) {
             return afterClose == 0 ? CancelOutcome.none()
-                    : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of());
+                    : new CancelOutcome(0, 0, afterClose, Map.of(), Map.of(), Map.of());
         }
 
+        ShiftBudgetCancelReason withdrawnReason = published ? null : withdrawnReason(publication);
         return cancelBudgetRows(shiftId, scope, locked.orElseThrow(), published, currentGeneration,
-                currentPairs, deletedSlots, corrections, afterClose, notes);
+                withdrawnReason, currentPairs, deletedSlots, corrections, afterClose, notes);
+    }
+
+    /**
+     * 公開中でない親の取消理由。発生経路（どのイベントか）ではなく、取消処理が親を FOR UPDATE で読んだ時点の状態で決める
+     * （CMP-261021-0654）。締め中の遅延回収と孤児整合バッチは同じ取消処理を通り、発生経路を持たないため。非同期配送なので
+     * 発生経路と異なり得る（公開取消のイベントを処理する前に削除されると {@code SHIFT_DELETED} になる、など）。
+     */
+    private static ShiftBudgetCancelReason withdrawnReason(
+            Optional<ShiftBudgetPublicationPort.PublicationState> publication) {
+        if (publication.isEmpty()) {
+            return ShiftBudgetCancelReason.SHIFT_DELETED;
+        }
+        return publication.get().archived()
+                ? ShiftBudgetCancelReason.SHIFT_ARCHIVED : ShiftBudgetCancelReason.SHIFT_UNPUBLISHED;
     }
 
     private record LockedCancellationRows(Map<Long, ShiftBudgetAllocationEntity> allocations,
@@ -820,7 +852,8 @@ public class ShiftBudgetConsumptionService {
 
     /** 取消の判定に必要なシフト値は引数として固定し、この処理内からは予算所有の行だけを扱う。 */
     private CancelOutcome cancelBudgetRows(Long shiftId, CancelScope scope, LockedCancellationRows locked,
-                                           boolean published, long currentGeneration, Set<String> currentPairs,
+                                           boolean published, long currentGeneration,
+                                           ShiftBudgetCancelReason withdrawnReason, Set<String> currentPairs,
                                            Set<Long> deletedSlots, ShiftBudgetSlotCorrectionState corrections,
                                            int afterCloseOfAdds, List<FailureNote> notes) {
         int cancelled = 0;
@@ -829,6 +862,7 @@ public class ShiftBudgetConsumptionService {
         int afterClose = afterCloseOfAdds;
         Map<Long, Long> cancelledByOrganization = new java.util.LinkedHashMap<>();
         Map<Long, Long> cancelledAllocationOrganizations = new java.util.LinkedHashMap<>();
+        Map<Long, Map<ShiftBudgetCancelReason, Long>> cancelReasonsByOrganization = new java.util.LinkedHashMap<>();
         for (ShiftBudgetConsumptionEntity row : locked.rows()) {
             if (row.getPublicationGeneration() > scope.generationUpperBound()) {
                 continue;
@@ -867,19 +901,21 @@ public class ShiftBudgetConsumptionService {
             ShiftBudgetCancelReason reason = scope.publicationCleanup()
                     || (published && row.getPublicationGeneration() < currentGeneration)
                     ? ShiftBudgetCancelReason.RE_PUBLISHED
-                    : (published ? ShiftBudgetCancelReason.USER_UNASSIGNED : ShiftBudgetCancelReason.SHIFT_DELETED);
+                    : (published ? ShiftBudgetCancelReason.USER_UNASSIGNED : withdrawnReason);
             if (!claimCancel(row.getId(), row.getAllocationId(), row.getAmount(), reason)) {
                 continue;
             }
             cancelled++;
             cancelledByOrganization.merge(organizationId, 1L, Long::sum);
             cancelledAllocationOrganizations.put(row.getAllocationId(), organizationId);
+            cancelReasonsByOrganization.computeIfAbsent(organizationId, k -> new EnumMap<>(ShiftBudgetCancelReason.class))
+                    .merge(reason, 1L, Long::sum);
         }
         if (cancelled > 0) {
             log.info("シフトの公開失効・担当変更・再公開に伴い PLANNED 消化を {} 件キャンセル: shift={}", cancelled, shiftId);
         }
         return new CancelOutcome(cancelled, deferred, afterClose, cancelledByOrganization,
-                cancelledAllocationOrganizations);
+                cancelledAllocationOrganizations, cancelReasonsByOrganization);
     }
 
     /**
