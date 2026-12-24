@@ -148,7 +148,7 @@ export function createPermissionGroupServer() {
         server.gets.members++
         if (server.failMembers) throw apiError(500, 'COMMON_999')
         const data = Object.entries(server.assignments).map(([userId, ids]) => ({
-          userId: Number(userId), permissionGroups: ids.map(id => ({ id, name: String(id) })),
+          userId: Number(userId), displayName: `利用者${userId}`, roleName: 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: ids.map(id => ({ id, name: String(id) })),
         }))
         if (server.holdMembers) {
           const hold = server.holdMembers

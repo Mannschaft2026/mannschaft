@@ -107,6 +107,7 @@
       "save_error": "No se pudo guardar. Inténtalo de nuevo más tarde.",
       "diff_add": "Añadir: {groups}",
       "diff_remove": "Quitar: {groups}",
+      "assigned_changed": "La asignación de este miembro se ha actualizado. Vuelve a cargar y repite los cambios",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
       "admin_only_reason": "Los grupos con permisos solo de administrador, como «Gestionar afiliación a organizaciones», solo puede concederlos el propio administrador del equipo (no si también es SYSTEM_ADMIN). No se pueden seleccionar",
       "admin_only_locked": "Este miembro ya tiene un grupo con permisos solo de administrador. Los cambios que afecten a estos permisos (incluido quitarlos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",

@@ -127,7 +127,7 @@ async function init() {
   if (key !== null && writes.isLocked(key)) {
     loading.value = true
     await writes.written(key)
-    // 開き直しの途中（対象の切替前）の初期化は、ここで打ち切って取り直しを始めない。
+    // 待つ間に閉じた・対象が変わった初期化は、ここで打ち切って取り直しを始めない。
     if (seq !== requestSeq) return
     const reloaded = await writes.settle(key)
     await nextTick()
@@ -186,7 +186,8 @@ watch(
     if (visible.value) void init()
     else requestSeq++
   },
-  { immediate: true, flush: 'sync' },
+  // 既定の pre で、visible と group の反映がそろってから初期化する（sync だと直前の group で始まる）。
+  { immediate: true },
 )
 
 // 親が一覧を取り直したら、カタログも取り直して選択を初期化する（保存済みの成功表示は残す）。

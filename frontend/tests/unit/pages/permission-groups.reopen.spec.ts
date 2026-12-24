@@ -1,0 +1,223 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）: 実際の親（メンバー一覧・権限グループ画面）と子ダイアログを一緒にマウントし、
+ * 一覧を取り直した後に開き直すと新しい値で保存することを確かめる（props の更新順は Vue に任せる）。
+ *
+ * 開いている間に親が渡すメンバーの割当が変わったときの扱い:
+ * | 利用者の操作 | 割当の中身 | 扱い                                     |
+ * | 未操作       | 変わった   | 新しい割当で初期化し直す                 |
+ * | 操作済み     | 変わった   | 入力は残して保存を止め、読み込み直しを促す |
+ * | どちらでも   | 同じ       | 何もしない                               |
+ */
+import { computed } from 'vue'
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import TeamMembersPage from '~/pages/teams/[slug]/members.vue'
+import OrgMembersPage from '~/pages/organizations/[slug]/members.vue'
+import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
+import MemberTable from '~/components/MemberTable.vue'
+import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
+import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import { primeStubs } from '../components/organization/member-teams/stubs'
+import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+
+const server = createPermissionGroupServer()
+const boundary = vi.hoisted(() => ({ api: vi.fn(), flags: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => boundary.api)
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/members' }))
+vi.mock('~/composables/useMemberProfileApi', () => ({
+  useMemberProfileApi: () => ({ listPages: vi.fn().mockResolvedValue({ data: [], meta: { totalPages: 0 } }) }),
+}))
+vi.mock('~/composables/useTeamShellContext', () => ({
+  useTeamShellContext: () => ({
+    team: computed(() => ({ numericId: 77 })),
+    isAdmin: computed(() => false),
+    isAdminOrDeputy: computed(() => true),
+    displayName: computed(() => 'チームA'),
+    refresh: vi.fn(),
+    canManagePermissionGroups: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+  }),
+}))
+vi.mock('~/composables/useOrgShellContext', () => ({
+  useOrgShellContext: () => ({
+    org: computed(() => ({ numericId: 88 })),
+    isAdmin: computed(() => true),
+    isAdminOrDeputy: computed(() => true),
+    displayName: computed(() => '組織A'),
+    refresh: vi.fn(),
+    adminLens: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+  }),
+}))
+
+const { Dialog, Checkbox, Button, Message, InputText, Select } = primeStubs
+const stubs = { Dialog, Checkbox, Button, Message, InputText, Select, TransferOwnershipPanel: true, NuxtPage: true, PageHeader: true }
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+}
+
+beforeEach(() => {
+  server.reset()
+  resetViewWriteLocks()
+  server.view = 'OPEN'
+  server.assignments = { 42: [] }
+  boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
+  boundary.flags.mockReset().mockImplementation(async () => server.flags())
+  useFeatureFlagStore().closureState = 'unknown'
+})
+
+describe.each([
+  ['チーム', TeamMembersPage],
+  ['組織', OrgMembersPage],
+] as const)('%sのメンバー一覧とその権限グループダイアログ', (_, page) => {
+  async function mountPage() {
+    const w = await mountSuspended(page, { global: { stubs } })
+    await settle()
+    return w
+  }
+  type Page = Awaited<ReturnType<typeof mountPage>>
+  const dialog = (w: Page) => w.findComponent(TeamMemberPermissionGroupsDialog)
+  async function open(w: Page) {
+    await w.find('[data-testid="member-permission-groups-42"]').trigger('click')
+    await settle()
+  }
+  async function close(w: Page) {
+    dialog(w).vm.$emit('update:visible', false)
+    await settle()
+  }
+  async function refreshTable(w: Page) {
+    await (w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }).refresh()
+    await settle()
+  }
+  const checkbox = (w: Page, id: number) => w.find(`[data-testid="pg-check-${id}"]`)
+  const checked = (w: Page, id: number) => (checkbox(w, id).element as HTMLInputElement).checked
+  const submit = (w: Page) => w.find('[data-testid="pg-assign-submit"]')
+  async function save(w: Page) {
+    await submit(w).trigger('click')
+    await settle()
+  }
+
+  it('一覧を取り直した後に同じメンバーを開き直すと、新しい割当を含めて保存する', async () => {
+    const w = await mountPage()
+    await open(w)
+    await close(w)
+    server.assignments = { 42: [1] }
+    await refreshTable(w)
+    await open(w)
+    expect(checked(w, 1)).toBe(true)
+    await checkbox(w, 3).setValue(true)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [1, 3] })
+  })
+
+  it('保存してロックを解除した後の一覧の取り直しも、開き直しに反映する', async () => {
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 1).setValue(true)
+    await save(w)
+    await open(w)
+    await close(w)
+    server.assignments = { 42: [1, 2] }
+    await refreshTable(w)
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [1, 2, 3] })
+  })
+
+  /** 開いている間に、親が同じメンバーの新しい値を渡す。 */
+  async function replaceMember(w: Page, ids: number[]) {
+    server.assignments = { 42: ids }
+    await refreshTable(w)
+    await open(w)
+  }
+
+  it('未操作のまま割当が変わったら、新しい割当で初期化し直す', async () => {
+    const w = await mountPage()
+    await open(w)
+    await replaceMember(w, [1])
+    expect(checked(w, 1)).toBe(true)
+    await checkbox(w, 3).setValue(true)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [1, 3] })
+  })
+
+  it('操作した後に割当が変わったら、保存を止めて読み込み直しを促す', async () => {
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    await replaceMember(w, [1])
+    expect(checked(w, 3)).toBe(true)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    expect((submit(w).element as HTMLButtonElement).disabled).toBe(true)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(checked(w, 1)).toBe(true)
+    expect(checked(w, 3)).toBe(false)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(false)
+  })
+
+  it('割当の中身が同じなら、操作中の選択をそのまま残す', async () => {
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    const groupGets = () => boundary.api.mock.calls.filter(call => String(call[0]).endsWith('/permission-groups')).length
+    const before = groupGets()
+    await replaceMember(w, [])
+    expect(checked(w, 3)).toBe(true)
+    expect(groupGets()).toBe(before)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(false)
+  })
+})
+
+describe('権限グループ画面とその作成・編集ダイアログ', () => {
+  async function mountPage() {
+    const w = await mountSuspended(TeamPermissionGroupsPage, { global: { stubs: { ...stubs, NuxtLink: true } } })
+    await settle()
+    return w
+  }
+  type Page = Awaited<ReturnType<typeof mountPage>>
+  async function open(w: Page, id: number) {
+    await w.find(`[data-testid="group-edit-${id}"]`).trigger('click')
+    await settle()
+  }
+  async function close(w: Page) {
+    w.findComponent(TeamPermissionGroupFormDialog).vm.$emit('update:visible', false)
+    await settle()
+  }
+  const submit = (w: Page) => w.find('[data-testid="pf-submit"]')
+
+  it('一覧を取り直した後に同じグループを開き直すと、新しい権限を含めて保存する', async () => {
+    const w = await mountPage()
+    await open(w, 3)
+    await close(w)
+    server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_POSTS']
+    // 別のグループの保存で、一覧が取り直される。
+    await open(w, 1)
+    await submit(w).trigger('click')
+    await settle()
+    await close(w)
+    await open(w, 3)
+    await submit(w).trigger('click')
+    await settle()
+    expect(server.writes.at(-1)!.body).toMatchObject({ permissionIds: [2, 4] })
+  })
+
+  it('別のグループへ開き直すとき、直前のグループの分のカタログは取りに行かない', async () => {
+    const w = await mountPage()
+    await open(w, 3)
+    await close(w)
+    const before = server.gets.catalog
+    await open(w, 1)
+    expect(server.gets.catalog - before).toBe(1)
+  })
+})

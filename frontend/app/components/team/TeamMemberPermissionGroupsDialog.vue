@@ -21,6 +21,10 @@ import { nextLoadTick, useInputRegistration, useViewWriteOperations } from '~/co
  *
  * 陣 A4-7 T8a: 閉鎖中の範囲外を含むグループ（`restrictedByExtendedScope`）は新しく付けられない（付いている分は外せる）。
  * 一覧は表示版と一緒に持ち、保存に添える。開閉が変わった・保存が拒否されたときは取り直して選択を初期化する。
+ *
+ * 開くときの文脈は、props（visible・member・スコープ）の反映がすべて終わってから固定する（監視は既定の pre。
+ * sync だと visible だけが先に変わり、古い member の割当を固定してしまう）。開いている間に親が渡す割当が変わったら、
+ * 未操作なら初期化し直し、操作済みなら保存を止めて読み込み直しを促す。
  */
 const props = defineProps<{
   teamSlug: string
@@ -131,6 +135,14 @@ function load(): Promise<void> {
   return latest
 }
 
+/** 親の一覧の更新と比べる、割当の中身。分からないときは null。 */
+const assignedKey = (groupsOfMember: { id: number }[] | null | undefined) =>
+  groupsOfMember ? groupsOfMember.map(g => g.id).sort((a, b) => a - b).join(',') : null
+/** いま基準にしている割当の中身（読み込み中は、開いたときに親が渡した値）。 */
+let baselineKey: string | null = null
+/** 操作した後で親の割当が変わった（保存を止める）。 */
+const outdated = ref(false)
+
 async function fetchGroups() {
   const seq = ++requestSeq
   loading.value = true
@@ -143,8 +155,10 @@ async function fetchGroups() {
   groups.value = []
   assigned.value = null
   loaded = null
+  outdated.value = false
   try {
     const context = currentContext(props.member!)
+    baselineKey = assignedKey(context.source && writes.latestOf(context.source))
     let fresh: { id: number, name: string }[] | null | undefined
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
     if (writes.isLocked(context.lockKey)) {
@@ -163,6 +177,7 @@ async function fetchGroups() {
     const existing = new Set(res.data.map(g => g.id))
     assigned.value = fresh !== undefined ? fresh : (context.source && writes.latestOf(context.source))
     loaded = context
+    baselineKey = assignedKey(assigned.value)
     const initial = new Set((assigned.value ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
@@ -186,8 +201,17 @@ watch(
     if (visible.value && props.member) void load()
     else requestSeq++
   },
-  { immediate: true, flush: 'sync' },
+  { immediate: true },
 )
+
+// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。
+watch(() => props.member, (member, previous) => {
+  if (!visible.value || !member || member.userId !== previous?.userId || saving.value) return
+  const source = member.permissionGroups
+  if (assignedKey(source && writes.latestOf(source)) === baselineKey) return
+  if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
+  else void load()
+})
 
 watch(() => featureFlags.closureState, () => {
   if (visible.value && props.member && disagrees(view.value)) void load()
@@ -235,7 +259,7 @@ function toggle(groupId: number, checked: boolean) {
 }
 
 async function save() {
-  if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || outdated.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = loaded
   if (!context) return
   saving.value = true
@@ -347,6 +371,13 @@ async function save() {
         </p>
       </div>
 
+      <div v-if="outdated" class="space-y-2">
+        <Message severity="warn" data-testid="pg-assigned-changed">
+          {{ t('teamAffiliations.member_menu.assigned_changed') }}
+        </Message>
+        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load" />
+      </div>
+
       <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
         {{ t('teamAffiliations.member_menu.save_error') }}
       </Message>
@@ -357,7 +388,7 @@ async function save() {
         v-if="!loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="saving || !changed || mismatchedSelected.length > 0"
+        :disabled="saving || !changed || outdated || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

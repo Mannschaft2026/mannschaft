@@ -107,6 +107,7 @@
       "save_error": "Speichern nicht möglich. Bitte später erneut versuchen.",
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
+      "assigned_changed": "Die Zuweisung dieses Mitglieds wurde aktualisiert. Bitte neu laden und die Änderungen erneut vornehmen",
       "current_unknown": "Die aktuelle Zuweisung konnte nicht geladen werden; Speichern ist deaktiviert, damit keine bestehenden Zuweisungen gelöscht werden. Laden Sie die Mitgliederliste neu und versuchen Sie es erneut.",
       "admin_only_reason": "Gruppen mit nur für Admins vorgesehenen Berechtigungen wie „Organisationsbeitritt verwalten“ kann nur der Team-Admin selbst vergeben (nicht, wenn er zugleich SYSTEM_ADMIN ist). Diese Gruppen sind nicht auswählbar",
       "admin_only_locked": "Diesem Mitglied ist bereits eine Gruppe mit Admin-Berechtigungen zugewiesen. Änderungen, die solche Berechtigungen betreffen (auch das Entfernen), kann nur der Team-Admin selbst vornehmen (nicht, wenn er zugleich SYSTEM_ADMIN ist)",
