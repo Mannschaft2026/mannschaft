@@ -9,6 +9,8 @@ import { useErrorHandler } from '~/composables/useErrorHandler'
 import { useAnnouncementFeed } from '~/composables/useAnnouncementFeed'
 import { useAnnouncementPreview } from '~/composables/useAnnouncementPreview'
 import { useRoleAccess } from '~/composables/useRoleAccess'
+import { useAuthStore } from '~/stores/useAuthStore'
+import { canManageAnnouncements, canUnflagAnnouncement } from '~/utils/announcementPermissions'
 import {
   NO_PAYWALL_SCOPE_LINK,
   paywallScopeLinkFor,
@@ -55,14 +57,27 @@ const preview = useAnnouncementPreview({
   },
 })
 
-const { isAdmin } = useRoleAccess(
+const { isScopeAdmin, roleName, can, loadPermissions } = useRoleAccess(
   props.scopeType === 'TEAM' ? 'team' : 'organization',
   props.scopeSlug ?? props.scopeId,
 )
+const authStore = useAuthStore()
+
+/** ピン留めと他人の項目の解除は管理できる者のみ。権限の読込前・読込失敗時は false。 */
+const canManage = computed(() => canManageAnnouncements({
+  isScopeAdmin: isScopeAdmin.value,
+  roleName: roleName.value,
+  hasManageContent: can('MANAGE_CONTENT'),
+}))
 
 /** 操作対象のスコープ（このウィジェットのチーム/組織）の項目か */
 function isInScope(item: AnnouncementFeedItem): boolean {
   return item.scopeType === props.scopeType && String(item.scopeId) === props.scopeId
+}
+
+/** 解除(×)は、このウィジェットのスコープの項目で、管理できる者か登録者本人。 */
+function canRemove(item: AnnouncementFeedItem): boolean {
+  return isInScope(item) && canUnflagAnnouncement(item, canManage.value, authStore.user?.id)
 }
 
 /**
@@ -129,6 +144,8 @@ function refresh(): void {
 }
 
 onMounted(() => {
+  // 自動読込は認証ユーザー・スコープの変化時だけなので、初期表示で権限を取得する（項目数に依らず1回）
+  void loadPermissions()
   if (props.initialItems === undefined) refresh()
 })
 
@@ -259,8 +276,8 @@ async function onMarkAllRead() {
         v-for="item in displayItems"
         :key="item.id"
         :item="item"
-        :show-pin-control="isAdmin && isInScope(item)"
-        :can-remove="isAdmin && isInScope(item)"
+        :show-pin-control="canManage && isInScope(item)"
+        :can-remove="canRemove(item)"
         @click="onItemClick"
         @pin="onTogglePin"
         @delete="onDelete"

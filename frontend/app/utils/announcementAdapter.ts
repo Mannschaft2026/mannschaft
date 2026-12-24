@@ -29,7 +29,7 @@ function normalizeWallClock(value: string | null | undefined): string | null | u
 /** generated DTO から表示名だけを変換する。古い実在 sourceUrl は保持し、URL を捏造しない。 */
 type FeedInput = Partial<AnnouncementFeedDto> & Partial<Pick<AnnouncementFeedItem,
   'title' | 'excerpt' | 'sourceUrl' | 'author' | 'sourceMeta' | 'pinnedAt' | 'contentPreviewAvailable'
-  | 'targetAudience' | 'isAdvertisement' | 'advertiserAccountId' | 'messagingCampaignId' | 'channelType'>>
+  | 'targetAudience' | 'isAdvertisement' | 'advertiserAccountId' | 'messagingCampaignId' | 'channelType' | 'mine'>>
 
 export function toAnnouncementItem(input: FeedInput): AnnouncementFeedItem {
   if (!input.id || !input.scopeId || !['TEAM', 'ORGANIZATION'].includes(input.scopeType ?? '')) {
@@ -53,6 +53,7 @@ export function toAnnouncementItem(input: FeedInput): AnnouncementFeedItem {
     visibility: (input.visibility ?? 'PUBLIC') as AnnouncementFeedItem['visibility'],
     // BE の一覧 API は author を持たず authorId のみ返す。既存の author があれば優先
     author: input.author ?? (input.authorId != null ? { id: input.authorId } : null),
+    mine: input.mine,
     sourceMeta: locked ? null : input.sourceMeta ?? null,
     targetAudience: locked ? null : input.targetAudience ?? null,
     startsAt: normalizeWallClock(input.startsAt) ?? null,
@@ -82,6 +83,8 @@ export function toDashboardAnnouncementItem(input: Record<string, unknown>): Ann
     sourceUrl: string('source_url'),
     priority: string('priority'), accessState: string('access_state'),
     isPinned: input.is_pinned === true, isRead: input.is_read === true,
+    // ダッシュボードは作者 ID を返さず、閲覧者が登録者かの真偽値だけを返す（CMP-261224-0722）
+    mine: input.mine === true,
     contentPreviewAvailable: typeof input.content_preview_available === 'boolean' ? input.content_preview_available : undefined,
     createdAt: string('created_at'), expiresAt: string('expires_at'), startsAt: string('starts_at'),
     targetAudience,

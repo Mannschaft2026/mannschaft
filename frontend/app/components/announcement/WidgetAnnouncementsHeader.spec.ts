@@ -18,7 +18,7 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { count?
 vi.mock('nuxt/app', () => ({ useNuxtApp: () => ({ $i18n: { t: (key: string) => key }, $toast: { add: vi.fn() } }) }))
 vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captureQuiet: vi.fn() }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError }) }))
-vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
+vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isScopeAdmin: ref(false), roleName: ref(null), can: () => false, loadPermissions: () => Promise.resolve({ ok: true }) }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
   state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),

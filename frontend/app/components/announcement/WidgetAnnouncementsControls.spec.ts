@@ -1,20 +1,20 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, ref } from 'vue'
 import Widget from './WidgetAnnouncements.vue'
 import { useAuthStore } from '~/stores/useAuthStore'
 import type { AnnouncementFeedItem } from '~/types/announcement'
 
-const state = vi.hoisted(() => ({ admin: false }))
-vi.mock('~/composables/useApi', () => ({ useApi: () => vi.fn() }))
+// 権限取得は実物の useRoleAccess を通し、/me/permissions の応答（成功・失敗・取得前）を差し替える
+const state = vi.hoisted(() => ({ api: vi.fn() }))
+vi.mock('~/composables/useApi', () => ({ useApi: () => state.api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('nuxt/app', () => ({ useNuxtApp: () => ({ $i18n: { t: (key: string) => key }, $toast: { add: vi.fn() } }) }))
 vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captureQuiet: vi.fn() }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError: vi.fn() }) }))
-vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: state.admin }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
   state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
@@ -50,33 +50,81 @@ function flags(id: number) {
   return { pin: el.attributes('data-pin'), remove: el.attributes('data-remove') }
 }
 
-describe('WidgetAnnouncements: ピン留め/解除の出し分け（D-3）', () => {
+function permissions(roleName: string, list: string[] = [], scopeAdmin = roleName === 'ADMIN') {
+  state.api.mockResolvedValue({ data: { roleName, permissions: list, scopeAdmin } })
+}
+
+const NONE = { pin: 'false', remove: 'false' }
+const OWN = { pin: 'false', remove: 'true' }
+const BOTH = { pin: 'true', remove: 'true' }
+
+describe('WidgetAnnouncements: ピン留め/解除の出し分け（CMP-261224-0722 AC10）', () => {
   beforeEach(() => {
-    state.admin = false
+    state.api.mockReset()
     setActivePinia(createPinia())
     useAuthStore().user = { id: 7, email: 'a@example.com', fullName: '私', profileImageUrl: null }
   })
   afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 
-  // ダッシュボード API の teamNotices には作者情報が無く著者判定できないため、
-  // ウィジェットは作者本人の解除を出さず ADMIN のみ（従来どおり）とする
-  it('非 ADMIN には、著者情報があっても何も出ない', () => {
+  it('初期表示で権限を1回だけ取得する（項目数に比例しない）', async () => {
+    permissions('MEMBER')
     render()
-    for (const id of [1, 2, 3]) expect(flags(id)).toEqual({ pin: 'false', remove: 'false' })
+    await flushPromises()
+    expect(state.api.mock.calls).toEqual([['/api/v1/teams/2/me/permissions']])
   })
 
-  it('ADMIN はスコープ内の全項目でピン留めと解除ができる', () => {
-    state.admin = true
+  it('非管理者は他人のものに×もピンも無く、自分のものは×のみ、作者 null は無し', async () => {
+    permissions('MEMBER')
     render()
-    for (const id of [1, 2, 3]) expect(flags(id)).toEqual({ pin: 'true', remove: 'true' })
+    await flushPromises()
+    expect(flags(1)).toEqual(OWN)
+    expect(flags(2)).toEqual(NONE)
+    expect(flags(3)).toEqual(NONE)
   })
 
-  it('他スコープの項目には、著者本人・ADMIN でも何も出ない', () => {
+  it('ADMIN はスコープ内の全項目（作者 null を含む）でピン留めと解除ができる', async () => {
+    permissions('ADMIN')
     render()
-    expect(flags(4)).toEqual({ pin: 'false', remove: 'false' })
-    wrapper?.unmount()
-    state.admin = true
+    await flushPromises()
+    for (const id of [1, 2, 3]) expect(flags(id)).toEqual(BOTH)
+  })
+
+  it('D+（MANAGE_CONTENT を持つ DEPUTY_ADMIN）は全項目でピン留めと解除ができる', async () => {
+    permissions('DEPUTY_ADMIN', ['MANAGE_CONTENT'])
     render()
-    expect(flags(4)).toEqual({ pin: 'false', remove: 'false' })
+    await flushPromises()
+    for (const id of [1, 2, 3]) expect(flags(id)).toEqual(BOTH)
+  })
+
+  it.each([['D0（DEPUTY_ADMIN で MC 無し）', 'DEPUTY_ADMIN', []], ['M+（MC を持つ MEMBER）', 'MEMBER', ['MANAGE_CONTENT']]])(
+    '%s は他人のものに何も出ず、自分のものは×のみ', async (_label, role, list) => {
+      permissions(role as string, list as string[])
+      render()
+      await flushPromises()
+      expect(flags(1)).toEqual(OWN)
+      expect(flags(2)).toEqual(NONE)
+      expect(flags(3)).toEqual(NONE)
+    })
+
+  it('権限の取得前は管理系のボタンを出さない（本人の×は出る）', () => {
+    state.api.mockReturnValue(new Promise(() => {}))
+    render()
+    expect(flags(1)).toEqual(OWN)
+    expect(flags(2)).toEqual(NONE)
+  })
+
+  it('権限の取得に失敗したら管理系のボタンを出さない（本人の×は出る）', async () => {
+    state.api.mockRejectedValue({ statusCode: 500 })
+    render()
+    await flushPromises()
+    expect(flags(1)).toEqual(OWN)
+    expect(flags(2)).toEqual(NONE)
+  })
+
+  it('他スコープの項目には、著者本人・ADMIN でも何も出ない', async () => {
+    permissions('ADMIN')
+    render()
+    await flushPromises()
+    expect(flags(4)).toEqual(NONE)
   })
 })
