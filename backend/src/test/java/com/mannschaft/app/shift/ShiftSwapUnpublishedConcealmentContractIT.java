@@ -356,11 +356,10 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     @DisplayName("AC-7 承諾: 申請者以外で閲覧権限の無い一般メンバーは、未公開の枠の依頼を不在の swapId と同じ 404 SHIFT_005 で拒否され DB 不変")
     void 未公開の枠の依頼の承諾は一般メンバーに404(Fixture fixture) throws Exception {
         SoftAssertions softly = new SoftAssertions();
-        for (Actor actor : List.of(Actor.MEMBER2, Actor.DEPUTY_WITHOUT, Actor.OTHER_ADMIN, Actor.OUTSIDER, Actor.SYSTEM_ADMIN)) {
+        // CMP-261224-1608（M1/M2）: SUPPORTER・user_roles のみの ADMIN も一覧で何も見えないので、不在と同じ 404（是正前は 403）。
+        for (Actor actor : List.of(Actor.MEMBER2, Actor.DEPUTY_WITHOUT, Actor.OTHER_ADMIN, Actor.OUTSIDER, Actor.SYSTEM_ADMIN,
+                Actor.SUPPORTER, Actor.USER_ROLES_ONLY_ADMIN)) {
             assertConcealedSwap(softly, actor, accept(pendingSwaps.get(fixture)), accept(ABSENT_ID), actor + " 承諾");
-        }
-        for (Actor actor : List.of(Actor.SUPPORTER, Actor.USER_ROLES_ONLY_ADMIN)) {
-            assertStatusWithoutMutation(softly, actor, accept(pendingSwaps.get(fixture)), 403, "COMMON_002", actor + " 承諾");
         }
         // 申請者本人の経路は親の状態に依存しない（従来どおり自己承諾の 400）。
         assertStatusWithoutMutation(softly, Actor.MEMBER, accept(pendingSwaps.get(fixture)), 400, "SHIFT_016", "本人の承諾");
@@ -378,19 +377,15 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
 
     @ParameterizedTest
     @EnumSource(value = Fixture.class, names = {"DRAFT", "ARCHIVED_UNPUBLISHED"})
-    @DisplayName("AC-7 承認/却下・取消: 申請者以外で閲覧権限の無い一般メンバーは不在と同じ 404 SHIFT_005（公開側は 403 COMMON_002）。SUPPORTER・user_roles のみの ADMIN・本人は従来どおり")
+    @DisplayName("AC-7 承認/却下・取消: 申請者以外で閲覧権限の無い一般メンバーは不在と同じ 404 SHIFT_005（公開側の関係者は 403 COMMON_002）。SUPPORTER・user_roles のみの ADMIN も 404（CMP-261224-1608）。本人は従来どおり")
     void 未公開の枠の依頼の承認と取消は一般メンバーに404(Fixture fixture) throws Exception {
         SoftAssertions softly = new SoftAssertions();
-        for (Actor actor : List.of(Actor.MEMBER2, Actor.DEPUTY_WITHOUT, Actor.OTHER_ADMIN, Actor.OUTSIDER, Actor.SYSTEM_ADMIN)) {
+        // CMP-261224-1608（M2）: SUPPORTER・user_roles のみの ADMIN も一覧で何も見えないので、不在と同じ 404（是正前は 403）。
+        for (Actor actor : List.of(Actor.MEMBER2, Actor.DEPUTY_WITHOUT, Actor.OTHER_ADMIN, Actor.OUTSIDER, Actor.SYSTEM_ADMIN,
+                Actor.SUPPORTER, Actor.USER_ROLES_ONLY_ADMIN)) {
             assertConcealedSwap(softly, actor, resolve(acceptedSwaps.get(fixture), "REJECT"),
                     resolve(ABSENT_ID, "REJECT"), actor + " 却下");
             assertConcealedSwap(softly, actor, cancel(pendingSwaps.get(fixture)), cancel(ABSENT_ID), actor + " 取消");
-        }
-        for (Actor actor : List.of(Actor.SUPPORTER, Actor.USER_ROLES_ONLY_ADMIN)) {
-            assertStatusWithoutMutation(softly, actor, resolve(acceptedSwaps.get(fixture), "REJECT"), 403, "COMMON_002",
-                    actor + " 却下");
-            assertStatusWithoutMutation(softly, actor, cancel(pendingSwaps.get(fixture)), 403, "COMMON_002",
-                    actor + " 取消");
         }
         // 申請者本人: 承認/却下は従来どおり権限不足の 403（本人の経路は親の状態を読まない）。
         assertStatusWithoutMutation(softly, Actor.MEMBER, resolve(acceptedSwaps.get(fixture), "REJECT"), 403, "COMMON_002",
@@ -403,19 +398,36 @@ class ShiftSwapUnpublishedConcealmentContractIT extends AbstractMySqlIntegration
     }
 
     @Test
-    @DisplayName("AC-7 承認/却下・取消: 公開側の一般メンバーは従来どおり 403 COMMON_002（秘匿は未公開だけ）")
-    void 公開側の他メンバーの承認と取消は従来どおり403() throws Exception {
+    @DisplayName("AC-7 承認/却下・取消: 公開側で一覧に出る関係者（全体募集の相手・受諾者）の一般メンバーは従来どおり 403 COMMON_002。一覧に出ない（関係のない）依頼は不在と同じ 404（CMP-261224-1608）")
+    void 公開側の関係者の承認と取消は従来どおり403で関係のない依頼は404() throws Exception {
         SoftAssertions softly = new SoftAssertions();
         for (Fixture fixture : Fixture.values()) {
             if (fixture.hidden) {
                 continue;
             }
             assertStatusWithoutMutation(softly, Actor.MEMBER2, resolve(acceptedSwaps.get(fixture), "REJECT"), 403,
-                    "COMMON_002", fixture + " 却下");
+                    "COMMON_002", fixture + " 却下（受諾者）");
             assertStatusWithoutMutation(softly, Actor.MEMBER2, cancel(pendingSwaps.get(fixture)), 403, "COMMON_002",
-                    fixture + " 取消");
+                    fixture + " 取消（全体募集の相手）");
+            // 対照: 宛先の無い SPECIFIC（誰も指名されていない他人の依頼）は MEMBER2 の一覧に出ない。
+            Long unrelatedPending = unrelatedSwap(fixture, SwapRequestStatus.PENDING, null);
+            Long unrelatedAccepted = unrelatedSwap(fixture, SwapRequestStatus.ACCEPTED, id(Actor.MEMBER));
+            assertConcealedSwap(softly, Actor.MEMBER2, resolve(unrelatedAccepted, "REJECT"), resolve(ABSENT_ID, "REJECT"),
+                    fixture + " 却下（関係のない依頼）");
+            assertConcealedSwap(softly, Actor.MEMBER2, cancel(unrelatedPending), cancel(ABSENT_ID),
+                    fixture + " 取消（関係のない依頼）");
         }
         softly.assertAll();
+    }
+
+    /** MEMBER2 に関係のない依頼（申請者は ADMIN、宛先の無い SPECIFIC。受諾者は MEMBER2 以外）。 */
+    private Long unrelatedSwap(Fixture fixture, SwapRequestStatus status, Long accepterId) {
+        Long id = swapRepository.save(ShiftSwapRequestEntity.builder()
+                .slotId(slot(fixture, id(Actor.ADMIN))).requesterId(id(Actor.ADMIN)).accepterId(accepterId)
+                .status(status).reason("関係のない依頼 " + fixture).isOpenCall(false).recipientMode("SPECIFIC").build())
+                .getId();
+        em.flush();
+        return id;
     }
 
     @ParameterizedTest

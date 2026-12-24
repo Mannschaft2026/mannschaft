@@ -461,12 +461,91 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
 
         @ParameterizedTest
         @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#allScopes")
-        @DisplayName("CMP-261223-1753: SUPPORTER は指名されていない依頼でも、公開状態に依らず従来どおり 403 COMMON_002（指名外の 404 より SUPPORTER の 403 が先。D-2127-1）。tx 本体に入らない")
-        void SUPPORTERは指名外でも403(ShiftScheduleScope scope) {
-            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(notDesignatedSwapScope(scope));
-            givenSupporter();
-            assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)), CommonErrorCode.COMMON_002);
+        @DisplayName("CMP-261224-1608（M1。CMP-261223-1753 の 403 を改訂）: SUPPORTER は指名・全体募集の有無と公開状態に依らず、承諾・承認/却下・取消とも不在と同じ 404 SHIFT_005（一覧が 403 で見える依頼が無い）。tx 本体に入らない")
+        void SUPPORTERは全操作が404(ShiftScheduleScope scope) {
+            for (ShiftSwapService.SwapScope swapScope : List.of(notDesignatedSwapScope(scope), swapScope(scope))) {
+                given(swapService.resolveSwapScope(SWAP_ID)).willReturn(swapScope);
+                given(swapService.resolveCancelScope(SWAP_ID, USER_ID)).willReturn(swapScope);
+                givenSupporter();
+                assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)),
+                        ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                assertCode(catchThrowable(() -> facade().resolveSwapRequest(SWAP_ID,
+                        new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), USER_ID)),
+                        ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                assertCode(catchThrowable(() -> facade().cancelSwapRequest(SWAP_ID, USER_ID)),
+                        ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            }
             verify(swapService, never()).acceptSwapRequest(anyLong(), anyLong());
+            verify(swapService, never()).resolveSwapRequest(anyLong(), any(), anyLong(), any());
+            verify(swapService, never()).cancelSwapRequest(anyLong(), anyLong());
+        }
+
+        /** 公開側（PUBLISHED）の scope。 */
+        private ShiftScheduleScope published() {
+            return scope(ShiftScheduleStatus.PUBLISHED, true);
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608 AC-7: 一覧に出る（全体募集の）依頼の承認/却下は、在籍する一般メンバーに 403 COMMON_002。在籍と SUPPORTER の述語は 1 回ずつだけ評価し（読み直さない）、tx 本体に入らない")
+        void 関係ありの一般メンバーの承認は403で述語を1回だけ評価する() {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(swapScope(published()));
+            givenMember();
+            assertCode(catchThrowable(() -> facade().resolveSwapRequest(SWAP_ID,
+                    new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), USER_ID)),
+                    CommonErrorCode.COMMON_002);
+            verify(accessControlService, times(1)).isSupporter(USER_ID, TEAM_ID, TEAM);
+            verify(accessControlService, times(1)).isMember(USER_ID, TEAM_ID, TEAM);
+            verify(swapService, never()).resolveSwapRequest(anyLong(), any(), anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608 AC-7: 一覧に出る（全体募集の）依頼の他人の取消は、在籍する一般メンバーに 403 COMMON_002。在籍と SUPPORTER の述語は 1 回ずつだけ評価し、tx 本体に入らない")
+        void 関係ありの一般メンバーの取消は403で述語を1回だけ評価する() {
+            given(swapService.resolveCancelScope(SWAP_ID, USER_ID)).willReturn(swapScope(published()));
+            givenMember();
+            assertCode(catchThrowable(() -> facade().cancelSwapRequest(SWAP_ID, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(accessControlService, times(1)).isSupporter(USER_ID, TEAM_ID, TEAM);
+            verify(accessControlService, times(1)).isMember(USER_ID, TEAM_ID, TEAM);
+            verify(swapService, never()).cancelSwapRequest(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608 AC-6/AC-7: 判定時点で SUPPORTER と判定した人は、述語を読み直さないので、判定の後に MEMBER へ昇格しても（2 回目の照会が偽を返しても）承諾・承認/却下・取消とも 404 のまま")
+        void 判定時のSUPPORTERは読み直しで通らない() {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(swapScope(published()));
+            given(swapService.resolveCancelScope(SWAP_ID, USER_ID)).willReturn(swapScope(published()));
+            givenMember();
+            for (Runnable call : List.<Runnable>of(
+                    () -> facade().acceptSwapRequest(SWAP_ID, USER_ID),
+                    () -> facade().resolveSwapRequest(SWAP_ID,
+                            new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), USER_ID),
+                    () -> facade().cancelSwapRequest(SWAP_ID, USER_ID))) {
+                clearInvocations(accessControlService);
+                // 1 回目の照会は SUPPORTER（判定時点の事実）、2 回目以降は昇格後の MEMBER。
+                given(accessControlService.isSupporter(USER_ID, TEAM_ID, TEAM)).willReturn(true, false);
+                assertCode(catchThrowable(call::run), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+                verify(accessControlService, times(1)).isSupporter(USER_ID, TEAM_ID, TEAM);
+            }
+            verify(swapService, never()).acceptSwapRequest(anyLong(), anyLong());
+            verify(swapService, never()).resolveSwapRequest(anyLong(), any(), anyLong(), any());
+            verify(swapService, never()).cancelSwapRequest(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608 AC-6: 一覧に出ない（指名されていない）依頼の承認/却下・取消は、在籍する一般メンバーに不在と同じ 404 SHIFT_005。関係の判定はメモリ上で済み、在籍・SUPPORTER の照会を撃たない")
+        void 関係のない依頼は404で在籍とSUPPORTERを照会しない() {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(notDesignatedSwapScope(published()));
+            given(swapService.resolveCancelScope(SWAP_ID, USER_ID)).willReturn(notDesignatedSwapScope(published()));
+            givenMember();
+            assertCode(catchThrowable(() -> facade().resolveSwapRequest(SWAP_ID,
+                    new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), USER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertCode(catchThrowable(() -> facade().cancelSwapRequest(SWAP_ID, USER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            verify(accessControlService, never()).isSupporter(any(), any(), any());
+            verify(accessControlService, never()).isMember(any(), any(), any());
+            verify(swapService, never()).resolveSwapRequest(anyLong(), any(), anyLong(), any());
+            verify(swapService, never()).cancelSwapRequest(anyLong(), anyLong());
         }
 
         @Test

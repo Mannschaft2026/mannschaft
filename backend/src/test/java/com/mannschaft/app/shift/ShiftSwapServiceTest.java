@@ -1029,10 +1029,30 @@ class ShiftSwapServiceTest {
             // Gate は所属者として 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
-            // When & Then
-            assertThatThrownBy(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ACCEPTER_ID))
-                    .isInstanceOf(BusinessException.class);
+            // When & Then（ACCEPTER_ID は受諾者で、一覧に出る関係者なので 403。CMP-261224-1608）
+            assertErrorCode(catchThrowable(() -> swapFacade.resolveSwapRequest(SWAP_ID, req, ACCEPTER_ID)),
+                    CommonErrorCode.COMMON_002);
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608: 一覧に出ない（指名されず受諾者でもない）一般メンバーの承認・却下は不在と同じ 404 SHIFT_005 で、状態を変えない")
+        void 交代リクエスト承認_一覧に出ない一般メンバー_404() {
+            // Given: OTHER_MEMBER_ID だけを指名し、第三者が受諾済みの依頼（ACCEPTER_ID には関係が無い）
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            entity.accept(OTHER_MEMBER_ID);
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenScopeResolvable();
+            // 在籍する一般メンバー（関係の無い依頼では在籍を照会しなくてよいので lenient）
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+
+            // When & Then
+            for (String action : List.of("APPROVE", "REJECT")) {
+                assertErrorCode(catchThrowable(() -> swapFacade.resolveSwapRequest(SWAP_ID,
+                        new ResolveSwapRequestRequest(action, null), ACCEPTER_ID)), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            }
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.ACCEPTED);
+            verify(swapRepository, never()).save(any());
         }
     }
 
@@ -1095,10 +1115,27 @@ class ShiftSwapServiceTest {
             // 同一チームの所属者だが ADMIN／MANAGE_SHIFTS 付き DEPUTY_ADMIN ではない（Gate は 403 COMMON_002 を返す）
             given(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
-            // When & Then
-            assertThatThrownBy(() -> swapFacade.cancelSwapRequest(SWAP_ID, ACCEPTER_ID))
-                    .isInstanceOf(BusinessException.class);
+            // When & Then（ACCEPTER_ID は指名されていて一覧に出る関係者なので 403。CMP-261224-1608）
+            assertErrorCode(catchThrowable(() -> swapFacade.cancelSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    CommonErrorCode.COMMON_002);
             assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608: 一覧に出ない（指名されていない）一般メンバーによる他人の取消は不在と同じ 404 SHIFT_005 で、状態を変えない")
+        void 交代リクエストキャンセル_一覧に出ない一般メンバー_404() {
+            // Given
+            ShiftSwapRequestEntity entity = createPendingSwapToOther();
+            given(swapRepository.findById(SWAP_ID)).willReturn(Optional.of(entity));
+            givenScopeResolvable();
+            // 在籍する一般メンバー（関係の無い依頼では在籍を照会しなくてよいので lenient）
+            org.mockito.Mockito.lenient().when(accessControlService.isMember(ACCEPTER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+
+            // When & Then
+            assertErrorCode(catchThrowable(() -> swapFacade.cancelSwapRequest(SWAP_ID, ACCEPTER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertThat(entity.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            verify(swapRepository, never()).save(any());
         }
     }
 }

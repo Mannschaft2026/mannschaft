@@ -336,8 +336,10 @@ class ShiftSwapApprovalAssignmentContractIT extends ShiftSwapApprovalTestSupport
     void AC15_未認証と同チーム一般とSUPPORTERと越境管理者は担当履歴不変() throws Exception {
         Long swap = accepted(slot(List.of(a), ShiftScheduleStatus.PUBLISHED), a, b);
         denied(null, swap, "APPROVE", 401, null);
+        // 申請者本人（同チーム一般）は従来どおり権限不足の 403（M5）。
         denied(a, swap, "APPROVE", 403, "COMMON_002");
-        denied(actors.get("SUPPORTER"), swap, "APPROVE", 403, "COMMON_002");
+        // CMP-261224-1608: SUPPORTER は一覧で何も見えないので、越境と同じ不在の 404（是正前は 403 で実在が読めた）。
+        denied(actors.get("SUPPORTER"), swap, "APPROVE", 404, "SHIFT_005");
         denied(actors.get("OTHER_TEAM_ADMIN"), swap, "APPROVE", 404, "SHIFT_005");
         denied(actors.get("OTHER_TENANT_ADMIN"), swap, "APPROVE", 404, "SHIFT_005");
     }

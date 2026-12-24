@@ -70,7 +70,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       SPECIFIC かつ {@code targetUserIds} に自分を含む。宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない。</li>
  *   <li>承諾できない人のうち、閲覧できる人（{@code canView}: ADMIN・MANAGE_SHIFTS 付き DEPUTY・閲覧切替 ON の権限なし DEPUTY）は
  *       403 {@code COMMON_002}、閲覧できない人は不在の swapId と status・本文・Content-Type まで同一の 404 {@code SHIFT_005}。</li>
- *   <li>SUPPORTER・user_roles のみの ADMIN は指名の有無に依らず 403、越境・部外者・SYSTEM_ADMIN は 404、申請者本人は 400
+ *   <li>SUPPORTER・user_roles のみの ADMIN は指名の有無に依らず不在と同一の 404（CMP-261224-1608 M1/M2 で 403 から改訂。
+ *       一覧が 403 で見える依頼が無いため、403/404 の差で実在を読ませない）、越境・部外者・SYSTEM_ADMIN は 404、申請者本人は 400
  *       {@code SHIFT_016}（従来どおり）。拒否はすべて DB 不変。</li>
  *   <li>指名外の人が ACCEPTED/APPROVED/REJECTED/CANCELLED を叩いても 409 にならず 404（閲覧できる人は 403）。
  *       指名された人・OPEN_CALL は従来どおり 409 {@code SHIFT_013}。</li>
@@ -234,8 +235,8 @@ class ShiftSwapAcceptDesignationContractIT extends AbstractMySqlIntegrationTest 
         };
         return switch (actor) {
             case REQUESTER -> Expect.error(400, "SHIFT_016");
-            case OTHER_ADMIN, OUTSIDER, SYSTEM_ADMIN -> notFound;
-            case SUPPORTER, USER_ROLES_ONLY_ADMIN -> forbidden;
+            // CMP-261224-1608（M1/M2）: SUPPORTER・user_roles のみの ADMIN は一覧で何も見えないので、越境と同じ不在の 404。
+            case OTHER_ADMIN, OUTSIDER, SYSTEM_ADMIN, SUPPORTER, USER_ROLES_ONLY_ADMIN -> notFound;
             case ADMIN, DEPUTY_WITH, DEPUTY_WITHOUT, MEMBER -> {
                 if (!viewer && fixture.hidden) {
                     yield notFound;

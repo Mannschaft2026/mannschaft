@@ -75,6 +75,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -576,9 +577,12 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     // 所属を読み直すまでに SUPPORTER → MEMBER の昇格が commit されても、業務処理へ進まない
     // ═════════════════════════════════════════════════════════════════════
 
-    /** 秘匿判定の直後に昇格させる経路。いずれも在籍の判定点（requireMemberOrConceal）で所属を読み直していた。 */
+    /**
+     * 秘匿判定の直後に昇格させる経路。いずれも在籍の判定点（requireMemberOrConceal）で所属を読み直していた。
+     * 交代申請の承諾は CMP-261224-1608（M1）で SUPPORTER への応答が 403 から不在と同じ 404 に変わるので K8 へ移した
+     * （判定点が秘匿ゲートに限られない形で、判定の後の昇格でも通らないことを固定する）。
+     */
     private enum PromotedAfterConcealOp {
-        SWAP_ACCEPT("交代申請の承諾"),
         SWAP_CREATE("交代申請の作成"),
         CHANGE_CREATE("変更依頼の作成");
 
@@ -596,7 +600,6 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
     private MockHttpServletRequestBuilder promotedAfterConcealRequest(PromotedAfterConcealOp op) {
         return switch (op) {
-            case SWAP_ACCEPT -> post("/api/v1/shifts/swap-requests/{id}/accept", newSwap());
             case SWAP_CREATE -> postJson("/api/v1/shifts/swap-requests",
                     Map.of("slotId", slotId, "openCall", true, "reason", "競合テスト"));
             case CHANGE_CREATE -> postJson("/api/v1/shifts/change-requests",
@@ -650,6 +653,265 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         return tx.execute(s -> (String) em.createNativeQuery("SELECT role_kind FROM memberships "
                         + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
                 .setParameter("uid", userId).setParameter("tid", teamId).getSingleResult());
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // K8（CMP-261224-1608 AC-7）: 交代の承諾・承認/却下・取消で、判定時点の SUPPORTER は判定の後に MEMBER へ昇格しても
+    // 通らない（述語を読み直さない）。判定点は SUPPORTER の照会（AccessControlService#isSupporter）の直後に置き、
+    // Gate のどのメソッドで判定するかに依存させない。
+    // ═════════════════════════════════════════════════════════════════════
+
+    private enum SupporterDecisionOp {
+        SWAP_ACCEPT, SWAP_REJECT, SWAP_CANCEL
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> supporterDecisionCases() {
+        return Stream.of(SupporterDecisionOp.values()).flatMap(op -> Stream.of(true, false)
+                .map(hidden -> org.junit.jupiter.params.provider.Arguments.of(op, hidden)));
+    }
+
+    @ParameterizedTest(name = "K8: {0}（未公開={1}）")
+    @MethodSource("supporterDecisionCases")
+    @DisplayName("K8: 判定時点の SUPPORTER は、SUPPORTER と判定した直後に MEMBER へ昇格しても、全体募集の依頼の承諾・承認/却下・取消が不在と同じ 404 のままで DB は変わらない")
+    void 判定時のSUPPORTERは後の昇格で通らない(SupporterDecisionOp op, boolean hidden) throws Exception {
+        if (!hidden) {
+            updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        }
+        tx.executeWithoutResult(s -> {
+            supporterId = insertUser("w2f-supporter-" + suffix + "@example.com");
+            MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        });
+        Long swapId = newSwap();
+        MockHttpServletRequestBuilder request = switch (op) {
+            case SWAP_ACCEPT -> post("/api/v1/shifts/swap-requests/{id}/accept", swapId);
+            case SWAP_REJECT -> postJson("/api/v1/shifts/swap-requests/" + swapId + "/resolve",
+                    Map.of("action", "REJECT", "adminNote", "競合テスト"));
+            case SWAP_CANCEL -> delete("/api/v1/shifts/swap-requests/{id}", swapId);
+        };
+        String before = snapshot();
+        AtomicBoolean promoted = new AtomicBoolean();
+        Mockito.doAnswer(inv -> {
+            Object result = inv.callRealMethod();
+            if (Boolean.TRUE.equals(result) && supporterId.equals(inv.getArgument(0))
+                    && Arrays.stream(Thread.currentThread().getStackTrace())
+                    .anyMatch(e -> e.getClassName().endsWith("Facade"))
+                    && promoted.compareAndSet(false, true)) {
+                promoteSupporterToMember();
+            }
+            return result;
+        }).when(accessControlService).isSupporter(any(), any(), any());
+
+        setAuth(supporterId);
+        MvcResult result = mockMvc.perform(request).andReturn();
+
+        // 応答を先に見る（是正前は SUPPORTER の照会をしない経路があり、所属者向けの 403 になる）。
+        assertNotFound(result, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        assertThat(promoted).as("SUPPORTER と判定した直後に昇格のフックが走ったこと").isTrue();
+        assertThat(activeRoleKind(supporterId)).as("フックで MEMBER へ昇格していること").isEqualTo(RoleKind.MEMBER.name());
+        assertThat(snapshot()).as("拒否後も swap / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // K9（CMP-261224-1608 AC-7）: 管理者の承認/却下・取消で、管理権限の判定（hasAdminOrPermissionInScope）の直後に親が消えても、
+    // 業務 tx の読み直しで不在と同じ 404・DB 不変（K1 の判定点を Gate のメソッド名に依存させない版）
+    // ═════════════════════════════════════════════════════════════════════
+
+    private enum ManagerOp {
+        APPROVE, REJECT, CANCEL
+    }
+
+    @ParameterizedTest(name = "K9: {0}")
+    @EnumSource(ManagerOp.class)
+    @DisplayName("K9: 管理権限の判定の直後に親シフト表が論理削除されると、承認/却下・取消は業務 tx の読み直しで不在と同じ 404 になり DB は変わらない")
+    void 管理権限の判定後に親が消えたら404(ManagerOp op) throws Exception {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long swapId = op == ManagerOp.CANCEL ? newSwap() : newAcceptedSwap();
+        MockHttpServletRequestBuilder request = op == ManagerOp.CANCEL
+                ? delete("/api/v1/shifts/swap-requests/{id}", swapId)
+                : postJson("/api/v1/shifts/swap-requests/" + swapId + "/resolve",
+                        Map.of("action", op.name(), "adminNote", "競合テスト"));
+        String before = snapshot();
+        AtomicBoolean deleted = new AtomicBoolean();
+        Mockito.doAnswer(inv -> {
+            Object result = inv.callRealMethod();
+            if (Boolean.TRUE.equals(result) && adminId.equals(inv.getArgument(0))
+                    && Arrays.stream(Thread.currentThread().getStackTrace())
+                    .anyMatch(e -> e.getClassName().endsWith("Facade"))
+                    && deleted.compareAndSet(false, true)) {
+                softDeleteSchedule();
+            }
+            return result;
+        }).when(accessControlService).hasAdminOrPermissionInScope(any(), any(), any(), any());
+
+        setAuth(adminId);
+        MvcResult result = mockMvc.perform(request).andReturn();
+
+        assertThat(deleted).as("管理権限の判定の直後に親を消すフックが走ったこと").isTrue();
+        assertNotFound(result, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        assertThat(snapshot()).as("拒否後も swap / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // AC-6（CMP-261224-1608）: 交代の承認/却下・取消・承諾のクエリ回数（scope 解決・認可・業務 tx を分けて数える）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("AC-6: 一覧に出ない（指名されていない）依頼の却下は、一般メンバーに不在と同じ 404。scope 解決＋閲覧権限の判定の本数以下で、在籍・SUPPORTER の照会と業務 tx を撃たない")
+    void 交代却下_関係のない一般メンバーの拒否経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        Long target = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        resolveExpecting(warmUp, member2Id, "REJECT", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
+        long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
+        long facadeQueries = countStatements(() ->
+                resolveExpecting(target, member2Id, "REJECT", ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        System.out.printf("[AC-6 関係なし却下] scope=%d view=%d facade=%d%n", scopeQueries, viewQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 閲覧権限（在籍・SUPPORTER の照会・tx 本体なし）")
+                .isLessThanOrEqualTo(scopeQueries + viewQueries);
+        assertUntouchedPending(target);
+    }
+
+    @Test
+    @DisplayName("AC-6: 一覧に出ない（指名されていない）依頼の他人の取消は、一般メンバーに不在と同じ 404。scope 解決＋閲覧権限の判定の本数以下で、業務 tx を撃たない")
+    void 交代取消_関係のない一般メンバーの拒否経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        Long target = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        cancelExpecting(warmUp, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+
+        long scopeQueries = countStatements(() -> swapService.resolveCancelScope(target, member2Id));
+        long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
+        long facadeQueries = countStatements(() ->
+                cancelExpecting(target, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        System.out.printf("[AC-6 関係なし取消] scope=%d view=%d facade=%d%n", scopeQueries, viewQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 閲覧権限（tx 本体なし）")
+                .isLessThanOrEqualTo(scopeQueries + viewQueries);
+        assertUntouchedPending(target);
+    }
+
+    @Test
+    @DisplayName("AC-6: 一覧に出る（全体募集の）依頼の却下は、一般メンバーに 403。scope 解決＋閲覧権限＋在籍・SUPPORTER の判定の本数以下で、業務 tx を撃たない")
+    void 交代却下_関係のある一般メンバーの拒否経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = newSwap();
+        Long target = newSwap();
+        resolveExpecting(warmUp, member2Id, "REJECT", CommonErrorCode.COMMON_002);
+        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
+        long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
+        long memberQueries = countStatements(() ->
+                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+        long facadeQueries = countStatements(() ->
+                resolveExpecting(target, member2Id, "REJECT", CommonErrorCode.COMMON_002));
+        System.out.printf("[AC-6 関係あり却下] scope=%d view=%d member=%d facade=%d%n",
+                scopeQueries, viewQueries, memberQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 閲覧権限 + 在籍・SUPPORTER（tx 本体なし）")
+                .isLessThanOrEqualTo(scopeQueries + viewQueries + memberQueries);
+        assertUntouchedPending(target);
+    }
+
+    @Test
+    @DisplayName("AC-6: 公開側の全体募集の依頼の承諾は、SUPPORTER に不在と同じ 404。scope 解決＋在籍・SUPPORTER の判定の本数以下（AC-18 の拒否経路と同じ予算）で、業務 tx を撃たない")
+    void 交代承諾_SUPPORTERの拒否経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        tx.executeWithoutResult(s -> {
+            supporterId = insertUser("w2f-supporter-" + suffix + "@example.com");
+            MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER);
+        });
+        Long warmUp = newSwap();
+        Long target = newSwap();
+        acceptExpecting(warmUp, supporterId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
+        long memberQueries = countStatements(() -> {
+            manageGate.canAccessContent(supporterId, teamId);
+            accessControlService.isSupporter(supporterId, teamId, "TEAM");
+        });
+        long viewQueries = countStatements(() -> manageGate.canView(supporterId, teamId));
+        long facadeQueries = countStatements(() ->
+                acceptExpecting(target, supporterId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        System.out.printf("[AC-6 SUPPORTER承諾] scope=%d member=%d view=%d facade=%d%n",
+                scopeQueries, memberQueries, viewQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 閲覧権限 + 在籍・SUPPORTER（tx 本体なし）")
+                .isLessThanOrEqualTo(scopeQueries + memberQueries + viewQueries);
+        assertUntouchedPending(target);
+    }
+
+    @Test
+    @DisplayName("AC-6: 管理者の却下（許可経路）は、scope 解決＋管理権限の判定＋業務 tx の是正前の本数以下")
+    void 交代却下_管理者の許可経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = newAcceptedSwap();
+        Long scopeTarget = newAcceptedSwap();
+        Long bodyTarget = newAcceptedSwap();
+        Long target = newAcceptedSwap();
+        swapFacade.resolveSwapRequest(warmUp, new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null),
+                adminId);
+
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(scopeTarget));
+        long gateQueries = countStatements(() ->
+                manageGate.requireManageOrConceal(adminId, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        long bodyQueries = countStatements(() -> swapService.resolveSwapRequest(bodyTarget,
+                new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), adminId, null));
+        long facadeQueries = countStatements(() -> swapFacade.resolveSwapRequest(target,
+                new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), adminId));
+        System.out.printf("[AC-6 管理者却下] scope=%d gate=%d body=%d facade=%d%n",
+                scopeQueries, gateQueries, bodyQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 管理権限 + tx 本体（是正前の本数）")
+                .isLessThanOrEqualTo(scopeQueries + gateQueries + bodyQueries);
+    }
+
+    @Test
+    @DisplayName("AC-6: 管理者による他人の取消（許可経路）は、scope 解決＋管理権限の判定＋業務 tx の是正前の本数以下")
+    void 交代取消_管理者の許可経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = newSwap();
+        Long scopeTarget = newSwap();
+        Long bodyTarget = newSwap();
+        Long target = newSwap();
+        swapFacade.cancelSwapRequest(warmUp, adminId);
+
+        long scopeQueries = countStatements(() -> swapService.resolveCancelScope(scopeTarget, adminId));
+        long gateQueries = countStatements(() ->
+                manageGate.requireManageOrConceal(adminId, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        long bodyQueries = countStatements(() -> swapService.cancelSwapRequest(bodyTarget, adminId));
+        long facadeQueries = countStatements(() -> swapFacade.cancelSwapRequest(target, adminId));
+        System.out.printf("[AC-6 管理者取消] scope=%d gate=%d body=%d facade=%d%n",
+                scopeQueries, gateQueries, bodyQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 ≦ scope + 管理権限 + tx 本体（是正前の本数）")
+                .isLessThanOrEqualTo(scopeQueries + gateQueries + bodyQueries);
+    }
+
+    private void resolveExpecting(Long swapId, Long userId, String action,
+                                  com.mannschaft.app.common.ErrorCode expected) {
+        assertThatThrownBy(() -> swapFacade.resolveSwapRequest(swapId,
+                new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest(action, null), userId))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    private void cancelExpecting(Long swapId, Long userId, com.mannschaft.app.common.ErrorCode expected) {
+        assertThatThrownBy(() -> swapFacade.cancelSwapRequest(swapId, userId))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    /** 申請者 memberId の全体募集を member2Id が受諾済み（ACCEPTED）の交代リクエストを 1 件コミットして ID を返す。 */
+    private Long newAcceptedSwap() {
+        return tx.execute(s -> {
+            ShiftSwapRequestEntity entity = buildSwap(memberId);
+            entity.accept(member2Id);
+            return swapRepository.save(entity).getId();
+        });
     }
 
     // ═════════════════════════════════════════════════════════════════════

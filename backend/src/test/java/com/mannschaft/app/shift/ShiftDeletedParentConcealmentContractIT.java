@@ -124,7 +124,8 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
                 affiliate(sameOrgTeam, ownOrg);
             }
             affiliate(otherTenantTeam, otherOrg);
-            for (String role : List.of("MEMBER", "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN", "SUPPORTER")) {
+            // MEMBER2: 申請者でない一般メンバー（CMP-261224-1608 の関係あり／なしの対照）。
+            for (String role : List.of("MEMBER", "MEMBER2", "ADMIN", "DEPUTY_ADMIN", "SYSTEM_ADMIN", "SUPPORTER")) {
                 Long actor = user(role);
                 actors.put(role, actor);
                 if (!role.equals("SYSTEM_ADMIN")) {
@@ -283,7 +284,7 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
     }
 
     @Test
-    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず所属不足403と一覧403を維持する() throws Exception {
+    void 生存親の許可主体はSYSTEM_ADMIN単独を通さず関係者の403と一覧403を維持し見えない人は404() throws Exception {
         Long slotId = slot(ShiftScheduleStatus.PUBLISHED, "[]");
         Long swapId = swap(slotId);
         for (String role : List.of("ADMIN", "DEPUTY_ADMIN")) {
@@ -300,21 +301,36 @@ class ShiftDeletedParentConcealmentContractIT extends AbstractMySqlIntegrationTe
             assertParentSelectCount("shift_slots", 2);
             assertParentSelectCount("shift_schedules", 2);
         }
-        // CMP-261125-2114: user_roles にだけ ADMIN が残った（在籍の無い）利用者は管理できず、所属者として 403。
+        // CMP-261224-1608（M2）: user_roles にだけ ADMIN が残った（在籍の無い）利用者は管理できず、一覧でも何も見えないので
+        // 越境と同じ不在の 404（是正前は所属者として 403 で、依頼の実在が読めた）。
         for (String operation : List.of("cancel", "REJECT")) {
-            callSwap("GHOST_ADMIN", operation, swapId).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            assertSameNotFound(callSwap("GHOST_ADMIN", operation, swapId),
+                    callSwap("GHOST_ADMIN", operation, Long.MAX_VALUE), "SHIFT_005");
         }
-        for (String role : List.of("MEMBER", "SUPPORTER")) {
+        // 申請者本人（MEMBER）と、一覧に出る全体募集の相手（MEMBER2）は従来どおり権限不足の 403。
+        for (String role : List.of("MEMBER", "MEMBER2")) {
             callSwap(role, "REJECT", swapId).andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        }
+        // CMP-261224-1608: SUPPORTER は一覧で何も見えないので不在と同じ 404。MEMBER2 も一覧に出ない（宛先の無い SPECIFIC の）
+        // 依頼なら不在と同じ 404。
+        assertSameNotFound(callSwap("SUPPORTER", "REJECT", swapId),
+                callSwap("SUPPORTER", "REJECT", Long.MAX_VALUE), "SHIFT_005");
+        Long unrelated = inTx(() -> swaps.save(ShiftSwapRequestEntity.builder().slotId(slotId)
+                .requesterId(actors.get("MEMBER")).reason("親削除秘匿試験（関係のない依頼）")
+                .isOpenCall(false).recipientMode("SPECIFIC").build()).getId());
+        for (String operation : List.of("cancel", "REJECT")) {
+            assertSameNotFound(callSwap("MEMBER2", operation, unrelated),
+                    callSwap("MEMBER2", operation, Long.MAX_VALUE), "SHIFT_005");
         }
         // CMP-261125-2114: チームロールを持たない SYSTEM_ADMIN は承認・却下も他人の取消も部外者と同じ 404（短絡しない）。
         for (String operation : List.of("REJECT", "APPROVE", "cancel", "accept")) {
             callSwap("SYSTEM_ADMIN", operation, swapId).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("SHIFT_005"));
         }
-        callSwap("GHOST_ADMIN", "accept", swapId).andExpect(status().isForbidden());
+        // CMP-261224-1608（M1/M2）: 在籍の無い ADMIN の承諾も不在と同じ 404。
+        assertSameNotFound(callSwap("GHOST_ADMIN", "accept", swapId),
+                callSwap("GHOST_ADMIN", "accept", Long.MAX_VALUE), "SHIFT_005");
         for (Long requestedTeam : List.of(teamId, Long.MAX_VALUE)) {
             perform("OTHER_TEAM_ADMIN", get("/api/v1/shifts/swap-requests").param("teamId", requestedTeam.toString()))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("COMMON_002"));

@@ -96,6 +96,7 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long adminTeamBId;    // TEAM B の ADMIN（別 scope の越境攻撃者）
     private Long memberTeamAId;   // TEAM A の非 ADMIN メンバー（申請者）
     private Long member2TeamAId;  // TEAM A のもう一人の非 ADMIN メンバー
+    private Long member3TeamAId;  // TEAM A の非 ADMIN メンバー（どの依頼にも関係しない。CMP-261224-1608 の対照）
     private Long outsiderId;      // どちらのチームにも属さない部外者
     private Long userRolesOnlyAdminAId; // TEAM A の user_roles のみ ADMIN（memberships 無し）
     private Long systemAdminId;   // SYSTEM_ADMIN（非メンバー）
@@ -118,6 +119,7 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         adminTeamBId = insertUser("wave6-swap-admin-team-b@example.com");
         memberTeamAId = insertUser("wave6-swap-member-team-a@example.com");
         member2TeamAId = insertUser("wave6-swap-member2-team-a@example.com");
+        member3TeamAId = insertUser("wave6-swap-member3-team-a@example.com");
         outsiderId = insertUser("wave6-swap-outsider@example.com");
         userRolesOnlyAdminAId = insertUser("wave6-swap-ur-admin@example.com");
         systemAdminId = insertUser("wave6-swap-sysadmin@example.com");
@@ -132,6 +134,7 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertUserRole(em, adminTeamBId, "ADMIN", teamBId, null);
         MembershipTestHelper.insertMembership(em, memberTeamAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
         MembershipTestHelper.insertMembership(em, member2TeamAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, member3TeamAId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         slotAId = insertSlot(insertSchedule(teamAId, "WAVE6SWAP A シフト"));
         slotBId = insertSlot(insertSchedule(teamBId, "WAVE6SWAP B シフト"));
@@ -483,13 +486,44 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     class ResolveSwapRequest {
 
         @Test
-        @DisplayName("非ADMINメンバーは403")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("申請者本人（非ADMINメンバー）は403（M5: 本人の経路は従来どおり）")
+        void 申請者本人の非ADMINメンバーは403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(resolveBody("APPROVE"))))
                     .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608: 一覧に出る（受諾者・指名された）一般メンバーは 403 COMMON_002")
+        void 関係のある一般メンバーは403() throws Exception {
+            setAuth(member2TeamAId);
+            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(resolveBody("REJECT"))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+        }
+
+        @Test
+        @DisplayName("★CMP-261224-1608: 一覧に出ない（関係のない）一般メンバーは、承認・却下とも不在の swapId と同一の 404 SHIFT_005")
+        void 関係のない一般メンバーは不在と同じ404() throws Exception {
+            setAuth(member3TeamAId);
+            for (String action : List.of("APPROVE", "REJECT")) {
+                MvcResult absent = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", 999_999_999L)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(resolveBody(action))))
+                        .andReturn();
+                MvcResult actual = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(resolveBody(action))))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("SHIFT_005"))
+                        .andReturn();
+                org.assertj.core.api.Assertions.assertThat(actual.getResponse().getContentAsString())
+                        .as(action + " 本文も不在と同一").isEqualTo(absent.getResponse().getContentAsString());
+            }
         }
 
         @Test
@@ -594,11 +628,25 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
     class CancelSwapRequest {
 
         @Test
-        @DisplayName("同じチームでも申請者でない一般メンバーは403")
-        void 申請者でない一般メンバーは403() throws Exception {
+        @DisplayName("★CMP-261224-1608: 申請者でなく一覧にも出ない（宛先の無い他人の依頼）一般メンバーは、不在の swapId と同一の 404 SHIFT_005（是正前は 403）")
+        void 一覧に出ない依頼の取消は一般メンバーに404() throws Exception {
             setAuth(member2TeamAId);
-            mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
-                    .andExpect(status().isForbidden());
+            MvcResult absent = mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", 999_999_999L)).andReturn();
+            MvcResult actual = mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("SHIFT_005"))
+                    .andReturn();
+            org.assertj.core.api.Assertions.assertThat(actual.getResponse().getContentAsString())
+                    .as("本文も不在と同一").isEqualTo(absent.getResponse().getContentAsString());
+        }
+
+        @Test
+        @DisplayName("CMP-261224-1608（対照）: 申請者でなくても一覧に出る（全体募集の）依頼の取消は、一般メンバーに 403 COMMON_002")
+        void 一覧に出る依頼の取消は一般メンバーに403() throws Exception {
+            setAuth(member2TeamAId);
+            mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", openCallSwapAId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
@@ -706,25 +754,22 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-2/AC-3（CMP-261125-2114 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・resolve・cancel も member操作(create/accept)も所属者として403（404 に化けない）")
+        @DisplayName("AC-2/AC-3（CMP-261125-2114・CMP-261224-1608 M2 で改訂）: user_roles のみの ADMIN（在籍なし）は一覧・作成は所属者として 403、一覧で何も見えないので resolve・cancel・accept は不在と同一の 404")
         void AC3_userRolesOnlyAdmin() throws Exception {
             setAuth(userRolesOnlyAdminAId);
             // 一覧も管理者の形にならず 403（CMP-260903-0701: ShiftSwapFacade の旧認可表の「200(全件)」を訂正した根拠）。
             mockMvc.perform(get("/api/v1/shifts/swap-requests").param("teamId", teamAId.toString()))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/resolve", acceptedSwapAId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(
-                                    Map.of("action", "APPROVE", "adminNote", "x"))))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            mockMvc.perform(delete("/api/v1/shifts/swap-requests/{id}", pendingSwapAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
-            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", openCallSwapAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            // CMP-261224-1608（M2）: 交代依頼の ID 起点の操作は、一覧で何も見えない在籍なしの所属者にも越境と同じ不在の 404。
+            for (String kind : List.of("resolve", "cancel", "accept")) {
+                Long real = kind.equals("accept") ? openCallSwapAId : realId(kind);
+                MvcResult actual = call(kind, real);
+                org.assertj.core.api.Assertions.assertThat(actual.getResponse().getStatus()).as(kind).isEqualTo(404);
+                org.assertj.core.api.Assertions.assertThat((String) JsonPath.read(
+                        actual.getResponse().getContentAsString(), "$.error.code")).as(kind).isEqualTo("SHIFT_005");
+                assertSameError(actual, call(kind, 999_999_999L));
+            }
             mockMvc.perform(post("/api/v1/shifts/swap-requests")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
