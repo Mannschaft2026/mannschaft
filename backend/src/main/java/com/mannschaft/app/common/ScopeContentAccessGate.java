@@ -336,6 +336,19 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * ADMIN、または指定 permission を権限グループで委任された DEPUTY_ADMIN か
+     * （{@link AccessControlService#hasAdminOrDelegatedPermissionInScope} への委譲。CMP-261224-1218）。
+     * {@link #hasScopeAdminOrPermission} と違い、DEPUTY_ADMIN の既定付与を数えない。親チーム上限は
+     * SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap} で AND する（書き込みの資格判定。免除付きの判定も
+     * 書き込みの要求では免除しないので、挙動は同じ。docs/security/03 §3.6）。
+     */
+    public boolean hasScopeAdminOrDelegatedPermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        return accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType, permissionName)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * ADMIN、または指定 permission を<b>有効権限として持つ</b>か（{@link AccessControlService#isAdmin} と
      * {@link AccessControlService#hasPermission} への委譲。判定は同一）。TEAM の非公開チームでは親チーム上限を AND する。
      *

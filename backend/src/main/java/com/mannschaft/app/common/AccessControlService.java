@@ -153,4 +153,18 @@ public interface AccessControlService {
 
     /** ADMINまたはDEPUTY_ADMINとして管理するスコープIDを列挙する。 */
     Set<Long> findAdminOrAboveScopeIds(Long userId, String scopeType);
+
+    /**
+     * ADMIN、または指定 permission を<b>権限グループで委任された</b> DEPUTY_ADMIN か（CMP-261224-1218）。
+     *
+     * <p>{@link #hasAdminOrPermissionInScope} との違いは、DEPUTY_ADMIN の経路が {@code role_permissions} の既定付与を
+     * 数えないことだけ（F01.2: 副管理者は委任された権限だけ）。MEMBER は権限グループがあっても通さない。
+     * {@code MANAGE_CONTENT} の判定はこちらを使う。</p>
+     *
+     * @throws IllegalArgumentException scopeType が TEAM / ORGANIZATION 以外の場合
+     */
+    boolean hasAdminOrDelegatedPermissionInScope(Long userId, Long scopeId, String scopeType, String permissionName);
+
+    /** {@link #hasAdminOrDelegatedPermissionInScope} の例外版。違反時は 403（COMMON_002）。 */
+    void checkAdminOrHasDelegatedPermissionInScope(Long userId, Long scopeId, String scopeType, String permissionName);
 }
