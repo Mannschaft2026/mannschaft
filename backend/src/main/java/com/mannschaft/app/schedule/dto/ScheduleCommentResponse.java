@@ -1,5 +1,6 @@
 package com.mannschaft.app.schedule.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -19,7 +20,7 @@ import java.util.UUID;
  * （削除された本文を BE から一切送らない・設計書 §5.3）。</p>
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(name = "ScheduleCommentResponse")
 public class ScheduleCommentResponse {
@@ -48,6 +49,13 @@ public class ScheduleCommentResponse {
 
     @Schema(nullable = true, description = "投稿者。削除済み（isDeleted=true）と投稿者IDを持たない行は null。名無しは author.anonymous=true")
     private final CommentAuthorResponse author;
+
+    /**
+     * 投稿者の生のユーザーID。{@code author} を組み立てるためのサーバー内部値で、応答には出さない。
+     * 削除済みと投稿者IDを持たない行は {@code null}。
+     */
+    @JsonIgnore
+    private final Long authorUserId;
 
     private final boolean canEdit;
     private final boolean canDelete;

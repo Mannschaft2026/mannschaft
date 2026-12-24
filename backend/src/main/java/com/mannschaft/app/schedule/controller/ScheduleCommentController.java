@@ -10,6 +10,7 @@ import com.mannschaft.app.schedule.dto.ThreadMetaResponse;
 import com.mannschaft.app.schedule.dto.ThreadSettingsRequest;
 import com.mannschaft.app.schedule.dto.ThreadSettingsResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleCommentRequest;
+import com.mannschaft.app.schedule.service.ScheduleCommentAuthorDecorator;
 import com.mannschaft.app.schedule.service.ScheduleCommentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -42,6 +43,8 @@ import java.util.List;
 public class ScheduleCommentController {
 
     private final ScheduleCommentService commentService;
+    /** 投稿者の表示は Service のトランザクションの外で組み立てる。 */
+    private final ScheduleCommentAuthorDecorator authorDecorator;
 
     @GetMapping
     @Operation(summary = "コメント一覧")
@@ -53,7 +56,8 @@ public class ScheduleCommentController {
         // 【裁定A・2026-08-12】全8エンドポイントが認証必須。ScheduleVisibility に公開値が無く
         // min_view_role は絞る方向にしか働かないため、一覧 GET のみ未認証を許す特例は撤回した。
         Long viewerId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(commentService.listComments(scheduleId, page, size, sort, viewerId));
+        return ResponseEntity.ok(authorDecorator.decoratePage(
+                commentService.listComments(scheduleId, page, size, sort, viewerId)));
     }
 
     @GetMapping("/meta")
@@ -72,7 +76,8 @@ public class ScheduleCommentController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String sort) {
         Long viewerId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(commentService.listReplies(scheduleId, commentId, page, size, sort, viewerId));
+        return ResponseEntity.ok(authorDecorator.decoratePage(
+                commentService.listReplies(scheduleId, commentId, page, size, sort, viewerId)));
     }
 
     @GetMapping("/mention-candidates")
@@ -91,7 +96,8 @@ public class ScheduleCommentController {
             @PathVariable Long scheduleId,
             @RequestBody CreateScheduleCommentRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        ScheduleCommentResponse response = commentService.createComment(scheduleId, userId, request);
+        ScheduleCommentResponse response = authorDecorator.decorate(
+                commentService.createComment(scheduleId, userId, request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -102,7 +108,8 @@ public class ScheduleCommentController {
             @PathVariable String commentId,
             @RequestBody UpdateScheduleCommentRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(commentService.updateComment(scheduleId, commentId, userId, request)));
+        return ResponseEntity.ok(ApiResponse.of(authorDecorator.decorate(
+                commentService.updateComment(scheduleId, commentId, userId, request))));
     }
 
     @DeleteMapping("/{commentId}")

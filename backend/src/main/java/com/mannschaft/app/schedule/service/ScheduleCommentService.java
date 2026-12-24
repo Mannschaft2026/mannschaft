@@ -3,18 +3,14 @@ package com.mannschaft.app.schedule.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.PagedResponse;
-import com.mannschaft.app.common.authorship.AuthorDirectory;
 import com.mannschaft.app.common.authorship.AuthorScope;
-import com.mannschaft.app.common.authorship.AuthorView;
-import com.mannschaft.app.common.authorship.NameStyle;
-import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.schedule.MinViewRole;
 import com.mannschaft.app.schedule.ScheduleCommentErrorCode;
 import com.mannschaft.app.schedule.ScheduleStatus;
-import com.mannschaft.app.schedule.dto.CommentAuthorResponse;
+import com.mannschaft.app.schedule.dto.AuthorScoped;
 import com.mannschaft.app.schedule.dto.ScheduleCommentResponse;
 import com.mannschaft.app.schedule.dto.CreateScheduleCommentRequest;
 import com.mannschaft.app.schedule.dto.MentionCandidateResponse;
@@ -38,9 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,6 +48,10 @@ import java.util.UUID;
  * <p>Controller から呼ばれる公開入口はすべて最初に
  * {@link ScheduleCommentAccessGuard} を通す（§4.5.2）。認可判定を本クラスに
  * 自作しない（写像を二重に持たない・本戦役の一貫方針）。</p>
+ *
+ * <p>投稿者の表示（名無しの判定）は本クラスでは組み立てない。他ドメインの Repository を読むため、
+ * {@code @Transactional} の外で {@link ScheduleCommentAuthorDecorator} が行う。本クラスの応答は
+ * {@code author} が未設定で、{@link AuthorScoped} に判定先のスコープを添えて返す。</p>
  */
 @Slf4j
 @Service
@@ -73,7 +71,6 @@ public class ScheduleCommentService {
     private final ScheduleCommentAccessGuard accessGuard;
     private final ScheduleCommentViewerFilter viewerFilter;
     private final AccessControlService accessControlService;
-    private final ScopedAuthorResolver authorResolver;
     private final ScheduleMentionCandidateLoader mentionCandidateLoader;
     private final MembershipService membershipService;
     private final OrganizationMembershipService organizationMembershipService;
@@ -88,7 +85,7 @@ public class ScheduleCommentService {
     // ═════════════════════════════════════════════════════════════════════
 
     @Transactional(readOnly = true)
-    public PagedResponse<ScheduleCommentResponse> listComments(
+    public AuthorScoped<PagedResponse<ScheduleCommentResponse>> listComments(
             Long scheduleId, int page, int size, String sort, Long viewerId) {
         ScheduleEntity schedule = loadSchedule(scheduleId);
         accessGuard.requireScheduleViewable(viewerId, schedule);
@@ -117,15 +114,15 @@ public class ScheduleCommentService {
 
         Map<UUID, List<ScheduleCommentEntity>> repliesByRoot = fetchEmbeddedReplies(topLevel);
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        AuthorDirectory authors = loadAuthors(schedule, collectAuthorIds(topLevel, repliesByRoot));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(topLevel.size());
         for (ScheduleCommentEntity c : topLevel) {
-            data.add(toResponse(schedule, c, viewerId, ctx, authors, repliesByRoot.get(c.getId()), true));
+            data.add(toResponse(c, viewerId, ctx, repliesByRoot.get(c.getId()), true));
         }
 
         int totalPages = clampedSize == 0 ? 0 : (int) Math.ceil((double) total / clampedSize);
-        return PagedResponse.of(data, new PagedResponse.PageMeta(total, safePage, clampedSize, totalPages));
+        return new AuthorScoped<>(authorScopeOf(schedule),
+                PagedResponse.of(data, new PagedResponse.PageMeta(total, safePage, clampedSize, totalPages)));
     }
 
     private Map<UUID, List<ScheduleCommentEntity>> fetchEmbeddedReplies(List<ScheduleCommentEntity> topLevel) {
@@ -204,7 +201,7 @@ public class ScheduleCommentService {
     // ═════════════════════════════════════════════════════════════════════
 
     @Transactional(readOnly = true)
-    public PagedResponse<ScheduleCommentResponse> listReplies(
+    public AuthorScoped<PagedResponse<ScheduleCommentResponse>> listReplies(
             Long scheduleId, String commentIdRaw, int page, int size, String sort, Long viewerId) {
         ScheduleEntity schedule = loadSchedule(scheduleId);
         accessGuard.requireScheduleViewable(viewerId, schedule);
@@ -239,14 +236,14 @@ public class ScheduleCommentService {
                 .getSingleResult();
 
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        AuthorDirectory authors = loadAuthors(schedule, collectAuthorIds(replies, Map.of()));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(replies.size());
         for (ScheduleCommentEntity c : replies) {
-            data.add(toResponse(schedule, c, viewerId, ctx, authors, null, false));
+            data.add(toResponse(c, viewerId, ctx, null, false));
         }
         int totalPages = clampedSize == 0 ? 0 : (int) Math.ceil((double) total / clampedSize);
-        return PagedResponse.of(data, new PagedResponse.PageMeta(total, safePage, clampedSize, totalPages));
+        return new AuthorScoped<>(authorScopeOf(schedule),
+                PagedResponse.of(data, new PagedResponse.PageMeta(total, safePage, clampedSize, totalPages)));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -350,7 +347,7 @@ public class ScheduleCommentService {
     // ═════════════════════════════════════════════════════════════════════
 
     @Transactional
-    public ScheduleCommentResponse createComment(Long scheduleId, Long userId, CreateScheduleCommentRequest request) {
+    public AuthorScoped<ScheduleCommentResponse> createComment(Long scheduleId, Long userId, CreateScheduleCommentRequest request) {
         ScheduleEntity schedule = loadSchedule(scheduleId);
         accessGuard.requirePostable(userId, schedule);
         rateLimiter.requireWithinLimit(userId);
@@ -401,8 +398,7 @@ public class ScheduleCommentService {
                 replyRecipientId));
 
         ModerationContext ctx = buildModerationContext(schedule, userId);
-        AuthorDirectory authors = loadAuthors(schedule, userId == null ? Set.of() : Set.of(userId));
-        return toResponse(schedule, saved, userId, ctx, authors, null, depth == 0);
+        return new AuthorScoped<>(authorScopeOf(schedule), toResponse(saved, userId, ctx, null, depth == 0));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -410,7 +406,7 @@ public class ScheduleCommentService {
     // ═════════════════════════════════════════════════════════════════════
 
     @Transactional
-    public ScheduleCommentResponse updateComment(Long scheduleId, String commentIdRaw, Long userId, UpdateScheduleCommentRequest request) {
+    public AuthorScoped<ScheduleCommentResponse> updateComment(Long scheduleId, String commentIdRaw, Long userId, UpdateScheduleCommentRequest request) {
         ScheduleEntity schedule = loadSchedule(scheduleId);
         UUID commentId = parseCommentIdOrNotFound(commentIdRaw);
         ScheduleCommentEntity comment = scheduleCommentRepository.findByIdAndScheduleIdAndDeletedAtIsNull(commentId, scheduleId)
@@ -421,8 +417,7 @@ public class ScheduleCommentService {
         ScheduleCommentEntity saved = scheduleCommentRepository.save(comment);
 
         ModerationContext ctx = buildModerationContext(schedule, userId);
-        AuthorDirectory authors = loadAuthors(schedule, userId == null ? Set.of() : Set.of(userId));
-        return toResponse(schedule, saved, userId, ctx, authors, null, saved.isTopLevel());
+        return new AuthorScoped<>(authorScopeOf(schedule), toResponse(saved, userId, ctx, null, saved.isTopLevel()));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -557,34 +552,7 @@ public class ScheduleCommentService {
         return dedup;
     }
 
-    private Set<Long> collectAuthorIds(List<ScheduleCommentEntity> primary, Map<UUID, List<ScheduleCommentEntity>> repliesByRoot) {
-        Set<Long> ids = new HashSet<>();
-        for (ScheduleCommentEntity c : primary) {
-            if (c.getUserId() != null) {
-                ids.add(c.getUserId());
-            }
-        }
-        for (List<ScheduleCommentEntity> replies : repliesByRoot.values()) {
-            for (ScheduleCommentEntity c : replies) {
-                if (c.getUserId() != null) {
-                    ids.add(c.getUserId());
-                }
-            }
-        }
-        return ids;
-    }
-
-    /**
-     * コメントの投稿者の表示内容を、予定が置かれたチーム・組織の在籍でまとめて判定する
-     * （名無しさん CMP-261222-2300）。在籍していない投稿者は名無しになる。
-     *
-     * <p>個人予定はコメント機能の対象外で、入口の {@link ScheduleCommentAccessGuard} が 404 にするため
-     * ここへは来ない。一覧1回につき1回だけ呼ぶ。</p>
-     */
-    private AuthorDirectory loadAuthors(ScheduleEntity schedule, Collection<Long> userIds) {
-        return authorResolver.resolveInScope(authorScopeOf(schedule), userIds, NameStyle.DISPLAY_NAME);
-    }
-
+    /** 投稿者の名無し判定先（予定が置かれたチーム・組織）。個人予定は入口の認可が 404 にするため来ない。 */
     private static AuthorScope authorScopeOf(ScheduleEntity schedule) {
         return schedule.getTeamId() != null
                 ? AuthorScope.team(schedule.getTeamId())
@@ -605,27 +573,14 @@ public class ScheduleCommentService {
     }
 
     private ScheduleCommentResponse toResponse(
-            ScheduleEntity schedule, ScheduleCommentEntity c, Long viewerId, ModerationContext ctx,
-            AuthorDirectory authors,
+            ScheduleCommentEntity c, Long viewerId, ModerationContext ctx,
             List<ScheduleCommentEntity> embeddedReplies, boolean includeRepliesField) {
         boolean deleted = c.isDeleted();
         // トゥームストーン判定は「表示述語」ではなく個別行の deleted_at そのもの。
         // 一覧クエリは既にトゥームストーン述語を満たす行のみ渡してくるため、ここでは deleted_at の有無だけを見る。
-        CommentAuthorResponse author = null;
         String body = null;
         if (!deleted) {
             body = c.getBody();
-        }
-        // user_id が NULL の行（FK の SET NULL）は投稿者そのものが無いので author は null のまま（AC-28）。
-        if (!deleted && c.getUserId() != null) {
-            // 名無しでも author は消さず anonymous=true で返す（userId・名前・アバターは null）。
-            AuthorView view = authors.get(authorScopeOf(schedule), c.getUserId());
-            author = CommentAuthorResponse.builder()
-                    .anonymous(view.anonymous())
-                    .userId(view.userId())
-                    .displayName(view.displayName())
-                    .avatarUrl(view.avatarUrl())
-                    .build();
         }
 
         boolean canEdit = !deleted && viewerId != null && c.getUserId() != null && viewerId.equals(c.getUserId());
@@ -637,7 +592,7 @@ public class ScheduleCommentService {
             if (embeddedReplies != null) {
                 List<ScheduleCommentResponse> list = new ArrayList<>(embeddedReplies.size());
                 for (ScheduleCommentEntity r : embeddedReplies) {
-                    list.add(toResponse(schedule, r, viewerId, ctx, authors, null, false));
+                    list.add(toResponse(r, viewerId, ctx, null, false));
                 }
                 repliesOut = list;
             } else {
@@ -655,7 +610,8 @@ public class ScheduleCommentService {
                 .edited(Boolean.TRUE.equals(c.getIsEdited()))
                 .deleted(deleted)
                 .replyCount(c.getReplyCount() == null ? 0 : c.getReplyCount())
-                .author(author)
+                // author は Decorator が埋める。ここでは判定に使う生の ID だけを持たせる（JSON に出ない）。
+                .authorUserId(deleted ? null : c.getUserId())
                 .canEdit(canEdit)
                 .canDelete(canDelete)
                 .createdAt(c.getCreatedAt())
