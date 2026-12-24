@@ -1,0 +1,38 @@
+{
+  "queue": {
+    "title": "排队系统",
+    "take_ticket": "取号",
+    "tab_status": "等候情况",
+    "counter_control": "窗口操作",
+    "admin": {
+      "called": "已叫号 {ticket}",
+      "call_failed": "叫号失败",
+      "cancelled": "已取消 {ticket}",
+      "cancel_failed": "取消失败",
+      "serving": "办理中：{ticket}",
+      "idle": "空闲",
+      "call_next": "叫下一位",
+      "empty": "尚未设置窗口"
+    },
+    "board": {
+      "total_waiting": "等候人数",
+      "average_wait": "平均等候时间",
+      "minutes": "{count}分钟",
+      "about_minutes": "约{count}分钟",
+      "waiting": "等候：{count}人",
+      "open": "开放中",
+      "stopped": "已停止",
+      "now_serving": "正在办理"
+    },
+    "form": {
+      "title": "取号登记",
+      "issued": "受理号码：{ticket}",
+      "failed": "取号失败",
+      "category": "类别",
+      "select": "请选择",
+      "counter": "窗口（选填）",
+      "auto": "自动分配",
+      "phone": "电话号码（非会员用）"
+    }
+  }
+}
