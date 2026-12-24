@@ -21,4 +21,6 @@ public interface TemplateWallpaperRepository extends JpaRepository<TemplateWallp
     List<TemplateWallpaperEntity> findAvailableBySlug(@Param("slug") String slug);
 
     List<TemplateWallpaperEntity> findAllByOrderByTemplateSlugAscSortOrderAsc();
+
+    boolean existsByImageUrlOrThumbnailUrl(String imageUrl, String thumbnailUrl);
 }

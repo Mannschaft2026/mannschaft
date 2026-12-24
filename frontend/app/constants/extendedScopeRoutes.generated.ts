@@ -25,6 +25,7 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/admin/receipt-settings',
   '/admin/receipts',
   '/admin/reports',
+  '/admin/seasonal-wallpapers',
   '/admin/shift-budget/alerts',
   '/admin/shift-budget/allocations',
   '/admin/shift-budget/close-corrections',

@@ -137,3 +137,15 @@ export function denyOutsiders(titles: Record<string, string>, api?: string): voi
 export async function loginAsOperator(page: Page): Promise<void> {
   await loginViaApi(page, { email: OPERATOR, password: PASSWORD }, { apiBaseUrl: BE })
 }
+
+/**
+ * 先行リリースの閉鎖キーを切り替え、画面に反映されるまで待つ（専用の BE・DB でだけ使う）。
+ * FE は閉鎖状態を 5 秒保持し、期限後の最初の表示では古い値を返して裏で取り直すため、空の表示を 1 回挟む。
+ */
+export async function setExtendedScope(page: Page, isEnabled: boolean): Promise<void> {
+  const res = await page.request.put(`${BE}/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED`, { data: { isEnabled } })
+  expect(res.ok()).toBe(true)
+  await page.waitForTimeout(5_500)
+  await page.request.get('/login')
+  await page.waitForTimeout(1_500)
+}

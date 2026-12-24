@@ -107,7 +107,13 @@ public enum FamilyErrorCode implements ErrorCode {
     FAMILY_031("FAMILY_031", "既にアクティブなケアリンクです", Severity.WARN),
 
     /** チーム通知設定が見つからない */
-    FAMILY_032("FAMILY_032", "チーム通知設定が見つかりません", Severity.WARN);
+    FAMILY_032("FAMILY_032", "チーム通知設定が見つかりません", Severity.WARN),
+
+    /** 壁紙画像の形式・サイズが不正 */
+    FAMILY_033("FAMILY_033", "壁紙画像は10MB以下のJPEG・PNG・WebPを指定してください", Severity.WARN),
+
+    /** 壁紙画像のキーが不正（採番キー以外・実体なし） */
+    FAMILY_034("FAMILY_034", "壁紙画像の指定が不正です。画像をアップロードしてから登録してください", Severity.WARN);
 
     private final String code;
     private final String message;
