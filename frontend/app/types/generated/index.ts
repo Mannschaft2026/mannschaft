@@ -40682,6 +40682,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/my/swap-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 本人の交代申請履歴取得
+         * @description 親シフト表の公開状態によらず本人の保存済み交代申請を取得する
+         */
+        get: operations["listMySwapRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/my/requests": {
         parameters: {
             query?: never;
@@ -171644,6 +171664,35 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseShiftRequestSummaryResponse"];
+                };
+            };
+        };
+    };
+    listMySwapRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListSwapRequestResponse"];
+                };
+            };
+            /** @description 未認証 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListSwapRequestResponse"];
                 };
             };
         };

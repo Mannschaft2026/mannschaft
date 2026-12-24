@@ -6,6 +6,7 @@ import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.shift.dto.MyConfirmedSlotResponse;
 import com.mannschaft.app.shift.service.ShiftMyService;
+import com.mannschaft.app.shift.service.ShiftSwapService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +41,9 @@ class ShiftMyControllerTest {
 
     @MockitoBean
     private ShiftMyService shiftMyService;
+
+    @MockitoBean
+    private ShiftSwapService shiftSwapService;
 
     @MockitoBean
     private AuthTokenService authTokenService;
