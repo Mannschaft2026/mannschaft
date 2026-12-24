@@ -32,7 +32,7 @@ const signed = (value: number) => `${value > 0 ? '+' : ''}${value.toLocaleString
       data-testid="correction-history-values-hidden"
       class="pb-2 text-sm text-surface-500 dark:text-surface-400"
     >
-      {{ t('shiftBudget.consumption.byUserHidden') }}
+      {{ t('shiftBudget.corrections.valuesHidden') }}
     </p>
     <ul v-if="rows.length > 0" class="flex flex-col divide-y divide-surface-200 dark:divide-surface-700">
       <li v-for="row in sorted" :key="row.id" :data-testid="`history-row-${row.id}`" class="min-w-0 py-3 text-sm">

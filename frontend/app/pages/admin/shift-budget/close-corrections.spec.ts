@@ -206,7 +206,7 @@ describe('権限と URL 直打ち', () => {
       expect(text).not.toContain('null')
     }
     expect(find(w, 'correction-history-values-hidden').text())
-      .toBe(t('shiftBudget.consumption.byUserHidden'))
+      .toBe(t('shiftBudget.corrections.valuesHidden'))
   })
 
   it('UI-1: BUDGET_ADMIN には行ごとの増減額を正・負・0 とも出し、権限の案内は出さない', async () => {

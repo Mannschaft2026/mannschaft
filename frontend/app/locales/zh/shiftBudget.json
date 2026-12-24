@@ -388,6 +388,7 @@
       "reverse": "撤销此更正",
       "historyTitle": "更正记录",
       "historyEmpty": "结账后没有更正",
+      "valuesHidden": "因权限不足，无法显示每条记录的时间、时薪和金额",
       "kind": {
         "ADD": "追加",
         "MODIFY": "更正",

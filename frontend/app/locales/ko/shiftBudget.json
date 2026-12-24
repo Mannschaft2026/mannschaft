@@ -388,6 +388,7 @@
       "reverse": "이 정정 취소",
       "historyTitle": "정정 이력",
       "historyEmpty": "마감 후 정정이 없습니다",
+      "valuesHidden": "권한이 없어 건별 시간, 시급, 금액을 표시할 수 없습니다",
       "kind": {
         "ADD": "추가",
         "MODIFY": "정정",
