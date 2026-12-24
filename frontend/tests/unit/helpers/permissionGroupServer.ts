@@ -66,6 +66,8 @@ export function createPermissionGroupServer() {
     catalogView: null as ServerView | null,
     /** 次の一覧 GET の応答を、この Promise が解決するまで保留する（表示版は要求時点）。 */
     holdGroups: null as null | Promise<void>,
+    /** 次の書き込みの応答を、この Promise が解決するまで保留する（照合・拒否は解決後）。 */
+    holdWrite: null as null | Promise<void>,
     reset() {
       server.view = 'CLOSED'
       server.namesHidden = false
@@ -81,6 +83,7 @@ export function createPermissionGroupServer() {
       server.failFlags = false
       server.catalogView = null
       server.holdGroups = null
+      server.holdWrite = null
     },
     flags() {
       if (server.failFlags) throw new Error('flags unavailable')
@@ -90,6 +93,11 @@ export function createPermissionGroupServer() {
       const method = options?.method ?? 'GET'
       if (method !== 'GET') {
         if (takesGroupBody(url, method)) validatePermissionGroupBody(options?.body)
+        if (server.holdWrite) {
+          const hold = server.holdWrite
+          server.holdWrite = null
+          await hold
+        }
         if (server.rejectOnce) {
           const [status, code] = server.rejectOnce
           server.rejectOnce = null

@@ -4,8 +4,9 @@ import {
   type AdminPermissionGroup,
   type AdminPermissionGroupBody,
 } from '~/composables/useAdminPermissionGroupApi'
-import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
+import { useViewWriteOperations } from '~/composables/useViewWriteOperations'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -14,8 +15,7 @@ const scopeStore = useScopeStore()
 const teamStore = useTeamStore()
 const organizationStore = useOrganizationStore()
 const { t } = useI18n()
-const { success, warn, error: showError } = useNotification()
-const { refreshClosure } = useExtendedScopeView()
+const { success, error: showError } = useNotification()
 const featureFlags = useFeatureFlagStore()
 const { formatDate } = useDatetime()
 
@@ -49,6 +49,7 @@ const {
   loadFailed,
   loadError,
   generation,
+  requestCount,
   load,
 } = usePermissionGroupList<AdminPermissionGroup>(
   () => groupApi.getPermissionGroupsWithView(apiScope.value),
@@ -100,39 +101,47 @@ function openAssign(group: AdminPermissionGroup) {
 }
 
 /** 一覧を取り直すときは、割当の対象と入力を捨てる（古い内容を保存させない）。 */
+let closingForReload = false
 watch(loading, (now) => {
   if (!now) return
+  closingForReload = true
   showAssignDialog.value = false
   selectedGroup.value = null
   assignUserId.value = null
+  closingForReload = false
 })
 
-/** 開閉に由来する拒否なら、取り直して知らせる。 */
-async function reloadIfRejected(error: unknown): Promise<boolean> {
-  if (!extendedScopeRejection(error)) return false
-  await refreshClosure()
-  warn(t('extended_scope.reloaded'))
-  await load()
-  return true
-}
+const writes = useViewWriteOperations({
+  requestCount: () => requestCount.value,
+  reload: load,
+  isOpen: () => showForm.value || showAssignDialog.value,
+})
+// ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
+// 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
+watch([showForm, editingId, showAssignDialog, selectedGroup, apiScopeType, apiScopeId], () => {
+  if (closingForReload) return
+  saving.value = false
+  writes.invalidate()
+}, { flush: 'sync' })
 
 async function duplicateGroup(group: AdminPermissionGroup) {
+  const operation = writes.begin()
   try {
     await groupApi.duplicatePermissionGroup(group.id, view.value)
     success('権限グループを複製しました')
-    await load()
+    operation.applyWhenIdle(load)
   } catch (error) {
-    if (await reloadIfRejected(error)) return
-    showError('複製に失敗しました')
+    if (!await operation.recover(error)) showError('複製に失敗しました')
   }
 }
 
 async function deleteGroup(group: AdminPermissionGroup) {
   if (!confirm(`「${group.name}」を削除しますか？`)) return
+  const operation = writes.begin()
   try {
     await groupApi.deletePermissionGroup(group.id)
     success('権限グループを削除しました')
-    await load()
+    operation.applyWhenIdle(load)
   } catch {
     showError('削除に失敗しました')
   }
@@ -141,15 +150,15 @@ async function deleteGroup(group: AdminPermissionGroup) {
 async function assignToUser() {
   if (!selectedGroup.value || !assignUserId.value) return
   saving.value = true
+  const operation = writes.begin()
   try {
     await groupApi.assignPermissionGroup(apiScope.value, selectedGroup.value.id, assignUserId.value, view.value)
     success('ユーザーに権限グループを割り当てました')
-    showAssignDialog.value = false
+    if (operation.isCurrent()) showAssignDialog.value = false
   } catch (error) {
-    if (await reloadIfRejected(error)) return
-    showError('割り当てに失敗しました')
+    if (!await operation.recover(error)) showError('割り当てに失敗しました')
   } finally {
-    saving.value = false
+    if (operation.isCurrent()) saving.value = false
   }
 }
 
@@ -230,6 +239,7 @@ whenAdminGuardReady(ready, load)
       :groups-view="view"
       :groups-loading="loading"
       :generation="generation"
+      :request-count="requestCount"
       :submit="submitForm"
       :hide-file-options="!fileOptionsAvailable"
       @saved="load"

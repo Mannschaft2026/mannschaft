@@ -3,7 +3,8 @@ import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { useViewWriteOperations } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -48,10 +49,9 @@ function roleLabel(role: string | null | undefined): string {
   return te(`role.${role}`) ? t(`role.${role}`) : role
 }
 const toast = useToast()
-const { warn } = useNotification()
+const { error: notifyError } = useNotification()
 const featureFlags = useFeatureFlagStore()
 const { fetchConsistent, disagrees } = useConsistentViewFetch()
-const { refreshClosure } = useExtendedScopeView()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
@@ -67,6 +67,7 @@ const saving = ref(false)
 const saveFailed = ref(false)
 
 let requestSeq = 0
+const writes = useViewWriteOperations({ requestCount: () => requestSeq, reload: () => load() })
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
 
@@ -108,6 +109,8 @@ async function load() {
 watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType],
   () => {
+    saving.value = false
+    writes.invalidate()
     if (visible.value && props.member) void load()
     else requestSeq++
   },
@@ -163,27 +166,24 @@ async function save() {
   if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   saving.value = true
   saveFailed.value = false
+  const operation = writes.begin()
   try {
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
     await scopeApi.assignPermissionGroups(
       props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b), view.value)
     toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
     emit('assigned')
-    visible.value = false
+    if (operation.isCurrent()) visible.value = false
   }
   catch (error) {
-    if (extendedScopeRejection(error)) {
-      await refreshClosure()
-      warn(t('extended_scope.reloaded'))
-      if (visible.value && props.member) await load()
-    }
-    else {
-      // 失敗はダイアログ内に表示して残す（付与・剥奪できたように見せない）。
-      saveFailed.value = true
+    if (!await operation.recover(error)) {
+      // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
+      if (operation.isCurrent()) saveFailed.value = true
+      else notifyError(t('teamAffiliations.member_menu.save_error'))
     }
   }
   finally {
-    saving.value = false
+    if (operation.isCurrent()) saving.value = false
   }
 }
 </script>

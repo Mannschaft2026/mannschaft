@@ -26,7 +26,7 @@ const teamSlug = computed(() => String(route.params.slug))
 const { canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
 const { getPermissionGroupsWithView } = useTeamMembers()
 
-const { groups, view, loading, loadFailed, generation, load } = usePermissionGroupList<TeamPermissionGroup>(
+const { groups, view, loading, loadFailed, generation, requestCount, load } = usePermissionGroupList<TeamPermissionGroup>(
   () => getPermissionGroupsWithView(teamSlug.value),
   () => canManagePermissionGroups.value,
 )
@@ -124,6 +124,7 @@ watch([canManagePermissionGroups, teamSlug], () => {
       :groups-view="view"
       :groups-loading="loading"
       :generation="generation"
+      :request-count="requestCount"
       @saved="load"
       @reload="load"
     />

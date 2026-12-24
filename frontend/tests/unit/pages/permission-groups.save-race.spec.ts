@@ -1,0 +1,353 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）: 保存の応答が遅れて届くときの状態遷移。操作（保存中のキャンセル・対象切替）×
+ * 応答（成功・失敗・拒否、開閉変化あり／なし、公開フラグや一覧の取り直し失敗）で、一覧 GET の回数とフォームの状態を固定する。
+ */
+import { computed, ref } from 'vue'
+import { flushPromises } from '@vue/test-utils'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
+import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-groups.vue'
+import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
+import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
+import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
+import { primeStubs } from '../components/organization/member-teams/stubs'
+import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+
+const server = createPermissionGroupServer()
+const boundary = vi.hoisted(() => ({ api: vi.fn(), warn: vi.fn(), error: vi.fn(), flags: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => boundary.api)
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: boundary.error, warn: boundary.warn, info: vi.fn() }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/permission-groups' }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
+vi.mock('~/composables/useTeamShellContext', () => ({
+  useTeamShellContext: () => ({
+    canManagePermissionGroups: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+    displayName: computed(() => 'チームA'),
+    team: computed(() => ({ numericId: 77 })),
+  }),
+}))
+vi.mock('~/composables/useOrgShellContext', () => ({
+  useOrgShellContext: () => ({
+    isAdmin: computed(() => true),
+    roleName: computed(() => 'ADMIN'),
+    adminLens: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+    org: computed(() => ({ numericId: 88 })),
+  }),
+}))
+vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('~/composables/useAdminScopeGuard')>()
+  return { ...actual, useAdminScopeGuard: () => ({ ready: ref(true) }) }
+})
+
+const stubs = { ...primeStubs, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, PageHeader: true }
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+}
+/** 次の書き込みの応答を保留し、解放する関数を返す。 */
+function holdNextWrite() {
+  let release!: () => void
+  server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+  return async () => {
+    release()
+    await settle()
+  }
+}
+
+async function mountPage(page: typeof TeamPermissionGroupsPage) {
+  const w = await mountSuspended(page, { global: { stubs } })
+  await settle()
+  return w
+}
+type Page = Awaited<ReturnType<typeof mountPage>>
+const form = (w: Page) => w.findComponent(TeamPermissionGroupFormDialog)
+async function closeForm(w: Page) {
+  form(w).vm.$emit('update:visible', false)
+  await settle()
+}
+async function openEdit(w: Page, id: number) {
+  await w.find(`[data-testid="group-edit-${id}"]`).trigger('click')
+  await settle()
+}
+const nameValue = (w: Page) => (w.find('[data-testid="pf-name"]').element as HTMLInputElement).value
+const submitDisabled = (w: Page) => (w.find('[data-testid="pf-submit"]').element as HTMLButtonElement).disabled
+async function submit(w: Page) {
+  await w.find('[data-testid="pf-submit"]').trigger('click')
+  await settle()
+}
+
+/** 保存中の利用者の操作。 */
+type Interrupt = 'none' | 'cancel' | 'switch'
+/** 応答の起こし方。 */
+type Outcome = 'success' | 'failure' | 'rejected' | 'closureChanged' | 'flagsFailed'
+function arrange(outcome: Outcome) {
+  if (outcome === 'failure') server.rejectOnce = [500, 'COMMON_999']
+  if (outcome === 'rejected') server.rejectOnce = [409, 'FEATURE_GATE_002']
+  if (outcome === 'closureChanged') server.view = 'OPEN'
+  if (outcome === 'flagsFailed') {
+    server.rejectOnce = [409, 'FEATURE_GATE_002']
+    server.failFlags = true
+  }
+}
+
+interface Row {
+  interrupt: Interrupt
+  outcome: Outcome
+  /** 応答の後に増える一覧 GET の回数。 */
+  gets: number
+  /** 切り替えた先の入力が残るか（switch の行だけ）。 */
+  keepsInput?: boolean
+  warns: number
+  errors: number
+}
+const TABLE: Row[] = [
+  { interrupt: 'none', outcome: 'success', gets: 1, warns: 0, errors: 0 },
+  { interrupt: 'none', outcome: 'rejected', gets: 1, warns: 1, errors: 0 },
+  { interrupt: 'none', outcome: 'closureChanged', gets: 1, warns: 1, errors: 0 },
+  { interrupt: 'none', outcome: 'flagsFailed', gets: 1, warns: 1, errors: 0 },
+  // 閉じた後は一覧の更新だけ（成功は取り直す。拒否は開閉が変わらなければ取り直さず、失敗だけを知らせる）。
+  { interrupt: 'cancel', outcome: 'success', gets: 1, warns: 0, errors: 0 },
+  { interrupt: 'cancel', outcome: 'failure', gets: 0, warns: 0, errors: 1 },
+  { interrupt: 'cancel', outcome: 'rejected', gets: 0, warns: 0, errors: 1 },
+  { interrupt: 'cancel', outcome: 'closureChanged', gets: 1, warns: 0, errors: 1 },
+  // 別の対象を開いた後は、そのフォームを書き換えない（開閉が実際に変わったときだけ監視が取り直して初期化する）。
+  { interrupt: 'switch', outcome: 'success', gets: 0, keepsInput: true, warns: 0, errors: 0 },
+  { interrupt: 'switch', outcome: 'failure', gets: 0, keepsInput: true, warns: 0, errors: 1 },
+  { interrupt: 'switch', outcome: 'rejected', gets: 0, keepsInput: true, warns: 0, errors: 1 },
+  { interrupt: 'switch', outcome: 'flagsFailed', gets: 0, keepsInput: true, warns: 0, errors: 1 },
+  { interrupt: 'switch', outcome: 'closureChanged', gets: 1, keepsInput: false, warns: 0, errors: 1 },
+]
+
+beforeAll(async () => {
+  server.reset()
+  boundary.api.mockImplementation((url: string, o) => server.api(url, o))
+  boundary.flags.mockImplementation(async () => server.flags())
+  ;(await mountSuspended(TeamPermissionGroupsPage, { global: { stubs } })).unmount()
+})
+
+beforeEach(() => {
+  server.reset()
+  boundary.warn.mockReset()
+  boundary.error.mockReset()
+  boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
+  boundary.flags.mockReset().mockImplementation(async () => server.flags())
+  useFeatureFlagStore().closureState = 'unknown'
+  useTeamStore().myTeams = [{ id: 7, role: 'ADMIN' }] as never
+  useScopeStore().setTeamScope(7, 'テストチーム')
+})
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+  ['管理', AdminPermissionGroupsPage],
+] as const)('%sの画面: 作成・編集の保存の応答が遅れて届く', (label, page) => {
+  async function open(w: Page, id: number) {
+    if (label !== '管理') return openEdit(w, id)
+    ;(w.vm as unknown as { openEdit: (g: { id: number }) => void }).openEdit({ id })
+    await settle()
+  }
+
+  it.each(TABLE)('$interrupt × $outcome', async (row) => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    if (row.interrupt !== 'none') await closeForm(w)
+    if (row.interrupt === 'switch') {
+      await open(w, 1)
+      await w.find('[data-testid="pf-name"]').setValue('入力中')
+    }
+    const before = server.gets.groups
+    arrange(row.outcome)
+    await release()
+
+    expect(server.gets.groups - before).toBe(row.gets)
+    expect(boundary.warn).toHaveBeenCalledTimes(row.warns)
+    expect(boundary.error).toHaveBeenCalledTimes(row.errors)
+    if (row.interrupt === 'cancel') expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+    if (row.interrupt === 'switch') {
+      expect(nameValue(w)).toBe(row.keepsInput ? '入力中' : '混在')
+      expect(w.find('[data-testid="pf-error"]').exists()).toBe(false)
+      expect(w.find('[data-testid="pf-saved"]').exists()).toBe(false)
+      expect(submitDisabled(w)).toBe(false)
+    }
+  })
+
+  it('切り替えた先を閉じたら、遅れて成功した保存の分を一覧に反映する', async () => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    await closeForm(w)
+    await open(w, 1)
+    await release()
+    const before = server.gets.groups
+    await closeForm(w)
+    expect(server.gets.groups - before).toBe(1)
+  })
+
+  it('切り替えた先の保存中は、先の応答で保存中の表示が解けない', async () => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const releaseFirst = holdNextWrite()
+    await submit(w)
+    await closeForm(w)
+    await open(w, 1)
+    const releaseSecond = holdNextWrite()
+    await submit(w)
+    await releaseFirst()
+    expect(submitDisabled(w)).toBe(true)
+    await releaseSecond()
+    expect(w.find('[data-testid="pf-saved"]').exists()).toBe(true)
+  })
+
+  it('拒否後の一覧の取り直しに失敗したら、GET は 1 回でフォームを閉じる', async () => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    const before = server.gets.groups
+    server.failGroups = true
+    arrange('closureChanged')
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+    expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+  })
+})
+
+describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {
+  const member = (userId: number) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: [] })
+  async function mountDialog() {
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, teamSlug: 'team-1', canGrantAdminOnly: true, member: member(42) },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    return w
+  }
+  type Dialog = Awaited<ReturnType<typeof mountDialog>>
+  const checkbox = (w: Dialog) => w.find('[data-testid="pg-check-3"]')
+  const isChecked = (w: Dialog) => (checkbox(w).element as HTMLInputElement).checked
+  async function save(w: Dialog) {
+    await checkbox(w).setValue(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+  }
+
+  it.each(TABLE)('$interrupt × $outcome', async (row) => {
+    const w = await mountDialog()
+    const release = holdNextWrite()
+    await save(w)
+    if (row.interrupt !== 'none') await w.setProps({ visible: false })
+    if (row.interrupt === 'switch') {
+      await w.setProps({ visible: true, member: member(43) })
+      await settle()
+      await checkbox(w).setValue(true)
+    }
+    const before = server.gets.groups
+    arrange(row.outcome)
+    await release()
+
+    // 割当の成功は一覧を取り直さない。閉じた後は開閉が変わっても取り直すものが無い。
+    const gets = row.outcome === 'success' || row.interrupt === 'cancel' ? 0 : row.gets
+    expect(server.gets.groups - before).toBe(gets)
+    expect(boundary.warn).toHaveBeenCalledTimes(row.warns)
+    expect(boundary.error).toHaveBeenCalledTimes(row.errors)
+    expect(w.emitted('assigned')?.length ?? 0).toBe(row.outcome === 'success' ? 1 : 0)
+    if (row.interrupt === 'switch') {
+      expect(isChecked(w)).toBe(row.keepsInput)
+      expect(w.find('[data-testid="pg-assign-error"]').exists()).toBe(false)
+      expect(w.emitted('update:visible')).toBeUndefined()
+    }
+  })
+})
+
+interface AdminVm {
+  showAssignDialog: boolean
+  showForm: boolean
+  assignUserId: number | null
+  saving: boolean
+  openAssign: (g: { id: number }) => void
+  openEdit: (g: { id: number }) => void
+  assignToUser: () => Promise<void>
+  duplicateGroup: (g: { id: number }) => Promise<void>
+}
+
+describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
+  it.each(TABLE.filter(row => row.interrupt !== 'none'))('割当: $interrupt × $outcome', async (row) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    vm.showAssignDialog = false
+    await settle()
+    if (row.interrupt === 'switch') {
+      vm.openAssign({ id: 1 })
+      vm.assignUserId = 43
+      await settle()
+    }
+    const before = server.gets.groups
+    arrange(row.outcome)
+    await release()
+
+    const gets = row.outcome === 'closureChanged' ? 1 : 0
+    expect(server.gets.groups - before).toBe(gets)
+    expect(boundary.warn).not.toHaveBeenCalled()
+    expect(boundary.error).toHaveBeenCalledTimes(row.errors)
+    expect(vm.saving).toBe(false)
+    if (row.interrupt === 'switch' && row.outcome !== 'closureChanged') {
+      expect(vm.showAssignDialog).toBe(true)
+      expect(vm.assignUserId).toBe(43)
+    }
+  })
+
+  it.each([
+    ['success', 0, 0],
+    ['rejected', 0, 1],
+  ] as const)('複製の後に編集を開いたら、%s の応答で入力を消さない', async (outcome, gets, errors) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    const release = holdNextWrite()
+    void vm.duplicateGroup({ id: 3 })
+    vm.openEdit({ id: 1 })
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('入力中')
+    const before = server.gets.groups
+    arrange(outcome)
+    await release()
+    expect(server.gets.groups - before).toBe(gets)
+    expect(boundary.error).toHaveBeenCalledTimes(errors)
+    expect(nameValue(w)).toBe('入力中')
+  })
+
+  it.each([
+    ['rejected', 1],
+    ['closureChanged', 1],
+    ['flagsFailed', 1],
+  ] as const)('割当を開いたまま %s: 一覧 GET は %i 回で割当を閉じる', async (outcome, gets) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    const before = server.gets.groups
+    arrange(outcome)
+    await release()
+    expect(server.gets.groups - before).toBe(gets)
+    expect(boundary.warn).toHaveBeenCalledTimes(1)
+    expect(vm.showAssignDialog).toBe(false)
+  })
+})

@@ -3,7 +3,8 @@ import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { useViewWriteOperations } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -50,6 +51,8 @@ const props = defineProps<{
   groupsLoading?: boolean
   /** 親の一覧の取得の世代。 */
   generation?: number
+  /** 親が一覧の取得を始めた回数。 */
+  requestCount?: number
   /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
   submit?: (
     groupId: number | null,
@@ -70,8 +73,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { listPermissionCatalogWithView } = usePermissionCatalogApi()
 const { isStale } = useConsistentViewFetch()
-const { refreshClosure, syncClosure } = useExtendedScopeView()
-const { warn } = useNotification()
+const { syncClosure } = useExtendedScopeView()
+const { error: notifyError } = useNotification()
 const featureFlags = useFeatureFlagStore()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
@@ -92,6 +95,11 @@ const roleOptions = computed(() => [
 ])
 
 let requestSeq = 0
+const writes = useViewWriteOperations({
+  requestCount: () => props.requestCount ?? 0,
+  reload: () => emit('reload'),
+  isOpen: () => visible.value,
+})
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
@@ -149,6 +157,8 @@ watch(
   [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
     viewRetried = false
+    saving.value = false
+    writes.invalidate()
     if (visible.value) void init()
     else requestSeq++
   },
@@ -274,6 +284,7 @@ async function save() {
   if (props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
+  const operation = writes.begin()
   const body = {
     name: name.value.trim(),
     targetRole: targetRole.value,
@@ -284,22 +295,19 @@ async function save() {
     if (props.submit) await props.submit(props.group?.id ?? null, body, catalogView.value)
     else if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
     else await scopeApi.createPermissionGroup(props.teamSlug, body, catalogView.value)
-    savedOk.value = true
-    emit('saved')
+    // 閉じた・対象を切り替えた後の成功は一覧にだけ反映する。
+    operation.applyWhenIdle(() => emit('saved'))
+    if (operation.isCurrent()) savedOk.value = true
   }
   catch (error) {
-    if (extendedScopeRejection(error)) {
-      await refreshClosure()
-      warn(t('extended_scope.reloaded'))
-      emit('reload')
-    }
-    else {
-      // 失敗はダイアログ内に表示して残す（作成・更新できたように見せない）。
-      saveFailed.value = true
+    if (!await operation.recover(error)) {
+      // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
+      if (operation.isCurrent()) saveFailed.value = true
+      else notifyError(t('teamAffiliations.group_form.save_error'))
     }
   }
   finally {
-    saving.value = false
+    if (operation.isCurrent()) saving.value = false
   }
 }
 </script>

@@ -3,6 +3,7 @@
  *
  * - 開閉の状態が表示版と食い違うようになったら取り直す（開閉の正本は featureFlags の closureState）。
  * - 取得に失敗したら一覧を空にする（古い内容を操作させない）。
+ * - `requestCount` は取得を始めるたびに進む。書き込みの拒否後、監視が取り直しを始めたかの判定に使う。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
@@ -24,10 +25,10 @@ export function usePermissionGroupList<T>(
   const generation = ref(0)
 
   /** 最後の要求の応答だけを反映する（スコープ切替・再試行で古い応答が新しい表示を上書きしない）。 */
-  let requestSeq = 0
+  const requestCount = ref(0)
 
   async function load(): Promise<void> {
-    const seq = ++requestSeq
+    const seq = ++requestCount.value
     view.value = null
     loadFailed.value = false
     loadError.value = undefined
@@ -38,20 +39,20 @@ export function usePermissionGroupList<T>(
     }
     loading.value = true
     try {
-      const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
+      const response = await fetchConsistent(fetcher, () => seq !== requestCount.value)
       if (!response) return
       groups.value = response.data.data
       view.value = response.view
       generation.value++
     }
     catch (error) {
-      if (seq !== requestSeq) return
+      if (seq !== requestCount.value) return
       console.error('[permission-groups] 権限グループの取得に失敗しました', error)
       groups.value = []
       loadFailed.value = true
       loadError.value = error
     }
-    if (seq === requestSeq) loading.value = false
+    if (seq === requestCount.value) loading.value = false
   }
 
   watch(() => store.closureState, () => {
@@ -59,8 +60,8 @@ export function usePermissionGroupList<T>(
   })
 
   onScopeDispose(() => {
-    requestSeq++
+    requestCount.value++
   })
 
-  return { groups, view, loading, loadFailed, loadError, generation, load }
+  return { groups, view, loading, loadFailed, loadError, generation, requestCount, load }
 }
